@@ -13014,6 +13014,12 @@ What holds:
   be guessed, so its key is derived from `AUTH_SECRET` by HKDF with a label of its own
   (`metrics-book row digest`). The send keeps the confirmed digest (`action_send.row_digest`),
   also after its values are gone, so a repeated press with another one is refused.
+- Our own screens show the values and hold them in the memory of the tab alone, under the person
+  they were read for: gone when the panel closes, not in the answers a tab keeps across a reload,
+  and off the screen once an answer names another reader. Without the values on the screen the
+  button is off. The panel never swaps them by itself. A script in a frame (an app's page, an
+  HTML report, a `custom` block) cannot confirm them: the shell's dialog, outside the frame,
+  shows them, and the script is told that the person confirmed or not, and no value.
 - The values are kept in `action_send_row`, at most 32 KiB, written by `action_send_row_keep`
   (`api_rw`) in the transaction that queues the send. `action_send_row_read`
   (`sync_grant_consumer`) gives them only while that send is being sent. No role reads the
@@ -15280,8 +15286,8 @@ sync lane signs and sends it. None of the three trusts the one before it for all
     sees, never of a masked value; the api trusts only what is sent, and is not told where it
     came from. A value a person may see is still not one the app may have: a column fills only
     where every tag it carries stands under the operation's `unmask`, as for the key. A handler's
-    action leaves for its connections and has no reviewed place that names tags, so none of its
-    fields starts from a tagged column, whoever asks. `mb check`
+    action leaves for its connections, and there the action's own reviewed `unmask` is the list,
+    which its schema allows only beside `from_row`. `mb check`
     holds the file to the tags the project declares (`semantic_rules/row_fill.py`), and the
     page's answer holds each field to the tags the column carries now and to this person
     (`heldFill` in `services/part-keys.ts`: a dimension by `keysMayLeave`, a metric by

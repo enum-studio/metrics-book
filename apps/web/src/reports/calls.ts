@@ -5,10 +5,11 @@
  * they run here, on the host side, where the declaration from git is checked,
  * with the click and the confirm step where the call changes something.
  */
-import { ApiError, api, read, readSave } from "../api/client";
+import { ApiError, api, type LeavingRow, read, readSave } from "../api/client";
 import { pressId } from "../api/press-id";
 import type { operations } from "../api/schema";
 import { forScript } from "../pages/blocks/records/data";
+import { asksForRow, askedAgain } from "../pages/blocks/records/leaving-words";
 import { entityPagePath } from "../pages/filters";
 import { forbidden, refusal, type Plugin } from "./host";
 
@@ -50,10 +51,17 @@ function actionBody(value: unknown): ActionBody {
 }
 
 /**
- * A save waiting for the person's answer: exactly what would be posted, and
- * for a delete the api's own words of what goes.
+ * A save waiting for the person's answer: exactly what would be posted, for a
+ * delete the api's own words of what goes, and for an action with `from_row` the
+ * values of its row that go with it. The dialog shows those; the script that asked
+ * is told of none.
  */
-export type Save = { name: string; body: ActionBody; deletes?: string };
+export type Save = {
+  name: string;
+  body: ActionBody;
+  deletes?: string;
+  row?: { values: LeavingRow; said: string };
+};
 /** Resolves true when the save may go ahead. */
 export type Confirm = (save: Save, signal: AbortSignal) => Promise<boolean>;
 
@@ -65,8 +73,11 @@ const MAYBE_SAVED =
 const MAYBE_GONE =
   "It may have gone through. If this writes a record, look at the row first. If it goes to a connection, a handler or an app, the same save again, before the page is reloaded, is sent only once.";
 // The press of a save whose answer was lost, by what it saved: the same save
-// again is the same press, so the api answers with the first send.
-const lost = new Map<string, string>();
+// again is the same press, so the api answers with the first send. It is sent with
+// the digest it was confirmed with, and never with the values: this outlives a page.
+const lost = new Map<string, Press>();
+/** A press, with the digest of the row's values it was confirmed with. */
+type Press = { id: string; digest?: string | undefined };
 
 /**
  * The api tells a person who paused what an action uses. What a script is told can leave
@@ -84,7 +95,9 @@ const unnamed = (error: unknown): never => {
 
 /**
  * Posts one save, with the press the api sends it once by. A delete is refused
- * until it carries the confirmation of its values, which the person gives.
+ * until it carries the confirmation of its values, and an action with `from_row`
+ * until it carries the digest of its row's: the person gives both, in the shell's
+ * dialog. Without one the refusal stands and nothing is sent.
  */
 async function post(
   name: string,
@@ -95,8 +108,9 @@ async function post(
 ) {
   const saved = JSON.stringify([name, body]);
   const kept = lost.get(saved);
-  const press = kept ?? pressId();
-  const send = (confirmation?: string) =>
+  const press: Press = { id: kept?.id ?? pressId(), digest: kept?.digest };
+  let confirmation: string | undefined;
+  const send = () =>
     readSave(
       api.POST("/api/v1/actions/{name}", {
         params: { path: { name } },
@@ -106,26 +120,49 @@ async function post(
             ? body
             : {
                 ...body,
-                press_id: press,
+                press_id: press.id,
                 ...(confirmation !== undefined && { confirm: confirmation }),
+                ...(press.digest !== undefined && { row_digest: press.digest }),
               },
         signal,
       }),
     ).catch(unnaming);
-  try {
-    const answer = await send().catch(async (error: unknown) => {
-      if (
-        confirm === undefined ||
-        !(error instanceof ApiError) ||
-        error.kind !== "actions.unconfirmed" ||
-        typeof error.detail?.value !== "string"
-      )
-        throw error;
+  let seen: LeavingRow | undefined;
+  /** Asks the person what the refusal asks, or throws what the script is told. */
+  const ask = async (error: unknown) => {
+    if (confirm === undefined || !(error instanceof ApiError)) throw error;
+    const { value, row } = error.detail ?? {};
+    if (
+      error.kind === "actions.unconfirmed" &&
+      confirmation === undefined &&
+      typeof value === "string"
+    ) {
       if (!(await confirm({ name, body, deletes: error.message }, signal)))
         throw forbidden("The person did not confirm this delete");
-      signal.throwIfAborted();
-      return send(error.detail.value);
-    });
+      confirmation = value;
+    } else if (asksForRow(error) && row !== undefined) {
+      const said = askedAgain(row, seen, kept !== undefined);
+      // The digest of an earlier yes does not stand beside a no.
+      press.digest = undefined;
+      if (!(await confirm({ name, body, row: { values: row, said } }, signal)))
+        throw forbidden(
+          "The person did not confirm the values of the row that go with this action",
+        );
+      seen = row;
+      press.digest = row.digest;
+    } else throw error;
+    signal.throwIfAborted();
+  };
+  const answered = async (): Promise<Awaited<ReturnType<typeof send>>> => {
+    for (;;)
+      try {
+        return await send();
+      } catch (error) {
+        await ask(error);
+      }
+  };
+  try {
+    const answer = await answered();
     lost.delete(saved);
     return answer;
   } catch (error) {

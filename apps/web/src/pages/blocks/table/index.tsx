@@ -155,7 +155,7 @@ import {
 import { DrawnTable } from "./drawn";
 import { RowFilterButton, rowFilterValue, useRowFilter } from "./row-filter";
 import { useRowOpen } from "./row-open";
-import { useAppPress } from "./row-press";
+import { startsOnRows, useAppPress } from "./row-press";
 import { describeChange } from "../custom/metric-figures";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
@@ -869,6 +869,7 @@ function SplitTable({
             entry.starts_from !== "nothing" &&
             Array.isArray(inputs.actions) &&
             inputs.actions.includes(entry.name) &&
+            startsOnRows(entry, inputs.rows, key) &&
             // An app gets a key from a live table alone, and from who may press.
             (!("app" in entry.target) ||
               (print === null &&

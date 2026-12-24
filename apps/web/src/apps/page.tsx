@@ -254,6 +254,7 @@ function OpenApp({
   const { confirm, dialog } = useActionConfirm(
     app.actions.map((action) => ({ ...action, confirm: true })),
     app.label,
+    `person:${person}`,
   );
   const { watch, watched } = useSendWatch();
   const [sent, setSent] = useState<AppSend>();

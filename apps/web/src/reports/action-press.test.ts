@@ -1,7 +1,7 @@
 import { ApiError } from "@metrics-book/client";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type * as Client from "../api/client";
-import { runAction } from "./calls";
+import { runAction, type Save } from "./calls";
 
 const wire = vi.hoisted(() => ({
   sent: [] as unknown[],
@@ -153,4 +153,88 @@ it("tells a script that a connection is paused, and never by whom", async () => 
   expect(await told()).toBe(said);
   await told();
   expect(await told()).toBe(`${said} ${MAYBE_GONE}`);
+});
+
+const VALUES = (digest: string, price: string) => ({
+  read_at: "2026-12-24T09:12:00Z",
+  digest,
+  columns: [{ name: "products.price", value: price, type: "number" }],
+});
+const rowRefusal = (kind: string, row: ReturnType<typeof VALUES>) =>
+  new ApiError(409, kind, "No.", undefined, undefined, {
+    field: "row_digest",
+    value: null,
+    rule: null,
+    suggestion: null,
+    row,
+  });
+const asked: Save[] = [];
+const listing = (
+  answer: (save: Save) => boolean,
+  body: object = { entity_key: "P-20", fields: {} },
+) => {
+  asked.length = 0;
+  wire.sent.length = 0;
+  return runAction(
+    ["list_product"],
+    { name: "list_product", body },
+    new AbortController().signal,
+    (save) => {
+      asked.push(save);
+      return Promise.resolve(answer(save));
+    },
+    () => new Error("undeclared"),
+    () => true,
+  );
+};
+
+it("sends values of a row for a script only once the person confirmed them in the shell", async () => {
+  wire.answers.push(
+    rowRefusal("actions.row_unconfirmed", VALUES("one", "10")),
+    rowRefusal("actions.row_changed", VALUES("two", "12")),
+    { status: "pending", send_id: "s1" },
+  );
+  expect(await listing(() => true)).toEqual({
+    status: "pending",
+    send_id: "s1",
+  });
+  expect(asked.map(({ row }) => row?.values.digest)).toEqual([
+    undefined,
+    "one",
+    "two",
+  ]);
+  expect(asked[2]?.row?.said).toContain("Price changed since you saw this row");
+  const sent = wire.sent as { press_id: string; row_digest?: string }[];
+  expect(sent.map(({ row_digest }) => row_digest)).toEqual([
+    undefined,
+    "one",
+    "two",
+  ]);
+  expect(new Set(sent.map(({ press_id }) => press_id)).size).toBe(1);
+});
+
+it("sends nothing after a no, and tells the script none of the values", async () => {
+  wire.answers.push(
+    rowRefusal("actions.row_unconfirmed", VALUES("one", "98765")),
+  );
+  const error: unknown = await listing(({ row }) => row === undefined, {
+    entity_key: "P-21",
+    fields: {},
+  }).catch((reason: unknown) => reason);
+  expect(wire.sent).toHaveLength(1);
+  expect(String(error)).toContain("did not confirm");
+  expect(JSON.stringify(error)).not.toContain("98765");
+  expect(String(error)).not.toContain("98765");
+});
+
+it("tells a script with no dialog that nothing was sent", async () => {
+  wire.answers.push(
+    rowRefusal("actions.row_unconfirmed", VALUES("one", "98765")),
+  );
+  wire.sent.length = 0;
+  const error: unknown = await save({ entity_key: "P-22", fields: {} }).catch(
+    (reason: unknown) => reason,
+  );
+  expect(wire.sent).toHaveLength(1);
+  expect(JSON.stringify(error)).not.toContain("98765");
 });

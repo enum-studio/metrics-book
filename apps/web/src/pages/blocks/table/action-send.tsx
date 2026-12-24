@@ -129,17 +129,20 @@ const STEPS = {
 } as const;
 
 /** Names and values, a line each. */
-function ResultRows({ rows }: { rows: readonly ResultRow[] }) {
+export function ResultRows({ rows }: { rows: readonly ResultRow[] }) {
   return (
     rows.length > 0 && (
       <dl className="border-t border-border">
-        {rows.map(([term, value], at) => (
+        {rows.map(([term, value, name], at) => (
           <div
             // A result may have the name of a field that was typed.
             key={`${String(at)} ${term}`}
             className="flex justify-between gap-4 border-b border-border py-2"
           >
-            <dt className="max-w-1/2 shrink-0 break-words text-ink-secondary">
+            <dt
+              className="max-w-1/2 shrink-0 break-words text-ink-secondary"
+              title={name}
+            >
               {term}
             </dt>
             <dd className="min-w-0 text-right break-words whitespace-pre-wrap tabular-nums">

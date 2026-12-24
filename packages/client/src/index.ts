@@ -35,7 +35,36 @@ export interface Refusal {
   suggestion: string | null;
   /** The query engine's own message, redacted by the api. */
   engine?: string;
+  /**
+   * The values of the row that an action with `from_row` would send, where the
+   * API asks the person to confirm them. They are the person's to read: nothing
+   * passes them on or keeps them.
+   */
+  row?: LeavingRow;
 }
+
+/** What an action sends of its row, with the digest that confirms it. */
+export type LeavingRow = NonNullable<components["schemas"]["Refusal"]["row"]>;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+/** The row of a refusal, whole or not at all: a column left out would go unseen. */
+const isLeavingRow = (value: unknown): value is LeavingRow =>
+  isRecord(value) &&
+  typeof value.read_at === "string" &&
+  typeof value.digest === "string" &&
+  Array.isArray(value.columns) &&
+  value.columns.every(
+    (column: unknown) =>
+      isRecord(column) &&
+      typeof column.name === "string" &&
+      (column.label === undefined || typeof column.label === "string") &&
+      (column.type === null || typeof column.type === "string") &&
+      (column.value === null ||
+        typeof column.value === "string" ||
+        typeof column.value === "boolean"),
+  );
 
 /**
  * The sentences the package writes itself, for the three answers that carry
@@ -218,6 +247,8 @@ export function failed(
       rule: text(body, "rule") ?? null,
       suggestion: text(body, "suggestion") ?? null,
     };
+    const row: unknown = Reflect.get(body, "row");
+    if (isLeavingRow(row)) detail.row = row;
     const engine: unknown = Reflect.get(body, "detail");
     if (typeof engine === "object" && engine !== null) {
       const said = text(engine, "message");

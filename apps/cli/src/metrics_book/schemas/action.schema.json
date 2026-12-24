@@ -390,7 +390,7 @@
       }
     },
     "unmask": {
-      "description": "Policy tags whose columns under from_row may leave for the service, for a person who sees them in the clear. Without it a tagged column is refused.",
+      "description": "Policy tags whose columns under from_row may leave for the service, and may start a field through a table's fill, for a person who sees them in the clear. Without it a tagged column is refused.",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,

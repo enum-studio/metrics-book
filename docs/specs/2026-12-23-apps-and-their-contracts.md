@@ -466,9 +466,10 @@ confirm: true
     Nothing is matched by name. The person sees each value and may change it. The api takes what
     was posted, as for a typed field, and is not told that a value came from a row.
     - An action with a handler that a row offers takes `fill` too, with the same rules for
-      columns and values. It has no reviewed place that names tags, so a tagged column is
-      refused and left out. An `unmask` on the action would be read as an operation's is
-      (`fill_tags` in `row_fill.py`, `fillTags` in `part-keys.ts`). An action that sends one
+      columns and values. The tags are read from the action's own `unmask` as from an
+      operation's (`fill_tags` in `row_fill.py`, `fillTags` in `part-keys.ts`), and an action
+      has one only beside `from_row` (D6). Without it a tagged column is refused and left
+      out. An action that sends one
       operation or writes a record has no `fill`.
     - Where the person changes a filled value, the panel says so under the field, from what it
       started as to what stands there, `100 to 120`, with numbers compared as numbers and
@@ -556,7 +557,11 @@ secret. This spec adds what trying real integrations showed was missing.
 - **The row's own columns.** Built. `from_row: [products.product_name]` gives the handler
   those columns of the row, read at the click through the person's own governed
   query. If the person may change it, it is a field; if it must be what our data says, the api reads it.
-  The person is shown every value and confirms them, since they leave the stack. One they see
+  The person is shown every value and confirms them, since they leave the stack: in the panel
+  under "Also sent from this row", with the time they were read. The panel swaps no value by
+  itself. Where the row changed, the press sends nothing, and the panel shows the new values and
+  asks again. A press from an app's frame, an HTML report or a `custom` block shows them in the
+  shell's own dialog, and the page that asked is told none. One they see
   masked refuses the press, and a tagged one needs `unmask: [<tag>]`, which no action an app
   lists may have. [How it is built](../decisions/connections.md).
 - **Access is read again** each time a waiting run wakes, as when a send is taken.

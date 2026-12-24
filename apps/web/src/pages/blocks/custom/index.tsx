@@ -313,7 +313,12 @@ export function CustomFrame({
     [],
   );
   const readable = useContext(PageDefinition)?.actions;
-  const { confirm, dialog } = useActionConfirm(readable ?? NO_ACTIONS);
+  const reader = usePersonOnScreen();
+  const { confirm, dialog } = useActionConfirm(
+    readable ?? NO_ACTIONS,
+    undefined,
+    reader,
+  );
   // The page's answer holds only the actions this reader may run.
   const offered = useMemo(
     () => actions.filter((name) => readable?.some((one) => one.name === name)),
@@ -383,7 +388,7 @@ export function CustomFrame({
   latest.current = update;
   // Read at the press, for the frame that mounted before the account was in.
   const person = useRef<string>(undefined);
-  person.current = usePersonOnScreen();
+  person.current = reader;
   const stream = useRef<DrawingStream>(undefined);
   const listened = useRef(onListening);
   listened.current = onListening;

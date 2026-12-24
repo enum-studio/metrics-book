@@ -39,3 +39,20 @@ export function useAppPress(
     return { version: app.version };
   };
 }
+
+/**
+ * Whether the action's entity is what a row of the table is: its `rows`, or the
+ * key the table reads those rows by, which another action than an app's is pressed
+ * with. Of anything else a button would send the key of one thing as another's.
+ */
+export function startsOnRows(
+  { entity, target }: Action,
+  rows: unknown,
+  key: string,
+): boolean {
+  if (entity === undefined || typeof rows !== "string") return false;
+  // A bare name is a field of the model the rows are of.
+  const named = (name: string) =>
+    name === entity || (!name.includes(".") && entity.endsWith(`.${name}`));
+  return named(rows) || (!("app" in target) && named(key));
+}

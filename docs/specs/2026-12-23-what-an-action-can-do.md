@@ -77,7 +77,7 @@ roles: [buyer]
 |---|---|---|
 | `create` | nothing; a table shows it above its rows | no row to check, so `within` holds a field to the values the person was given, as row rules do for a read |
 | `read` | a row, or nothing | may use only operations that read; shows the answer, which may be a `table` of at most 1,000 rows and 64 KiB; kept 24 hours, as every result. No confirm from our own screens; from a drawing or an app's frame it asks, since what is typed leaves the stack |
-| `update` | a row | a table's `fill` will start a field with a value of the row, for a handler's action too (not built). `from_row` gives the handler what our data says, and the person confirms it (R1) |
+| `update` | a row | a table's `fill` starts a field with a value of the row, for a handler's action too. `from_row` gives the handler what our data says, and the person confirms it (R1) |
 | `delete` | a row | always asks first, and names what goes. The api refuses one that does not carry the confirmation of those exact values, so the command line asks too. The same holds for any action that has a `DELETE` among `uses` |
 
 - **Left out, the core works it out.** An action on a record creates, changes or hides,

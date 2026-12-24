@@ -2,8 +2,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SideSheet } from "../shell/side-sheet";
 import { otherPageSearch } from "../url-state";
+import { onReader, personOf } from "../api/reader";
 import type { Confirm, Save } from "./calls";
 import { spelled } from "./unseen";
+import { leavingRows } from "../pages/blocks/records/leaving-row";
+import { ALSO_SENT } from "../pages/blocks/records/leaving-words";
 
 /**
  * An action as the api declares it to the reader. A page names its target; an
@@ -17,6 +20,8 @@ type Declaration = {
   target?: object;
   /** The labels of where a page's action goes, by name. */
   services?: Record<string, string>;
+  /** The columns of its row that go with it, where a page declares them. */
+  from_row?: readonly string[];
   to?: string;
 };
 
@@ -35,6 +40,8 @@ type Pending = Save & {
   asker: string | undefined;
   /** The label of the app it is sent to. */
   to: string | undefined;
+  /** Values of the row go too: the api gives them once this is answered. */
+  more: boolean;
   answer: (confirmed: boolean) => void;
 };
 
@@ -45,12 +52,15 @@ type Pending = Save & {
  * action whose target is not a record (a connection, a handler, an app or a kind
  * added later), since that sends the script's values outside, and every action
  * it was given no declaration for. A delete is asked about again in the api's
- * words of what goes, after the api refused it unconfirmed. `asker` is the
+ * words of what goes, after the api refused it unconfirmed, and so are the values
+ * of its row that an action with `from_row` sends. `asker` is the
  * label of the app that asks, where one does. `dialog` must be rendered.
  */
 export function useActionConfirm(
   declarations: readonly Declaration[],
   asker?: string,
+  /** The person on the screen, as `kind:id`: nobody else is shown values of a row. */
+  person?: string,
 ) {
   const [pending, setPending] = useState<Pending>();
   const declared = useRef(declarations);
@@ -60,6 +70,17 @@ export function useActionConfirm(
     declared.current = declarations;
     asking.current = asker;
   }, [declarations, asker]);
+  // An answer of this tab was read for somebody else, and so may the next one be.
+  const others = useRef(false);
+  useEffect(() => {
+    others.current = false;
+    if (person === undefined) return;
+    return onReader((reader) => {
+      if (personOf(reader) === person) return;
+      others.current = true;
+      waiting.current?.(false);
+    });
+  }, [person]);
   // Leaving the screen is a no.
   useEffect(() => () => waiting.current?.(false), []);
   const confirm = useCallback<Confirm>((save, signal) => {
@@ -73,10 +94,12 @@ export function useActionConfirm(
       action.confirm !== true &&
       !outside &&
       !hide &&
-      !deletes
+      !deletes &&
+      save.row === undefined
     )
       return Promise.resolve(true);
-    if (signal.aborted) return Promise.resolve(false);
+    if (signal.aborted || (save.row !== undefined && others.current))
+      return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {
       const answer = (confirmed: boolean) => {
         signal.removeEventListener("abort", abort);
@@ -94,6 +117,7 @@ export function useActionConfirm(
         label: hide ? "Hide record" : (action?.label ?? save.name),
         asker: asking.current,
         to: destination(action),
+        more: action?.from_row !== undefined && save.row === undefined && !hide,
         answer,
       });
     });
@@ -120,6 +144,8 @@ function SaveDialog({
   to,
   body,
   deletes,
+  row,
+  more,
   answer,
 }: Pending) {
   const [ready, setReady] = useState(false);
@@ -186,12 +212,19 @@ function SaveDialog({
           <bdi>{deletes}</bdi>
         </p>
       )}
+      {row !== undefined && (
+        <p className="font-semibold text-ink">{row.said}</p>
+      )}
       <p className="text-ink-secondary">
         {"hide" in body
           ? "This hides the record. It is saved with your access and logged."
-          : to === undefined
-            ? "This saves with your access and is logged."
-            : `This is sent to ${to} with your access and is logged.`}
+          : to !== undefined
+            ? `This is sent to ${to} with your access and is logged.`
+            : more || row !== undefined
+              ? "This is sent to an outside service with your access and is logged."
+              : "This saves with your access and is logged."}
+        {more &&
+          " It also sends values of the row. You see them next, before anything is sent."}
       </p>
       <dl className="facts mt-3">
         {rows.map(([term, value], at) => (
@@ -207,6 +240,25 @@ function SaveDialog({
           </div>
         ))}
       </dl>
+      {row !== undefined && (
+        <section aria-label={ALSO_SENT} className="mt-6">
+          <h3 className="text-meta font-semibold text-ink-secondary">
+            {ALSO_SENT}
+          </h3>
+          <dl className="facts mt-3">
+            {leavingRows(row.values).map(([term, value, exact]) => (
+              <div key={exact} className="min-w-0">
+                <dt title={exact}>
+                  <bdi>{term}</bdi>
+                </dt>
+                <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
     </SideSheet>
   );
 }

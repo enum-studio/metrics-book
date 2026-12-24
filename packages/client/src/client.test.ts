@@ -245,3 +245,28 @@ it("carries the API's own code, typed as the union of its refusal codes", () => 
       ?.error,
   ).toBeUndefined();
 });
+
+it("carries the row an action would send only where it is whole", () => {
+  const row = {
+    read_at: "2026-12-24T09:12:00Z",
+    digest: "d",
+    columns: [
+      { name: "products.name", label: "Name", value: "Mug", type: "text" },
+      { name: "products.on_sale", value: null, type: null },
+    ],
+  };
+  const refusal = (given: unknown) =>
+    failed(409, {
+      error: "actions.row_changed",
+      message: "Nothing was sent.",
+      row: given,
+    }).detail;
+  expect(refusal(row)?.row).toEqual(row);
+  // A column that cannot be shown must not go unsaid beside the others.
+  for (const broken of [
+    "x",
+    { ...row, digest: 1 },
+    { ...row, columns: [...row.columns, { name: "products.cost", value: 3 }] },
+  ])
+    expect(refusal(broken)).not.toHaveProperty("row");
+});

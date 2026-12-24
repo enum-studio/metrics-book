@@ -1,9 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dateTimeFormat } from "@metrics-book/charts";
 import { useEffect, useId, useRef, useState } from "react";
-import { ApiError, api, read } from "../../../api/client";
-import { usePersonOnScreen } from "../../../api/account-reference";
+import { ApiError, api, type LeavingRow, read } from "../../../api/client";
+import {
+  useChangedHands,
+  usePersonOnScreen,
+} from "../../../api/account-reference";
 import { pressId } from "../../../api/press-id";
+import { ReadForAnother } from "../../../api/reader";
 import { SideSheet } from "../../../shell/side-sheet";
 import { Refused } from "../../../admin/ui";
 import { sentence } from "../../../shell/text";
@@ -30,7 +34,13 @@ import {
   under,
   windowWords,
 } from "./action-limits";
-
+import { type Leaving, LeavingValues } from "./leaving-row";
+import {
+  askedAgain,
+  asksForRow,
+  columnsInWords,
+  rowStays,
+} from "./leaving-words";
 import { holdStopped } from "../../../apps/gate";
 import { refreshMenu } from "../../../api/stale-menu";
 import { useAppPress } from "../table/row-press";
@@ -111,14 +121,26 @@ export function ActionDrawer({
   // With no answer, or a server's error, a send may have happened all the same,
   // and a refusal of a later try does not say that it did not.
   const [lost, setLost] = useState(false);
+  // The values of the row the person sees, as they were first read or as a refused
+  // press brought them, or why none may leave. Nothing else swaps them: a reading in
+  // the background must not change what somebody is about to confirm.
+  const [held, setHeld] = useState<
+    { row: LeavingRow; before?: LeavingRow } | { refused: ApiError }
+  >();
   const write = useMutation({
+    // A refusal may carry values of the row, and they go with the panel.
+    gcTime: 0,
     mutationFn: ({
       data,
       confirm,
+      digest,
       press: asked = press,
     }: {
       data: FormData;
-      confirm?: string;
+      /** What a delete was refused with, and the api's words of what goes. */
+      confirm?: { value: string; said: string } | undefined;
+      /** That of the values of the row on the screen, where any leave. */
+      digest?: string | undefined;
       /** One made for this ask, which the state does not hold yet. */
       press?: string;
     }) => {
@@ -140,13 +162,24 @@ export function ActionDrawer({
                   ...(entityKey !== null && { entity_key: entityKey }),
                   fields,
                   ...(sends && { press_id: asked }),
-                  ...(confirm !== undefined && { confirm }),
+                  ...(confirm !== undefined && { confirm: confirm.value }),
+                  ...(digest !== undefined && { row_digest: digest }),
                   ...(appVersion !== undefined && { app_version: appVersion }),
                 },
         }),
       );
     },
     onError: (error) => {
+      if (error instanceof ApiError) {
+        const row = error.detail?.row;
+        if (asksForRow(error) && row !== undefined)
+          setHeld((was) => ({
+            row,
+            ...(was !== undefined && "row" in was && { before: was.row }),
+          }));
+        else if (asksForRow(error) || rowStays(error))
+          setHeld({ refused: error });
+      }
       if (
         app !== undefined &&
         error instanceof ApiError &&
@@ -167,6 +200,8 @@ export function ActionDrawer({
       // Here, not in an effect: the panel may be closed before the answer.
       if (result.status === "pending" && result.send_id !== undefined)
         onSent?.(result.send_id);
+      // The next lookup sends the row again, so it is asked about again.
+      if (reads) setConfirmed(false);
       if (result.status === "done")
         await Promise.all([
           client.invalidateQueries({ queryKey: ["pages", "records"] }),
@@ -178,15 +213,21 @@ export function ActionDrawer({
   const error = write.error;
   // With no answer, and no refusal, a save may have happened all the same.
   const unanswered = lost || (error !== null && !refusal(error));
-  // A delete is refused until the person has read what goes and said yes.
+  // The row holds something else than the person saw, or they saw none of it yet.
+  const rowAsked = error instanceof ApiError && asksForRow(error);
+  // A delete is refused until the person has read what goes and said yes. That yes
+  // still stands when it is the row that changed.
   const unconfirmed =
     error instanceof ApiError &&
     error.kind === "actions.unconfirmed" &&
     typeof error.detail?.value === "string"
-      ? error.detail.value
-      : undefined;
+      ? { value: error.detail.value, said: error.message }
+      : rowAsked
+        ? write.variables?.confirm
+        : undefined;
   // When that refusal came; the button waits a moment from then.
-  const asked = unconfirmed === undefined ? undefined : write.submittedAt;
+  const asked =
+    unconfirmed === undefined && !rowAsked ? undefined : write.submittedAt;
   const [seen, setSeen] = useState<number>();
   useEffect(() => {
     if (asked === undefined) return;
@@ -240,6 +281,60 @@ export function ActionDrawer({
     ),
     enabled: !hide,
   });
+  if (held === undefined && limits.data?.row !== undefined)
+    setHeld({ row: limits.data.row });
+  // Also where the page was drawn before a deployment gave the action its columns.
+  const sendsRow =
+    held !== undefined ||
+    (action.from_row !== undefined &&
+      entityKey !== null &&
+      sends &&
+      !hide &&
+      record === undefined);
+  const changedHands = useChangedHands(
+    sendsRow && viewer.startsWith("person:") ? viewer : undefined,
+  );
+  const refusedRow = (error: ApiError): Leaving => ({
+    why: columnsInWords(error.message, action.from_row ?? []),
+    advice: error.detail?.suggestion ?? undefined,
+  });
+  const leavingNow = (): Leaving => {
+    if (changedHands || limits.error instanceof ReadForAnother)
+      return { why: "Someone else is signed in now. Reload the page." };
+    if (held !== undefined)
+      return "row" in held ? held : refusedRow(held.refused);
+    if (limits.isFetching) return { reading: true };
+    if (limits.error instanceof ApiError && rowStays(limits.error))
+      return refusedRow(limits.error);
+    if (limits.error !== null)
+      return {
+        why: "What is sent from this row could not be read, so nothing can be sent.",
+        advice: limits.error.message,
+        again: () => void limits.refetch(),
+      };
+    if (limits.data?.allowed === false)
+      return {
+        why: "Values of this row are sent too. They are shown only where you can do this.",
+      };
+    return {
+      why: "What is sent from this row was not shown, so nothing can be sent.",
+      advice: "Reload the page, then try again.",
+    };
+  };
+  const leaving = sendsRow ? leavingNow() : undefined;
+  const digest =
+    leaving !== undefined && "row" in leaving ? leaving.row.digest : undefined;
+  // Nothing is sent of a row whose values are not on the screen.
+  const unseen = leaving !== undefined && digest === undefined;
+  const values = useRef<HTMLElement>(null);
+  // What is about to be confirmed, or why a press sent nothing, is in view, also
+  // under many fields.
+  const inView =
+    leaving !== undefined &&
+    (confirmed || rowAsked || (held !== undefined && "refused" in held));
+  useEffect(() => {
+    if (inView) values.current?.scrollIntoView({ block: "nearest" });
+  }, [inView, digest]);
   const limitOf = (name: string) =>
     limits.data?.fields.find((each) => each.name === name);
   const unitOf = (name: string) => {
@@ -253,6 +348,8 @@ export function ActionDrawer({
   const known = unanswered || limits.isError ? undefined : limits.data;
   const knownOf = (name: string) =>
     known?.fields.find((each) => each.name === name);
+  // Said once: where the row could not be read, its own place says so.
+  const limitsUnread = limits.isError && !unseen;
   // No value could pass: the api's own sentence, under the first number field.
   const refused = known?.allowed === false ? known.text : undefined;
   const figured = numbers.some(({ name }) => tightest(knownOf(name)));
@@ -417,6 +514,7 @@ export function ActionDrawer({
     setPress(pressId());
     setLost(false);
     setConfirmed(false);
+    setHeld(undefined);
     write.reset();
   };
   /** An empty form for one more, as if the panel had just been opened. */
@@ -438,10 +536,16 @@ export function ActionDrawer({
                 : "It may have been sent. Save again here: it is sent only once. Do not reload or close this first."}
             </p>
           )}
-          {lost && !refusal(error) ? null : unconfirmed === undefined ? (
+          {unconfirmed !== undefined && <p role="alert">{unconfirmed.said}</p>}
+          {rowAsked && held !== undefined && "row" in held ? (
+            <p role="alert" className="font-semibold">
+              {askedAgain(held.row, held.before, lost)}
+            </p>
+          ) : (lost && !refusal(error)) ||
+            unconfirmed !== undefined ||
+            // Said where the values stood.
+            (held !== undefined && "refused" in held) ? null : (
             <Refused error={error} />
-          ) : (
-            <p role="alert">{error?.message}</p>
           )}
         </div>
         {stopped !== undefined && (
@@ -462,16 +566,18 @@ export function ActionDrawer({
           form={formId}
           // Over a limit, or with none left, it looks quiet and still sends: the
           // api says why not.
-          className={`mb-button h-11 w-full ${refused !== undefined || over.length > 0 ? "border-transparent bg-sunken text-ink-secondary" : "primary"}`}
+          className={`mb-button h-auto min-h-11 w-full py-2 whitespace-normal ${refused !== undefined || over.length > 0 ? "border-transparent bg-sunken text-ink-secondary" : "primary"}`}
           type="submit"
           aria-describedby={
             refused !== undefined
               ? `${formId}-${numbers[0]?.name ?? "refused"}`
               : over.length > 0
                 ? overId
-                : undefined
+                : unseen
+                  ? `${formId}-row`
+                  : undefined
           }
-          disabled={asking || unread || stopped !== undefined}
+          disabled={asking || unread || stopped !== undefined || unseen}
           // A double click confirms nothing, and does not send again what
           // "Change and try again" has only just brought back.
           onClick={(event) => {
@@ -624,10 +730,15 @@ export function ActionDrawer({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (stopped !== undefined) return;
+          if (stopped !== undefined || unseen) return;
           const data = new FormData(event.currentTarget);
           if (reads) {
             if (asking) return;
+            // It changes nothing there, and values of the row leave all the same.
+            if (sendsRow && !confirmed && !unanswered) {
+              setConfirmed(true);
+              return;
+            }
             // Each lookup is a press of its own. One that brought no answer is
             // asked after again, and only with the very same values: the fields
             // can change while it is asked, and the api takes a press once.
@@ -639,23 +750,24 @@ export function ActionDrawer({
             askedWith.current = values;
             setPress(next);
             setLost(false);
-            write.mutate({ data, press: next });
+            write.mutate({ data, press: next, digest });
             return;
           }
           if (state !== undefined) return;
           if (unconfirmed !== undefined)
-            write.mutate({ data, confirm: unconfirmed });
+            write.mutate({ data, confirm: unconfirmed, digest });
           else if (
             (hide ||
               // What an app's operation does is the app's word, so it always asks.
               app !== undefined ||
-              (action.confirm === true && action.does !== "delete")) &&
+              ((action.confirm === true || sendsRow) &&
+                action.does !== "delete")) &&
             !confirmed &&
             // A lost press was confirmed, and saving it again is that press.
             !unanswered
           )
             setConfirmed(true);
-          else write.mutate({ data });
+          else write.mutate({ data, digest });
         }}
       >
         {hide && (
@@ -685,7 +797,7 @@ export function ActionDrawer({
             // Whether anything stands under the field to describe it.
             const noted =
               !unanswered &&
-              (limits.isError ||
+              (limitsUnread ||
                 (refused !== undefined
                   ? first
                   : tightest(limit) !== undefined ||
@@ -711,7 +823,7 @@ export function ActionDrawer({
                         onText: (value) => {
                           setTyped((all) => ({ ...all, [name]: value }));
                         },
-                        below: !noted ? null : limits.isError ? (
+                        below: !noted ? null : limitsUnread ? (
                           <p
                             id={lines}
                             className="text-meta text-ink-secondary"
@@ -771,6 +883,13 @@ export function ActionDrawer({
               </div>
             );
           })}
+        {leaving !== undefined && (
+          <LeavingValues
+            id={`${formId}-row`}
+            leaving={leaving}
+            place={values}
+          />
+        )}
       </form>
       {reads && write.isPending && (
         <div className={ANSWER}>

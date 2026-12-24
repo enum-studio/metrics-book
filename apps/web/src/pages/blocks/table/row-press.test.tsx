@@ -16,6 +16,7 @@ import {
   TARGET,
   type ShellApp,
 } from "./row-press.fixture";
+import { startsOnRows } from "./row-press";
 
 vi.mock("../../../api/client", async (original) => {
   const module = await original<typeof apiClient>();
@@ -138,6 +139,22 @@ it.each([
     { app: { permissions: ["see_orders"] } },
   ],
   ["the page offers them no such action", { actions: [] }],
+  [
+    "the action is on another entity than the rows",
+    { actions: [{ ...APPROVE, entity: "partners.partner_id" }] },
+  ],
+  [
+    "an action that sends elsewhere is on another entity",
+    {
+      actions: [
+        {
+          ...APPROVE,
+          entity: "partners.partner_id",
+          target: { connection: "crm", handler: "approve_order" },
+        },
+      ],
+    },
+  ],
 ])("draws no button while %s", async (_, given) => {
   await show(given);
   expect(rows()).toHaveLength(2);
@@ -167,6 +184,19 @@ it.each([
     expect(rows()[0]?.textContent).toContain(words);
   },
 );
+
+it("knows the entity of the rows by their name, or by the key they are read by", () => {
+  const records = { ...APPROVE, target: { records: "note" } } as Action;
+  expect(startsOnRows(APPROVE, ENTITY, ENTITY)).toBe(true);
+  expect(startsOnRows(APPROVE, "order_id", "order_id")).toBe(true);
+  // A label's rows, read by the key of what they name.
+  expect(startsOnRows(records, "orders.number", ENTITY)).toBe(true);
+  // An app is sent the value of the rows, never that key.
+  expect(startsOnRows(APPROVE, "orders.number", ENTITY)).toBe(false);
+  expect(startsOnRows(records, "orders.city", "orders.city")).toBe(false);
+  expect(startsOnRows(records, "id", "id")).toBe(false);
+  expect(startsOnRows(records, [{ dimension: ENTITY }], ENTITY)).toBe(false);
+});
 
 it("sends nothing from a panel whose app stopped while it stood open", async () => {
   const { client } = await show();

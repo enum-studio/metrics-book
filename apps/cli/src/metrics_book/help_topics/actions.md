@@ -67,8 +67,9 @@ screen offers (`actions.no_button`) and gives the line to add.
 fields start from, `fill: {hold_order: {comment: owner}}`, by action, then field, a column
 as `columns` names it. It is for an action with a handler that a row offers, and for one on
 an app's operation; the rules for columns and values are those under "An operation of your
-own app" below. A handler's action names no policy tags, so a tagged column is refused and
-left out of the panel. An action that sends one operation, writes a record or starts from
+own app" below. For a handler's action a tagged column fills only where the action has
+`from_row` and its own `unmask` names the tag, and only for a person who sees it in the clear.
+An action that sends one operation, writes a record or starts from
 nothing has no `fill`. Where the person changes a filled value, the panel says under that
 field what it started from and what stands there now, such as `100 to 120`.
 
@@ -1004,7 +1005,9 @@ is `actions.row_changed`.
   `mb actions run --dry-run` print each one, when it was read, and a `digest`. A press without
   the digest is refused (`actions.row_unconfirmed`), and so is one where the api now reads
   something else (`actions.row_changed`). Both print the values as they are now. Send the digest
-  back with `--confirm-row`, only when the person says that these values may leave. A repeat of
+  back with `--confirm-row`, only when the person says that these values may leave. The action
+  panel lists them under "Also sent from this row" and asks to confirm. A press from an app's
+  page, an HTML report or a `custom` block shows them in our own dialog. A repeat of
   a press carries the same digest: another one, or none, is `actions.press_reused`.
 - **A value with a NUL character cannot be sent.** The read before the press refuses the row
   and names the column (`actions.row_unsendable`).
