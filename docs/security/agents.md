@@ -164,7 +164,7 @@ networks, database roles, guarded fetchers and the authorized export path:
 | export authorization and verification | `apps/api/src/services/sync*.ts`, `apps/api/src/access/sync-principal.ts`, `apps/api/src/rest/sync.ts`, `apps/api/src/rest/verify.ts`; `apps/api/src/db/sync*.ts`, migrations 0038-0041 and the down migrations for 0038, 0040 and 0041; `apps/cli/src/metrics_book/verify/` |
 | published export readers | `stack/runner/src/metrics_book_runner/warehouses/`, including `export.py`, run grants and prune lease coordination |
 | sync delivery and confinement | runner `sync_destination.py`, `sync_worker.py`, `sync_control.py`, `jobs/sync.py`; `.semgrep/rules/sync_sender_confined.yml` and fixtures; `stack/tests/fixtures/public_addresses.json` and both language consumers |
-| process identity and cleanup | runner `identity.py`, `protection.py`, `descendants.py`, `lane_reaper.py`, `context.py`, `entry.py`, `cli.py`, including uid-1002 renderer compatibility |
+| process identity and cleanup | runner `identity.py`, `protection.py`, `descendants.py`, `lane_reaper.py`, `lane_environment.py`, `context.py`, `entry.py`, `cli.py`: build uids 1000 and 1002 (renderer), sync 1003, actions 1005 (sender) and 1004 (handler) |
 | sync policy, role setup and catalog | `apps/cli/src/metrics_book/assets/stack/postgres/init/03_sync_roles.sql`, `apps/cli/src/metrics_book/assets/project/access/policies/sync.yaml`, `apps/cli/src/metrics_book/sync_catalog.py` |
 | sync preview and monitoring | `stack/runner/src/metrics_book_runner/sync_preview.py`, `stack/runner/src/metrics_book_runner/sync_monitoring.py` |
 
@@ -185,9 +185,11 @@ agent. It answers these, in writing, in the pull request:
    atomic decision audit precede warehouse reads and every send, with bounded
    single-use grants, insert-only results and a separate SELECT-only export login?
 7. Does a new container have the full hardening (rule 4)? Do uid-1003 sync state
-   and credentials resist uid-1000 steps and uid-1002 renderers? Does cleanup
+   and credentials resist uid-1000 steps, uid-1002 renderers and the action
+   lane's uids 1005 and 1004, and the uid-1005 sender every other one? Does no
+   uid belong to two lanes, and no lane hold another's secrets? Does cleanup
    prove lane quiescence before releasing locks or restarting only that lane,
-   keeping the peer lane alive without a privileged broadcast?
+   keeping the peer lanes alive without a privileged broadcast?
 8. Is every new dependency, image, skill and Action pinned?
 9. Do the area's security tests and the scanners pass?
 10. Did a boundary move? Then `threat_model.md` changes in the same pull

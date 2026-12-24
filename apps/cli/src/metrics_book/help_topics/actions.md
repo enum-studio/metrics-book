@@ -84,7 +84,9 @@ its `unmask` says: a filled value is kept with the send and in backups for good,
 under `from_row` is deleted when the send ends. List the column there instead.
 An action that sends one operation, writes a record or starts from
 nothing has no `fill`. Where the person changes a filled value, the panel says under that
-field what it started from and what stands there now, such as `100 to 120`.
+field what it started from and what stands there now, such as `100 to 120`. A column with a
+number format is written as the table writes it, and by its digits where the format would
+round it.
 
 An app's page asks for one that starts from nothing with `mb.action(name, {fields})`, and
 for any other with the `key` of its row. An action meant for the API and `mb` alone keeps
@@ -99,7 +101,9 @@ product`, and put the rest in `summary:`.
 Whoever confirms an action reads what it is for: the row's name first and its key beside it,
 such as `For Purchase order 7 (7)`. The panel, our dialog for an app's page, an HTML report or
 a `custom` block, and the page Sent all say it. The panel's title holds the name alone, with
-the key on the line below. An action on an app's operation has it where the
+the key on the line below, after what the key is: the `label:` of the key's own column in the
+semantic model, as in `SKU LT-9482`, and `Number 1040` only where that column has no label.
+`row.name.key_label` gives that label. An action on an app's operation has it where the
 operation names an `entity`. There is no key for it: the name is the `label:` of the entity's
 page, as `entity_label` in `mb page list --json` gives it, else the one `label:` that the tables
 with `rows: <the entity>` have. `mb check` warns where no block has one (`actions.row_unnamed`)
@@ -501,7 +505,8 @@ waits until the api has asked again with the person's roles, their assigned valu
 row as they are by then. A limit that was lowered since the press ends it too, and a raised
 one does not. If it is no longer allowed, the send fails as `access_changed`.
 When nobody can say, because the warehouse or Cerbos does not answer, it is asked again
-until the send is ten minutes old (`grant_expired`).
+until the send is ten minutes old (`grant_expired`). Every send ends so, with `policy` or
+without, when it is still waiting ten minutes after the press.
 While the app or a connection of the action is paused, a press is refused (`actions.paused`)
 and a send that waited ends as `paused`, with nothing sent: `mb help connections` and
 `mb help apps`.
@@ -993,10 +998,17 @@ counts as a call that may have written.
 | `call_seconds` | 15 | 120 |
 | `request_bytes` | 32768 | 1048576 |
 
-Syncs and other sends wait while a handler runs, so keep it short. An answer is at most
-1 MiB, also in a test, where `json:` is measured as `mb` writes it: a service may write the
-same answer longer or shorter, so give `text:` where the exact bytes matter. Longer work
-belongs in a job.
+One send or handler runs at a time, for everyone, so keep a handler short. A send behind
+it stays pending, and the person sees "Sending". A send still waiting ten minutes after the
+press ends as `grant_expired`: the person reads "Nothing was done" and "Nothing was sent: it
+waited too long for the sender.", what it held of a total is given back, and they may press
+again. The default `timeout_seconds` of 600 is those same ten minutes, so set it as low as
+the work allows. A sync does not wait for a handler, nor a handler for a sync, so both may
+reach the same service at once.
+
+An answer is at most 1 MiB, also in a test, where `json:` is measured as `mb` writes it: a
+service may write the same answer longer or shorter, so give `text:` where the exact bytes
+matter. Longer work belongs in a job.
 
 **Read a handler before you run its test.** On Linux the kernel keeps it from files and
 the network. On another system `mb actions test` runs it on your computer with only the

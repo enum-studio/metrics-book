@@ -223,14 +223,21 @@ def test_connection_credential_only_reaches_its_action(tmp_path: Path) -> None:
     assert sync_credentials(action, action=True) == action
     with pytest.raises(ValueError, match="sync_credential_names"):
         sync_credentials(action)
-    for lane in ("build", "observer", "scheduler"):
+    # The sync lane's worker may not be handed one either.
+    with pytest.raises(ValueError, match="sync_credential_names"):
+        sync_credentials(action, worker=True)
+    for lane in ("build", "sync", "feeds", "observer", "scheduler"):
         assert not any(
             name.startswith("CONNECTION__")
             for name in lane_environment(lane, project, source)
         )
-    supervisor = lane_environment("sync", project, source)
-    assert supervisor["CONNECTION__CRM__TOKEN"] == TOKEN
-    assert "CONNECTION__OTHER__TOKEN" not in supervisor
+    # All of what the lane's worker holds: no other login, and no sync's secret.
+    worker = lane_environment("actions", project, source)
+    assert worker == {**action, "MB_LANE": "actions"}
+    assert sync_credentials(worker, worker=True, action=True) == action
+    for name in source.keys() - action.keys() - {"CONNECTION__OTHER__TOKEN"}:
+        with pytest.raises(ValueError, match="action_credential_names"):
+            sync_credentials({**worker, name: "synthetic"}, worker=True, action=True)
     with pytest.raises(ValueError, match="action_credential_names"):
         sync_credentials({**action, "DATABASE_URL": "synthetic_jobs"}, action=True)
 
@@ -624,7 +631,7 @@ def test_notification_credentials_are_exclusive_to_notification_child(
     with pytest.raises(ValueError, match="notification_credential_names"):
         sync_credentials({**child, "CONNECTION__CRM__TOKEN": TOKEN}, notification=True)
     assert "NOTIFY__EMAIL__API_KEY" not in action_environment(project, "crm", source)
-    for lane in ("build", "observer", "scheduler"):
+    for lane in ("build", "actions", "feeds", "observer", "scheduler"):
         assert not any(
             name.startswith("NOTIFY__")
             for name in lane_environment(lane, project, source)

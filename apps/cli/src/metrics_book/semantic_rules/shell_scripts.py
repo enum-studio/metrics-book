@@ -210,7 +210,7 @@ def _owner_problems(root: Path, scripts: list[str]) -> list[Problem]:
             "shell/",
             location,
             rule,
-            "Add /shell/ @<owner> to .github/CODEOWNERS",
+            f"Add /shell/ @<owner> to {location or CODEOWNERS_PATHS[0]}",
             severity="warning",
         )
     ]

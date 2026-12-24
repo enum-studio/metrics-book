@@ -1,4 +1,7 @@
-"""One core export lane. Startup is wired only by the release preflight."""
+"""The two core lanes that send: syncs with notifications, and actions.
+
+Startup is wired only by the release preflight.
+"""
 
 import os
 import sys
@@ -8,6 +11,7 @@ from metrics_book.project.syncs import SyncDefinition
 from metrics_book_runner.records import Connection
 
 if TYPE_CHECKING:
+    import subprocess
     from pathlib import Path
 
     from metrics_book.project import Project
@@ -264,7 +268,40 @@ def handler_of(root: "Path", action: object) -> "DeclaredAction | None":
     return declared if declared.handler is not None else None
 
 
-def run_action(project: "Project", state_uri: str) -> bool:
+def wait_for_sender(
+    child: "subprocess.Popen[bytes]", request: bytes, seconds: int
+) -> None:
+    """Wait for an action's sender, and say each minute that the lane works. A handler
+    may run an hour; until it ends, the last word after a restart is "stopped"."""
+    import subprocess
+    import threading
+
+    from metrics_book_runner.sync_monitoring import (
+        OBSERVATION_INTERVAL_SECONDS,
+        report_action_lane,
+    )
+
+    data: bytes | None = request
+    while True:
+        wait = min(seconds, OBSERVATION_INTERVAL_SECONDS)
+        try:
+            child.communicate(data, timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            seconds -= wait
+            if seconds <= 0:
+                raise
+        data = None
+        # In a thread, so a slow metrics store never holds up the end of the wait.
+        threading.Thread(
+            target=report_action_lane,
+            args=(os.environ,),
+            kwargs={"stopped": False},
+            daemon=True,
+        ).start()
+
+
+def run_action(project: "Project") -> bool:
     import json
     import subprocess
 
@@ -308,7 +345,6 @@ def run_action(project: "Project", state_uri: str) -> bool:
     failed = False
     try:
         child = start_sync(
-            state_uri=state_uri,
             environment=action_environment(project, name, os.environ, others),
             action=True,
             pass_fds=(ends["sender_in"], ends["sender_out"]) if ends else (),
@@ -318,10 +354,7 @@ def run_action(project: "Project", state_uri: str) -> bool:
             # Held here they would keep the pipe open after either side is gone.
             while ends:
                 os.close(ends.popitem()[1])
-        child.communicate(
-            json.dumps(request).encode(),
-            timeout=15 + handler_seconds,
-        )
+        wait_for_sender(child, json.dumps(request).encode(), 15 + handler_seconds)
         failed = child.returncode != 0
     except subprocess.TimeoutExpired:
         # Do not retry a child which may already have consumed its send grant.
@@ -331,11 +364,11 @@ def run_action(project: "Project", state_uri: str) -> bool:
         while ends:
             os.close(ends.popitem()[1])
         # Whatever the handler does, it ends here at the latest.
-        cleanup = stop_other_processes(lane="sync", handler=declared is not None)
+        cleanup = stop_other_processes(lane="actions", handler=declared is not None)
         if not cleanup.quiescent:
             from metrics_book_runner.cli import park_lane
 
-            park_lane("sync")
+            park_lane("actions")
     if failed:
         with psycopg.connect(
             os.environ["SYNC_GRANT_DATABASE_URL"],
@@ -389,6 +422,54 @@ def run_notification(project: "Project", state_uri: str) -> None:
             park_lane("sync")
 
 
+def work_actions(project: "Project") -> None:
+    """Send what the api queued for actions, one at a time.
+
+    A lane of its own, so a person who waits for a send never waits for a sync. One
+    consumer: `run_action` ends the send of a child it lost, which with two could be
+    the send the other is making.
+    """
+    import time
+
+    import psycopg
+
+    from metrics_book_runner.cli import park_lane, stoppable
+    from metrics_book_runner.descendants import lane_processes
+    from metrics_book_runner.lock import take_action_lock
+    from metrics_book_runner.sync_monitoring import (
+        OBSERVATION_INTERVAL_SECONDS,
+        report_action_lane,
+    )
+
+    reported: float | None = None
+    with (
+        stoppable(),
+        # The login that takes a send also waits for one, so this lane holds no other.
+        psycopg.connect(
+            os.environ["SYNC_GRANT_DATABASE_URL"],
+            application_name="metrics_book_action_worker",
+            autocommit=True,
+            connect_timeout=2,
+            options="-c statement_timeout=1500ms -c lock_timeout=500ms",
+        ) as connection,
+    ):
+        connection.execute("listen action_send")
+        while True:
+            if take_action_lock(connection):
+                try:
+                    if lane_processes("actions"):
+                        park_lane("actions")
+                    run_action(project)
+                finally:
+                    connection.execute("select pg_advisory_unlock_all()")
+                now = time.monotonic()
+                if reported is None or now - reported >= OBSERVATION_INTERVAL_SECONDS:
+                    report_action_lane(os.environ, stopped=False)
+                    reported = now
+            for _notification in connection.notifies(timeout=2, stop_after=1):
+                break
+
+
 def work(project: "Project", state_uri: str, database_url: str, git_sha: str) -> None:
     import time
     from datetime import UTC, datetime
@@ -396,7 +477,6 @@ def work(project: "Project", state_uri: str, database_url: str, git_sha: str) ->
     import psycopg
 
     from metrics_book.definition_digest import definition_digest
-    from metrics_book.project.connection_operations import has_connection_actions
     from metrics_book_runner import records
     from metrics_book_runner.cli import park_lane, stoppable
     from metrics_book_runner.descendants import lane_processes
@@ -408,12 +488,11 @@ def work(project: "Project", state_uri: str, database_url: str, git_sha: str) ->
         report_sync_health,
     )
 
-    actions = has_connection_actions(project.root)
     notifications = any(
         project.stack.notifications.get(channel) is True
         for channel in ("email", "slack")
     )
-    if not project.syncs and not actions and not notifications:
+    if not project.syncs and not notifications:
         return
     publish_syncs = tuple(
         definition
@@ -432,7 +511,6 @@ def work(project: "Project", state_uri: str, database_url: str, git_sha: str) ->
             options="-c statement_timeout=1500ms -c lock_timeout=500ms",
         ) as connection,
     ):
-        connection.execute("listen action_send")
         connection.execute("listen notification_delivery")
         while True:
             if take_sync_lock(connection):
@@ -450,8 +528,6 @@ def work(project: "Project", state_uri: str, database_url: str, git_sha: str) ->
                         records.begin_run(connection, request.run_id, sync_only=True)
                         run_request(connection, project, request, git_sha, state_uri)
                     # Outbound children share the protected lane until cleanup.
-                    if actions:
-                        run_action(project, state_uri)
                     if notifications:
                         run_notification(project, state_uri)
                 finally:

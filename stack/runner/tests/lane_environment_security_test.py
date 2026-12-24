@@ -85,7 +85,9 @@ def test_scheduler_builder_admits_only_its_socket_and_runtime() -> None:
     }
 
 
-@pytest.mark.parametrize("command", ["worker", "sync-worker", "observe-schedules"])
+@pytest.mark.parametrize(
+    "command", ["worker", "sync-worker", "action-worker", "observe-schedules"]
+)
 @pytest.mark.parametrize("with_project", [True, False])
 def test_supervisor_launches_only_the_lane_inputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, with_project: bool
@@ -161,13 +163,18 @@ def test_supervisor_launches_only_the_lane_inputs(
         if command == "sync-worker"
         else set()
     )
-    if command != "observe-schedules":
+    if command == "action-worker":
+        # The login that takes a send, and no other: not even jobs' own.
+        expected -= {"DATABASE_URL"}
+        expected.add("SYNC_GRANT_DATABASE_URL")
+    elif command != "observe-schedules":
         expected.update(reporting)
     if not with_project:
         expected.difference_update({SOURCE, FIRST, SECOND})
         if command == "worker":
             expected.discard("BACKUP_DATABASE_URL")
-    expected.update(serving if command != "sync-worker" else {"MARTS_URI"})
+    if command != "action-worker":
+        expected.update(serving if command != "sync-worker" else {"MARTS_URI"})
     expected.add("MB_LANE")
     # macOS adds its own process bookkeeping outside the lane policy.
     assert set(json.loads(path.read_text())) - {"__CF_USER_TEXT_ENCODING"} == expected
@@ -179,6 +186,7 @@ def test_supervisor_launches_only_the_lane_inputs(
         ("worker", ("worker",), None),
         ("run", ("run", "probe"), None),
         ("sync-worker", ("sync-worker", "--state-uri", "file:///state"), None),
+        ("action-worker", ("action-worker",), None),
         ("observe-schedules", ("observe-schedules",), None),
         ("worker", ("--", "worker"), None),
         ("run", ("--", "run", "probe"), None),
@@ -208,7 +216,7 @@ def test_direct_lane_exec_discards_the_initial_environment(
     }
     expected = {FIRST, SECOND} if command == "sync-worker" else set()
     expected_names = (
-        set(common)
+        set(common) - ({"DATABASE_URL"} if command == "action-worker" else set())
         | {"MB_LANE"}
         | ({"LC_CTYPE"} if locale is None else set())
         | (
@@ -376,7 +384,7 @@ def test_only_the_postgres_build_lane_receives_the_publisher_login(
     }
     build = lane_environment("build", project, source)
     assert build[PUBLISHER_URL_VARIABLE] == source[PUBLISHER_URL_VARIABLE]
-    for lane in ("sync", "observer", "scheduler"):
+    for lane in ("sync", "actions", "observer", "scheduler"):
         assert PUBLISHER_URL_VARIABLE not in lane_environment(lane, project, source)
     assert PUBLISHER_URL_VARIABLE not in lane_environment("build", None, source)
     # The factory runs in the worker, without opening a database session.
@@ -428,7 +436,7 @@ def test_every_core_jobs_secret_has_an_explicit_lane_decision(tmp_path: Path) ->
                 ),
             )
             decided.update(warehouse_build_names(configured.stack.warehouse))
-            for lane in ("build", "sync", "observer", "scheduler"):
+            for lane in ("build", "sync", "actions", "observer", "scheduler"):
                 admitted.update(
                     lane_environment(
                         lane, configured, dict.fromkeys(jobs, "synthetic")
@@ -452,7 +460,7 @@ def test_lane_entry_refuses_an_unset_console_context(
     assert capsys.readouterr().err == "mbr: lane_entry_required\n"
 
 
-@pytest.mark.parametrize("lane", ["build", "sync", "observer"])
+@pytest.mark.parametrize("lane", ["build", "sync", "actions", "observer"])
 def test_python_lanes_preserve_image_runtime_flags(lane: str) -> None:
     flags = {
         **dict.fromkeys(("PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE"), "1"),
@@ -477,7 +485,7 @@ def test_os_bookkeeping_is_public_only_on_macos(platform: str) -> None:
         f"expected = {platform == 'darwin'!r}\n"
         "name = '__CF_USER_TEXT_ENCODING'\n"
         "assert (name in policy.PUBLIC) == expected\n"
-        "for lane in ('build', 'sync', 'observer'):\n"
+        "for lane in ('build', 'sync', 'actions', 'observer'):\n"
         "    result = policy.lane_environment(lane, None, "
         "{name: 'synthetic', 'FUTURE_SECRET': 'synthetic'})\n"
         "    assert result == ({name: 'synthetic', 'MB_LANE': lane} "
@@ -1109,5 +1117,5 @@ def test_the_build_lane_alone_keeps_the_loads_settings_and_pseudonymize_key(
     source = dict.fromkeys(names, "synthetic")
 
     assert names <= lane_environment("build", project, source).keys()
-    for lane in ("sync", "observer", "scheduler"):
+    for lane in ("sync", "actions", "observer", "scheduler"):
         assert not names & lane_environment(lane, project, source).keys()

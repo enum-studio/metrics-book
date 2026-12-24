@@ -208,8 +208,9 @@ export type ActionAnswer = z.infer<typeof actionAnswer>;
  * The sends of one caller that may wait at once, as action_send_enqueue
  * refuses the next one. One lane sends for everyone, and gives up on a send
  * after 15 seconds, so a full 20 are five minutes of sending: half the ten
- * minutes another caller's send may wait before its permission expires. Syncs
- * and notifications share the lane, so the wait can be longer.
+ * minutes another caller's send may wait before its permission expires. No sync
+ * or notification is in that lane. A handler may take its own `timeout_seconds`,
+ * so behind one the wait can be longer.
  */
 const MAX_WAITING_SENDS = 20;
 /** One send's longest time: a hint, since others may wait in front. */

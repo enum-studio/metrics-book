@@ -329,6 +329,7 @@ codeowners.missing
 codeowners.owner
 codeowners.path
 codeowners.pattern
+codeowners.shadowed
 codeowners.size
 codeowners.syntax
 codeowners.unsafe

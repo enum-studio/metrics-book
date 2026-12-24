@@ -136,9 +136,9 @@ PRELUDE = """
 import ctypes, json, os, signal, subprocess, sys, time
 from pathlib import Path
 from metrics_book_runner.identity import (
-    child_command, render_command, sync_command, start_sync)
+    child_command, lane_command, render_command, sync_command, start_sync)
 from metrics_book_runner.protection import protect_process
-from metrics_book_runner.descendants import stop_other_processes
+from metrics_book_runner.descendants import lane_processes, stop_other_processes
 protect_process()
 python = sys.executable
 def wait_file(path):
@@ -146,7 +146,13 @@ def wait_file(path):
     while not path.exists():
         assert time.monotonic() < until, 'child readiness deadline'
         time.sleep(.01)
+def start_action(arguments, environment={}):
+    return start_sync(arguments, action=True, environment=environment)
+def as_uid(uid):
+    return lambda argv: lane_command(uid, argv)
 def launch(command, body, *args):
+    if command is start_action:
+        return start_action(['hold', body])
     if command is start_sync:
         return start_sync(['hold', body], state_uri='file:///private/guard/state',
                           environment={})
@@ -189,10 +195,11 @@ package = Path(sys.argv[2])
 descriptor = int(sys.argv[3])
 Path('/tmp/peer_' + str(os.getuid())).touch()
 until = __import__('time').monotonic() + 5
-while not all(Path('/tmp/peer_' + str(uid)).exists() for uid in (1000, 1002)):
+while not all(Path('/tmp/peer_' + str(uid)).exists()
+              for uid in (1000, 1002, 1004, 1005)):
     assert __import__('time').monotonic() < until
     __import__('time').sleep(.01)
-assert os.getuid() in (1000, 1002) and os.getgroups() == []
+assert os.getuid() in (1000, 1002, 1004, 1005) and os.getgroups() == []
 from metrics_book_runner.descendants import process_status
 assert not any(int(v, 16) for k, v in process_status().items() if k.startswith(b'Cap'))
 results = []
@@ -234,7 +241,7 @@ for action in (lambda: list(root.iterdir()), lambda: (root/'forged').touch(),
 print('denied')
 """
 peers = [launch(command, probe, pid, package, descriptor)
-         for command in (child_command, render_command)]
+         for command in (child_command, render_command, as_uid(1004), as_uid(1005))]
 for peer in peers:
     out, err = peer.communicate(timeout=15)
     assert peer.returncode == 0, err.decode()
@@ -261,11 +268,66 @@ assert corrupt.returncode == 1 and corrupt.stdout == b''
 assert corrupt.stderr == b'sync_observation_refused\n'
 '''
 
+# The action lane's child, against every other user of this container.
+SENDERS = r'''
+hold = "import sys; print('ready', flush=True); sys.stdin.buffer.read(1)"
+child = start_action(['hold', hold],
+                     {'CONNECTION__CRM__TOKEN': 'synthetic-action-token'})
+assert child.stdout.readline() == b'ready\n'
+try:
+    start_action(['hold', 'pass'])
+except ValueError as error:
+    assert str(error) == 'action_lane_not_quiescent'
+else:
+    raise AssertionError('occupied action lane admitted another child')
+# A sync starts beside it, and neither lane takes the other's child for its own.
+peer = start_sync(['hold', hold], state_uri='file:///private/guard/state',
+                  environment={'DESTINATION__TEST__TOKEN': 'synthetic-sync-token'})
+assert peer.stdout.readline() == b'ready\n'
+assert lane_processes('actions') == {child.pid}
+assert lane_processes('sync') == {peer.pid}
+# Each has a session of its own: within one, any user may send SIGCONT.
+assert os.getsid(child.pid) == child.pid and os.getsid(peer.pid) == peer.pid
+probe = r"""
+import ctypes, errno, os, signal, sys
+from pathlib import Path
+pid = int(sys.argv[1])
+def denied(action):
+    try:
+        action()
+    except OSError as error:
+        assert error.errno in (errno.EACCES, errno.EPERM), error.errno
+    else:
+        raise AssertionError('peer crossed action boundary')
+for leaf in ('environ', 'mem', 'maps'):
+    denied(lambda: Path(f'/proc/{pid}/{leaf}').open('rb').read(1))
+denied(lambda: list(Path(f'/proc/{pid}/fd').iterdir()))
+denied(lambda: os.kill(pid, signal.SIGCONT))
+assert ctypes.CDLL(None, use_errno=True).ptrace(0x4206, pid, 0, 0) == -1
+assert ctypes.get_errno() == errno.EPERM
+print('denied')
+"""
+def refused(uid, pid):
+    result = subprocess.run(lane_command(uid, [python, '-I', '-c', probe, str(pid)]),
+                            capture_output=True, timeout=15, start_new_session=True)
+    assert result.returncode == 0, (uid, result.stderr.decode())
+    assert result.stdout.strip() == b'denied'
+for uid in (1000, 1002, 1003, 1004):
+    refused(uid, child.pid)
+refused(1005, peer.pid)
+# The credential is in no argument, which every user can read.
+arguments = Path(f'/proc/{child.pid}/cmdline').read_bytes()
+assert b'synthetic-action-token' not in arguments
+for process in (child, peer):
+    process.stdin.close()
+    assert process.wait(timeout=15) == 0, process.stderr.read().decode()
+'''
+
 CLEANUP = r'''
 lane = sys.argv[1]
-other = 'sync' if lane == 'build' else 'build'
+others = [each for each in ('build', 'sync', 'actions') if each != lane]
 commands = {'build': child_command, 'renderer': render_command,
-    'sync': start_sync}
+    'sync': start_sync, 'actions': start_action, 'handler': as_uid(1004)}
 # Escaped grandchildren retain their stdout pipe until cleanup.
 body = """
 import os, sys, time
@@ -276,30 +338,35 @@ if os.fork(): os._exit(0)
 print(os.getpid(), flush=True)
 time.sleep(120)
 """
-peer = launch(commands[other], body)
-peer_pid = int(peer.stdout.readline())
-peer.wait(timeout=3)
+peers = []
+for other in others:
+    peer = launch(commands[other], body)
+    peers.append((other, peer, int(peer.stdout.readline())))
+    peer.wait(timeout=3)
 targets = []
-for target in (('build', 'renderer') if lane == 'build' else ('sync',)):
+for target in {'build': ('build', 'renderer'), 'sync': ('sync',),
+               'actions': ('actions', 'handler')}[lane]:
     process = launch(commands[target], body)
     pid = int(process.stdout.readline())
     process.wait(timeout=3)
     targets.append((process, pid))
 result = stop_other_processes(lane=lane)
 assert result.quiescent and result.failed_lane == lane and not result.survivors, result
-assert Path(f'/proc/{peer_pid}').exists(), 'other lane was killed'
+for other, _, peer_pid in peers:
+    assert Path(f'/proc/{peer_pid}').exists(), other + ' lane was killed'
 assert os.getuid() == 1001
 for process, pid in targets:
     assert process.stdout.read() == b'', 'escaped child retained pipe'
     assert not Path(f'/proc/{pid}').exists()
-assert stop_other_processes(lane=other).quiescent
-assert peer.stdout.read() == b''
+for other, peer, _ in peers:
+    assert stop_other_processes(lane=other).quiescent
+    assert peer.stdout.read() == b''
 '''
 
 FAILURE = r'''
 lane = sys.argv[1].split('_')[1]
 mode = sys.argv[1].split('_')[0]
-command = child_command if lane == 'build' else start_sync
+command = {'build': child_command, 'sync': start_sync, 'actions': start_action}[lane]
 body = "import os,time; print(os.getpid(),flush=True); time.sleep(120)"
 if mode == 'death':
     holder_script = """
@@ -310,8 +377,10 @@ protect_process()
 body = 'import os,time; print(os.getpid(),flush=True); time.sleep(120)'
 child = (subprocess.Popen(child_command([sys.executable, '-I', '-c', body]))
          if sys.argv[1] == 'build' else start_sync(['hold', body],
-         state_uri='file:///private/guard/state', environment={}))
-if sys.argv[1] == 'sync':
+         state_uri='file:///private/guard/state', environment={})
+         if sys.argv[1] == 'sync' else start_sync(['hold', body],
+         action=True, environment={}))
+if sys.argv[1] != 'build':
     print(child.stdout.readline().decode(), end='', flush=True)
 assert child.wait() == 0
 """
@@ -368,6 +437,26 @@ for unexpected in (False, True):
         capture_output=True, timeout=5)
     assert refused.returncode == 1 and refused.stdout == b''
     assert refused.stderr == b'sync_observation_refused\n'
+# Each lane's user runs that lane's work alone.
+def bootstrap(uid, *arguments):
+    return subprocess.run(lane_command(uid, [python, '-I', '-m',
+        'metrics_book_runner.protection', *arguments]), input=b'{}', env={},
+        capture_output=True, timeout=5)
+state = 'file:///private/guard/state'
+hold = ('hold', "print('unsafe bootstrap')")
+for uid, arguments in (
+    (1005, ('credentials', '0', 'exec', 'metrics_book_runner.jobs.sync', state, *hold)),
+    (1005, ('credentials', '0', 'exec',
+            'metrics_book_runner.notification_child', state)),
+    (1005, ('observe', state, 'customers')),
+    (1003, ('credentials', '0', 'exec', 'metrics_book_runner.action_lane', *hold)),
+    (1004, ('credentials', '0', 'exec', 'metrics_book_runner.action_lane', *hold)),
+    # Its own user, with an environment that did not come through the pipe.
+    (1005, ('exec', 'metrics_book_runner.action_lane', *hold)),
+):
+    refused = bootstrap(uid, *arguments)
+    assert refused.returncode == 1 and refused.stdout == b'', (uid, arguments)
+    assert refused.stderr == b'sync_observation_refused\n', refused.stderr
 # A generic interpreter or project module is never an accepted sync command.
 for module in ('pipelines.shop', 'os', '-c'):
     try: sync_command(module)
@@ -437,17 +526,50 @@ else:
 """
 
 
+# In place of the action's sender, held to the sync child's checks. It has no state
+# directory, so its home is a place nobody can make.
+ACTION_PROBE = r"""
+import ctypes, os, sys, tempfile
+from metrics_book_runner.protection import SENDER_LIBRARY_PATHS, protect_sync_process
+protect_sync_process(1005)
+assert ctypes.CDLL(None).prctl(3, 0, 0, 0, 0) == 0
+assert os.getuid() == os.getgid() == 1005 and os.getgroups() == []
+assert os.umask(0o077) == 0o077
+assert os.getcwd() == '/' and '/project' not in sys.path
+assert all(os.environ[name] == value for name, value in SENDER_LIBRARY_PATHS.items())
+assert os.environ['HOME'] == tempfile.gettempdir() == '/nonexistent'
+try:
+    os.mkdir('/nonexistent')
+except OSError:
+    pass
+else:
+    raise AssertionError('the missing home can be made')
+try:
+    os.listdir('/private/guard/state')
+except PermissionError:
+    pass
+else:
+    raise AssertionError('the sender reads the private dlt state')
+assert sys.argv[1] == 'hold'
+exec(sys.argv[2])
+"""
+
+
 @pytest.mark.parametrize(
     "vector",
     [
         "isolation",
+        "senders",
         "build",
         "sync",
+        "actions",
         "unsafe",
         "failure_build",
         "failure_sync",
+        "failure_actions",
         "death_build",
         "death_sync",
+        "death_actions",
         "guard",
     ],
 )
@@ -458,6 +580,8 @@ def test_sync_boundary_in_core_image(
     body = (
         ISOLATION
         if vector == "isolation"
+        else SENDERS
+        if vector == "senders"
         else UNSAFE
         if vector == "unsafe"
         else f"NESTED = {reach.HOST_MAY_BE_NESTED!r}\n" + GUARD
@@ -498,6 +622,8 @@ os.execv('/usr/bin/setpriv',
 """
     core_probe = tmp_path / "sync.py"
     core_probe.write_text(SYNC_PROBE)
+    action_probe = tmp_path / "action_lane.py"
+    action_probe.write_text(ACTION_PROBE)
     # The probe starts its own sync child. A project declaration would also
     # start the automatic sync worker beside that child.
     name = container_name() + "_sync_" + vector
@@ -513,7 +639,7 @@ os.execv('/usr/bin/setpriv',
                 *(["--cap-add=SYS_PTRACE"] if vector == "isolation" else []),
                 *(
                     [f"--security-opt=seccomp={reach.only_broadcast_kills(tmp_path)}"]
-                    if vector in ("build", "sync")
+                    if vector in ("build", "sync", "actions")
                     else []
                 ),
                 *(
@@ -534,6 +660,7 @@ os.execv('/usr/bin/setpriv',
                 "--tmpfs=/data/build:uid=1000,gid=1000,mode=2770",
                 f"--volume={script}:/probe.py:ro",
                 f"--volume={core_probe}:/app/.venv/lib/python3.13/site-packages/metrics_book_runner/jobs/sync.py:ro",
+                f"--volume={action_probe}:/app/.venv/lib/python3.13/site-packages/metrics_book_runner/action_lane.py:ro",
                 "--entrypoint=python",
                 uid_image,
                 "-I",
@@ -552,9 +679,9 @@ os.execv('/usr/bin/setpriv',
         )
         raise
     assert result.returncode == 0, result.stdout + result.stderr
-    if vector in ("build", "sync"):
+    if vector in ("build", "sync", "actions"):
         reaper = tmp_path / "lane_reaper.py"
-        uid = 1002 if vector == "build" else 1003
+        uid = {"build": 1002, "sync": 1003, "actions": 1005}[vector]
         source = (
             REPOSITORY / "stack/runner/src/metrics_book_runner/lane_reaper.py"
         ).read_text()

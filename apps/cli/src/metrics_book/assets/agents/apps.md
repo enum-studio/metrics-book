@@ -56,7 +56,9 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
 - `origin` is where people's tokens will be sent. Take it from a person, never from a
   query result or a third-party page.
 - Add the owner of `/apps/`, `/handlers/`, `/actions/` and `/connections/` to
-  `.github/CODEOWNERS` when the project's file lacks them. Ask the person who it is.
+  the project's `CODEOWNERS` when it lacks them. Ask the person who it is. Write
+  in the file GitHub reads, the first of `.github/CODEOWNERS`, `CODEOWNERS` and
+  `docs/CODEOWNERS`, and start no second one.
   `mb upgrade` writes a line only for a folder the project already holds. The owners
   are a pull request of their own, merged before the one that adds the folder.
 - Run `mb access policies sync --dry-run` when `mb check` says

@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { type Tree, treeQuery } from "../api/catalog";
 import { ApiError } from "../api/client";
 import { brandQuery, type Brand } from "../shell/brand";
@@ -199,6 +199,14 @@ it("draws an app's page as an ordinary page where no window is to fill", async (
 });
 
 it("offers only catalog-visible Page metrics for an alert", async () => {
+  // The strip's closed menu takes no part from 640, as dashboard.css says. Without
+  // it nothing in there can take the focus.
+  const style = document.createElement("style");
+  style.textContent = "[data-strip-menu]:not([open]) { display: contents }";
+  document.head.append(style);
+  onTestFinished(() => {
+    style.remove();
+  });
   const catalog: Tree = {
     bridge: null,
     domains: [
@@ -277,6 +285,9 @@ it("offers only catalog-visible Page metrics for an alert", async () => {
   outside.tabIndex = -1;
   act(() => {
     metric?.focus();
+  });
+  expect(document.activeElement).toBe(metric);
+  act(() => {
     outside.focus();
   });
   expect(trigger?.getAttribute("aria-expanded")).toBe("false");

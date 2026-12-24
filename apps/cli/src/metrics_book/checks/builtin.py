@@ -609,6 +609,7 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
                 f"tests/{name}.py"
                 for name in (
                     "action_lane_security_test",
+                    "action_worker_security_test",
                     "child_spawn_security_test",
                     "context_security_test",
                     "crontab_security_test",

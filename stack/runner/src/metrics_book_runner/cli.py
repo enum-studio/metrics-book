@@ -849,9 +849,9 @@ def worker(
     try:
         refuse_unsafe_configured_serving_directory()
         if with_scheduler:
-            from metrics_book_runner.sync_startup import sync_worker_command
+            from metrics_book_runner.sync_startup import delivery_commands
 
-            sync_command = sync_worker_command(project)
+            deliveries = delivery_commands(project)
         elif project.syncs and os.environ.get("MB_SYNC_ENABLED") == "1":
             prepare_sync_inputs(project.stack.warehouse)
     except ServingRefusalError as error:
@@ -873,8 +873,7 @@ def worker(
             enqueue_deploy_catalog(connection, git_sha)
         # The crontab only asks for runs; the worker child takes them.
         children = [["supercronic"], [sys.argv[0], "worker"]]
-        if sync_command is not None:
-            children.append(sync_command)
+        children.extend(deliveries)
         if feeds:
             children.append([sys.argv[0], "feeds-worker"])
         if os.environ.get("VICTORIAMETRICS_URL"):
@@ -1145,6 +1144,10 @@ def observe_schedules(
             time.sleep(interval)
 
 
+# How often the supervisor says again that a lane is still stopped.
+STOPPED_ALERT_SECONDS = 60
+
+
 def alert_lane(lane: Lane) -> None:
     try:
         typer.echo(f"mbr: {lane}_lane_stopped; cleanup required", err=True)
@@ -1156,6 +1159,10 @@ def alert_lane(lane: Lane) -> None:
         from metrics_book_runner.sync_monitoring import SyncHealth, report_sync_health
 
         report_sync_health(SyncHealth(now, now, False), os.environ, now)
+    elif lane == "actions":
+        from metrics_book_runner.sync_monitoring import report_action_lane
+
+        report_action_lane(os.environ, stopped=True)
     else:
         report(
             Outcome("chain", "", "failed", now, now, "build_lane_stopped"), os.environ
@@ -1182,21 +1189,16 @@ def sync_worker(
         str, typer.Option(help="Private uid-1003 dlt state file URI.")
     ],
 ) -> None:
-    """Run the core sync lane. Release preflight must authorize its startup."""
+    """Run the core sync lane, with notifications. Release preflight must authorize
+    its startup."""
     enter_lane("sync-worker")
     from metrics_book_runner.identity import is_worker
     from metrics_book_runner.sync_worker import work
 
     project = load_project()
-    from metrics_book.project.connection_operations import has_connection_actions
-
-    if (
-        not project.syncs
-        and not has_connection_actions(project.root)
-        and not any(
-            project.stack.notifications.get(channel) is True
-            for channel in ("email", "slack")
-        )
+    if not project.syncs and not any(
+        project.stack.notifications.get(channel) is True
+        for channel in ("email", "slack")
     ):
         return
     if not is_worker():
@@ -1208,6 +1210,30 @@ def sync_worker(
     except (Exception, LockLost) as error:
         # Driver diagnostics and CLI traceback locals may contain login values.
         typer.echo(f"mbr: sync_worker_stopped ({type(error).__name__})", err=True)
+        raise typer.Exit(code=1) from None
+
+
+@app.command("action-worker")
+def action_worker() -> None:
+    """Send what people and agents queued with actions, beside the syncs and never
+    behind them. Release preflight must authorize its startup."""
+    enter_lane("action-worker")
+    from metrics_book.project.connection_operations import has_connection_actions
+    from metrics_book_runner.identity import is_worker
+    from metrics_book_runner.sync_worker import work_actions
+
+    project = load_project()
+    if not has_connection_actions(project.root):
+        return
+    if not is_worker():
+        fail("action_worker_identity: use the checked Linux jobs runtime", code=1)
+    try:
+        work_actions(project)
+    except typer.Exit:
+        raise
+    except Exception as error:
+        # Driver diagnostics and CLI traceback locals may contain login values.
+        typer.echo(f"mbr: action_worker_stopped ({type(error).__name__})", err=True)
         raise typer.Exit(code=1) from None
 
 
@@ -1229,9 +1255,12 @@ def supervise(
     }
 
     def launch(argv: Sequence[str]) -> subprocess.Popen[bytes]:
-        if lanes[tuple(argv)] == "sync":
+        selected = lanes[tuple(argv)]
+        if selected in ("sync", "actions"):
             values = environments[tuple(argv)]
-            credentials = sync_credentials(values, worker=True)
+            credentials = sync_credentials(
+                values, worker=True, action=selected == "actions"
+            )
             return start_with_credentials(
                 lambda fd: [*argv, "--mb-sync-credentials-fd", str(fd)],
                 environment={k: v for k, v in values.items() if k not in credentials},
@@ -1246,27 +1275,29 @@ def supervise(
     stopped_lanes: dict[Lane, Sequence[str]] = {}
     parked_lanes: set[Lane] = set()
 
-    def park_sync(error: ValueError) -> None:
+    def park_refused(lane: Lane, error: ValueError) -> None:
         cause = (
             str(error) if STABLE_CODE.fullmatch(str(error)) else type(error).__name__
         )
-        typer.echo(f"mbr: sync_lane_launch_refused ({cause})", err=True)
-        parked_lanes.add("sync")
+        typer.echo(f"mbr: {lane}_lane_launch_refused ({cause})", err=True)
+        parked_lanes.add(lane)
 
     for argv in argvs:
         try:
             child = launch(argv)
         except ValueError as error:
-            if lanes[tuple(argv)] != "sync":
+            refused = lanes[tuple(argv)]
+            if refused not in ("sync", "actions"):
                 raise
-            stopped_lanes["sync"] = argv
-            park_sync(error)
-            alert_lane("sync")
+            stopped_lanes[refused] = argv
+            park_refused(refused, error)
+            alert_lane(refused)
             continue
         children[child.pid] = (child, argv)
     stopping = False
     stopped_helpers: dict[tuple[str, ...], float] = {}
     last_recovery = 0.0
+    alerted: dict[Lane, float] = {}
 
     def forward(signum: int, frame: FrameType | None) -> None:
         nonlocal stopping
@@ -1291,7 +1322,9 @@ def supervise(
             child, argv = ended
             child.returncode = os.waitstatus_to_exitcode(status)
             selected = lanes[tuple(argv)]
-            lane: Lane | None = selected if selected in ("build", "sync") else None
+            lane: Lane | None = (
+                selected if selected in ("build", "sync", "actions") else None
+            )
             if not stopping and lane is not None:
                 stopped_lanes[lane] = argv
                 alert_lane(lane)
@@ -1304,7 +1337,7 @@ def supervise(
                 # Non-lane helper exits retain the legacy standalone contract.
                 # In the jobs runtime they must not tear down a healthy lane.
                 has_lane = stopped_lanes or any(
-                    lanes[tuple(child)] in ("build", "sync")
+                    lanes[tuple(child)] in ("build", "sync", "actions")
                     for _, child in children.values()
                 )
                 if not has_lane or stopping:
@@ -1341,15 +1374,16 @@ def supervise(
                             Path(request_socket).unlink(missing_ok=True)
                         child = launch(argv)
                     except (OSError, ValueError) as error:
-                        if isinstance(error, ValueError) and lane != "sync":
+                        if isinstance(error, ValueError) and lane == "build":
                             raise
                         if isinstance(error, ValueError):
-                            park_sync(error)
+                            park_refused(lane, error)
                             continue
                         typer.echo("mbr: lane_restart_refused; retrying", err=True)
                         continue
                     children[child.pid] = (child, argv)
                     del stopped_lanes[lane]
+                    alerted.pop(lane, None)
                     with suppress(OSError):
                         typer.echo(
                             f"mbr: {lane} lane restarted after proven cleanup; "
@@ -1357,6 +1391,12 @@ def supervise(
                             err=True,
                         )
             last_recovery = time.monotonic()
+            for lane in stopped_lanes:
+                # Said once it can be lost, and only a lane that works says otherwise.
+                since = alerted.setdefault(lane, last_recovery)
+                if last_recovery - since >= STOPPED_ALERT_SECONDS:
+                    alert_lane(lane)
+                    alerted[lane] = last_recovery
         if stopping and not children:
             return 143
         time.sleep(0.05)

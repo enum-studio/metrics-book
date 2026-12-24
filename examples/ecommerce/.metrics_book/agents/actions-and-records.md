@@ -57,7 +57,7 @@ message per period that lists the values, not one per value.
 `stack.yml`. It gets only what role `viewer` sees, otherwise nothing at all.
 Anyone in the Slack channel can read it, guests of the workspace included, with
 or without an account, and posted numbers stay in Slack after access closes or
-more people join. Give `/alerts/` a review owner in `.github/CODEOWNERS`:
+more people join. Give `/alerts/` a review owner in the CODEOWNERS file GitHub reads:
 `mb check` warns when it has none. `mb check` refuses a channel on a
 restricted domain (`alerts.channel_closed`), a dataset with row rules
 (`alerts.channel_row_rule`) or a number or breakdown that a policy tag hides

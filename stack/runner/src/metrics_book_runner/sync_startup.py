@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+from collections.abc import Mapping
 
 import psycopg
 
@@ -26,7 +27,9 @@ from metrics_book_runner.sync_monitoring import observe_private_state
 from metrics_book_runner.sync_preview import SyncRefusedError
 
 
-def sync_worker_command(project: Project) -> list[str] | None:
+def delivery_commands(project: Project) -> list[list[str]]:
+    """The workers that send for this project: one for syncs and notifications, one for
+    actions, each only where it has work."""
     actions = has_connection_actions(project.root)
     notifications = {
         name
@@ -34,9 +37,9 @@ def sync_worker_command(project: Project) -> list[str] | None:
         if project.stack.notifications.get(channel) is True
     }
     if not project.syncs and not actions and not notifications:
-        return None
+        return []
     # `mb dev up` makes no login for the sender, so an action that sends would
-    # keep the whole worker from starting. Without the login nothing can be sent,
+    # keep the other workers from starting. Without the login nothing can be sent,
     # so a development stack with only such actions starts with no sender. A
     # deployed stack may have a loopback address too, behind a tunnel, so the
     # mark of the dev overlay is asked for as well.
@@ -53,26 +56,20 @@ def sync_worker_command(project: Project) -> list[str] | None:
             "SYNC_GRANT_DATABASE_URL, so what an action sends does not leave it. "
             "mb apps try <app> --queued delivers what goes to an app on this machine.\n"
         )
-        return None
-    credentials = sync_credentials(
-        lane_environment("sync", project, os.environ), worker=True
-    )
-    try:
-        credential_payload(credentials)
-    except CredentialPayloadTooLargeError as error:
-        largest = sorted(
-            credentials,
-            key=lambda name: (
-                -len(json.dumps({name: credentials[name]}).encode()),
-                name,
-            ),
-        )[:3]
-        raise SyncRefusedError(
-            SYNC_CREDENTIALS_TOO_LARGE,
-            value=error.size,
-            suggestion=SYNC_STARTUP_REFUSALS[SYNC_CREDENTIALS_TOO_LARGE][2]
-            + f" Largest credentials: {', '.join(largest)}.",
-        ) from None
+        return []
+    syncs = bool(project.syncs or notifications)
+    if syncs:
+        refuse_large_credentials(
+            sync_credentials(lane_environment("sync", project, os.environ), worker=True)
+        )
+    if actions:
+        refuse_large_credentials(
+            sync_credentials(
+                lane_environment("actions", project, os.environ),
+                worker=True,
+                action=True,
+            )
+        )
     if not is_worker() or os.environ.get("MB_SYNC_ENABLED") != "1":
         raise SyncRefusedError("sync.state_insecure")
     if os.environ.get("SYNC_DEFINITION_DIGEST") != definition_digest(project.root):
@@ -146,4 +143,27 @@ def sync_worker_command(project: Project) -> list[str] | None:
     uri = os.environ["SYNC_STATE_URI"]
     for sync in project.syncs:
         observe_private_state(uri, sync.name, ())
-    return [sys.argv[0], "sync-worker", "--state-uri", uri]
+    return [
+        *([[sys.argv[0], "sync-worker", "--state-uri", uri]] if syncs else []),
+        *([[sys.argv[0], "action-worker"]] if actions else []),
+    ]
+
+
+def refuse_large_credentials(credentials: Mapping[str, str]) -> None:
+    """Each worker gets its credentials over one pipe, which holds so much."""
+    try:
+        credential_payload(credentials)
+    except CredentialPayloadTooLargeError as error:
+        largest = sorted(
+            credentials,
+            key=lambda name: (
+                -len(json.dumps({name: credentials[name]}).encode()),
+                name,
+            ),
+        )[:3]
+        raise SyncRefusedError(
+            SYNC_CREDENTIALS_TOO_LARGE,
+            value=error.size,
+            suggestion=SYNC_STARTUP_REFUSALS[SYNC_CREDENTIALS_TOO_LARGE][2]
+            + f" Largest credentials: {', '.join(largest)}.",
+        ) from None

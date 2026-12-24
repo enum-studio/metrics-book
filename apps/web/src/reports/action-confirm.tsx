@@ -53,7 +53,7 @@ type Pending = Save & {
  *
  * The api is asked first, and the script waits: one dialog has what the row is
  * called, the values of it that go with an action with `from_row`, and that a delete
- * deletes. A row the person may not see is refused, and nobody is asked. One they may
+ * deletes, also one on no row. A row the person may not see is refused, and nobody is asked. One they may
  * not do it on is said in the api's words, with nothing to confirm. A second dialog
  * comes only where the press found something else than was shown. `asker` is the
  * label of the app that asks, where one does. `dialog` must be rendered.

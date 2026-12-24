@@ -123,8 +123,8 @@ if {postgres!r}:
         warehouse=replace(project.stack.warehouse,type='postgres')))
 sync_startup.ADAPTERS = ({DESCRIPTOR!r},) if sys.argv[1] == 'adapter' else ()
 try:
-    result=sync_startup.sync_worker_command(project)
-    assert result is not None and 'sync-worker' in result
+    [result]=sync_startup.delivery_commands(project)
+    assert 'sync-worker' in result
     if not {postgres!r}:
         import struct
         acl = os.getxattr('/data/marts', 'system.posix_acl_access')

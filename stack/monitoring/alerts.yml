@@ -34,6 +34,13 @@ groups:
       - alert: metrics_book_queue_stale
         expr: metrics_book_queue_oldest_seconds > 600
         for: 2m
+      - alert: metrics_book_action_lane_stopped
+        # 1 when the lane stops and each minute while it stays stopped, 0 each minute
+        # while it works. The last word of the past day counts.
+        expr: last_over_time(metrics_book_action_lane_stopped[1d]) == 1
+        for: 2m
+        annotations:
+          summary: "No action sends: the action lane stopped and did not start again"
       - alert: metrics_book_disk_free_low
         expr: metrics_book_disk_free_ratio < 0.1
         for: 2m

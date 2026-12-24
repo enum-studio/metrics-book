@@ -321,6 +321,20 @@ def report_sync_health(
         )
 
 
+def report_action_lane(environ: Mapping[str, str], *, stopped: bool) -> None:
+    """A gauge of its own: the sync lane reports on every pass and would clear a
+    stopped action lane from one they shared."""
+    if origin := environ.get("VICTORIAMETRICS_URL"):
+        send(
+            "VICTORIAMETRICS_URL",
+            origin,
+            path="/api/v1/import/prometheus",
+            content='metrics_book_action_lane_stopped{job="actions"} '
+            f"{int(stopped)}\n",
+            headers=monitoring_headers(environ),
+        )
+
+
 @contextmanager
 def local_sync_status(
     connection: Connection, state_uri: str, *, origin: str

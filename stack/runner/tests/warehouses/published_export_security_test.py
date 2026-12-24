@@ -786,8 +786,8 @@ def test_database_timeouts_cannot_stop_the_sync_startup_probe(
                 try:
                     with monkeypatch.context() as patched:
                         patched.setattr(psycopg, "connect", recording_connect)
-                        command = sync_startup.sync_worker_command(project)
-                    assert command is not None, setting
+                        commands = sync_startup.delivery_commands(project)
+                    assert [each[1] for each in commands] == ["sync-worker"], setting
                     assert len(reader_options) == 1, setting
                     # The probe bounds statements; only this default stays on.
                     expected = "1500ms" if setting == "statement_timeout" else "0"

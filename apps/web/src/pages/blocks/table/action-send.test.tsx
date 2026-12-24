@@ -98,6 +98,18 @@ it("says of a send delivered on this computer that the server did not send it", 
   expect(html({ status: "done", effect: "all" })).not.toContain(here);
 });
 
+it("says of a send that waited too long for the sender that nothing was sent", () => {
+  const advice = "Nothing was sent: it waited too long for the sender.";
+  const markup = html({
+    status: "failed",
+    reason: "grant_expired",
+    effect: "none",
+    advice,
+  });
+  expect(heading(markup)).toBe("Nothing was done");
+  expect(markup).toContain(advice);
+});
+
 it("says the handler's own message in place of the advice", () => {
   const markup = html({
     status: "failed",

@@ -348,9 +348,9 @@ def test_the_child_holds_its_own_signing_key_and_no_other(root: Path) -> None:
     child = action_environment(project, "purchasing", source)
     assert child == {KEY: SECRET, "SYNC_GRANT_DATABASE_URL": "synthetic_grant"}
     assert sync_credentials(child, action=True) == child
-    supervisor = lane_environment("sync", project, source)
-    assert {KEY, other, "PUBLIC_BASE_URL", "APP_ORIGINS"} <= supervisor.keys()
-    for lane in ("build", "feeds", "observer", "scheduler"):
+    worker = lane_environment("actions", project, source)
+    assert worker.keys() == source.keys() - {"DATABASE_URL"} | {"MB_LANE"}
+    for lane in ("build", "sync", "feeds", "observer", "scheduler"):
         assert not {KEY, other} & lane_environment(lane, project, source).keys()
 
 
@@ -387,7 +387,7 @@ def test_only_a_send_to_an_app_is_told_where_this_stack_is(
         "stop_other_processes",
         lambda **_: SimpleNamespace(quiescent=True),
     )
-    assert sync_worker.run_action(SimpleNamespace(root=root), "state")
+    assert sync_worker.run_action(SimpleNamespace(root=root))
     deployment = {
         "PUBLIC_BASE_URL": f"{STACK}/",
         "APP_ORIGINS": "purchasing=https://staging.example.com",

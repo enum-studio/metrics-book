@@ -409,7 +409,8 @@ it("starts a listed action from nothing without a key, after the same dialog", a
   ).resolves.toEqual({ id: ORDER, status: "pending" });
   const body = { fields: { title: "Example Supplier" } };
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
-    { name: "add_supplier", body },
+    // Asks the api about it for the shell's dialog, also without a key.
+    { name: "add_supplier", body, look: expect.any(Function) as unknown },
     expect.any(AbortSignal),
   );
   expect(post).toHaveBeenCalledTimes(1);

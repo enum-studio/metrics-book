@@ -168,7 +168,7 @@ def test_non_linux_keeps_inherited_zero_hard_limit() -> None:
     assert result.returncode == 0, result.stderr.decode()
 
 
-@pytest.mark.parametrize("uid", [0, 1000, 1001, 1002, 1003])
+@pytest.mark.parametrize("uid", [0, 1000, 1001, 1002, 1003, 1004, 1005])
 def test_linux_refuses_zero_hard_core_limit_at_every_uid(uid: int) -> None:
     result = subprocess.run(
         [
@@ -550,3 +550,62 @@ except Exit as stopped:
             if child.poll() is None:
                 child.kill()
                 child.wait(timeout=20)
+
+
+def test_a_sender_takes_its_settings_from_the_image() -> None:
+    """They are set before the database driver is loaded."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            """
+import os, sys, tempfile
+from metrics_book_runner import protection
+assert not {'psycopg', 'psycopg_binary'} & sys.modules.keys()
+protection.without_private_directory()
+assert {name: os.environ[name] for name in protection.SENDER_LIBRARY_PATHS} == {
+    'HOME': '/nonexistent',
+    'TMPDIR': '/nonexistent',
+    'OPENSSL_CONF': '/dev/null',
+    'OPENSSL_MODULES': '/nonexistent',
+    'OPENSSL_ENGINES': '/nonexistent',
+    'SSL_CERT_FILE': '/etc/ssl/certs/ca-certificates.crt',
+    'SSL_CERT_DIR': '/etc/ssl/certs',
+    'PGGSSENCMODE': 'disable',
+}
+assert tempfile.gettempdir() == '/nonexistent'
+import metrics_book_runner.action_lane
+# The sender loads none of these.
+assert not {'dlt', 'duckdb', 'dbt'} & sys.modules.keys()
+""",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("uid", [0, 1000, 1001, 1002, 1004])
+def test_no_other_user_counts_as_a_protected_sender(
+    monkeypatch: pytest.MonkeyPatch, uid: int
+) -> None:
+    monkeypatch.setattr(protection.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(protection.os, "getuid", lambda: uid)
+    monkeypatch.setattr(protection.os, "getgid", lambda: uid)
+    for asked in (uid, protection.SYNC_UID, protection.ACTION_UID):
+        with pytest.raises(ValueError, match="sync_identity"):
+            protection.protect_sync_process(asked)
+
+
+@pytest.mark.parametrize("uid,asked", [(1003, 1005), (1005, 1003)])
+def test_one_senders_user_never_passes_for_the_other(
+    monkeypatch: pytest.MonkeyPatch, uid: int, asked: int
+) -> None:
+    monkeypatch.setattr(protection.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(protection.os, "getuid", lambda: uid)
+    monkeypatch.setattr(protection.os, "getgid", lambda: uid)
+    with pytest.raises(ValueError, match="sync_identity"):
+        protection.protect_sync_process(asked)

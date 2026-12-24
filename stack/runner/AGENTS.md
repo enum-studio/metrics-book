@@ -52,7 +52,9 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   recorded as `skipped`. Requests come from `job_request`, taken with
   `for update skip locked`. The api never calls into this container.
   The separate sync lane excludes build requests and holds its own locks;
-  publish never waits for delivery. issue 16 owns activation and the end-to-end
+  publish never waits for delivery. Actions have a third lane (`mbr action-worker`,
+  `sync_worker.work_actions`) with its own lock: a send never waits for a sync, and
+  one worker makes all sends. issue 16 owns activation and the end-to-end
   proofs carried to it; issue 17 owns the combined integration proof.
 - **Exports use the API authorization service.** Cerbos and transactional
   `audit_event` precede reading one published generation through `Warehouse`.
@@ -76,7 +78,7 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   never stored or logged. An action's handler (`handler_lane.py`) asks for up to its
   `limits.calls` calls over a pipe, and each goes through `DeclaredAction.operation` and
   this sender, with the call's own time and size from `limits` and 1 MiB back. Its process
-  is uid 1004, started only by `identity.start_handler`; no secret, uncleaned answer or
+  is uid 1004, started only by `identity.start_handler`, and the sender is uid 1005; no secret, uncleaned answer or
   other descriptor may reach it. Notifications bind only the core's fixed Resend and Slack endpoints.
   An alert message is the api's rendering: the lane refuses any payload outside
   a whitelist of plain-text Slack blocks and tagged email text, then adds only
@@ -154,10 +156,11 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   destination names to that sync; other kinds and syncs receive none.
   dlt owns checkpoints and pending state, never a second delivery ledger.
 - Cleanup targets descendants, then uses capability-free per-uid reapers:
-  build 1000 and renderer 1002, sync 1003. Only those reapers may broadcast
+  build 1000 and renderer 1002, sync 1003, actions 1005 and handler 1004. No uid is
+  in two lanes. Only those reapers may broadcast
   inside the container, with the initial-host-PID-namespace guard. A failed lane
   retains its locks until quiescent and alerts; supervisor recovery preserves
-  the peer lane. Never use privileged broadcasts or a shared-container restart
+  the peer lanes. Never use privileged broadcasts or a shared-container restart
   as lane recovery. Trusted in-process project jobs still hold worker authority.
 - Prune has warehouse-owner DROP power. Only reviewed warehouse_drops.yml
   entries permit a drop, with quoted RESTRICT statements and one transaction
