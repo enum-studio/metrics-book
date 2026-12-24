@@ -22,7 +22,6 @@ export const SELF_CHECK = "access_sensitive_self_check";
 /** The most people one preview asks Cerbos about, and administrators it names. */
 const PEOPLE_MOST = 200;
 const NAMES_MOST = 20;
-const UNNAMED = "An administrator";
 const RULE =
   "Nobody gives a sensitive permission to themselves while another administrator could.";
 
@@ -47,6 +46,11 @@ const opens = z
   .describe(
     "What they may do after the change and not before, as the policies decide it for this person: sensitive ones first, then those that write.",
   );
+const unnamed = z
+  .number()
+  .int()
+  .nonnegative()
+  .describe("How many more have no name of their own here, only an address.");
 export const accessPreview = z
   .object({
     people: z
@@ -101,11 +105,28 @@ export const accessPreview = z
         message: z.string(),
         administrators: z
           .array(z.string())
-          .describe("The display names of those who could make the change."),
+          .describe(
+            "The display names of those who could make the change, at most 20.",
+          ),
+        unnamed,
       })
       .nullable()
       .describe(
         "Set when the change would be refused, because it gives you a sensitive permission.",
+      ),
+    suspended: z
+      .object({
+        message: z.string(),
+        administrators: z
+          .array(z.string())
+          .describe(
+            "The display names of those who were suspended, at most 20.",
+          ),
+        unnamed,
+      })
+      .nullable()
+      .describe(
+        "Set when the change is allowed only because administrators who could have made it were suspended in the last 24 hours. The audit and the owner's notice of a gain the change makes at once say so too.",
       ),
   })
   .meta({ id: "AccessPreview" });
@@ -122,6 +143,7 @@ const drawn = z.object({
   gains: z.array(z.object({ app: z.string() })),
   refused: z.boolean(),
   admins: z.array(z.string()),
+  suspended: z.array(z.string()),
   people: z.array(
     z.object({
       id: z.string(),
@@ -136,28 +158,47 @@ type Drawn = z.infer<typeof drawn>;
 type Grant = z.infer<typeof grantShape>;
 type Client = Pick<PoolClient, "query">;
 
-/** Display names, never an address; who has none counts as one of them, unnamed. */
-const displayNames = (names: readonly string[]) =>
-  names.slice(0, NAMES_MOST).map((name) => ownName(name) ?? UNNAMED);
+/** Display names, never an address, and how many have none. */
+const displayNames = (names: readonly string[]) => {
+  const own = names.flatMap((name) => ownName(name) ?? []);
+  return {
+    administrators: own.slice(0, NAMES_MOST),
+    unnamed: names.length - own.length,
+  };
+};
+type Named = ReturnType<typeof displayNames>;
 
-const selfMessage = (names: readonly string[]) =>
-  `This gives you a sensitive permission, so another administrator must make the change: ${names.join(", ")}.`;
+const list = new Intl.ListFormat("en-GB");
+/** The named first, then how many more there are. */
+const inWords = ({ administrators, unnamed }: Named) =>
+  administrators.length === 0
+    ? `${String(unnamed)} without a name`
+    : list.format([
+        ...administrators,
+        ...(unnamed > 0 ? [`${String(unnamed)} more without a name`] : []),
+      ]);
+
+const selfMessage = (who: Named) =>
+  `This gives you a sensitive permission, so another administrator must make the change: ${inWords(who)}.`;
+
+const suspendedMessage = (who: Named) =>
+  `This gives you a sensitive permission. It would be refused, had these administrators not been suspended in the last 24 hours: ${inWords(who)}.`;
 
 /** The refusal, with the names of who could make the change. Call it after the rollback. */
 export async function selfRefusal(client: Client, person: string) {
   const { rows } = await client.query<{ name: string }>(
-    "select name from access_other_admins($1) limit $2",
-    [person, NAMES_MOST],
+    "select name from access_other_admins($1)",
+    [person],
   );
-  const names = displayNames(rows.map(({ name }) => name));
+  const who = displayNames(rows.map(({ name }) => name));
   return new ServiceError(
     409,
     "access.sensitive_self",
-    selfMessage(names),
+    selfMessage(who),
     undefined,
     {
       field: "administrators",
-      value: names.join(", "),
+      value: inWords(who),
       rule: RULE,
       suggestion: "Ask one of them to make this change.",
     },
@@ -255,7 +296,7 @@ export function createAccessPreview({
 
   /** What it means, asked of Cerbos once the database has let go. */
   const explain = async ({
-    drawn: { rule, invited, gains, refused, admins, people },
+    drawn: { rule, invited, gains, refused, admins, suspended, people },
     owners,
   }: Awaited<ReturnType<typeof draw>>): Promise<
     z.infer<typeof accessPreview>
@@ -308,7 +349,8 @@ export function createAccessPreview({
           .flatMap(({ opens }) => opens),
       ].flatMap(({ app, sensitive }) => (sensitive ? [app] : [])),
     );
-    const administrators = displayNames(admins);
+    const could = displayNames(admins);
+    const away = displayNames(suspended);
     const first = ({ opens }: (typeof answered)[number]) =>
       opens[0] === undefined ? 4 : RANK(opens[0]);
     return {
@@ -327,10 +369,14 @@ export function createAccessPreview({
       refused: refused
         ? {
             code: "access.sensitive_self",
-            message: selfMessage(administrators),
-            administrators,
+            message: selfMessage(could),
+            ...could,
           }
         : null,
+      suspended:
+        suspended.length > 0
+          ? { message: suspendedMessage(away), ...away }
+          : null,
     };
   };
   return { draw, explain };

@@ -3194,11 +3194,21 @@ export interface components {
       }[];
       /** @description Set when the change would be refused, because it gives you a sensitive permission. */
       refused: {
-        /** @description The display names of those who could make the change. */
+        /** @description The display names of those who could make the change, at most 20. */
         administrators: string[];
         /** @constant */
         code: "access.sensitive_self";
         message: string;
+        /** @description How many more have no name of their own here, only an address. */
+        unnamed: number;
+      } | null;
+      /** @description Set when the change is allowed only because administrators who could have made it were suspended in the last 24 hours. The audit and the owner's notice of a gain the change makes at once say so too. */
+      suspended: {
+        /** @description The display names of those who were suspended, at most 20. */
+        administrators: string[];
+        message: string;
+        /** @description How many more have no name of their own here, only an address. */
+        unnamed: number;
       } | null;
       /** @description The owners told in their inbox that somebody gained a sensitive permission of their app. */
       told: {
@@ -19770,6 +19780,8 @@ export interface operations {
                   permission: string;
                   permission_label: string;
                   read_at: string | null;
+                  suspended: (string | null)[];
+                  suspended_count: number;
                 }
             )[];
             unread_count: number;

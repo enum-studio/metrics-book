@@ -47,6 +47,8 @@ These are the required keys, with `description` as the one optional line.
   When somebody gains a sensitive one, the audit records it and the person whose
   address is `owner` is told in their inbox, if they can sign in. An administrator
   cannot give one to themselves while another could (`access.sensitive_self`).
+  Where only a suspension in the last 24 hours lets it pass, the audit and the
+  owner's notice name who was suspended.
   `--preview` on `mb access assignments create` and its like says it all before.
 - **Origin.** `https`, one exact public host name, with no port, path or user
   name. Two apps never share one, nor an app and a frontend in `access/apps.yml`.

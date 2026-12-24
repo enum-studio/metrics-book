@@ -107,6 +107,11 @@ export const changePause = ({ kind, name, reason }: PauseChange) => {
 export const changeAccess = (change: AccessChange) =>
   read(api.POST("/api/v1/admin/access/changes", { body: change }));
 
+export type AccessPreview = components["schemas"]["AccessPreview"];
+/** What a change would open, and who hears of it. The database takes it back. */
+export const previewAccess = (change: AccessChange) =>
+  read(api.POST("/api/v1/admin/access/changes/preview", { body: change }));
+
 export const testAccess = (email: string) =>
   read(api.POST("/api/v1/admin/access-test", { body: { email } }));
 

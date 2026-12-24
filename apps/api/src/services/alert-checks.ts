@@ -202,6 +202,12 @@ export const accessNotificationShape = z.object({
   by: z.string().nullable(),
   /** An administrator's change, a sign-in that met a rule, or a deployed file or policy. */
   cause: z.enum(["change", "sign_in", "reading"]),
+  /**
+   * The administrators without whose suspension in the 24 hours before it the change would
+   * have been refused, at most 20 names. Null is somebody without a name here.
+   */
+  suspended: z.array(z.string().nullable()),
+  suspended_count: z.number().int(),
   /** What happened, in one sentence. */
   message: z.string(),
   created_at: z.string(),
@@ -215,8 +221,32 @@ const storedGain = accessNotificationShape
     permission_label: true,
     count: true,
     cause: true,
+    suspended_count: true,
   })
-  .extend({ people: z.array(z.string()), by: z.string().nullable() });
+  .extend({
+    people: z.array(z.string()),
+    by: z.string().nullable(),
+    suspended: z.array(z.string()),
+  });
+/** At most three names and how many others, or the number of `ones` where nobody has a name. */
+function counted(
+  names: readonly (string | null)[],
+  count: number,
+  [one, ones]: readonly [string, string],
+) {
+  const named = names.flatMap((name) => name ?? []).slice(0, 3);
+  const others = count - named.length;
+  return named.length === 0
+    ? `${String(count)} ${count === 1 ? one : ones}`
+    : [
+        ...named,
+        ...(others > 0
+          ? [`${String(others)} ${others === 1 ? "other" : "others"}`]
+          : []),
+      ]
+        .join(", ")
+        .replace(/, ([^,]*)$/u, " and $1");
+}
 function gainMessage(told: {
   people: readonly (string | null)[];
   count: number;
@@ -224,26 +254,20 @@ function gainMessage(told: {
   permission_label: string;
   by: string | null;
   cause: z.infer<typeof storedGain>["cause"];
+  suspended: readonly (string | null)[];
+  suspended_count: number;
 }) {
-  const named = told.people.flatMap((name) => name ?? []).slice(0, 3);
-  const others = told.count - named.length;
-  const who =
-    named.length === 0
-      ? `${String(told.count)} ${told.count === 1 ? "person" : "people"}`
-      : [
-          ...named,
-          ...(others > 0
-            ? [`${String(others)} ${others === 1 ? "other" : "others"}`]
-            : []),
-        ]
-          .join(", ")
-          .replace(/, ([^,]*)$/u, " and $1");
+  const who = counted(told.people, told.count, ["person", "people"]);
   const how = {
     change: `${told.by ?? "An administrator"} changed their access.`,
     sign_in: "They signed in, and a rule or an invitation gives it.",
     reading: "The project's files and policies give it.",
   }[told.cause];
-  return `${who} can now do this in ${told.app_label}: ${told.permission_label}. ${how}`;
+  const suspended =
+    told.suspended_count === 0
+      ? ""
+      : ` ${counted(told.suspended, told.suspended_count, ["administrator", "administrators"])} ${told.suspended_count === 1 ? "was" : "were"} suspended shortly before.`;
+  return `${who} can now do this in ${told.app_label}: ${told.permission_label}. ${how}${suspended}`;
 }
 /**
  * One entry of the inbox: the rows of one alert rule, period, metric and
@@ -575,10 +599,13 @@ export function createNotifications(
                   await pool.query<{ id: string; name: string }>(
                     `select id,name from "user" where id=any($1)`,
                     [
-                      [...gains.values()].flatMap(({ people, by }) => [
-                        ...people,
-                        ...(by === null ? [] : [by]),
-                      ]),
+                      [...gains.values()].flatMap(
+                        ({ people, by, suspended }) => [
+                          ...people,
+                          ...suspended,
+                          ...(by === null ? [] : [by]),
+                        ],
+                      ),
                     ],
                   )
                 ).rows.map(({ id, name }) => [id, ownName(name)] as const),
@@ -611,6 +638,7 @@ export function createNotifications(
               const told = {
                 ...gain,
                 people: gain.people.map((id) => names.get(id) ?? null),
+                suspended: gain.suspended.map((id) => names.get(id) ?? null),
                 by: gain.by === null ? null : (names.get(gain.by) ?? null),
               };
               return accessNotificationShape.parse({
