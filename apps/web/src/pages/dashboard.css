@@ -493,12 +493,12 @@
     visibility: visible;
   }
 
-  /* What an export says while it works or why it was refused, and why Save
-     failed, is a notice like the one after Save: in the box it would widen the
+  /* What an export says while it works or why it was refused, its file's link,
+     and why Save failed, is a notice like the one after Save: in the box it would widen the
      buttons over the chips, or fold them and it with them. */
   [data-strip-menu]:not([open])
     :is(
-      [data-export-menu] > :is([role="status"], [role="alert"]),
+      [data-export-menu] > :is([role="status"], [role="alert"], a[download]),
       .saved-fail
     ) {
     position: fixed;
@@ -522,7 +522,7 @@
   .page-controls:has(
     [data-strip-menu]:not([open])
       :is(
-        [data-export-menu] > :is([role="status"], [role="alert"]),
+        [data-export-menu] > :is([role="status"], [role="alert"], a[download]),
         .saved-fail,
         .saved-undo:not(:empty)
       )

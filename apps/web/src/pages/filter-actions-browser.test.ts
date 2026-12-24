@@ -281,6 +281,18 @@ const EXPORTS = [
       });
     },
   },
+  {
+    state: "ready",
+    role: "link",
+    text: "Download PDF",
+    exporting: (route: Route) => {
+      void route.fulfill({
+        status: 200,
+        contentType: "application/pdf",
+        body: "x",
+      });
+    },
+  },
 ] as const;
 
 it.each(
