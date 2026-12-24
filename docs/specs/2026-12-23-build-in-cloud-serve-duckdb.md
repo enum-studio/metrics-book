@@ -643,7 +643,9 @@ Everything else about the move uses what exists:
 An earlier version of this section had a command of its own, `mb ops move-warehouse`, with
 `--plan` and a `--compare` that built the branch without publishing it. `mb check` and
 `mb verify` answer the same two questions, so neither is built. What is given up: a wrong
-number is found just after the switch, and not before it.
+number is found just after the switch, and not before it. `mb verify` compares almost
+exactly, so it also lists amounts that moved only in their last decimals. The guide says
+to read the two values it prints.
 
 **The job.** `mbr run copy_raw` runs on the host, like `mbr run chain`, under the same
 build lock. `--args '{"plan": true}'` lists each table with its rows and bytes and what
