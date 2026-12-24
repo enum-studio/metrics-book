@@ -10,6 +10,9 @@
 # there, "" or [] where it does not apply:
 #   kind    dataset, page, report, policy_tag, action, app, app_permission, ...
 #   name    its name, such as ecommerce_sales or sales/overview
+#   action  the name of the action the question is for, such as remove_order.
+#           R.attr.action == "remove_order" holds on every question of it, and
+#           kind and name stay those of the thing asked about
 #   app     the app it belongs to
 #   does    what an action does, such as read, update or delete
 #   tags    a dataset's tags without its labels, and a policy tag's own name

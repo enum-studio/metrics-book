@@ -22,6 +22,7 @@ resources:
     attr:
       kind: dataset
       name: ecommerce_sales
+      action: ""
       app: ""
       does: ""
       tags: ["domain:sales"]
@@ -33,6 +34,7 @@ resources:
     attr:
       kind: page
       name: sales/overview
+      action: ""
       app: ""
       does: ""
       tags: []
@@ -44,6 +46,7 @@ resources:
     attr:
       kind: policy_tag
       name: pii
+      action: ""
       app: ""
       does: ""
       tags: [pii]
@@ -55,6 +58,7 @@ resources:
     attr:
       kind: action
       name: approve_order
+      action: approve_order
       app: purchasing
       does: update
       tags: []
