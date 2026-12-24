@@ -11,8 +11,10 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+import yaml
 
 SCRIPTS = Path(__file__).resolve().parents[4] / "stack/dev"
+DEMO_SH = SCRIPTS / "demo.sh"
 APP = "https://orders.example.com"
 KEY = "whsec_c3RhbmQtaW4ta2V5"
 
@@ -329,6 +331,37 @@ def test_an_app_that_cannot_be_started_stops_the_deploy(demo: Demo, fails: str) 
     assert done.returncode == 1 and "the app of" in done.stderr
     assert demo.caddyfile.read_text() == "old\n"
     assert not (demo.root / "live").exists()
+    # What it left goes with a retire.
+    (demo.stubs / "fail").unlink()
+    retires(demo)
+
+
+def retires(demo: Demo) -> None:
+    [stack] = demo.root.iterdir()
+    before = len(demo.calls.read_text())
+    gone = demo.run("retire", str(stack))
+    assert gone.returncode == 0, gone.stderr
+    calls = demo.calls.read_text()[before:]
+    name = f"metrics-book-demo-orders-{stack.name}"
+    for removed in (
+        f"docker rm --force {name}",
+        f"docker network rm {name}",
+        f"docker image rm {name.lower()}",
+    ):
+        assert removed in calls
+    assert not stack.exists()
+
+
+def test_the_apps_subnet_is_none_of_the_stacks_own() -> None:
+    overlay = yaml.safe_load((SCRIPTS / "compose.dev.yml").read_text())
+    taken = {
+        config["subnet"].rsplit("}", 1)[1]
+        for network in overlay["networks"].values()
+        for config in network["ipam"]["config"]
+    }
+    assert len(taken) == 13
+    [last] = re.findall(r"subnet=10\..*(\.\d+/28)$", DEMO_SH.read_text(), flags=re.M)
+    assert last not in taken
 
 
 def test_a_checkout_whose_top_is_unknown_stops_the_deploy(demo: Demo) -> None:
@@ -338,6 +371,7 @@ def test_a_checkout_whose_top_is_unknown_stops_the_deploy(demo: Demo) -> None:
 
     assert done.returncode == 1 and "did not build" in done.stderr
     assert demo.caddyfile.read_text() == "old\n"
+    retires(demo)
 
 
 @pytest.mark.parametrize("key", [None, "", KEY])

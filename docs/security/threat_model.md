@@ -16382,7 +16382,8 @@ sign-in. It says that they are a guest, and nothing about a person.
   privileges, one CPU, no volume and none of the stack's networks. It is alone on a bridge network
   of its own with traffic between containers off, so a taken-over app reaches no container there
   and none reaches it. The network is not internal: the internet stays reachable, and so do the
-  host's own open ports, those other containers publish beyond loopback among them.
+  host's own open ports, those other containers publish beyond loopback among them, any private
+  network the host is on and a cloud host's metadata address. The scripts filter none of these.
   The signing key is made for one stack.
   It is in the stack's `.env.local` (mode 0600), so in the environment of the api and jobs
   containers, and in `app.key` (mode 0600, owned by the app's user), which the app's container

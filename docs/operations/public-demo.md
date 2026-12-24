@@ -112,8 +112,9 @@ A deploy with the setting:
   with a read-only file system, no capabilities, no new privileges, 256 MiB, one CPU at 1024 shares, a limit of 128 processes,
   no core dump past one byte, no volume and none of the stack's networks. It takes 50 connections, 16 KiB a request and five seconds to send one;
 - gives that container a bridge network of its own, with traffic between containers off and the stack's fourteenth `/28`
-  (`10.x.y.208/28`). The network is not internal, for the app reads the demo's public keys, so the internet and the host's
-  open ports stay reachable from it;
+  (`10.x.y.208/28`). The network is not internal, for the app reads the demo's public keys, so what stays
+  reachable from it is the internet, the host's open ports, any private network the host is on and a cloud host's metadata
+  address (`169.254.169.254`). Rules in `DOCKER-USER` can close the last two;
 - writes `APP_ORIGINS` for the api and the jobs service, and the app's host into the same Caddyfile as the demo's;
 - starts the stack's own monitoring, which the sender asks for before it starts;
 - opens the sender's login, for the role `sync_grant_consumer` alone.
@@ -162,51 +163,59 @@ Steps 1 and 2 need the edge, so do them after the first deploy.
    docker exec demo-edge caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
    ```
 
-2. A forged address is not believed. From a machine outside Cloudflare, run this against the server's own address until it
-   answers 429. Then run it again with other values in both headers. It still answers 429:
+2. A forged address is not believed. From a machine outside Cloudflare, ask the server's own address 500 times, each time
+   under another name for yourself. The last line counts the answers, and some are 429. Only 200 means that the forged
+   addresses were believed, or that the 500 took longer than a minute:
 
    ```bash
-   curl -ks -o /dev/null -w '%{http_code}\n' --resolve demo.example.com:443:192.0.2.10 \
-     -H 'X-Forwarded-For: 198.51.100.1' -H 'Cf-Connecting-Ip: 198.51.100.1' https://demo.example.com/api/v1/me
+   for i in $(seq 500); do curl -ks -o /dev/null -w '%{http_code}\n' --resolve demo.example.com:443:192.0.2.10 \
+     -H "X-Forwarded-For: 198.51.100.$((i % 250))" -H "Cf-Connecting-Ip: 198.51.100.$((i % 250))" \
+     https://demo.example.com/api/v1/me & [ $((i % 20)) -ne 0 ] || wait; done | sort | uniq -c
    ```
 
-3. The app reaches the demo's public keys and no container. `docker network inspect` and `docker inspect` give the
-   addresses of the stack's containers. The first command prints `200`, the second fails for each address and port:
+3. The app reaches the demo's public keys, and no container at the container's own address. The first command prints `200`.
+   The second prints `connected` for an address that must answer, so the test itself works: the app's own gateway
+   (`10.x.y.209`) and a port that `ss -ltn` shows open on every address, such as 443. Then run it for each container of the
+   stack, and for one on another stack's network, at the addresses `docker inspect` gives. Each prints `blocked`:
 
    ```bash
    docker exec APP node -e "fetch('https://demo.example.com/api/auth/jwks').then(r => console.log(r.status))"
-   docker exec APP node -e "require('net').connect(5432, '10.x.y.66').setTimeout(3000, () => process.exit(1)).on('connect', () => process.exit(0))"
+   docker exec APP node -e "const s = require('net').connect(5432, '10.x.y.66'); const say = (w) => { console.log(w); process.exit(); }; s.setTimeout(3000, () => say('blocked')).on('error', () => say('blocked')).on('connect', () => say('connected'))"
    ```
 
-4. The limits hold after a restart. This prints `268435456 1000000000 1024 128` and a core limit of 1:
+   Whatever `ss -ltn` lists on another address than `127.0.0.1` the app reaches through the host, the edge among them.
+
+4. The limits are in force, now and after a restart of the container or, where the host's other work allows it, of Docker.
+   This prints `268435456`, `100000 100000`, `128` and a core limit of 1 byte, which `sh` shows as 0 or 1:
 
    ```bash
-   docker restart APP
-   docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.CpuShares}} {{.HostConfig.PidsLimit}} {{json .HostConfig.Ulimits}}' APP
+   docker exec APP sh -c 'cd /sys/fs/cgroup && cat memory.max cpu.max pids.max; grep "core file" /proc/1/limits'
    ```
 
-5. The monitors keep 3 days and have no host port. The first command shows `-retentionPeriod=3d`, the second prints
-   nothing under `PORTS` that names a host address:
+5. The monitors keep 3 days and have no host port. The first command shows `-retentionPeriod=3d`, the second two
+   running containers, and no host address beside either:
 
    ```bash
    docker inspect -f '{{json .Config.Cmd}}' PROJECT-victoriametrics-1
    docker ps --filter name=PROJECT-victoriametrics --filter name=PROJECT-gatus --format '{{.Names}} {{.Ports}}'
    ```
 
-6. Of the three delivery roles only `sync_grant_consumer` can log in. The first row ends in `t`, the other two in `f`:
+6. Of the three delivery roles only `sync_grant_consumer` can log in. The first row says `t`, the other two `f`:
 
    ```bash
    docker exec --user postgres PROJECT-postgres-1 psql -U postgres -d metrics_book -c \
-     "select rolname, rolcanlogin from pg_roles where rolname in ('sync_grant_consumer', 'sync_result_writer', 'warehouse_export_reader')"
+     "select rolname, rolcanlogin from pg_roles where rolname in ('sync_grant_consumer', 'sync_result_writer', 'warehouse_export_reader') order by rolname"
    ```
 
 7. `retire` leaves nothing and touches no second stack. Note a second stack's containers, then `retire DIR`. The first
-   three commands print nothing, and the second stack's containers are as before:
+   four commands print nothing, `ls` finds no folder, and the second stack's containers are as before:
 
    ```bash
    docker ps -a --filter label=com.docker.compose.project=PROJECT
    docker network ls --filter label=com.docker.compose.project=PROJECT
    docker volume ls --filter label=com.docker.compose.project=PROJECT
+   docker image ls --quiet "$(tr '[:upper:]' '[:lower:]' <<< APP)"
+   ls DIR
    docker ps -a
    ```
 
