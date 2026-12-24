@@ -41,8 +41,12 @@ it("answers for a time zone what the view alone answers, before and after", asyn
             "select prosrc from pg_proc where oid='public.notification_timezone_valid(text)'::regprocedure",
           )
         ).rows[0]?.prosrc;
-      const before = await source();
+      // Through 0163: the helper hands over an empty database.
       await migrateUp();
+      const before = await source();
+      for (const row of await asked())
+        expect(row.said, String(row.zone)).toBe(row.held);
+      await owner.query(await readFile("drizzle/0164_utc_zone.sql", "utf8"));
       for (const row of await asked())
         expect(row.said, String(row.zone)).toBe(row.held);
       expect((await asked())[0]).toEqual({
