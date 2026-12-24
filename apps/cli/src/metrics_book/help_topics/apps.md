@@ -692,16 +692,19 @@ runs `mb access policies sync`; without them every app is denied.
 
 A person's assistant is asked about once more, with a fourth, `assistant`
 (`access/policies/assistant.yaml`): `look` for what reads, `ask` for what changes
-something. An assistant is a connector, `mb`, a personal api key and a frontend of
-`access/apps.yml` that does not say `used_directly: true`. Both answers must be yes, so
-a rule there only takes away. To keep an app from every assistant, under the shipped rule:
+something. An assistant is a connector, `mb` and a frontend of `access/apps.yml` that
+does not say `used_directly: true`. Both answers must be yes, so a rule there only takes
+away. A rule that denies says `roles: ["*"]` and names a role in its condition
+(`"support" in P.roles`), because Cerbos decides each role of a person by itself and
+takes the first that allows (`assistants.deny_by_role`). To keep an app from every
+assistant, under the shipped rule:
 
     - {actions: [look, ask], effect: EFFECT_DENY, roles: ["*"],
        condition: {match: {expr: R.attr.app == "payroll"}}}
 
 `mb check` refuses a rule that withholds a metric by its name
 (`assistants.metric_by_name`: tag its columns), one about a client nobody declared
-(`assistants.client_unproven`) and a project without the file
+(`assistants.client_unproven`), a deny for a named role and a project without the file
 (`assistants.policies_outdated`: `mb upgrade` adds it). It warns about a second
 `EFFECT_ALLOW`, which narrows nothing (`assistants.allow_without_effect`).
 

@@ -5,6 +5,12 @@ principals:
     id: buyer
     roles: [viewer, buyer]
     attr: { principal_kind: person, via: assistant }
+  two_roles:
+    id: two_roles
+    # A rule that denies names a role in its condition ("support" in P.roles),
+    # so it holds for this person too.
+    roles: [viewer, support]
+    attr: { principal_kind: person, via: assistant }
   no_roles_named:
     id: no_roles_named
     roles: [member]
@@ -57,11 +63,11 @@ resources:
 tests:
   - name: An assistant may look at and ask for whatever its person may
     input:
-      principals: [buyer, no_roles_named, admin]
+      principals: [buyer, two_roles, no_roles_named, admin]
       resources: [dataset, page, tagged_column, action]
       actions: [look, ask]
     expected:
-      - principals: [buyer, no_roles_named, admin]
+      - principals: [buyer, two_roles, no_roles_named, admin]
         resources: [dataset, page, tagged_column, action]
         actions:
           look: EFFECT_ALLOW

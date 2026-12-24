@@ -2,8 +2,10 @@ import os
 import re
 import stat
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -34,6 +36,7 @@ from metrics_book.project.codeowners import (
     codeowners_files,
     parse_ownership,
 )
+from metrics_book.project.policy_reads import decides_by_default
 from metrics_book.secrets.stored import PLACEHOLDER_OWNERS
 from metrics_book.templates.lock import sha256
 from metrics_book.upgrade.changelog import (
@@ -57,7 +60,7 @@ SECRET_POLICIES = (
 )
 # The ceiling on what a person's assistant may do, which takes nothing away as
 # shipped (docs/decisions/access.md). A project from before it has no rule for one,
-# so Cerbos would refuse every connector, mb and personal api key.
+# so Cerbos would refuse every connector and mb.
 ASSISTANT_POLICIES = (
     "access/policies/assistant.yaml",
     "access/tests/assistant_test.yaml",
@@ -141,7 +144,11 @@ def project_macro_files(root: Path) -> list[Path]:
     return sorted(found)
 
 
-def holds_policy(root: Path, *wanted: tuple[str, str, str]) -> bool:
+def holds_policy(
+    root: Path,
+    *wanted: tuple[str, str, str],
+    counts: Callable[[dict[Any, Any]], bool] = lambda _: True,
+) -> bool:
     """Whether a policy file of any name holds one of the wanted, each the kind of
     policy, the field that names it and its name. One that cannot be read here may
     hold them, so it counts: nothing is written beside it. That is a file that does
@@ -160,7 +167,11 @@ def holds_policy(root: Path, *wanted: tuple[str, str, str]) -> bool:
             return True
         for key, field, name in wanted:
             policy = document.get(key) if isinstance(document, dict) else None
-            if isinstance(policy, dict) and policy.get(field) == name:
+            if (
+                isinstance(policy, dict)
+                and policy.get(field) == name
+                and counts(policy)
+            ):
                 return True
     return False
 
@@ -194,9 +205,17 @@ def add_secret_policies(root: Path) -> tuple[str, ...]:
 def add_assistant_policies(root: Path) -> tuple[str, ...]:
     """Writes the ceiling on assistants and its test into a project that has no
     policy for it, also one that deleted it: a project closes it with EFFECT_DENY,
-    and mb check refuses one without it. A file of the project's own is kept."""
-    if not (root / "access/policies").is_dir() or holds_policy(
-        root, ("resourcePolicy", "resource", "assistant")
+    and mb check refuses one without it. One that counts is of version default and
+    has no scope, as mb check asks. A file of the project's own is kept, and
+    where it stands where the policy would, mb check says what to change in it."""
+    ceiling = ("resourcePolicy", "resource", "assistant")
+    if (
+        not (root / "access/policies").is_dir()
+        or holds_policy(root, ceiling, counts=decides_by_default)
+        or (
+            os.path.lexists(root / ASSISTANT_POLICIES[0])
+            and holds_policy(root, ceiling)
+        )
     ):
         return ()
     shipped = access_files()

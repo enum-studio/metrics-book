@@ -3,8 +3,9 @@
 The api asks Cerbos a second question for a person's assistant, of the resource
 `assistant` (docs/specs/2026-12-23-what-an-assistant-may-do.md). Without a policy for
 it the answer is no and every assistant is cut off, so a project needs one. A rule
-that withholds a metric by its name, or trusts a client nobody registered, looks as if
-it protects something and does not. Whether the policy compiles and what it answers is
+that withholds a metric by its name, trusts a client nobody registered, or denies to a
+role it lists, looks as if it protects something and does not. Whether the policy
+compiles and what it answers is
 `cerbos_compile`'s to say, with the project's own tests.
 """
 
@@ -29,6 +30,7 @@ from metrics_book.project.apps import FILE as APPS
 from metrics_book.project.policy_reads import (
     POLICIES,
     cel_expressions,
+    decides_by_default,
     load_policy,
     policy_files,
 )
@@ -83,6 +85,10 @@ _COMPARED = re.compile(
     rf"|{_CLIENT}\s+in\s*\[((?:\s*{_TEXT}\s*,?)*)\s*\]"
 )
 _SHARED = re.compile(r"(?<![\w.])(?:V|C|variables|constants)\.")
+# A rule that says which kinds it is not about.
+_KIND_NEGATED = re.compile(
+    rf"""{_attribute("kind")}\s*!=|!=\s*{_attribute("kind")}|!\s*\("""
+)
 
 Finding = dict[str, object]
 
@@ -232,6 +238,107 @@ def _clients_unproven(policy: Policy, apps: frozenset[str]) -> Iterator[Finding]
             )
 
 
+def _keys(value: object) -> list[str]:
+    """Every key of a condition, at any depth."""
+    if isinstance(value, list):
+        return [key for each in value for key in _keys(each)]
+    if not isinstance(value, dict):
+        return []
+    return [*map(str, value), *_keys(list(value.values()))]
+
+
+def _derived_roles(root: Path) -> dict[str, dict[Any, Any]]:
+    """Each derived role the project defines, by name."""
+    folder = root / POLICIES
+    found: dict[str, dict[Any, Any]] = {}
+    for path in policy_files(folder) if folder.is_dir() else []:
+        try:
+            loaded = load_policy(path)
+        except (yaml.YAMLError, UnicodeDecodeError, OSError):
+            continue
+        derived = loaded.get("derivedRoles") if isinstance(loaded, dict) else None
+        definitions = derived.get("definitions") if isinstance(derived, dict) else None
+        for each in definitions if isinstance(definitions, list) else []:
+            if isinstance(each, dict):
+                found[str(each.get("name"))] = each
+    return found
+
+
+def _listed(value: object) -> list[str]:
+    return [str(each) for each in value] if isinstance(value, list) else []
+
+
+def _any_of(roles: Collection[str]) -> str:
+    return " || ".join(f"{json.dumps(role)} in P.roles" for role in roles)
+
+
+def _rewritten(rule: dict[Any, Any], derived: dict[str, dict[Any, Any]]) -> str:
+    """The rule with the same meaning for a person with several roles, as YAML."""
+    condition = rule.get("condition")
+    match = condition.get("match") if isinstance(condition, dict) else None
+    named = _listed(rule.get("roles"))
+    holders: list[dict[Any, Any]] = []
+    if "*" not in named:
+        if named:
+            holders.append({"expr": _any_of(named)})
+        for name in _listed(rule.get("derivedRoles")):
+            definition = derived.get(name, {})
+            parents = _listed(definition.get("parentRoles"))
+            own = definition.get("condition")
+            parts: list[dict[Any, Any]] = []
+            if "*" not in parents:
+                parts.append(
+                    {"expr": _any_of(parents)}
+                    if parents
+                    else {"expr": f"<who holds {name}> in P.roles"}
+                )
+            if isinstance(own, dict) and "match" in own:
+                parts.append(own["match"])
+            if parts:
+                holders.append(parts[0] if len(parts) == 1 else {"all": {"of": parts}})
+            else:
+                holders.append({"expr": "true"})
+    matches = (
+        [holders[0] if len(holders) == 1 else {"any": {"of": holders}}]
+        if holders
+        else []
+    )
+    if match is not None:
+        matches.append(match)
+    written = {
+        key: value
+        for key, value in rule.items()
+        if key not in ("roles", "derivedRoles", "condition")
+    }
+    written["roles"] = ["*"]
+    if matches:
+        written["condition"] = {
+            "match": matches[0] if len(matches) == 1 else {"all": {"of": matches}}
+        }
+    return json.dumps(written, default=str)
+
+
+def _denies_by_role(policy: Policy, root: Path) -> Iterator[Finding]:
+    derived: dict[str, dict[Any, Any]] | None = None
+    for index, rule in policy.rules():
+        if rule.get("effect") != "EFFECT_DENY" or (
+            rule.get("roles") == ["*"] and "derivedRoles" not in rule
+        ):
+            continue
+        derived = _derived_roles(root) if derived is None else derived
+        where = "derivedRoles" if "derivedRoles" in rule else "roles"
+        yield policy.finding(
+            ("rules", index, where),
+            codes.ASSISTANTS_DENY_BY_ROLE,
+            ", ".join(_listed(rule.get(where))),
+            "A rule that denies says roles: ['*'] and names the role in its "
+            "condition. Cerbos decides each role of a person by itself and takes "
+            "the first that allows, so a deny for a named role does nothing for "
+            "somebody who holds a second one",
+            f"Write the rule as: {_rewritten(rule, derived)}",
+        )
+
+
 def _columns(fields: TaggedFields, metric: str) -> list[str]:
     """The mart columns a metric takes its value from, or else any it reads."""
     dataset, _, name = metric.rpartition(".")
@@ -266,11 +373,15 @@ def _metrics_by_name(root: Path, policy: Policy) -> Iterator[Finding]:
             expressions += shared
         text = "\n".join(expressions)
         kinds = set(_texts(text)) & KINDS
+        # A kind the rule excludes does not narrow it to that kind.
+        negated = bool(_KIND_NEGATED.search(text)) or "'none'" in repr(
+            _keys(rule.get("condition"))
+        )
         # To keep an assistant from asking for a change to one metric is no withholding.
         if (
             "look" not in _levels(rule)
             or not _NAME.search(text)
-            or (kinds and "metric" not in kinds)
+            or (kinds and "metric" not in kinds and not negated)
         ):
             continue
         fields = fields or _fields(root)
@@ -283,7 +394,7 @@ def _metrics_by_name(root: Path, policy: Policy) -> Iterator[Finding]:
         # Without a kind, a name counts when it is a metric's.
         metrics = [
             each for each in named if fields.metrics(each.rpartition(".")[2])
-        ] or (named if kinds else [])
+        ] or (named if kinds and not negated else [])
         for metric in dict.fromkeys(metrics):
             columns = _columns(fields, metric)
             yield policy.finding(
@@ -303,13 +414,10 @@ def _metrics_by_name(root: Path, policy: Policy) -> Iterator[Finding]:
 def assistant_findings(root: Path) -> list[Finding]:
     policies = list(_policies(root))
     findings: list[Finding] = []
-    if not any(
-        each.policy.get("version") == "default" and not each.policy.get("scope")
-        for each in policies
-    ):
+    if not any(decides_by_default(each.policy) for each in policies):
         rule = (
             "Cerbos decides what a person's assistant may do by the assistant policy, "
-            "and without it refuses every connector, mb and personal api key"
+            "and without it refuses every connector and mb"
         )
         findings.append(
             {
@@ -320,13 +428,16 @@ def assistant_findings(root: Path) -> list[Finding]:
                 "field": "access.policies",
                 "value": Path(SHIPPED).name,
                 "rule": rule,
-                "suggestion": "Run mb upgrade, which adds it, or read "
+                "suggestion": f"Set version: default and no scope in {SHIPPED}"
+                if (root / SHIPPED).is_file()
+                else "Run mb upgrade, which adds it, or read "
                 "mb access policies sync --dry-run and run it. As shipped it takes "
                 "nothing from anybody",
             }
         )
     apps = _declared_apps(root)
     for policy in policies:
+        findings += _denies_by_role(policy, root)
         findings += _metrics_by_name(root, policy)
         findings += _allows_without_effect(policy)
         findings += _clients_unproven(policy, apps)

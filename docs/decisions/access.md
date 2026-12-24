@@ -401,12 +401,24 @@ two questions: the one about the thing itself, unchanged, and one of the resourc
 - **One function says who is an assistant**: `assistantOf` in `action-question.ts`, from the
   stored connection behind the request and never from a token's words. A person in their own
   browser session is not one, viewing as somebody included. A connector, `mb`, any other
-  OAuth client, a personal api key and a declared app are, the last unless
-  `access/apps.yml` says `used_directly`. Service accounts, guests and the api's own work,
-  such as an alert that is due, are not. A caller that does not say how it signed in is
-  taken for one.
+  OAuth client and a declared app are, the last unless `access/apps.yml` says
+  `used_directly`. Service accounts and guests are not. Where the api asks about somebody
+  who is not calling, such as for an alert that is due, it marks the question
+  (`nobody_calls`). A caller without a connection and without the mark is taken for one.
 - **A CSV link, an export and a stored result keep it.** A link and an export store the
   connection they were made through. A result is decided again for whoever reads it.
+- **A question put because of an action names it.** Its run, its submit, the app
+  permission behind an operation and the record type it writes are each asked about as
+  `kind: "action"`, with the action's `name`, `app` and `does`. A record's hide is
+  `delete` and a write that may replace is `update`. Only a look at a record's button has
+  `does: ""`. A write to a record type outside any action keeps `kind: "record_type"`.
+- **A deny says `roles: ["*"]`** and names a role in its condition. Cerbos decides each
+  role by itself and takes the first that allows, so `mb check` refuses any other deny.
+- **A withheld value makes no alert.** An assistant creates and edits none on such a
+  metric, and its inbox, lists and counts leave those alerts out whole, since that one
+  fired says what the value is.
+- **Denying `ask` does not make an assistant read only.** Questions, personal alerts,
+  metric follows, saved views and pins never ask it. That stays in this step.
 - **`look` reads, `ask` changes something.** `LEVELS` in `assistant-ceiling.ts` says which,
   by kind and action. A new kind does not compile until it stands there, and an action
   nobody judged is `ask`.

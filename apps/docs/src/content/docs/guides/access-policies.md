@@ -89,9 +89,9 @@ To close Secrets to everyone, admins included, keep `secret.yaml` and change eac
 
 A person who connects Claude or another assistant gives it their own access. `access/policies/assistant.yaml` is a ceiling on top: an assistant gets what its person may have and this file allows, never more. As shipped it allows everything the person may, so nothing changes until you narrow it.
 
-These count as an assistant: a connector, `mb`, any other OAuth client, a personal API key, and a frontend declared in `access/apps.yml` unless it says [`used_directly: true`](/docs/guides/build-your-own-frontend/#sign-each-person-in-as-a-declared-app). A person in their own browser does not, and neither does a service account, which has roles of its own.
+These count as an assistant: a connector, `mb`, any other OAuth client, and a frontend declared in `access/apps.yml` unless it says [`used_directly: true`](/docs/guides/build-your-own-frontend/#sign-each-person-in-as-a-declared-app). A person in their own browser does not, and neither does a service account, which has roles of its own.
 
-The action is `look` for what reads and `ask` for what changes something. Leave the shipped `EFFECT_ALLOW` rule where it is and add `EFFECT_DENY` rules under it. This keeps the columns tagged `margin` from everybody's assistant, and lets the assistants of the `support` role read but change nothing:
+The action is `look` for what reads and `ask` for what changes something. Leave the shipped `EFFECT_ALLOW` rule where it is and add `EFFECT_DENY` rules under it. This keeps the columns tagged `margin` from everybody's assistant, and keeps the assistants of the `support` role from asking for a change:
 
 ```yaml
     - actions: [look]
@@ -102,8 +102,15 @@ The action is `look` for what reads and `ask` for what changes something. Leave 
           expr: R.attr.kind == "policy_tag" && R.attr.name == "margin"
     - actions: [ask]
       effect: EFFECT_DENY
-      roles: [support]
+      roles: ["*"]
+      condition:
+        match:
+          expr: '"support" in P.roles'
 ```
+
+Write every rule that denies with `roles: ["*"]` and name the role in its condition, because Cerbos decides each role of a person by itself and takes the first that allows, so a deny for a named role does nothing for somebody who holds a second one. `mb check` refuses any other form, with the rule to write (`assistants.deny_by_role`).
+
+Denying `ask` does not make an assistant read only. Questions, personal alerts, metric follows, saved views and pins never ask it, so such a rule leaves them.
 
 A rule can read these, and each is always there, empty where it does not apply:
 
@@ -126,7 +133,9 @@ To withhold a metric, tag the columns it is worked out from. A rule on a metric'
 
 It warns about a second `EFFECT_ALLOW`, which narrows nothing. Prove your own rule in `access/tests/assistant_test.yaml`.
 
-An alert an assistant makes is checked when it is made. Its messages go to the person later, with the person's own rights.
+An alert an assistant makes is checked when it is made. Its messages go to the person later, with the person's own rights. Whether an alert fires tells its value, so an assistant makes and edits no alert on a metric whose value is withheld from it (`metric_not_found`), and its inbox, lists and counts leave such alerts out whole.
+
+`used_directly` changes nothing you can see on a development stack on loopback until a rule denies something, so a working app there proves nothing about it.
 
 ## Write a rule for one action
 

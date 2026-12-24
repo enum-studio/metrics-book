@@ -126,7 +126,9 @@ resourcePolicy:
       roles: ["*"]
 ```
 
-A project narrows it there with `EFFECT_DENY`. Assistants of the `support` role may look and not
+A project narrows it there with `EFFECT_DENY`, always with `roles: ["*"]` and a role named in the
+condition (`"support" in P.roles`), because Cerbos decides each role of a person by itself and
+takes the first that allows. Assistants of the `support` role may look and not
 ask; nobody's assistant sees columns tagged `margin`; none may do anything in the app
 `payroll`. A second `EFFECT_ALLOW` beside this one narrows nothing, and `mb check` says so.
 

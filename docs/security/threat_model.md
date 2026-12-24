@@ -1069,12 +1069,19 @@ file and grants no read or write operation.
   and profile out of the anonymous response.
 - What a person's assistant may do is held to a ceiling of the project's own
   (`access/policies/assistant.yaml`, `docs/decisions/access.md`, "A person's
-  assistant is asked about twice"). A connector, `mb`, any OAuth client, a
-  personal api key and a declared app that is not `used_directly` are asked
-  about twice in the authorizer: the thing itself, and `assistant`. Both must
+  assistant is asked about twice"). A connector, `mb`, any OAuth client and a
+  declared app that is not `used_directly` are asked about twice in the authorizer: the thing itself, and `assistant`. Both must
   say yes, and an error or a missing half refuses. Who is one is worked out from
   the stored connection (`assistantOf`), so nothing a client says of itself
-  lifts the ceiling. `client` names an app of `access/apps.yml` or nothing.
+  lifts the ceiling, and a caller without a connection is one unless the api
+  marked its own question as about somebody who is not calling. `client` names
+  an app of `access/apps.yml` or nothing. A question put because of an action
+  names the action and what it does, so a rule on either holds for every target.
+  A deny for a named role would do nothing for a person with a second role, so
+  `mb check` refuses one. A fired alert tells its value, so an assistant makes
+  and reads no alert on a metric whose value is withheld from it. Denying `ask`
+  does not make an assistant read only: questions, personal alerts, metric
+  follows, saved views and pins never ask it.
   Columns withheld this way are masked, and the masks are in the key of every
   kept result, so a person's fuller result is never their assistant's. What this
   does not stop: an assistant that drives the person's signed-in browser is the
@@ -14238,8 +14245,8 @@ query decision) for any person channel, MCP included, and only for a live
 reader: a user who is not banned and still has an access grant. Anyone
 else reads no owner. A browser session and `mb` get the owner's email, name
 and title. `mb` is the shared `viaMbCli` rule: a person's OAuth token of the
-`mb-cli` client presented to the API. MCP, every other OAuth client, a
-personal API key and an impersonating admin get the name and title only,
+`mb-cli` client presented to the API. MCP, every other OAuth client
+and an impersonating admin get the name and title only,
 never the email: the people-access design adds no MCP access to people's
 addresses. A refused owner or budget-record read answers as no owner or no
 records, the same as when there are none. The aggregate audit row names

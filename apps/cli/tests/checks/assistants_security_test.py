@@ -57,8 +57,11 @@ def test_a_project_without_the_policy_is_refused_and_told_what_to_do(
     (finding,) = map(json.loads, capsys.readouterr().out.splitlines())
     assert finding["code"] == codes.ASSISTANTS_POLICIES_OUTDATED
     assert finding["value"] == "assistant.yaml"
-    assert "mb upgrade" in finding["suggestion"]
-    assert "mb access policies sync" in finding["suggestion"]
+    if change is None:
+        assert "mb upgrade" in finding["suggestion"]
+        assert "mb access policies sync" in finding["suggestion"]
+    else:
+        assert "version: default" in finding["suggestion"]
 
 
 def test_the_policy_may_stand_in_a_file_of_any_name(sample_project: Path) -> None:
@@ -130,7 +133,8 @@ def test_a_name_kept_in_a_variable_is_read(sample_project: Path) -> None:
         deny('R.attr.app == "payroll"', "look, ask"),
         # Who owns a metric is a change to it, and no number.
         deny(NAMED.format("total_net_sales_excl_vat"), "ask"),
-        "    - {actions: [ask], effect: EFFECT_DENY, roles: [support]}\n",
+        "    - {actions: [ask], effect: EFFECT_DENY, roles: ['*'], condition: "
+        "{match: {expr: '\"support\" in P.roles'}}}\n",
     ],
 )
 def test_the_rules_of_the_spec_pass(sample_project: Path, text: str) -> None:
@@ -220,3 +224,56 @@ def test_it_knows_the_kinds_the_api_asks_about(repo_root: Path) -> None:
     source = (repo_root / "apps/api/src/access/assistant-ceiling.ts").read_text()
     levels = source.split("export const LEVELS", 1)[1].split("\n};", 1)[0]
     assert set(re.findall(r"^  (\w+): \{", levels, re.MULTILINE)) == KINDS
+
+
+@pytest.mark.parametrize(
+    ("who", "condition"),
+    [
+        ("roles: [support]", '"support" in P.roles'),
+        ("roles: [support, sales]", '"support" in P.roles || "sales" in P.roles'),
+        ("derivedRoles: [desk]", '"support" in P.roles'),
+    ],
+)
+def test_a_deny_for_a_named_role_is_refused_with_the_rule_to_write(
+    sample_project: Path, who: str, condition: str
+) -> None:
+    (sample_project / "access/policies/desk.yaml").write_text(
+        "apiVersion: api.cerbos.dev/v1\nderivedRoles:\n  name: desk_roles\n"
+        "  definitions:\n    - {name: desk, parentRoles: [support]}\n"
+    )
+    text = f"    - {{actions: [ask], effect: EFFECT_DENY, {who}}}\n"
+    (finding,) = rule(sample_project, text)
+    assert finding["code"] == codes.ASSISTANTS_DENY_BY_ROLE
+    assert "severity" not in finding
+    written = json.loads(str(finding["suggestion"]).split("as: ", 1)[1])
+    assert written == {
+        "actions": ["ask"],
+        "effect": "EFFECT_DENY",
+        "roles": ["*"],
+        "condition": {"match": {"expr": condition}},
+    }
+
+
+def test_a_rewritten_rule_keeps_its_condition_and_passes(sample_project: Path) -> None:
+    text = deny('R.attr.app == "payroll"').replace("['*']", "[support]")
+    path = sample_project / POLICY
+    shipped = path.read_text()
+    (finding,) = rule(sample_project, text)
+    written = str(finding["suggestion"]).split("as: ", 1)[1]
+    assert written.count('"expr"') == 2
+    path.write_text(f"{shipped}    - {written}\n")
+    assert assistant_findings(sample_project) == []
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        'R.attr.kind != "dataset" && R.attr.name == "total_net_sales_excl_vat"',
+        '!(R.attr.kind == "page") && R.attr.name == "total_net_sales_excl_vat"',
+    ],
+)
+def test_a_metric_named_beside_a_kind_it_excludes_is_found(
+    sample_project: Path, condition: str
+) -> None:
+    (finding,) = rule(sample_project, deny(condition))
+    assert finding["code"] == codes.ASSISTANTS_METRIC_BY_NAME

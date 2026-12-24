@@ -1264,6 +1264,7 @@ APPS_UNKNOWN_OPEN: Final = "apps.unknown_open"
 # access/policies/assistant.yaml, the ceiling on what a person's assistant may do.
 ASSISTANTS_ALLOW_WITHOUT_EFFECT: Final = "assistants.allow_without_effect"
 ASSISTANTS_CLIENT_UNPROVEN: Final = "assistants.client_unproven"
+ASSISTANTS_DENY_BY_ROLE: Final = "assistants.deny_by_role"
 ASSISTANTS_METRIC_BY_NAME: Final = "assistants.metric_by_name"
 ASSISTANTS_POLICIES_OUTDATED: Final = "assistants.policies_outdated"
 APPS_OPEN_ENTITY: Final = "apps.open_entity"

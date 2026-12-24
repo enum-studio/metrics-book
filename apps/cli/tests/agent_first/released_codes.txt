@@ -215,6 +215,7 @@ areas.unknown_metric
 asset_conflict
 assistants.allow_without_effect
 assistants.client_unproven
+assistants.deny_by_role
 assistants.metric_by_name
 assistants.policies_outdated
 auth.config

@@ -103,6 +103,12 @@ def parse_policy(text: str) -> Any:
     return yaml.load(text, Loader=_Strict)
 
 
+def decides_by_default(policy: dict[Any, Any]) -> bool:
+    """Whether a resource policy answers a question that names no version and no
+    scope, as the api asks about assistants."""
+    return policy.get("version") == "default" and not policy.get("scope")
+
+
 def cel_expressions(value: Any, inside: bool = False) -> list[str]:
     if isinstance(value, str):
         return [value] if inside else []
