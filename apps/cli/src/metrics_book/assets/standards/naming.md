@@ -340,7 +340,9 @@ Write at most 5 questions, each at most 200 characters on one line, ending with
 `?`. `title` is the block's name, at most 32 characters on one line: write one
 where a section holds several blocks, and leave it out where the section's title
 already names the block. `kpi_tiles` blocks that share one row take none: a
-title starts a row of its own. A `decision` and an `action` may be written too; a
+title starts a row of its own. A title is the author's choice: without one, search
+still finds the block by its questions and metrics, and a project that wants none
+turns `pages.block_title_missing` off in `conventions.yml`. A `decision` and an `action` may be written too; a
 block without them leans on the page's. Give a block its own when it leads to a
 different action.
 
