@@ -1203,9 +1203,13 @@ def test_the_worker_waits_the_actions_own_time_and_ends_a_send_it_killed(
     monkeypatch.setattr(identity, "start_sync", lambda **_: Child())
     monkeypatch.setattr(identity, "start_handler", lambda *ends: handlers.append(ends))
     monkeypatch.setattr(descendants, "stop_other_processes", stop)
-    assert sync_worker.run_action(SimpleNamespace(root=tmp_path), "state")
+    assert sync_worker.run_action(SimpleNamespace(root=tmp_path))
     # The sender's own 15 seconds, and the handler's time where there is one.
-    assert waited == [15 + seconds]
+    # It waits a minute at a time, to say that the lane works.
+    if killed:
+        assert sum(waited) == 15 + seconds and max(waited) == 60
+    else:
+        assert waited == [min(15 + seconds, 60)]
     assert len(handlers) == bool(seconds)
-    assert stopped == [{"lane": "sync", "handler": bool(seconds)}]
+    assert stopped == [{"lane": "actions", "handler": bool(seconds)}]
     assert finished == ([("send-1",)] if killed else [])

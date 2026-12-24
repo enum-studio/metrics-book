@@ -112,10 +112,11 @@ serving history and benchmark markers, preventing symlink reads as the worker.
 
 KILL lets the worker target descendants. Broad cleanup runs only in the core
 `lane_reaper` with no groups or capabilities, as uid 1000 and uid 1002 for build
-and existing previews, or uid 1003 for sync. UID 1001 never broadcasts.
+and existing previews, uid 1003 for sync, or uids 1005 and 1004 for actions. No
+uid is in two lanes. UID 1001 never broadcasts.
 `LaneCleanup.quiescent` must be true before
 locks are released or `supervise` restarts only the failed lane. Unproved cleanup
-parks that lane with its locks and alerts, keeping the peer alive. A lane failure
+parks that lane with its locks and alerts, keeping the peers alive. A lane failure
 never requests an automatic shared-container restart.
 
 Lane cleanup and the reaper go ahead only after one check,
@@ -181,6 +182,13 @@ This stops being right if project jobs become untrusted in-process code,
 maintenance tools load project plugins, steps need another privilege, or steps
 must be isolated from each other's current credentials and shared warehouse
 files. Those cases need separate containers or another stronger boundary.
+
+The jobs container has three lanes that run processes as other users, each a
+worker of the supervisor with its own lock: builds (`mbr worker`), syncs with
+notifications (`mbr sync-worker`) and actions (`mbr action-worker`). The feeds
+worker runs its loads in the build lane. An action's sender is uid/gid 1005 and
+passes every check of the sync child below, but has no state directory; why the
+lane is apart is in [connections](connections.md#a-lane-of-their-own-for-actions).
 
 The isolated sync contract reserves uid/gid 1003; Phase 8's renderer stays
 1002:1002. `sync_command` uses isolated core imports, and `protect_sync_process`

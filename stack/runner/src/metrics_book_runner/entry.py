@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from types import FrameType
 from typing import NoReturn
 
+from metrics_book_runner.descendants import ACTION_UID, SYNC_UID
 from metrics_book_runner.identity import secure_shared_stores, worker_command
 from metrics_book_runner.protection import (
     drop_core_dumps,
@@ -29,10 +30,10 @@ try:
         )
     if sys.platform == "linux" and os.geteuid() in (1000, 1001):
         os.umask(0o002)
-    if sys.platform == "linux" and os.geteuid() == 1003:
+    if sys.platform == "linux" and os.geteuid() in (SYNC_UID, ACTION_UID):
         from metrics_book_runner.protection import protect_sync_process
 
-        protect_sync_process()
+        protect_sync_process(os.geteuid())
     protect_process()
 except (OSError, AttributeError) as error:
     sys.stderr.write(protection_failure_message(error) + "\n")
@@ -40,7 +41,13 @@ except (OSError, AttributeError) as error:
 
 if sys.argv[-2:-1] == ["--mb-sync-credentials-fd"]:
     try:
-        os.environ.update(read_sync_credentials(int(sys.argv[-1]), worker=True))
+        os.environ.update(
+            read_sync_credentials(
+                int(sys.argv[-1]),
+                worker=True,
+                action=os.environ.get("MB_LANE") == "actions",
+            )
+        )
         del sys.argv[-2:]
     except (OSError, ValueError, TypeError, OverflowError):
         from metrics_book.output.codes import SYNC_CREDENTIALS_INVALID

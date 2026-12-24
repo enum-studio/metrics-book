@@ -119,7 +119,7 @@ button stands" in `mb help actions`.
 The secret may hold line breaks: `mb secrets set NAME < key.pem`. With `key_field` it is
 a JSON file, such as a Google service account, and `issuer`, `subject` and `key_id`
 may each name a field of it, but not the key's own. A key or its file is at most
-8 KiB, like any secret, and all the secrets the sending lane holds share 16 KiB.
+8 KiB, like any secret, and all the secrets of the project's connections share 16 KiB.
 
 ```yaml
 # connections/sheets.yml
@@ -149,6 +149,10 @@ signed token as a Bearer to get another, as a GitHub App does.
 `mb access pause connection shop` stops every send over a connection without a deployment,
 and `mb access resume connection shop` starts it again. Both are access changes: a person's
 `access:write` login, and an agent runs them only when a person tells it to.
+
+It stops the actions that send through this connection. Syncs and pipelines keep running,
+also a sync to the same service: a sync has a destination of its own in `syncs.yml`, and
+stops when a reviewed pull request takes it out and that is deployed.
 
 `--reason "Double orders"` says why, in one line of at most 200 characters. Only those who
 manage access read it, and the audit keeps it. To change it, resume and pause again. A

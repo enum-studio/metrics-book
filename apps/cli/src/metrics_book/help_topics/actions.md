@@ -499,7 +499,8 @@ waits until the api has asked again with the person's roles, their assigned valu
 row as they are by then. A limit that was lowered since the press ends it too, and a raised
 one does not. If it is no longer allowed, the send fails as `access_changed`.
 When nobody can say, because the warehouse or Cerbos does not answer, it is asked again
-until the send is ten minutes old (`grant_expired`).
+until the send is ten minutes old (`grant_expired`). Every send ends so, with `policy` or
+without, when it is still waiting ten minutes after the press.
 While the app or a connection of the action is paused, a press is refused (`actions.paused`)
 and a send that waited ends as `paused`, with nothing sent: `mb help connections` and
 `mb help apps`.
@@ -956,10 +957,17 @@ counts as a call that may have written.
 | `call_seconds` | 15 | 120 |
 | `request_bytes` | 32768 | 1048576 |
 
-Syncs and other sends wait while a handler runs, so keep it short. An answer is at most
-1 MiB, also in a test, where `json:` is measured as `mb` writes it: a service may write the
-same answer longer or shorter, so give `text:` where the exact bytes matter. Longer work
-belongs in a job.
+One send or handler runs at a time, for everyone, so keep a handler short. A send behind
+it stays pending, and the person sees "Sending". A send still waiting ten minutes after the
+press ends as `grant_expired`: the person reads "Nothing was done" and "Nothing was sent: it
+waited too long for the sender.", what it held of a total is given back, and they may press
+again. The default `timeout_seconds` of 600 is those same ten minutes, so set it as low as
+the work allows. A sync does not wait for a handler, nor a handler for a sync, so both may
+reach the same service at once.
+
+An answer is at most 1 MiB, also in a test, where `json:` is measured as `mb` writes it: a
+service may write the same answer longer or shorter, so give `text:` where the exact bytes
+matter. Longer work belongs in a job.
 
 **Read a handler before you run its test.** On Linux the kernel keeps it from files and
 the network. On another system `mb actions test` runs it on your computer with only the

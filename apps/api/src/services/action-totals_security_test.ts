@@ -28,6 +28,7 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { createActionReleases } from "./action-release.js";
 import { holdTotals } from "./action-totals.js";
 import { createActionService } from "./actions.js";
+import { createDeliveryReconciliation } from "./delivery-reconciliation.js";
 import { createRecordStore } from "./record-store.js";
 
 const policy = (version: string, condition: string) => `
@@ -383,6 +384,45 @@ describe("what counts", () => {
     );
     // What was refused now holds nothing: what is left is still there.
     expect(await outcome(refund(who, 2000))).toBe("sent");
+  });
+
+  it("is given back by a send that waited too long for the sender", async () => {
+    const who = caller("bot");
+    const id = await sent(who, 5000);
+    // Deployed as the send was queued, so only its age can end it.
+    await migrator.query(
+      `insert into delivery_configuration(project_name,digest,action_bindings,channels)
+       select 'totals_test',repeat('d',64),
+         array[action||'/'||connection||'/'||operation||'/'||operation_digest],array['inbox']
+       from action_send where id=$1`,
+      [id],
+    );
+    try {
+      // Its grant is past its ten minutes, as behind a long handler.
+      await migrator.query(
+        "update action_send_grant set issued_at=now()-interval '11 minutes',expires_at=now()-interval '1 minute' where send_id=$1",
+        [id],
+      );
+      expect(await outcome(refund(who, 1))).toBe("actions.refused");
+      const reconciliation = createDeliveryReconciliation(
+        pool,
+        { project: "totals_test", digest: "d".repeat(64) },
+        () => undefined,
+      );
+      await reconciliation.start();
+      await reconciliation.stop();
+      const { rows } = await migrator.query(
+        "select status,reason from action_send where id=$1",
+        [id],
+      );
+      expect(rows).toEqual([{ status: "failed", reason: "grant_expired" }]);
+      // The whole total is there to press again.
+      expect(await outcome(refund(who, 5000))).toBe("sent");
+    } finally {
+      await migrator.query(
+        "delete from delivery_configuration where project_name='totals_test'",
+      );
+    }
   });
 
   it("is each person's own, or everyone's together", async () => {

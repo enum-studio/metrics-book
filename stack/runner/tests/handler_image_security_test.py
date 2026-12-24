@@ -98,17 +98,17 @@ try:
 except HandlerSilentError:
     pass
 assert process_uid(process.pid) == HANDLER_UID
-assert lane_processes("sync") == {process.pid}
-stopped = stop_other_processes(lane="sync", handler=True)
-assert stopped.quiescent and not lane_processes("sync"), stopped
+assert lane_processes("actions") == {process.pid} and not lane_processes("sync")
+stopped = stop_other_processes(lane="actions")
+assert stopped.quiescent and not lane_processes("actions"), stopped
 # Without a handler in the run its user still counts as the lane's.
 process, _ = start("    while True: pass\n")
 until = time.monotonic() + 10
 while process_uid(process.pid) != HANDLER_UID:
     assert time.monotonic() < until
     time.sleep(.01)
-stopped = stop_other_processes(lane="sync")
-assert not lane_processes("sync"), stopped
+stopped = stop_other_processes(lane="actions", handler=False)
+assert not lane_processes("actions"), stopped
 print("every probe passed", flush=True)
 '''
 

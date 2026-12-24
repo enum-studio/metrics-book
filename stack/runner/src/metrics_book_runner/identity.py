@@ -13,7 +13,9 @@ from socket import AF_UNIX, socket, socketpair
 
 from metrics_book.output.codes import MAX_CREDENTIAL_BYTES
 from metrics_book_runner.descendants import (
+    ACTION_UID,
     HANDLER_UID,
+    SYNC_UID,
     lane_processes,
     process_status,
 )
@@ -216,7 +218,7 @@ def lane_command(uid: int, argv: Sequence[str]) -> list[str]:
     status = process_status()
     if int(status[b"CapBnd"], 16):
         raise ValueError("lane_worker_bounding_set")
-    if uid not in (1000, 1002, 1003, HANDLER_UID):
+    if uid not in (1000, 1002, SYNC_UID, HANDLER_UID, ACTION_UID):
         raise ValueError("lane_identity")
     return [
         "/usr/bin/setpriv",
@@ -231,6 +233,9 @@ def lane_command(uid: int, argv: Sequence[str]) -> list[str]:
     ]
 
 
+ACTION_MODULE = "metrics_book_runner.action_lane"
+
+
 def sync_command(
     module: str,
     arguments: Sequence[str] = (),
@@ -240,20 +245,23 @@ def sync_command(
 ) -> list[str]:
     """Launch installed core operations with isolated imports.
 
-    Arguments must never carry credentials: uid 1000 and 1002 can read
+    An action's sender runs as the action lane's user and has no state directory.
+    Arguments must never carry credentials: every other uid can read
     /proc/PID/cmdline. Use start_sync for the protected bootstrap pipe.
     """
     if module not in {
         "metrics_book_runner.protection",
         "metrics_book_runner.jobs.sync",
-        "metrics_book_runner.action_lane",
+        ACTION_MODULE,
         "metrics_book_runner.notification_child",
     }:
         raise ValueError("sync_core_module")
     if module == "metrics_book_runner.jobs.sync" and state_uri is None:
         raise ValueError("sync_state_uri_required")
+    if module == ACTION_MODULE and state_uri is not None:
+        raise ValueError("action_state_uri_refused")
     return lane_command(
-        1003,
+        ACTION_UID if module == ACTION_MODULE else SYNC_UID,
         [
             sys.executable,
             "-I",
@@ -304,6 +312,9 @@ def sync_credentials(
     action: bool = False,
     notification: bool = False,
 ) -> dict[str, str]:
+    """The credentials among `values`, or a refusal of any name with no place there.
+    `worker` with `action` is the action lane's worker, `worker` alone the sync lane's.
+    """
     # Imported here because context uses the launch helpers during initialization,
     # and entry.py imports this module before the process is protected.
     import re
@@ -320,14 +331,19 @@ def sync_credentials(
     additional: frozenset[str] = frozenset()
     if worker:
         from metrics_book_runner.lane_environment import (
+            ACTION_WORKER_CREDENTIAL_NAMES,
+            ACTIONS,
             MONITORING,
             PUBLIC,
             SYNC,
             SYNC_WORKER_CREDENTIAL_NAMES,
         )
 
-        additional = SYNC_WORKER_CREDENTIAL_NAMES
-        public = (PUBLIC | SYNC | MONITORING | {"MB_LANE"}) - additional
+        additional = (
+            ACTION_WORKER_CREDENTIAL_NAMES if action else SYNC_WORKER_CREDENTIAL_NAMES
+        )
+        admitted = ACTIONS if action else SYNC | MONITORING
+        public = (PUBLIC | admitted | {"MB_LANE"}) - additional
     credentials = {k: v for k, v in values.items() if k not in public}
     other = (
         credentials.keys()
@@ -347,15 +363,16 @@ def sync_credentials(
             raise ValueError("notification_credential_names")
         return credentials
     if action:
-        if worker or credentials.keys() - {"SYNC_GRANT_DATABASE_URL"} - {
-            key for key in credentials if re.fullmatch(CONNECTION_SECRET, key)
-        }:
+        if (
+            credentials.keys()
+            - (additional | {"SYNC_GRANT_DATABASE_URL"})
+            - {key for key in credentials if re.fullmatch(CONNECTION_SECRET, key)}
+        ):
             raise ValueError("action_credential_names")
         return credentials
     if any(
         not SYNC_DESTINATION_NAME.fullmatch(key)
         and not (worker and key in NOTIFICATION_SECRET_NAMES.values())
-        and not (worker and re.fullmatch(CONNECTION_SECRET, key))
         for key in other
     ):
         raise ValueError("sync_credential_names")
@@ -365,20 +382,22 @@ def sync_credentials(
 def start_sync(
     arguments: Sequence[str] = (),
     *,
-    state_uri: str,
     environment: Mapping[str, str],
+    state_uri: str | None = None,
     action: bool = False,
     notification: bool = False,
     pass_fds: Sequence[int] = (),
 ) -> subprocess.Popen[bytes]:
-    if lane_processes("sync"):
-        raise ValueError("sync_lane_not_quiescent")
     if action and notification:
         raise ValueError("sync_child_operation")
+    if lane_processes("actions" if action else "sync"):
+        raise ValueError(
+            "action_lane_not_quiescent" if action else "sync_lane_not_quiescent"
+        )
     module = (
         "metrics_book_runner.notification_child"
         if notification
-        else "metrics_book_runner.action_lane"
+        else ACTION_MODULE
         if action
         else "metrics_book_runner.jobs.sync"
     )
@@ -398,6 +417,9 @@ def start_sync(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         pass_fds=pass_fds,
+        # The kernel lets any user continue (SIGCONT) a process of its own session.
+        # Cleanup finds a lane's processes by user, so it does not need the session.
+        new_session=True,
     )
 
 
@@ -431,6 +453,7 @@ def start_with_credentials(
     stdout: int | None = None,
     stderr: int | None = None,
     pass_fds: Sequence[int] = (),
+    new_session: bool = False,
 ) -> subprocess.Popen[bytes]:
     payload = credential_payload(credentials)
     read_fd, write_fd = os.pipe()
@@ -442,6 +465,7 @@ def start_with_credentials(
             stdin=stdin,
             stdout=stdout,
             stderr=stderr,
+            start_new_session=new_session,
         )
         reader.close()
         try:

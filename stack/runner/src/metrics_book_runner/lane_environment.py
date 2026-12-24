@@ -28,7 +28,7 @@ from metrics_book_runner.warehouses import child_environment, warehouse_module
 # False explicitly embeds the CLI in a host that owns its process boundary.
 CONSOLE_ENTRY: ContextVar[bool | None] = ContextVar("console_entry", default=None)
 
-LaneEnvironment = Literal["build", "sync", "feeds", "observer", "scheduler"]
+LaneEnvironment = Literal["build", "sync", "actions", "feeds", "observer", "scheduler"]
 PUBLIC = frozenset(
     {
         "PATH",
@@ -117,14 +117,30 @@ SYNC = (
             "BUILD_ARTIFACTS_URI",
             "SYNC_STATE_URI",
             "SYNC_API_ORIGIN",
+            # The links of a notification.
             "PUBLIC_BASE_URL",
-            # Where this deployment runs each app, whose operations an action sends to.
-            "APP_ORIGINS",
             "MB_SYNC_ENABLED",
             "SYNC_DEFINITION_DIGEST",
         ]
     )
     | SYNC_WORKER_CREDENTIAL_NAMES
+)
+# The action lane's worker also gets the secrets of the project's connections, and no
+# login but the one that takes a send. Nothing here reaches a sync, and no sync's
+# destination, reader, result writer or masking key is here.
+ACTION_WORKER_CREDENTIAL_NAMES = frozenset(
+    {"SYNC_GRANT_DATABASE_URL", "VICTORIAMETRICS_PASSWORD"}
+)
+ACTIONS = (
+    frozenset(
+        {
+            "PUBLIC_BASE_URL",
+            # Where this deployment runs each app, whose operations an action sends to.
+            "APP_ORIGINS",
+            "VICTORIAMETRICS_URL",
+        }
+    )
+    | ACTION_WORKER_CREDENTIAL_NAMES
 )
 NO_LANE = {
     "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID": "Entrypoint bootstrap only.",
@@ -137,6 +153,8 @@ def lane_of(argv: Sequence[str]) -> LaneEnvironment:
         return "scheduler"
     if "sync-worker" in argv:
         return "sync"
+    if "action-worker" in argv:
+        return "actions"
     if "feeds-worker" in argv:
         return "feeds"
     if "worker" in argv or "run" in argv:
@@ -161,11 +179,20 @@ def warehouse_build_names(config: WarehouseConfig) -> frozenset[str]:
     )
 
 
+def jobs_secrets(project: Project) -> set[str]:
+    manifest = load_manifest(project.root).applying_to(project.stack)
+    return {secret.name for secret in manifest.for_container("jobs")}
+
+
 def lane_environment(
     lane: LaneEnvironment, project: Project | None, source: Mapping[str, str]
 ) -> dict[str, str]:
     if lane == "scheduler":
         names = {"PATH", "TZ", "MB_RUNNER_REQUEST_SOCKET"}
+    elif lane == "actions":
+        names = set(PUBLIC | ACTIONS)
+        if project is not None:
+            names.update(set(connection_names(project.root)) & jobs_secrets(project))
     else:
         names = set(
             PUBLIC | {"DATABASE_URL", "VICTORIAMETRICS_URL", "VICTORIAMETRICS_PASSWORD"}
@@ -177,14 +204,8 @@ def lane_environment(
                 secrets = set()
                 entries = read_entries(CORE_MANIFEST, core=True)
             else:
-                manifest = load_manifest(project.root)
-                secrets = {
-                    secret.name
-                    for secret in manifest.applying_to(project.stack).for_container(
-                        "jobs"
-                    )
-                }
-                entries = manifest.secrets
+                secrets = jobs_secrets(project)
+                entries = load_manifest(project.root).secrets
             core = {secret.name for secret in entries if secret.core}
             names.update(MONITORING)
             if lane in ("build", "feeds"):
@@ -221,7 +242,6 @@ def lane_environment(
             else:
                 names.update(SYNC)
                 if project is not None:
-                    names.update(set(connection_names(project.root)) & secrets)
                     names.update(
                         name
                         for channel, name in NOTIFICATION_SECRET_NAMES.items()

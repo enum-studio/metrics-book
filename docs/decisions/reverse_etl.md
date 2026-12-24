@@ -79,9 +79,10 @@ The approved choices are:
   under ancestors uid 1000 or 1002 cannot rename. The build lane stays uid 1000;
   Phase 8's existing renderer remains uid/gid 1002 with its existing controls.
   Each lane's unprivileged, capability-free reaper may broadcast only as that
-  uid inside the container: build reaps 1000 and renderer 1002, sync reaps 1003.
+  uid inside the container: build reaps 1000 and renderer 1002, sync reaps 1003,
+  actions reap the sender 1005 and the handler 1004.
   Privileged container-wide broadcasts and automatic
-  whole-container restart are forbidden for lane cleanup; the other lane stays
+  whole-container restart are forbidden for lane cleanup; the other lanes stay
   alive. Failure to prove cleanup stops only that lane and alerts.
 - `mb sync` offers JSON results and an authorized dry run with exact counts
   and request shape. Row previews use a trusted local development/test runner;
@@ -370,8 +371,9 @@ An API-issued single-use grant binds the canonical JSON body and a digest of
 origin, method, path and credential name. A changed declaration consumes the
 queued grant and records `connection_changed` without sending. The existing
 five-second, 32 KiB request and 64 KiB response bounds apply. Actions send once,
-with no retry, and use the same isolated dispatcher and uid-1003 cleanup lock
-as syncs. Only that action's declared credential reaches its child.
+with no retry, through the same isolated sender as syncs, in a lane of their own:
+uid 1005, a handler as uid 1004, and the lock `metrics_book.action_lane`. Only
+that action's declared credential reaches its child.
 
 Two limits hold for each caller, both constants, because a project has no reason
 to change them:
@@ -384,14 +386,15 @@ to change them:
   stays under two calls a second.
 - **20 sends waiting.** One lane sends for everyone and gives a send 15 seconds at
   most, so a full 20 are five minutes of sending, half the ten minutes another
-  caller's send may wait. Syncs and notifications share the lane, so with slow
-  destinations the wait can still pass ten minutes. The database counts them,
+  caller's send may wait. Syncs and notifications have a lane of their own. A handler
+  may take the time its action allows, so behind one the wait can still pass ten
+  minutes. The database counts them,
   since sends arrive together.
 
 A person's send leaves only while they are not suspended and still hold every
 role they queued it with. The database checks that when the lane takes the send,
 so suspending a person or taking a role away needs to cancel nothing. This stops being right when a project queues sends in bulk, or
-when more than one lane sends.
+when more than one lane sends actions.
 
 Delivery activation is explicit operator work. `mb secrets provision
 --enable-delivery` prepares the reviewed project's role credentials and a

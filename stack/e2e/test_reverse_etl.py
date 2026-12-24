@@ -276,7 +276,11 @@ def test_enabled_http_sync_delivers_exact_published_fields(
 def test_connection_action_pending_to_isolated_tls_delivery(
     sync_stack: E2eStack,
 ) -> None:
-    from reverse_etl_support import action_failure_diagnostics, assert_private_child
+    from reverse_etl_support import (
+        action_child,
+        action_failure_diagnostics,
+        assert_private_child,
+    )
 
     stack = sync_stack
     # A targeted invocation has no earlier sync test to publish its catalog.
@@ -337,44 +341,10 @@ def test_connection_action_pending_to_isolated_tls_delivery(
         assert recipient(stack, "action_events.json") == []
         stack.compose("unpause", "jobs")
         paused = False
-        # Observe the actual protected child, without reading any environment value.
-        pid = int(
-            stack.compose(
-                "exec",
-                "-T",
-                "jobs",
-                "python",
-                "-I",
-                "-c",
-                r"""
-import time
-from pathlib import Path
-deadline=time.monotonic()+20
-while time.monotonic()<deadline:
-    for process in Path('/proc').iterdir():
-        if not process.name.isdigit():
-            continue
-        try:
-            arguments=(process/'cmdline').read_bytes().split(b'\0')
-            if b'metrics_book_runner.action_lane' not in arguments:
-                continue
-            # setpriv carries the child's arguments as the worker's uid 1001
-            # until it switches to 1003 and executes Python; judge the child.
-            if arguments[0]==b'/usr/bin/setpriv':
-                continue
-            status=(process/'status').read_text()
-        except (FileNotFoundError, ProcessLookupError):
-            continue
-        identity=next(line for line in status.splitlines() if line.startswith('Uid:'))
-        assert identity.split()[1:]==['1003']*4, identity
-        print(process.name)
-        raise SystemExit(0)
-    time.sleep(0.02)
-raise AssertionError('Isolated action child did not start')
-""",
-            )
-        )
-        assert_private_child(stack, pid)
+        # The send is held only as long as the sender waits for its answer, five
+        # seconds, so each of two sends is probed as two users and no probe outlives
+        # its send.
+        assert_private_child(stack, action_child(stack), users=(1004, 1005))
         deadline = time.monotonic() + 3
         while (
             not recipient(stack, "action_events.json") and time.monotonic() < deadline
@@ -408,6 +378,19 @@ raise AssertionError('Isolated action child did not start')
         )
         assert grant["consumed_at"] == grant["started_at"]
         assert grant["consumed_at"] is not None and grant["finished_at"] is not None
+        action_mode.write_text("hold")
+        second = admin.post(endpoint, json={**payload, "press_id": str(uuid4())})
+        assert second.status_code == 202, second.text
+        assert_private_child(stack, action_child(stack), users=(1000, 1002))
+        action_mode.write_text("ok")
+        second_url = f"/api/v1/actions/sends/{second.json()['send_id']}"
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            ended = admin.get(second_url).json()
+            if ended["status"] in {"done", "failed"}:
+                break
+            time.sleep(0.1)
+        assert ended["status"] == "done", ended
         # Observe a completed iteration of the new dispatcher, not merely a
         # healthy supervisor still doing its cold-start release preflight.
         (before_restart,) = stack.sql(
@@ -418,10 +401,11 @@ raise AssertionError('Isolated action child did not start')
         ready = False
         while time.monotonic() < deadline:
             (observed,) = stack.sql(
-                "jobs_rw",
+                # Its own login: another one is not shown what a session runs.
+                "sync_grant_consumer",
                 "metrics_book",
                 "select exists(select from pg_stat_activity "
-                "where application_name='metrics_book_sync_worker' "
+                "where application_name='metrics_book_action_worker' "
                 "and backend_start>%s::timestamptz and state='idle' "
                 "and query='select pg_advisory_unlock_all()') as ready",
                 (before_restart["at"],),
@@ -430,8 +414,9 @@ raise AssertionError('Isolated action child did not start')
             if ready:
                 break
             time.sleep(0.5)
-        assert ready, "Restarted sync dispatcher did not complete an iteration"
-        assert len(recipient(stack, "action_events.json")) == 1
+        assert ready, "Restarted action dispatcher did not complete an iteration"
+        # The two sends, and neither again.
+        assert len(recipient(stack, "action_events.json")) == 2
         assert admin.get(f"/api/v1/actions/sends/{send_id}").json()["status"] == "done"
     except Exception as failure:
         # Capture only closed status/categories before fixture teardown removes
@@ -818,7 +803,7 @@ def test_crash_preserves_renderer_publish_and_replay(
             assert lease == {"leased": False}
             lanes = lane_pids(stack)
             assert peer in lanes["1002"] and len(lanes["1003"]) == 1, lanes
-            assert_private_child(stack, lanes["1003"][0])
+            assert_private_child(stack, lanes["1003"][0], users=(1000, 1002, 1003))
             lane_pids(stack, "kill")
             failed = wait_sync(stack, request)
             assert failed["status"] == "failed", failed

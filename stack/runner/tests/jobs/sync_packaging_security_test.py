@@ -600,7 +600,7 @@ state_probe = "from metrics_book_runner.protection import private_sync_state; " 
               "import os; root=private_sync_state('file:///data/sync'); " \
               "assert os.getgroups()==[] and (root/'.initialized').is_file()"
 subprocess.run(lane_command(1003,[sys.executable,'-I','-c',state_probe]),check=True)
-for uid in (1000,1002):
+for uid in (1000,1002,1004,1005):
   deny="from pathlib import Path; list(Path('/data/sync').iterdir())"
   result=subprocess.run(lane_command(uid,[sys.executable,'-I','-c',deny]),capture_output=True)
   assert result.returncode!=0 and b'PermissionError' in result.stderr

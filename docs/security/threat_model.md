@@ -6976,13 +6976,16 @@ DuckDB external access is not a sandbox against a malicious catalog.
   step and run, so no other runner starts a step beside the survivors. It then
   targets descendants with pidfds, then invokes separate unprivileged reapers
   as uid 1000 and uid 1002. Only those reapers broadcast `SIGKILL`; they cannot
-  signal sync uid 1003 or the uid-1001 supervisors. Quiescence is checked from
+  signal sync uid 1003, the action lane's uids 1005 and 1004 or the uid-1001
+  supervisors. Quiescence is checked from
   live process credentials. Unproved cleanup parks the failed lane with its
   locks, even in a project without syncs. After proven cleanup the failed
   interpreter exits. The supervisor proves cleanup again before restarting only
   that lane. It keeps peer lanes and scheduler helpers alive. A parked build
   reports a failed chain through `metrics_book_job_exit_failed`; a parked sync
-  reports an unavailable observer through `metrics_book_sync_observer_failed`.
+  reports an unavailable observer through `metrics_book_sync_observer_failed`. A
+  parked action lane reports `metrics_book_action_lane_stopped`, a gauge that no
+  healthy lane but itself sets back.
   It retries cleanup every 30 seconds while retaining the session and locks.
   Local macOS runs have no isolated lanes or credential-inspection proof;
   they exit failed after containment failure instead of attempting lane recovery.
@@ -7198,7 +7201,7 @@ Private state validation rejects links, peer-owned ancestors and writable
 ancestors. A bounded observer runs as 1003 and returns counts from dlt and fresh
 run outcomes, with no package paths or contents. It saves no projection.
 Build cleanup uses separate capability-free reapers as 1000 and 1002. Sync
-cleanup uses 1003. UID 1001 never broadcasts. Cleanup returns lane quiescence;
+cleanup uses 1003, and action cleanup 1005 and 1004. UID 1001 never broadcasts. Cleanup returns lane quiescence;
 parallel dispatch must retain locks until quiescence is proved. After proof,
 the failed interpreter exits for lane-specific supervisor recovery.
 Build admission rechecks live credentials under the lock after session loss.
@@ -7280,14 +7283,44 @@ replace or forge its pending dlt package. Failure refuses sync startup.
 
 Contain cleanup within each lane. Targeted descendant cleanup may fall back
 to a core reaper running as that lane's uid with all capabilities empty:
-1000 and 1002 for build, 1003 for sync, and 1004 when an action's handler ran.
+1000 and 1002 for build, 1003 for sync, and 1005 and 1004 for actions, the
+latter left out only after a send that had no handler.
 Only this unprivileged reaper may call `kill(-1)` inside the jobs PID namespace, and only after the own-namespace
-guard proves every process there shares the jobs container's cgroup. Kernel signal permissions exclude the other lane and supervisors.
+guard proves every process there shares the jobs container's cgroup. No uid is in two lanes, so kernel signal permissions exclude the other lanes and supervisors.
 A privileged uid-1001 process may not broadcast for lane cleanup. The shared
-supervisor keeps the other lane alive and restarts a failed lane only after
+supervisor keeps the other lanes alive and restarts a failed lane only after
 proving its descendants are gone; otherwise that lane stays stopped and
 alerts. Automatic shared-container exit/restart is not lane recovery.
 Test both directions, including fork/setsid escape and reaper failure.
+
+**The action lane is a third lane since 24 December 2026.** `mbr action-worker` runs
+beside `mbr sync-worker` in `jobs`, with an advisory lock of its own
+(`metrics_book.action_lane`), so a sync child and an action's sender may be alive at
+once. What keeps them apart:
+
+- **Users.** The sender is uid/gid 1005, its handler 1004, the sync child 1003. The sender
+  passes every check of the sync child: no capability, no group, no new privileges, not
+  dumpable, umask 077, isolated imports, the execute-only interpreter, credentials over a
+  pipe. So neither reads the other's memory, environment or descriptors, or signals it.
+  The bootstrap refuses a module started under the other lane's user.
+- **Files.** The private dlt state is 0700 under 1003, and 1005 is never told its place. The
+  published marts give 1005 no entry. The sender has no directory at all. Its home, temp
+  folder, OpenSSL settings and certificates are fixed to what the image holds, before the
+  database driver is loaded.
+- **Secrets.** Each worker gets a list of its own. The action worker holds
+  `SYNC_GRANT_DATABASE_URL`, the connections' secrets and the metrics store's password. It
+  has no `DATABASE_URL`, sync destination, result writer, export reader or masking key. The
+  sync worker holds no connection's secret.
+- **One consumer.** The lock admits one action worker, which ends the send of a child it lost.
+  Whoever holds a login to the app database can hold that lock: sends then wait and expire,
+  and nothing is sent.
+
+What remains: both workers are uid 1001, as the build worker is, so a flaw in one worker's
+own code reaches the others' secrets as before. A sync and a send may reach the same
+destination at the same moment.
+
+Proof: `jobs/sync_lane_isolation_security_test.py`, `action_worker_security_test.py`,
+`lane_environment_security_test.py` and `sync_worker_bootstrap_security_test.py`.
 
 These controls protect the concurrent uid-1000 load-step boundary. Reviewed
 project job modules running inside the privileged build worker are still
@@ -7644,7 +7677,7 @@ The jobs supervisor, the container's starting environment and a
 Trusted project `jobs/*.py` modules run inside the build worker or a one-off
 `mbr run` and can use its login to call freeze or prune, unlike dbt and dlt steps.
 See the trusted in-process jobs note in [B4](#b4-jobs-serve_init-and-postgres-data).
-The sync worker, observer and scheduler lane lists exclude it. Child steps
+The sync worker, action worker, observer and scheduler lane lists exclude it. Child steps
 build their own environment from the project and warehouse child allow lists,
 which exclude it even when the build worker holds it. `pg_hba.conf` gives the
 publisher a line of its own. Publish seals the
@@ -8994,7 +9027,7 @@ Daily digests, question events and the messages about an app's work stay on the 
 The project enables channels in `stack.yml`. Their names
 `NOTIFY__EMAIL__API_KEY` and `NOTIFY__SLACK__TOKEN` must appear in `secrets.yml`
 with `used_by: [jobs]`. The API holds neither secret. The uid1003 dispatcher
-serializes notification delivery with other outbound work and supplies only
+serializes notification delivery with syncs and supplies only
 notification credentials to that child. Its consumer role has execute access
 to take/finish functions, no direct read of users, notifications or settings.
 The API enqueues delivery atomically with the already audited alert row.
@@ -10135,7 +10168,7 @@ production, remove the test container, write `-1` to
   form, `SYNC_GRANT_DATABASE_URL`, `SYNC_RESULT_WRITER_DATABASE_URL` and, when
   the sync worker supplies it, `WAREHOUSE_EXPORT_READER_DATABASE_URL`. The
   runner withholds sync names from every child step but the sync sender.
-  `lane_environment.py` constructs build, sync, observer and scheduler inputs
+  `lane_environment.py` constructs build, sync, actions, feeds, observer and scheduler inputs
   from separate allow lists. Direct console commands launch one child with its
   final environment, as `supervise` does. A fixed isolated runner module receives
   bounded JSON arguments over a private pipe before importing the CLI. Both
@@ -10143,7 +10176,8 @@ production, remove the test container, write `-1` to
   initial environment for the child's lifetime, the same exposure as the
   `worker --with-scheduler` supervisor. Build admits declared source, dbt and
   warehouse namespaces plus named core inputs; sync admits declared destination names
-  plus its core inputs. New names are excluded by default. Project jobs import
+  plus its core inputs; actions admit the declared connections' names plus the grant
+  login and what monitoring needs. New names are excluded by default. Project jobs import
   only into the build lane. The sample ecommerce
   namespace and `DBT_ENV_SECRET_WAREHOUSE_PASSWORD` stay reserved for the core.
   Manifest validation refuses declarations of core origins, process modes,
@@ -13403,12 +13437,13 @@ the sync descriptor remains restricted to idempotent PUT/PATCH. Both use the
 same vetted DNS, checked-address TLS dial, no-redirect policy, five-second
 deadline and 32 KiB request/64 KiB response bounds.
 
-The trusted sync supervisor scans the action queue and listens on `action_send`.
-It serializes action children with sync children under the existing lane lock.
-The child runs core-only imports as non-dumpable uid 1003, receives the grant
+The trusted action worker scans the action queue and listens on `action_send`, both with
+the grant consumer's login. It runs one action child at a time under its own lane's lock,
+beside the sync lane ([the action lane](#approved-sync-lane-isolation-not-enabled)).
+The child runs core-only imports as non-dumpable uid 1005, receives the grant
 consumer login and just the credentials of the action's own connections through the
-protected pipe, and removes them from its environment before work. Sync children, build
-steps and the report renderer receive no connection credential. The destination
+protected pipe, and removes them from its environment before work. The sync worker, sync
+children, build steps and the report renderer receive no connection credential. The destination
 sees the exact canonical body whose digest the API granted. Consuming the grant
 commits before the request. A changed operation digest or missing declaration
 consumes authority and records failure without network access, so an obsolete
@@ -13479,7 +13514,7 @@ such an action, a handler runs when a person with its role asks.
 What stands between the two, each on its own:
 
 - **Another user.** The handler is uid 1004, with no capability, no other group and
-  no-new-privileges. The child is uid 1003 and not dumpable. So the handler cannot read the
+  no-new-privileges. The child is uid 1005 and not dumpable. So the handler cannot read the
   child's memory, environment or descriptors, or signal it. The stores and the private
   sync state give that uid nothing.
 - **A seccomp filter,** which `metrics_book.handlers.confine` installs before the source is
@@ -13568,8 +13603,8 @@ What it does not hold against:
   action's own services or into a declared result.
 - **A flaw in the kernel** behind one of the 29 calls, as for every process here.
 - **Time and memory.** A handler can use its whole time and 512 MiB. The lane serves one run
-  at a time, so syncs and other sends wait for it, at most for its `timeout_seconds` and a
-  few seconds more.
+  at a time, so other sends wait for it, at most for its `timeout_seconds` and a
+  few seconds more. Syncs do not.
 - **A developer's own machine.** `mb actions test` starts the same process with an empty
   environment. On macOS there is no filter, only the interpreter's audit hook, which hostile
   code can get around, so there it runs as the person who started it. It says so on stderr,
@@ -13654,7 +13689,10 @@ may be on another host than the origin.
 - The token lives in the child's memory for that send. The answer's text, headers and
   tokens reach no result, record, error or log. A token that is not one printable line
   is refused before it can become a header.
-- A refresh token other than the one sent ends the send. It is not stored or logged.
+- A refresh token other than the one sent ends the send. It is not stored or logged. So a
+  service that changes its refresh token at each use is refused today (`token_changes`). A
+  build that stores the new one needs one lock per connection in Postgres, held from reading
+  the token until the new one is committed. A lock in a process does not do it.
 - The key of a `jwt`, or the JSON file that holds it, may have line breaks. Every
   other secret stays one line. Each is at most 8 KiB, and everything one lane's child
   receives shares 16 KiB (`MAX_CREDENTIAL_BYTES`): above that the lane refuses to start.
@@ -14942,7 +14980,7 @@ HMAC-SHA256 under the core secret `PIPELINES_PSEUDONYMIZE_KEY`, derived by
 HKDF with its own label, so they never equal a sync's masks.
 
 - The jobs build lane holds the key and the three `LOAD_*` settings, admitted by
-  name (`lane_environment.py`); the sync, observer and scheduler lanes do not.
+  name (`lane_environment.py`); the sync, actions, observer and scheduler lanes do not.
 - Of the lane's children, the key reaches only that of a package whose
   pipeline.yml pseudonymizes:
   `run_watched_step` passes a named secret only from `STEP_SECRET_NAMES` for
@@ -15340,7 +15378,7 @@ Residual risks:
 
 `target: {app, operation}` sends one signed request to an app's backend, for a write that
 matters. The api decides and queues it, the database lets it go, and a child process of the
-sync lane signs and sends it. None of the three trusts the one before it for all of it.
+action lane signs and sends it. None of the three trusts the one before it for all of it.
 
 - **Who may.** Cerbos: `hold` on the operation's `app_permission`. It is asked for the press,
   a dry run, the limits, the release, the status, the Sent list and every list that offers
@@ -15794,6 +15832,10 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
   sender that is wrong or taken over gets no authorized send from it. `action_send_pause`, which
   the sender calls for a handler's further connections, can only end a send, and only for a name
   that is paused.
+- **Not a sync.** Syncs and pipelines keep running, also a sync that writes to the same
+  service. A sync stops when a reviewed pull request takes it out of `syncs.yml` and that is
+  deployed, or when an operator sets `sync_grant_consumer` to `NOLOGIN`, which also stops
+  every action send and notification. `NOLOGIN` ends no session that is already open.
 - **After a restore** what was paused at the backup is still paused. A pause made later is lost,
   and what it stopped runs again, so the operator checks the pauses before reopening traffic
   (`docs/operations/backup-restore.md`).

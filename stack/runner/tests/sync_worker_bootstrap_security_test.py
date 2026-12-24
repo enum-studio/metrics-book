@@ -9,11 +9,12 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from lane_environment_support import FIRST, SECOND, lane_project
 
 from metrics_book.project import load_project
 from metrics_book_runner.cli import supervise
-from metrics_book_runner.lane_environment import lane_environment
+from metrics_book_runner.lane_environment import LaneEnvironment, lane_environment
 
 pytestmark = pytest.mark.usefixtures("registered_sync_adapter")
 
@@ -108,25 +109,62 @@ def test_runner_tracebacks_never_show_locals() -> None:
     )
 
 
+CONNECTION = "CONNECTION__CRM__TOKEN"
+SYNC_NAMES = {
+    FIRST,
+    SECOND,
+    "DATABASE_URL",
+    "SYNC_GRANT_DATABASE_URL",
+    "SYNC_RESULT_WRITER_DATABASE_URL",
+    "WAREHOUSE_EXPORT_READER_DATABASE_URL",
+    "SYNC_MASKING_KEY",
+    "VICTORIAMETRICS_PASSWORD",
+    "GATUS_TOKEN",
+}
+ACTION_NAMES = {CONNECTION, "SYNC_GRANT_DATABASE_URL", "VICTORIAMETRICS_PASSWORD"}
+
+
+def connected(root: Path) -> Path:
+    """The project of the sync lane's tests, with a connection beside its syncs."""
+    entries = yaml.safe_load((root / "secrets.yml").read_text())
+    entries.append({**entries[0], "name": CONNECTION})
+    (root / "secrets.yml").write_text(yaml.safe_dump(entries))
+    (root / "connections").mkdir()
+    (root / "connections/crm.yml").write_text(
+        yaml.safe_dump(
+            {
+                "kind": "http",
+                "origin": "https://public.test",
+                "secret_names": [CONNECTION],
+                "allow": [
+                    {"operation": "create_task", "method": "POST", "path": "/tasks"}
+                ],
+            }
+        )
+    )
+    return root
+
+
+@pytest.mark.parametrize(
+    "command,lane,names",
+    [
+        ("sync-worker", "sync", SYNC_NAMES),
+        ("action-worker", "actions", ACTION_NAMES),
+    ],
+)
 def test_supervised_worker_starts_without_credentials(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    lane: LaneEnvironment,
+    names: set[str],
 ) -> None:
-    project = load_project(lane_project(tmp_path / "project"))
-    names = {
-        FIRST,
-        SECOND,
-        "DATABASE_URL",
-        "SYNC_GRANT_DATABASE_URL",
-        "SYNC_RESULT_WRITER_DATABASE_URL",
-        "WAREHOUSE_EXPORT_READER_DATABASE_URL",
-        "VICTORIAMETRICS_PASSWORD",
-        "GATUS_TOKEN",
-    }
+    project = load_project(connected(lane_project(tmp_path / "project")))
     source = {
         "PATH": os.defpath,
         "PROJECT_ROOT": str(project.root),
         "GIT_SHA": "a" * 40,
-        **dict.fromkeys(names, "synthetic"),
+        **dict.fromkeys(SYNC_NAMES | ACTION_NAMES, "synthetic"),
         "FUTURE_SECRET": "synthetic",
     }
     report = tmp_path / "report.json"
@@ -147,15 +185,18 @@ def test_supervised_worker_starts_without_credentials(
         with monkeypatch.context() as patched:
             patched.setattr(os, "environ", source)
             status = supervise(
-                [[sys.executable, "-I", str(script), "sync-worker"]], project=project
+                [[sys.executable, "-I", str(script), command]], project=project
             )
     finally:
         for sig, handler in handlers.items():
             signal.signal(sig, handler)
     assert status == 143
     initial, received, intact = json.loads(report.read_text())
-    assert not names.intersection(initial), "credentials entered the exec environment"
+    everything = SYNC_NAMES | ACTION_NAMES
+    assert not everything.intersection(initial), "credentials entered the exec"
+    # Its own names and none of the other lane's.
+    assert everything.intersection(received) == names
     assert set(received) - {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"} == set(
-        lane_environment("sync", project, source)
+        lane_environment(lane, project, source)
     )
     assert intact
