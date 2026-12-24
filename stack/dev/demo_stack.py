@@ -81,10 +81,13 @@ SENDER_ENV = "sender.env"
 SENDER_PASSWORD = "DEMO_SENDER_PASSWORD"
 SENDER_SECONDS = 180
 # Run inside jobs, with the password that container holds: the gauge the action
-# lane writes once its login is in and it holds the lane.
+# lane writes once its login is in and it holds the lane. It takes the time of
+# the recreate and reads only samples written since, so the 0 of the worker
+# that was replaced does not count.
 WORKER_GAUGE = """
-import base64, json, os, urllib.parse, urllib.request
-query = 'last_over_time(metrics_book_action_lane_stopped{job="actions"}[2m])'
+import base64, json, os, sys, urllib.parse, urllib.request
+since = float(sys.argv[1])
+query = 'metrics_book_action_lane_stopped{job="actions"}[2m]'
 password = os.environ["VICTORIAMETRICS_PASSWORD"]
 call = urllib.request.Request(
     os.environ["VICTORIAMETRICS_URL"] + "/api/v1/query?"
@@ -94,7 +97,9 @@ call = urllib.request.Request(
 )
 with urllib.request.urlopen(call, timeout=10) as answer:
     found = json.load(answer)["data"]["result"]
-print("running" if found and float(found[0]["value"][1]) == 0 else "not running")
+fresh = [(float(at), value) for series in found
+         for at, value in series["values"] if float(at) > since]
+print("running" if fresh and float(max(fresh)[1]) == 0 else "not running")
 """
 
 
@@ -235,11 +240,10 @@ def open_sender(stack: Stack, project: Path, override: Path) -> None:
     status("sender_login_opened", role="sync_grant_consumer")
 
 
-def check_sender(stack: Stack, project: Path) -> None:
+def check_sender(stack: Stack, project: Path, since: float) -> None:
     """Stops the build when jobs does not run the action worker, saying why."""
-    ask = [
-        *stack.compose("exec", "-T", "jobs", "python", "-I", "-c", WORKER_GAUGE).argv
-    ]
+    inside = ("exec", "-T", "jobs", "python", "-I", "-c", WORKER_GAUGE, str(since))
+    ask = list(stack.compose(*inside).argv)
     deadline = time.monotonic() + SENDER_SECONDS
     while True:
         # It fails while jobs restarts, so a failure is asked again.
@@ -346,9 +350,11 @@ def recreate(project: Path, override: Path, services: list[str]) -> None:
         "--file", str(override), "up", "--detach", "--wait", "--no-deps", *services
     )
     run(list(command.argv), project, stack.environment())
+    # --wait is back, so a jobs that was replaced is gone.
+    since = time.time()
     status("recreated", services=services, project=stack.identity.project_name)
     if opened:
-        check_sender(stack, project)
+        check_sender(stack, project, since)
 
 
 def build(version: str, folder: str, port: str) -> None:

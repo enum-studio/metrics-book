@@ -1,10 +1,12 @@
 """stack/dev/demo.sh with stand-ins for docker, curl, caddy, git and ss: what it
 writes and runs with and without the Orders app, and that no key is printed."""
 
+import json
 import os
 import re
 import shutil
 import subprocess
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -22,12 +24,20 @@ from pathlib import Path
 args = sys.argv[1:]
 with open(os.environ["CALLS"], "a") as log:
     log.write("docker " + " ".join(args).replace("\n", " ") + "\n")
+failing = Path(os.environ["STUBS"], "fail")
+if failing.exists() and failing.read_text() in " ".join(args):
+    sys.exit("stand-in: docker failed")
+if args[0] == "build" and Path(os.environ["STUBS"], "takes").exists():
+    # Another takes a port while the stack is built.
+    shutil.copy(Path(os.environ["STUBS"], "takes"), Path(os.environ["STUBS"], "taken"))
 if args[:2] == ["image", "ls"]:
     print("sha256:tools")
+elif args[:2] == ["network", "ls"]:
+    print("c0ffee")
 elif args[0] == "ps" and Path(os.environ["STUBS"], "no-edge").exists():
-    print("mb_demo" if any("publish=" in a for a in args) else "", end="")
+    print("mb_0001e240" if any("publish=" in a for a in args) else "", end="")
 elif args[0] == "ps":
-    print("mb_demo" if any("publish=" in a for a in args) else "caddy:2")
+    print("mb_0001e240" if any("publish=" in a for a in args) else "caddy:2")
 elif args[0] == "build":
     sys.stdin.buffer.read()
 elif args[0] == "run" and "--detach" not in args:
@@ -61,7 +71,7 @@ esac
 """
 GIT = r"""#!/bin/sh
 echo "git $*" >> "$CALLS"
-case "$*" in *--show-toplevel*) echo / ;; esac
+case "$*" in *--show-toplevel*) [ -f "$STUBS/no-top" ] && exit 128; echo / ;; esac
 """
 NOTHING = "#!/bin/sh\nexit 0\n"
 # A port named in $STUBS/taken is listened on.
@@ -74,6 +84,13 @@ done
 DF = "#!/bin/sh\nprintf 'h\\nfs 100 50 50 50%% /\\n'\n"
 
 
+def date_the_list(scripts: Path, day: date) -> None:
+    listed = scripts / "cloudflare_ranges.txt"
+    text, found = re.subn(r"(?m)^# read: \S+$", f"# read: {day}", listed.read_text())
+    assert found == 1
+    listed.write_text(text)
+
+
 class Demo:
     def __init__(self, tmp: Path) -> None:
         self.tmp = tmp
@@ -81,6 +98,8 @@ class Demo:
         shutil.copytree(
             SCRIPTS, self.scripts, ignore=shutil.ignore_patterns("__pycache__")
         )
+        # The checkout's list goes stale 180 days after it was read.
+        date_the_list(self.scripts, datetime.now(UTC).date())
         self.stubs = tmp / "stubs"
         self.stubs.mkdir()
         for name, text in (
@@ -152,7 +171,8 @@ def caddyfile(*sites: tuple[str, int]) -> str:
     for host, port in sites:
         text += (
             f"\n{host} {{\n\ttls internal\n\treverse_proxy 127.0.0.1:{port} {{\n"
-            "\t\theader_up X-Forwarded-For {client_ip}\n\t}\n}\n"
+            "\t\theader_up X-Forwarded-For {client_ip}\n"
+            "\t\theader_up X-Forwarded-Host {host}\n\t}\n}\n"
         )
     return text
 
@@ -182,15 +202,31 @@ def test_with_the_setting_one_hardened_app_and_two_hosts(demo: Demo) -> None:
         "--security-opt no-new-privileges",
         "--memory 256m",
         "--cpu-shares 1024",
+        "--cpus 1 ",
+        "--ulimit core=1",
         "--pids-limit 128",
         "--restart unless-stopped",
         "--publish 127.0.0.1:18791:5174",
-        "--label com.docker.compose.project=mb_demo",
+        "--label com.docker.compose.project=mb_0001e240",
         f"--env METRICS_BOOK_URL=https://demo.metricsbook.io --env APP_ORIGIN={APP}",
         f"--volume {stack}/app.key:/run/secrets/signing_key:ro",
     ):
         assert flag in run
-    assert "--network" not in run and f"{stack.name}" in run
+    name = f"metrics-book-demo-orders-{stack.name}"
+    assert f"--name {name} " in run and f"--network {name} " in run
+    # 0x0001e240 % 65536 is 57920: the stack's 10.226.64, its fourteenth /28.
+    (network,) = [c for c in calls if c.startswith("docker network create")]
+    assert network == (
+        "docker network create --driver bridge "
+        "--opt com.docker.network.bridge.enable_icc=false --subnet 10.226.64.208/28 "
+        f"--label com.docker.compose.project=mb_0001e240 {name}"
+    )
+    assert "--internal" not in network
+    assert calls.index(network) < calls.index(run)
+    (chown,) = [c for c in calls if "--entrypoint chown" in c]
+    assert "--cap-drop ALL --cap-add CHOWN" in chown
+    assert f"--volume {stack}/app.key:/app.key " in chown
+    assert chown.count("--volume") == 1
     (build,) = [c for c in calls if c.startswith("docker build")]
     assert "--file stack/dev/demo_orders.Dockerfile" in build
     assert any(
@@ -244,6 +280,86 @@ def test_a_try_is_checked_and_never_live(demo: Demo) -> None:
     assert not stack.exists()
 
 
+@pytest.mark.parametrize(
+    "fails",
+    ["network create", "--entrypoint chown", "run --detach", "{{.Label"],
+)
+def test_an_app_that_cannot_be_started_stops_the_deploy(demo: Demo, fails: str) -> None:
+    (demo.stubs / "fail").write_text(fails)
+
+    done = demo.run("deploy", "0.5.40", app=APP)
+
+    assert done.returncode == 1 and "the app of" in done.stderr
+    assert demo.caddyfile.read_text() == "old\n"
+    assert not (demo.root / "live").exists()
+
+
+def test_a_checkout_whose_top_is_unknown_stops_the_deploy(demo: Demo) -> None:
+    (demo.stubs / "no-top").write_text("")
+
+    done = demo.run("deploy", "0.5.40", app=APP)
+
+    assert done.returncode == 1 and "did not build" in done.stderr
+    assert demo.caddyfile.read_text() == "old\n"
+
+
+@pytest.mark.parametrize("key", [None, "", KEY])
+def test_the_app_starts_only_with_the_key_its_file_holds(
+    tmp_path: Path, key: str | None
+) -> None:
+    dockerfile = (SCRIPTS / "demo_orders.Dockerfile").read_text()
+    command = json.loads(re.findall(r"(?m)^CMD (\[.*\])$", dockerfile)[-1])
+    node = tmp_path / "node"
+    # A node that runs with any key, or none, and says which it got.
+    node.write_text(
+        f'#!/bin/sh\n[ "$METRICS_BOOK_SIGNING_KEY" = {KEY} ] '
+        "&& echo keyed || echo bare\n"
+    )
+    node.chmod(0o755)
+    held = tmp_path / "signing_key"
+    if key is not None:
+        held.write_text(key)
+
+    done = subprocess.run(
+        command,
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "METRICS_BOOK_SIGNING_KEY_FILE": str(held),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.stdout == ("keyed\n" if key else "")
+    assert (done.returncode == 0) is bool(key)
+    assert KEY not in done.stderr
+
+
+def test_the_apps_port_is_picked_when_the_app_starts(demo: Demo) -> None:
+    (demo.stubs / "takes").write_text("18791\n")
+
+    stack = demo.deploy(app=APP)
+
+    assert "app_port=18792\n" in (stack / "stack.env").read_text()
+    assert "--publish 127.0.0.1:18792:5174" in demo.calls.read_text()
+
+
+def test_a_retire_that_finds_no_edge_beside_a_live_stack_is_refused(
+    demo: Demo,
+) -> None:
+    stack = demo.deploy()
+    other = stack.with_name("0.5.39-20200101T000000Z")
+    shutil.copytree(stack, other)
+    demo.caddyfile.unlink()
+    (demo.stubs / "no-edge").write_text("")
+
+    done = demo.run("retire", str(other))
+
+    assert done.returncode == 1 and "no container demo-edge" in done.stderr
+    assert other.exists()
+
+
 def test_no_key_is_printed_or_logged(demo: Demo) -> None:
     done = demo.run("deploy", "0.5.40", app=APP)
 
@@ -277,8 +393,7 @@ def test_a_bad_app_origin_is_refused_at_once(demo: Demo, origin: str) -> None:
 
 
 def test_a_list_of_ranges_over_180_days_old_is_refused(demo: Demo) -> None:
-    listed = demo.scripts / "cloudflare_ranges.txt"
-    listed.write_text(re.sub(r"# read: \S+", "# read: 2020-01-01", listed.read_text()))
+    date_the_list(demo.scripts, date(2020, 1, 1))
 
     done = demo.run("deploy", "0.5.40")
 
@@ -287,7 +402,61 @@ def test_a_list_of_ranges_over_180_days_old_is_refused(demo: Demo) -> None:
     assert demo.caddyfile.read_text() == "old\n"
 
 
-@pytest.mark.parametrize("bad", ["0.0.0.0/0", "::/0", "tls internal"])
+def test_a_list_read_in_the_future_is_refused(demo: Demo) -> None:
+    date_the_list(demo.scripts, datetime.now(UTC).date() + timedelta(days=2))
+
+    done = demo.run("deploy", "0.5.40")
+
+    assert done.returncode == 1 and "has not come yet" in done.stderr
+    assert demo.caddyfile.read_text() == "old\n"
+
+
+def test_an_old_list_stops_an_apply_and_lets_a_rollback_through(demo: Demo) -> None:
+    stack = demo.deploy()
+    date_the_list(demo.scripts, date(2020, 1, 1))
+    demo.calls.write_text("")
+
+    applied = demo.run("apply")
+    assert applied.returncode == 1 and "180 days" in applied.stderr
+    assert demo.calls.read_text() == ""
+
+    back = demo.run("switch", str(stack))
+    assert back.returncode == 0, back.stderr
+    assert "180 days" in back.stderr
+
+
+@pytest.mark.parametrize("command", ["apply", "switch"])
+def test_a_malformed_list_stops_an_apply_and_a_rollback(
+    demo: Demo, command: str
+) -> None:
+    stack = demo.deploy()
+    listed = demo.scripts / "cloudflare_ranges.txt"
+    listed.write_text(listed.read_text() + "0.0.0.0/1\n")
+    served = demo.caddyfile.read_text()
+    demo.calls.write_text("")
+
+    done = demo.run(command, str(stack))
+
+    assert done.returncode == 1 and "0.0.0.0/1" in done.stderr
+    assert demo.calls.read_text() == ""
+    assert demo.caddyfile.read_text() == served
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "0.0.0.0/0",
+        "::/0",
+        "tls internal",
+        "0.0.0.0/1",
+        "128.0.0.0/1",
+        "10.0.0.0/7",
+        "999.1.1.1/8",
+        "192.0.2.256/24",
+        "2000::/3",
+        "2001:db8::/18",
+    ],
+)
 def test_a_list_that_would_trust_everyone_is_refused(demo: Demo, bad: str) -> None:
     listed = demo.scripts / "cloudflare_ranges.txt"
     listed.write_text(listed.read_text() + bad + "\n")
@@ -336,6 +505,7 @@ def test_a_rollback_moves_both_hosts_and_a_retire_takes_the_app(demo: Demo) -> N
     assert done.returncode == 0, done.stderr
     name = f"metrics-book-demo-orders-{with_app.name}"
     assert f"docker rm --force {name}" in demo.calls.read_text()
+    assert f"docker network rm {name}" in demo.calls.read_text()
     assert not with_app.exists()
 
 

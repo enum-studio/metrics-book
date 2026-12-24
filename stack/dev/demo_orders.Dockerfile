@@ -53,5 +53,6 @@ EXPOSE 5174
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/.well-known/metrics-book.json').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 # Anybody may write to it: a small heap keeps a flood of posts inside 256 MiB.
-# A key given as a file stays out of docker inspect.
-CMD ["sh", "-c", "[ -z \"$METRICS_BOOK_SIGNING_KEY_FILE\" ] || export METRICS_BOOK_SIGNING_KEY=\"$(cat \"$METRICS_BOOK_SIGNING_KEY_FILE\")\"; exec node --max-old-space-size=96 --max-semi-space-size=8 src/demo.js"]
+# A key given as a file stays out of docker inspect. A file that does not give
+# one stops the app: without a key it would run and send no order.
+CMD ["sh", "-c", "if [ -n \"$METRICS_BOOK_SIGNING_KEY_FILE\" ]; then METRICS_BOOK_SIGNING_KEY=\"$(cat \"$METRICS_BOOK_SIGNING_KEY_FILE\")\" && [ -n \"$METRICS_BOOK_SIGNING_KEY\" ] || exit 1; export METRICS_BOOK_SIGNING_KEY; fi; exec node --max-old-space-size=96 --max-semi-space-size=8 src/demo.js"]

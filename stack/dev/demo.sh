@@ -116,19 +116,29 @@ listed_ranges() {
   grep -v -e '^#' -e '^$' "$ranges_file"
 }
 
-# A range is an IPv4 or IPv6 network, never every address.
+# A range is an IPv4 or IPv6 network no wider than /8 or /19: a few short
+# prefixes would otherwise trust everyone.
 is_range() {
-  [[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/([1-9]|[12][0-9]|3[0-2])$ ||
-    $1 =~ ^[0-9a-f]{1,4}:[0-9a-f:]*/([1-9][0-9]?|1[01][0-9]|12[0-8])$ ]]
+  local octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+  local v4="^($octet\.){3}$octet/([89]|[12][0-9]|3[0-2])$"
+  local v6='^[0-9a-f]{1,4}:[0-9a-f:]*/(19|[2-9][0-9]|1[01][0-9]|12[0-8])$'
+  [[ $1 =~ $v4 || $1 =~ $v6 ]]
 }
 
+# With "rollback", a list that is only old warns and goes on.
 check_ranges() {
-  local read_on age each
+  local read_on read_at now age each
   read_on=$(sed -n 's/^# read: //p' "$ranges_file")
   [[ $read_on =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "$ranges_file says no day it was read"
-  age=$((($(date -u +%s) - $(date -u -d "$read_on" +%s)) / 86400))
-  [ "$age" -le 180 ] ||
-    die "Cloudflare's ranges were read on $read_on, over 180 days ago; see what changed with: $0 ranges"
+  read_at=$(date -u -d "$read_on" +%s) || die "$ranges_file says no day it was read"
+  now=$(date -u +%s)
+  [ "$read_at" -le "$now" ] || die "$ranges_file says it was read on $read_on, which has not come yet"
+  age=$(((now - read_at) / 86400))
+  if [ "$age" -gt 180 ]; then
+    local old="Cloudflare's ranges were read on $read_on, over 180 days ago; see what changed with: $0 ranges"
+    [ "${1:-}" = rollback ] || die "$old"
+    say "$old"
+  fi
   while IFS= read -r each; do
     is_range "$each" || die "$ranges_file holds no range: $each"
   done < <(listed_ranges)
@@ -170,32 +180,46 @@ app_name() {
 # The app's image, from the release's own commit of this checkout.
 build_app() {
   local dir=$1 version=$2 top
-  top=$(git -C "$here" rev-parse --show-toplevel)
+  top=$(git -C "$here" rev-parse --show-toplevel) || return 1
   git -C "$top" archive --format=tar "v$version" -- package.json pnpm-lock.yaml \
     pnpm-workspace.yaml .npmrc packages/app examples/app-starter stack/dev/demo_orders.Dockerfile |
     docker build --quiet --file stack/dev/demo_orders.Dockerfile --tag "$(app_name "$dir" | tr '[:upper:]' '[:lower:]')" - \
       >> "$dir/deploy.log" 2>&1
 }
 
-# One container, on a loopback port of its own and none of the stack's networks.
-# Its key is a file that only the user it runs as can read, so docker inspect and
-# ps show none.
+# One container, on a loopback port and a network of its own, where no container
+# reaches another. The network is not internal: the app reads the demo's public
+# keys. Its key is a file that only the user it runs as can read, so docker
+# inspect and ps show none. Every failure returns: the caller's || turns set -e
+# off in here.
 start_app() {
-  local dir=$1 port=$2 app_port=$3 name image project tries=0
+  local dir=$1 port=$2 app_port=$3 name image project hash subnet tries=0
   name=$(app_name "$dir")
   image=$(tr '[:upper:]' '[:lower:]' <<< "$name")
-  project=$(docker ps --filter "publish=$port" --format '{{.Label "com.docker.compose.project"}}')
-  docker run --rm --network none --user 0 --volume "$dir:$dir" --entrypoint chown "$image" \
-    10001:10001 "$dir/app.key"
-  docker run --detach --name "$name" --init --restart unless-stopped \
+  project=$(docker ps --filter "publish=$port" --format '{{.Label "com.docker.compose.project"}}') ||
+    return 1
+  # The dev overlay gives a stack one /24, 10.x.y, from its project's hash, and
+  # takes its first thirteen /28s. This is the fourteenth.
+  [[ $project =~ ^mb_([0-9a-f]{8})($|-) ]] || {
+    say "no compose project of a stack listens on port $port"
+    return 1
+  }
+  hash=$((16#${BASH_REMATCH[1]} % 65536))
+  subnet=10.$((hash / 256)).$((hash % 256)).208/28
+  docker network create --driver bridge --opt com.docker.network.bridge.enable_icc=false \
+    --subnet "$subnet" --label "com.docker.compose.project=$project" "$name" > /dev/null || return 1
+  docker run --rm --network none --user 0 --cap-drop ALL --cap-add CHOWN \
+    --volume "$dir/app.key:/app.key" --entrypoint chown "$image" 10001:10001 /app.key || return 1
+  docker run --detach --name "$name" --init --restart unless-stopped --network "$name" \
     --label "com.docker.compose.project=$project" \
     --read-only --cap-drop ALL --security-opt no-new-privileges \
-    --memory 256m --memory-swap 256m --cpu-shares 1024 --pids-limit 128 \
+    --memory 256m --memory-swap 256m --cpus 1 --cpu-shares 1024 --pids-limit 128 \
+    --ulimit core=1 \
     --log-opt max-size=10m --log-opt max-file=3 \
     --publish "127.0.0.1:$app_port:5174" \
     --env METRICS_BOOK_URL="$origin" --env APP_ORIGIN="$(of_stack "$dir" app_origin)" \
     --env METRICS_BOOK_SIGNING_KEY_FILE=/run/secrets/signing_key \
-    --volume "$dir/app.key:/run/secrets/signing_key:ro" "$image" > /dev/null
+    --volume "$dir/app.key:/run/secrets/signing_key:ro" "$image" > /dev/null || return 1
   until curl --silent --fail --max-time 5 --output /dev/null \
     "http://127.0.0.1:$app_port/.well-known/metrics-book.json"; do
     tries=$((tries + 1))
@@ -235,8 +259,7 @@ deploy() {
   mkdir -p "$dir"
   printf 'version=%s\nport=%s\n' "$version" "$port" > "$dir/stack.env"
   if [ -n "$app_origin" ]; then
-    app_port=$(free_port $((port + 1)))
-    printf 'app_origin=%s\napp_port=%s\n' "$app_origin" "$app_port" >> "$dir/stack.env"
+    printf 'app_origin=%s\n' "$app_origin" >> "$dir/stack.env"
     build_app "$dir" "$version" ||
       die "the app's image did not build; $dir/deploy.log says why. The live demo is unchanged. Retire it with: $0 retire $dir"
   fi
@@ -246,6 +269,9 @@ deploy() {
     die "the stack in $dir did not start; $dir/deploy.log says why. The live demo is unchanged. Retire it with: $0 retire $dir"
   }
   if [ -n "$app_origin" ]; then
+    # Picked now: the build took long enough for another to take it.
+    app_port=$(free_port $((port + 1)))
+    printf 'app_port=%s\n' "$app_port" >> "$dir/stack.env"
     start_app "$dir" "$port" "$app_port" ||
       die "the app of $dir did not start; docker logs $(app_name "$dir") says why. The live demo is unchanged. Retire it with: $0 retire $dir"
   fi
@@ -261,7 +287,8 @@ deploy() {
 # One host of the edge. What reaches the api or the app as X-Forwarded-For is the
 # one address Caddy read, never what a visitor wrote.
 site() {
-  printf '\n%s {\n\ttls internal\n\treverse_proxy 127.0.0.1:%s {\n\t\theader_up X-Forwarded-For {client_ip}\n\t}\n}\n' "$1" "$2"
+  printf '\n%s {\n\ttls internal\n\treverse_proxy 127.0.0.1:%s {\n' "$1" "$2"
+  printf '\t\theader_up X-Forwarded-For {client_ip}\n\t\theader_up X-Forwarded-Host {host}\n\t}\n}\n'
 }
 
 # The whole Caddyfile of the stack in $1. Only a connection from Cloudflare's
@@ -354,6 +381,7 @@ press() {
 apply() {
   local dir
   dir=$(stack_dir "${1:-$(live_dir)}")
+  check_ranges
   in_tools -c "$dir/venv/bin/python -I $here/demo_stack.py apply $dir api anfra jobs"
   check "$dir"
 }
@@ -361,6 +389,7 @@ apply() {
 switch_to() {
   local dir port version
   dir=$(stack_dir "$1")
+  check_ranges rollback
   visit "$dir" || die "the stack in $dir failed a visitor check; the live demo is unchanged"
   port=$(sed -n 's/^port=//p' "$dir/stack.env")
   version=$(sed -n 's/^version=//p' "$dir/stack.env")
@@ -390,14 +419,19 @@ retire() {
   if [ -e "$caddyfile" ] || [ -n "$(docker ps --all --quiet --filter "name=^${edge}$")" ]; then
     grep -qE "reverse_proxy 127\.0\.0\.1:($port${app_port:+|$app_port})( \{)?\$" "$caddyfile" || status=$?
   else
+    [ ! -f "$root/live" ] ||
+      die "$root/live names a live stack, but there is no container $edge and no $caddyfile; set DEMO_EDGE and DEMO_CADDYFILE"
     status=1
   fi
   [ "$status" -eq 1 ] || die "the edge still points at $dir, or $caddyfile is unreadable"
-  if [ -n "$app_port" ]; then
+  # By app_origin: a build that failed has no app_port and may have the image.
+  if [ -n "$(of_stack "$dir" app_origin)" ]; then
     local name
     name=$(app_name "$dir")
     [ -z "$(docker ps --all --quiet --filter "name=^${name}$")" ] ||
       docker rm --force "$name" > /dev/null
+    [ -z "$(docker network ls --quiet --filter "name=^${name}$")" ] ||
+      docker network rm "$name" > /dev/null
     docker image rm "$(tr '[:upper:]' '[:lower:]' <<< "$name")" > /dev/null 2>&1 || true
   fi
   # A build that failed before mb init or the wheel install has no stack to reset.

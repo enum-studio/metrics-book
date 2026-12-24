@@ -11046,8 +11046,14 @@ them open without a continuous flood. The connection budget in
 Caddy trusts only those ranges to say a visitor's address, in
 `Cf-Connecting-Ip`, and replaces `X-Forwarded-For` with the one address it
 read, so no header a visitor writes is believed; a connection from outside the
-ranges counts as its own address. A deploy refuses a list over 180 days old, a
-line that is no network and a `/0`; nothing is fetched during a deploy. A range
+ranges counts as its own address. It sets `X-Forwarded-Host` to the host asked
+for. A deploy and an `apply` refuse a list over 180 days old; those two and a
+`switch` refuse a line that is no network, one wider than `/8` (IPv4) or `/19`
+(IPv6) and a day that has not come. A `switch` back to a kept stack only warns
+of an old list. Nothing is fetched during a deploy. Not verified: Cloudflare's
+raw TCP proxying may connect from the same ranges, and a connection from them
+is trusted as its HTTP proxy, so whoever uses it could name any address;
+authenticated origin pulls would close that. A range
 Cloudflare gives up stays trusted until the list is updated, and whoever then
 holds it can name any address. A visitor whose own address is in the ranges
 shares one allowance with others like them. These are unproved until Martin completes "Harden the edge":
@@ -16328,7 +16334,11 @@ sign-in. It says that they are a guest, and nothing about a person.
 - **The demo's edge and key.** `DEMO_APP_ORIGIN` gives the app a host of its own in the same
   Caddyfile, with the same trust in Cloudflare alone, so the caps by address hold the visitor's.
   The app's container has a loopback port, a read-only file system, no capabilities, no new
-  privileges, no volume and none of the stack's networks. The signing key is made for one stack.
+  privileges, one CPU, no volume and none of the stack's networks. It is alone on a bridge network
+  of its own with traffic between containers off, so a taken-over app reaches no container there
+  and none reaches it. The network is not internal: the internet stays reachable, and so do the
+  host's own open ports, those other containers publish beyond loopback among them.
+  The signing key is made for one stack.
   It is in the stack's `.env.local` (mode 0600), so in the environment of the api and jobs
   containers, and in `app.key` (mode 0600, owned by the app's user), which the app's container
   mounts; it is on no command line and in no log. Whoever is in the docker group reads it.

@@ -3,6 +3,7 @@ anonymous viewers exactly as the anonymous_access check allows, so a template
 change that breaks the demo fails here and not on release day."""
 
 import importlib.util
+import io
 import json
 import stat
 import subprocess
@@ -219,7 +220,64 @@ def test_a_build_stops_when_jobs_runs_no_action_worker_and_says_why(
     monkeypatch.setattr(demo_stack, "run", lambda *a, **k: log)
 
     with pytest.raises(SystemExit, match=r"not up.*sync_startup_refused"):
-        demo_stack.check_sender(stand_in_stack(), tmp_path)
+        demo_stack.check_sender(stand_in_stack(), tmp_path, 0.0)
+
+
+@pytest.mark.parametrize(
+    ("samples", "says"),
+    [
+        # The replaced worker's last 0, still inside the two minutes.
+        ([[990.0, "0"]], "not running"),
+        ([[990.0, "0"], [1010.0, "1"]], "not running"),
+        ([[990.0, "1"], [1010.0, "0"]], "running"),
+        ([], "not running"),
+    ],
+)
+def test_the_sender_is_up_only_by_what_it_wrote_since_the_recreate(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    samples: list[list[Any]],
+    says: str,
+) -> None:
+    demo_stack = script()
+    # "value" is what a query that keeps the last sample alone would be given.
+    found = [{"values": samples, "value": samples[-1]}] if samples else []
+    answer = json.dumps({"data": {"result": found}}).encode()
+    monkeypatch.setenv("VICTORIAMETRICS_URL", "http://victoriametrics:8428")
+    monkeypatch.setenv("VICTORIAMETRICS_PASSWORD", "stand-in")
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: io.BytesIO(answer))
+    monkeypatch.setattr("sys.argv", ["-c", "1000.0"])
+
+    exec(demo_stack.WORKER_GAUGE, {})
+
+    assert capsys.readouterr().out == says + "\n"
+
+
+def test_the_sender_is_asked_for_samples_newer_than_the_recreate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo_stack = script()
+    (tmp_path / "sender.env").write_text("DEMO_SENDER_PASSWORD=stand-in\n")
+    (tmp_path / "stack.env").write_text("version=0.5.40\nport=18790\n")
+    (tmp_path / "project").mkdir()
+    clock = [1000.0]
+    since: list[float] = []
+
+    def run(argv: list[str], cwd: Path, env: dict[str, str] | None = None) -> str:
+        clock[0] += 10
+        return "c0ffee\n"
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(demo_stack, "existing_stack", lambda *a: stand_in_stack())
+    monkeypatch.setattr(demo_stack, "workspace_here", lambda: None)
+    monkeypatch.setattr(demo_stack, "run", run)
+    monkeypatch.setattr(demo_stack.time, "time", lambda: clock[0])
+    monkeypatch.setattr(demo_stack, "check_sender", lambda s, p, at: since.append(at))
+
+    demo_stack.recreate(tmp_path / "project", tmp_path / "demo.override.json", ["jobs"])
+
+    # After the last compose command, the one that recreated jobs.
+    assert since == [clock[0]]
 
 
 def test_monitoring_is_credentialed_and_its_stores_prepared_before_it_starts(

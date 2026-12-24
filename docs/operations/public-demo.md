@@ -107,8 +107,11 @@ A deploy with the setting:
 - adds the app's files to the project, as the anonymous check wants them;
 - makes a signing key for this stack alone;
 - builds `stack/dev/demo_orders.Dockerfile` from the release's tag and starts one container on a loopback port of its own,
-  with a read-only file system, no capabilities, no new privileges, 256 MiB, 1024 CPU shares, a limit of 128 processes,
-  no volume and none of the stack's networks. It takes 50 connections, 16 KiB a request and five seconds to send one;
+  with a read-only file system, no capabilities, no new privileges, 256 MiB, one CPU at 1024 shares, a limit of 128 processes,
+  no core dump past one byte, no volume and none of the stack's networks. It takes 50 connections, 16 KiB a request and five seconds to send one;
+- gives that container a bridge network of its own, with traffic between containers off and the stack's fourteenth `/28`
+  (`10.x.y.208/28`). The network is not internal, for the app reads the demo's public keys, so the internet and the host's
+  open ports stay reachable from it;
 - writes `APP_ORIGINS` for the api and the jobs service, and the app's host into the same Caddyfile as the demo's;
 - starts the stack's own monitoring, which the sender asks for before it starts;
 - opens the sender's login, for the role `sync_grant_consumer` alone.
@@ -128,7 +131,8 @@ and no other file holds it. The deploy then asks jobs whether the action worker 
 The key is in two files of the stack's folder, both mode 0600: `project/.env.local`, from which the api and jobs containers
 get it as `CONNECTION__APP_STARTER__SIGNING_KEY` (so `docker inspect` of those two shows it, as their other such settings),
 and `app.key`, which only the app's user can read and the app's container mounts. No command line and no log holds it.
-`retire` removes the container, its image and the folder. A stack deployed without the setting has one host, so switching
+A key file that the app cannot read, or an empty one, stops the app, and with it the deploy.
+`retire` removes the container, its image, its network and the folder. A stack deployed without the setting has one host, so switching
 to it takes the app's host away.
 
 `check` asks, where the stack has the app: the app's health on its loopback port, that the home page names it, that a guest
@@ -143,11 +147,74 @@ These are in the database (`action_send_enqueue_guest`) and no setting changes t
 All guests share 600 tokens a minute, and 600 presses, `MB_APP_GUEST_TOKENS_PER_MINUTE` on the api.
 The app's orders are in its memory, so it runs as one copy and a restart empties it.
 
+### Check a first try on the server
+
+The tests stand in for Docker and Caddy. Only a server can show what follows, so go through it at the first try and after a
+change to these scripts. `DIR` is the stack's folder, `APP` its app's container (`metrics-book-demo-orders-<folder>`),
+`PROJECT` what `docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' APP` prints.
+Steps 1 and 2 need the edge, so do them after the first deploy.
+
+1. Real Caddy takes the file. This prints `Valid configuration`:
+
+   ```bash
+   docker exec demo-edge caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+   ```
+
+2. A forged address is not believed. From a machine outside Cloudflare, run this against the server's own address until it
+   answers 429. Then run it again with other values in both headers. It still answers 429:
+
+   ```bash
+   curl -ks -o /dev/null -w '%{http_code}\n' --resolve demo.example.com:443:192.0.2.10 \
+     -H 'X-Forwarded-For: 198.51.100.1' -H 'Cf-Connecting-Ip: 198.51.100.1' https://demo.example.com/api/v1/me
+   ```
+
+3. The app reaches the demo's public keys and no container. `docker network inspect` and `docker inspect` give the
+   addresses of the stack's containers. The first command prints `200`, the second fails for each address and port:
+
+   ```bash
+   docker exec APP node -e "fetch('https://demo.example.com/api/auth/jwks').then(r => console.log(r.status))"
+   docker exec APP node -e "require('net').connect(5432, '10.x.y.66').setTimeout(3000, () => process.exit(1)).on('connect', () => process.exit(0))"
+   ```
+
+4. The limits hold after a restart. This prints `268435456 1000000000 1024 128` and a core limit of 1:
+
+   ```bash
+   docker restart APP
+   docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.CpuShares}} {{.HostConfig.PidsLimit}} {{json .HostConfig.Ulimits}}' APP
+   ```
+
+5. The monitors keep 3 days and have no host port. The first command shows `-retentionPeriod=3d`, the second prints
+   nothing under `PORTS` that names a host address:
+
+   ```bash
+   docker inspect -f '{{json .Config.Cmd}}' PROJECT-victoriametrics-1
+   docker ps --filter name=PROJECT-victoriametrics --filter name=PROJECT-gatus --format '{{.Names}} {{.Ports}}'
+   ```
+
+6. Of the three delivery roles only `sync_grant_consumer` can log in. The first row ends in `t`, the other two in `f`:
+
+   ```bash
+   docker exec --user postgres PROJECT-postgres-1 psql -U postgres -d metrics_book -c \
+     "select rolname, rolcanlogin from pg_roles where rolname in ('sync_grant_consumer', 'sync_result_writer', 'warehouse_export_reader')"
+   ```
+
+7. `retire` leaves nothing and touches no second stack. Note a second stack's containers, then `retire DIR`. The first
+   three commands print nothing, and the second stack's containers are as before:
+
+   ```bash
+   docker ps -a --filter label=com.docker.compose.project=PROJECT
+   docker network ls --filter label=com.docker.compose.project=PROJECT
+   docker volume ls --filter label=com.docker.compose.project=PROJECT
+   docker ps -a
+   ```
+
 ## Visitor addresses
 
 Every deploy writes a Caddyfile that trusts Cloudflare's published ranges and no others.
 The ranges are in `stack/dev/cloudflare_ranges.txt`, with the day they were read.
-A deploy refuses a list over 180 days old, and fetches nothing from Cloudflare itself.
+A deploy and an `apply` refuse a list over 180 days old, and fetch nothing from Cloudflare themselves. A `switch` back
+to a kept stack warns and goes on. All three refuse a list that holds anything but networks of `/8` or narrower for IPv4
+and `/19` or narrower for IPv6, or whose day has not come.
 
 ```bash
 stack/dev/demo.sh ranges
@@ -160,11 +227,15 @@ How a visitor's address reaches the api:
 
 1. Cloudflare sets `Cf-Connecting-Ip` to the address it saw, over anything the visitor sent.
 2. Caddy reads that header only on a connection from a listed range. From any other address it takes the connection's own.
-   It then replaces `X-Forwarded-For` with that one address, so what a visitor wrote there never passes.
+   It then replaces `X-Forwarded-For` with that one address, so what a visitor wrote there never passes,
+   and `X-Forwarded-Host` with the host asked for.
 3. The api appends the connection it got, the edge network's gateway, and reads from the right past its
    `TRUSTED_PROXIES`: that gateway and the ranges.
 
 Another Cloudflare customer's proxy connects from the same ranges; Cloudflare still sets the header there.
+A remaining risk, not verified: a connection from those ranges is trusted as Cloudflare's HTTP proxy, and Cloudflare's raw
+TCP proxying may connect from the same ranges. Whoever sends through it would write the header themselves and could name any
+address. Authenticated origin pulls, where Caddy asks for Cloudflare's client certificate, would close it.
 A visitor whose own address is inside the ranges, such as a Cloudflare Worker, is counted in a shared allowance.
 Check after a deploy from two independent networks: use up one address's allowance, confirm it gets 429 with `Retry-After`,
 and confirm the other still succeeds. Do not spoof forwarding headers in place of this check.
@@ -189,7 +260,7 @@ stack/dev/demo.sh status
 stack/dev/demo.sh retire /srv/demo/0.5.26-20261220T084304Z
 ```
 
-`retire` refuses the live stack and any stack the Caddyfile still names. It runs `mb dev reset`, which removes that stack's containers and volumes, then removes its folder.
+`retire` refuses the live stack and any stack the Caddyfile still names, and refuses where `DEMO_ROOT/live` exists but it finds no edge. It runs `mb dev reset`, which removes that stack's containers and volumes, then removes its folder.
 A failed deploy leaves the live demo unchanged; its folder's `deploy.log` says why, and `retire` removes it.
 `stack/dev/demo.sh apply [DIR]` writes the demo's settings to a running stack again, recreating api, anfra and jobs (with the app, also the sender's login and the monitoring), then runs the checks. It stops a chain that is running, so run it outside 00:30 UTC.
 Settings, all optional: `DEMO_APP_ORIGIN` ([The Orders app](#the-orders-app)), `DEMO_ROOT`, `DEMO_ORIGIN`, `DEMO_EDGE`, `DEMO_CADDYFILE`, `DEMO_TOOLS_IMAGE`, `DEMO_PORT` and `DEMO_CODE_OWNER`. `stack/dev/demo.sh` with no arguments lists the commands.
