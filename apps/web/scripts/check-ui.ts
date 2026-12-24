@@ -88,6 +88,27 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "/book/areas/$area": "/book/areas/sales",
 };
 
+/**
+ * Brings each of a page's drawings into view until it has drawn: Chrome holds
+ * a sandboxed frame back while it is outside the window. Says whether there
+ * were any.
+ */
+async function drawAll(page: Page): Promise<boolean> {
+  const frames = page.locator("iframe[data-custom-settled]");
+  const count = await frames.count();
+  for (let at = 0; at < count; at += 1) {
+    const frame = frames.nth(at);
+    await frame.evaluate((element) => {
+      element.scrollIntoView({ block: "center" });
+    });
+    await frame.and(page.locator(":not([data-loading])")).waitFor();
+  }
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+  return count > 0;
+}
+
 /** A page's table: cards on a phone, a matrix on a wider screen. */
 const PAGE_TABLE = ":is(.data-table, .data-matrix)";
 
@@ -295,8 +316,10 @@ async function phoneStates(
   await page.locator(`[data-filter-option=${dimensions[0] ?? ""}]`).click();
   // On a phone the popover is a <dialog class="pop"> with no role attribute,
   // so the panel is found by its class, not by [role=dialog].
+  // "Loading values" is a note. The list's other status, for a screen reader,
+  // is always there (narrowed-line.tsx).
   await page.waitForFunction(
-    () => document.querySelector(".pop [role=status]") === null,
+    () => document.querySelector(".pop .pop-note[role=status]") === null,
   );
   if ((await page.locator(".pop input[type=checkbox]").count()) === 0)
     failures.push(`${name}: the open dimension list offers no values`);
@@ -354,6 +377,7 @@ async function shoot(
         : (sample ?? addressOf(route));
     await page.goto(address);
     await settled();
+    if (route === "/pages/$" && (await drawAll(page))) await settled();
     if (sample === `/pages/operations/${String(stack.orderKey)}`) {
       const note = page.locator("[data-record]").first();
       await note.locator("summary").click();
