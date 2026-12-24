@@ -18,7 +18,10 @@ import { createReportPreviews } from "../services/report-previews.js";
 import { databaseRateLimitStorage } from "../http/rate-limit-storage.js";
 import { createAdminActions } from "../services/admin-action.js";
 import { createAdminPeople } from "../services/admin-people.js";
-import { noAccessRoles } from "../../test/no-access-roles.js";
+import {
+  noAccessRoles,
+  noAssistantRights,
+} from "../../test/no-access-roles.js";
 import { noActionRights } from "../../test/no-action-rights.js";
 import { createConnections } from "../services/connections.js";
 import { createAuditRead } from "../services/audit-read.js";
@@ -455,6 +458,7 @@ function start(
       saved: createSaved({ pool, audit, resolve: targets }),
       adminPeople: createAdminPeople({
         accessRoles: noAccessRoles,
+        assistantRights: noAssistantRights,
         actionRights: noActionRights,
         authorizer: createAuthorizer(cerbosUrl()),
         metricOwners: createMetricOwners({

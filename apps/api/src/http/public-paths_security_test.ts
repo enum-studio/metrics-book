@@ -87,6 +87,8 @@ const deps = {
     personAccess: unreachable,
     actionRights: unreachable,
     personActions: unreachable,
+    roleAssistants: unreachable,
+    personAssistants: unreachable,
     accessTest: unreachable,
     serviceAccounts: unreachable,
     policyTagPeople: unreachable,
@@ -848,6 +850,8 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/admin/access/roles",
   "/api/v1/admin/people/:id/access",
   "/api/v1/admin/people/:id/actions",
+  "/api/v1/admin/people/:id/assistants",
+  "/api/v1/admin/assistants",
   "/api/v1/admin/audit",
   "/api/v1/admin/connections",
   "/api/v1/admin/connections/:id",
@@ -1105,7 +1109,14 @@ describe("every REST endpoint", () => {
     // 166: /api/v1/apps/:name/metrics, the words of the metrics of an app's
     // reads. The walk above proves it refuses without a credential, and
     // rest/app-reads_security_test.ts who is told of which metric.
-    expect(paths.size).toBe(166);
+    // 167: /api/v1/me/connections/:id/apps/:app, what a person lets one assistant do.
+    // The walk above proves it refuses without a credential, and
+    // services/assistant-choices_security_test.ts that only their own browser writes it.
+    // 169: /api/v1/admin/assistants and /api/v1/admin/people/:id/assistants, what the
+    // assistants of a role and of one person get. The walk above proves they refuse
+    // without a credential, and rest/admin-people_security_test.ts that only an admin
+    // reads them.
+    expect(paths.size).toBe(169);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",

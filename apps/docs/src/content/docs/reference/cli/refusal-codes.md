@@ -153,6 +153,7 @@ and add a line under Changes. Do not delete the row.
 | `assistants.policies_outdated` | current |
 | `assistants.run_not_allowed` | current |
 | `assistants.sends_out` | current |
+| `assistants.tool_unknown` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
@@ -2099,3 +2100,5 @@ Metric reading metadata refuses these forms:
 - 2026-12-24: `assistants.level_not_fitting`, `assistants.name_taken` and
   `assistants.run_not_allowed` added, for `assistants:` of an action and of an app's read,
   and two warnings, `assistants.hard_to_choose` and `assistants.sends_out`.
+- 2026-12-24: `assistants.tool_unknown` added. `mb assistants can` answers it for a name
+  that no action and no read of an app has.

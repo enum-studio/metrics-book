@@ -1,7 +1,7 @@
 import { createMetricOwners } from "../src/services/metric-owners.js";
 import { grantAccess, resetAccessFixtures } from "./database-grants.js";
 import { createAdminPeople } from "../src/services/admin-people.js";
-import { noAccessRoles } from "./no-access-roles.js";
+import { noAccessRoles, noAssistantRights } from "./no-access-roles.js";
 import { noActionRights } from "./no-action-rights.js";
 import { signInAudit } from "./sign-in-audit.js";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
@@ -88,6 +88,7 @@ export const app: Hono<AppEnv> = createApp({
   auditRead: createAuditRead({ pool, act }),
   adminPeople: createAdminPeople({
     accessRoles: noAccessRoles,
+    assistantRights: noAssistantRights,
     actionRights: noActionRights,
     authorizer: createAuthorizer(cerbosUrl()),
     metricOwners: createMetricOwners({

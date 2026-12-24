@@ -1,3 +1,7 @@
+import {
+  personAssistants,
+  roleAssistants,
+} from "../services/assistant-rights.js";
 import { ACCESS_WRITE_SCOPE } from "../auth/oauth.js";
 import { callers, type OperationDoc } from "./validation.js";
 import { metricPeopleBody } from "./metric-owners.js";
@@ -54,6 +58,8 @@ callers(
   "list_access_roles",
   "list_action_rights",
   "get_person_actions",
+  "list_role_assistants",
+  "get_person_assistants",
   "list_service_accounts",
   "list_policy_tag_people",
 );
@@ -130,6 +136,11 @@ export function adminPeopleRoutes(
                 required: true,
                 schema: { type: "string" },
               },
+            ],
+          }),
+          ...(path === "/admin/assistants" && {
+            parameters: [
+              { in: "query", name: "role", schema: { type: "string" } },
             ],
           }),
           ...(path === "/admin/people" && {
@@ -228,6 +239,41 @@ export function adminPeopleRoutes(
     personActions,
     (principal, c) =>
       services.personActions(
+        principal,
+        c.get("requestId"),
+        c.req.param("id") ?? "",
+      ),
+  );
+  register(
+    "get",
+    "/admin/assistants",
+    "list_role_assistants",
+    {
+      summary:
+        "List what the assistants of each role get of the project's tools",
+      description:
+        "Every action and every read of an app, with the level its file gives an assistant and which answer holds it back, for somebody who holds the role alone, has no value of their own and switched every app on. Send role to read one. A help and never the decision, which each call makes again.",
+    },
+    roleAssistants,
+    (principal, c) =>
+      services.roleAssistants(
+        principal,
+        c.get("requestId"),
+        c.req.query("role"),
+      ),
+  );
+  register(
+    "get",
+    "/admin/people/:id/assistants",
+    "get_person_assistants",
+    {
+      summary: "Show what one person's assistants get of the project's tools",
+      description:
+        "Every action and every read of an app for any assistant of theirs, and for each one they connected with what they chose for it: the level its file gives and which answer holds it back. A help and never the decision, which each call makes again.",
+    },
+    personAssistants,
+    (principal, c) =>
+      services.personAssistants(
         principal,
         c.get("requestId"),
         c.req.param("id") ?? "",

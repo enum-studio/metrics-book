@@ -9,7 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { createCliDatabase } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
-import { noAccessRoles } from "../../test/no-access-roles.js";
+import {
+  noAccessRoles,
+  noAssistantRights,
+} from "../../test/no-access-roles.js";
 import { noLimit } from "../../test/no-limit.js";
 import type { PolicyCerbos } from "../../test/policy-cerbos.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
@@ -387,6 +390,7 @@ beforeAll(async () => {
   people = createAdminPeople({
     authorizer,
     accessRoles: noAccessRoles,
+    assistantRights: noAssistantRights,
     actionRights: rights,
     metricOwners: undefined as never,
     pool,

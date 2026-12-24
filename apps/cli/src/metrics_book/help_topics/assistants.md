@@ -67,6 +67,10 @@ listed, and a call to it is answered as one that does not exist. The audit log s
 of the four said no: `use_assistant_tool`, with `refused_by` as `person`, `file`, `ceiling`
 or `choice`.
 
+An administrator reads which of them says no with `mb assistants show --role support`, for
+every tool, and `mb assistants can find_order --as person@example.com`, for one person and
+each assistant they connected. Both only read. Your own rights stay `mb actions list`.
+
 A connection needs the scope `apps:use`, which a client asks for when a person connects it.
 One that was connected before has no tools of the project until it is connected again.
 

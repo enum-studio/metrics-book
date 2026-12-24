@@ -270,6 +270,8 @@ REMOTE_ARGV = {
     ),
     "access roles": "access roles",
     "access actions": "access actions",
+    "assistants show": "assistants show",
+    "assistants can": "assistants can find_order --as first@example.com",
     "access test": "access test --email first@example.com",
     "access password-link": "access password-link first@example.com",
     "access pauses": "access pauses",

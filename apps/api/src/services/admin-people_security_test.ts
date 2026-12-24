@@ -13,7 +13,10 @@ import { assignedTexts, type Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createAdminActions } from "./admin-action.js";
 import { createAdminPeople, heldRoles } from "./admin-people.js";
-import { noAccessRoles } from "../../test/no-access-roles.js";
+import {
+  noAccessRoles,
+  noAssistantRights,
+} from "../../test/no-access-roles.js";
 import { noActionRights } from "../../test/no-action-rights.js";
 
 let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
@@ -75,6 +78,7 @@ beforeAll(async () => {
   const deps: Parameters<typeof createAdminPeople>[0] = {
     authorizer: cerbos,
     accessRoles: { list: accessRoles, held: heldRights },
+    assistantRights: noAssistantRights,
     actionRights: noActionRights,
     metricOwners: createMetricOwners({
       pool,

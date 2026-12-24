@@ -13,6 +13,7 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { createActionDecision } from "./action-decision.js";
 import { createAssistantCalls } from "./assistant-calls.js";
 import { createAssistantChoices } from "./assistant-choices.js";
+import { createAssistantRights } from "./assistant-rights.js";
 import { createAssistantAccess } from "./assistant-tools.js";
 
 // The four that say no to an assistant's tool, with the project's policies in Cerbos and
@@ -103,6 +104,11 @@ const by = (name: "shipped" | "no_actions" | "no_app" | "no_level") => {
     }),
   });
   return {
+    rights: createAssistantRights({
+      pool: api,
+      access,
+      roles: () => Promise.resolve([{ role: "buyer" }]),
+    }),
     choices: createAssistantChoices({ pool: api, audit, access }),
     calls: createAssistantCalls({
       access,
@@ -289,4 +295,26 @@ describe("a tool is there while all four say yes", () => {
     );
     expect(await has(calls, assistant)).toEqual([]);
   });
+
+  it.each(["shipped", "no_actions", "no_app", "no_level"] as const)(
+    "and an administrator is told of exactly those: %s",
+    async (rule) => {
+      const { person, assistant, clientId, choose } = await connected([
+        "buyer",
+      ]);
+      await choose("shop", "look");
+      const { calls, rights } = by(rule);
+      const { connections } = await rights.ofPerson(person);
+      expect(connections.map(({ client }) => client.id)).toEqual([clientId]);
+      const told = connections[0]?.tools ?? [];
+      expect(
+        told
+          .filter(({ held_back_by }) => held_back_by === null)
+          .map(({ tool }) => tool),
+      ).toEqual(await has(calls, assistant));
+      for (const { tool, held_back_by } of told)
+        if (held_back_by !== null)
+          expect(await refusedBy(assistant, tool), tool).toBe(held_back_by);
+    },
+  );
 });

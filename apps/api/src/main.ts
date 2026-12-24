@@ -188,6 +188,7 @@ import { createActionService } from "./services/actions.js";
 import { createAssistantCalls } from "./services/assistant-calls.js";
 import { createAssistantChoices } from "./services/assistant-choices.js";
 import { createAssistantConnections } from "./services/assistant-connections.js";
+import { createAssistantRights } from "./services/assistant-rights.js";
 import { createAssistantAccess } from "./services/assistant-tools.js";
 import {
   createRecordAdmission,
@@ -1369,6 +1370,11 @@ const app = createApp({
   }),
   adminPeople: createAdminPeople({
     assistants: assistantConnections,
+    assistantRights: createAssistantRights({
+      pool: limiterPool,
+      access: assistantAccess,
+      roles: accessRoles.known,
+    }),
     accessRoles,
     actionRights: createActionRights({
       pool: limiterPool,

@@ -33,7 +33,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { createCliDatabase } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
-import { noAccessRoles } from "../../test/no-access-roles.js";
+import {
+  noAccessRoles,
+  noAssistantRights,
+} from "../../test/no-access-roles.js";
 import { noLimit } from "../../test/no-limit.js";
 import {
   type PolicyCerbos,
@@ -647,6 +650,7 @@ beforeAll(async () => {
   admin = createAdminPeople({
     authorizer,
     accessRoles: noAccessRoles,
+    assistantRights: noAssistantRights,
     // Each read asks again, since people are given roles between the readings.
     actionRights: createActionRights({
       pool,

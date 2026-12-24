@@ -1,3 +1,4 @@
+import type { AssistantRights } from "../src/services/assistant-rights.js";
 import type { AccessRolesReader } from "../src/services/access-roles.js";
 
 /** For an app whose test is not about what each role opens. */
@@ -36,4 +37,10 @@ export const noAccessRoles: AccessRolesReader = {
       restricted_domain_datasets: {},
       truncated: false,
     }),
+};
+
+/** For an app whose test is not about what an assistant gets. */
+export const noAssistantRights: AssistantRights = {
+  ofRoles: () => Promise.resolve({ roles: [], truncated: false }),
+  ofPerson: () => Promise.resolve({ tools: [], connections: [] }),
 };

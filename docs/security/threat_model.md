@@ -16652,6 +16652,9 @@ connector causes a call to an outside service, and reads what an app's page read
   (`services/assistant-connections.ts`), and words them from the project's files: a name an
   assistant made up is no line. Whoever manages access sees the levels, not the lines. A client's
   own name is plain text, with "Name not checked" where no host vouches for it.
+- **An administrator reads what others' assistants get.** `GET /admin/assistants` and
+  `GET /admin/people/{id}/assistants` need a person with `read_access`, are counted and audited, and
+  name no row, value or call. They ask what a list asks (`services/assistant-rights.ts`).
 - **How much.** Every list and call is counted for the person, at ten times
   `MB_APP_READS_PER_MINUTE`, refused ones too. A call then counts against the limits a person's own
   press or read counts against. A list holds at most `MB_ASSISTANT_TOOLS`.

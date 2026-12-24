@@ -1,3 +1,4 @@
+import type { AssistantRights } from "./assistant-rights.js";
 import type { AssistantConnections } from "./assistant-connections.js";
 import type { MetricOwners } from "./metric-owners.js";
 import { isDeepStrictEqual } from "node:util";
@@ -329,6 +330,8 @@ export function createAdminPeople(deps: {
   logger: Logger;
   audit: AuditLog;
   metricOwners: MetricOwners;
+  /** What the assistants of a role or a person get, for whoever manages access. */
+  assistantRights: AssistantRights;
   /** What a person's assistants may do and did, beside their own connections. */
   assistants?: Pick<AssistantConnections, "own">;
   accessRoles: AccessRolesReader;
@@ -658,6 +661,43 @@ export function createAdminPeople(deps: {
             ...(await inLine(
               deps.actionRights.held({ id, ...grant }, requestId),
             )),
+          };
+        },
+        {
+          permission: "read_access",
+          ...(USER_ID.test(id) && { detail: `person:${id}` }),
+        },
+      ),
+    /** What the assistants of each role get, or of one role. */
+    roleAssistants: (
+      principal: Principal,
+      requestId: string,
+      role: string | undefined,
+    ) =>
+      run(
+        principal,
+        requestId,
+        "list_role_assistants",
+        async () => {
+          await countedRead(`role_assistants:${principal.id}`, 10);
+          return await deps.assistantRights.ofRoles(role);
+        },
+        { permission: "read_access" },
+      ),
+    personAssistants: (principal: Principal, requestId: string, id: string) =>
+      run(
+        principal,
+        requestId,
+        "get_person_assistants",
+        async () => {
+          await countedRead(`person_assistants:${principal.id}`, 60);
+          const { grant, email, suspended } = await personNow(id);
+          return {
+            id,
+            email,
+            suspended,
+            roles: grant.roles,
+            ...(await deps.assistantRights.ofPerson({ id, ...grant })),
           };
         },
         {

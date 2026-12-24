@@ -12,7 +12,7 @@ import type { SendAnswer } from "./action-send.js";
 import type { ActionService } from "./actions.js";
 import { APP_READ_PERIODS, appReadInput } from "./app-read-shapes.js";
 import type { AppReads } from "./app-reads.js";
-import { type Choices, choicesOf } from "./assistant-choices.js";
+import { choicesOf, chosen } from "./assistant-choices.js";
 import {
   type AssistantAccess,
   type AssistantTool,
@@ -178,10 +178,6 @@ export function createAssistantCalls(deps: {
     principal.scopes?.includes(APPS_USE_SCOPE) === true
       ? { personId: principal.id, clientId: principal.client_id }
       : null;
-
-  const chosen = (choices: Choices, { switches }: AssistantTool) =>
-    // Every service that one handler calls has to be switched on.
-    switches.every((name) => choices.has(name));
 
   /**
    * What this connection has now, and who says no to the tool a call names. A name that

@@ -21,6 +21,11 @@ import { ServiceError, unavailable } from "./service-error.js";
 
 /** By app, service or `@records`. One that is not there is Off. */
 export type Choices = ReadonlyMap<string, AssistantLevel>;
+/** Every service that one handler calls has to be switched on. */
+export const chosen = (
+  choices: Choices,
+  { switches }: { switches: readonly string[] },
+): boolean => switches.every((name) => choices.has(name));
 type Grant = { personId: string; clientId: string };
 /** An app a person may switch on for an assistant, and how it is set. */
 export type OfferedApp = Switch & { level: AssistantLevel | "off" };
