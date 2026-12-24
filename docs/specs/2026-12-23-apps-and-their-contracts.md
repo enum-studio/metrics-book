@@ -208,11 +208,10 @@ without knowing its roles.
   is not exempt, as with actions: a list that should include admins names
   `admin`.
 - **A private area stays private by default, not by force.** An administrator does
-  not see pay because they are one. They can give themselves the role. Whenever anyone gains a `sensitive`
+  not see pay because they are one. Whenever anyone gains a `sensitive`
   permission, the change is recorded and the app's owner is told. Giving one to
-  yourself is refused while another administrator could do it. The database decides
-  that on what the person can do before and after the change, so a team, a sign-in rule
-  or an edited role is caught as a direct assignment is.
+  yourself is refused while another administrator could do it ("A sensitive permission",
+  below).
 - **A screen needs a permission,** and so does each `opens` entry. A person who
   holds none of an app's permissions does not see it: it is absent from the
   navigation, not greyed out, and its address answers like an unknown one.
@@ -223,6 +222,44 @@ without knowing its roles.
   ([what an action can do](2026-12-23-what-an-action-can-do.md), R2).
 - **Teams and single people** need nothing new. Roles already come from teams,
   sign-in rules and direct assignments, and Access shows where each came from.
+
+**A sensitive permission.** The database decides, in the transaction of the change, on what
+each person can do before and after it. So a team's group, a sign-in rule, an edited rule and an
+invitation are caught as a direct assignment is.
+
+- **What the database goes by.** It cannot ask Cerbos, so the api tells it which roles give each
+  sensitive permission: at start, and again with every access change, before the change is made.
+  That reading is the one Access shows, with the roles of the change and the values of every live
+  rule asked as well. A role that gives the permission to some of its holders, or only with another
+  role, counts as giving it, and any other change of such a person's roles or values counts as a
+  gain. So the owner can hear of somebody whom a rule still refuses, which is better than not
+  hearing of somebody it allows ([what it can miss](../decisions/apps.md)).
+- **What a gain is.** The person did not have it at the last change, and has it now. Each gain has
+  one audit row, `access_sensitive_gain`, with the person, the permission, the roles, the cause and
+  who was told. The cause is an access change, a sign-in, or a deployed file or policy. Taking it
+  away and giving it again is a new gain, and so is ending a suspension.
+- **Who is told.** The person whose account has the address under `owner`, with one inbox notice
+  for each permission and change, however many people gained it. It names up to 20 people by display
+  name, and who made the change. It goes to the inbox alone: no email and no Slack message.
+  Where nobody with that address can sign in, nobody is told: the audit row says so, the
+  change answers with a warning, and the preview says it before.
+- **Giving it to yourself** is refused with `access.sensitive_self`, which names who could do it.
+  It is what a change gives the person who makes it, in the browser or with `mb` under
+  `access:write`. A rule for one's own address or domain through another sign-in provider is
+  refused too, since it is one sign-in away.
+- **Another administrator could do it** means another person who, before the change, holds `admin`
+  through a live assignment, is not suspended, and has an account, which only a sign-in makes. One
+  who signs in with a password must have one set. Whether they are signed in now does not matter,
+  and neither does the way they would do it. An open invitation, a service account and a local claim
+  are no such person. Somebody viewing as another person changes no access, so it counts for
+  neither. An account whose sign-in provider was taken out of the project still counts until it is
+  suspended or loses `admin`.
+- **What it does not stop.** An administrator can suspend the others and then give it to
+  themselves, or join a group at the identity provider that a rule already names. Neither is
+  silent: both are recorded and told.
+- **Before the change,** `POST /api/v1/admin/access/changes/preview` and `--preview` on the commands of
+  `mb access` say who gains and loses which roles, what each person can then do in the apps,
+  sensitive ones first, who is told, and whether it would be refused and who could do it.
 
 **Pausing.** A person who manages access can pause an app or a connection at once, in
 Access or with `mb` under an `access:write` login, with an audit row. Resuming is the same

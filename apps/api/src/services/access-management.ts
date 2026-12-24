@@ -10,6 +10,13 @@ import { connectionEnded } from "../auth/revocation.js";
 import { ServiceError, notFound, unavailable } from "./query.js";
 import { passwordLinkIssuer } from "./password-links.js";
 import { createPauses, type Pausables } from "./access-pauses.js";
+import {
+  createAccessPreview,
+  SELF_CHECK,
+  selfRefusal,
+  untold,
+} from "./access-sensitive.js";
+import { createAppRights } from "./app-rights.js";
 
 const fields = grantShape.shape;
 export const accessChange = z
@@ -373,6 +380,7 @@ export function createPersonAccess(deps: {
     requestId: string,
     resourceId:
       | "change"
+      | "change_preview"
       | "assignments"
       | "invitations"
       | "curation_change"
@@ -503,7 +511,10 @@ export function createPersonAccess(deps: {
           ? [true]
           : await deps.authorizer.authorize(
               person,
-              write ? "manage_access" : "read_access",
+              // A preview says what a change does, to those who may make it.
+              write || resourceId === "change_preview"
+                ? "manage_access"
+                : "read_access",
               [{ kind: "admin", id: "access", attr: {} }],
             );
       if (!allowed)
@@ -591,7 +602,10 @@ export function createPersonAccess(deps: {
         const refusal =
           error instanceof ServiceError
             ? error
-            : databaseError(error, input, resourceId);
+            : z.object({ constraint: z.literal(SELF_CHECK) }).safeParse(error)
+                  .success
+              ? await selfRefusal(client, principal.id)
+              : databaseError(error, input, resourceId);
         await recordRefusal(client, refusal);
         await client.query("commit");
         throw refusal;
@@ -637,18 +651,95 @@ export function createAccessManagement(
   },
 ) {
   const run = createPersonAccess(deps);
+  const {
+    apps = [],
+    connections = [],
+    actions = [],
+    roles = () => Promise.resolve([]),
+    most,
+  } = deps.pausable ?? {};
+  const rights = createAppRights({ ...deps, apps, roles, most });
+  const preview = createAccessPreview({ apps, roles, rights });
+  const parsedChange = (body: unknown) => {
+    const parsed = accessChange.safeParse(body);
+    if (!parsed.success)
+      throw new ServiceError(
+        400,
+        "invalid_body",
+        "Send a documented typed access change.",
+        undefined,
+        {
+          field: "change",
+          rule: "a typed access change",
+          suggestion:
+            "Use create, update, revoke, suspend or unsuspend with their required fields.",
+        },
+      );
+    return parsed.data;
+  };
+  /**
+   * The change, and which roles give a sensitive permission, read now and with the
+   * change's own roles and values. Null where the caller declares no project: then
+   * what the database was last told stands.
+   */
+  const prepared = async (body: unknown) => {
+    const change = parsedChange(body);
+    const sensitive =
+      deps.pausable === undefined
+        ? null
+        : JSON.stringify(
+            await rights.sensitive("roles" in change ? change : undefined),
+          );
+    return { change, sensitive };
+  };
   return {
     ...createPauses(
       run,
-      deps.pausable ?? {
-        apps: [],
-        connections: [],
-        actions: [],
-        roles: () => Promise.resolve([]),
-      },
+      { apps, connections, actions, roles },
       deps.authorizer,
-      deps.pool,
+      rights,
     ),
+    /** Tells the database which roles give a sensitive permission. The api does it at start. */
+    readSensitive: async () => {
+      await deps.pool.query("select access_sensitive_set($1,true)", [
+        JSON.stringify(await rights.sensitive()),
+      ]);
+    },
+    preview: async (principal: Principal, requestId: string, body: unknown) =>
+      preview.explain(
+        await run(
+          principal,
+          requestId,
+          "change_preview",
+          () => prepared(body),
+          async (
+            client,
+            _person,
+            sessionId,
+            channel,
+            { change, sensitive },
+          ) => {
+            const found = await preview.draw(client, [
+              principal.id,
+              sessionId,
+              channel,
+              principal.client_id,
+              requestId,
+              JSON.stringify(change),
+              sensitive,
+            ]);
+            await client.query("select access_read($1,$2,$3,$4,$5,$6)", [
+              principal.id,
+              sessionId,
+              channel,
+              principal.client_id,
+              requestId,
+              "change_preview",
+            ]);
+            return found;
+          },
+        ),
+      ),
     passwordLink: passwordLinkIssuer(run, {
       baseUrl: deps.baseUrl,
       password: deps.password === true,
@@ -658,24 +749,16 @@ export function createAccessManagement(
         principal,
         requestId,
         "change",
-        () => {
-          const parsed = accessChange.safeParse(body);
-          if (!parsed.success)
-            throw new ServiceError(
-              400,
-              "invalid_body",
-              "Send a documented typed access change.",
-              undefined,
-              {
-                field: "change",
-                rule: "a typed access change",
-                suggestion:
-                  "Use create, update, revoke, suspend or unsuspend with their required fields.",
-              },
-            );
-          return parsed.data;
-        },
-        async (client, _person, sessionId, channel, change) => {
+        () => prepared(body),
+        async (client, _person, sessionId, channel, { change, sensitive }) => {
+          const read = async (everyone: boolean) =>
+            (
+              await client.query<{ fresh: boolean }>(
+                "select access_sensitive_set($1,$2) as fresh",
+                [sensitive, everyone],
+              )
+            ).rows[0]?.fresh === true;
+          const fresh = sensitive !== null && (await read(false));
           const { rows } = await client.query<{ result: unknown }>(
             "select access_apply($1,$2,$3,$4,$5,$6) as result",
             [
@@ -687,6 +770,8 @@ export function createAccessManagement(
               JSON.stringify(change),
             ],
           );
+          // What the change brought is recorded as its own by now; the rest is the reading's.
+          if (fresh) await read(true);
           const result = accessResult
             .pick({ assignment: true, person: true })
             .parse(rows[0]?.result);
@@ -752,9 +837,12 @@ export function createAccessManagement(
                 : []),
             ],
           };
-          const warnings = result.assignment
-            ? await kindClashes(client, result.assignment.id)
-            : [];
+          const warnings = [
+            ...(result.assignment
+              ? await kindClashes(client, result.assignment.id)
+              : []),
+            ...(await untold(client, apps, requestId)),
+          ];
           const told = {
             ...metadata,
             ...(warnings.length > 0 ? { warnings } : {}),

@@ -975,6 +975,13 @@ const pausable = {
   connections: pages.connections,
   actions: pages.actions,
 };
+const accessManagement = createAccessManagement({
+  pool: limiterPool,
+  authorizer,
+  baseUrl: config.publicBaseUrl,
+  password: config.signInProviders.password === true,
+  pausable,
+});
 const app = createApp({
   signingKeys,
   queryLimiter: limiter,
@@ -1263,13 +1270,7 @@ const app = createApp({
     act,
     redactCuration: teamCuration.redact,
   }),
-  accessManagement: createAccessManagement({
-    pool: limiterPool,
-    authorizer,
-    baseUrl: config.publicBaseUrl,
-    password: config.signInProviders.password === true,
-    pausable,
-  }),
+  accessManagement,
   metricOwners,
   adminPeople: createAdminPeople({
     accessRoles,
@@ -1294,6 +1295,17 @@ const app = createApp({
 // Every interface: inside a container the proxy reaches the api from outside.
 await auth.anonymousLimits?.ready.catch(refuseToStart);
 await app.authenticate.ready.catch(refuseToStart);
+// Which roles give a sensitive permission of an app, for the database to guard and
+// record by. Until it is read the last reading stands, so a failure does not stop the
+// start: it is asked again, and every access change reads it for itself.
+const readSensitive = (): Promise<void> =>
+  accessManagement.readSensitive().catch((error: unknown) => {
+    logger.warn("sensitive permissions not read", {
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    setTimeout(() => void readSensitive(), 30_000).unref();
+  });
+await readSensitive();
 // Today's compiled SQL is read back, and what a new definition, anfra or
 // day changed is compiled again across anfra's processes, for at most 20 s,
 // so the first readers after a deploy do not each wait on anfra; the rest

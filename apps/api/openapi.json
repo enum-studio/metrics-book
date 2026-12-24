@@ -277,6 +277,232 @@
         "required": ["can_change", "apps", "connections"],
         "type": "object"
       },
+      "AccessPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "description": "False when it alters more people than are listed.",
+            "type": "boolean"
+          },
+          "later": {
+            "anyOf": [
+              {
+                "description": "What they may do after the change and not before, as the policies decide it for this person: sensitive ones first, then those that write.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app": {
+                      "type": "string"
+                    },
+                    "app_label": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "description": "The permission's label.",
+                      "type": "string"
+                    },
+                    "permission": {
+                      "type": "string"
+                    },
+                    "sensitive": {
+                      "description": "It shows what most colleagues should not see.",
+                      "type": "boolean"
+                    },
+                    "writes": {
+                      "description": "It changes something.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "app",
+                    "app_label",
+                    "permission",
+                    "label",
+                    "writes",
+                    "sensitive"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the rule alone opens to whoever signs in later and matches it. Null for a change of one address or person."
+          },
+          "people": {
+            "description": "Everyone whose roles or values the change alters now, those it opens a sensitive permission to first.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Null for an invited address that has not signed in.",
+                  "type": ["string", "null"]
+                },
+                "name": {
+                  "type": ["string", "null"]
+                },
+                "opens": {
+                  "description": "What they may do after the change and not before, as the policies decide it for this person: sensitive ones first, then those that write.",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "app": {
+                        "type": "string"
+                      },
+                      "app_label": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "description": "The permission's label.",
+                        "type": "string"
+                      },
+                      "permission": {
+                        "type": "string"
+                      },
+                      "sensitive": {
+                        "description": "It shows what most colleagues should not see.",
+                        "type": "boolean"
+                      },
+                      "writes": {
+                        "description": "It changes something.",
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "app",
+                      "app_label",
+                      "permission",
+                      "label",
+                      "writes",
+                      "sensitive"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "roles_added": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "label": {
+                        "description": "The name a team's home gives it, else its own in words.",
+                        "type": "string"
+                      },
+                      "role": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["role", "label"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "roles_removed": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "label": {
+                        "description": "The name a team's home gives it, else its own in words.",
+                        "type": "string"
+                      },
+                      "role": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["role", "label"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "email",
+                "roles_added",
+                "roles_removed",
+                "opens"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "administrators": {
+                    "description": "The display names of those who could make the change.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "code": {
+                    "const": "access.sensitive_self",
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": ["code", "message", "administrators"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the change would be refused, because it gives you a sensitive permission."
+          },
+          "told": {
+            "description": "The owners told in their inbox that somebody gained a sensitive permission of their app.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "app": {
+                  "type": "string"
+                },
+                "app_label": {
+                  "type": "string"
+                },
+                "has_account": {
+                  "description": "False when the owner cannot sign in here: then nobody is told, and the audit says so.",
+                  "type": "boolean"
+                },
+                "now": {
+                  "description": "True when somebody gains it with the change, false when only a later sign-in will.",
+                  "type": "boolean"
+                },
+                "owner": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["name", "email"],
+                  "type": "object"
+                }
+              },
+              "required": ["app", "app_label", "owner", "has_account", "now"],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["people", "complete", "later", "told", "refused"],
+        "type": "object"
+      },
       "AccessResult": {
         "additionalProperties": false,
         "properties": {
@@ -5637,6 +5863,7 @@
               "access.stale_revision",
               "access.last_admin",
               "access.self_suspend",
+              "access.sensitive_self",
               "access.password_sign_in_off",
               "access.password_no_assignment",
               "access.password_other_provider",
@@ -7343,7 +7570,7 @@
         "type": "http"
       },
       "cliToken": {
-        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. That includes the names and email addresses of the people who own them, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. If you are an admin, also read who has access, with their email addresses, roles and what they can do, what is left of their limits on actions, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, who paused which app or connection and why, and the limits on the data warehouse. If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them, and find who an address belongs to, to name them in a shared alert. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. Pause an app or a connection for everyone, and resume it. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
+        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. That includes the names and email addresses of the people who own them, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. If you are an admin, also read who has access, with their email addresses, roles and what they can do, what is left of their limits on actions, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, what a change of access would open, who paused which app or connection and why, and the limits on the data warehouse. If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them, and find who an address belongs to, to name them in a shared alert. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. Pause an app or a connection for everyone, and resume it. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
         "scheme": "bearer",
         "type": "http"
       },
@@ -10246,7 +10473,7 @@
     },
     "/api/v1/admin/access/changes": {
       "post": {
-        "description": "Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup.",
+        "description": "Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. When somebody gains a permission of an app marked sensitive, the audit records it and the app's owner is told in their inbox. A change that gives you one is refused with access.sensitive_self while another administrator could make it; value names them.",
         "operationId": "change_access",
         "requestBody": {
           "content": {
@@ -10410,6 +10637,175 @@
           }
         ],
         "summary": "Change a person's role assignments",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/access/changes/preview": {
+      "post": {
+        "description": "Takes the body of change_access and changes nothing. It needs an original live person sign-in that may change access; an API token needs no access:write. The database makes the change and takes it back, so a change that would be refused is refused here with the same code. One that would give you a sensitive permission while another administrator could make it answers 200 with refused, which names them. Each person says the roles they gain and lose and what the policies then let them do in the project's apps, sensitive permissions first. told names the owners who hear of it.",
+        "operationId": "preview_access_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessPreview"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Say what an access change would open, without making it",
         "tags": ["Administration"]
       }
     },
@@ -37029,6 +37425,75 @@
                               "uncertain",
                               "link",
                               "link_target",
+                              "created_at",
+                              "read_at"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "app": {
+                                "type": "string"
+                              },
+                              "app_label": {
+                                "type": "string"
+                              },
+                              "by": {
+                                "type": ["string", "null"]
+                              },
+                              "cause": {
+                                "enum": ["change", "sign_in", "reading"],
+                                "type": "string"
+                              },
+                              "count": {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              "kind": {
+                                "const": "access",
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "people": {
+                                "items": {
+                                  "type": ["string", "null"]
+                                },
+                                "type": "array"
+                              },
+                              "permission": {
+                                "type": "string"
+                              },
+                              "permission_label": {
+                                "type": "string"
+                              },
+                              "read_at": {
+                                "type": ["string", "null"]
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "id",
+                              "app",
+                              "app_label",
+                              "permission",
+                              "permission_label",
+                              "people",
+                              "count",
+                              "by",
+                              "cause",
+                              "message",
                               "created_at",
                               "read_at"
                             ],

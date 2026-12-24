@@ -445,6 +445,7 @@ and add a line under Changes. Do not delete the row.
 | `access.recovery_local_only` | current |
 | `access.scope_required` | current |
 | `access.self_suspend` | current |
+| `access.sensitive_self` | current |
 | `access.sensitivity_tag_retired` | current |
 | `access.stale_revision` | current |
 | `access.target_unavailable` | current |

@@ -292,6 +292,9 @@ and it lists the values. Spec:
   more, nothing is sent, where a project alert says that it fired. A line that something waits
   would tell a person who left that it does. In a digest it leaves the count too, and a piece
   past the sixteen that the api looks at waits for the next digest.
+- **An app's owner reads of a sensitive permission in the inbox alone.** A `notification` of
+  kind `access` says who gained it and who made the change. It holds ids, and the names are read
+  when the inbox is. Nothing is queued for email or Slack ([apps](apps.md)).
 - **The limit on an app's messages is counted when a piece is set.** The count is a row of
   `query_rate` for the person and app, on the UTC day, and not a count of messages, which go
   30 days after their piece ended. With quiet hours or a digest, the messages of one day can leave on the next.

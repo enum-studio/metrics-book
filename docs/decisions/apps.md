@@ -189,6 +189,34 @@ accepts is checked and not run.
 - **`mb connections test`, `mb actions can` and `mb apps verify` still run.** A person runs them
   from the project's files, and they do not ask the stack.
 
+## Sensitive permissions
+
+- **The database refuses and records, on a table the api fills.** `sensitive_role` says which roles
+  give which permission. `sensitive_holder` says who held it at the last change, so a gain is told
+  once and no route around `access_apply` is missed: a trigger settles every other change of an
+  assignment or of what a sign-in proved.
+- **It would sooner tell too much.** `sure` marks a role that gives the permission to all who hold
+  it and to somebody without values. Without it, any change of the person's roles or values is a
+  gain. So an owner can hear of somebody whom a rule of the project still refuses, and an
+  administrator with such a role needs another one for each change of their own access.
+- **What it misses** is what the reading of Access misses, above, less the values that a live rule,
+  an open invitation or the change itself holds: those are asked. Also: a rule that reads the
+  clock, one person's id or a value only the identity provider would bring. A policy whose
+  refusal ends when a person loses another role is seen only for a role that is not `sure`. More
+  than 200 rules with values are not all asked. What it misses is told at the next reading that sees it.
+- **A deployed file or policy counts,** with the cause `reading` and nobody as its maker. Nobody is
+  refused then: the change was reviewed in git.
+- **The inbox alone.** The notice names a colleague and what they may see, so it does not leave the
+  system by email or Slack. It is the kind of notice an administrator gets when an alert did not
+  reach its channel. Stops being right when owners say they did not see it.
+- **An owner without an account is told nothing.** An address outside the system is sent nothing.
+  The audit, the change's answer and the preview say so.
+- **The preview makes the change and takes it back,** in one function, so it refuses for the same
+  reasons. Cerbos is asked after that, with no lock held.
+- **`--dry-run` stays local.** It makes no request, as in every command, so `--preview` is an
+  option of its own.
+- **A rollback stops while a permission is guarded.** The older version would let it pass unseen.
+
 ## Left for a later step
 
 `mb apps try` and `preview`, and an app that trades the token for a session of its own.

@@ -37,7 +37,12 @@ Agents do not run access-changing commands unless a person tells them to.
 Writes require that person's explicit one-hour `access:write` device grant:
 `mb login --scopes access:write --url <origin>`. A read login cannot change
 access. Preview a change with `--dry-run`; it checks no authorization and
-makes no request. Never retry an uncertain write automatically. Inspect the
+makes no request. `--preview` asks the deployment, changes nothing and needs no
+`access:write`: who gains which roles, what they can then do in the project's apps,
+sensitive permissions first, and which app owners are told. A change that gives the
+signed-in person a sensitive permission is refused with `access.sensitive_self` while
+another administrator could make it. Tell the person whom it names, and look for no
+way around it. Never retry an uncertain write automatically. Inspect the
 target and audit first. Bootstrap and recover-admin are local VM operator
 commands; agents do not run them on production. `mb access password-link` is
 an access change too: an agent runs it only when a person tells them to, and

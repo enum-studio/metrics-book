@@ -474,6 +474,22 @@ DO $$ BEGIN
     RESET ROLE;
   END IF;
 END $$;
+DO $$ BEGIN
+  -- Migration 0164 creates the tables and their access_owner functions together.
+  IF pg_catalog.to_regclass('public.sensitive_role') IS NOT NULL THEN
+    SET LOCAL ROLE access_owner;
+    REVOKE ALL ON FUNCTION public.access_apply_change(text,text,text,text,uuid,jsonb),
+      public.access_other_admins(text), public.access_change_people(jsonb),
+      public.access_sensitive_settle(text[],text,text,text,text,text,uuid,boolean),
+      public.access_sensitive_set(jsonb,boolean),
+      public.access_sensitive_change(jsonb,text,text,text,text,uuid,boolean),
+      public.access_change_preview(text,text,text,text,uuid,jsonb,jsonb),
+      public.access_sensitive_follow() FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.access_other_admins(text), public.access_sensitive_set(jsonb,boolean),
+      public.access_change_preview(text,text,text,text,uuid,jsonb,jsonb) TO api_rw;
+    RESET ROLE;
+  END IF;
+END $$;
 SET ROLE sync_owner;
 REVOKE ALL ON FUNCTION public.sync_verify(boolean,text,text,text,text,text,integer),
   public.sync_admit(text,uuid,uuid,text,integer,text,integer,integer,integer,integer,uuid),

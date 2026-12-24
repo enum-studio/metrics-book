@@ -102,6 +102,8 @@ const deps = {
     passwordLink: unreachable,
     pauses: unreachable,
     setPaused: unreachable,
+    preview: unreachable,
+    readSensitive: unreachable,
   },
   myMetrics: unreachable,
   goals: unreachable,

@@ -16,6 +16,7 @@ access.policy_name
 access.recovery_local_only
 access.scope_required
 access.self_suspend
+access.sensitive_self
 access.sensitivity_tag_retired
 access.stale_revision
 access.target_unavailable

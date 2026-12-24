@@ -447,6 +447,7 @@ ACCESS_STALE_REVISION: Final = "access.stale_revision"
 ACCESS_ASSIGNMENT_EXISTS: Final = "access.assignment_exists"
 ACCESS_LAST_ADMIN: Final = "access.last_admin"
 ACCESS_SELF_SUSPEND: Final = "access.self_suspend"
+ACCESS_SENSITIVE_SELF: Final = "access.sensitive_self"
 ACCESS_INVITATION_EXPIRED: Final = "access.invitation_expired"
 ACCESS_TARGET_UNAVAILABLE: Final = "access.target_unavailable"
 ACCESS_PAUSE_NOT_FOUND: Final = "access.pause_not_found"
@@ -465,6 +466,7 @@ ACCESS_CODES: Final = (
     ACCESS_ASSIGNMENT_EXISTS,
     ACCESS_LAST_ADMIN,
     ACCESS_SELF_SUSPEND,
+    ACCESS_SENSITIVE_SELF,
     ACCESS_INVITATION_EXPIRED,
     ACCESS_TARGET_UNAVAILABLE,
     ACCESS_PAUSE_NOT_FOUND,

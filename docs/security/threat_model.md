@@ -15360,3 +15360,36 @@ Residual risks:
   database. Revoke the secret at the service as well.
 - A pause does not take away what the app's service account may query as an account. Revoke its
   key for that.
+
+### Gaining a sensitive permission of an app
+
+An administrator can change anyone's access, their own as well. A permission marked `sensitive`
+holds what they have no reason to see, so gaining one is never silent, and nobody gives one to
+themselves while another administrator could (`access-sensitive.ts` and `app-rights.ts` in
+`apps/api/src/services`, migration `0164_sensitive_permissions.sql`).
+
+- **Who decides.** Postgres, in the transaction of the change. `access_apply` compares what each person
+  the change touches held and holds. A deferred trigger does the same for each other write to
+  an assignment or to what a sign-in proved, so an invitation or a rule met later is caught.
+  The refusal rolls the change back and is in the audit.
+- **What it trusts.** The api says which roles give the permission, from Cerbos. A taken-over api could
+  say nothing, as it could skip Cerbos. It cannot write the audit row, the notice or the tables:
+  `access_owner`'s functions do. It can no longer call the change without the rule, since
+  `access_apply_change` is granted to nobody.
+- **What leaves.** Nothing. The owner of the app reads names in their own inbox, never an address. The
+  refusal and the preview name administrators and people to an administrator alone, who can list them.
+- **The preview** needs what a change needs in Cerbos and in the database, and no `access:write`,
+  because it changes nothing: the database takes the change back before it answers.
+- **A rollback** of the migration refuses while a permission is guarded, and a restore keeps both
+  tables.
+
+Residual risks:
+
+- An administrator can suspend the others and then give it to themselves, or be added to a group that
+  a rule names. Both are recorded and told, and neither is refused.
+- The owner is told, not asked. An owner without an account is not told, which the change's answer
+  and the audit say.
+- Which roles give a permission is read, not proven. What the reading misses is in
+  `docs/decisions/apps.md`.
+
+Tests: `services/access-sensitive_security_test.ts` and `db/sensitive-migration.test.ts`.

@@ -44,6 +44,10 @@ These are the required keys, with `description` as the one optional line.
   permission without `roles` is held by nobody. `writes: true` marks one that
   changes something, and `sensitive: true` one that shows what most colleagues
   should not see. `viewer`, the role everyone has, may not hold a sensitive one.
+  When somebody gains a sensitive one, the audit records it and the person whose
+  address is `owner` is told in their inbox, if they can sign in. An administrator
+  cannot give one to themselves while another could (`access.sensitive_self`).
+  `--preview` on `mb access assignments create` and its like says it all before.
 - **Origin.** `https`, one exact public host name, with no port, path or user
   name. Two apps never share one, nor an app and a frontend in `access/apps.yml`.
 - **Name.** The file's name. It may not be `goals` or `records`, or the name of a

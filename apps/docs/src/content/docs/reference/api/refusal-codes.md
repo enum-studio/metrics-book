@@ -31,6 +31,7 @@ An ambiguous name lists only visible candidates.
 | `access.person_required` | 403 | Budgets are set by a person's own sign-in: run `mb login` with your own account. |
 | `access.scope_required` | 403 | Sign in again with the `access:write` scope, as `suggestion` shows (`mb login --scopes access:write --url ...`). |
 | `access.self_suspend` | 409 | Ask another admin to suspend this person. |
+| `access.sensitive_self` | 409 | The change gives you a sensitive permission of an app. Ask one of the administrators named in `value` to make it. |
 | `access.stale_revision` | 409 | Read the alert editors again and send their current revision. |
 | `access.target_unavailable` | 404 | Uses `field: "person"` and a null value. Read the access assignments or people available to you. |
 | `action_not_found` | 404 | List the actions with `mb actions list`, then run one of them. |

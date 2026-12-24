@@ -22,6 +22,8 @@ from metrics_book.remote.access import (
     person_actions,
     person_actions_text,
     person_text,
+    preview_change,
+    preview_text,
     read_access,
     set_paused,
     test_address,
@@ -32,6 +34,9 @@ app = typer.Typer(
     help=(
         "Manage people's database access as a signed-in person. "
         "Writes require explicit access:write approval. "
+        "--preview on a change says what it opens in the project's apps, and for whom. "
+        "Nobody gives a sensitive permission to themselves while another administrator "
+        "could. "
         "Agents run access-changing commands only when a person tells them to."
     )
 )
@@ -73,6 +78,14 @@ LimitOption = Annotated[int, typer.Option("--limit", help="Page size, from 1 to 
 CursorOption = Annotated[
     str | None, typer.Option("--cursor", help="Cursor from the previous page.")
 ]
+PreviewOption = Annotated[
+    bool,
+    typer.Option(
+        "--preview",
+        help="Ask the deployment what the change would open in the project's apps, for "
+        "whom, and who is told; change nothing. Needs a login, not access:write.",
+    ),
+]
 ACCESS_CODES = (*codes.REMOTE_CODES, *codes.ACCESS_CODES)
 
 
@@ -100,8 +113,18 @@ def answer(name: str, result: Result, json_output: bool) -> None:
 
 
 def write(
-    name: str, change: JsonObject, url: str | None, dry_run: bool, json_output: bool
+    name: str,
+    change: JsonObject,
+    url: str | None,
+    dry_run: bool,
+    json_output: bool,
+    preview: bool,
 ) -> None:
+    if preview:
+        result = preview_change(change, url=url)
+        data = result.details["data"]
+        assert isinstance(data, dict)
+        emit(name, result, json_output=json_output, text=preview_text(data))
     answer(name, apply_change(change, url=url, dry_run=dry_run), json_output)
 
 
@@ -206,6 +229,7 @@ def suspend(
     ],
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Suspend sign-in and revoke the person's connections. Repeats are safe.
@@ -218,6 +242,7 @@ def suspend(
         url,
         dry_run,
         json_output,
+        preview,
     )
 
 
@@ -227,6 +252,7 @@ def unsuspend(
     identifier: str,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Restore sign-in eligibility. Repeats are safe.
@@ -239,6 +265,7 @@ def unsuspend(
         url,
         dry_run,
         json_output,
+        preview,
     )
 
 
@@ -331,6 +358,7 @@ def create_assignment(
     attributes: AttributesOption = None,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Create exactly one address, domain or group assignment. Duplicate creates refuse.
@@ -354,7 +382,7 @@ def create_assignment(
             if value is not None
         }
     )
-    write("access assignments create", change, url, dry_run, json_output)
+    write("access assignments create", change, url, dry_run, json_output, preview)
 
 
 @invitations.command("create")
@@ -368,6 +396,7 @@ def create_invitation(
     attributes: AttributesOption = None,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Create an address grant with manual delivery. No email is sent.
@@ -388,6 +417,7 @@ def create_invitation(
         url,
         dry_run,
         json_output,
+        preview,
     )
 
 
@@ -400,6 +430,7 @@ def edit_assignment(
     attributes: AttributesOption = None,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Replace roles and attributes at an explicit revision. Never retries writes.
@@ -420,6 +451,7 @@ def edit_assignment(
         url,
         dry_run,
         json_output,
+        preview,
     )
 
 
@@ -430,6 +462,7 @@ def revoke_assignment(
     revision: RevisionOption,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Revoke an assignment at its displayed revision. Repeats are safe.
@@ -442,6 +475,7 @@ def revoke_assignment(
         url,
         dry_run,
         json_output,
+        preview,
     )
 
 
@@ -452,6 +486,7 @@ def revoke_invitation(
     revision: RevisionOption,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Revoke an invitation at its displayed revision. Repeats are safe.
@@ -464,6 +499,7 @@ def revoke_invitation(
         url,
         dry_run,
         json_output,
+        preview,
     )
 
 

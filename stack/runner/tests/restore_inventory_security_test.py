@@ -80,6 +80,8 @@ def test_current_schema_preserves_pages_history_and_deployment_identity() -> Non
         "action_total",
         "app_work",
         "paused",
+        "sensitive_role",
+        "sensitive_holder",
         "delivery_configuration",
         "policy_tag_lineage",
         "policy_tag_lineage_column",
