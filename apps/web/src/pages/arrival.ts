@@ -8,8 +8,8 @@ import "./arrival.css";
 // Whatever the reader does ends it, so it never pulls a page from under them.
 
 const ADDRESS = /^block=(\d+)\.(\d+)-([0-9a-f]{12})$/u;
-/** Room left above the block. */
-const HEAD_ROOM = 80;
+/** Room left above the block: enough for its section's heading under the top bar. */
+const HEAD_ROOM = 112;
 /** The page is laid out once nothing has moved for this long. */
 const LAID_OUT_MS = 300;
 /** It goes this long after the block is there, however much still moves. */
@@ -92,6 +92,8 @@ function arrive(place: string, onArrive: () => void): () => void {
     const block = find();
     if (block === null) return;
     onArrive();
+    // Before it is measured: a block of key numbers has a box only once marked.
+    mark(block);
     const aim = () =>
       block.getBoundingClientRect().top + window.scrollY - HEAD_ROOM;
     const lowest = () =>
@@ -101,7 +103,6 @@ function arrive(place: string, onArrive: () => void): () => void {
     let left = Math.max(0, Math.min(aimed, lowest()));
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: left, behavior: still ? "instant" : "smooth" });
-    mark(block);
 
     const follow = () => {
       clearTimeout(quiet);

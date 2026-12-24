@@ -463,3 +463,47 @@ describe("a block's key", () => {
     expect(await keysFor(["admin"], "another_margin")).not.toBe(whole);
   });
 });
+
+describe("blocks among other kinds", () => {
+  it("are few, unless blocks are asked for alone", async () => {
+    const page = blockPage("sales/many", "Many", [
+      {
+        blocks: ["by week", "by month", "by year"].map((when) =>
+          block(fixture.sales, `Sales ${when}`, `How did we do ${when}?`),
+        ),
+      },
+    ]);
+    const found = async (kinds: ("block" | "metric")[]) => {
+      const { anchors } = await searching([page]).search(reader(["viewer"]), {
+        query: "sales",
+        kinds,
+      });
+      return anchors.filter(({ kind }) => kind === "block").length;
+    };
+    expect(await found(["block"])).toBe(3);
+    // The app's search names every kind, and two from one page are enough.
+    expect(await found(["block", "metric"])).toBe(2);
+  });
+});
+
+describe("a block that shares little with the question", () => {
+  it("is found, and is not a strong match", async () => {
+    const page = blockPage("sales/week", "Weekly sales", [
+      { blocks: [block(fixture.sales, "Sales by week", "How did we do?")] },
+    ]);
+    const strong = async (query: string) => {
+      const { anchors } = await searching([page]).search(reader(["viewer"]), {
+        query,
+        kinds: ["block"],
+      });
+      return anchors.map((hit) => hit.strong);
+    };
+    // One word of six.
+    expect(await strong("zephyr margin of ferries near harbour sales")).toEqual(
+      [false],
+    );
+    expect(await strong("sales by week")).toEqual([true]);
+    // Both of two, or it is not the same question.
+    expect(await strong("sales harbours")).toEqual([false]);
+  });
+});

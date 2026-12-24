@@ -14,6 +14,7 @@ import { visibleSections } from "./pages.js";
 import type { DatasetCatalog } from "./query.js";
 import type { PageHits } from "./search-pages.js";
 import type { SearchAnchor } from "./search-shapes.js";
+import type { WordStems } from "./search-words.js";
 import { addressKey, blockKind, blockLabel } from "./space-blocks.js";
 
 // Finds the chart or table a page already shows
@@ -209,9 +210,10 @@ type BlockText = {
   /** The block's title and its section's. */
   head: string;
   questions: string;
-  /** What else its `about:` says: a decision, an action, a project's section. */
-  about: string;
-  /** Its metrics, fields and values by every name a reader may know them by. */
+  /**
+   * What else its `about:` says (a decision, an action, a project's section),
+   * and its metrics, fields and values by every name a reader may know them by.
+   */
   names: string;
   page: string;
   /** Its questions one by one, where one of them needs a press. */
@@ -256,14 +258,14 @@ function textOf(
     n,
     head: [inputs.title ?? "", section ?? ""].join("\n"),
     questions: questions.join("\n"),
-    about: (about ?? [])
-      .flat()
-      .filter(
-        ({ section: id, origin }) => !(id === "question" && origin === "core"),
-      )
-      .map(({ text }) => text)
-      .join("\n"),
     names: [
+      ...(about ?? [])
+        .flat()
+        .filter(
+          ({ section: id, origin }) =>
+            !(id === "question" && origin === "core"),
+        )
+        .map(({ text }) => text),
       ...[...metrics].flatMap((ref) => namesOf(`metric:${ref}`, words)),
       ...[...fields].flatMap((field) => [
         ...namesOf(`dimension:${field}`, words),
@@ -287,19 +289,14 @@ function textOf(
  * English stem, at most 64 of them.
  *
  * `asked_by` is the block's question that shares most with the asked words,
- * counted from 1, where its questions are told apart (`asks`).
+ * counted from 1, where its questions are told apart (`asks`). `strong` is
+ * the rule a page must meet to be found at all: it holds at least half of the
+ * asked words, and both when there are only two.
  */
-export const BLOCK_SEARCH_SQL = `with asked as (
+const rankSql = (blocks: string) => `with asked as (
   select (tsvector_to_array(to_tsvector('english', $2)))[1:64] as words
 ), blocks as materialized (
-  select n, asks,
-         tsvector_to_array(to_tsvector('english', head)) as head,
-         tsvector_to_array(to_tsvector('english', questions)) as questions,
-         tsvector_to_array(to_tsvector('english', about || ' ' || names)) as names,
-         tsvector_to_array(to_tsvector('english', page)) as page
-    from jsonb_to_recordset($1::jsonb)
-      as block(n int, head text, questions text, about text, names text, page text,
-               asks jsonb)
+  ${blocks}
 ), held as materialized (
   select n, word,
          case when word = any(head) then 1.0
@@ -313,21 +310,47 @@ export const BLOCK_SEARCH_SQL = `with asked as (
   select word, ln(1 + ((select count(*) from blocks) - count(*) + 0.5) / (count(*) + 0.5)) as value
     from held group by word
 ), ranked as (
-  select n, sum(weight * value) as score from held join rare using (word) group by n
+  select n, sum(weight * value) as score, count(*) as found
+    from held join rare using (word) group by n
 )
-select ranked.n, best.asked_by
+select ranked.n, best.asked_by,
+       ranked.found * 2 >= cardinality(asked.words)
+         and (cardinality(asked.words) <> 2 or ranked.found = 2) as strong
   from ranked
   join blocks using (n)
+  cross join asked
   left join lateral (
     select ask.turn::int as asked_by
-      from jsonb_array_elements_text(blocks.asks) with ordinality as ask(question, turn)
-     cross join unnest(tsvector_to_array(to_tsvector('english', ask.question))) as stem
-      join rare on rare.word = stem
+      from jsonb_array_elements(blocks.asks) with ordinality as ask(stems, turn)
+     cross join jsonb_array_elements_text(ask.stems) as said(stem)
+      join rare on rare.word = said.stem
      group by ask.turn
      order by sum(rare.value) desc, ask.turn
      limit 1
   ) as best on true
  order by ranked.score desc, ranked.n`;
+
+/**
+ * The ranking over blocks given as plain texts, which the statement stems
+ * itself. Such blocks carry no questions of their own (ask/narrow.ts).
+ */
+export const BLOCK_SEARCH_SQL = rankSql(`select n, null::jsonb as asks,
+         tsvector_to_array(to_tsvector('english', head)) as head,
+         tsvector_to_array(to_tsvector('english', questions)) as questions,
+         tsvector_to_array(to_tsvector('english', about || ' ' || names)) as names,
+         tsvector_to_array(to_tsvector('english', page)) as page
+    from jsonb_to_recordset($1::jsonb)
+      as block(n int, head text, questions text, about text, names text, page text)`);
+
+/**
+ * The same ranking over texts already stemmed, which search keeps between
+ * searches (search-words.ts). What was asked is stemmed here, every time.
+ */
+export const STEMMED_BLOCK_SEARCH_SQL =
+  rankSql(`select n, asks, head, questions, names, page
+    from jsonb_to_recordset($1::jsonb)
+      as block(n int, head text[], questions text[], names text[], page text[],
+               asks jsonb)`);
 
 /** The most a summary holds, as the answer's schema allows. */
 const SUMMARY_MOST = 240;
@@ -381,33 +404,61 @@ export async function searchBlocks(
     limit,
     capped,
     rank,
+    stems,
   }: {
     query: string;
     limit: number;
     capped: boolean;
     rank: (position: number) => number;
+    stems: WordStems;
   },
 ): Promise<PageHits> {
   if (seen.length === 0) return { anchors: [], truncated: false };
-  const { rows } = await db.query<{ n: number; asked_by: number | null }>(
-    BLOCK_SEARCH_SQL,
-    [JSON.stringify(seen.map((each, n) => textOf(each, n, words))), query],
+  const texts = seen.map((each, n) => textOf(each, n, words));
+  const stemmed = await stems.of(
+    db,
+    texts.flatMap((text) => [
+      text.head,
+      text.questions,
+      text.names,
+      text.page,
+      ...text.asks,
+    ]),
   );
+  const { rows } = await db.query<{
+    n: number;
+    asked_by: number | null;
+    strong: boolean;
+  }>(STEMMED_BLOCK_SEARCH_SQL, [
+    JSON.stringify(
+      texts.map(({ n, head, questions, names, page, asks }) => ({
+        n,
+        head: stemmed.get(head),
+        questions: stemmed.get(questions),
+        names: stemmed.get(names),
+        page: stemmed.get(page),
+        asks: asks.map((question) => stemmed.get(question)),
+      })),
+    ),
+    query,
+  ]);
   const most = capped ? Math.min(limit, BLOCKS_MOST) : limit;
-  const taken: { each: SeenBlock; askedBy: number | null }[] = [];
+  const taken: { each: SeenBlock; askedBy: number | null; strong: boolean }[] =
+    [];
   const perPage = new Map<string, number>();
-  for (const { n, asked_by } of rows) {
+  for (const { n, asked_by, strong } of rows) {
     const each = seen[n];
     if (each === undefined || taken.length === most) continue;
     const from = perPage.get(each.page.path) ?? 0;
     if (capped && from === BLOCKS_PER_PAGE) continue;
     perPage.set(each.page.path, from + 1);
-    taken.push({ each, askedBy: asked_by });
+    taken.push({ each, askedBy: asked_by, strong });
   }
   return {
     truncated: rows.length > taken.length,
-    anchors: taken.map(({ each, askedBy }, index) =>
-      anchorOf(each, words, rank(index + 1), askedBy),
-    ),
+    anchors: taken.map(({ each, askedBy, strong }, index) => ({
+      ...anchorOf(each, words, rank(index + 1), askedBy),
+      strong,
+    })),
   };
 }

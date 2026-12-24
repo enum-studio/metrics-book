@@ -57802,6 +57802,10 @@
                           "score": {
                             "type": "number"
                           },
+                          "strong": {
+                            "description": "Whether a block holds at least half of the asked words, as a page must to be found; only blocks carry it. One word of many finds a block too.",
+                            "type": "boolean"
+                          },
                           "summary": {
                             "maxLength": 240,
                             "type": "string"

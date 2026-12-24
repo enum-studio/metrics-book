@@ -9,13 +9,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Added**
 
-- Search finds the chart or table a page already shows: `search` answers it as kind `block`, with its page, among the blocks its reader may see.
+- Search finds the chart or table a page already shows: `search` answers it as kind `block`, with its page, among the blocks its reader may see. A hit is `strong` when the block holds at least half of the asked words, and beside a strong one the app's All view lists no weak one.
 - Every data block on a page takes `title` and `about:`, the questions it answers. `mb check` warns about what is missing or repeated (`pages.block_about_missing`, `pages.block_title_missing`, `pages.block_title_repeated`, `pages.block_question_repeated`); it refuses only for a section your project marks `required`. A title is your choice: `off: [pages.block_title_missing]` in `conventions.yml` turns that warning off.
 - A block's question can carry `opens: {split: ...}` where a table answers it only after a button. Search answers that press with the hit, and `mb check` refuses a split the table does not offer (`pages.about_opens_not_offered`).
 - `mb check` warns when what a block shows changed since the merge base with `main` and its questions did not (`pages.block_question_stale`).
 - `mb quality --questions` asks each block's own questions of the search of `mb dev` and says where each block came.
 - `get_page` and the Markdown export head each block with its `title` and list its questions under it.
 - A link with `#block=<section>.<block>-<key>` opens a page at that block. The page answer carries each block's key in `block_keys`.
+- The panel behind a report's (?) lists its charts and tables under their titles, with the questions each one answers.
+- ⌘K lists up to three charts and tables that answer what you type, above its pages.
 - `documentation.block` in `conventions.yml` sets what a block documents, `mb conventions show` lists the sections of every documentation type, and `mb conventions apply` writes a project's block sections into its agent files.
 - A pipeline's setting in `secrets.yml` can list its `plain_values`, such as `[full, recent]`. Jobs treated each declared value as a secret, so a value that is part of a model's name stopped the build. Only a value equal to a listed one is left alone; any other, such as a key put there by mistake, stays a secret. For `SOURCES__` names, and never together with `hint` or `generate`.
 

@@ -233,16 +233,25 @@ not know exists.
 - **The query must not hide a good match.** Pages count only when they hold half of
   the asked words. Blocks are ranked without that rule and cut by `limit`, because
   in the trial the right block often shared one word with the question.
-- **Blocks do not crowd out the rest.** At most 5 come back when the caller names
-  no kinds, and at most 2 from one page. With `kinds=block` only `limit` applies.
-- **Limits:** the same 64-word cap as pages, and one statement for all blocks. The
-  words of each page's blocks are built once per build of the catalog, never per
-  request.
+- **A weak block is not an answer.** A block hit says whether it is `strong`: it
+  holds at least half of the asked words, as a page must to be found. The app
+  says there is no strong match above blocks that are not. In All, beside a
+  strong block it lists no weak one; the "On your pages" tab, the API and MCP
+  list them all.
+- **Blocks do not crowd out the rest.** At most 5 come back, and at most 2 from
+  one page, unless the caller asks for blocks alone: with `kinds=block` only
+  `limit` applies. The app's search names every kind, so it is capped too.
+- **Limits:** the same 64-word cap as pages, and one statement ranks all blocks.
+  Postgres stems their words; the api keeps each text's stems between searches, by
+  the exact text, up to 16 MiB, the least recently used first out
+  (`services/search-words.ts`). Only texts not held are sent, in one statement.
+  The texts themselves are put together on every search, from the reader's view.
 
 ### D6. In the app
 
 - **Search page:** a group "On your pages" above Reports, with the block's title and
-  its page. Search shortcuts that ask for one type get a Blocks type.
+  its page. Search shortcuts that ask for one type get a Blocks type. ⌘K lists at
+  most three of the strong hits under the same name, above its pages.
 - **Opening one** goes to `/pages/<path>#block=<place>-<key>`, scrolls to the block
   once the page is laid out. The frame marks it briefly, whatever draws it. With
   reduced motion it jumps. A key the page no longer has opens the page at the top.
