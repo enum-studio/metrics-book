@@ -7,7 +7,7 @@
  *   shell -> window {type: "mb.port", contract, theme, language, path, permissions, labels} and one port
  *   app  -> port    {id, call, args}      `args` is the call's one argument
  *   shell -> port   {id, ok: true, value} or {id, ok: false, error: {code, message}}
- *   shell -> port   {event: "theme" | "path" | "permissions", value}
+ *   shell -> port   {event: "theme" | "path" | "permissions" | "ended", value}
  *
  * Nothing here trusts what it is sent: a message counts only from the frame's
  * own window and the declared origin, and each call is judged where it is run
@@ -26,7 +26,8 @@ export type Hello = {
   labels: Readonly<Record<string, string>>;
 };
 
-export type AppEvent = "theme" | "path" | "permissions";
+/** `ended`: the person signs out, or may no longer open the app. */
+export type AppEvent = "theme" | "path" | "permissions" | "ended";
 
 export type Call = (args: unknown, signal: AbortSignal) => unknown;
 
