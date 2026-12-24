@@ -111,6 +111,14 @@ export function blockKey(block: Block): string {
     .digest("hex");
 }
 
+/**
+ * The part of a block's key that an address and a search hit carry. It is a
+ * hash of what the block names, so it is only ever made of the block as its
+ * reader is sent it: a key of the whole block would let them test guesses
+ * about a part they may not see.
+ */
+export const addressKey = (block: Block) => blockKey(block).slice(0, 12);
+
 /** The block at a place, if there is one. */
 export function blockAt(sections: PageSections, place: string) {
   if (!PLACE.test(place)) return undefined;
