@@ -522,7 +522,7 @@ confirm: true
   operation or environment is refused at another.
 - **A repeat changes nothing.** The SDK takes a store for the ids it has handled and
   writes the id in the same transaction as the change. A repeat gets the first
-  answer back. The starter shows it on Postgres.
+  answer back. The starter shows it on SQLite.
 - The app's screen, `mb actions run` and an assistant (D14) all use the same
   action, and so does a table's row, above. A table's row can also open the app (D8),
   which runs nothing.
@@ -1015,8 +1015,8 @@ history reaches an assistant as governed metrics through its feed.
 | `mb apps preview purchasing` | pictures at four sizes, light and dark, on a development stack |
 | `mb apps feed purchasing` | writes the models and dataset of each feed |
 
-The starter is one small app: a page, a Postgres database, one screen and one
-permission at first, then an operation and a feed as those steps land, with tests
+The starter is one small app: a page, one SQLite file with nothing to install, one
+screen and one permission at first, then an operation and a feed as those steps land, with tests
 that run the vectors. It uses the kit and the SDK. Most apps are written by an
 agent, and a working example with its tests teaches one better than a page of rules.
 
