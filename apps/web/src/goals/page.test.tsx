@@ -302,9 +302,9 @@ it("names the plan file and mb check when no plan is available", async () => {
   );
   await page();
   expect(host.textContent).toContain(
-    `goals/${String(new Date().getUTCFullYear())}.yml`,
+    `A plan for ${String(new Date().getUTCFullYear())}`,
   );
-  expect(host.textContent).toContain("mb check");
+  expect(host.textContent).not.toContain("mb ");
   expect(host.querySelector("[data-empty-state]")).not.toBeNull();
 });
 
