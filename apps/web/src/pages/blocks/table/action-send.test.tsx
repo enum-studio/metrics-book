@@ -294,13 +294,13 @@ it("asks after one that waits seldom, and at once when it looks again", () => {
   }
 });
 
-it("reads how one ended from the list where its own address tells nothing any more", async () => {
+it("reads how one stands from the list where its own address tells nothing any more", async () => {
   const get = vi.spyOn(api, "GET");
   const line = {
     send_id: "send",
     status: "unknown",
     effect: "part",
-    advice: "You no longer have access.",
+    advice: "It is no longer allowed.",
   };
   const asked = async (last: object, sends: object[]) => {
     get.mockReset();
@@ -320,11 +320,13 @@ it("reads how one ended from the list where its own address tells nothing any mo
   try {
     const waited = { status: "waiting", waits: 1 };
     expect(await asked(waited, [line])).toEqual(line);
-    // Not there, still under way, or never one that waited: nobody can tell.
+    // Still under way, it is read on, and the panel keeps asking.
+    for (const status of ["waiting", "pending", "sending"])
+      expect(await asked(waited, [{ ...line, status }])).toMatchObject({
+        status,
+      });
+    // Not there, or never one that waited: nobody can tell.
     expect(await asked(waited, [])).toMatchObject({ status: 404 });
-    expect(await asked(waited, [{ ...line, status: "pending" }])).toMatchObject(
-      { status: 404 },
-    );
     expect(await asked({ status: "sending" }, [line])).toMatchObject({
       status: 404,
     });

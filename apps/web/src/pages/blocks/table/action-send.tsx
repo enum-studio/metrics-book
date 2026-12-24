@@ -85,9 +85,10 @@ const untilItWakes = (send: Send | undefined) =>
 
 /**
  * Who lost access while a send waited is told nothing of it by its own address any
- * more. Their list still says how it ended, and names nothing they may not see.
+ * more. Their list still says how it stands and ends, and names nothing they may
+ * not see.
  */
-async function endedInList(id: string, person: string | undefined) {
+async function lineInList(id: string, person: string | undefined) {
   const answer = await api.GET("/api/v1/action-sends", {
     params: { query: {} },
   });
@@ -95,7 +96,7 @@ async function endedInList(id: string, person: string | undefined) {
   if (answer.response.headers.has(ANSWERED_FOR_HEADER))
     readFor(answer.response, person);
   const line = sends.find(({ send_id }) => send_id === id);
-  return line && !underWay(line) ? (line satisfies Send) : undefined;
+  return line satisfies Send | undefined;
 }
 
 /** One send, or an error where it was read for anyone but `person`. */
@@ -129,7 +130,8 @@ export const actionSendQuery = (id: string, person?: string) =>
         const last = client.getQueryData<Send>(queryKey);
         if (!(error instanceof ApiError && error.status === 404 && last?.waits))
           throw error;
-        const line = await endedInList(id, person).catch(() => undefined);
+        // A list that could not be read is asked again, as its failure says.
+        const line = await lineInList(id, person);
         if (line === undefined) throw error;
         return line;
       }

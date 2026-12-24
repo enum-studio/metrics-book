@@ -209,7 +209,8 @@ async function followed(
   return {
     id,
     action: line.action,
-    status,
+    // The list's line may say `waiting`. To a page that is still on its way.
+    status: status === "waiting" ? "sending" : status,
     ...(result !== undefined && { result }),
     ...(result !== undefined &&
       masked !== undefined && {

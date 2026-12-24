@@ -696,6 +696,28 @@ it("still says that a send is done where its answer is no longer the person's", 
   });
 });
 
+it("tells a page `sending` of one that waits and is read from the list alone", async () => {
+  vi.spyOn(api, "GET").mockImplementation(((path: string) =>
+    path === "/api/v1/action-sends"
+      ? Promise.resolve({
+          data: {
+            sends: [
+              { send_id: ORDER, action: "receive_order", status: "waiting" },
+            ],
+          },
+          response: new Response(null, {
+            headers: { "x-answered-for": "person:p-1:v1" },
+          }),
+        })
+      : Promise.reject(new ApiError(404, "action_not_found", "No."))) as never);
+  const { run } = calls();
+  await expect(run("sent", ORDER)).resolves.toEqual({
+    id: ORDER,
+    action: "receive_order",
+    status: "sending",
+  });
+});
+
 it.each([
   ["apps.paused", 409, "paused"],
   ["app_not_found", 404, "gone"],
