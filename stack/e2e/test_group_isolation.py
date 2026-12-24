@@ -91,7 +91,7 @@ def test_sha_checkout_names_fit_and_keep_run_ownership(
     assert max(len(receiver), len(network)) <= DNS_LABEL
     assert run_id in receiver and run_id in network
     assert receiver == e2e_name("reverse_etl_sync", "duckdb", "reverse_etl_receiver")
-    assert receiver != e2e_name("reverse_etl_sync", "duckdb", "reverse_etl_receiver")
+    assert receiver != e2e_name("reverse_etl_sync", "bigquery", "reverse_etl_receiver")
     assert receiver != e2e_name("reverse_etl_sync", "duckdb", "phase_7_probe")
     monkeypatch.setattr(
         e2e_support, "CORE_ROOT", checkout.with_name(checkout.name + "2")
