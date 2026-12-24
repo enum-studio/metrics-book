@@ -35,7 +35,12 @@ export type Column =
        * Columns that stand together under one more heading over theirs, such
        * as an app's live values (D17). Neighbours with one `key` are one band.
        */
-      band?: { key: string; heading: ReactNode };
+      band?: {
+        key: string;
+        /** What names the columns for a screen reader. */
+        label: string;
+        heading: ReactNode;
+      };
     };
 const labelOf = (column: Column | undefined) =>
   typeof column === "object" ? column.label : (column ?? "");
@@ -236,6 +241,7 @@ export function DataTable({
                             key={band.key}
                             role="columnheader"
                             scope="colgroup"
+                            aria-label={band.label}
                             colSpan={span}
                             data-mb-live="band"
                           >

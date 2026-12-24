@@ -122,9 +122,9 @@ export function useLiveTiles(
         </p>
         {/* One line before and after the answer, so the tile keeps its size. */}
         <p
-          ref={vars({ "--value-length": String(Math.max(1, text.length)) })}
+          // As long as "Unknown" while there is no figure.
+          ref={vars({ "--value-length": String(text.length || 7) })}
           data-kpi-value
-          data-kpi-missing={value === null || unknown ? "" : undefined}
           data-live-cell
           title={text === "" ? undefined : text}
           className={

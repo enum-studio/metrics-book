@@ -44,7 +44,6 @@ import {
   useAskedAgain,
   useFirstLost,
   useTryAgain,
-  type LiveState,
 } from "../table/live-parts";
 import type { BlockProps } from "../types";
 import { notInView, viewCalls } from "./calls";
@@ -100,6 +99,7 @@ export default function AppView({ inputs, filters, parameter }: BlockProps) {
   );
 }
 
+type ViewState = "loading" | "live" | "silent";
 type Phase = ReturnType<typeof useBridgedFrame>["phase"];
 
 /** A view's title: its name in the app's file, in words. */
@@ -131,7 +131,7 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
     },
     [client, app],
   );
-  const [state, setState] = useState<LiveState["kind"]>("loading");
+  const [state, setState] = useState<ViewState>("loading");
   const listed = menu?.apps?.find(({ name }) => name === app);
   // The menu lists an app by the decision that grants its views.
   const unlisted = menu !== undefined && listed === undefined;
@@ -184,11 +184,7 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
         <h3 className="font-semibold text-ink">{titleOf(props.view.view)}</h3>
         <LiveSource
           label={props.view.label}
-          state={
-            state === "live"
-              ? { kind: "live" }
-              : { kind: state === "silent" ? "silent" : "loading", message: "" }
-          }
+          state={{ kind: state === "silent" ? "off" : state }}
         />
       </div>
       <ViewBox
@@ -238,7 +234,7 @@ function ViewBox({
   height: number;
   person: string | undefined;
   onStop: (why: Stopped) => void;
-  onState: (state: LiveState["kind"]) => void;
+  onState: (state: ViewState) => void;
 }) {
   const client = useQueryClient();
   const { box, near } = useNear();

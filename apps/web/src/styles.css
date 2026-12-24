@@ -830,7 +830,12 @@
       border-top: 1px solid var(--mb-border);
     }
 
-    .data-table tr.data-row > .data-cell[data-mb-live]:last-child {
+    /* The last value the app said something of closes the card. */
+    .data-table
+      tr.data-row
+      > .data-cell[data-mb-live]:not(
+        :has(~ .data-cell [data-live-cell]:not(:empty), ~ .data-actions)
+      ) {
       margin-bottom: calc(-1 * var(--density-pad));
       padding-bottom: var(--density-pad);
       border-radius: 0 0 var(--mb-radius-card) var(--mb-radius-card);

@@ -114,7 +114,10 @@ export function useLiveColumns({
     );
   };
   const bands = new Map(
-    apps.map((app) => [app, { key: app, heading: source(app) }]),
+    apps.map((app) => {
+      const label = parts.find((part) => part.app === app)?.label ?? app;
+      return [app, { key: app, label: `${label}, live`, heading: source(app) }];
+    }),
   );
 
   const names = grouped.map(({ ref, column }) => liveName(ref, column));

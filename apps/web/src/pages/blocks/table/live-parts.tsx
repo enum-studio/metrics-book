@@ -198,6 +198,8 @@ export const liveNone = <span className="text-ink-muted">None</span>;
 
 export type LiveState =
   | { kind: "loading" }
+  /** Named and no more: a view that says why under its title. */
+  | { kind: "off" }
   /** `at` is when it answered; none where nothing was asked. */
   | { kind: "live"; at?: number; busy?: boolean }
   | { kind: "silent"; message: string };
@@ -257,25 +259,28 @@ export function LiveSource({
       data-state={state.kind}
       className={`flex min-h-6 flex-wrap items-center gap-x-1.5 text-start text-meta font-normal text-ink-muted ${spread ? "w-full" : ""}`}
     >
-      <span
-        aria-hidden="true"
-        className={`size-1.5 shrink-0 rounded-full ${state.kind === "live" ? "bg-accent" : "bg-ink-muted"}`}
-      />
-      <span
-        role="status"
-        data-live-silent={down ? "" : undefined}
-        className="min-w-0"
-      >
-        <b className="font-medium text-ink-secondary">
-          {down ? state.message : label}
-        </b>
-        {state.kind === "loading" && " loading"}
-        {state.kind === "live" && " live"}
-        {state.kind === "live" && state.at !== undefined && (
-          <span className="tabular-nums" data-live-time>
-            {` ${time(state.at)}`}
-          </span>
-        )}
+      {/* The dot stays with its words; the control may go under them. */}
+      <span className="flex min-w-0 items-center gap-x-1.5">
+        <span
+          aria-hidden="true"
+          className={`size-1.5 shrink-0 rounded-full ${state.kind === "live" ? "bg-accent" : "bg-ink-muted"}`}
+        />
+        <span
+          role="status"
+          data-live-silent={down ? "" : undefined}
+          className="min-w-0"
+        >
+          <b className="font-medium text-ink-secondary">
+            {down ? state.message : label}
+          </b>
+          {state.kind === "loading" && " loading"}
+          {state.kind === "live" && " live"}
+          {state.kind === "live" && state.at !== undefined && (
+            <span className="tabular-nums" data-live-time>
+              {` ${time(state.at)}`}
+            </span>
+          )}
+        </span>
       </span>
       {again !== undefined &&
         (down || (state.kind === "live" && state.at !== undefined)) && (
