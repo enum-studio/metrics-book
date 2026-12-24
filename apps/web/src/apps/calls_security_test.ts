@@ -9,6 +9,7 @@ import {
   plainText,
 } from "./calls";
 import type { ShellApp, ShellAppMetric } from "./contract";
+import { CHECK_KEPT_MS } from "./metric-words";
 import { tokenCall } from "./token";
 import type { Save } from "../reports/calls";
 import { spelled } from "../reports/unseen";
@@ -93,8 +94,9 @@ function calls({
     confirm: vi.fn(() => Promise.resolve(true)),
   };
   // The menu still has the app; page.test.tsx drives the real one.
+  const stopped = new AbortController();
   const gate = {
-    signal: new AbortController().signal,
+    signal: stopped.signal,
     stop: vi.fn(),
     check: vi.fn(() =>
       Promise.resolve<readonly ShellApp[]>(
@@ -141,7 +143,7 @@ function calls({
       if (call === undefined) throw new Error(`No call ${name}`);
       resolve(call(args, signal));
     });
-  return { ...heard, gate, asked, made, run };
+  return { ...heard, gate, stopped, asked, made, run };
 }
 
 /** The app as the menu has it, with the reads the person holds. */
@@ -415,12 +417,64 @@ it("writes a number and a change of a metric in one of the app's reads, as a dra
   await expect(
     run("change", { name: "units", value: 110 }),
   ).resolves.toBeNull();
-  // The route was asked once, and the menu read before each answer.
+  // The route was asked once, and so was the menu: all of it came within 10 seconds.
   expect(asked).toHaveBeenCalledTimes(1);
   expect(asked).toHaveBeenCalledWith("/api/v1/apps/{name}/metrics", {
     params: { path: { name: "purchasing" } },
   });
-  expect(gate.check).toHaveBeenCalledTimes(11);
+  expect(gate.check).toHaveBeenCalledTimes(1);
+});
+
+it("writes a hundred numbers in a row on one read of the menu and one of the metrics, and hears of a pause after 10 seconds", async () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+  const { run, gate, asked } = calls({ metrics: METRICS });
+  const format = () => run("format", { name: "units", value: 1234 });
+  for (let each = 0; each < 100; each += 1)
+    await expect(format()).resolves.toBe("1,234");
+  expect(gate.check).toHaveBeenCalledTimes(1);
+  expect(asked).toHaveBeenCalledTimes(1);
+
+  gate.check.mockRejectedValue(new CallRefused("apps.paused", "Closed."));
+  now.mockReturnValue(1000 + CHECK_KEPT_MS - 1);
+  await expect(format()).resolves.toBe("1,234");
+  expect(gate.check).toHaveBeenCalledTimes(1);
+  now.mockReturnValue(1000 + CHECK_KEPT_MS);
+  await expect(
+    Promise.all([
+      format(),
+      run("change", { name: "units", value: 2, base: 1 }),
+    ]),
+  ).rejects.toEqual(refused("apps.paused"));
+  expect(gate.check).toHaveBeenCalledTimes(2);
+  // A check that refused is not remembered.
+  await expect(format()).rejects.toEqual(refused("apps.paused"));
+  expect(gate.check).toHaveBeenCalledTimes(3);
+  // The pause was heard of here and no metric was asked about again.
+  expect(asked).toHaveBeenCalledTimes(1);
+});
+
+it("remembers the menu for the three calls alone: every other one reads it each time", async () => {
+  vi.spyOn(performance, "now").mockReturnValue(1000);
+  const { run, gate, asked } = calls({ metrics: METRICS });
+  await run("format", { name: "units", value: 1 });
+  asked?.mockImplementation((() =>
+    Promise.resolve({
+      data: { records: [], next_cursor: null },
+      response: new Response(null, { headers: ASKED_HEADERS }),
+    })) as never);
+  await run("recordList", { type: "product_note" });
+  await run("records", { type: "product_note", keys: ["A-1"] });
+  expect(gate.check).toHaveBeenCalledTimes(3);
+});
+
+it("words nothing once the app was stopped, however fresh the menu is", async () => {
+  const { run, gate, stopped } = calls({ metrics: METRICS });
+  await run("format", { name: "units", value: 1 });
+  stopped.abort();
+  await expect(run("format", { name: "units", value: 1 })).rejects.toEqual(
+    refused("apps.paused"),
+  );
+  expect(gate.check).toHaveBeenCalledTimes(1);
 });
 
 it("asks for the metrics at the first call, once for calls made at once", async () => {
@@ -446,12 +500,14 @@ it("keeps the answer for 10 minutes and no longer, and asks again when the reads
   now.mockReturnValue(1000 + 600_000);
   await format();
   expect(asked).toHaveBeenCalledTimes(2);
-  // A read taken from the person: the metrics are asked about again.
+  // A read taken from the person: the metrics are asked about again, once the menu is.
+  now.mockReturnValue(1000 + 600_000 + CHECK_KEPT_MS);
   gate.check.mockResolvedValue([menuApp(["other"])]);
   asked?.mockResolvedValue(worded([]) as never);
   await expect(format()).rejects.toEqual(NOT_YOURS);
   expect(asked).toHaveBeenCalledTimes(3);
   // And none left: refused with no request.
+  now.mockReturnValue(1000 + 600_000 + 2 * CHECK_KEPT_MS);
   gate.check.mockResolvedValue([menuApp([])]);
   await expect(format()).rejects.toEqual(NOT_YOURS);
   expect(asked).toHaveBeenCalledTimes(3);
@@ -655,6 +711,7 @@ it("opens no card for a report the page has since taken back", async () => {
 });
 
 it("words nothing for a paused app, also where the metrics are kept", async () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(1000);
   const paused = calls({ metrics: METRICS });
   const words = [
     ["format", { name: "units", value: 1 }],
@@ -665,6 +722,7 @@ it("words nothing for a paused app, also where the metrics are kept", async () =
   paused.gate.check.mockRejectedValue(
     new CallRefused("apps.paused", "This app is closed."),
   );
+  now.mockReturnValue(1000 + CHECK_KEPT_MS);
   for (const [call, args] of words)
     await expect(paused.run(call, args)).rejects.toEqual(
       refused("apps.paused"),

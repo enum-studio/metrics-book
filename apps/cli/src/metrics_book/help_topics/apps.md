@@ -264,7 +264,8 @@ await mb.metricName(element, "stock_on_hand"); // our card, drawn over the page
 
 A metric the person may not see, or outside the reads they hold, is refused like one that
 does not exist. So is a metric of a dataset with row rules, which a drawn block is told
-nothing of either.
+nothing of either. A pause of the app reaches these three calls within 10 seconds, and
+every other call that reads, sends or opens something at once.
 
 The answer has `columns` (label, unit, direction), `rows` (each value as stored,
 `short` and `full`), `period`, `withheld`, `masked`, `complete`, `freshness` and

@@ -278,7 +278,7 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.session(path, { drawnFor })` | Keeps the person signed in with a cookie, for an app that draws its pages on its server ([above](#keep-the-person-signed-in)). Resolves to `{ held }`: whether this browser keeps it |
 | `mb.on(name, listener)` | Later changes of `theme`, `path` and `permissions`, and `ended` when the person signs out or may no longer open the app. Returns the function that stops it |
 
-`format`, `change` and `metricName` know the metrics of the reads the person holds that they may see. Any other name is refused with the same words, whether or not the metric exists. A metric of a dataset with row rules is refused too, as a drawn block is told nothing of it. Your page is told the text and the tone, never what the card says.
+`format`, `change` and `metricName` know the metrics of the reads the person holds that they may see. Any other name is refused with the same words, whether or not the metric exists. A metric of a dataset with row rules is refused too, as a drawn block is told nothing of it. Your page is told the text and the tone, never what the card says. A pause of the app reaches these three within 10 seconds, and every other call that reads, sends or opens something at once.
 
 `labels` has each permission in the words of the app's file. A server's refusal names the permission as `edit_orders`: show the person `labels[body.permission]`, which they can ask an administrator for.
 

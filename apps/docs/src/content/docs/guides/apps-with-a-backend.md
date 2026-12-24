@@ -156,11 +156,13 @@ const moved = await mb.change("stock_on_hand", 1234, 1100); // text, arrow, tone
 await mb.metricName(document.querySelector("#on-hand-title")!, "stock_on_hand");
 ```
 
-`mb.format(value, name, true)` writes a large number short, as a tile does. The metric is one of the app's reads, named as in the file, or `dataset.metric` where two datasets share the name. `mb.change` takes the number and the one it is compared with. A rate changes in points, and `"number"` as a fourth argument gives the difference. `tone` is `better`, `worse` or `neither`, by which way is good for the metric. Draw the text yourself. Ask for a handful at a time, never one for each cell of a table.
+`mb.format(value, name, true)` writes a large number short, as a tile does. The metric is one of the app's reads, named as in the file, or `dataset.metric` where two datasets share the name. `mb.change` takes the number and the one it is compared with. A rate changes in points, and `"number"` as a fourth argument gives the difference. `tone` is `better`, `worse` or `neither`, by which way is good for the metric. Draw the text yourself. Take the cells of a table from `mb.read`, which come written.
 
 `mb.metricName` makes the element the metric's name. Pointing at it or reaching it with the keyboard shows what the metric means. A press keeps the card open with the way to the metric's page. Metrics Book draws the card over your page, and your page is told nothing of it. Name a `span`, a link or a button, not a heading or a table cell.
 
 A metric the person may not see, one outside your reads and one that does not exist are refused alike: `mb.format` and `mb.change` with `forbidden`, and `mb.metricName` answers `false` and leaves the element as it was. As in a drawn block, a metric of a dataset with row rules has no words, so it is refused too.
+
+These three calls ask whether the app is paused at most every 10 seconds, so a page may write a hundred numbers in a row. A pause, or a right that is taken away, reaches them within 10 seconds. Every other call that reads, sends or opens something asks each time.
 
 ### The app's server
 

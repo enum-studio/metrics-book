@@ -425,7 +425,10 @@ export function appCalls({
   onUnsaved: (unsaved: boolean) => void;
   onNotice: (text: string) => void;
   token: Call;
-  /** Asked before the shell reads records, sends an action or opens a page. */
+  /**
+   * Asked before the shell reads records, sends an action or opens a page. The words
+   * of a metric ask at most every 10 seconds (metric-words.ts).
+   */
   gate: Gate;
   /** The shell's own dialog. Without one, no action runs. */
   confirm?: Confirm;

@@ -15533,8 +15533,12 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   the metrics of the reads the person holds that the catalog tells a drawn block of
   (`CatalogService.drawnMetrics`): row ruled datasets and masked metrics are left out, and
   nothing says so. `mb.format`, `mb.change` and `mb.metricName` answer for those alone, with
-  one refusal for any other name. The shell reads the menu before each answer, calls made
-  at once sharing one read, so a pause or a right taken away stops them at once. It keeps the
+  one refusal for any other name. The shell reads the menu for them at most every 10
+  seconds in a frame (`CHECK_KEPT_MS` in `apps/web/src/apps/metric-words.ts`), calls made at
+  once sharing one read, so a pause, a right taken away or another person's sign-in in the
+  same browser stops them within 10 seconds, and at once where the shell has heard of it
+  otherwise. Until then they word numbers the app sends with metrics it was already told of.
+  Every other call that reads, sends or opens something asks each time. It keeps the
   route's answer for one frame, at most 10 minutes, and asks again when the person's reads
   change. A change to what they may see of a metric alone reaches an open frame within that. The app gets the text and the tone,
   never the card's words or size. Its page sends a name, a state and four numbers: the shell

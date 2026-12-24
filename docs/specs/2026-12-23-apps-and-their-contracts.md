@@ -1069,7 +1069,9 @@ person holds that they may see, as a drawn block is told of them: name, label,
 format, unit, which way is good and the card's sentence. It answers a person's own
 browser session alone, and refuses an app as the reads route does. The shell asks it at
 the page's first of these calls and keeps the answer for the frame's visit, at most 10
-minutes. It reads the menu before each answer, so a pause stops them at once. A metric the person may not see
+minutes. It reads the menu before the first answer and again once 10 seconds have passed, so a
+page may write a hundred numbers in a row, and a pause stops these three calls within 10
+seconds. Every other call that reads, sends or opens something asks each time. A metric the person may not see
 is not there, and nothing says so. `mb.format(value, name)` answers the text, and
 `mb.change(name, value, base)` the text and the tone, by a drawn block's own functions. A
 name outside the list gets one refusal, whether the metric exists or not.

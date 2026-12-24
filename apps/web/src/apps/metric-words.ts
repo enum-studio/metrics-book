@@ -36,6 +36,13 @@ export type AppName = {
 /** How long the api's word on the app's metrics is kept in a frame. */
 export const METRICS_KEPT_MS = 600_000;
 
+/**
+ * How long the menu's word that the app is open answers for these three calls, so the
+ * longest a pause takes to reach them. They hand over words the app was already told,
+ * and a page may write a hundred numbers at once.
+ */
+export const CHECK_KEPT_MS = 10_000;
+
 const NOT_YOURS =
   "This app has no such metric for you: none of its reads lists it, or you cannot see it";
 
@@ -116,7 +123,24 @@ export function metricWords({
     }
   };
   // Calls made at once share one read of the menu and one request.
-  let checking: ReturnType<Gate["check"]> | undefined;
+  let checked: { at: number; apps: ReturnType<Gate["check"]> } | undefined;
+  const menu = () => {
+    if (
+      checked === undefined ||
+      performance.now() - checked.at >= CHECK_KEPT_MS
+    ) {
+      // Counted from the asking, so an answer that is slow to come is not older.
+      const asked = {
+        at: performance.now(),
+        apps: gate.check(new AbortController().signal),
+      };
+      asked.apps.catch(() => {
+        if (checked === asked) checked = undefined;
+      });
+      checked = asked;
+    }
+    return checked.apps;
+  };
   let kept:
     | {
         reads: string;
@@ -129,12 +153,8 @@ export function metricWords({
       throw new CallRefused(APP_PAUSED, "This app is closed.");
     // Nothing to ask of: the person holds no read of this app.
     if (app.reads.length === 0) return [];
-    // As before every other answer: a paused app and one taken from the person
-    // are refused here.
-    checking ??= gate.check(new AbortController().signal).finally(() => {
-      checking = undefined;
-    });
-    const held = (await checking).find(({ name }) => name === app.name)?.reads;
+    // A paused app and one taken from the person are refused here.
+    const held = (await menu()).find(({ name }) => name === app.name)?.reads;
     if (held === undefined || held.length === 0) return [];
     // A read given or taken since is asked about again.
     const reads = JSON.stringify(held);
