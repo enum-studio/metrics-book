@@ -267,6 +267,7 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.open(key, { app, opens })` | Opens another app's entry under `opens` that `links` lists, for a person who holds the entry's permission there. Refused while either app is paused |
 | `mb.read(name, ask)` | A read listed under `reads`, with this person's rows and masks. `ask` takes `keys`, `filters` and `period` |
 | `mb.records(type, keys)` | Reads a record type listed under `records` |
+| `mb.recordList(type, filter)` | Lists a record type under `records`, one page and a `next_cursor`. `filter` takes `where`, `metric`, `from`, `to`, `key`, `pageSize` and `cursor` |
 | `mb.actions()` | The actions listed under `actions` that the person may run now, as `{name, label}` |
 | `mb.action(name, {key, fields})` | Runs a listed action on one object, on the person's own press. Without `key` for one that starts from nothing |
 | `mb.sent(id)` | Where the send stands that `mb.action` answered, and what it gave back |
@@ -323,7 +324,7 @@ const sent = await mb.sent(id);
 
 ### A view on a page of the project
 
-A view under `views` in the app's file is a piece of your screen as a block of a page. It is a path of your app, framed like a screen, with less to ask for. Its token is for that one view: `use` is `part:<view>`, so its server route calls `part(request, "<view>")`, and `person` refuses it. `mb.can` answers for the view's own permission alone. `mb.notice`, `mb.open` and `mb.height` work, `mb.title`, `mb.path` and `mb.unsaved` do nothing, and `mb.read`, `mb.records` and actions refuse with `not_available`.
+A view under `views` in the app's file is a piece of your screen as a block of a page. It is a path of your app, framed like a screen, with less to ask for. Its token is for that one view: `use` is `part:<view>`, so its server route calls `part(request, "<view>")`, and `person` refuses it. `mb.can` answers for the view's own permission alone. `mb.notice`, `mb.open` and `mb.height` work, `mb.title`, `mb.path` and `mb.unsaved` do nothing, and `mb.read`, `mb.records`, `mb.recordList` and actions refuse with `not_available`.
 
 ```ts
 await mb.ready;

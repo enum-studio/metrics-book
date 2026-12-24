@@ -262,6 +262,7 @@ it("reads nothing and runs nothing for a view", async () => {
   for (const call of [
     "read",
     "records",
+    "recordList",
     "action",
     "actions",
     "sent",

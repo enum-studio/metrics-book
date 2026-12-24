@@ -323,7 +323,7 @@ it("takes true or false for unsaved, and nothing that reads as one", async () =>
 
 it("answers every call of a later version with one code", async () => {
   const { run } = calls();
-  for (const name of ["recordList", "format", "change", "metricName"])
+  for (const name of ["format", "change", "metricName"])
     await expect(run(name, {})).rejects.toEqual(refused("not_available"));
 });
 
@@ -793,6 +793,85 @@ it("reads a listed record type, without values of the warehouse or an email addr
   });
 });
 
+const listed = (reader = "person:p-1:v1") =>
+  vi.spyOn(api, "GET").mockResolvedValue({
+    data: {
+      records: [
+        {
+          id: "r1",
+          key: "A-1",
+          author_name: "buyer@example.com",
+          fields: { note: "Late again" },
+          narrow: { "customers.email": "someone@example.com" },
+          masked_fields: [],
+        },
+      ],
+      next_cursor: "s1.next",
+    },
+    response: new Response(null, { headers: { "x-answered-for": reader } }),
+  } as never);
+
+it("lists a listed record type by filter, without a press", async () => {
+  const get = listed();
+  // The click that opened the app has lapsed, and no press is made here.
+  const { run } = calls({ arrived: false });
+  for (const asked of [
+    { type: "budget" },
+    { type: 7 },
+    "product_note",
+    { type: "product_note", filter: "status=open" },
+    { type: "product_note", filter: { q: "late" } },
+    { type: "product_note", filter: { where: { status: 1 } } },
+    { type: "product_note", filter: { key: 1 } },
+    { type: "product_note", filter: { pageSize: "50" } },
+    { type: "product_note", filter: { pageSize: 201 } },
+  ])
+    await expect(
+      run("recordList", asked),
+      JSON.stringify(asked),
+    ).rejects.toEqual(refused("forbidden"));
+  expect(get).not.toHaveBeenCalled();
+  await expect(
+    run("recordList", {
+      type: "product_note",
+      filter: { where: { status: "open" }, pageSize: 20 },
+    }),
+  ).resolves.toEqual({
+    records: [
+      {
+        id: "r1",
+        key: "A-1",
+        author_name: null,
+        fields: { note: "Late again" },
+      },
+    ],
+    next_cursor: "s1.next",
+  });
+  expect(get.mock.calls[0]).toEqual([
+    "/api/v1/records/{type}/find",
+    {
+      params: {
+        path: { type: "product_note" },
+        query: { "where.status": "open", page_size: "20" },
+      },
+      signal,
+    },
+  ]);
+});
+
+it("lists nothing for a paused app, and nothing read for someone else", async () => {
+  const get = listed("person:p-2:v1");
+  const { run, gate } = calls();
+  gate.check.mockRejectedValueOnce(new CallRefused("apps.paused", "Closed."));
+  await expect(run("recordList", { type: "product_note" })).rejects.toEqual(
+    refused("apps.paused"),
+  );
+  expect(get).not.toHaveBeenCalled();
+  await expect(run("recordList", { type: "product_note" })).rejects.toEqual(
+    refused("app_changed"),
+  );
+});
+
 it("asks a declared read with the person's session, and hands over no one else's answer", async () => {
   const post = vi.spyOn(api, "POST");
   const answered = (reader: string) =>
@@ -914,6 +993,8 @@ it("takes a few tokens and record reads at once and then one at a time", async (
   for (const [name, args, burst, wait] of [
     ["token", undefined, 5, 1_000],
     ["records", { type: "product_note", keys: ["A-1"] }, 10, 500],
+    // The same count, which `records` has just used up.
+    ["recordList", { type: "product_note" }, 0, 500],
   ] as const) {
     for (let each = 0; each < burst; each += 1)
       await expect(run(name, args), name).resolves.toBeDefined();

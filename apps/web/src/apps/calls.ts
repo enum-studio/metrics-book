@@ -13,6 +13,7 @@ import {
   MAYBE_GONE,
   pageOpener,
   readableKey,
+  readRecordList,
   readRecords,
   record,
   runAction,
@@ -47,7 +48,7 @@ export function plainText(value: unknown, max: number): string {
 }
 
 /** Calls the contract names and a later version answers. */
-const LATER = ["recordList", "format", "change", "metricName"] as const;
+const LATER = ["format", "change", "metricName"] as const;
 
 const tooMany = (message: string) => new CallRefused("too_many_calls", message);
 
@@ -66,6 +67,19 @@ export const answeredFor = (person: string) => (answer: Response) => {
       "Someone else is signed in now. The page is loaded again.",
     );
 };
+
+/**
+ * A record without what stays on this side of the frame. A narrow holds values of
+ * the warehouse as this person may see them. They would reach another origin,
+ * where a tagged one must arrive masked (D7), and only the api can tell which
+ * that is.
+ */
+const forApp = (each: object) =>
+  Object.fromEntries(
+    Object.entries(each).filter(
+      ([field]) => field !== "narrow" && field !== "masked_fields",
+    ),
+  );
 
 type ReadBody = NonNullable<
   operations["read_app_data"]["requestBody"]
@@ -560,19 +574,19 @@ export function appCalls({
         () => forbidden("This record type is not declared for this app"),
         mine,
       );
-      return {
-        ...answer,
-        // A narrow holds values of the warehouse as this person may see them.
-        // They would reach another origin, where a tagged one must arrive
-        // masked (D7), and only the api can tell which that is.
-        records: answer.records.map((each) =>
-          Object.fromEntries(
-            Object.entries(each).filter(
-              ([field]) => field !== "narrow" && field !== "masked_fields",
-            ),
-          ),
-        ),
-      };
+      return { ...answer, records: answer.records.map(forApp) };
+    },
+    async recordList(request, signal) {
+      if (!mayRead()) throw tooMany("Too many reads at once.");
+      await gate.check(signal);
+      const answer = await readRecordList(
+        app.records,
+        request,
+        signal,
+        () => forbidden("This record type is not declared for this app"),
+        mine,
+      );
+      return { ...answer, records: answer.records.map(forApp) };
     },
     read(request, signal) {
       if (!mayAsk())

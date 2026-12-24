@@ -15501,8 +15501,10 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **How often.** A person's apps get 120 tokens a minute together
   (`MB_APP_TOKENS_PER_MINUTE`), counted before Cerbos is asked. The first refusal of a
   minute is recorded and the rest are not.
-- **Record reads.** `mb.records` reads through the person's own session, as the page around
-  the app does. The routes under `/api/v1/records` count a browser session's reads under
+- **Record reads.** `mb.records` and `mb.recordList` read through the person's own session,
+  as the page around the app does, for the types the app's file lists alone. Neither hands
+  the frame a record's `narrow` values or `masked_fields`, and a list's cursor is sealed.
+  The routes under `/api/v1/records` count a browser session's reads under
   `records:<person>`, 600 a minute (`MB_RECORD_READS_PER_MINUTE`,
   `createRecordAdmission` in `apps/api/src/services/records.ts`). When the count cannot be
   taken, the read is refused.

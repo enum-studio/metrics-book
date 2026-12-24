@@ -113,7 +113,7 @@ if (await mb.can("edit_orders")) drawButton();
 
 The server refuses a permission by its name, `edit_orders`. Pass that name to `mb.missing("edit_orders")` and Metrics Book says it in its own panel: "You can't do this in Purchasing. Ask an administrator for: Create and change purchase orders." The words come from your file, never from the app. It refuses a permission the person holds, and a view on a page has no such call. It also refuses while your page does not have focus or a panel or dialog of Metrics Book's is open, and it says each permission once until your page is opened again. `labels` holds the same words for a page that says it itself.
 
-Planned, and not in the package yet: listing records by a filter from the app's page. The list at the top of this guide says what works.
+`mb.records(type, keys)` reads the records of a type listed under `records` on the keys you give. To list records you cannot name by key, such as every open follow-up, call `mb.recordList(type, {where: {status: "open"}})`. It takes [the filters an HTML report takes](/docs/guides/pages/), answers one page and a `next_cursor`, and needs no press. Both read with the person's own access, row rules and masks.
 
 One person's apps may ask for 120 tokens a minute, and their browser may read records 600 times a minute. The operator can change both, with [`MB_APP_TOKENS_PER_MINUTE`](/docs/deploy/vm/#app-token-allowance) and [`MB_RECORD_READS_PER_MINUTE`](/docs/deploy/vm/#record-read-allowance).
 

@@ -59,6 +59,22 @@ export type AppRecord = {
   updated_at: string;
 };
 
+/** Which records to list. Without any of it, the most recently updated. */
+export type RecordFilter = {
+  /** Up to four choice fields, each with one of its declared options. */
+  where?: Readonly<Record<string, string>>;
+  /** For a type attached to a metric, with `from` and `to` as `YYYY-MM-DD`. */
+  metric?: string;
+  from?: string;
+  to?: string;
+  /** One entity's key. */
+  key?: string;
+  /** 1 to 200; 50 by default. */
+  pageSize?: number;
+  /** The `next_cursor` of the page before, unchanged. */
+  cursor?: string;
+};
+
 /** A value as a read takes it: a key, or a value of a filter. */
 export type ReadValue = string | number | boolean;
 
@@ -141,7 +157,7 @@ export type ReadAnswer = {
  * `token` and `fetch` also: `app_not_found` (the person may no longer open the
  * app), `unauthorized` (signed out), `unavailable`, `unreachable` and `unknown`.
  *
- * `records` also: `unauthenticated` (signed out), `query_failed` (refused, or too
+ * `records` and `recordList` also: `unauthenticated` (signed out), `query_failed` (refused, or too
  * many reads this minute), `internal_server_error` and `connection_failed`.
  *
  * `read` also: `app_read_not_found` (the file names no such read, or the
@@ -247,7 +263,7 @@ export type MetricsBook = {
   /**
    * In a view on a page: how high its block is, a whole number from 60 to 800.
    * A view has `token`, `fetch`, `can` (its own permission), `notice` and `open`
-   * beside it; `read`, `records` and actions refuse with `not_available`. An
+   * beside it; `read`, `records`, `recordList` and actions refuse with `not_available`. An
    * app's own screen has no `height`.
    */
   height(pixels: number): Promise<void>;
@@ -275,6 +291,18 @@ export type MetricsBook = {
     type: string,
     keys: string | number | readonly (string | number)[],
   ): Promise<{ records: readonly AppRecord[] }>;
+  /**
+   * One page of the records of a type listed under `records`, by filter. A page
+   * can hold fewer than `pageSize` while `next_cursor` is set, so read on until
+   * it is null.
+   */
+  recordList(
+    type: string,
+    filter?: RecordFilter,
+  ): Promise<{
+    records: readonly AppRecord[];
+    next_cursor: string | null;
+  }>;
   /** The actions listed under `actions` that the person may run now. */
   actions(): Promise<readonly AppAction[]>;
   /**
@@ -802,6 +830,11 @@ export function connect({
     records: (type, keys) =>
       call("records", { type, keys }) as Promise<{
         records: readonly AppRecord[];
+      }>,
+    recordList: (type, filter) =>
+      call("recordList", { type, filter }) as Promise<{
+        records: readonly AppRecord[];
+        next_cursor: string | null;
       }>,
     actions: () => call("actions") as Promise<readonly AppAction[]>,
     action: (name, what) =>

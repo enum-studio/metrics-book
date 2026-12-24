@@ -579,6 +579,8 @@ export async function readRecordList(
   request: unknown,
   signal: AbortSignal,
   undeclared: () => Error,
+  /** Judges the answer before anything of it is read, and throws to refuse it. */
+  judge: (answer: Response) => void = () => undefined,
 ) {
   if (
     !record(request) ||
@@ -624,10 +626,15 @@ export async function readRecordList(
   }
   return refusal(
     read(
-      api.GET("/api/v1/records/{type}/find", {
-        params: { path: { type: request.type }, query },
-        signal,
-      }),
+      api
+        .GET("/api/v1/records/{type}/find", {
+          params: { path: { type: request.type }, query },
+          signal,
+        })
+        .then((answer) => {
+          judge(answer.response);
+          return answer;
+        }),
     ).then(forScript),
   );
 }
