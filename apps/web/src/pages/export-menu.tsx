@@ -73,7 +73,7 @@ const personOf = (reader: string) => reader.split(":", 2).join(":");
  * a file or a job that names nobody, as an open app does (apps/calls.ts,
  * `answeredFor`). A refusal that names nobody stands.
  */
-function readFor(answer: Response, person: string | undefined) {
+export function readFor(answer: Response, person: string | undefined) {
   const reader = answer.headers.get(ANSWERED_FOR_HEADER);
   const named = reader === null ? undefined : personOf(reader);
   if (

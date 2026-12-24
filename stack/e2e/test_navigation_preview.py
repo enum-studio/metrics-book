@@ -19,9 +19,13 @@ from typing import Any
 import pytest
 import yaml
 from bootstrap_prepare import prepare
-from e2e_support import MB, E2eStack, local, running_stack
+from e2e_support import CORE_ROOT, MB, E2eStack, local, running_stack
 
+from metrics_book.dev.process import CaptureTooLargeError, SubprocessExecutor
+from metrics_book.dev.stack import jobs_copier
+from metrics_book.dev.workspace import locate
 from metrics_book.kit.nav_render import WIDE
+from metrics_book.kit.preview import PNG_MAX_BYTES
 from metrics_book.kit.render import SIZE_NAMES, WAIT_SECONDS
 from metrics_book.output import codes
 
@@ -265,4 +269,10 @@ def test_a_planted_file_reaches_this_host_neither_as_a_link_nor_over_its_limit(
         "os.replace(linked + '.kept', linked); os.truncate(large, 64 * 1024 * 1024)"
     )
     assert refused() == [(codes.KIT_PREVIEW_FAILED, large)]
+    assert (host / linked).is_file()
     assert not (host / large).exists()
+    # That refusal reads as any failed copy does: the real copy itself says it
+    # was cut off.
+    copy = jobs_copier(locate(project.running.root, CORE_ROOT), SubprocessExecutor())
+    with pytest.raises(CaptureTooLargeError):
+        copy(f"/data/kit-preview/nav/{large}", PNG_MAX_BYTES)

@@ -404,7 +404,15 @@ def _copied(
                 if regular and member.size <= most:
                     held = sent.extractfile(member)
                     content = None if held is None else held.read()
-    except (DevError, OSError, ValueError, tarfile.TarError):
+    except (
+        DevError,
+        OSError,
+        ValueError,
+        # A size no file has, or headers chained without end.
+        OverflowError,
+        RecursionError,
+        tarfile.TarError,
+    ):
         content = None
     if content is None:
         raise refuse(

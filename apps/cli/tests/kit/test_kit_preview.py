@@ -581,6 +581,21 @@ def sent(*members: tuple[str, bytes]) -> bytes:
     return stream.getvalue()
 
 
+def huge_size() -> bytes:
+    """A member whose extended header gives it a size no file has."""
+    member = tarfile.TarInfo("measurements.json")
+    member.pax_headers = {"size": "9" * 30}
+    return member.tobuf(tarfile.PAX_FORMAT) + bytes(1024)
+
+
+def chained_names() -> bytes:
+    """Long-name headers that only ever name another header."""
+    name = tarfile.TarInfo("././@LongLink")
+    name.type = tarfile.GNUTYPE_LONGNAME
+    name.size = 0
+    return name.tobuf(tarfile.GNU_FORMAT) * 5000
+
+
 @pytest.mark.parametrize(
     ("stream", "code"),
     [
@@ -597,8 +612,20 @@ def sent(*members: tuple[str, bytes]) -> bytes:
         ),
         (sent(("measurements.json", tarfile.FIFOTYPE)), "kit.preview.failed"),
         (sent(("measurements.json", tarfile.LNKTYPE)), "kit.preview.symlink"),
+        (huge_size(), "kit.preview.failed"),
+        (chained_names(), "kit.preview.failed"),
     ],
-    ids=["empty", "not-tar", "other-name", "parent", "two", "fifo", "hard-link"],
+    ids=[
+        "empty",
+        "not-tar",
+        "other-name",
+        "parent",
+        "two",
+        "fifo",
+        "hard-link",
+        "huge-size",
+        "chained-names",
+    ],
 )
 def test_a_stream_that_is_not_the_one_file_leaves_nothing(
     project: Path,
