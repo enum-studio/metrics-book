@@ -23,6 +23,11 @@ import type { FieldValues } from "./values.js";
 const FIELD = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u;
 /** The most values of one field a typed word is matched against. */
 const VALUES_MOST = 1000;
+/**
+ * How long all the value lists of one question may take together. With the
+ * model's 20 seconds it stays under the 30 a question counts as in flight.
+ */
+export const VALUES_DEADLINE_MS = 5_000;
 
 export type AskViewDependencies = {
   pool: Pool;
@@ -123,29 +128,44 @@ export function createAskView(deps: AskViewDependencies) {
 
   /**
    * The values the person's own filter would list for a field, read as that
-   * filter reads them. Undefined where they cannot be read, or are masked.
+   * filter reads them. Undefined where they cannot be read, are masked or are
+   * not back by the deadline.
    */
   async function listed(
     principal: Principal,
     seen: AskCatalog,
     field: string,
     requestId: string,
+    deadline: AbortSignal,
   ): Promise<string[] | undefined> {
     const dataset = seen.fields
       .get(field)
       ?.datasets.find((each) => seen.queryable.has(each));
     if (dataset === undefined || !FIELD.test(field)) return undefined;
     try {
-      const answer = await deps.queries().queryDataset(
-        principal,
-        {
-          dataset,
-          aql: `explore { dimensions { value: ${field} } sorts { value asc } }`,
-          limit: VALUES_MOST,
-          page_size: VALUES_MOST,
-        },
-        { requestId },
-      );
+      // Raced too: the wait ends at the deadline whatever the query does then.
+      const late = new Promise<never>((_, reject) => {
+        deadline.addEventListener(
+          "abort",
+          () => {
+            reject(deadline.reason as Error);
+          },
+          { once: true },
+        );
+      });
+      const answer = await Promise.race([
+        deps.queries().queryDataset(
+          principal,
+          {
+            dataset,
+            aql: `explore { dimensions { value: ${field} } sorts { value asc } }`,
+            limit: VALUES_MOST,
+            page_size: VALUES_MOST,
+          },
+          { requestId, responseSignal: deadline },
+        ),
+        late,
+      ]);
       if (answer.masked_fields?.length) return undefined;
       return answer.result.records.flatMap((row) => {
         const cell: unknown = row[0];
@@ -174,15 +194,19 @@ export function createAskView(deps: AskViewDependencies) {
     requestId: string,
   ): Promise<Project> {
     const names = readableValueNames(pages, catalog, seen.queryable);
-    const values = new Map<string, FieldValues>();
-    for (const field of new Set(fields)) {
-      const read = await listed(principal, seen, field, requestId);
-      values.set(field, {
-        names: names[field]?.names,
-        alsoCalled: names[field]?.also_called,
-        listed: read,
-      });
-    }
+    const deadline = AbortSignal.timeout(VALUES_DEADLINE_MS);
+    const values = new Map<string, FieldValues>(
+      await Promise.all(
+        [...new Set(fields)].map(async (field) => {
+          const known: FieldValues = {
+            names: names[field]?.names,
+            alsoCalled: names[field]?.also_called,
+            listed: await listed(principal, seen, field, requestId, deadline),
+          };
+          return [field, known] as const;
+        }),
+      ),
+    );
     return {
       filterable,
       values: (field) => {

@@ -14479,7 +14479,9 @@ access.
   names are matched only for a reader who holds a dataset of the field without
   row rules; the rest is the list of the reader's own filter, read through the
   query service with its Cerbos decision, row rules, masks and audit row. So a
-  value the reader may not see is answered as one that does not exist.
+  value the reader may not see is answered as one that does not exist. A reply
+  that gets no answer reads no list. All the lists of one question share 5 s, so
+  with the model's 20 s it is settled within the 30 s it counts as in flight.
 - Audit: every question that reaches the model has an `ask` row before it
   leaves and one with its outcome; a refusal and a rate limit have one too.
   None holds the question.

@@ -13,7 +13,7 @@ import type {
 } from "../services/page-read.js";
 import { unavailable } from "../services/query.js";
 import { notFound, ServiceError } from "../services/service-error.js";
-import { blockOf, type Answer, resolve } from "./build.js";
+import { blockOf, type Answer, type Project, resolve } from "./build.js";
 import { createAskLedger, type AskLedger } from "./ledger.js";
 import { type AskList, LIST_MOST, metricKey } from "./list.js";
 import { narrowList } from "./narrow.js";
@@ -36,7 +36,6 @@ import {
 } from "./reply.js";
 import type { AskSettings } from "./settings.js";
 import type { AskCatalog, AskView } from "./view.js";
-import { isTyped } from "./values.js";
 import { bannerOf } from "./words.js";
 
 // One question, one answer (docs/specs/2026-12-23-ask-in-search.md, decisions
@@ -174,24 +173,31 @@ function resetsAt(limit: string, now: Date): string {
   ).toISOString();
 }
 
-/** The fields whose values the reply needs: typed ones, and a trend's lines. */
-function valueFields(
-  reply: Reply,
-  { refs }: AskList,
-  question: string,
-): string[] {
-  // A reply that puts a word in the person's mouth gets no answer and no query.
-  if (reply.values.some(({ typed }) => !isTyped(typed, question))) return [];
+/** A project of which no value has been read. */
+const unread = (filterable: ReadonlySet<string>): Project => ({
+  filterable,
+  values: () => undefined,
+});
+
+/**
+ * The fields whose values the reply needs: typed ones, and a new trend's
+ * lines. A list of values is a query, so a reply that gets no answer whatever
+ * the values are (none, a reference that is not on the list, a word the person
+ * did not type) needs no field.
+ */
+function valueFields(reply: Reply, list: AskList, question: string): string[] {
+  const { outcome } = resolve(reply, list, question, unread(new Set()));
+  if (outcome === "none") return [];
+  const { refs } = list;
+  const make = reply.outcome === "made" ? reply.make : null;
   const block = refs.blocks.get(reply.block ?? "");
   const metrics =
-    reply.outcome === "made"
-      ? (reply.make?.metrics ?? [])
-      : [...refs.metrics].flatMap(([ref, metric]) =>
-          block?.metrics.includes(metricKey(metric)) === true ? [ref] : [],
-        );
+    make?.metrics ??
+    [...refs.metrics].flatMap(([ref, metric]) =>
+      block?.metrics.includes(metricKey(metric)) === true ? [ref] : [],
+    );
   const named = reply.values.map(({ field }) => field);
-  if (reply.make?.kind === "trend" && reply.make.rows !== null)
-    named.push(reply.make.rows);
+  if (make?.kind === "trend" && make.rows !== null) named.push(make.rows);
   return named.flatMap((field) =>
     metrics.flatMap((metric) => refs.splits.get(metric)?.get(field) ?? []),
   );
@@ -504,21 +510,27 @@ export function createAsk(deps: AskDependencies) {
       const label = splits.find((each) => each.field === field)?.label;
       return label === undefined ? [] : [{ field, label, values }];
     });
-    const built =
-      filters.length === selection.values.length
-        ? blockOf(
-            { ...selection, values: filters },
-            metrics,
-            await view.project(
-              principal,
-              seen,
-              selection.kind === "trend" && selection.rows !== null
-                ? [selection.rows]
-                : [],
-              requestId,
-            ),
-          )
-        : null;
+    const named = { ...selection, values: filters };
+    // Only a selection that is a block at all reads a field's values.
+    const possible =
+      filters.length === selection.values.length &&
+      blockOf(
+        named,
+        metrics,
+        unread(new Set(filters.map(({ field }) => field))),
+      ) !== null;
+    const built = possible
+      ? blockOf(
+          named,
+          metrics,
+          await view.project(
+            principal,
+            seen,
+            named.kind === "trend" && named.rows !== null ? [named.rows] : [],
+            requestId,
+          ),
+        )
+      : null;
     if (built === null) {
       await record(principal, requestId, "ask_read", "deny", "not_a_block");
       throw new ServiceError(

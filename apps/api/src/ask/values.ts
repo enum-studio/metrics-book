@@ -32,6 +32,7 @@ export function valuesOf({ names = {}, listed }: FieldValues): Value[] {
  */
 export function matchValue(typed: string, field: FieldValues): Value | null {
   const asked = word(typed);
+  if (asked === "") return null;
   const found = valuesOf(field).filter(({ value, name }) =>
     [value, name, ...(field.alsoCalled?.[value] ?? [])].some(
       (each) => word(each) === asked,
@@ -40,6 +41,9 @@ export function matchValue(typed: string, field: FieldValues): Value | null {
   return found.length === 1 ? (found[0] ?? null) : null;
 }
 
-/** Whether the words are in the question, as the person typed them. */
+/**
+ * Whether the words are in the question, as the person typed them. No words,
+ * only spaces or underscores, are never typed.
+ */
 export const isTyped = (words: string, question: string) =>
-  same(question).includes(same(words));
+  word(words) !== "" && same(question).includes(same(words));
