@@ -6,6 +6,7 @@
  */
 import { useEffect, useState, type ReactNode } from "react";
 import type { Column } from "../../../shell/data-table";
+import { readable } from "../../../shell/text";
 import {
   LIVE_KEYS,
   liveKeys,
@@ -85,8 +86,8 @@ export function useLiveColumns({
   const parts = froms.flatMap((from) => partOf(from) ?? []);
   const present = drawn.length === 0 ? [] : liveKeys(rows, keyName);
   const keys = useSettled(present);
-  // Rows that are not there yet, or whose keys are about to be asked.
-  const asking = keys.length > 0 || present.length > 0 || rows.length === 0;
+  // Keys asked about, or about to be.
+  const asking = keys.length > 0 || present.length > 0;
   const answers = useLiveAnswers(
     parts.map((part) => ({ part, keys })),
     unseen,
@@ -110,6 +111,7 @@ export function useLiveColumns({
     );
     return (
       <LiveSource
+        app={app}
         label={label}
         state={state}
         spread
@@ -139,14 +141,24 @@ export function useLiveColumns({
     const shared =
       names.filter((other) => other === name).length > 1 ||
       headings.includes(name);
-    const said = shared ? `${name}, ${part.label}` : name;
+    // Two parts of one app may name a column alike: the part tells them apart.
+    const twin = grouped.some(
+      (other, at) =>
+        names[at] === name &&
+        other.part.app === part.app &&
+        other.part.part !== part.part,
+    );
+    const which = twin ? `, ${readable(part.part)}` : "";
+    const said = shared ? `${name}, ${part.label}${which}` : name;
     return {
       label: said,
       key: `live ${String(index)}`,
       band,
       className: numeric ? "mb-table-num" : undefined,
       heading: (
-        <span className={`inline-block ${width(part.app)}`}>{name}</span>
+        <span className={`inline-block ${width(part.app)}`}>
+          {`${name}${which}`}
+        </span>
       ),
     };
   });

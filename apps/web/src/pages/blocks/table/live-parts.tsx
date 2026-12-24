@@ -13,6 +13,7 @@ import {
 import {
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -22,10 +23,11 @@ import {
 import { RotateCw } from "lucide-react";
 import { accountQueryReference } from "../../../api/account-reference";
 import { api, ApiError, read } from "../../../api/client";
-import { BlockIdContext } from "../../page-read";
+import { BlockIdContext, BlocksShownContext } from "../../page-read";
 import { usePageDefinition } from "../records/data";
-import { appAddress, askPart, LIVE_MS } from "./live-ask";
+import { appAddress, askPart, LIVE_MS, withLimit } from "./live-ask";
 import {
+  appOf,
   liveAnswer,
   liveBatches,
   type LivePage,
@@ -91,21 +93,24 @@ async function readPart(
   // No token is signed for an address this page would not ask.
   if (!appAddress(part.url, part.origin))
     throw new Error("The app's address is not one a page can ask.");
-  const token = await tokenFor(part, person, signal);
-  const rows = new Map<string, LiveRow>();
-  for (const batch of liveBatches(keys)) {
-    const answer = await askPart({
-      url: part.url,
-      origin: part.origin,
-      token,
-      contract: part.contract,
-      keys: batch,
-      signal,
-    });
-    for (const [key, row] of liveAnswer(answer, batch, part.columns))
-      rows.set(key, row);
-  }
-  return rows;
+  // The token and the answers share the app's ten seconds (D17).
+  return withLimit(signal, async (limited) => {
+    const token = await tokenFor(part, person, limited);
+    const rows = new Map<string, LiveRow>();
+    for (const batch of liveBatches(keys)) {
+      const answer = await askPart({
+        url: part.url,
+        origin: part.origin,
+        token,
+        contract: part.contract,
+        keys: batch,
+        signal: limited,
+      });
+      for (const [key, row] of liveAnswer(answer, batch, part.columns))
+        rows.set(key, row);
+    }
+    return rows;
+  });
 }
 
 const time = (at: number) =>
@@ -235,18 +240,58 @@ export function liveState(
       };
 }
 
+/** The lines of apps on the screen, each by the one that draws it. */
+type Line = { app: string; said: string; down: boolean };
+const lines = new Map<string, Line>();
+const linesHeard = new Set<() => void>();
+const hearLines = (heard: () => void) => {
+  linesHeard.add(heard);
+  return () => {
+    linesHeard.delete(heard);
+  };
+};
+const linesChanged = () => {
+  for (const heard of linesHeard) heard();
+};
+
+/** One thing to hear for each app: that it failed, over that it answered. */
+function saidOfApps() {
+  const apps = new Map<string, Line>();
+  for (const line of lines.values())
+    if (line.said !== "" && (line.down || apps.get(line.app)?.down !== true))
+      apps.set(line.app, line);
+  return [...apps]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([, line]) => line.said)
+    .join(". ");
+}
+
+/**
+ * Read aloud for the whole page. It stands before any app has answered, so a
+ * screen reader hears what changes in it.
+ */
+export function LiveSaid() {
+  const said = useSyncExternalStore(hearLines, saidOfApps);
+  return (
+    <p role="status" className="sr-only" data-live-said>
+      {said}
+    </p>
+  );
+}
+
 /**
  * The line that says whose a live value is (D17): a dot, the app's name, when
  * it answered, and Refresh or Try again. It stands in a table's band, in a
  * tile and beside a view's title.
  */
 export function LiveSource({
+  app,
   label,
   state,
   again,
   spread = false,
-  at = "",
 }: {
+  app: string;
   /** The app's. */
   label: string;
   state: LiveState;
@@ -254,13 +299,24 @@ export function LiveSource({
   again?: () => void;
   /** The control stands at the far end. */
   spread?: boolean;
-  /** Where this line stands among those of its block. */
-  at?: string;
 }) {
   const down = state.kind === "silent";
-  // Several lines of one app say the same: the first of the page announces it.
-  const said = `said ${down ? "down " : ""}${label}`;
-  const speaks = useFirstLost([said], at).has(said);
+  const said = down
+    ? state.message
+    : state.kind === "live"
+      ? `${label} live${state.at === undefined ? "" : ` ${time(state.at)}`}`
+      : "";
+  const id = useId();
+  const onScreen = useContext(BlocksShownContext);
+  useLayoutEffect(() => {
+    if (!onScreen) return;
+    lines.set(id, { app, said, down });
+    linesChanged();
+    return () => {
+      lines.delete(id);
+      linesChanged();
+    };
+  }, [onScreen, id, app, said, down]);
   // Once offered, the one button stays mounted, so the focus stays on it.
   const offers = down
     ? "again"
@@ -287,11 +343,7 @@ export function LiveSource({
           aria-hidden="true"
           className={`size-1.5 shrink-0 rounded-full ${state.kind === "live" ? "bg-accent" : "bg-ink-muted"}`}
         />
-        <span
-          role={speaks ? "status" : undefined}
-          data-live-silent={down ? "" : undefined}
-          className="min-w-0"
-        >
+        <span data-live-silent={down ? "" : undefined} className="min-w-0">
           <b className="font-medium text-ink-secondary">
             {down ? state.message : label}
           </b>
@@ -392,9 +444,10 @@ const byPlace = (left: string, right: string) =>
  * Which of these losses this block is the one to say: the first of the page's
  * blocks on the screen that has it says it once for all.
  */
-export function useFirstLost(losing: readonly string[], at = "") {
-  const place = `${useContext(BlockIdContext) ?? ""} ${at}`;
-  const written = JSON.stringify([...new Set(losing)]);
+export function useFirstLost(losing: readonly string[]) {
+  const place = useContext(BlockIdContext) ?? "";
+  const onScreen = useContext(BlocksShownContext);
+  const written = JSON.stringify(onScreen ? [...new Set(losing)] : []);
   useLayoutEffect(() => {
     const mine = JSON.parse(written) as string[];
     const told = () => {
@@ -435,23 +488,17 @@ export function useFirstLost(losing: readonly string[], at = "") {
   return new Set(JSON.parse(first) as string[]);
 }
 
-/** What the page answer gives this reader of each app: its parts and views. */
-type GivenPage = LivePage & {
-  live_views?: Readonly<Record<string, { label: string }>>;
-};
-
 /** What a person without access to an app is told, once on a page. */
-export function noAccess(label: string, page: GivenPage | undefined) {
-  const some = [
-    ...Object.values(page?.live_parts ?? {}),
-    ...Object.values(page?.live_views ?? {}),
-  ].some((given) => given.label === label);
+export function NoAccess({ app, label }: { app: string; label: string }) {
+  const some = useSyncExternalStore(hearLines, () =>
+    [...lines.values()].some((line) => line.app === app),
+  );
   return `${some ? "Some of what" : "What"} comes from ${label} is left out here: you don't have access to it.`;
 }
 
 type LiveNotes = {
   /** What is left out, each said by the first block that draws it. */
-  lost: readonly { id: string; said: string }[];
+  lost: readonly { id: string; said: ReactNode }[];
   lines: readonly ReactNode[];
 };
 
@@ -503,16 +550,19 @@ export function useLiveNotes({
   const unchecked = absent.filter((from) =>
     page?.live_unchecked?.includes(from),
   );
-  const lacked = labels(
-    absent.filter(
-      (from) => !tagged.includes(from) && !unchecked.includes(from),
-    ),
+  // By app, each once: two apps may go by one name.
+  const lacked = new Map(
+    absent
+      .filter((from) => !tagged.includes(from) && !unchecked.includes(from))
+      .flatMap((from) =>
+        labels([from]).map((label) => [appOf(from), label] as const),
+      ),
   );
   return {
     lost: [
-      ...lacked.map((label) => ({
-        id: `permission ${label}`,
-        said: noAccess(label, page),
+      ...[...lacked].map(([app, label]) => ({
+        id: `permission ${app}`,
+        said: <NoAccess app={app} label={label} />,
       })),
       ...labels(tagged).map((label) => ({
         id: `tagged columns ${label}`,

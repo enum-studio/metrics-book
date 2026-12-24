@@ -41,11 +41,12 @@ import { shellQuery } from "../../data";
 import { usePdfLayout, usePrintMode } from "../../print-mode";
 import {
   LiveSource,
-  noAccess,
+  NoAccess,
   useAskedAgain,
   useFirstLost,
   useTryAgain,
 } from "../table/live-parts";
+import { withLimit } from "../table/live-ask";
 import type { BlockProps } from "../types";
 import { notInView, viewCalls } from "./calls";
 import {
@@ -65,7 +66,7 @@ export default function AppView({ inputs, filters, parameter }: BlockProps) {
   const print = usePrintMode();
   const pdf = usePdfLayout();
   const preview = useContext(PreviewIdentity);
-  const { page, from, view, label } = named;
+  const { page, from, view, app = "", label } = named;
   const { height } = inputs;
   // A page that names no app at all: the project has apps off.
   if (label === undefined) return null;
@@ -82,7 +83,10 @@ export default function AppView({ inputs, filters, parameter }: BlockProps) {
         line={`A view from ${label} is left out: what names this page could not be checked. Reload the page to try again.`}
       />
     ) : (
-      <Lost id={`permission ${label}`} line={noAccess(label, page)} />
+      <Lost
+        id={`permission ${app}`}
+        line={<NoAccess app={app} label={label} />}
+      />
     );
   const address = drawableOrigin(view.origin, window.location)
     ? viewAddress(view, parameter, filters)
@@ -115,7 +119,7 @@ function Lost({
   children,
 }: {
   id: string;
-  line: string;
+  line: ReactNode;
   children?: ReactNode;
 }) {
   if (!useFirstLost([id]).has(id)) return null;
@@ -148,6 +152,8 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
     [client, app],
   );
   const [state, setState] = useState<ViewState>("loading");
+  // Its Try again goes away with the line: the view's box takes the focus.
+  const [back, setBack] = useState(false);
   const listed = menu?.apps?.find(({ name }) => name === app);
   // The menu lists an app by the decision that grants its views.
   const unlisted = menu !== undefined && listed === undefined;
@@ -176,6 +182,7 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
             type="button"
             className="mb-button mt-2"
             onClick={() => {
+              setBack(true);
               void refreshMenu(client).then(() => {
                 if (heldStop(client, app) !== undefined) return;
                 const found = client
@@ -196,6 +203,7 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
       <div className="mb-2 flex flex-wrap items-baseline gap-x-2.5">
         <h3 className="font-semibold text-ink">{titleOf(props.view.view)}</h3>
         <LiveSource
+          app={app}
           label={props.view.label}
           state={{ kind: state === "silent" ? "off" : state }}
         />
@@ -203,6 +211,7 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
       <ViewBox
         key={person ?? ""}
         person={person}
+        focus={back}
         onStop={stop}
         onState={setState}
         {...props}
@@ -239,6 +248,7 @@ function ViewBox({
   address,
   height,
   person,
+  focus,
   onStop,
   onState,
 }: {
@@ -246,11 +256,18 @@ function ViewBox({
   address: string;
   height: number;
   person: string | undefined;
+  /** Come back by a Try again that is gone. */
+  focus: boolean;
   onStop: (why: Stopped) => void;
   onState: (state: ViewState) => void;
 }) {
   const client = useQueryClient();
   const { box, near } = useNear();
+  useEffect(() => {
+    // Only where the press left the focus nowhere.
+    if (focus && document.activeElement === document.body)
+      box.current?.focus({ preventScroll: true });
+  }, [focus, box]);
   const [asked, setAsked] = useState<number>();
   const [attempt, setAttempt] = useState(0);
   // Another tab may have signed in as someone else: their frame goes at once.
@@ -285,21 +302,22 @@ function ViewBox({
   // asked for this view's token first; it is not kept, the view asks its own.
   const granted = useQuery({
     queryKey: ["view-grant", person, view, address, attempt],
-    queryFn: async ({ signal }) => {
-      await read(
-        api.POST("/api/v1/apps/{name}/token", {
-          params: { path: { name: view.app } },
-          body: {
-            person: person ?? "",
-            origin: view.origin,
-            visit: crypto.randomUUID(),
-            part: view.view,
-          },
-          signal,
-        }),
-      );
-      return true;
-    },
+    queryFn: ({ signal }) =>
+      withLimit(signal, async (limited) => {
+        await read(
+          api.POST("/api/v1/apps/{name}/token", {
+            params: { path: { name: view.app } },
+            body: {
+              person: person ?? "",
+              origin: view.origin,
+              visit: crypto.randomUUID(),
+              part: view.view,
+            },
+            signal: limited,
+          }),
+        );
+        return true;
+      }),
     enabled: shown,
     retry: false,
     staleTime: Infinity,
@@ -329,6 +347,8 @@ function ViewBox({
   const refusedNow =
     shown && granted.isError && (stale || granted.data === undefined);
   const framed = shown && granted.data === true && !stale;
+  // Nor does a gone frame's phase hold for one that comes back under its key.
+  if (!framed && held !== undefined) setHeld(undefined);
   // No answer: the block shrinks to one line, with Try again.
   const down = refusedNow || (framed && frame === "silent");
   const state = down

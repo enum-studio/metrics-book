@@ -75,6 +75,7 @@ import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
 import { WithLiveSide } from "./blocks/live-side-app";
+import { LiveSaid } from "./blocks/table/live-parts";
 import { StartButton, useStartActions } from "./blocks/records/start-actions";
 import { ActionsPart } from "./layout/actions-part";
 import type { BarSlots, DrawnRow, TopParts } from "./layout/page-top";
@@ -116,6 +117,10 @@ function firstUnder(path: string, shell: Shell | undefined) {
  * beside the title and holds every block to it; at its own path, with no
  * entity, it offers the entities and reads nothing else.
  */
+/** A page that may show something live from an app. */
+const showsLive = (page: object) =>
+  "live_parts" in page || "live_views" in page;
+
 export default function PageScreen() {
   const { _splat: path = "" } = route.useParams();
   const shell = useQuery(shellQuery);
@@ -391,6 +396,7 @@ export default function PageScreen() {
     return (
       <PageReadContext.Provider value={reading ? readOptions : undefined}>
         <BlockChoicesContext.Provider value={presentChoices}>
+          {showsLive(page.data) && <LiveSaid />}
           <Present
             page={page.data}
             filters={values}
@@ -707,6 +713,7 @@ export default function PageScreen() {
                   </BlockChoicesContext.Provider>
                   {/* Outside every block, so it is given the live side here. */}
                   <WithLiveSide>{own.panel}</WithLiveSide>
+                  {showsLive(page.data) && <LiveSaid />}
                   {resource && !waiting && placed.questionsBelow && (
                     <QuestionsPart
                       guide={page.data.kind === "guide"}

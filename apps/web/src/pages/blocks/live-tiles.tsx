@@ -85,7 +85,7 @@ export function useLiveTiles(
 
   const refresh = useRefresh();
   const tryAgain = useTryAgain();
-  const tiles = drawn.map(({ ref, part, column }, index) => {
+  const tiles = drawn.map(({ ref, part, column }) => {
     const answer = answers[froms.indexOf(ref.from)];
     const failed =
       part.by !== undefined && entity?.isError === true
@@ -144,7 +144,7 @@ export function useLiveTiles(
           )}
         </p>
         <LiveSource
-          at={String(index).padStart(3, "0")}
+          app={part.app}
           label={part.label}
           state={waiting ? { kind: "loading" } : state}
           again={() => {

@@ -80,7 +80,7 @@ import {
   useSectionsLeft,
   type BlockReports,
 } from "./empty-sections";
-import { BlockIdContext } from "./page-read";
+import { BlockIdContext, BlocksShownContext } from "./page-read";
 import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { PageFailureNotices } from "./failures";
 import "./dashboard.css";
@@ -602,10 +602,15 @@ function ReportSection({
         className="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6"
         hidden={collapsible && !open}
       >
-        {/* An export or a picture of the page draws every tile folded. */}
-        <SectionBreakdowns value={interactive && shown}>
-          {children}
-        </SectionBreakdowns>
+        {/* A block that is not on the screen says nothing for the page. */}
+        <BlocksShownContext.Provider
+          value={!left && !held && (!collapsible || open)}
+        >
+          {/* An export or a picture of the page draws every tile folded. */}
+          <SectionBreakdowns value={interactive && shown}>
+            {children}
+          </SectionBreakdowns>
+        </BlocksShownContext.Provider>
       </div>
     </section>
   );

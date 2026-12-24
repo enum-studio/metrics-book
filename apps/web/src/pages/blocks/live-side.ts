@@ -25,7 +25,7 @@ export type LiveSide = {
 };
 
 /** A block's `live` as a file says it: a line for each app, and no figure. */
-function useStill(live: unknown) {
+function useStill(live: unknown, className = "space-y-1") {
   const page: LivePage | undefined = usePageDefinition();
   const refs = liveRefs(live);
   const missing = liveMissing(page, refs);
@@ -34,7 +34,7 @@ function useStill(live: unknown) {
       ? null
       : createElement(
           "div",
-          { className: "space-y-1" },
+          { className },
           missing.map((said) => liveLine(said, said)),
         );
   return { refs, missing, under };
@@ -42,7 +42,7 @@ function useStill(live: unknown) {
 
 const STILL: LiveSide = {
   useLiveTiles(live) {
-    const { refs, missing, under } = useStill(live);
+    const { refs, missing, under } = useStill(live, "tiles-left-out space-y-1");
     // The block's CSV holds no live figure, and says so as its other files do.
     useCsvNotes(missing.map((said) => [said, null, null]));
     return { tiles: [], under, absent: refs.length };

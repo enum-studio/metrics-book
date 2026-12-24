@@ -16,6 +16,25 @@ export const LIVE_BYTES = 512 * 1024;
 export const appAddress = (url: string, origin: string) =>
   drawableOrigin(origin, window.location) && new URL(url).origin === origin;
 
+export async function withLimit<T>(
+  signal: AbortSignal,
+  run: (limited: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const limit = new AbortController();
+  const stop = () => {
+    limit.abort();
+  };
+  signal.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(stop, LIVE_MS);
+  try {
+    signal.throwIfAborted();
+    return await run(limit.signal);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+  }
+}
+
 export async function askPart({
   url,
   origin,
@@ -36,14 +55,7 @@ export async function askPart({
     throw new Error("The app's address is not one a page can ask.");
   if (keys.length > LIVE_KEYS)
     throw new Error("Too many keys for one request.");
-  const limit = new AbortController();
-  const stop = () => {
-    limit.abort();
-  };
-  signal.addEventListener("abort", stop, { once: true });
-  const timer = setTimeout(stop, LIVE_MS);
-  try {
-    signal.throwIfAborted();
+  return withLimit(signal, async (limited) => {
     const request: RequestInit = {
       method: "POST",
       headers: {
@@ -56,16 +68,13 @@ export async function askPart({
       redirect: "error",
       referrerPolicy: "no-referrer",
       cache: "no-store",
-      signal: limit.signal,
+      signal: limited,
     };
     const response = await fetch(url, request);
     if (response.status !== 200)
       throw new Error(`The app answered ${String(response.status)}.`);
     return JSON.parse(await bounded(response)) as unknown;
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener("abort", stop);
-  }
+  });
 }
 
 /** The body as text, read no further than the limit. */
