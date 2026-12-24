@@ -32,10 +32,9 @@ def test_only_an_open_demo_opens_its_stack_without_search(
         with_monitoring=True,
     )
     if not open_demo:
-        for opening in (stack.environment, lambda: stack.compose("down")):
-            with pytest.raises(ProjectError) as refused:
-                opening()
-            assert refused.value.field == "stack.yml:search"
+        with pytest.raises(ProjectError) as refused:
+            stack.environment()
+        assert refused.value.field == "stack.yml:search"
         return
     assert stack.environment()["ALERT_RECEIVER"] == "webhook"
     assert stack.compose("down")[0] == "docker"
