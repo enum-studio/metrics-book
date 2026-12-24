@@ -136,8 +136,8 @@ def test_retention_deletes_the_visits_opened_over_a_day_ago(
     old, today = uuid4(), uuid4()
     with psycopg.connect(database.url("migrator")) as connection:
         connection.execute(
-            'insert into "user" (id, name, email) values (%s, %s, %s)',
-            (person, "Example Buyer", f"{person}@example.com"),
+            'insert into "user" (id, name, email, provider) values (%s, %s, %s, %s)',
+            (person, "Example Buyer", f"{person}@example.com", "dev"),
         )
         for visit, age in ((old, "25 hours"), (today, "23 hours")):
             connection.execute(
