@@ -253,7 +253,11 @@ agent. It answers these, in writing, in the pull request:
   - `mb apps try` sends a signed operation from a developer's machine to that
     machine alone (`apps/cli/src/metrics_book/app_backends/try_operation.py`): POST
     over http to a loopback address, no name looked up, no redirect, no proxy of
-    the environment, a bounded answer, signed with the local key only.
+    the environment, a bounded answer, signed with the local key only. With `--queued`
+    (`app_backends/local_delivery.py`) it sends, in the same way, what a person pressed on
+    the running `mb dev up` stack of that checkout. It takes each send through the
+    database functions and with the rights of the sender, `sync_grant_consumer`, once,
+    and never one that goes to a connection.
   - `mb apps verify` calls an app from the machine that runs the command, never from
     the stack. Its client (`apps/cli/src/metrics_book/app_backends/verify.py`) is for
     that alone: GET, and for each part under `provides` one OPTIONS preflight and

@@ -18,6 +18,8 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
   `mb apps verify <name>` asks the app.
   `mb apps try <name>` sends one of its operations to the app on this machine,
   signed with the local key; it says nothing about who may run it.
+  On a development stack a press reaches that app only while
+  `mb apps try <name> --queued --watch` runs, which delivers it (`mb help apps`).
 - Start a new app with `mb apps new <name> --starter <folder>` and change what it
   writes. It has the token check, the page's hello, `frame-ancestors` and the tests.
   `@metrics-book/app` is not on npm yet: take it from the file the starter's README

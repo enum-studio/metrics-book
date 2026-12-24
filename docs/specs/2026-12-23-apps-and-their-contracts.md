@@ -789,7 +789,8 @@ go off apart from each other, so a project can have its own apps and none of our
 purchasing=http://purchasing.localhost:5174` sets that for the development stack
 alone; the project file keeps the `https` origin, and a deployed stack has no such
 option. `mb apps try` calls the app's operations and feeds from the developer's
-machine with throwaway keys, so the sender's rule on private addresses is untouched.
+machine with throwaway keys, and with `--queued` delivers what was pressed there, so the
+sender's rule on private addresses is untouched.
 
 ### D12. One bridge, and the same words in every app
 
@@ -871,7 +872,7 @@ history reaches an assistant as governed metrics through its feed.
 |---|---|
 | `mb apps new purchasing` | writes `apps/purchasing.yml` with every key explained; `--starter DIR` also writes a working backend and page to a folder of their own |
 | `mb apps list`, `mb apps show purchasing` | who can do what, in words, and what the app reads, feeds and accepts |
-| `mb apps try purchasing` | on a developer's machine: lists the operations, and sends one to the app on this machine, signed with the development stack's local key; `--expect refused` sends what the app must refuse and the same one twice. Not built: a feed page by page and the test vectors |
+| `mb apps try purchasing` | on a developer's machine: lists the operations, and sends one to the app on this machine, signed with the development stack's local key; `--expect refused` sends what the app must refuse and the same one twice. `--queued` delivers what was pressed on the running development stack and waits for this app, with the sender's rights, checks and signature, once each; `--watch` goes on until stopped. Not built: a feed page by page and the test vectors |
 | `mb apps verify purchasing` | on a deployed app, changing nothing and holding no secret: the manifest against git, `frame-ancestors`, and that it refuses no token, a token with another key and a feed without a credential. It sends an unsigned request to an operation name no app may declare, so a backend that forgot the check is found and nothing is written |
 | `mb apps preview purchasing` | pictures at four sizes, light and dark, on a development stack |
 | `mb apps feed purchasing` | writes the models and dataset of each feed |

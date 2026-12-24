@@ -82,6 +82,22 @@ const run = (message: string | null, calls: object[] = []) => ({
   calls,
 });
 
+it("says of a send delivered on this computer that the server did not send it", () => {
+  const here = "Delivered on this computer, not by the server.";
+  const done = html({ status: "done", effect: "all", local: true });
+  expect(done).toContain("The service has confirmed it.");
+  expect(done).toContain(here);
+  const refused = html({
+    status: "failed",
+    effect: "none",
+    advice: "The service refused it.",
+    local: true,
+  });
+  expect(refused).toContain("The service refused it.");
+  expect(refused).toContain(here);
+  expect(html({ status: "done", effect: "all" })).not.toContain(here);
+});
+
 it("says the handler's own message in place of the advice", () => {
   const markup = html({
     status: "failed",

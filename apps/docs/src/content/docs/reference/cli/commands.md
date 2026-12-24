@@ -1638,6 +1638,8 @@ mb apps try [OPTIONS] NAME [OPERATION]
 - `--attribute VALUE`: An assigned value of the invented person, as name=a,b. Repeat it.
 - `--expect VALUE`: done: one signed send, which the app must answer 2xx. refused: the sends it must refuse, and a repeat it must answer as the first. Default: `"done"`.
 - `--app VALUE`: Where the app runs here, as mb dev up takes it: NAME=http://NAME.localhost:PORT, or the origin alone.
+- `--queued`: Deliver what was pressed on this checkout's development stack and still waits for this app. Default: `false`.
+- `--watch`: With --queued: go on delivering each press until stopped. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
 **Example**
@@ -1648,7 +1650,7 @@ mb apps try purchasing receive_order --object PO-1042 --json
 
 **Refusal codes**
 
-`apps.invalid`, `apps.not_found`, `repository.not_found`, `project.unusable`, `filesystem.error`, `apps.not_answering`, `apps.try_not_local`, `apps.try_no_key`, `apps.try_unexpected`, `usage.conflict`, `usage`.
+`apps.invalid`, `apps.not_found`, `repository.not_found`, `project.unusable`, `filesystem.error`, `apps.not_answering`, `apps.try_not_local`, `apps.try_no_key`, `apps.try_unexpected`, `dev.refused`, `dev.remote_target`, `dev.stack_stopped`, `usage.conflict`, `usage`.
 
 ### `mb apps verify`
 

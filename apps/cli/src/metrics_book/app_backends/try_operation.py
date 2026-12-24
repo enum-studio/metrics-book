@@ -15,9 +15,9 @@ import secrets
 import time
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from metrics_book.dev import DevError
 from metrics_book.dev.identity import derive_dev_identity
@@ -270,10 +270,33 @@ def signed(
             field="--field",
             exit_code=2,
         )
+    return sign(
+        operation,
+        signing_key,
+        body,
+        key=key,
+        fields=json.loads(fields),
+        send_id=send_id,
+        timestamp=timestamp,
+    )
+
+
+def sign(
+    operation: AppOperation,
+    signing_key: str,
+    body: bytes,
+    *,
+    key: str,
+    fields: Mapping[str, object],
+    send_id: str,
+    timestamp: int,
+) -> Signed:
+    """The body at the operation's path, with the sender's signature on it."""
     target, headers = operation.request(
         {operation.secret_names[0]: signing_key},
         body,
-        fields={**json.loads(fields), "entity_key": key},
+        # Last, so no typed field replaces the key that was authorised.
+        fields={**fields, "entity_key": key},
         send_id=send_id,
         timestamp=timestamp,
     )
@@ -296,10 +319,34 @@ def _silent(address: Address, reason: str) -> Exception:
     )
 
 
-def post(address: Address, request: Signed) -> Answer:
+@dataclass(frozen=True)
+class Exchange:
+    """How one POST ended, in the words the sender has for it."""
+
+    reason: Literal["ok", "http", "redirect", "network", "timeout", "too_large"]
+    status: int | None
+    elapsed_ms: int
+    # Writing the request began, so without an answer it may have arrived.
+    began: bool
+    body: bytes = field(default=b"", repr=False)
+    # The type of the error alone: a message could repeat what was sent.
+    error: str = ""
+
+
+def exchange(address: Address, request: Signed, *, answer_bytes: int) -> Exchange:
     """One POST to this machine. http.client reads no proxy from the environment
     and follows no redirect."""
-    reason = "nothing listens there"
+    started = time.monotonic()
+    status: int | None = None
+    began = False
+    body = bytearray()
+
+    def ended(reason: Any, error: str = "") -> Exchange:
+        elapsed = int((time.monotonic() - started) * 1000)
+        return Exchange(
+            reason, status, elapsed, began, bytes(body[:answer_bytes]), error
+        )
+
     for host in address.hosts:
         connection = http.client.HTTPConnection(host, address.port, timeout=_SECONDS)
         try:
@@ -317,29 +364,43 @@ def post(address: Address, request: Signed) -> Answer:
                 ("Connection", "close"),
             ):
                 connection.putheader(name, value)
+            began = True
             connection.endheaders(request.body)
             response = connection.getresponse()
-            body = bytearray()
+            status = response.status
             until = time.monotonic() + _SECONDS
-            while len(body) < _ANSWER_BYTES:
-                part = response.read1(_ANSWER_BYTES - len(body))
+            while len(body) <= answer_bytes:
+                part = response.read1(answer_bytes + 1 - len(body))
                 if not part:
                     break
                 body += part
                 if time.monotonic() > until:
                     raise TimeoutError
-            return Answer(response.status, bytes(body))
+            if 300 <= status < 400:
+                return ended("redirect")
+            if len(body) > answer_bytes:
+                return ended("too_large")
+            return ended("ok" if 200 <= status < 300 else "http")
+        except TimeoutError:
+            return ended("timeout", "TimeoutError")
         except (OSError, http.client.HTTPException) as error:
-            # The type alone: a message could repeat what was sent.
-            raise _silent(address, type(error).__name__) from None
+            return ended("network", type(error).__name__)
         finally:
             connection.close()
-    raise _silent(address, reason)
+    return ended("network", "nothing listens there")
 
 
-def _shown(answer: Answer, signing_key: str, requests: Sequence[Signed]) -> str:
+def post(address: Address, request: Signed) -> Answer:
+    """What the app answered, or a refusal where nothing came back."""
+    made = exchange(address, request, answer_bytes=_ANSWER_BYTES)
+    if made.status is None or made.error:
+        raise _silent(address, made.error)
+    return Answer(made.status, made.body)
+
+
+def shown(body: bytes, signing_key: str, requests: Sequence[Signed]) -> str:
     """The app's answer, without the key or a signature where it repeats one."""
-    text = answer.body.decode("utf-8", "replace")
+    text = body.decode("utf-8", "replace")
     plain = signing_key.removeprefix("whsec_")
     hidden = [signing_key, plain, plain.rstrip("=")]
     for request in requests:
@@ -399,7 +460,7 @@ def try_operation(
                 "case": name,
                 "expected": expected,
                 "status": answer.status,
-                "answer": _shown(answer, signing_key, requests),
+                "answer": shown(answer.body, signing_key, requests),
                 "as_expected": 200 <= answer.status < 300
                 if expected == "2xx"
                 else 400 <= answer.status < 500,

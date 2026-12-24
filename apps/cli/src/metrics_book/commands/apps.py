@@ -4,9 +4,10 @@ a running app (metrics_book.app_backends.verify), and try sends one of its
 operations to it on this machine (metrics_book.app_backends.try_operation)."""
 
 import difflib
+import json
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, NoReturn
 
 import typer
 
@@ -361,8 +362,9 @@ def new(
         f"Have a person set {signing_secret(name)} with mb secrets set, and give the "
         "app the same value as METRICS_BOOK_SIGNING_KEY: it signs what "
         f"actions/{made.action_name}.yml sends to the app",
-        f"Try the operation on this machine with mb apps try {name}, which lists the "
-        "command for each: on a development stack a press never reaches the app",
+        f"Deliver what you press on a development stack with mb apps try {name} "
+        "--queued --watch: the stack itself never reaches an app on this machine. "
+        f"mb apps try {name} lists the command that tries an operation with no press",
         *(
             []
             if starter is None
@@ -571,6 +573,91 @@ def verify(
     )
 
 
+def _deliver_queued(
+    root: Path, declared: AppFile, origin: str | None, *, watch: bool, json_output: bool
+) -> NoReturn:
+    from metrics_book.app_backends.local_delivery import (
+        Delivery,
+        elsewhere,
+        lines,
+        local_stack,
+    )
+    from metrics_book.app_backends.try_operation import (
+        app_address,
+        development_stack,
+        local_key,
+    )
+    from metrics_book.commands.dev import executor, workspace_here
+    from metrics_book.dev.process import terminate_interrupts
+
+    # All of it before the stack is asked for anything.
+    development_stack(root)
+    address = app_address(declared, origin)
+    signing_key = local_key(root, declared.name)
+    delivery = Delivery(
+        root,
+        declared.name,
+        address,
+        signing_key,
+        local_stack(workspace_here(), executor),
+    )
+    where = {
+        "app": declared.name,
+        "stack": delivery.stack.url,
+        "origin": address.origin,
+    }
+    if watch:
+        typer.echo(
+            f"Delivering what is pressed for {declared.name} to {address.origin}. "
+            "Stop it with Ctrl-C.",
+            err=True,
+        )
+        try:
+            with terminate_interrupts():
+                for send in delivery.watch():
+                    typer.echo(
+                        json.dumps({"command": "apps try", **where, "send": send})
+                        if json_output
+                        else lines([send])[0]
+                    )
+        except KeyboardInterrupt:
+            raise typer.Exit(0) from None
+        raise AssertionError("a watch ends only when it is stopped")
+    made = delivery.once()
+    sends = [
+        *made.ended,
+        *(
+            {"id": each["id"], "action": each["action"], "outcome": "waiting"}
+            for each in made.held
+        ),
+        *map(elsewhere, made.left),
+    ]
+    checks = tuple(
+        Check(
+            codes.APPS_TRY_UNEXPECTED,
+            each["id"],
+            each["outcome"],
+            "a queued send ends as done",
+            each["outcome"] == "done",
+            "Run it again while the stack's api runs."
+            if each["outcome"] == "waiting"
+            else "Read its reason and answer under sends, and Sent on the stack.",
+        )
+        for each in sends
+        if each["outcome"] != "left_waiting"
+    )
+    emit(
+        "apps try",
+        Result(
+            checks=checks,
+            refusals=tuple(check.refusal() for check in checks if not check.passed),
+            details={**where, "sends": sends},
+        ),
+        json_output=json_output,
+        text="\n".join(lines(sends)) or f"Nothing waits for {declared.name}.",
+    )
+
+
 class Expect(StrEnum):
     done = "done"
     refused = "refused"
@@ -585,6 +672,9 @@ class Expect(StrEnum):
         codes.APPS_TRY_NOT_LOCAL,
         codes.APPS_TRY_NO_KEY,
         codes.APPS_TRY_UNEXPECTED,
+        codes.DEV_REFUSED,
+        codes.DEV_REMOTE_TARGET,
+        codes.DEV_STACK_STOPPED,
         codes.USAGE_CONFLICT,
     ),
 )
@@ -624,6 +714,21 @@ def try_command(
             "NAME=http://NAME.localhost:PORT, or the origin alone.",
         ),
     ] = None,
+    queued: Annotated[
+        bool,
+        typer.Option(
+            "--queued",
+            help="Deliver what was pressed on this checkout's development stack and "
+            "still waits for this app.",
+        ),
+    ] = False,
+    watch: Annotated[
+        bool,
+        typer.Option(
+            "--watch",
+            help="With --queued: go on delivering each press until stopped.",
+        ),
+    ] = False,
     json_output: JsonOption = False,
 ) -> None:
     """Send an app's operation to the app running on this machine, as an action would.
@@ -640,10 +745,38 @@ def try_command(
     and another operation in the body, each to be answered 4xx, then one good
     send twice with the same id, to be answered 2xx and the same both times.
 
+    With --queued it delivers what was pressed on this checkout's running
+    development stack, which has no sender that reaches this machine. The person,
+    the object and the fields are the real ones. The database lets each send go as
+    it does for the sender, so a pause, a lost role or ten minutes of waiting end it
+    unsent. Each is delivered once: 2xx is done, 4xx is refused, and anything else
+    reads as nobody can tell. A send to a connection is left waiting. --watch goes on
+    until stopped, and with --json prints one JSON object a line, for each send.
+
     Example: mb apps try purchasing receive_order --object PO-1042 --json
+
+    Example: mb apps try purchasing --queued --watch --app http://purchasing.localhost:5174
     """
     root = _root()
     declared = _named(root, name)
+    if queued or watch:
+        if (
+            not queued
+            or operation
+            or key
+            or fields
+            or attributes
+            or expect is not Expect.done
+        ):
+            raise refuse(
+                codes.USAGE_CONFLICT,
+                "--queued takes the operation, the object and the fields from what was "
+                "pressed, and --watch goes with it alone",
+                field="--queued",
+                suggestion=f"mb apps try {name} --queued --watch",
+                exit_code=2,
+            )
+        _deliver_queued(root, declared, origin, watch=watch, json_output=json_output)
     operations: dict[str, Any] = declared.document.get("operations", {})
     if operation is None:
         rows = [

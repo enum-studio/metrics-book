@@ -238,16 +238,22 @@ class DeclaredAction:
     # The app whose operation it is, in place of a connection.
     app: str | None = None
 
-    def operation(self, connection: str, operation: str) -> ConnectionOperation:
+    def operation(
+        self,
+        connection: str,
+        operation: str,
+        environ: Mapping[str, str] | None = None,
+    ) -> ConnectionOperation:
         """The operation to call, or a refusal. Every call of an action goes through
-        here, whichever connection it names, right before it is made."""
+        here, whichever connection it names, right before it is made. `environ` stands
+        in for the process's own, for an app's address."""
         if (
             connection not in self.connections
             or (connection, operation) not in self.uses
         ):
             raise ActionCallRefusedError("action_operation_undeclared")
         if self.app is not None:
-            return load_app_operation(self.root, connection, operation)
+            return load_app_operation(self.root, connection, operation, environ)
         found = load_connection_operation(self.root, connection, operation)
         if self.reads_only and not found.reads:
             raise ActionCallRefusedError("action_read_writes")
