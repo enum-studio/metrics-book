@@ -189,7 +189,7 @@ it("saves a CSV only of what is read again for the person on the screen", async 
   expect(await files[0]?.text()).toContain("name,email,age\r\n'=1+1,h_9f,41");
   await press("Download CSV");
   await vi.waitFor(() => {
-    expect(said()).toContain("Someone else is signed in now.");
+    expect(said()).toContain("not read for the person on this screen");
   });
   expect(files).toHaveLength(1);
 });

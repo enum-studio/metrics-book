@@ -82,6 +82,9 @@ const show = async ({
   posted.length = 0;
   vi.stubGlobal("fetch", async (request: Request) => {
     if (request.method === "GET") return Response.json({}, { status: 404 });
+    // Opening the page notes the visit, and nothing else may be posted unseen.
+    if (new URL(request.url).pathname === "/api/v1/me/recents")
+      return Response.json({}, { status: 404 });
     posted.push(await request.json());
     return Response.json(
       { status: "pending", send_id: "s-1", record: null },
