@@ -54,35 +54,49 @@ resources:
       client: ""
   action:
     kind: assistant
-    id: action:approve_order:run
+    id: action:refund:run
     attr:
       kind: action
-      name: approve_order
+      name: refund
+      action: refund
+      app: ""
+      does: update
+      tags: []
+      level: ""
+      client: portal
+  # An action on an app's operation is asked about as the permission it takes, so a
+  # rule on one action reads R.attr.action and never the kind.
+  app_action:
+    kind: assistant
+    id: app_permission:purchasing.approve_orders:hold:for:approve_order
+    attr:
+      kind: app_permission
+      name: purchasing.approve_orders
       action: approve_order
       app: purchasing
       does: update
       tags: []
       level: ""
-      client: portal
+      client: ""
 tests:
   - name: An assistant may look at and ask for whatever its person may
     input:
       principals: [buyer, two_roles, no_roles_named, admin]
-      resources: [dataset, page, tagged_column, action]
+      resources: [dataset, page, tagged_column, action, app_action]
       actions: [look, ask]
     expected:
       - principals: [buyer, two_roles, no_roles_named, admin]
-        resources: [dataset, page, tagged_column, action]
+        resources: [dataset, page, tagged_column, action, app_action]
         actions:
           look: EFFECT_ALLOW
           ask: EFFECT_ALLOW
   - name: What is neither look nor ask is refused
     input:
       principals: [buyer, admin]
-      resources: [dataset, action]
+      resources: [dataset, action, app_action]
       actions: [run]
     expected:
       - principals: [buyer, admin]
-        resources: [dataset, action]
+        resources: [dataset, action, app_action]
         actions:
           run: EFFECT_DENY

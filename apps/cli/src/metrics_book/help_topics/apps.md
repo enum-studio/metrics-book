@@ -705,11 +705,14 @@ assistant, under the shipped rule:
 A rule about one action reads `R.attr.action == "remove_order"` and holds on every
 question of it: who may run it, the app permission it takes, the record it writes and
 its own policy. `R.attr.kind` and `R.attr.name` are always those of the thing asked
-about, so a rule on a record type or a permission holds also where an action asks.
+about, so a rule on a record type or a permission holds also where an action asks. An
+action on an app's operation is asked about as the `app_permission` it takes, never as
+the kind `action`: use `R.attr.action`.
 
 `mb check` refuses a rule that withholds a metric by its name
 (`assistants.metric_by_name`: tag its columns), one about a client nobody declared
-(`assistants.client_unproven`), a deny for a named role and a project without the file
+(`assistants.client_unproven`), a deny for a named role, a deny about something the api
+never asks (`assistants.never_asked`) and a project without the file
 (`assistants.policies_outdated`: `mb upgrade` adds it). It warns about a second
 `EFFECT_ALLOW`, which narrows nothing (`assistants.allow_without_effect`).
 

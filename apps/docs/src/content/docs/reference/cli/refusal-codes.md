@@ -146,6 +146,7 @@ and add a line under Changes. Do not delete the row.
 | `assistants.client_unproven` | current |
 | `assistants.deny_by_role` | current |
 | `assistants.metric_by_name` | current |
+| `assistants.never_asked` | current |
 | `assistants.policies_outdated` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |

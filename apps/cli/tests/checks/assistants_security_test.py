@@ -144,6 +144,60 @@ def test_the_rules_of_the_spec_pass(sample_project: Path, text: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("condition", "value", "instead"),
+    [
+        (
+            'R.attr.kind == "action" && R.attr.name == "approve_order"',
+            "action",
+            'R.attr.action == "<name>"',
+        ),
+        (
+            "R.attr['does'] == 'delete' && 'action' == request.resource.attr.kind",
+            "action",
+            'R.attr.action != ""',
+        ),
+        ('R.attr.kind in ["action", "page"]', "action", "R.attr.action"),
+        ('R.attr.kind == "recordtype"', "recordtype", "record_type"),
+        ('R.id == "record_type:budget:write"', "R.id", "R.attr.kind"),
+    ],
+)
+def test_a_deny_the_api_never_asks_about_is_refused(
+    sample_project: Path, condition: str, value: str, instead: str
+) -> None:
+    (finding,) = rule(sample_project, deny(condition, "ask"))
+    assert (finding["code"], finding["value"]) == (codes.ASSISTANTS_NEVER_ASKED, value)
+    assert "severity" not in finding
+    assert instead in str(finding["suggestion"])
+
+
+def test_a_kind_kept_in_a_variable_is_read(sample_project: Path) -> None:
+    path = sample_project / POLICY
+    path.write_text(
+        path.read_text().replace(
+            "  rules:",
+            "  variables:\n    local:\n"
+            "      pressed: R.attr.kind == 'action'\n  rules:",
+        )
+    )
+    (finding,) = rule(sample_project, deny("V.pressed", "ask"))
+    assert finding["code"] == codes.ASSISTANTS_NEVER_ASKED
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        'R.attr["action"] == "remove_order" && R.attr.kind == "record_type"',
+        'R.attr.action != "" && R.attr.does == "delete"',
+        'R.attr.kind in ["action", "app_permission"]',
+    ],
+)
+def test_a_deny_that_holds_for_every_action_passes(
+    sample_project: Path, condition: str
+) -> None:
+    assert rule(sample_project, deny(condition, "ask")) == []
+
+
+@pytest.mark.parametrize(
     "text",
     [
         "    - {actions: [look], effect: EFFECT_ALLOW, roles: [support]}\n",

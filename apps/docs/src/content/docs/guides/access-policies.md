@@ -125,7 +125,7 @@ A rule can read these, and each is always there, empty where it does not apply:
 | `level` | Always empty for now |
 | `client` | An app from `access/apps.yml`, by name. Empty for every other client, `mb` included |
 
-A rule on one action is written `R.attr.action == "remove_order"`. It holds on every question of that action: who may run it, the app permission it takes, the record it writes and its own policy. `kind` and `name` stay those of the thing asked about, so a rule on the record type or the permission holds also where an action asks. A press this file refuses says that assistants may not do this here.
+A rule on one action is written `R.attr.action == "remove_order"`. It holds on every question of that action: who may run it, the app permission it takes, the record it writes and its own policy. `kind` and `name` stay those of the thing asked about, so a rule on the record type or the permission holds also where an action asks. An action on an app's operation is asked about as the `app_permission` it takes, so `mb check` refuses a deny on the kind `action` alone, which would let it through (`assistants.never_asked`). A press this file refuses says that assistants may not do this here.
 
 The person's roles and assigned values are there too, as `P.roles` and `P.attr`. A withheld dataset, page or report answers as one that does not exist. A withheld column is masked, and the answer says so, also in the CSV the assistant makes. Their own page still shows it.
 

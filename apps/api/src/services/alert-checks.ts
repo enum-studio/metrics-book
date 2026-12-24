@@ -880,12 +880,13 @@ export function createNotifications(
       const kept = await keptFrom(principal);
       const values = [principal.id, requestId, principal.via, principal.roles];
       // What an assistant is not told of stays unread, so where there is some,
-      // each of the rest is marked by itself.
+      // each of the rest is marked by itself. One the inbox never shows cannot be
+      // marked, for anybody.
       const each = keeps(kept);
       const { rows } = await pool
         .query<{ read: boolean; marked: number }>(
           each
-            ? `select coalesce(bool_and(notification_read($1,id,$2,$3,$4)),true) as read,count(*)::int as marked from notification where recipient_user_id=$1 and read_at is null${notKept(5)}`
+            ? `select coalesce(bool_and(notification_read($1,id,$2,$3,$4)),true) as read,count(*)::int as marked from notification where recipient_user_id=$1 and inbox_visible and read_at is null${notKept(5)}`
             : "select notification_read($1,null,$2,$3,$4) as read",
           each ? [...values, ...keptValues(kept)] : values,
         )

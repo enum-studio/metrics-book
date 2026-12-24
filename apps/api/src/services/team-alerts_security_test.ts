@@ -1,4 +1,7 @@
-import { withheld as ceiling } from "../../test/assistant-ceiling.js";
+import {
+  tagWithheld,
+  withheld as ceiling,
+} from "../../test/assistant-ceiling.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import { randomUUID } from "node:crypto";
@@ -23,6 +26,7 @@ import { createAlertEditors } from "./alert-editors.js";
 import { createPersonalAlerts } from "./personal-alerts.js";
 import type { Principal } from "../access/principal.js";
 import { createNotificationSettings } from "./notification-settings.js";
+import type { MetricReading } from "./query-masking.js";
 const policy = startCerbosPolicy({});
 const authorizer = createAuthorizer(policy.url);
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -1783,4 +1787,92 @@ it("leaves an assistant out only what the ceiling takes from it, in every list o
       ),
     ).resolves.toMatchObject({ applied: false });
   }
+});
+
+it("lets no assistant make, edit or reset an alert on a value the ceiling takes from it", async () => {
+  const editor = people.editor?.principal;
+  if (!editor) throw new Error("Missing fixture person");
+  const assistant = throughMb(editor);
+  // The person may see what carries the tag, and their assistant may not.
+  const project = startCerbosPolicy({
+    "assistant.yaml": tagWithheld("fin"),
+    "policy_tag.yaml":
+      "    - actions: [unmask]\n      effect: EFFECT_ALLOW\n      roles: [finance]\n",
+  });
+  const tag = (tags: string) =>
+    migrator.query(
+      "update catalog_node set attrs=attrs||jsonb_build_object('policy_tags',$1::jsonb,'policy_tags_own',$1::jsonb) where id='metric:team_sales.sales'",
+      [tags],
+    );
+  onTestFinished(async () => {
+    project.close();
+    await tag("[]");
+  });
+  await tag('["fin"]');
+  const with_ = {
+    ...deps,
+    authorizer: createAuthorizer(project.url),
+    queries: {
+      // As the query service says it: the value is only the person's.
+      metricReading: (who: Principal) =>
+        Promise.resolve({
+          refusal: who.connection?.kind === "oauth" ? "masked" : null,
+        } as unknown as MetricReading),
+    },
+  };
+  const team = createTeamAlerts(with_);
+  const personal = createPersonalAlerts({
+    ...with_,
+    available: ["inbox"],
+    limiter: { reserve: () => Promise.resolve({ allowed: true as const }) },
+  });
+  const mine = {
+    label: "Mine",
+    metric: "team_sales.sales",
+    when: { below: 100 },
+    grain: "day",
+    severity: "warning",
+  } as const;
+  const make = (who: Principal) =>
+    team.change(who, randomUUID(), "finance", null, body, "create");
+  const rule = z
+    .object({ alert: teamAlertShape })
+    .parse(await make(editor)).alert;
+  const own = await personal.create(editor, randomUUID(), mine);
+  onTestFinished(async () => {
+    await migrator.query("delete from team_alert_rule where id=$1", [rule.id]);
+    await migrator.query("delete from personal_alert_rule where id=$1", [
+      own.id,
+    ]);
+  });
+  const refused = { code: "metric_not_found" };
+  const edit = (who: Principal) =>
+    team.change(
+      who,
+      randomUUID(),
+      "finance",
+      rule.id,
+      { revision: rule.revision, when: { below: 200 } },
+      "update",
+      true,
+    );
+  const each: [string, (who: Principal) => Promise<unknown>][] = [
+    ["team edit", edit],
+    [
+      "team reset",
+      (who) => team.reset(who, randomUUID(), "finance", rule.id, true),
+    ],
+    [
+      "personal reset",
+      (who) => personal.reset(who, randomUUID(), own.id, true),
+    ],
+  ];
+  for (const [name, ask] of each) {
+    await expect(ask(assistant), name).rejects.toMatchObject(refused);
+    await expect(ask(editor), name).resolves.toBeDefined();
+  }
+  await expect(make(assistant)).rejects.toMatchObject(refused);
+  await expect(
+    personal.create(assistant, randomUUID(), mine),
+  ).rejects.toMatchObject(refused);
 });

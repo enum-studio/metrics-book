@@ -3,8 +3,9 @@
 The api asks Cerbos a second question for a person's assistant, of the resource
 `assistant` (docs/specs/2026-12-23-what-an-assistant-may-do.md). Without a policy for
 it the answer is no and every assistant is cut off, so a project needs one. A rule
-that withholds a metric by its name, trusts a client nobody registered, or denies to a
-role it lists, looks as if it protects something and does not. Whether the policy
+that withholds a metric by its name, trusts a client nobody registered, denies to a
+role it lists, or is about something the api never asks, looks as if it protects
+something and does not. Whether the policy
 compiles and what it answers is
 `cerbos_compile`'s to say, with the project's own tests.
 """
@@ -74,7 +75,14 @@ def _attribute(name: str) -> str:
     )
 
 
-_NAME = re.compile(rf"{_attribute('name')}|(?<![\w.])(?:R|request\.resource)\.id(?!\w)")
+_ID = re.compile(r"(?<![\w.])(?:R|request\.resource)\.id(?!\w)")
+_NAME = re.compile(rf"{_attribute('name')}|{_ID.pattern}")
+_KIND = _attribute("kind")
+# What the kind is compared with, where that is written out.
+_KIND_COMPARED = re.compile(
+    rf"{_KIND}\s*[!=]=\s*({_TEXT})|({_TEXT})\s*[!=]=\s*{_KIND}"
+    rf"|{_KIND}\s+in\s*\[((?:\s*{_TEXT}\s*,?)*)\s*\]"
+)
 _CLIENT = _attribute("client")
 _READS_CLIENT = re.compile(_CLIENT)
 # A client compared with names written out. Anything done to either side is no such
@@ -339,6 +347,53 @@ def _denies_by_role(policy: Policy, root: Path) -> Iterator[Finding]:
         )
 
 
+def _never_asked(policy: Policy) -> Iterator[Finding]:
+    """A deny about something no question says, so that it stops nothing."""
+    shared = cel_expressions({"variables": policy.policy.get("variables")})
+    for index, rule in policy.rules():
+        if rule.get("effect") != "EFFECT_DENY":
+            continue
+        expressions = cel_expressions({"condition": rule.get("condition")})
+        if any(map(_SHARED.search, expressions)):
+            expressions += shared
+        text = "\n".join(expressions)
+        kinds = {
+            kind
+            for found in _KIND_COMPARED.finditer(text)
+            for part in found.groups()
+            for kind in _texts(part or "")
+        }
+        where = ("rules", index, "condition")
+        if "action" in kinds and "app_permission" not in kinds:
+            yield policy.finding(
+                where,
+                codes.ASSISTANTS_NEVER_ASKED,
+                "action",
+                "An action on an app's operation is asked about as the app_permission "
+                "it takes, so a rule on the kind action lets it through",
+                'Write R.attr.action == "<name>" for one action, or R.attr.action != '
+                '"" for all of them. It holds on every question of an action, '
+                "whatever it is on",
+            )
+        for kind in sorted(kinds - KINDS):
+            yield policy.finding(
+                where,
+                codes.ASSISTANTS_NEVER_ASKED,
+                kind,
+                "The api asks about no such kind, so the rule stops nothing",
+                "Name one of " + ", ".join(sorted(KINDS)),
+            )
+        if _ID.search(text):
+            yield policy.finding(
+                where,
+                codes.ASSISTANTS_NEVER_ASKED,
+                "R.id",
+                "The id of a question also says which action it is for, so a rule on "
+                "it misses some",
+                "Compare R.attr.kind, R.attr.name and R.attr.action instead",
+            )
+
+
 def _columns(fields: TaggedFields, metric: str) -> list[str]:
     """The mart columns a metric takes its value from, or else any it reads."""
     dataset, _, name = metric.rpartition(".")
@@ -438,6 +493,7 @@ def assistant_findings(root: Path) -> list[Finding]:
     apps = _declared_apps(root)
     for policy in policies:
         findings += _denies_by_role(policy, root)
+        findings += _never_asked(policy)
         findings += _metrics_by_name(root, policy)
         findings += _allows_without_effect(policy)
         findings += _clients_unproven(policy, apps)
