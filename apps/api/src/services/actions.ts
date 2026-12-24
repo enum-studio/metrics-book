@@ -1114,7 +1114,11 @@ export function createActionService({
       }
       // Before the row, and the same for every key, so a no tells nothing of one.
       await onRecord(async () => {
-        const held = await decision.keyHeld(principal, action);
+        const held = await decision.keyHeld(
+          principal,
+          action,
+          "fields" in given ? given.fields : {},
+        );
         if (held !== null) throw held;
       });
       return null;

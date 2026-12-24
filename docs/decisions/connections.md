@@ -119,13 +119,21 @@ behave the same, and nothing of a browser's list is trusted.
 
 - **A row** is read as the person through the query service. Missing, hidden by a row rule and
   masked answer in the same words. The send keeps the key.
+- **The key leaves as any key does.** A policy tag on its column refuses the press unless the
+  action's `unmask`, or that of the app's operation, names the tag and the person sees it in the
+  clear. A table's `fill` never takes a tagged column for a handler, because a typed value is
+  kept for good. A picked key is kept as well, but it is what the action is about, as the key of
+  the row it starts from is, so the reviewed file may let it out.
 - **A choice from a read** is one of the person's own newest finished answer of that read for
   the same row, which is already kept for 24 hours. An older one, another person's or none is
-  refused. The read is a send of its own, decided, limited and audited as ever, so the check
+  refused. An answer counts only when the read ran with nothing typed, as the form runs it: a
+  service may repeat what it was asked with, and that would make any typed value a choice. The read is a send of its own, decided, limited and audited as ever, so the check
   adds no way to call the service.
 - Both are asked again at the release before a send first leaves, as `within` is. A send that
   has left and waited is not held to the choices again: the answer is kept a day and a wait may
-  outlast it.
+  outlast it. It is still asked whether the person may run the read, see the row and send its key.
+- **Not known is not a no.** An answer or a mask that could not be read, and row rules that are not
+  published yet, leave a send undecided, and it is asked about again.
 - Postgres holds only the shape: the api declares a row and such a choice to it as text. No
   migration was needed.
 - **A list** is an array Postgres holds to its shape, count and options (migration 0175). The

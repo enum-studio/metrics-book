@@ -56,13 +56,21 @@ export function choicesIn(
   return [...found];
 }
 
+/**
+ * Whether a run of the read is one a form makes: with nothing typed. What a read was
+ * asked with may be in its answer, so an answer to anything else holds whatever the
+ * person chose to type, and no choice is taken from it.
+ */
+const askedPlain = (fields: Record<string, unknown> | null) =>
+  fields !== null && Object.keys(fields).length === 0;
+
 /** Sends of one person and action that are looked through for the row's answer. */
 const LOOKED = 50;
 
 /**
- * The person's newest finished send of the read for this row, at most 24 hours old,
- * told through `status`, which holds it to what they may still run and see. Null
- * where there is none. An older answer is never fallen back to.
+ * The person's newest finished send of the read for this row with nothing typed, at most
+ * 24 hours old, told through `status`, which holds it to what they may still run and see.
+ * It throws where the answer could not be read or checked. Null where there is none. An older answer is never fallen back to.
  */
 export function newestAnswer(
   pool: Pick<Pool, "query">,
@@ -70,6 +78,8 @@ export function newestAnswer(
     principal: Principal,
     requestId: string,
     id: string,
+    app: undefined,
+    whole: true,
   ) => Promise<ReadAnswer>,
 ) {
   return async (
@@ -87,13 +97,20 @@ export function newestAnswer(
     for (const { id } of rows) {
       const {
         rows: [scope],
-      } = await pool.query<{ entity_key: string | null }>(
-        "select entity_key from public.action_send_scope($1,$2,$3,$4)",
+      } = await pool.query<{
+        entity_key: string | null;
+        fields: Record<string, unknown> | null;
+      }>(
+        "select entity_key,fields from public.action_send_scope($1,$2,$3,$4)",
         [id, principal.id, principal.kind, false],
       );
-      if (scope === undefined || (scope.entity_key ?? null) !== entityKey)
+      if (
+        scope === undefined ||
+        (scope.entity_key ?? null) !== entityKey ||
+        !askedPlain(scope.fields)
+      )
         continue;
-      return status(principal, requestId, id);
+      return status(principal, requestId, id, undefined, true);
     }
     return null;
   };

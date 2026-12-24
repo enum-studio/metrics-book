@@ -150,7 +150,7 @@ export function createActionReleases(deps: ActionReleaseDeps) {
         ? { reason: "action_changed", changed: true, ...about }
         : { reason: made.reason, ...about };
     // Asked after who they are and what is theirs, as at the press.
-    if ((await decision.keyHeld(principal, action)) !== null)
+    if ((await decision.keyHeld(principal, action, send.fields)) !== null)
       return { reason: "key_held", ...about };
     // The person confirmed the values that are kept with the send, so they are not read
     // again. Whether they may still leave is.

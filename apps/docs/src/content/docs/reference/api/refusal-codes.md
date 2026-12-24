@@ -43,7 +43,7 @@ An ambiguous name lists only visible candidates.
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
 | `actions.guest_day` | 429 | A guest of an open demo sent 5 in 24 hours. Come back tomorrow. |
 | `actions.guest_waiting` | 429 | Read the status of the guest's last send, and send again when it is done. |
-| `actions.key_held` | 403 | Nothing was sent. The key's column has a policy tag that the app's operation does not unmask, or that this person sees masked. Act in the app instead. |
+| `actions.key_held` | 403 | Nothing was sent. The column of the row's key, or of a key picked in the named field, has a policy tag that `unmask` does not name, or that this person sees masked. Act in the app instead, or ask someone who may see it. |
 | `actions.not_continued` | 409 | Nothing was sent. `value` says why the send cannot be continued: look at what it did, under Sent, and start again with what is missing. |
 | `actions.outcome_unknown` | 500 | The record write may have been saved. Look at the row and its history before you send it again. |
 | `actions.outside_within` | 403 | Send one of your own values, which `rule` lists. When you have none, ask whoever manages access for one. |

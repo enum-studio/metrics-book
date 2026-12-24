@@ -221,6 +221,11 @@ export function createActionStatus({
     requestId: string,
     id: string,
     app?: string,
+    /**
+     * For a caller that decides on what was given back: where that could not be read or
+     * checked, it is an error, and never an answer without it.
+     */
+    whole = false,
   ) => {
     let answer: AnswerState;
     let does: SendAnswer["does"];
@@ -232,6 +237,7 @@ export function createActionStatus({
     let masking: MaskingAudit | undefined;
     // A check that could not be made is no answer, and the caller may ask again.
     let failed: unknown;
+    let incomplete: unknown;
     // The app is refused before anything of the send is read.
     let refused: ServiceError | undefined;
     try {
@@ -289,8 +295,11 @@ export function createActionStatus({
                 request_id: requestId,
                 error: cause instanceof Error ? cause.name : typeof cause,
               });
+              incomplete = cause;
               return {};
             });
+          if (row !== undefined && record === undefined)
+            incomplete ??= new Error("the record of the run was not read");
           if (row !== undefined && action.result !== undefined)
             answer =
               answered.result !== undefined
@@ -319,19 +328,20 @@ export function createActionStatus({
       )
         failed = cause;
     }
+    if (whole && incomplete !== undefined) failed = incomplete;
+    const told = row !== undefined && !(whole && incomplete !== undefined);
     try {
       await audit.record({
         principal,
         requestId,
         resource: { kind: "action", id: invalidName(id) },
         action: "status",
-        decision: row === undefined ? "deny" : "allow",
-        status:
-          row !== undefined
-            ? "ok"
-            : failed === undefined
-              ? (refused?.code ?? "action_not_found")
-              : "unavailable",
+        decision: told ? "allow" : "deny",
+        status: told
+          ? "ok"
+          : failed === undefined
+            ? (refused?.code ?? "action_not_found")
+            : "unavailable",
         ...(app !== undefined && {
           reason: JSON.stringify({
             // A name the project does not declare could be anything (audit-name.ts).
@@ -344,7 +354,7 @@ export function createActionStatus({
       throw unavailable(cause);
     }
     if (refused !== undefined) throw refused;
-    if (row === undefined && failed !== undefined) throw unavailable(failed);
+    if (!told && failed !== undefined) throw unavailable(failed);
     if (row === undefined || did === undefined)
       throw notFound("action_not_found");
     // To the page of an app a send that waits is still on its way.
