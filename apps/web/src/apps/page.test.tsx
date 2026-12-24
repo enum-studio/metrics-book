@@ -681,7 +681,10 @@ async function openThenPause() {
     client.setQueryData(shellQuery.queryKey, shellWith(USES));
     // This client reads nothing by itself. The page reads the menu again once
     // the app is stopped, as it does with the app's own client.
-    client.setQueryDefaults(shellQuery.queryKey, { enabled: true });
+    client.setQueryDefaults(shellQuery.queryKey, {
+      enabled: true,
+      retry: false,
+    });
   });
   const state = { paused: false };
   const got = vi.spyOn(api, "GET").mockImplementation(((path: string) =>
@@ -808,5 +811,66 @@ it("closes an open dialog, and sends nothing, when the pause is learnt meanwhile
   expect((post.mock.calls as unknown[][]).map(([path]) => path)).toEqual([
     "/api/v1/apps/{name}/token",
   ]);
+  await release();
+});
+
+it("keeps a stopped app shut while the menu cannot be read", async () => {
+  const { first, app } = await openThenPause();
+  /** Each read of the menu waits here until it is failed by hand. */
+  const unread: (() => void)[] = [];
+  const got = vi.spyOn(api, "GET").mockImplementation(((path: string) =>
+    path === "/api/v1/shell"
+      ? new Promise((_, reject) => {
+          unread.push(() => {
+            reject(new TypeError("Failed to fetch"));
+          });
+        })
+      : Promise.resolve({ data: null, response: new Response() })) as never);
+  const post = vi
+    .spyOn(api, "POST")
+    .mockRejectedValue(
+      new ApiError(409, "apps.paused", "Purchasing is paused."),
+    );
+  const failTheReads = (count: number) =>
+    shows(() => {
+      expect(unread).toHaveLength(count);
+    }).then(() =>
+      change(() => {
+        for (const fail of unread.splice(0)) fail();
+      }),
+    );
+
+  await app.send("token");
+  // The frame and its port are gone before the menu has answered.
+  await shows(() => {
+    expect(first?.isConnected).toBe(false);
+  });
+  expect(frame()).toBeNull();
+  await app.send("can", "see_orders");
+  expect(app.heard.filter((each) => "id" in each)).toEqual([]);
+
+  // The tab still holds the old menu, so a frame is drawn again. It gets nothing.
+  await failTheReads(1);
+  await shows(() => {
+    expect(frame()).not.toBeNull();
+  });
+  const again = greet();
+  press(true);
+  await again.send("records", { type: "product_note", keys: ["A-1"] });
+  await again.send("action", receive);
+  await failTheReads(2);
+  const refused = { ok: false, error: { code: "unreachable" } };
+  await shows(() => {
+    expect(again.heard.filter((each) => "id" in each)).toMatchObject([
+      refused,
+      refused,
+    ]);
+  });
+  expect(dialog()).toBeNull();
+  expect((got.mock.calls as unknown[][]).map(([path]) => path)).not.toContain(
+    "/api/v1/records/{type}",
+  );
+  // The one refused token, and nothing sent.
+  expect(post).toHaveBeenCalledTimes(1);
   await release();
 });
