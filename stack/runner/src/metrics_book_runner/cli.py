@@ -419,7 +419,9 @@ def run_command(
             'dbt selectors, \'{"select": "state:modified+", "exclude": "fct_x"}\', '
             "and '{\"full_refresh\": true}', which builds incremental models "
             "from nothing. chain also takes '{\"skip_load\": true}', which loads "
-            "no source and builds from the rows already loaded.",
+            "no source and builds from the rows already loaded. copy_raw takes "
+            "'{\"plan\": true}', which copies nothing, and '{\"again\": true}', which "
+            "copies every table again.",
         ),
     ] = "{}",
     max_wait_seconds: Annotated[

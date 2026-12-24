@@ -14,6 +14,8 @@ class SourceColumn:
     declared: str
     # The lake's type, from the core's table for that warehouse.
     lake: str
+    # The copy asks the warehouse for its values as text: DuckDB cannot read the type.
+    as_text: bool = False
 
 
 @dataclass(frozen=True)

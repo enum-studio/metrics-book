@@ -159,6 +159,19 @@ class Mart:
             raise CopyError(PLAN_REFUSED)
 
     @property
+    def target(self) -> str:
+        """The table the rows go into."""
+        return f"lake.marts.{quoted(self.name)}"
+
+    def selected(self, column: str) -> str:
+        """The column as the query asks the warehouse for it."""
+        return f"`{cloud_sql.refuse_name(column)}`"
+
+    def written(self, column: str, kind: str) -> str:
+        """The value that goes into the table, from the column of the same name."""
+        return f"cast({quoted(column)} as {column_type(kind)})"
+
+    @property
     def partition_type(self) -> str:
         """The lake's type of the partition column, one of PARTITION_TYPES."""
         for name, kind in self.columns:
@@ -294,11 +307,11 @@ class Source:
         except Exception as error:
             raise read_error(error, mart.name) from None
 
-    def jobs(self, marts: Sequence[Mart]) -> Iterator[tuple[Mart, Any]]:
+    def jobs[Read: Mart](self, marts: Sequence[Read]) -> Iterator[tuple[Read, Any]]:
         """Each mart with its job, while the next few marts' jobs already run. After a
         failure those end by themselves, within their deadline and byte cap."""
         waiting = iter(marts)
-        submitted: deque[tuple[Mart, Any]] = deque()
+        submitted: deque[tuple[Read, Any]] = deque()
         for _ in marts:
             while len(submitted) <= QUERIES_AHEAD and (mart := next(waiting, None)):
                 submitted.append((mart, self.submit(mart)))
@@ -338,7 +351,7 @@ def changed_rows(mart: Mart, column: str, mark: str) -> str:
 
 
 def source_query(dataset: str, mart: Mart) -> str:
-    columns = ", ".join(f"`{cloud_sql.refuse_name(name)}`" for name, _ in mart.columns)
+    columns = ", ".join(mart.selected(name) for name, _ in mart.columns)
     query = f"select {columns} from {cloud_sql.bigquery_relation(dataset, mart.name)}"
     if mart.changed is None and not mart.filter_required:
         return query
@@ -386,13 +399,8 @@ def sort_statement(mart: str, columns: list[str]) -> str:
 
 def insert_statement(mart: Mart) -> str:
     names = ", ".join(quoted(name) for name, _ in mart.columns)
-    values = ", ".join(
-        f"cast({quoted(name)} as {column_type(kind)})" for name, kind in mart.columns
-    )
-    return (
-        f"insert into lake.marts.{quoted(mart.name)} ({names}) "
-        f"select {values} from {INCOMING}"
-    )
+    values = ", ".join(mart.written(name, kind) for name, kind in mart.columns)
+    return f"insert into {mart.target} ({names}) select {values} from {INCOMING}"
 
 
 def count_statement(mart: str) -> str:
@@ -524,7 +532,12 @@ def answer(descriptor: int, reply: Mapping[str, Any]) -> None:
     os.write(descriptor, json.dumps(reply).encode())
 
 
-def main(arguments: list[str], clients: Clients = google_clients) -> NoReturn:
+def main(
+    arguments: list[str],
+    clients: Clients = google_clients,
+    work: Callable[[Mapping[str, Any], Clients], None] | None = None,
+) -> NoReturn:
+    """work is what the step does with its plan: raw_copy_child has its own."""
     plan_descriptor, reply_descriptor = (int(argument) for argument in arguments)
     silence()
     try:
@@ -533,7 +546,7 @@ def main(arguments: list[str], clients: Clients = google_clients) -> NoReturn:
         protect_process()
         with os.fdopen(plan_descriptor, "rb") as pipe:
             plan = json.loads(pipe.read())
-        run(plan, clients)
+        (work or run)(plan, clients)
     except CopyError as error:
         reply = error.reply
     except WarehouseError:

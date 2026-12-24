@@ -9,6 +9,7 @@ from itertools import pairwise
 
 import croniter
 
+from metrics_book.output import codes
 from metrics_book.project import Schedule
 
 
@@ -90,6 +91,15 @@ def maintenance_refusal(schedule: Schedule, index: int) -> dict[str, str] | None
             "value": "sync",
             "rule": "Sync schedules would overwrite the sync observer's metrics",
             "suggestion": "Remove this schedule; use syncs.yml triggers instead",
+        }
+    if schedule.job == "copy_raw":
+        return {
+            "code": codes.COPY_RAW_STARTED_BY_HAND,
+            "field": f"schedules[{index}].job",
+            "value": "copy_raw",
+            "rule": "copy_raw reads every raw row of the cloud warehouse, which bills "
+            "it, so a person starts it after reading its plan",
+            "suggestion": "Remove this schedule; run mbr run copy_raw in jobs instead",
         }
     if schedule.job not in {"backup", "retention"}:
         return None

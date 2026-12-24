@@ -229,6 +229,12 @@ copy.failed
 copy.mart_missing
 copy.over_limit
 copy.plan_refused
+copy.raw_argument
+copy.raw_in_use
+copy.raw_nothing_served
+copy.raw_started_by_hand
+copy.raw_unknown
+copy.raw_warehouse
 copy.reply_malformed
 copy.rows_differ
 copy.step_alive

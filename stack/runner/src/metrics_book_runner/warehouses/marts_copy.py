@@ -57,7 +57,6 @@ MAX_REPLY_BYTES = 4096
 LARGEST_NAMED = 5
 # A copy slower than this is stuck: D7 measured about four times as much.
 SLOWEST_BYTES_PER_SECOND = 10 * 1024**2
-BILLED_IN = 1024**2
 # A mart larger than this that is copied whole gives a warning.
 LARGE_WHOLE_MART_BYTES = 1024**3
 # A day's change then rewrites one month's file. DuckLake's month() is the month of
@@ -251,11 +250,6 @@ def layout(mart: Mapping[str, Any]) -> Layout:
     )
 
 
-def billed_bytes(logical_bytes: int) -> int:
-    """What BigQuery bills for a query that reads this much."""
-    return max(cloud_sql.LEAST_BILLED_BYTES, -(-logical_bytes // BILLED_IN) * BILLED_IN)
-
-
 def read_plan(
     mart: Mapping[str, Any], read: Read, table: SourceTable
 ) -> dict[str, Any]:
@@ -272,7 +266,7 @@ def read_plan(
         "filter_required": table.filter_required,
         # What was reserved. BigQuery refuses a query that would read more, such as
         # one whose condition does not keep it to the partitions.
-        "most_bytes": billed_bytes(read.logical_bytes),
+        "most_bytes": cloud_sql.billed_bytes(read.logical_bytes),
     }
 
 
@@ -320,7 +314,11 @@ def rows_differ(marts: Sequence[SourceTable]) -> StepRefusal:
 
 
 def read_reply(
-    reply: bytes, failed: StepFailed | None, marts: Sequence[str]
+    reply: bytes,
+    failed: StepFailed | None,
+    marts: Sequence[str],
+    step: str = MARTS_COPY_STEP,
+    failures: Mapping[str, tuple[str, str]] = FAILURES,
 ) -> list[str]:
     """The marts whose rows differ, of a step that then copied nothing. An empty list
     when it says that it copied every mart. Raises for any other answer."""
@@ -356,12 +354,12 @@ def read_reply(
     mart = document["mart"]
     if mart is not None and (type(mart) is not str or mart not in marts):
         raise malformed(len(reply))
-    if type(code) is not str or code not in FAILURES:
+    if type(code) is not str or code not in failures:
         raise malformed(len(reply))
-    rule, suggestion = FAILURES[code]
+    rule, suggestion = failures[code]
     raise StepRefusal(
         codes.COPY_FAILED,
-        field=mart or MARTS_COPY_STEP,
+        field=mart or step,
         value=code,
         rule=rule,
         suggestion=suggestion,
@@ -466,7 +464,7 @@ def copy_marts(
         # The lake's compressed files are smaller than the warehouse's logical bytes.
         # What is over covers the sort's spill, and the floor watch covers the rest.
         refuse_if_below(disk, floor + total)
-        reserve(sum(billed_bytes(reads[name].logical_bytes) for name in plan))
+        reserve(sum(cloud_sql.billed_bytes(reads[name].logical_bytes) for name in plan))
         refuse_live_steps()
         return run_copy_step(
             context,
@@ -498,7 +496,7 @@ def copy_marts(
             or read is None
             or read.whole is not None
             # The project's own cap refuses the whole mart as well.
-            or billed_bytes(by_name[error.refused.field].logical_bytes)
+            or cloud_sql.billed_bytes(by_name[error.refused.field].logical_bytes)
             > source.maximum_bytes_billed
         ):
             raise
@@ -530,10 +528,16 @@ def run_copy_step(
     plan: Mapping[str, Any],
     marts: Sequence[str],
     *,
+    step: tuple[str, str] = (MARTS_COPY_STEP, "dbt_build"),
+    script: Path | None = None,
+    failures: Mapping[str, tuple[str, str]] = FAILURES,
     watch: Callable[[], None],
     timeout_seconds: float,
     detail: Mapping[str, object],
 ) -> list[str]:
+    """Starts a step that holds the credential, and reads its answer. step is its
+    name and kind, script what it runs: marts_copy, or raw_copy.py's."""
+    name, kind = step
     handover = Handover(json.dumps(plan).encode())
 
     def watched() -> None:
@@ -544,12 +548,12 @@ def run_copy_step(
     try:
         try:
             context.run_watched_step(
-                MARTS_COPY_STEP,
-                "dbt_build",
+                name,
+                kind,
                 [
                     sys.executable,
                     "-I",
-                    str(CHILD_SCRIPT),
+                    str(script or CHILD_SCRIPT),
                     *(str(descriptor) for descriptor in handover.child_ends),
                 ],
                 {},
@@ -563,4 +567,4 @@ def run_copy_step(
         reply = handover.reply()
     finally:
         handover.close(*tuple(handover.open))
-    return read_reply(reply, failed, marts)
+    return read_reply(reply, failed, marts, name, failures)

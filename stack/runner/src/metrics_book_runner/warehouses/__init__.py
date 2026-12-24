@@ -68,6 +68,9 @@ SUPPORT_MODULES = frozenset(
         "cloud_sql",
         "native",
         "native_child",
+        "raw_copies",
+        "raw_copy",
+        "raw_copy_child",
         "raw_lake",
         "raw_lake_step",
         "lake",
@@ -292,6 +295,12 @@ class Warehouse(Protocol):
     def orphaned_keys(
         self, record_table: str, model: str, column: str, limit: int
     ) -> OrphanAnswer: ...
+    def copy_raw(self, context: "JobContext", *, plan: bool, again: bool) -> None:
+        """Copies what only a cloud warehouse holds, dlt's raw tables and dbt's
+        snapshots, to where a project of type duckdb looks for it. plan only says what
+        that takes. again copies every table, one copied before too."""
+        ...
+
     def refuse_unsafe_build_file(self) -> None: ...
     def dbt_target(self) -> dict[str, object]: ...
     def dbt_environment(self, run_id: str) -> dict[str, str]: ...

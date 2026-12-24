@@ -119,11 +119,21 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   (`warehouses/changed_partitions.py`, D5 of
   `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`). That module decides and
   reads nothing, and in doubt it says whole: a missed partition serves a wrong
-  number without an error. Only `marts_copy` holds the credential. A build of part of
+  number without an error. Only `marts_copy`, and `raw_copy` below,
+  hold the credential. A build of part of
   the project copies every served mart it leaves out into the run's dataset, and only
   the marts it built into the lake. It refuses to leave out a view, or anything else
   that keeps SQL, that reads a mart: its SQL names an older run's dataset. No run may
   have a materialized view of a mart, whose SQL dbt never replaces.
+- **`copy_raw` moves a project off BigQuery** (`jobs/copy_raw.py`,
+  `warehouses/raw_copy*.py`, D16 of the same spec). A person runs it in `jobs` while the
+  type is still `bigquery`. It copies the raw datasets, with dlt's own tables, and dbt's
+  snapshots into the build file. dlt itself says which columns each raw table gets.
+  `raw_copy` is the step that holds the credential, one for each dataset. A table and
+  its record in `mb_copy_raw.copied` are committed together, and a later run skips the
+  table only while BigQuery has not changed it since. Each pipeline's position is copied
+  last. It replaces no row that it did not put there itself, unless `{"again": true}`
+  says so. Nothing starts it: a schedule of it is refused.
 - **A pipeline with `store: lake` loads into the raw lake**
   (`warehouses/raw_lake*.py`, `docs/specs/2026-12-18-raw-lake.md`), a second
   DuckLake beside the build file that no build restores or publishes. The load
