@@ -451,7 +451,8 @@ confirm: true
   answer back. The starter shows it on Postgres.
 - The app's screen, `mb actions run` and an assistant (D14) all use the same
   action. A table row, a page block and an HTML app do not offer one yet: `mb check`
-  refuses a block or a report that lists it (`pages.app_action`).
+  refuses a block or a report that lists it (`pages.app_action`). A table row can
+  open the app (D8), which runs nothing.
 
 A deployed backend must be reachable over public `https`: the sender refuses
 private addresses, and that rule stays.
@@ -560,7 +561,14 @@ A feed is a table the app gives back:
   decides who reads the numbers, so it is asked for and never guessed. The one metric counts
   the rows, since a declaration does not say which column adds up. An agent
   shapes them from there. Once the dataset exists, its key can be an `entity` in
-  `opens`, and a table's row opens the order.
+  `opens`, and a table's row opens the order: `open: {app: purchasing, name: order}`
+  on the table, whose `rows` are the entry's `entity`. The row's name is a link for who
+  holds the entry's `permission`, with the key as one segment of its path. A masked or
+  empty key, a paused app, a drawing and a printed, PDF or preview view have none. A
+  tagged key column needs `unmask:` on the entry (D7), and the page's answer holds the
+  column to the tags it carries now, as for a part's `by` (D17). `mb check` refuses an
+  entry that does not exist or opens another entity, a path without `{key}`, `open`
+  beside `link`, `filter`, `draw` or a list of rows, and an HTML report that writes it.
 - **Secrecy is declared with the column.** `policy_tags` follow it into the
   warehouse. `mb check` asks for a tag, or `policy_tags: []`, on a text column
   whose name reads like personal data (`email`, `phone`, `address`, `name`).
@@ -953,6 +961,11 @@ refusal has a code, the value, the rule and a suggestion.
 | `apps.sensitive_for_everyone` | a `sensitive` permission is held by the role everyone has | refused |
 | `apps.write_without_mark` | an operation's permission lacks `writes: true` | refused |
 | `apps.open_not_entity_key` | an `opens` entity is not a model's unique key | refused, with the key |
+| `apps.unknown_open` | a table's `open` names no entry of the app's `opens` | refused, with the nearest |
+| `apps.open_entity` | that entry's `entity` is not what the table's rows are, or it has none | refused, with the rows to set |
+| `apps.open_key` | that entry's path has no `{key}` | refused |
+| `apps.open_conflict` | a table's `open` beside `link`, `filter`, `draw` or a list of rows | refused |
+| `pages.app_open` | an HTML report writes `open` | refused |
 | `apps.secret_missing` | the secret of a feed, or the signing key of an operation, is not in `secrets.yml` | refused |
 | `apps.masked_filter` | a read has a tagged column as key, filter or sort without `unmask` | refused |
 | `apps.feed_untagged_personal` | a column that reads like personal data has no tag | refused |

@@ -95,7 +95,7 @@ import {
   useReachClaim,
 } from "../../reach";
 import { gridValue } from "../../../charts/compact-value";
-import { Figure, RowPage } from "../figure";
+import { Figure, RowPage, type RowTarget } from "../figure";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
@@ -145,6 +145,7 @@ import {
 } from "../drawn-marks";
 import { DrawnTable } from "./drawn";
 import { RowFilterButton, rowFilterValue, useRowFilter } from "./row-filter";
+import { useRowOpen } from "./row-open";
 import { describeChange } from "../custom/metric-figures";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
@@ -273,6 +274,7 @@ function SplitTable({
   const pdf = usePdfLayout();
   const person = useQuery({ ...accountQueryReference, enabled: false });
   const brand = useQuery(brandQuery);
+  const rowOpen = useRowOpen(asked.inputs["open"]);
   const recordKey = tableRecordKey(
     asked.inputs,
     page?.record_types,
@@ -934,12 +936,35 @@ function SplitTable({
       },
     );
   };
-  /** The page a row opens: none for a masked or missing key. */
-  const rowPage = (row: TableRow) =>
-    typeof inputs.link === "string" &&
-    answer.data.masked?.includes(key) !== true
-      ? linkedPage(inputs.link, text(row[key]))
-      : null;
+  /**
+   * The entry of an app a row opens by the value of its `rows`, which `mb
+   * check` holds to the entry's entity: none in a drawing or a file, and none
+   * for a masked, withheld or empty one.
+   */
+  const rowApp = (row: TableRow) => {
+    const rowsName = text(inputs.rows);
+    if (
+      rowOpen === null ||
+      splits.length > 0 ||
+      script !== undefined ||
+      print !== null ||
+      pdf ||
+      preview !== undefined ||
+      answer.data.masked?.includes(rowsName) === true ||
+      answer.data.masked?.includes(key) === true ||
+      withheld(declared[0]) !== undefined
+    )
+      return null;
+    const href = rowOpen(rowFilterValue(row[rowsName]));
+    return href === null ? null : { href };
+  };
+  /** What a row opens, a page or an app: none for a masked or missing key. */
+  const rowPage = (row: TableRow): RowTarget | null =>
+    typeof inputs.link !== "string"
+      ? rowApp(row)
+      : answer.data.masked?.includes(key) === true
+        ? null
+        : linkedPage(inputs.link, text(row[key]));
   const opens = (
     row: TableRow,
     column: TableColumn,
@@ -1256,16 +1281,24 @@ function SplitTable({
       <RowFilterButton filter={filtering}>{shownCell}</RowFilterButton>
     );
   };
-  const rowLink = (path: string, value: ReactNode, card = false) => (
-    <Link
-      className={card ? `link ${LINK_CARD_TARGET}` : "link"}
-      to="/pages/$"
-      params={{ _splat: path }}
-      search={(previous) => otherPageSearch(previous)}
-    >
-      {value}
-    </Link>
-  );
+  const rowLink = (path: RowTarget, value: ReactNode, card = false) => {
+    const look = card ? `link ${LINK_CARD_TARGET}` : "link";
+    // An app's address is followed as written, so its key stays one segment.
+    return typeof path === "string" ? (
+      <Link
+        className={look}
+        to="/pages/$"
+        params={{ _splat: path }}
+        search={(previous) => otherPageSearch(previous)}
+      >
+        {value}
+      </Link>
+    ) : (
+      <a className={look} href={path.href}>
+        {value}
+      </a>
+    );
+  };
   // What a row is called where its parts are named after it.
   const rowName = (row: TableRow) => {
     const name = shownLabel === undefined ? "" : text(row[shownLabel]);

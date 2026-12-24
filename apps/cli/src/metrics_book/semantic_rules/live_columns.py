@@ -1,5 +1,5 @@
-"""What mb check refuses of a live column, a live figure and an app's view on a
-page, each with what would pass."""
+"""What mb check refuses of a live column, a live figure, an app's view on a page
+and what a table's row opens in an app, each with what would pass."""
 
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from difflib import get_close_matches
@@ -28,6 +28,10 @@ LIVE_CODES: Final = (
     codes.APPS_VIEW_LIMIT,
     codes.APPS_VIEW_TAKES,
     codes.APPS_MASKED_FILTER,
+    codes.APPS_UNKNOWN_OPEN,
+    codes.APPS_OPEN_ENTITY,
+    codes.APPS_OPEN_KEY,
+    codes.APPS_OPEN_CONFLICT,
 )
 # A view is a frame of the app's own page, so a page stays light.
 VIEWS_MOST: Final = 3
@@ -451,4 +455,123 @@ def view_problems(
                         f"[{listed}] so the person's own right decides",
                     )
                 )
+    return found
+
+
+def _tables(value: object) -> Iterator[tuple[tuple[str | int, ...], dict[str, Any]]]:
+    """Each table block of a page that writes `open`, with its place."""
+    if not isinstance(value, dict) or not isinstance(value.get("sections"), list):
+        return
+    for i, section in enumerate(value["sections"]):
+        blocks = section.get("blocks") if isinstance(section, dict) else None
+        for j, block in enumerate(blocks if isinstance(blocks, list) else []):
+            inputs = block.get("table") if isinstance(block, dict) else None
+            if isinstance(inputs, dict) and "open" in inputs:
+                yield ("sections", i, "blocks", j, "table"), inputs
+
+
+def open_problems(
+    value: object, home: Path, dimensions: Mapping[str, Sequence[str]]
+) -> list[LiveProblem]:
+    """Every rule of a table's `open`: its row opens an entry of an app's `opens`
+    by the row's key (D8), so the entry's `entity` is what the rows are."""
+    found: list[LiveProblem] = []
+    written = list(_tables(value))
+    if not written:
+        return found
+    apps = live_apps(home)
+    for at, inputs in written:
+        where = (*at, "open")
+        rows = inputs.get("rows")
+        if isinstance(rows, list):
+            found.append(
+                LiveProblem(
+                    where,
+                    codes.APPS_OPEN_CONFLICT,
+                    "rows",
+                    "A table that splits its rows opens no app: its rows are not "
+                    "always the entry's entity",
+                    "Name one dimension in rows, or remove open",
+                )
+            )
+            continue
+        other = [key for key in ("link", "filter", "draw") if key in inputs]
+        for key in other:
+            found.append(
+                LiveProblem(
+                    where,
+                    codes.APPS_OPEN_CONFLICT,
+                    key,
+                    "A drawing shows its own names, so a drawn table's rows open no app"
+                    if key == "draw"
+                    else "A press on a row's name does one thing",
+                    f"Remove open, or remove {key}",
+                )
+            )
+        named = inputs["open"]
+        if other or apps is None or not isinstance(named, dict):
+            continue
+        app, name = named.get("app"), named.get("name")
+        if not isinstance(app, str) or not isinstance(name, str):
+            continue  # the schema refuses it
+        if app not in apps:
+            found.append(
+                LiveProblem(
+                    (*where, "app"),
+                    codes.APPS_UNKNOWN_APP,
+                    app,
+                    "A table's open names an app in apps/ and an entry of its opens",
+                    _near(app, apps, "Add apps/<name>.yml before naming it here"),
+                )
+            )
+            continue
+        opens = apps[app].get("opens", {})
+        if name not in opens:
+            found.append(
+                LiveProblem(
+                    (*where, "name"),
+                    codes.APPS_UNKNOWN_OPEN,
+                    name,
+                    f"The entry is one under opens in apps/{app}.yml",
+                    _near(name, opens, f"Declare opens.{name} in apps/{app}.yml"),
+                )
+            )
+            continue
+        if not isinstance(rows, str):
+            continue  # the schema refuses it
+        entry = opens[name]
+        entity = entry.get("entity")
+        if entity is None:
+            found.append(
+                LiveProblem(
+                    (*where, "name"),
+                    codes.APPS_OPEN_ENTITY,
+                    name,
+                    f"A row is opened by its key, and opens.{name} in "
+                    f"apps/{app}.yml names no entity to say what that key is",
+                    f"Add entity: <model>.<key> to opens.{name}, the rows' own key",
+                )
+            )
+        elif entity != rows and list(dimensions.get(rows, [])) != [entity]:
+            found.append(
+                LiveProblem(
+                    (*where, "name"),
+                    codes.APPS_OPEN_ENTITY,
+                    name,
+                    f"opens.{name} opens one {entity}, so the table's rows are "
+                    f"{entity}",
+                    f"Set rows: {entity}, or remove open",
+                )
+            )
+        if "{key}" not in entry["path"]:
+            found.append(
+                LiveProblem(
+                    (*where, "name"),
+                    codes.APPS_OPEN_KEY,
+                    name,
+                    f"A row's key stands in the path, and opens.{name} in "
+                    f"apps/{app}.yml has no {{key}}",
+                    f"Add {{key}} to the path of opens.{name}, or name another entry",
+                )
+            )
     return found

@@ -137,6 +137,9 @@ apps.name_taken
 apps.not_answering
 apps.not_found
 apps.not_https
+apps.open_conflict
+apps.open_entity
+apps.open_key
 apps.open_not_entity_key
 apps.origin_invalid
 apps.origin_not_bare
@@ -165,6 +168,7 @@ apps.unknown_app
 apps.unknown_column
 apps.unknown_dimension
 apps.unknown_metric
+apps.unknown_open
 apps.unknown_page
 apps.unknown_part
 apps.unknown_permission
@@ -532,6 +536,7 @@ pages.about_too_many
 pages.about_unknown_section
 pages.app_action
 pages.app_guide_too_long
+pages.app_open
 pages.applies_when
 pages.area_too_long
 pages.block_export_off

@@ -294,7 +294,12 @@ def meta_problems(
         meta = read_document(path, path.read_text())
     except yaml.YAMLError as error:
         return [invalid_yaml(path, error, path.read_text(), "document")], []
-    found = meta.schema_problems("apps_meta")
+    # A report's open is refused below, with its own words.
+    found = [
+        problem
+        for problem in meta.schema_problems("apps_meta")
+        if not (problem.value == "open" or problem.field.endswith(".open"))
+    ]
     apps = meta.value.get("apps") if isinstance(meta.value, dict) else None
     entries = (
         {str(key): entry for key, entry in apps.items()}
@@ -379,6 +384,19 @@ def declaration_problems(
             where = ("apps", key, field, *(() if field == "link" else (index,)))
             named.append((where, value, allowed, code, rule))
     found = []
+    if "open" in entry:
+        opened = entry["open"]
+        rule = "a report cannot open an app's entry from a row"
+        found.append(
+            replace(
+                meta.problem(("apps", key, "open"), f"app {key}: {rule}"),
+                code=codes.PAGES_APP_OPEN,
+                value=opened.get("app") if isinstance(opened, dict) else opened,
+                rule=rule,
+                suggestion="Remove open: a page's table has it, and a report's "
+                "link opens an entity page",
+            )
+        )
     offered = entry.get("actions")
     for index, value in enumerate(offered if isinstance(offered, list) else []):
         if not isinstance(value, str) or value not in choices.app_actions:

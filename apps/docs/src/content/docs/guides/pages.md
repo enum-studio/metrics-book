@@ -769,6 +769,31 @@ It refuses what it cannot prove:
 - `pages.where_is_breakdown`: a column's `where` is on the finer dimension itself, so every other part would be empty.
 - `pages.table_breakdown_unsupported`: `segments`, `actions`, a dimension column or a metric of another dataset than the table's, or a table with no metric column.
 
+## Open an app from a table row
+
+A row's name can open the thing it names in an [app with a backend](/docs/guides/apps-with-a-backend/). The app's file says where, and which column holds the key:
+
+```yaml
+# apps/purchasing.yml
+opens:
+  supplier: {path: "/suppliers/{key}", entity: suppliers.supplier_id, permission: see_orders}
+```
+
+```yaml
+# a page
+- table:
+    rows: suppliers.supplier_id
+    label: supplier_name
+    columns: [purchase_value]
+    open: {app: purchasing, name: supplier}
+```
+
+- The entry has an `entity`, a model's unique key, and the table's `rows` are that key. Its path holds `{key}`. The key is written there as one segment, so it cannot leave the path.
+- Who holds the entry's `permission` gets the link. Everyone else reads the same table without it, and so does everyone while the app is paused.
+- A masked or empty key has no link. A column with a policy tag needs `unmask: [tag]` on the entry, and then each reader's own right decides.
+- A printed page, a PDF and a preview draw no such link.
+- `open` does not go beside `link`, `filter`, `draw` or a list of `rows`, and an HTML report cannot use it. `mb check` refuses each with what would pass.
+
 ## Narrow the Page from a table row
 
 Give a table `filter:` with the name of a filter of `shell.yml`, and a press on a row's name narrows the whole Page to that row, as choosing it in the filter bar would:

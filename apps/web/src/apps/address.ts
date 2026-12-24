@@ -88,6 +88,36 @@ export function openedApp(
 export const shellAddress = (name: string, address: string) =>
   `/apps/${name}${address.replace(/^\/(?=\?|$)/u, "")}`;
 
+/** Whether a key in a path could step out of it, however often it is decoded. */
+function movesPath(key: string): boolean {
+  for (let read = key; ;) {
+    if (/^\/|\/$/u.test(read) || leaves(read)) return true;
+    const next = decodedOnce(read);
+    if (next === read) return false;
+    read = next;
+  }
+}
+
+/**
+ * Our address of a path inside an app that holds `{key}`, with the key as one
+ * encoded segment, as the api writes it (services/app-work.ts). Null for no
+ * key, or one that could leave the path.
+ */
+export function keyAddress(
+  name: string,
+  path: string,
+  key: string,
+): string | null {
+  if (key === "" || !key.isWellFormed() || !path.includes("{key}")) return null;
+  if (path.split("?")[0]?.includes("{key}") && movesPath(key)) return null;
+  const encoded = encodeURIComponent(key).replace(
+    /[!'()*]/gu,
+    (mark) => `%${mark.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  const filled = appAddress(path.split("{key}").join(encoded));
+  return filled === null ? null : shellAddress(name, filled);
+}
+
 /** The hosts a browser reaches on this machine without https. */
 const LOCAL = /^(?:localhost|[a-z0-9-]+\.localhost|127\.0\.0\.1|\[::1\])$/u;
 

@@ -475,6 +475,32 @@ it("keeps the project's apps, and reads a catalog without any as before", () => 
     rmSync(root, { recursive: true, force: true });
   }
 });
+it("keeps what a table's row opens in an app, and nothing beside its app and name", () => {
+  const withOpen = (open: object) =>
+    load({
+      ...empty,
+      shell: {
+        ...empty.shell,
+        groups: [{ name: "Metrics Book", book: true, pages: ["guides/start"] }],
+      },
+      pages: [
+        {
+          ...guide,
+          sections: [{ blocks: [{ table: { rows: "shop.customer", open } }] }],
+        },
+      ],
+    });
+  const open = { app: "purchasing", name: "customer" };
+  expect(withOpen(open).pages[0]?.sections[0]?.blocks[0]?.table?.open).toEqual(
+    open,
+  );
+  for (const refused of [
+    { app: "purchasing" },
+    { name: "customer" },
+    { ...open, path: "//evil.example.com" },
+  ])
+    expect(() => withOpen(refused)).toThrow("rebuild the api image");
+});
 it("keeps an app's entries out of the shell's pages, and their places beside", () => {
   const root = mkdtempSync(join(tmpdir(), "mb_apps_shell_"));
   const load = (pages: unknown[]) => {

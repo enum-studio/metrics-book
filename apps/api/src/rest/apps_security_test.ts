@@ -44,6 +44,7 @@ import {
 import { appTokenLimiter, createApps, servedApps } from "../services/apps.js";
 import { liveColumns } from "../services/live-columns.js";
 import { notInTheFile, viewNotInTheFile } from "../services/live-files.js";
+import { heldOpens } from "../services/part-keys.js";
 import { createPageService } from "../services/pages.js";
 import { DEFAULT_UI, type Ui } from "../services/ui.js";
 import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
@@ -1513,6 +1514,38 @@ describe("a key column a run has tagged since the build", () => {
       const response = await token(tagged(["pii"]), ["buyer", "pii_reader"]);
       expect(response.status).toBe(200);
     });
+  });
+
+  it("leaves out what a table's row opens where its key may not leave", async () => {
+    const opening = (unmask?: string[]): ProjectApp[] => [
+      {
+        ...purchasing,
+        opens: {
+          product: {
+            path: "/products/{key}",
+            permission: "see_orders",
+            entity: "products.product_sku",
+            ...(unmask && { unmask }),
+          },
+        },
+      },
+    ];
+    const open = { app: "purchasing", name: "product" };
+    const table = { rows: "products.product_sku", columns: [], open };
+    const shown = async (apps: ProjectApp[], roles: string[]) => {
+      const [section] = await heldOpens(
+        unlinked(),
+        { ...reader, roles },
+        apps,
+        [{ blocks: [{ table }] }],
+      );
+      return section?.blocks[0]?.table;
+    };
+    const both = ["buyer", "pii_reader"];
+    expect(await shown(opening(["pii"]), both)).toHaveProperty("open", open);
+    expect(await shown(opening(), both)).not.toHaveProperty("open");
+    expect(await shown(opening(["pii"]), ["buyer"])).not.toHaveProperty("open");
+    expect(await shown([], both)).not.toHaveProperty("open");
   });
 
   it("holds a tile's keyed part as a table's, and not a part that takes no key", async () => {

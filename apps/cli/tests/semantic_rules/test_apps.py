@@ -563,6 +563,14 @@ def test_a_report_offers_no_action_of_an_app() -> None:
     assert "Remove approve_order from actions" in problem.suggestion
 
 
+def test_a_report_opens_no_entry_of_an_app_from_a_row() -> None:
+    write_files(APPS, listed(app(extra="    open: {app: purchasing, name: partner}\n")))
+    (problem,) = check_apps(SEMANTIC, read_repo(SEMANTIC))
+    assert (problem.code, problem.value) == ("pages.app_open", "purchasing")
+    assert "a report cannot open" in problem.rule
+    assert "Remove open" in problem.suggestion
+
+
 def test_a_report_reads_record_types_on_an_entity_or_a_metric_but_not_targets() -> None:
     write_files(
         Path("."),

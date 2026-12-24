@@ -15397,6 +15397,16 @@ reach an app's server (`apps/api/src/services/app-work.ts`, `app-holders.ts`).
   characters, marks that turn the direction of text, `://` or `www.`, beside the app's name. It names an entry of the app's
   `opens` and a key, never an address. Our link is built from the reviewed path. A
   key that could leave that path, however often it is decoded, is refused.
+- **A row that opens an app.** A table's `open` puts the row's key, one value of the entry's
+  `entity`, into our address of the app, which the shell then gives the app's page: the key
+  reaches the app's origin when the person presses the link, and not before. The path is the
+  reviewed file's, the key is one encoded segment, and one that could leave the path, however
+  often it is decoded, draws no link. The browser draws it for who holds the entry's
+  permission, never for a masked or empty key or a paused app. A tagged column leaves only
+  where `unmask` lists each tag and the reader sees it in the clear: `mb check` holds the
+  file to that, and the page's answer drops `open` where the tags the column carries now
+  say otherwise or cannot be read (`heldOpens`). The link gives no right: the app's backend
+  decides on the token what that person may see of that key.
 - **How much.** 10,000 open pieces an app (`MB_APP_OPEN_WORK`), held by one lock an app, 600
   sets and ends a minute (`MB_APP_WORK_PER_MINUTE`) and 60 reads of the people. Refused calls
   count too, and are counted before what they sent is read. `where` holds at most 2 KiB. Cerbos is asked about at most 1,000 people, 8 at a time, once a minute an app.

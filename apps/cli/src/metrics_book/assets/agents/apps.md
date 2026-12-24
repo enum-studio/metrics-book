@@ -9,7 +9,8 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
   declared reads, the listed record types, actions and pages, sends an action to the
   operation it targets, and shows the columns
   of `provides` in a page's table or tiles and its `views` as `app` blocks
-  (`mb help mixing`), and loads its `feeds` each hour. It takes the `work` that waits
+  (`mb help mixing`), links a table's row into an entry of `opens` (`open:`,
+  `mb help page-tables`), and loads its `feeds` each hour. It takes the `work` that waits
   for its people from the app's server, lists, counts and messages it, and answers the
   server who holds a permission.
   It checks every other contract and does not run it: `mb apps show <name>` marks

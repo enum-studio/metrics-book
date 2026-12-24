@@ -211,6 +211,14 @@ the rows behind its numbers still open. A drawn table (`draw`) does not offer it
 yet. One that listens and has `link` opens a row's page with `mb.open(key)`
 (`Anfra.block.open(key)` in the SDK) on the reader's own press.
 
+`open: {app: purchasing, name: supplier}` on a table makes a row's name a link
+into an app: the entry under `opens` in `apps/purchasing.yml`, with the row's key
+in its path. The entry's `entity` must be what `rows` are
+(`apps.open_entity`) and its path holds `{key}` (`apps.open_key`). It does not go
+beside `link`, `filter`, `draw` or a list of `rows` (`apps.open_conflict`). A
+reader without the entry's permission gets plain text, and so does a masked or
+empty key, a paused app and a printed, PDF or preview view.
+
 `breakdown: orders.city` lets a reader open a row and see its values of a finer
 dimension under it, with the same columns. In a list of `rows` it goes in the
 entry it belongs to. The row keeps its own number, and each part is the metric
