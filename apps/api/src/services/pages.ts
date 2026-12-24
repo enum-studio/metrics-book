@@ -1029,7 +1029,7 @@ export function createPageService({
     );
     if (sending.length > 0 && (await mayReadEveryones(authorizer, principal)))
       return "everyone";
-    const may = await mayRunEach(authorizer, principal, sending);
+    const may = await mayRunEach(authorizer, principal, sending, pages.actions);
     if (may.includes(true)) return "own";
     const { rows } = await pool
       .query<{ sent: boolean }>(
@@ -1070,7 +1070,7 @@ export function createPageService({
                   app.name === target.app && held.includes(target.permission),
               ),
           )
-        : await mayRunEach(authorizer, principal, offered);
+        : await mayRunEach(authorizer, principal, offered, pages.actions);
     const runnable = new Map(
       offered.flatMap((action, index) =>
         may[index] === true ? [[action.name, action] as const] : [],

@@ -33,11 +33,16 @@ export async function authorizeInChunks(
   return decisions.flat();
 }
 
-/** Which of these actions the caller may run, their data and their rows aside. */
+/**
+ * Which of these actions the caller may run, their data and their rows aside. An
+ * action with a choice from a read is theirs only with that read, looked up in
+ * `all`; a press is held to it whatever this says.
+ */
 export async function mayRunEach(
   authorizer: Authorizer,
   principal: Principal,
   actions: readonly CatalogAction[],
+  all: readonly CatalogAction[] = actions,
 ): Promise<boolean[]> {
   // Two operations may ask for one permission, and Cerbos takes each id once. The
   // project's own actions are asked apart, since an app's are asked something else.
@@ -47,13 +52,18 @@ export async function mayRunEach(
   >();
   const wanted = actions.map((action) => {
     if (onlyForPeople(principal, action)) return undefined;
-    const runs = runsOf(action);
-    const same = asked.get(runs) ?? new Map<string, AccessResource>();
-    asked.set(runs, same);
-    return runResources(action, principal).map((resource) => {
-      const key = `${resource.kind}\0${resource.id}`;
-      same.set(key, resource);
-      return { same, key };
+    const reads = action.fields.flatMap(({ options_from: from }) =>
+      from === undefined ? [] : all.filter((each) => each.name === from.action),
+    );
+    return [action, ...reads].flatMap((each) => {
+      const runs = runsOf(each);
+      const same = asked.get(runs) ?? new Map<string, AccessResource>();
+      asked.set(runs, same);
+      return runResources(each, principal).map((resource) => {
+        const key = `${resource.kind}\0${resource.id}`;
+        same.set(key, resource);
+        return { same, key };
+      });
     });
   });
   const allowed = new Map(

@@ -45,7 +45,8 @@ export function picksIn(
   for (const row of rows as Record<string, unknown>[]) {
     const key = textOf(row[value]);
     if (key !== "" && key.length <= 200 && !found.has(key))
-      found.set(key, textOf(row[label]) || key);
+      // A service's text: no control character is drawn.
+      found.set(key, textOf(row[label]).replaceAll(/\p{Cc}/gu, "") || key);
   }
   return [...found]
     .slice(0, 1000)
