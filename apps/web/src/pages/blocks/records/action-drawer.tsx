@@ -20,6 +20,7 @@ import {
 } from "../table/action-send";
 import { RecordList } from "./list";
 import { ActionField, fieldValues, textOf } from "./action-field";
+import { isLongText } from "./long-text";
 import {
   figure,
   isOver,
@@ -226,6 +227,8 @@ export function ActionDrawer({
       ]),
     );
   const [typed, setTyped] = useState<Record<string, string>>(given);
+  /** What stands in a filled field that is no number, once it was changed. */
+  const [edited, setEdited] = useState<Record<string, string>>({});
   // Also with no number field: a used-up count shows before the press.
   const limits = useQuery({
     ...limitsQuery(
@@ -375,6 +378,32 @@ export function ActionDrawer({
         : [[`Times left for ${whose}`, String(times)] as const]),
     ];
   };
+  /**
+   * What a filled field started from and what stands in it now, where the two
+   * differ. Numbers are compared as numbers and written whole.
+   */
+  const changeOf = (field: Action["fields"][number]) => {
+    const { name, type } = field;
+    const start = filled?.[name];
+    if (start === undefined) return null;
+    const number = type === "number";
+    // A box of several lines holds each break as one, a line holds none.
+    const held = isLongText(field)
+      ? start.replace(/\r\n?/gu, "\n")
+      : start.replace(/[\r\n]/gu, "");
+    const now = (number ? typed[name] : edited[name]) ?? held;
+    if (number ? now !== "" && Number(now) === Number(start) : now === held)
+      return null;
+    const said = (text: string) =>
+      text === ""
+        ? "empty"
+        : number
+          ? figure(Number(text), unitOf(name))
+          : type === "choice"
+            ? sentence(text)
+            : text;
+    return `${said(held)} to ${said(now)}`;
+  };
   const of = (term: string, name: string) =>
     numbers.length > 1 ? `${term} (${sentence(name).toLowerCase()})` : term;
   const changed = () => {
@@ -394,6 +423,7 @@ export function ActionDrawer({
   const another = () => {
     retry();
     setTyped(given());
+    setEdited({});
     setTurn(turn + 1);
   };
   const asking = write.isPending || (reads && state === "waiting");
@@ -581,7 +611,14 @@ export function ActionDrawer({
             ? "flex max-w-md flex-col gap-5"
             : "hidden"
         }
-        onChange={changed}
+        onChange={(event) => {
+          // The control that changed, not the form the handler stands on.
+          const box = event.target as EventTarget as HTMLInputElement;
+          const { name, value } = box;
+          if (filled?.[name] !== undefined)
+            setEdited((all) => ({ ...all, [name]: value }));
+          changed();
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter" && event.repeat) event.preventDefault();
         }}
@@ -653,7 +690,7 @@ export function ActionDrawer({
                   ? first
                   : tightest(limit) !== undefined ||
                     (alone && known?.more_rules === true)));
-            return (
+            const input = (
               <ActionField
                 key={name}
                 field={field}
@@ -719,6 +756,19 @@ export function ActionDrawer({
                       }
                 }
               />
+            );
+            if (filled?.[name] === undefined) return input;
+            const change = changeOf(field);
+            // One wrapper, changed or not: another would draw a new input.
+            return (
+              <div key={name} className="flex flex-col gap-1">
+                {input}
+                {change !== null && (
+                  <p className="text-meta break-words text-ink-secondary">
+                    {change}
+                  </p>
+                )}
+              </div>
             );
           })}
       </form>

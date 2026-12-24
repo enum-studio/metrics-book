@@ -36,6 +36,12 @@ const FILLS: Action = {
     { name: "comment", type: "text", max: 500 },
   ],
 };
+/** The same fields on an action with a handler, which asks for no confirm. */
+const HANDLED: Action = {
+  ...FILLS,
+  services: { crm: "CRM" },
+  target: { connection: "crm", handler: "approve_order" },
+};
 const TABLE = {
   ...INPUTS,
   columns: [...INPUTS.columns, "orders.note"],
@@ -66,10 +72,12 @@ const show = async ({
   answer = table(1234.5678, "Two pallets"),
   masked,
   loadedAt,
+  action = FILLS,
 }: {
   answer?: ReturnType<typeof table>;
   masked?: string[];
   loadedAt?: string;
+  action?: Action;
 } = {}) => {
   posted.length = 0;
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -83,7 +91,7 @@ const show = async ({
   const shell: Shell = { ...SHELL, apps: [APP] };
   const page = {
     ...PAGE,
-    actions: [FILLS],
+    actions: [action],
     sections: [{ blocks: [{ table: TABLE }] }],
     ...(loadedAt !== undefined && { data_freshness: fresh(loadedAt) }),
   };
@@ -133,6 +141,71 @@ const field = (name: string) => {
 };
 const submit = () =>
   panel().querySelector<HTMLButtonElement>("button[type=submit]");
+
+/** Types into a field as a person does, so that React hears of it. */
+const type = (name: string, value: string) =>
+  act(() => {
+    const box = field(name);
+    const prototype =
+      box instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(box, value);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    return Promise.resolve();
+  });
+/** What the panel says of changed values. */
+const changes = () =>
+  [...panel().querySelectorAll("form p")]
+    .map(({ textContent }) => textContent)
+    .filter((text) => text.includes(" to "));
+
+it("starts a handler action's fields from the row and says what changed", async () => {
+  await show({ action: HANDLED, answer: table(100, "Two pallets") });
+  await open();
+  expect(field("amount").value).toBe("100");
+  expect(field("comment").value).toBe("Two pallets");
+  expect(changes()).toEqual([]);
+  await type("amount", "120");
+  expect(changes()).toEqual(["100 to 120"]);
+  await press(submit());
+  await vi.waitFor(() => {
+    expect(posted).toEqual([
+      {
+        entity_key: "PO-1",
+        fields: { amount: 120, comment: "Two pallets" },
+        press_id: expect.any(String) as string,
+      },
+    ]);
+  });
+});
+
+it("says a changed number whole, and nothing once it is the same number again", async () => {
+  await show();
+  await open();
+  await type("amount", "1300.000125");
+  expect(changes()).toEqual(["1,234.5678 to 1,300.000125"]);
+  await type("amount", "1234.56780");
+  expect(changes()).toEqual([]);
+  await type("amount", "");
+  expect(changes()).toEqual(["1,234.5678 to empty"]);
+});
+
+it("says a changed text, and nothing once it is changed back", async () => {
+  await show({ answer: table(30, "Two pallets\r\nby Friday") });
+  await open();
+  await type("comment", "Checked");
+  expect(changes()).toEqual(["Two pallets\nby Friday to Checked"]);
+  await type("comment", "Two pallets\nby Friday");
+  expect(changes()).toEqual([]);
+});
+
+it("says nothing of a field the row left empty", async () => {
+  await show({ answer: table(30, null) });
+  await open();
+  await type("comment", "Checked");
+  expect(changes()).toEqual([]);
+});
 
 it("starts the fields from the row and posts what stands in them", async () => {
   await show();

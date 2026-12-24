@@ -31,7 +31,7 @@ const exactNumber = (text: string) => {
 };
 
 /**
- * What an app action's panel starts with from a row, by `fill` of its table
+ * What an action's panel starts with from a row, by `fill` of its table
  * (D5): the text of each field it names a column for, as the row holds it. A
  * masked, withheld or empty value is left out, so its field stands empty, and
  * so is one the field cannot take.

@@ -1072,7 +1072,7 @@ function SplitTable({
                 viewer: privateViewer,
                 ...(appVersion !== undefined && { appVersion }),
                 filled:
-                  "app" in entry.target
+                  "app" in entry.target || "handler" in entry.target
                     ? rowFill({
                         fill: inputs["fill"],
                         action: entry,
