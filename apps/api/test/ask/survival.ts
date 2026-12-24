@@ -77,6 +77,7 @@ function other(domain: string, things: readonly string[]) {
     ["this period", "over time", "by team"].map((view, v) => ({
       page: { path: `${domain}/${String(at)}`, title: `${domain} ${thing}s` },
       place: `0.${String(v)}`,
+      key: "0123456789ab",
       section: `${thing}s ${view}`,
       name: `${thing}s ${view}`,
       kind: ["kpi_tiles", "trend", "table"][v] ?? "table",

@@ -3132,10 +3132,17 @@ export interface components {
       }[];
       /** @description What to rate, for found, made and none. */
       id?: string;
+      /** @description With page and place, what a link to a found block carries. */
+      key?: string;
       /** @enum {string} */
       limit?: "person_month" | "project_month" | "project_day";
       /** @description Metrics worth opening, as dataset.metric. */
       open?: string[];
+      /** @description The press that puts a found block on its choice: the split, and the name it goes by in the page's address. */
+      opens?: {
+        key: string;
+        split: string;
+      };
       /**
        * @description found: a block a page has. made: a new block. none: the data cannot answer. limit and in_flight: nothing was sent. The rest: the assistant did not answer.
        * @enum {string}

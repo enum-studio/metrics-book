@@ -7,12 +7,17 @@ import type { Answer, Gap } from "./build.js";
 export const PART = "This answers only part of your question.";
 export const NONE = "Your data cannot answer this.";
 
-/** One thing that is missing. */
-export function sentenceOf({ code, metric, field, typed }: Gap): string {
-  if (code === "not_measured")
+/** One thing that is missing; `nothing` where no block is shown at all. */
+export function sentenceOf(
+  { code, metric, field, typed }: Gap,
+  nothing = false,
+): string {
+  if (code === "not_measured") {
+    if (nothing) return "What you asked for is not measured.";
     return metric === undefined
       ? "Part of what you asked for is not measured."
       : `What you asked for is not measured. This shows ${metric} instead.`;
+  }
   if (code === "not_split_by") {
     const by = field ?? "what you asked";
     return metric === undefined
@@ -46,6 +51,6 @@ export function bannerOf(answer: Pick<Answer, "outcome" | "gaps">) {
   if (!none && said.length === 0) return null;
   return {
     heading: none ? NONE : PART,
-    lines: [...new Set(said.map(sentenceOf))],
+    lines: [...new Set(said.map((gap) => sentenceOf(gap, none)))],
   };
 }

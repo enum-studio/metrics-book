@@ -31,6 +31,7 @@ const metrics = [
 const block: ListBlock = {
   page: { path: "management/overview", title: "Overview" },
   place: "0.1",
+  key: "0123456789ab",
   section: "This week",
   name: "Sales by channel",
   kind: "table",
@@ -293,9 +294,41 @@ describe("resolve, a block a page has", () => {
       outcome: "found",
       page: "management/overview",
       place: "0.1",
+      key: "0123456789ab",
       filters: [],
       gaps: [],
     });
+    expect(ask(shown())).not.toHaveProperty("opens");
+  });
+
+  it("carries the press that puts it on the split it chose", () => {
+    const opens = { split: "orders.country", key: "table.orders.by" };
+    const pressed = renderList(
+      [
+        {
+          ...block,
+          buttons: ["orders.channel", "orders.country"],
+          choices: [
+            {
+              label: "Channel",
+              field: "orders.channel",
+              splitLabel: "Channel",
+            },
+            {
+              label: "Market",
+              field: "orders.country",
+              splitLabel: "Country",
+              opens,
+            },
+          ],
+        },
+      ],
+      metrics,
+    );
+    const at = (choice: string | null) =>
+      resolve(shown({ choice }), pressed, "sales by country", project);
+    expect(at("c2")).toMatchObject({ choice: "orders.country", opens });
+    expect(at(null)).not.toHaveProperty("opens");
   });
 
   it("sets the page's filter to a typed value", () => {

@@ -36,4 +36,14 @@ describe("the sentences of an answer", () => {
       bannerOf({ outcome: "none", gaps: [{ code: "something_else" }] }),
     ).toEqual({ heading: NONE, lines: [] });
   });
+
+  it("says that none of it is measured where nothing is shown", () => {
+    const gaps = [{ code: "not_measured" as const }];
+    expect(bannerOf({ outcome: "none", gaps })?.lines).toEqual([
+      "What you asked for is not measured.",
+    ]);
+    expect(bannerOf({ outcome: "made", gaps })?.lines).toEqual([
+      "Part of what you asked for is not measured.",
+    ]);
+  });
 });

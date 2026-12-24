@@ -1,4 +1,5 @@
 import type { CatalogPage } from "../access/page-catalog.js";
+import type { Opens } from "../services/block-opens.js";
 import {
   type AskList,
   type ListBlock,
@@ -65,8 +66,11 @@ export type Answer = { gaps: Gap[]; open: string[] } & (
       outcome: "found";
       page: string;
       place: string;
+      key: string;
       /** The field a reader's split button is set to. */
       choice: string | null;
+      /** The press that sets it, where the block offers one. */
+      opens?: Opens;
       /** Page filters set to what was typed. */
       filters: Filter[];
     } & Read)
@@ -317,6 +321,9 @@ export function resolve(
     const choice =
       reply.choice === null ? undefined : refs.choices.get(reply.choice);
     if (reply.choice !== null && choice?.block !== reply.block) return none();
+    const opens = block.choices.find(
+      ({ field }) => field === choice?.field,
+    )?.opens;
     const own = [...refs.metrics]
       .filter(([, metric]) => block.metrics.includes(metricKey(metric)))
       .map(([ref]) => ref);
@@ -366,7 +373,9 @@ export function resolve(
       outcome: "found",
       page: block.page.path,
       place: block.place,
+      key: block.key,
       choice: choice?.field ?? null,
+      ...(opens && { opens }),
       filters,
       ...read,
       values,
