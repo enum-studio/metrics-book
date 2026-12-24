@@ -11,7 +11,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from action_lane_security_test import enqueue, pause
+from action_lane_security_test import enqueue, pause, stand_by
 from handler_lane_security_test import CREDENTIALS, HANDLER, answers, crm
 from sync_sender_security_test import (
     Receiver,
@@ -498,7 +498,10 @@ def test_what_changed_while_it_waited_ends_it(
         if ends == "paused":
             pause(connection, "crm")
         else:
-            connection.execute("delete from access_assignment")
+            stand_by(connection)
+            connection.execute(
+                "delete from access_assignment where accepted_user_id='action_fixture'"
+            )
         assert not run(connection, root, send_id)
     assert stands(connection, send_id) == ("failed", ends, 1)
     assert one(

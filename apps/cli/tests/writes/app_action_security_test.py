@@ -88,7 +88,7 @@ def test_a_label_and_a_target_are_a_whole_action(root: Path) -> None:
         ("roles", ["buyer"], "has no roles"),
         ("roles", "everyone", "has no roles"),
         ("entity", "orders.order_id", "has no entity"),
-        ("reads", ["orders"], "unknown key"),
+        ("reads", ["orders"], "reads is written from_row"),
         ("uses", ["approve_order"], "do not belong"),
         ("does", "read", "do not belong"),
         ("limits", {"calls": 3}, "do not belong"),
@@ -465,6 +465,50 @@ def write_submit_policy(root: Path, name: str, expr: str) -> None:
     )
 
 
+def write_desk_suite(root: Path, name: str, desk: str) -> None:
+    """The policy's own test, with a person it lets in and one it refuses."""
+    answers = {"let_in": "EFFECT_ALLOW", "refused": "EFFECT_DENY"}
+    write(
+        root,
+        f"access/tests/{name}_test.yaml",
+        {
+            "name": name,
+            "principals": {
+                who: {
+                    "id": who,
+                    "roles": ["buyer"],
+                    "attr": {
+                        "principal_kind": "person",
+                        "desks": [desk] if who == "let_in" else [],
+                    },
+                }
+                for who in answers
+            },
+            "resources": {
+                "order": {"kind": "action", "id": "order", "policyVersion": name}
+            },
+            "tests": [
+                {
+                    "name": "Each answer",
+                    "input": {
+                        "principals": [*answers],
+                        "resources": ["order"],
+                        "actions": ["submit"],
+                    },
+                    "expected": [
+                        {
+                            "principal": who,
+                            "resource": "order",
+                            "actions": {"submit": answer},
+                        }
+                        for who, answer in answers.items()
+                    ],
+                }
+            ],
+        },
+    )
+
+
 def can_approve(*args: str) -> dict[str, Any]:
     command = ["actions", "can", "approve_order", "--role", "buyer", *args]
     said: dict[str, Any] = json.loads(
@@ -478,6 +522,7 @@ def test_can_asks_the_permissions_own_policy_too(
 ) -> None:
     write(root, "apps/purchasing.yml", permitted(policy="own_desk"))
     write_desk_policy(root, "own_desk", "north")
+    write_desk_suite(root, "own_desk", "north")
     [action] = [
         each
         for each in json.loads(page_catalog_json(root))["actions"]

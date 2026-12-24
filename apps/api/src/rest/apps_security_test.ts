@@ -930,9 +930,10 @@ describe("who gets none", () => {
     ];
     for (const person of [suspended, out, moved])
       expect((await ask(person)).status).toBe(200);
-    await migrator.query('update "user" set banned=true where id=$1', [
-      suspended.id,
-    ]);
+    await migrator.query(
+      "update \"user\" set banned=true,ban_reason='Test suspension' where id=$1",
+      [suspended.id],
+    );
     await migrator.query("delete from session where user_id=$1", [out.id]);
     for (const [person, status] of [
       [suspended, 403],
@@ -982,8 +983,13 @@ describe("a permission with a policy of its own", () => {
     const target = withApps([narrowed]);
     const answer = await body(await ask(buyer, {}, target.app));
     expect(answer.permissions).toEqual(["edit_orders"]);
-    const { apps: shown } = (await shell(buyer.cookie, target.app)).answer;
-    expect(shown).toBeUndefined();
+    // They hold another permission, so a page may still show the app's views.
+    const { groups, apps: shown } = (await shell(buyer.cookie, target.app))
+      .answer;
+    expect(shown).toMatchObject([
+      { permissions: ["edit_orders"], screens: [] },
+    ]);
+    expect(groups.flatMap(({ pages }) => pages)).toEqual([]);
   });
 });
 
