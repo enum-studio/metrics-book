@@ -315,9 +315,7 @@ function DeliveryHistory({
                 ...(showRecovery
                   ? [
                       entry.status === "failed" ? (
-                        <span>
-                          The sync's code owner can see why it failed.
-                        </span>
+                        <span>Ask the sync's code owner why.</span>
                       ) : null,
                     ]
                   : []),

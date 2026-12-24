@@ -21,6 +21,15 @@ HEADER = """\
    "dark". */
 @layer mb.tokens, mb.kit;
 """
+# The kit stills a menu's shadow in dark under the block frame's `.dark`; an app
+# says dark with data-theme, or lets the system say it.
+MENUS = ":is(.mb-menu, .mb-tooltip) {{ box-shadow: none; }}"
+DARK_MENUS = [
+    f'  :root[data-theme="dark"] {MENUS.format()}',
+    "  @media (prefers-color-scheme: dark) {",
+    f"    :root:not([data-theme]) {MENUS.format()}",
+    "  }",
+]
 # A token that moves something, stilled for a reader who asks for less motion.
 MOTION = ("--mb-duration-short", "--mb-duration-medium")
 
@@ -36,12 +45,14 @@ def _rule(selector: str, values: Mapping[str, str], indent: str) -> list[str]:
 def _tokens(by_mode: Mapping[str, Mapping[str, str]]) -> list[str]:
     """The first mode on the root; a project with both has its dark values under
     data-theme="dark" and, until a theme is set, under the system's dark."""
-    first = by_mode.get("light") or by_mode["dark"]
-    lines = _rule(":root", first, "  ")
+    mode = "light" if "light" in by_mode else "dark"
+    first = by_mode[mode]
+    lines = _rule(":root", {"color-scheme": mode, **first}, "  ")
     dark = by_mode.get("dark")
     if "light" in by_mode and dark is not None:
         differs = {
-            name: value for name, value in dark.items() if first.get(name) != value
+            "color-scheme": "dark",
+            **{n: value for n, value in dark.items() if first.get(n) != value},
         }
         lines += _rule(':root[data-theme="dark"]', differs, "  ")
         lines += [
@@ -72,5 +83,6 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes], palette: Palette)
             lines += font_face(shipped.face, unicode_range=shipped.unicode_range)
     lines += ["@layer mb.tokens {", *_tokens(by_mode), "}"]
     kit = [f"  {line}" if line else "" for line in block.css().splitlines()]
-    lines += ["@layer mb.kit {", *kit, "}"]
+    dark = DARK_MENUS if "dark" in by_mode and "light" in by_mode else []
+    lines += ["@layer mb.kit {", *kit, *dark, "}"]
     return "\n".join(lines) + "\n"

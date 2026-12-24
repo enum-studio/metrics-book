@@ -5,16 +5,18 @@ from pathlib import Path
 
 import yaml
 
+from metrics_book.brand import Settings
 from metrics_book.brand.app_css import stylesheet
+from metrics_book.brand.look import VARIANTS
 from metrics_book.dev.brand_image import checked_brand
 
 CORE = Path(__file__).resolve().parents[4]
 PROMISE = yaml.safe_load((CORE / "packages/kit/promise.yml").read_text())
 
 
-def built(root: Path = CORE / "examples/ecommerce") -> str:
-    brand = checked_brand(root)
-    css = stylesheet(brand.settings, brand.files, brand.colours)
+def built(settings: Settings | None = None) -> str:
+    brand = checked_brand(CORE / "examples/ecommerce")
+    css = stylesheet(settings or brand.settings, brand.files, brand.colours)
     return re.sub(r"/\*.*?\*/", "", css, flags=re.S)
 
 
@@ -25,8 +27,13 @@ def layer(css: str, name: str) -> str:
 
 
 def classes(css: str) -> set[str]:
-    named = re.sub(r'url\([^)]*\)|"[^"]*"', "", css)
-    return set(re.findall(r"(?<![0-9A-Za-z_])\.([A-Za-z][\w-]*)", named))
+    """Every class of the layer's selectors, `.mb-button.primary` for both."""
+    named = re.sub(r'url\([^)]*\)|"[^"]*"', "", css[css.index("{") :])
+    return set(re.findall(r"\.([A-Za-z_][\w-]*)", named))
+
+
+def declared(css: str) -> set[str]:
+    return set(re.findall(r"(--mb-[a-z0-9-]+):", layer(css, "mb.tokens")))
 
 
 def test_app_css_holds_the_promised_names_and_no_other() -> None:
@@ -37,14 +44,28 @@ def test_app_css_holds_the_promised_names_and_no_other() -> None:
     # an app's.
     assert classes(kit) - {"dark"} == promised
     assert set(re.findall(r"\[(data-[a-z-]+)", kit)) == set(PROMISE["attributes"])
-    declared = re.findall(r"(--mb-[a-z0-9-]+):", layer(css, "mb.tokens"))
-    assert set(declared) == set(PROMISE["tokens"])
+    assert declared(css) == set(PROMISE["tokens"])
+
+
+def test_a_look_with_every_choice_adds_only_the_listed_tokens() -> None:
+    settings = dict(checked_brand(CORE / "examples/ecommerce").settings)
+    fonts = dict(settings["fonts"])
+    fonts["headings"] = "large"
+    fonts["labels"] = {**fonts["labels"], "kpi_case": "upper"}
+    components = {
+        name: {key: options[-1] for key, options in keys.items()}
+        for name, keys in VARIANTS.items()
+    }
+    components["section_titles"] |= {"numbered": True, "rule": False}
+    every = built({**settings, "fonts": fonts, "components": components})
+    assert declared(every) == {*PROMISE["tokens"], *PROMISE["tokens_when_chosen"]}
 
 
 def test_the_tokens_touch_the_root_alone_and_follow_the_theme() -> None:
     tokens = layer(built(), "mb.tokens")
     selectors = {
-        each.strip() for each in re.findall(r"^\s*([^@\s][^{]*)\{", tokens, flags=re.M)
+        each.strip()
+        for each in re.findall(r"^\s*([^@{};\s][^{};]*)\{", tokens, flags=re.M)
     }
     assert selectors == {
         ":root",

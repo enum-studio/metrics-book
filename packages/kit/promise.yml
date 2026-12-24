@@ -44,6 +44,7 @@ classes:
 # Beside one of the classes above: a button's kind.
 modifiers:
   - destructive
+  - pill
   - primary
 # Inside mb-trend, on the parts of its drawing.
 trend:
@@ -163,3 +164,21 @@ tokens:
   - "--mb-warning-soft"
   - "--mb-worse"
   - "--mb-worse-soft"
+# There only when the project's look chooses them: give each a fallback.
+tokens_when_chosen:
+  - "--mb-label-case-kpi"
+  - "--mb-leading-section"
+  - "--mb-radius-table"
+  - "--mb-section-rule"
+  - "--mb-selected-ground"
+  - "--mb-selected-ink"
+  - "--mb-shadow-table"
+  - "--mb-table-head"
+  - "--mb-table-ink"
+  - "--mb-table-label"
+  - "--mb-table-row"
+  - "--mb-table-weight"
+  - "--mb-type-page"
+  - "--mb-type-section"
+  - "--mb-weight-heading"
+  - "--mb-weight-kpi"

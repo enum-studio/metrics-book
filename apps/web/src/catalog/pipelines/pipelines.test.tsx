@@ -750,7 +750,7 @@ it("explains a refused sync, its mapping with tags, its deliveries and how it is
   const deliveries = text('main section[aria-label="Delivery history"] table');
   expect(deliveries).toContain("Discard preview");
   expect(deliveries).toContain("2,339");
-  expect(deliveries).toContain("can see why it failed");
+  expect(deliveries).toContain("Ask the sync's code owner why");
   const safe = text('section[aria-labelledby="sync-kept-safe"]');
   expect(safe).toContain(
     "Cerbos decides it before any row is read, and the audit log records it.",

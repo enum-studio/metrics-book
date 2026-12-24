@@ -288,7 +288,7 @@ async function page(initial = "/goals") {
   return router;
 }
 
-it("names the plan file and mb check when no plan is available", async () => {
+it("says in plain words how a plan is added when there is none", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(() =>

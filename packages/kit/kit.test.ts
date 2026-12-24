@@ -45,6 +45,20 @@ describe("kit.css", () => {
   });
 
   it("styles no bare element, so an app that links it loses nothing", () => {
+    type Part = {
+      type: string;
+      kind?: string;
+      name?: string;
+      selectors?: Part[][];
+    };
+    // A class of the kit's in the selector, or in every arm of an :is/:where.
+    const held = (selector: Part[]): boolean =>
+      selector.some(
+        (part) =>
+          (part.type === "class" && part.name?.startsWith("mb-")) ||
+          (["is", "where"].includes(part.kind ?? "") &&
+            part.selectors?.every(held)),
+      );
     const bare: string[] = [];
     transform({
       filename: "kit.css",
@@ -53,7 +67,7 @@ describe("kit.css", () => {
         Rule: {
           style(rule) {
             for (const selector of rule.value.selectors)
-              if (!JSON.stringify(selector).includes('"name":"mb-'))
+              if (!held(selector as unknown as Part[]))
                 bare.push(JSON.stringify(selector));
           },
         },
