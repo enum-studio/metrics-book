@@ -300,8 +300,10 @@ def test_a_shot_that_never_settles_says_what_it_saw(
     )
     drawing.policy = SimpleNamespace(own=True, blocked=[])  # type: ignore[assignment]
     drawing.thrown.append("ReferenceError: nothing is not defined")
-    with pytest.raises(ValueError, match=r"^preview_did_not_settle$") as raised:
+    # `match` would read the note as well, and the code must stand alone.
+    with pytest.raises(ValueError) as raised:
         drawing.settled(page, float)
+    assert str(raised.value) == "preview_did_not_settle"
     saw = drawing.thrown[0]
     assert "a drawing's frame absent; 0 links and buttons" in saw
     assert "the project drawing expected; 1 script errors" in saw

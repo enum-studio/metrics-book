@@ -100,6 +100,8 @@ const deps = {
     change: unreachable,
     list: unreachable,
     passwordLink: unreachable,
+    pauses: unreachable,
+    setPaused: unreachable,
   },
   myMetrics: unreachable,
   goals: unreachable,
@@ -826,6 +828,8 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/admin/access/changes",
   "/api/v1/admin/access/invitations",
   "/api/v1/admin/access/password-links",
+  "/api/v1/admin/access/pauses",
+  "/api/v1/admin/access/pauses/:kind/:name",
   "/api/v1/admin/access/actions",
   "/api/v1/admin/access/roles",
   "/api/v1/admin/people/:id/access",
@@ -1076,7 +1080,10 @@ describe("every REST endpoint", () => {
     // /api/v1/me/work, what waits for the person asking. The walk above proves
     // each refuses without a credential, and rest/app-work_security_test.ts which
     // account may call the first two and who sees what in the third.
-    expect(paths.size).toBe(162);
+    // 164: /api/v1/admin/access/pauses and one name of it, the apps and connections
+    // a person can pause. The walk above proves they refuse without a credential,
+    // and rest/pauses_security_test.ts who may read and who may change them.
+    expect(paths.size).toBe(164);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",

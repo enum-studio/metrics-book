@@ -445,6 +445,40 @@ def test_a_send_of_a_suspended_person_ends_and_the_next_one_leaves(
         assert len(transport.requests) == 1
 
 
+def pause(connection: Connection, name: str) -> None:
+    connection.execute(
+        "insert into paused(name,paused_by) values (%s,'operator')", (name,)
+    )
+
+
+def test_a_send_to_a_paused_connection_ends_unsent_and_the_next_one_leaves(
+    tmp_path: Path, database, transport: Receiver
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    credentials = {descriptor.secret_name: TOKEN}
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        waiting = enqueue(connection, descriptor.digest)
+        # Another name holds nothing back.
+        pause(connection, "other")
+        pause(connection, "crm")
+        try:
+            assert not deliver_pending(connection, root, waiting, credentials)
+            assert transport.requests == []
+            assert connection.execute(
+                "select s.status,s.reason,g.consumed_at from action_send s "
+                "join action_send_grant g on g.send_id=s.id where s.id=%s",
+                (waiting,),
+            ).fetchone() == ("failed", "paused", None)
+            assert next_pending(connection) is None
+            connection.execute("delete from paused where name='crm'")
+            following = enqueue(connection, descriptor.digest)
+            assert deliver_pending(connection, root, following, credentials)
+            assert len(transport.requests) == 1
+        finally:
+            connection.execute("delete from paused")
+
+
 @pytest.mark.parametrize("change", ["origin", "removed"])
 def test_changed_connection_fails_closed_without_starving_queue(
     tmp_path: Path, database, transport: Receiver, change: str

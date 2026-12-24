@@ -13,6 +13,11 @@ import {
   passwordLinkBody,
   passwordLinkResult,
 } from "../services/password-links.js";
+import {
+  pauseBody,
+  pauseResult,
+  pausesResult,
+} from "../services/access-pauses.js";
 import { z } from "zod";
 import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
 import { connectionList, revokedConnection } from "../admin/shapes.js";
@@ -35,6 +40,9 @@ callers(
   "own_sign_in",
   "change_access",
   "issue_password_link",
+  "list_access_pauses",
+  "pause_access",
+  "resume_access",
   "list_access_assignments",
   "list_access_invitations",
   "list_people",
@@ -371,6 +379,92 @@ export function accessManagementRoutes(
       },
     ),
   );
+  routes.get(
+    "/admin/access/pauses",
+    describeAdmin(
+      "list_access_pauses",
+      "List what can be paused, and what is",
+      200,
+      async (c) => {
+        c.header("cache-control", "no-store");
+        const principal = await authenticate(c, resource);
+        return (
+          credentialRefusal(c, principal) ??
+          answer(c, async () =>
+            c.json(await services.pauses(principal, c.get("requestId"))),
+          )
+        );
+      },
+      {
+        response: pausesResult,
+        description: `${description} Every app and connection of the project's files, with who paused it, when and why, or null. waiting counts the sends still pending that a pause ends as not sent: for a connection its own and those of every handler action that may call it, and 0 for an app. A connection also says the host its file points at and the labels of the actions that go through it.`,
+      },
+    ),
+  );
+  for (const [method, operation, doc, hold] of [
+    ["put", "pause_access", "Pause an app or a connection", true],
+    ["delete", "resume_access", "Resume an app or a connection", false],
+  ] as const)
+    routes[method](
+      "/admin/access/pauses/:kind/:name",
+      describeAdmin(
+        operation,
+        doc,
+        200,
+        async (c) => {
+          c.header("cache-control", "no-store");
+          const principal = await authenticate(c, resource);
+          return (
+            credentialRefusal(c, principal) ??
+            crossSite(c) ??
+            answer(c, async () => {
+              let body: unknown = {};
+              const text = hold ? await c.req.text() : "";
+              try {
+                if (text !== "") body = JSON.parse(text);
+              } catch (error) {
+                if (!(error instanceof SyntaxError)) throw error;
+                body = null;
+              }
+              return c.json(
+                await services.setPaused(
+                  principal,
+                  c.get("requestId"),
+                  c.req.param("kind") ?? "",
+                  c.req.param("name") ?? "",
+                  hold,
+                  body,
+                ),
+              );
+            })
+          );
+        },
+        {
+          response: pauseResult,
+          ...(hold && { body: pauseBody.optional() }),
+          scope: ACCESS_WRITE_SCOPE,
+          description: `${description} ${
+            hold
+              ? "The body is optional: a reason, which only those who manage access read and the audit keeps. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told and its feeds are not read. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on."
+              : "What a pause ended stays ended, and an app's open work is listed again."
+          } One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.`,
+          parameters: [
+            {
+              in: "path",
+              name: "kind",
+              required: true,
+              schema: { type: "string", enum: ["app", "connection"] },
+            },
+            {
+              in: "path",
+              name: "name",
+              required: true,
+              schema: { type: "string" },
+            },
+          ],
+        },
+      ),
+    );
   for (const [path, invitations, doc] of [
     ["assignments", false, "List role assignments"],
     ["invitations", true, "List open access invitations"],

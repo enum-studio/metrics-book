@@ -24,6 +24,7 @@ import { auditedRead } from "./audited-read.js";
 import { AdmissionFull } from "./bounded-pool.js";
 import { count, unrecorded } from "./counted.js";
 import { type DeadlinedPool, deadlinedPool } from "./deadlined-pool.js";
+import { refusePausedApp } from "./pauses.js";
 import { constraintOf } from "./pins.js";
 import {
   APP_MESSAGE_LIMIT,
@@ -448,6 +449,7 @@ export function createAppWork({
         ))
       )
         throw notFound("app_not_found");
+      await refusePausedApp(pool, app);
       const { answer, rows } = await work(app, async () => {
         allowed = true;
         await recordOf(call, allowed, "decided");

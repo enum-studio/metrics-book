@@ -11914,6 +11914,8 @@ outside the operator context.
 Attribution and file modes do not isolate processes running as the same
 trusted user. A database restore can
 restore revoked grants; the operator reviews access before reopening traffic.
+It also brings back running what was paused after the backup, so the operator
+checks the pauses then too (`mb access pauses`).
 The design lists changed security-test subjects and the replacements that need
 Martin's explicit approval under rule 13. No assertion changes in this issue.
 
@@ -15235,6 +15237,9 @@ reach an app's server (`apps/api/src/services/app-work.ts`, `app-holders.ts`).
   name that holds one, and such a person, or one with no name, is `Unnamed person`. This is
   the one place a service account is given a list of names. Setting work never says whether
   a named person exists, is suspended or may see it.
+- **A paused app.** The three routes answer its account 409 `apps.paused`, after the check that
+  the app is its own. Its work is left out by `app_work_waiting` itself, so out of the list, the
+  count and the decision on a message that leaves.
 - **Who sees a piece.** It is worked out when a person looks, from their roles and values of
   that moment, and a title and a count follow one rule: it is for them, they hold the
   permission of what it opens, and that of the screen its work stands on. `where` takes only
@@ -15302,6 +15307,54 @@ Tests: `rest/app-work_security_test.ts`, `rest/app-work-messages_security_test.t
 `http/cookie-header_security_test.ts`, `auth/sign-in_security_test.ts`,
 `auth/auth_security_test.ts`, `auth/impersonation_security_test.ts`,
 `http/public-paths_security_test.ts` and `spa/spa_security_test.ts` (api).
+
+### Pausing an app or a connection
+
+A pause is the quick stop for an app or an outside service that may be taken over, without a
+deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migration
+`0163_paused.sql`).
+
+- **Who may.** The credential rule of every access change: a person's own browser session, or
+  their `mb` login with `access:write` for at most an hour. Not an assistant, a service account
+  or somebody viewing as another. Cerbos decides, and `access_pause` checks the session again.
+- **What holds it.** The table `paused`. The api, jobs and backup roles may only read it, and
+  constraints refuse a name no file can have. Each change writes one `audit_event` row in its
+  transaction, or does not happen.
+- **What it reveals.** Nothing to who may not open the app: they get the answer of an unknown
+  app, and the navigation leaves it out. A paused connection is named only to who may run the
+  action on that row. The navigation and an action's refusal tell a person who made the pause,
+  by display name and no more, also to a client that acts for that person. No name goes to an
+  app's page or server, a service account or a script in a frame:
+  `apps.paused` never holds one, since the web app hands it on to the app's page, a service
+  account's refusal has none, and the web app takes it out of what a custom block or an HTML app
+  is told. A sign-in without a name stores the address as one, so a name holding `@` is said as
+  an administrator. The address and the reason are read
+  only under the `pauses` route and `access_pause`, both Cerbos's `admin` actions, and from the
+  audit log. The query that tells others reads neither.
+- **The reason** is text a person typed, shown in a terminal and in Access. The table refuses
+  more than one line: control characters, line and paragraph separators and marks that turn
+  the direction of text.
+- **An app.** No token, no work, no people, no reads, no call for its feeds: the job asks again
+  before each page and before the load. Without an answer from Postgres the token route signs
+  nothing.
+- **A connection.** `action_send_take` refuses a queued send before it spends the grant, so a
+  sender that is wrong or taken over gets no authorized send from it. `action_send_pause`, which
+  the sender calls for a handler's further connections, can only end a send, and only for a name
+  that is paused.
+- **After a restore** what was paused at the backup is still paused. A pause made later is lost,
+  and what it stopped runs again, so the operator checks the pauses before reopening traffic
+  (`docs/operations/backup-restore.md`).
+
+Residual risks:
+
+- A token given just before the pause works at the app for the rest of its minute, and what the
+  app does with its own sessions is its own.
+- A send already on its way is not stopped. A handler's further connection that is paused in the
+  moment between the sender's check and the take is still called by that one run.
+- A sender that is taken over holds the secrets of its connections and could call them without the
+  database. Revoke the secret at the service as well.
+- A pause does not take away what the app's service account may query as an account. Revoke its
+  key for that.
 
 ## Page layouts, 23 December 2026
 

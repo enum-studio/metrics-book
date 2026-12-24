@@ -320,11 +320,18 @@ A send may wait ten minutes, and in that time the order may close or the person 
 market. So a send of an action with `policy`, or with a field that has `within`, needs a
 **release**: the sender asks for it, the api asks the same questions again with the person's
 roles and values of that moment, and releases the send for 30 seconds or ends it
-(`access_changed`).
+(`access_changed`, or `paused` while a connection it uses is
+[paused](../specs/2026-12-23-apps-and-their-contracts.md)).
 
 - **The database holds it back, not the api.** `action_send_take` gives no such send to the
   sender without a live release, so an api that is down or slow sends nothing. The send ends
   after its ten minutes (`grant_expired`).
+- **A pause is held in the same place.** `action_send_take` ends a send whose connection stands
+  in `paused` before it spends the grant, so no sender can leave it out. It knows the send's own
+  connection alone. The others a handler may call are in its file, so the sender names them to
+  `action_send_pause` just before the take. That function can only end a send, and only when one
+  of the names is paused. A pause between that call and the take, of such a further connection,
+  does not stop that one send.
 - **An outage is no refusal.** Only a known refusal ends a send: not found, a masked field or
   a row rule. When Cerbos or Postgres does not answer, the warehouse cannot run the read, or
   the api runs with row rules that are not published yet, the send stays and the sender asks

@@ -153,6 +153,8 @@ describe("the OpenAPI document as a published contract", () => {
     for (const id of [
       "change_access",
       "issue_password_link",
+      "pause_access",
+      "resume_access",
       "change_team_curation",
       "list_connections",
       "revoke_connection",

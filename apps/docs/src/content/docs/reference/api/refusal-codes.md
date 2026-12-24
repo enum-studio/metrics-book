@@ -27,6 +27,7 @@ An ambiguous name lists only visible candidates.
 | `access.password_no_assignment` | 409 | Invite the address first with `mb access invitations create --email ADDRESS --provider password --role viewer`. |
 | `access.password_other_provider` | 409 | Let the person sign in with their own provider, or ask a maintainer to move them to password sign-in. |
 | `access.password_sign_in_off` | 409 | Add `password` to `sign_in.providers` in `stack.yml`, then review, build and deploy. |
+| `access.pause_not_found` | 404 | Name an app or a connection of the project; `mb access pauses` lists both. |
 | `access.person_required` | 403 | Budgets are set by a person's own sign-in: run `mb login` with your own account. |
 | `access.scope_required` | 403 | Sign in again with the `access:write` scope, as `suggestion` shows (`mb login --scopes access:write --url ...`). |
 | `access.self_suspend` | 409 | Ask another admin to suspend this person. |
@@ -40,6 +41,7 @@ An ambiguous name lists only visible candidates.
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
 | `actions.outcome_unknown` | 500 | The record write may have been saved. Look at the row and its history before you send it again. |
 | `actions.outside_within` | 403 | Send one of your own values, which `rule` lists. When you have none, ask whoever manages access for one. |
+| `actions.paused` | 409 | Nothing was sent. Ask whoever manages access when the connection in `value` is resumed, then press again. |
 | `actions.press_id_required` | 400 | Send `press_id`, a new UUID for each press, and the same one when you repeat it. |
 | `actions.press_reused` | 409 | Look at the send of the first press, then use a new `press_id` for another. |
 | `actions.refused` | 403 | Send other values, or ask someone who may run it with these. The message is the policy's own sentence where it has one. |
@@ -68,6 +70,7 @@ An ambiguous name lists only visible candidates.
 | `app_read_not_found` | 404 | Use a name under `reads` in `apps/<name>.yml`, as `mb apps show` lists them. |
 | `app_token_refused` | 403 | An app's token lasts 60 seconds and names one app. Read with the one the page just sent with its call. |
 | `app_work_limit` | 409 | End what no longer waits with `DELETE` on its address, or ask the operator to raise `MB_APP_OPEN_WORK`. |
+| `apps.paused` | 409 | Somebody who manages access paused the app. Wait until it is resumed. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |
 | `chain_limit` | 409 | The day's runs by hand are used up. Wait until 00:00 UTC, or raise the setting `field` names in `stack.yml`. |
 | `chain_limit_unset` | 409 | The build worker has not written the day's limit. Check that it runs the current release. |

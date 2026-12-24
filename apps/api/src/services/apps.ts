@@ -10,6 +10,7 @@ import { assignedTexts, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { AppStatement, AppToken } from "../auth/app-token.js";
 import { invalidName } from "./audit-name.js";
+import { type Held, refusePausedApp } from "./pauses.js";
 import { keysMayLeave, viewMayLeave } from "./part-keys.js";
 import {
   APP_TOKEN_LIMIT,
@@ -234,8 +235,11 @@ export function shellApp(
   opened: OpenedApp,
   principal: Principal,
   visible: ReadonlySet<string>,
+  /** What is paused: the shell shows such an app and does not open it. */
+  held: ReadonlyMap<string, Held>,
 ) {
-  const { app, held } = opened;
+  const { app, held: permissions } = opened;
+  const paused = held.get(app.name);
   const pages = (app.links ?? []).filter((path) => visible.has(path));
   return {
     name: app.name,
@@ -243,21 +247,23 @@ export function shellApp(
     origin: app.origin,
     // The person, what they hold, the values the app is told of them and the
     // pages it may open for them are in it, so any change of these ends the
-    // frame, as a changed file does.
+    // frame, as a changed file does, and pausing it does too.
     version: createHash("sha256")
       .update(
         JSON.stringify([
           app,
           principal.id,
-          held,
+          permissions,
           attributesFor(app, principal),
           pages,
+          ...(paused === undefined ? [] : ["paused"]),
         ]),
       )
       .digest("hex")
       .slice(0, 16),
     screens: screensOf(opened),
-    permissions: held,
+    permissions,
+    ...(paused !== undefined && { paused }),
     labels: Object.fromEntries(
       Object.entries(app.permissions).map(([name, { label }]) => [name, label]),
     ),
@@ -276,6 +282,7 @@ export function shellApp(
 export function shellAppEntry(
   entry: { app: string; screen?: string | undefined },
   opened: readonly OpenedApp[],
+  held: ReadonlyMap<string, Held> = new Map(),
 ) {
   const found = opened.find(({ app }) => app.name === entry.app);
   if (found === undefined) return [];
@@ -285,6 +292,7 @@ export function shellAppEntry(
       ? screens[0]
       : screens.find(({ name }) => name === entry.screen);
   if (screen === undefined) return [];
+  const paused = held.get(entry.app);
   return [
     {
       app: entry.app,
@@ -292,6 +300,7 @@ export function shellAppEntry(
       label: entry.screen === undefined ? found.app.label : screen.label,
       icon: screen.icon,
       path: screen.path,
+      ...(paused !== undefined && { paused }),
     },
   ];
 }
@@ -446,6 +455,8 @@ export function createApps({
     );
     if (opened === undefined) throw notFound("app_not_found");
     const { app } = opened;
+    // Only to who may open it: to anyone else it answers as it always does.
+    await refusePausedApp(pool, app);
     if (shown.origin !== app.origin) throw changed("origin");
     const permissions = granted(opened, shown.part);
     // Asked again at each token: a tab left open holds rows, not the right.

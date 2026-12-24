@@ -483,3 +483,73 @@ def issue_password_link(email: str, *, url: str | None, dry_run: bool) -> Result
         }
     )
     return result
+
+
+def list_pauses(*, url: str | None) -> Result:
+    """The apps and connections a person can pause, and what is paused."""
+    reply = remote_client(url).call("list_access_pauses")
+    return remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
+    )
+
+
+def set_paused(
+    kind: str,
+    name: str,
+    *,
+    hold: bool,
+    url: str | None,
+    dry_run: bool,
+    reason: str | None = None,
+) -> Result:
+    """Pause or resume one name. One that is already so answers the same."""
+    body: JsonObject | None = None if reason is None else {"reason": reason}
+    if dry_run:
+        change: JsonObject = {"kind": "pause" if hold else "resume", kind: name}
+        return proposed(change if body is None else {**change, **body})
+    reply = remote_client(url).call(
+        "pause_access" if hold else "resume_access",
+        path_parameters={"kind": kind, "name": name},
+        body=body,
+    )
+    return remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
+    )
+
+
+def pauses_text(data: JsonObject) -> str:
+    """Each app, then each connection: who paused it, and what a connection carries."""
+    lines = []
+    for kind, rows in (
+        ("app", _rows(data, "apps")),
+        ("connection", _rows(data, "connections")),
+    ):
+        lines += [f"{kind} {row['name']}: {_shown(row)}" for row in rows]
+    return "\n".join(lines) or "The project has no apps and no connections."
+
+
+def _paused(row: JsonObject) -> str:
+    held = row["paused"]
+    if not isinstance(held, dict):
+        return "not paused"
+    by = held["by"]
+    assert isinstance(by, dict)
+    who = by["email"] if by["name"] is None else f"{by['name']} <{by['email']}>"
+    why = "" if held["reason"] is None else f", reason: {held['reason']}"
+    return f"paused by {who} at {held['at']}{why}"
+
+
+def _shown(row: JsonObject) -> str:
+    parts = [_paused(row)]
+    if row["waiting"]:
+        parts.append(f"waiting sends: {row['waiting']}")
+    if "host" in row:
+        actions = row["actions"]
+        assert isinstance(actions, list)
+        parts.append(f"host: {row['host']}")
+        parts.append(f"actions: {', '.join(map(str, actions)) or 'none'}")
+    return "; ".join(parts)
+
+
+def paused_text(kind: str, data: JsonObject) -> str:
+    return f"{kind} {data['name']}: {_shown(data)}"

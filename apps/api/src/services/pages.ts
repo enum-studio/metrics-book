@@ -73,6 +73,7 @@ import { withParameter } from "./page-export-scope.js";
 import { readableValueNames } from "./value-names.js";
 import { ServiceError } from "./service-error.js";
 import { openApps, servedApps, shellApp, shellAppEntry } from "./apps.js";
+import { pausedNames } from "./pauses.js";
 import { liveColumns, type LiveColumns } from "./live-columns.js";
 import { frontPagePaths, shellParts } from "./shell-parts.js";
 import {
@@ -1069,6 +1070,10 @@ export function createPageService({
         const linked = await mayOpen(principal)(
           opened.flatMap(({ app }) => app.links ?? []),
         );
+        const held = await pausedNames(
+          pool,
+          opened.map(({ app }) => app.name),
+        );
         const datasets = new Set(
           await visibleDatasets(authorizer, catalog, principal),
         );
@@ -1080,7 +1085,7 @@ export function createPageService({
             ...(group.book === true && { book: true }),
             pages: (pages.placed_apps?.[position] ?? group.pages).flatMap(
               (entry): (ShellEntry | AppEntry)[] => {
-                if (!isServed(entry)) return shellAppEntry(entry, opened);
+                if (!isServed(entry)) return shellAppEntry(entry, opened, held);
                 if (typeof entry !== "string" && "app" in entry)
                   // The build catalog holds a plan only when one is deployed;
                   // the entry then needs no query, number or decision.
@@ -1265,7 +1270,9 @@ export function createPageService({
             csv,
             ui,
             ...(opened.length > 0 && {
-              apps: opened.map((each) => shellApp(each, principal, linked)),
+              apps: opened.map((each) =>
+                shellApp(each, principal, linked, held),
+              ),
             }),
             ...(chosen !== undefined && { parts: chosen }),
             ...(sends && { sends: true as const }),

@@ -7,6 +7,7 @@
  */
 export const NOT_FOUND_CODES = [
   "access.target_unavailable",
+  "access.pause_not_found",
   "curation.target_unavailable",
   "saved.target_unavailable",
   "saved.folder_unavailable",
@@ -43,6 +44,12 @@ export const NOT_FOUND_REFUSALS: Record<
     message: "No access assignment or person is available to you.",
     field: "person",
     suggestion: "Read the access assignments or people available to you.",
+  },
+  "access.pause_not_found": {
+    message: "The project has no app or connection by that name.",
+    field: "name",
+    suggestion:
+      "Read the names that can be paused with GET /api/v1/admin/access/pauses, or with mb access pauses.",
   },
   "curation.target_unavailable": {
     message:
@@ -255,6 +262,7 @@ export const SERVICE_CODES = [
   "actions.press_reused",
   "actions.outcome_unknown",
   "actions.outside_within",
+  "actions.paused",
   "actions.refused",
   "actions.unconfirmed",
   "sync.unavailable",
@@ -310,6 +318,7 @@ export const SERVICE_CODES = [
   "demo_disk_low",
   ...NOT_FOUND_CODES,
   "ambiguous_name",
+  "apps.paused",
   "app_changed",
   "app_token_refused",
   "app_work_limit",
