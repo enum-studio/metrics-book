@@ -68,7 +68,13 @@ export function createAppRights({
       (
         await decideApps(
           authorizer,
-          { ...person, kind: "person", via: "browser", client_id: null },
+          {
+            ...person,
+            kind: "person",
+            via: "browser",
+            client_id: null,
+            nobody_calls: true,
+          },
           apps,
         )
       ).flatMap(({ app, held }) => held.map((name) => `${app.name}.${name}`)),

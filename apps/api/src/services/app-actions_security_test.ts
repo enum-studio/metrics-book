@@ -4,7 +4,16 @@
  */
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
+import { withheld } from "../../test/assistant-ceiling.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
@@ -371,6 +380,65 @@ describe("who runs it", () => {
       false,
     ]);
   });
+});
+
+describe("a ceiling on assistants", () => {
+  const buyer: Principal = {
+    kind: "person",
+    id: "somebody",
+    roles: ["buyer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s-1" },
+  };
+  /** The same person through mb. */
+  const theirs: Principal = {
+    ...buyer,
+    via: "api",
+    client_id: "mb-cli",
+    connection: {
+      kind: "oauth",
+      id: "mb-cli",
+      sessionId: "s-1",
+      issuedAt: 0,
+      expiresAt: 4_102_444_800,
+    },
+  };
+  const dryRun = (by: Authorizer, who: Principal) =>
+    serve(by).run(
+      who,
+      randomUUID(),
+      approve.name,
+      { entity_key: "PO-1042", fields: {}, press_id: randomUUID() },
+      true,
+    );
+
+  it("takes nothing from a press as shipped", async () => {
+    await expect(dryRun(authorizer, theirs)).resolves.toBeDefined();
+  });
+
+  it.each([
+    'R.attr.kind == "app_permission" && R.attr.name == "purchasing.edit_orders"',
+    'R.attr.action == "approve_order"',
+  ])(
+    "refuses an assistant's press where it says %s",
+    async (rule) => {
+      const lower = startCerbosPolicy({
+        "assistant.yaml": withheld(rule, "ask"),
+      });
+      onTestFinished(() => {
+        lower.close();
+      });
+      const by = createAuthorizer(lower.url);
+      await expect(dryRun(by, buyer)).resolves.toBeDefined();
+      await expect(dryRun(by, theirs)).rejects.toMatchObject({
+        code: "action_not_found",
+      });
+      expect(await sends()).toEqual([]);
+    },
+    120_000,
+  );
 });
 
 describe("a service account", () => {

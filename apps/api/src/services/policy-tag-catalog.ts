@@ -570,6 +570,7 @@ export async function unmasks(
       attributes: grant.attributes ?? {},
       via: "api",
       client_id: null,
+      nobody_calls: true,
     },
     [tag],
   );

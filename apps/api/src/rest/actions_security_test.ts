@@ -1,3 +1,5 @@
+import { withheld } from "../../test/assistant-ceiling.js";
+import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import { noLimit } from "../../test/no-limit.js";
 import { z } from "zod";
@@ -300,6 +302,72 @@ it("holds the action's limits on a new version, and audits the refusal", async (
     { decision: "deny", status: "records.field_too_long" },
   ]);
 });
+it.each([
+  {
+    rule: 'R.attr.kind == "record_type" && R.attr.name == "partner_note"',
+    code: "forbidden",
+  },
+  {
+    rule: 'R.attr.action == "add_partner_note"',
+    code: "action_not_found",
+  },
+])(
+  "refuses an assistant's press where the ceiling says $rule",
+  async ({ rule, code }) => {
+    const lower = startCerbosPolicy({
+      "assistant.yaml": withheld(rule, "ask"),
+    });
+    onTestFinished(() => {
+      lower.close();
+    });
+    const by = createAuthorizer(lower.url);
+    const service = createActionService({
+      limiter: noLimit,
+      actions,
+      connections: [],
+      recordTypes: RECORD_TYPES,
+      authorizer: by,
+      logger,
+      pool,
+      audit: createAuditLog(auditPool, pool),
+      records: createRecordStore(pool, by, {
+        actions,
+        record_types: RECORD_TYPES,
+      }),
+      catalog: {
+        names: () => ["partners", "sales"],
+        attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+      },
+    });
+    const person: Principal = {
+      kind: "person",
+      id: "somebody",
+      roles: ["account_manager", "viewer"],
+      attributes: {},
+      via: "browser",
+      client_id: null,
+      connection: { kind: "session", id: "s-1" },
+    };
+    const assistant: Principal = {
+      ...person,
+      via: "api",
+      client_id: "mb-cli",
+      connection: {
+        kind: "oauth",
+        id: "mb-cli",
+        sessionId: "s-1",
+        issuedAt: 0,
+        expiresAt: 4_102_444_800,
+      },
+    };
+    const press = (who: Principal) =>
+      service.run(who, randomUUID(), "add_partner_note", createBody(), true);
+    await expect(press(person)).resolves.toBeDefined();
+    await expect(press(assistant)).rejects.toMatchObject({ code });
+  },
+  120_000,
+);
+
 it("creates, versions and hides through one endpoint", async () => {
   const payload = createBody();
   const created = await post("add_partner_note", payload);

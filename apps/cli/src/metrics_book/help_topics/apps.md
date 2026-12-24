@@ -690,6 +690,32 @@ Cerbos decides with three policies: `app` (`open`), `app_permission` (`hold`) an
 `app_service` (`set_work`, `list_people`, `read`). A project from before them
 runs `mb access policies sync`; without them every app is denied.
 
+A person's assistant is asked about once more, with a fourth, `assistant`
+(`access/policies/assistant.yaml`): `look` for what reads, `ask` for what changes
+something. An assistant is a connector, `mb` and a frontend of `access/apps.yml` that
+does not say `used_directly: true`. Both answers must be yes, so a rule there only takes
+away. A rule that denies says `roles: ["*"]` and names a role in its condition
+(`"support" in P.roles`), because Cerbos decides each role of a person by itself and
+takes the first that allows (`assistants.deny_by_role`). To keep an app from every
+assistant, under the shipped rule:
+
+    - {actions: [look, ask], effect: EFFECT_DENY, roles: ["*"],
+       condition: {match: {expr: R.attr.app == "payroll"}}}
+
+A rule about one action reads `R.attr.action == "remove_order"` and holds on every
+question of it: who may run it, the app permission it takes, the record it writes and
+its own policy. `R.attr.kind` and `R.attr.name` are always those of the thing asked
+about, so a rule on a record type or a permission holds also where an action asks. An
+action on an app's operation is asked about as the `app_permission` it takes, never as
+the kind `action`: use `R.attr.action`.
+
+`mb check` refuses a rule that withholds a metric by its name
+(`assistants.metric_by_name`: tag its columns), one about a client nobody declared
+(`assistants.client_unproven`), a deny for a named role, a deny about something the api
+never asks (`assistants.never_asked`) and a project without the file
+(`assistants.policies_outdated`: `mb upgrade` adds it). It warns about a second
+`EFFECT_ALLOW`, which narrows nothing (`assistants.allow_without_effect`).
+
 `mb verify` lists which roles gain or lose a permission, what a permission
 covers and unmasks, and each other key of the file that changed, such as
 `origin` or `attributes`: for a pull request with `--permissions-from`, and after

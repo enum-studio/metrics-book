@@ -1,5 +1,9 @@
-import type { AccessResource } from "./authorize.js";
-import { actionResource, type CatalogAction } from "./page-catalog.js";
+import type { AccessResource, Does } from "./authorize.js";
+import {
+  actionResource,
+  askingOf,
+  type CatalogAction,
+} from "./page-catalog.js";
 import type { Principal } from "./principal.js";
 
 /**
@@ -86,10 +90,14 @@ export function runResources(
   action: CatalogAction,
   /** Whose question it is: a guest's is asked of the guest policies. */
   { guest }: Pick<Principal, "guest"> = {},
+  /** What this request does, where only the request says: a write to a record. */
+  does?: Does,
 ): AccessResource[] {
-  if (guest !== undefined) return runResources(action).map(askedForGuest);
+  if (guest !== undefined)
+    return runResources(action, {}, does).map(askedForGuest);
   const { target } = action;
-  if (!("app" in target)) return [actionResource(action)];
+  const asking = askingOf(action, does);
+  if (!("app" in target)) return [{ ...actionResource(action), asking }];
   const { app, permission, roles, sensitive, policy } = target;
   // An operation's permission writes; the catalog does not load otherwise.
   return permissionResources(app, permission, {
@@ -97,7 +105,7 @@ export function runResources(
     sensitive,
     writes: true,
     policy,
-  });
+  }).map((resource) => ({ ...resource, asking }));
 }
 
 /**

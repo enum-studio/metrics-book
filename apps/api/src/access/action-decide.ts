@@ -15,7 +15,11 @@ import type {
   Authorizer,
   Question,
 } from "./authorize.js";
-import type { CatalogAction, CatalogRecordType } from "./page-catalog.js";
+import {
+  askingOf,
+  type CatalogAction,
+  type CatalogRecordType,
+} from "./page-catalog.js";
 import { assignedTexts, type Principal } from "./principal.js";
 
 /**
@@ -51,7 +55,13 @@ export type Submitted = {
 
 /** Which question said no. */
 export type RefusedBy =
-  "role" | "field" | "within" | "row" | "missing_value" | "policy";
+  | "role"
+  | "field"
+  | "within"
+  | "row"
+  | "missing_value"
+  | "policy"
+  | "assistant";
 
 /** A no: what the caller is told, and why. */
 export type Refused = {
@@ -80,6 +90,11 @@ export type Press = {
   written?: CatalogRecordType;
   /** A send that waits. Its values were held to their limits when it was queued. */
   again?: true;
+  /**
+   * What this press writes to a record, which only its request says. A look at
+   * whether the button is there leaves it out.
+   */
+  does?: "create" | "update" | "delete";
 };
 
 type Row = Readonly<Record<string, AttributeValue>>;
@@ -152,7 +167,7 @@ async function decided<T>(
 
 /** May this person use the action at all, and query what it is about? */
 export async function mayRun(
-  { principal, action }: Pick<Press, "principal" | "action">,
+  { principal, action, does }: Pick<Press, "principal" | "action" | "does">,
   { datasets }: Pick<Sources<Asked>, "datasets">,
   authorizer: Authorizer,
 ) {
@@ -162,7 +177,7 @@ export async function mayRun(
   const aboutNothing =
     !("records" in action.target) && action.entity === undefined;
   const about = aboutNothing ? [] : await decided("datasets", datasets);
-  const runs = runResources(action, principal);
+  const runs = runResources(action, principal, does);
   const asked: AccessResource[] = [
     ...runs,
     ...about.flatMap(({ name, attr }) =>
@@ -267,6 +282,20 @@ const policyRefusal = (
     },
   );
 
+/** The action's own policy said yes: what refuses is the ceiling on assistants. */
+const ceilingRefusal = () =>
+  new ServiceError(
+    403,
+    "actions.refused",
+    "Assistants may not do this here.",
+    undefined,
+    {
+      field: "body",
+      rule: "access/policies/assistant.yaml, the ceiling on what an assistant may do",
+      suggestion: "Do it yourself in the web app.",
+    },
+  );
+
 /** Is it theirs to run, what they typed theirs to type, and the row theirs to see? */
 export async function admit<Typed extends Asked, Stop = never>(
   press: Press,
@@ -326,7 +355,7 @@ export async function admit<Typed extends Asked, Stop = never>(
  * nothing can be there already: a budget's period may hold a record, and the
  * write then replaces its value.
  */
-function doesToRecord(
+export function doesToRecord(
   type: CatalogRecordType | undefined,
   { hide, record_id }: Asked,
 ): "create" | "update" | "delete" {
@@ -348,7 +377,7 @@ export async function questionOf(
   totals: Readonly<Record<string, number>> = {},
 ): Promise<Question> {
   const via = doorOf(principal);
-  return submitQuestion(
+  const question = submitQuestion(
     action,
     policy,
     // An action without a kind updates the row it starts from.
@@ -361,6 +390,17 @@ export async function questionOf(
     row,
     totals,
   );
+  return {
+    ...question,
+    resource: {
+      ...question.resource,
+      asking: askingOf(
+        action,
+        "records" in action.target ? doesToRecord(type, typed) : undefined,
+      ),
+    },
+    asked_by: principal,
+  };
 }
 
 /**
@@ -416,6 +456,13 @@ export async function submit(
         refused: policyRefusal(action, policy, null),
         reason: "unit_missing",
         by: "missing_value",
+        submitted,
+      };
+    if (decision.byAssistantCeiling)
+      return {
+        refused: ceilingRefusal(),
+        reason: "assistant_not_allowed",
+        by: "assistant",
         submitted,
       };
     const rule = refusalRule(decision);

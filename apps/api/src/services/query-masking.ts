@@ -1652,6 +1652,11 @@ const SEMANTIC_TYPES: ReadonlySet<string> = new Set([
   "truefalse",
 ]);
 
+/** Every tag the catalog carries, on any node, and those the served run declares. */
+export async function catalogTags(db: Queryable): Promise<string[]> {
+  return [...(await tagCatalog(db, "")).all].sort();
+}
+
 /**
  * The tags of each named dimension (`model.field`), read from the same tag
  * catalog a query reads: a listed dimension carries its published tags, as a

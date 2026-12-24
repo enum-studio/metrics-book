@@ -23,6 +23,9 @@ the next Cerbos bump; the policy tests and `apps/cli/tests/check/test_cerbos_che
 | `ops_reader` | `ops` `read` |
 | `admin` | every action the kinds name, on every resource (on `secret`, as a person only), and `open` every domain |
 
+`assistant` is no resource of its own but a ceiling on the others: every role has it as
+shipped ("A person's assistant is asked about twice", below).
+
 **A dataset is decided by its declared domain.** Since phase 2 of access by
 domain (Martin, 29 November 2026), Cerbos reads three attributes the build
 baked into the api image, never a tag. `mb build` writes each dataset's one
@@ -382,6 +385,69 @@ No action shows a value.
 
 Stops being right when a project needs a grant for one secret. Then Cerbos must
 see something that stands for the name, and its log with it.
+
+## A person's assistant is asked about twice
+
+Decided 23 December 2026 (`docs/specs/2026-12-23-what-an-assistant-may-do.md`, step M1). A
+person who connects an assistant gives it all they may see. A project can want less for it,
+such as margin for people and not for their assistants. So for an assistant Cerbos is asked
+two questions: the one about the thing itself, unchanged, and one of the resource
+`assistant`. Both must say yes, so a rule about assistants can only take away.
+
+- **The authorizer asks it, never a route** (`apps/api/src/access/authorize.ts`). Every way
+  of asking goes through it: `authorize`, `decide`, `ask`, `plan`, `hasAdminPermission` and
+  the sync lane. Both halves travel in one request to Cerbos, up to its 50 resources. An
+  error, or an answer that lacks either half, refuses as an unavailable Cerbos does.
+- **One function says who is an assistant**: `assistantOf` in `action-question.ts`, from the
+  stored connection behind the request and never from a token's words. A person in their own
+  browser session is not one, viewing as somebody included. A connector, `mb`, any other
+  OAuth client and a declared app are, the last unless `access/apps.yml` says
+  `used_directly`. Service accounts and guests are not. Where the api asks about somebody
+  who is not calling, such as for an alert that is due, it marks the question
+  (`nobody_calls`). A caller without a connection and without the mark is taken for one.
+  One marked caller is reading as the question is asked: the person whose own browser has an
+  app's page open, read through the app's server (`statedPerson`). That server holds their
+  token for 60 seconds, and a replay of it by the server is not under the ceiling.
+- **A CSV link, an export and a stored result keep it.** A link and an export store the
+  connection they were made through. A result is decided again for whoever reads it.
+- **A question put because of an action names it beside the thing.** Its run, its submit, the
+  app permission behind an operation and the record type it writes each keep the thing's own
+  `kind` and `name`, and carry the action's name as `action`, which is `""` elsewhere. So a
+  rule on a record type or a permission holds where an action asks, and a rule on
+  `R.attr.action` holds on every question of that action. `app` is the thing's own, else the
+  action's. A record's hide is `delete` and a write that may replace is `update`. Only a look
+  at a record's button has `does: ""`. A submit this ceiling alone refuses says that
+  assistants may not do this here, not that the action's policy said no.
+- **A deny says `roles: ["*"]`** and names a role in its condition. Cerbos decides each
+  role by itself and takes the first that allows, so `mb check` refuses any other deny.
+- **A withheld value makes no alert.** An assistant creates and edits none on a metric whose
+  value the ceiling takes from it, and its inbox, lists, counts, `GET /alerts` and the alert
+  test leave those alerts out whole, since that one fired says what the value is. The
+  follow-ups they opened are left out too, and marking read leaves them unread. Only what the
+  ceiling takes is left out: the api asks the same question once more as the person alone, and
+  what they may not see either is told to the assistant as to them. It asks the datasets and
+  the tags first, so where the ceiling takes neither, no metric is compiled.
+  `GET /me/views` likewise leaves out saved views of a page the ceiling withholds.
+- **Denying `ask` does not make an assistant read only.** Questions, personal alerts,
+  metric follows, saved views and pins never ask it. That stays in this step.
+- **`look` reads, `ask` changes something.** `LEVELS` in `assistant-ceiling.ts` says which,
+  by kind and action. A new kind does not compile until it stands there, and an action
+  nobody judged is `ask`.
+- **Every attribute is always there**, empty where it does not apply, because Cerbos
+  evaluates strictly and a rule on `app` would fail for a dataset.
+- **A client has a name only if the project declared it.** Anything else, `mb` too, is `""`:
+  a public client can say it is anybody.
+- **Kept answers cannot cross.** Each half is kept under its own exact question, and the
+  columns masked after both answers are part of the key of every kept result.
+- **A plan is not joined with a condition.** For a list Cerbos answers with a filter. A
+  ceiling that says yes leaves it as it is, and anything else, a condition included, lists
+  nothing. A project that meets this writes its rule on what the question holds.
+- **A project without the policy is refused** by `mb check`, and `mb upgrade` adds it, also
+  where somebody deleted it. To close, a project writes `EFFECT_DENY`.
+
+Scoped policies of Cerbos were considered: an action a scope does not mention falls back to
+its parent, and here forgetting must mean no. This stops being right if Cerbos gets a way to
+intersect two principals, or if a plan ever needs a condition of the ceiling.
 
 ## Cerbos keeps no decision log
 

@@ -1,3 +1,4 @@
+import { appOfClient } from "../auth/client-ids.js";
 import type { AttributeValue, Decision, Question } from "./authorize.js";
 import { actionResource, type CatalogAction } from "./page-catalog.js";
 import type { Principal } from "./principal.js";
@@ -20,6 +21,48 @@ export function doorOf(
       principal.client_id === "mb-cli")
     ? "cli"
     : "api";
+}
+
+/** What of a principal says which sign-in a request came with. */
+export type Caller = Pick<
+  Principal,
+  "kind" | "via" | "client_id" | "connection" | "nobody_calls"
+>;
+
+/** Something a person has given a sign-in to, which acts for them. */
+export type Assistant = {
+  /** The app of access/apps.yml behind it, or "": every other client chose its own name. */
+  client: string;
+};
+
+/**
+ * The assistant a request comes from, or null for a caller who is none. Only a
+ * person's own browser session is the person alone, an administrator viewing as
+ * somebody included. Any other sign-in of a person is one they have given away: a
+ * connector, `mb`, another OAuth client, and an app of access/apps.yml unless
+ * `direct` names it, since its file says that a person uses it directly. A service
+ * account, a visitor and a channel are nobody's assistant.
+ *
+ * It reads the connection the credential was checked against, which a CSV link, an
+ * export and a sync keep and hand back later. Where there is none, only
+ * `nobody_calls` makes a person the person alone: the api sets it where it asks
+ * about somebody who is not calling. A send that is asked about again has it where
+ * the person pressed in their browser, and so has the person an app's token names,
+ * which only their own browser is given. Everything unmarked is an assistant.
+ */
+export function assistantOf(
+  caller: Caller,
+  direct: ReadonlySet<string>,
+): Assistant | null {
+  if (caller.kind !== "person") return null;
+  const { connection, client_id } = caller;
+  if (connection?.kind === "session") return null;
+  if (connection === undefined && caller.nobody_calls === true) return null;
+  const app = appOfClient(
+    (connection?.kind === "oauth" ? connection.id : client_id) ?? "",
+  );
+  if (app !== null && direct.has(app)) return null;
+  return { client: app ?? "" };
 }
 
 /** Who asks, beyond what every other question says of them. */
@@ -167,7 +210,8 @@ export function submitQuestion(
       },
     },
     resource: {
-      ...resource,
+      kind: resource.kind,
+      id: resource.id,
       policyVersion: policy,
       attr: {
         ...resource.attr,
@@ -194,9 +238,18 @@ export function openQuestion(question: Question, rowKnown: boolean): Question {
   const { row, ...known } = question.resource.attr;
   delete known.fields;
   delete known.totals;
-  if (known.target_kind === "records") delete known.does;
+  const { asking } = question.resource;
+  const records = known.target_kind === "records";
+  if (records) delete known.does;
   if (rowKnown && row !== undefined) known.row = row;
-  return { ...question, resource: { ...question.resource, attr: known } };
+  return {
+    ...question,
+    resource: {
+      ...question.resource,
+      attr: known,
+      ...(records && asking && { asking: { ...asking, does: "" as const } }),
+    },
+  };
 }
 
 /** The longest sentence a refusal passes on. */

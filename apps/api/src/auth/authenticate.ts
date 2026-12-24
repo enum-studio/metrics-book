@@ -200,7 +200,9 @@ const STATED_USER =
 /**
  * The person an app's token names, with today's roles and attributes, or null
  * once database access no longer admits them. No credential of theirs is
- * checked here: the caller has verified the statement that names them.
+ * checked here: the caller has verified the statement that names them. Only the
+ * person's own browser session is given such a statement (services/apps.ts), for a
+ * page they have open, so they are the person alone and not an assistant of theirs.
  */
 export async function statedPerson(
   pool: Pool,
@@ -210,7 +212,14 @@ export async function statedPerson(
   const person = await databaseRolesForUser(pool, user.rows[0]);
   return person === null
     ? null
-    : { kind: "person", id, via: "api", client_id: null, ...person };
+    : {
+        kind: "person",
+        id,
+        via: "api",
+        client_id: null,
+        nobody_calls: true,
+        ...person,
+      };
 }
 
 /**

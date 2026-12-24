@@ -172,6 +172,7 @@ def test_closed_project_keeps_the_required_access_checks(
         ("access_admin_guard", True),
         ("agent_readonly_access", True),
         ("sync_definitions", True),
+        ("assistants", True),
         ("definition_files", True),
     ]
     stack["checks"] = {"off": ["no_such_check"]}

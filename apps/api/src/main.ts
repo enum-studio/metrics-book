@@ -154,6 +154,7 @@ import { createQuestions } from "./services/questions.js";
 import { createPageExports } from "./services/page-exports.js";
 import { createPageMarkdown } from "./services/page-markdown.js";
 import { deployedApps } from "./access/app-origins.js";
+import { directApps } from "./access/declared-apps.js";
 import { deployedConnections } from "./access/connection-origins.js";
 import {
   appTokenLimiter,
@@ -385,6 +386,7 @@ const authorizer = timeMethods(
       config.projectRoot,
       pages.actions.map(({ policy }) => policy),
     ),
+    directApps: directApps(config.access.apps),
   }),
   "cerbos",
   ["authorize", "hasAdminPermission", "decide"],
@@ -740,6 +742,7 @@ const alertChecks = createAlertChecks({
   audit,
   records: createRecordStore(limiterPool, authorizer, pages),
   logger,
+  queries,
   weekStarts: queries.weekStarts,
 });
 await alertChecks.start().catch(refuseToStart);
@@ -879,6 +882,7 @@ const notifications = createNotifications(limiterPool, {
   audit,
   questionsVisibleTo: questions.visibleTo,
   ui,
+  assistant: { pool: limiterPool, queries },
 });
 const myMetrics = createMyMetrics({
   pool: limiterPool,
@@ -987,6 +991,7 @@ const teamAlerts = createTeamAlerts({
   gitSha: config.gitSha,
   datasets: catalog,
   authorizer,
+  queries,
 });
 const personalAlerts = createPersonalAlerts({
   weekStarts: queries.weekStarts,
@@ -998,6 +1003,7 @@ const personalAlerts = createPersonalAlerts({
   authorizer,
   limiter,
   available: enabledNotifications,
+  queries,
 });
 // One set of the provider's public keys: sign-in's and the app reads'.
 const signingKeys = publishedKeys(auth);
@@ -1127,7 +1133,11 @@ const app = createApp({
     reserve: (principal, cost) =>
       openReservedRead(limiter, principal, cost, queries),
   }),
-  savedViews: createSavedViews({ pool: limiterPool, audit }),
+  savedViews: createSavedViews({
+    pool: limiterPool,
+    audit,
+    assistants: { authorizer, openPages: openPages(authorizer, pages) },
+  }),
   resourceUsage: createResourceUsage({
     teams,
     pool: limiterPool,
@@ -1187,6 +1197,7 @@ const app = createApp({
       catalog: catalogService,
       authorizer,
       apps: servedApps(pages),
+      queries,
     },
   ),
   preferences: createPreferences({

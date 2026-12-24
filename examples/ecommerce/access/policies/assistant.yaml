@@ -1,0 +1,49 @@
+# The ceiling on what a person's assistant may do: Claude or another client
+# they connected, mb, or a declared app that access/apps.yml does not mark
+# used_directly. The api asks this beside every question about the
+# thing itself, with the person's own roles and values, and both must say yes. So
+# a rule here can only take away, and a person in their own browser is never
+# asked about. `look` is what reads, `ask` is what changes something.
+#
+# As shipped it takes nothing away. Narrow it with EFFECT_DENY and leave the rule
+# below as it is: a second EFFECT_ALLOW narrows nothing. Every attribute is always
+# there, "" or [] where it does not apply:
+#   kind    dataset, page, report, policy_tag, action, app, app_permission, ...
+#   name    its name, such as ecommerce_sales or sales/overview
+#   action  the name of the action the question is for, such as remove_order.
+#           R.attr.action == "remove_order" holds on every question of it, and
+#           kind and name stay those of the thing asked about
+#   app     the app it belongs to
+#   does    what an action does, such as read, update or delete
+#   tags    a dataset's tags without its labels, and a policy tag's own name
+#   level   "" until actions have a level
+#   client  an app from access/apps.yml by name. "" for every other client, since
+#           it chose its own name
+#
+# Every rule that denies says roles: ["*"] and names a role in its condition,
+# because Cerbos decides each role of a person by itself and takes the first
+# that allows. Assistants of the support role may look and not ask:
+#   - actions: [ask]
+#     effect: EFFECT_DENY
+#     roles: ["*"]
+#     condition:
+#       match:
+#         expr: '"support" in P.roles'
+# That does not make them read only. Questions, personal alerts, metric follows,
+# saved views and pins never ask `ask`, so a rule on it leaves them.
+# Nobody's assistant sees the columns tagged margin, nor a metric worked out
+# from them. Withhold a metric this way and never by its name:
+#   - actions: [look]
+#     effect: EFFECT_DENY
+#     roles: ["*"]
+#     condition:
+#       match:
+#         expr: R.attr.kind == "policy_tag" && R.attr.name == "margin"
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: assistant
+  version: default
+  rules:
+    - actions: [look, ask]
+      effect: EFFECT_ALLOW
+      roles: ["*"]

@@ -26,7 +26,9 @@ that carries it. Nothing has to be reconnected.
 **Who counts as an assistant.** Only a person's own browser session is the person alone. Every
 other sign-in a person has given away is an assistant to these rules: a connector, and `mb`
 too, since an agent is mostly at its keyboard and the api cannot tell. A declared app follows
-them as well, unless `access/apps.yml` says that a person uses it directly. This is worked out
+them as well, unless `access/apps.yml` says that a person uses it directly. A page of
+`apps/` that a person has open in our navigation is their own browser, also where it reads
+through the app's server: only that browser is given the token the server shows. This is worked out
 from the stored connection when a request comes in, with the client behind it. What an
 assistant made keeps it: a link to a CSV and a stored result are asked with both questions
 again each time they are read. An alert is checked against the ceiling when an assistant
@@ -126,7 +128,9 @@ resourcePolicy:
       roles: ["*"]
 ```
 
-A project narrows it there with `EFFECT_DENY`. Assistants of the `support` role may look and not
+A project narrows it there with `EFFECT_DENY`, always with `roles: ["*"]` and a role named in the
+condition (`"support" in P.roles`), because Cerbos decides each role of a person by itself and
+takes the first that allows. Assistants of the `support` role may look and not
 ask; nobody's assistant sees columns tagged `margin`; none may do anything in the app
 `payroll`. A second `EFFECT_ALLOW` beside this one narrows nothing, and `mb check` says so.
 
@@ -224,6 +228,9 @@ account runs what its roles allow, as today.
 
 It needs actions with a kind (A2), fine rights (A5) and apps with operations (7), so it comes
 in round 2, before the branch lands. Each step gets a security review.
+**M1 is built** (`docs/decisions/access.md`, "A person's assistant is asked about twice"). The rest is not.
+A rule of the ceiling reads the thing's own `kind` and `name`, and the action a question is for
+as `action`, `""` where there is none.
 
 | Step | Needs | What | Proof |
 |---|---|---|---|

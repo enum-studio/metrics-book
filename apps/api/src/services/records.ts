@@ -1,3 +1,4 @@
+import { hiddenFromAssistant } from "./assistant-alerts.js";
 import {
   createCipheriv,
   createDecipheriv,
@@ -651,6 +652,27 @@ export function createRecordService({
     return { records: masked, masking: masking.audit };
   }
 
+  /**
+   * Those of these metrics whose alert follow-ups are left out. An alert opens
+   * one, so it says the alert fired, which an assistant is not told of a metric
+   * whose value the ceiling takes from it. None for a person.
+   */
+  async function withoutFollowUps(
+    principal: Principal,
+    metrics: readonly { metric: string; datasets: readonly string[] }[],
+  ): Promise<string[]> {
+    const named = ({ metric, datasets }: (typeof metrics)[number]) =>
+      datasets.map((dataset) => `${dataset}.${metric}`);
+    const hidden = await hiddenFromAssistant(
+      { pool, authorizer, datasets: catalog, queries },
+      principal,
+      metrics.flatMap(named),
+    );
+    return metrics
+      .filter((each) => named(each).some((name) => hidden.has(name)))
+      .map(({ metric }) => metric);
+  }
+
   /** Cerbos `read` on the type and `query` on every dataset, asked together; any refusal is not-found. */
   async function decide(
     principal: Principal,
@@ -768,7 +790,16 @@ export function createRecordService({
           query.metric,
           query.from,
           query.to,
-          { ...query, rowRules },
+          {
+            ...query,
+            rowRules,
+            noFollowUps:
+              (
+                await withoutFollowUps(principal, [
+                  { metric: query.metric, datasets },
+                ])
+              ).length > 0,
+          },
         );
         const { records, masking } = await maskNarrows(
           principal,
@@ -909,6 +940,7 @@ export function createRecordService({
           refuseQualifiedMetric(query.metric ?? "");
           let datasets: string[] = [];
           let metrics: string[] | undefined;
+          let noFollowUps: string[] = [];
           let rules: (NarrowRowRule & { metric?: string })[] = [];
           if (declared.entity !== undefined) {
             datasets = await recordDatasets(pool, declared);
@@ -1001,6 +1033,7 @@ export function createRecordService({
                 ]),
               ]);
             metrics = readable.map(({ metric }) => metric);
+            noFollowUps = await withoutFollowUps(principal, readable);
             rules = (
               await Promise.all(
                 readable.map(async ({ metric, datasets }) =>
@@ -1037,6 +1070,7 @@ export function createRecordService({
             const rows = await store.findCurrent(name, {
               where: query.where,
               ...(metrics && { metrics }),
+              noFollowUps,
               ...(query.key !== undefined && { key: query.key }),
               ...(query.from !== undefined &&
                 query.to !== undefined && {
@@ -1210,6 +1244,18 @@ export function createRecordService({
               const metric = target.attach_metric;
               datasets = await recordDatasets(pool, declared, { metric });
               await decide(principal, declared, datasets, metric ?? undefined);
+              if (
+                metric !== null &&
+                (await withoutFollowUps(principal, [{ metric, datasets }]))
+                  .length > 0 &&
+                (
+                  await pool.query(
+                    "select 1 from alert_follow_up where record_id=$1",
+                    [id],
+                  )
+                ).rows.length > 0
+              )
+                throw notFound("record_type_not_found");
               // As every refusal below: one for this id would confirm it exists.
               targets = await readTargets(
                 principal,

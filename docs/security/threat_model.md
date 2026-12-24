@@ -1067,6 +1067,33 @@ file and grants no read or write operation.
   assignment belongs to a seeded demo identity. The response contains a fixed
   sample name. A reassignment to an ordinary account keeps its name, address
   and profile out of the anonymous response.
+- What a person's assistant may do is held to a ceiling of the project's own
+  (`access/policies/assistant.yaml`, `docs/decisions/access.md`, "A person's
+  assistant is asked about twice"). A connector, `mb`, any OAuth client and a
+  declared app that is not `used_directly` are asked about twice in the authorizer: the thing itself, and `assistant`. Both must
+  say yes, and an error or a missing half refuses. Who is one is worked out from
+  the stored connection (`assistantOf`), so nothing a client says of itself
+  lifts the ceiling, and a caller without a connection is one unless the api
+  marked its own question as about somebody who is not calling. One marked
+  reader is live: the person whose own browser has an app's page open, read
+  through the app's server (`statedPerson`). A replay of their 60 second token
+  by that app's server is not under the ceiling. `client` names
+  an app of `access/apps.yml` or nothing. A question put because of an action
+  keeps the thing's own kind and name, and names the action and what it does
+  beside them, so a rule on any of these holds for every target.
+  A deny for a named role would do nothing for a person with a second role, so
+  `mb check` refuses one. A fired alert tells its value, so an assistant makes
+  and reads no alert on a metric whose value the ceiling takes from it, nor the
+  follow-ups it opened. Denying `ask`
+  does not make an assistant read only: questions, personal alerts, metric
+  follows, saved views and pins never ask it.
+  Columns withheld this way are masked, and the masks are in the key of every
+  kept result, so a person's fuller result is never their assistant's. What this
+  does not stop: an assistant that drives the person's signed-in browser is the
+  person to the api, and so is an app that says `used_directly` and is not.
+  Proved by `apps/api/src/access/assistant_security_test.ts`,
+  `apps/api/src/mcp/tools_security_test.ts` and
+  `apps/api/src/services/assistant-results_security_test.ts`.
 - MCP tools use the authenticated principal. Responses carry
   `Cache-Control: no-store`. Catalog and query tools read data. The shared
   alert drafting tool returns project YAML for review. Signed-in people can
@@ -14223,8 +14250,8 @@ query decision) for any person channel, MCP included, and only for a live
 reader: a user who is not banned and still has an access grant. Anyone
 else reads no owner. A browser session and `mb` get the owner's email, name
 and title. `mb` is the shared `viaMbCli` rule: a person's OAuth token of the
-`mb-cli` client presented to the API. MCP, every other OAuth client, a
-personal API key and an impersonating admin get the name and title only,
+`mb-cli` client presented to the API. MCP, every other OAuth client
+and an impersonating admin get the name and title only,
 never the email: the people-access design adds no MCP access to people's
 addresses. A refused owner or budget-record read answers as no owner or no
 records, the same as when there are none. The aggregate audit row names
