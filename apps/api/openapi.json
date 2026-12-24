@@ -18784,6 +18784,219 @@
         "tags": ["Questions"]
       }
     },
+    "/api/v1/apps/{name}/metrics": {
+      "get": {
+        "description": "For the web app's own shell, for mb.format, mb.change and mb.metricName in the app's page. The metrics of the reads of the app's file that the person holds: name, label, number format, unit, which way is good and the card's sentence. A metric the person may not see is left out, and nothing says so. A person's own browser session alone: an app they may not open answers like one that does not exist, and a paused one answers apps.paused.",
+        "operationId": "read_app_metrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "metrics-book-person",
+            "schema": {
+              "maxLength": 8192,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "metrics": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "dataset": {
+                            "type": "string"
+                          },
+                          "direction": {
+                            "type": ["string", "null"]
+                          },
+                          "format": {
+                            "type": ["string", "null"]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "short_name": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "unit": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": [
+                          "dataset",
+                          "name",
+                          "label",
+                          "text",
+                          "format",
+                          "unit",
+                          "direction"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["metrics"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get the words of the metrics of an app's reads",
+        "tags": ["Pages and reports"]
+      }
+    },
     "/api/v1/apps/{name}/people": {
       "get": {
         "description": "For the app's own server, with the key of the service account apps/<name>.yml names: the id, name and permissions of those who hold the permission in this app and have signed in here once, and of nobody else. Never an address: a person without a name of their own is Unnamed person. An answer is up to a minute old. complete is false when more people have access here than were looked at.",
@@ -61083,6 +61296,16 @@
               "enum": ["true", "false"],
               "type": "string"
             }
+          },
+          {
+            "description": "The name of a project's app whose page will be told the answer, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. A type the app's file does not list answers like a type that does not exist.",
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -61358,7 +61581,7 @@
     },
     "/api/v1/records/{type}/find": {
       "get": {
-        "description": "One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed.",
+        "description": "One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed. With app the answer is for the page of that app: without key, a type whose key carries a policy tag is refused (403 forbidden), also for a caller who may see it.",
         "operationId": "find_records",
         "parameters": [
           {
@@ -61419,6 +61642,16 @@
             "schema": {
               "maxLength": 200,
               "pattern": "^s1\\.[A-Za-z0-9_-]{100,200}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The name of a project's app whose page will be told the answer, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. A type the app's file does not list answers like a type that does not exist.",
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
               "type": "string"
             }
           }

@@ -726,6 +726,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/apps/{name}/metrics": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the words of the metrics of an app's reads
+     * @description For the web app's own shell, for mb.format, mb.change and mb.metricName in the app's page. The metrics of the reads of the app's file that the person holds: name, label, number format, unit, which way is good and the card's sentence. A metric the person may not see is left out, and nothing says so. A person's own browser session alone: an app they may not open answers like one that does not exist, and a paused one answers apps.paused.
+     */
+    get: operations["read_app_metrics"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/apps/{name}/people": {
     parameters: {
       query?: never;
@@ -2730,7 +2750,7 @@ export interface paths {
     };
     /**
      * Find records of a type by filter
-     * @description One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed.
+     * @description One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed. With app the answer is for the page of that app: without key, a type whose key carries a policy tag is refused (403 forbidden), also for a caller who may see it.
      */
     get: operations["find_records"];
     put?: never;
@@ -11153,6 +11173,131 @@ export interface operations {
       };
       /** @description The request conflicts with current state. */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  read_app_metrics: {
+    parameters: {
+      query?: never;
+      header?: {
+        "metrics-book-person"?: string;
+      };
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            metrics: {
+              dataset: string;
+              direction: string | null;
+              format: string | null;
+              label: string;
+              name: string;
+              short_name?: string;
+              text: string;
+              unit: string | null;
+            }[];
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -31622,6 +31767,8 @@ export interface operations {
         to?: string;
         /** @description true also answers records narrowed on a dimension no narrow.<dimension> names: a note on one market shows on the all-markets chart. */
         include_narrower?: "true" | "false";
+        /** @description The name of a project's app whose page will be told the answer, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. A type the app's file does not list answers like a type that does not exist. */
+        app?: string;
       };
       header?: never;
       path: {
@@ -31783,6 +31930,8 @@ export interface operations {
         key?: string;
         page_size?: string;
         cursor?: string;
+        /** @description The name of a project's app whose page will be told the answer, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. A type the app's file does not list answers like a type that does not exist. */
+        app?: string;
       };
       header?: never;
       path: {

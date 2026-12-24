@@ -147,7 +147,9 @@ A screen can also be the front screen of a section, as
 
 What works now: the screens; `mb.token()`, with the person's name, address,
 permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records` for
-the listed `records`; `mb.open` for the listed `links` that the person may see,
+the listed `records` by key, and `mb.recordList` by filter, refused where the type's key
+column carries a policy tag, whoever is signed in; `mb.format`, `mb.change` and `mb.metricName` for the metrics of
+the `reads` (below); `mb.open` for the listed `links` that the person may see,
 another app's entry only for who holds its permission there and while neither app
 is paused;
 live columns in a page's table and live figures in its tiles for `provides`, and
@@ -253,6 +255,19 @@ const figures = numbers({ stack, app: "purchasing", key: process.env.METRICS_BOO
 await figures.for(who).read("stock", { keys: ["A-1"] });
 await figures.read("stock"); // the service account's own numbers, at night
 ```
+
+The page writes and explains a metric of its reads as a drawn block does:
+
+```ts
+await mb.format(1234, "stock_on_hand");        // the text
+await mb.change("stock_on_hand", 1234, 1100);  // { change, text, arrow, tone, flat }
+await mb.metricName(element, "stock_on_hand"); // our card, drawn over the page
+```
+
+A metric the person may not see, or outside the reads they hold, is refused like one that
+does not exist. So is a metric of a dataset with row rules, which a drawn block is told
+nothing of either. A pause of the app reaches these three calls within 10 seconds, and
+every other call that reads, sends or opens something at once.
 
 The answer has `columns` (label, unit, direction), `rows` (each value as stored,
 `short` and `full`), `period`, `withheld`, `masked`, `complete`, `freshness` and

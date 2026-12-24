@@ -641,6 +641,7 @@ const recordService = createRecordService({
   authorizer,
   catalog,
   recordTypes: pages.record_types,
+  apps: servedApps(pages),
   pool: limiterPool,
   audit,
   maskingKey: maskingKey(config.authSecret),

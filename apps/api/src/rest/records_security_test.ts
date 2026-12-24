@@ -40,11 +40,13 @@ import {
   createRecordService,
   metricNotesOf,
   recordReadLimiter,
+  wordedForApp,
 } from "../services/records.js";
 import { createActionService } from "../services/actions.js";
 import type {
   CatalogAction,
   CatalogRecordType,
+  ProjectApp,
 } from "../access/page-catalog.js";
 import { maskCell, maskingKey, tagPolicy } from "../services/masking.js";
 import { rowScopeFingerprint } from "../services/row-scope.js";
@@ -1663,12 +1665,14 @@ const maskedService = (
   types: CatalogRecordType[],
   catalog: DatasetCatalog = open,
   queries?: ReturnType<typeof provenValues>,
+  apps: readonly ProjectApp[] = [],
 ) =>
   createRecordService({
     store,
     authorizer: real,
     catalog,
     recordTypes: types,
+    apps,
     pool,
     audit,
     maskingKey: NARROW_KEY,
@@ -2710,7 +2714,8 @@ it("lists an entity type only for the keys its row rules let the reader see, acr
   ).rejects.toMatchObject({ code: "record_type_not_found" });
 });
 
-it("lists no entity keys a policy tag masks for the reader, and lists them for one who may read the tag", async () => {
+/** Tags the key of partner notes pii, until the test ends. */
+async function tagPartnerKey() {
   const node = "dimension:partners.partner_id";
   onTestFinished(async () => {
     await migrator.query(
@@ -2725,6 +2730,10 @@ it("lists no entity keys a policy tag masks for the reader, and lists them for o
     [node],
   );
   await piiPolicy("sha256");
+}
+
+it("lists no entity keys a policy tag masks for the reader, and lists them for one who may read the tag", async () => {
+  await tagPartnerKey();
   const built = build([]);
   const app = maskedApp(built, maskedService(RECORD_TYPES));
   const viewer = await signIn(built, ["viewer"]);
@@ -2762,6 +2771,276 @@ it("lists no entity keys a policy tag masks for the reader, and lists them for o
       .parse(await clear.json())
       .records.some((each) => each.key === key),
   ).toBe(true);
+});
+
+const projectApp = (
+  name: string,
+  role: string,
+  records?: string[],
+): ProjectApp => ({
+  name,
+  label: name,
+  owner: "supply@example.com",
+  contract: "trial-1",
+  origin: `https://${name}.example.com`,
+  permissions: { see: { label: "See it", roles: [role] } },
+  screens: { home: { label: "Home", path: "/", permission: "see" } },
+  ...(records && { records }),
+});
+// One that lists the types, one open to the person that lists none, and one that is
+// not theirs to open.
+const APPS = [
+  projectApp("purchasing", "viewer", ["partner_note", "annotation"]),
+  projectApp("suppliers", "viewer"),
+  projectApp("payroll", "finance_viewer", ["partner_note"]),
+];
+const LISTED = "/records/partner_note/find?page_size=200";
+const keysOf = async (response: Response) => {
+  expect(response.status).toBe(200);
+  return findAnswer.parse(await response.json()).records.map(({ key }) => key);
+};
+
+// Spec 2026-12-23, D7: a tagged column arrives masked at an app's origin even for a
+// person who may see it, so a list, which names keys the app did not bring, is refused.
+it("lists no tagged keys for an app's page, also for a person who may read the tag", async () => {
+  const built = build([]);
+  const app = maskedApp(
+    built,
+    maskedService(RECORD_TYPES, open, undefined, APPS),
+  );
+  const before = maskedApp(built, maskedService(RECORD_TYPES));
+  const viewer = await signIn(built, ["viewer"]);
+  const reader = await signIn(built, ["viewer", "pii_reader"]);
+  // An untagged key is listed for the app as for the person.
+  for (const cookie of [viewer, reader])
+    expect(
+      await keysOf(await get(app, `${LISTED}&app=purchasing`, cookie)),
+    ).toContain(key);
+
+  await tagPartnerKey();
+  const refused = await stable(
+    await get(app, `${LISTED}&app=purchasing`, reader),
+  );
+  expect(refused.status).toBe(403);
+  expect(JSON.parse(refused.body)).toMatchObject({
+    error: "forbidden",
+    field: "key",
+  });
+  for (const name of [key, "partner_id", "partners.", "pii"])
+    expect(refused.body).not.toContain(name);
+  // The same bytes to who sees it masked: the page learns nothing of the person's tags.
+  const masked = await stable(
+    await get(app, `${LISTED}&app=purchasing`, viewer),
+  );
+  expect([masked.status, masked.body]).toEqual([refused.status, refused.body]);
+
+  // A key the app brings is one it holds already.
+  const byKey = encodeURIComponent(key);
+  for (const cookie of [viewer, reader])
+    for (const path of [
+      `/records/partner_note/find?key=${byKey}&app=purchasing`,
+      `/records/partner_note?keys=${byKey}&app=purchasing`,
+    ]) {
+      const response = await get(app, path, cookie);
+      expect(response.status, path).toBe(200);
+      const { records } = z
+        .object({ records: z.array(z.object({ key: z.string() })) })
+        .parse(await response.json());
+      expect(new Set(records.map((each) => each.key)), path).toEqual(
+        new Set([key]),
+      );
+    }
+
+  // Without the parameter nothing changed: the person's own screens list what they see.
+  expect(await keysOf(await get(app, LISTED, reader))).toContain(key);
+  for (const [path, cookie] of [
+    [LISTED, viewer],
+    [`/records/partner_note/find?key=${byKey}`, reader],
+    [`/records/partner_note?keys=${byKey}`, reader],
+    ["/records/partner_note/find?no_such=1", reader],
+    ["/records/partner_note?no_such=1", reader],
+  ] as const)
+    expect(await stable(await get(app, path, cookie)), path).toEqual(
+      await stable(await get(before, path, cookie)),
+    );
+});
+
+it("reads records for an app's page only while the person may open the app, it is not paused and it lists the type", async () => {
+  onTestFinished(async () => {
+    await migrator.query("delete from paused where name='purchasing'");
+  });
+  const built = build([]);
+  const service = maskedService(RECORD_TYPES, open, undefined, APPS);
+  const app = maskedApp(built, service);
+  const viewer = await signIn(built, ["viewer"]);
+  const both = (type: string, name: string) => [
+    `/records/${type}/find?app=${name}`,
+    `/records/${type}/find?key=${key}&app=${name}`,
+    `/records/${type}?keys=${key}&app=${name}`,
+  ];
+  const answers = (paths: string[]) =>
+    Promise.all(
+      paths.map(async (path) => stable(await get(app, path, viewer))),
+    );
+  for (const path of both("partner_note", "purchasing"))
+    expect((await get(app, path, viewer)).status, path).toBe(200);
+
+  // The audit says which app a read was for, a refused one too. A read without
+  // `app` is on record as it was.
+  const audited = async (path: string) => {
+    await migrator.query(
+      "delete from audit_event where resource_kind = 'record_read'",
+    );
+    await get(app, path, viewer);
+    const { rows } = await migrator.query<{
+      status: string;
+      reason: string | null;
+    }>(
+      "select status, reason from audit_event where resource_kind = 'record_read'",
+    );
+    return rows;
+  };
+  const named = (name: string) => JSON.stringify({ app: name });
+  for (const path of both("partner_note", "purchasing"))
+    expect(await audited(path), path).toEqual([
+      { status: "ok", reason: named("purchasing") },
+    ]);
+  for (const path of both("partner_note", "suppliers"))
+    expect(await audited(path), path).toEqual([
+      { status: "record_type_not_found", reason: named("suppliers") },
+    ]);
+  expect(await audited(`/records/partner_note?keys=${key}`)).toEqual([
+    { status: "ok", reason: null },
+  ]);
+  expect(await audited(`/records/no_such_type?keys=${key}`)).toEqual([
+    { status: "record_type_not_found", reason: "record_type_not_found" },
+  ]);
+  // A name no app has is the caller's own text, so it is not written as sent.
+  const [unknown] = await audited(`/records/partner_note?keys=${key}&app=nope`);
+  expect(unknown?.status).toBe("app_not_found");
+  expect(unknown?.reason).not.toContain('"nope"');
+
+  // A type the app's file does not list is as one that does not exist.
+  const unlisted = await answers(both("partner_note", "suppliers"));
+  for (const { status, body: text } of unlisted) {
+    expect(status).toBe(404);
+    expect(text).toContain("record_type_not_found");
+  }
+  expect(unlisted).toEqual(await answers(both("no_such_type", "suppliers")));
+  // Another app's name reads nothing where the person may not open that app.
+  const foreign = await answers(both("partner_note", "payroll"));
+  for (const { status, body: text } of foreign) {
+    expect(status).toBe(404);
+    expect(text).toContain("app_not_found");
+  }
+  expect(foreign).toEqual(await answers(both("partner_note", "no_such_app")));
+  // Nor does a caller that is not the person's own browser.
+  const elsewhere: Principal = {
+    kind: "person",
+    id: "person-1",
+    roles: ["viewer"],
+    attributes: {},
+    via: "cli",
+    client_id: null,
+  };
+  await expect(
+    service.find(elsewhere, "partner_note", {
+      where: {},
+      pageSize: 5,
+      app: "purchasing",
+    }),
+  ).rejects.toMatchObject({ code: "app_not_found" });
+  await expect(
+    service.listByKeys(
+      elsewhere,
+      "partner_note",
+      [key],
+      undefined,
+      "purchasing",
+    ),
+  ).rejects.toMatchObject({ code: "app_not_found" });
+  // A read on a metric's dates answers narrow values, which no app's page asks for.
+  const dated = await get(
+    app,
+    "/records/annotation?metric=net_sales&from=2026-03-01&to=2026-03-31&app=purchasing",
+    viewer,
+  );
+  expect(dated.status).toBe(400);
+  expect(await dated.json()).toMatchObject({ field: "app" });
+
+  await migrator.query(
+    "insert into paused(name,paused_by) values('purchasing','operator')",
+  );
+  for (const { status, body: text } of await answers(
+    both("partner_note", "purchasing"),
+  )) {
+    expect(status).toBe(409);
+    expect(text).toContain("apps.paused");
+    expect(text).not.toContain("operator");
+  }
+  // The person's own screens go on.
+  expect(
+    (await get(app, `/records/partner_note/find?key=${key}`, viewer)).status,
+  ).toBe(200);
+});
+
+it("names no column or tag to an app's page where a row rule reads a masked one, and keeps the reason in the audit", async () => {
+  const { types, window } = await taggedNote(REAL_CUSTOMER, "2034");
+  const digest = "e".repeat(64);
+  onTestFinished(await publishRecordRowPolicy(migrator, "orders", digest));
+  const built = build([]);
+  const app = maskedApp(
+    built,
+    maskedService(
+      types,
+      {
+        ...open,
+        semanticSourceDigest: digest,
+        rowRules: (dataset) =>
+          dataset === "orders"
+            ? [{ field: CUSTOMER, attribute: "customers" }]
+            : [],
+      },
+      undefined,
+      APPS,
+    ),
+  );
+  const viewer = await signIn(built, ["viewer"], {
+    customers: [REAL_CUSTOMER],
+  });
+  const path = findPath("annotation", { metric: "net_sales", ...window });
+  const own = await get(app, path, viewer);
+  expect(own.status).toBe(403);
+  expect(await own.json()).toMatchObject({
+    error: "masked_field_filter",
+    field: `narrow.${CUSTOMER}`,
+  });
+  const told = await get(app, `${path}&app=purchasing`, viewer);
+  expect(told.status).toBe(403);
+  const text = await told.text();
+  expect(JSON.parse(text)).toMatchObject({ error: "forbidden" });
+  for (const name of [CUSTOMER, "customer_id", "pii", REAL_CUSTOMER])
+    expect(text).not.toContain(name);
+  const { rows } = await migrator.query<{ status: string }>(
+    "select status from audit_event where request_id=$1 and resource_kind='record_read'",
+    [told.headers.get("x-request-id")],
+  );
+  expect(rows).toEqual([{ status: "masked_field_filter" }]);
+  // A refusal of the engine may name a column too. The app hears that it failed.
+  const engine = new ServiceError(
+    503,
+    "unavailable",
+    `${CUSTOMER} is not recorded.`,
+  );
+  await expect(
+    wordedForApp("purchasing", Promise.reject(engine)),
+  ).rejects.toMatchObject({
+    status: 503,
+    message: expect.not.stringContaining(CUSTOMER) as string,
+  });
+  await expect(wordedForApp(undefined, Promise.reject(engine))).rejects.toBe(
+    engine,
+  );
 });
 
 it("counts the record reads of a person's own browser, and of nobody else", async () => {

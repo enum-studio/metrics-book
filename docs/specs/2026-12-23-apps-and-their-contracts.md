@@ -1043,7 +1043,7 @@ vocabulary:
 | Call | What it does | In an HTML app today |
 |---|---|---|
 | `mb.action`, `mb.actions`, `mb.sent` | run a listed action, list those allowed, follow one this app started and read what it gave back | yes, except `mb.sent`, which D6 brings |
-| `mb.records`, `mb.recordList` | read the listed record types | yes |
+| `mb.records`, `mb.recordList` | read the listed record types, by key or by filter. A list is refused where the type's key is tagged (below) | yes |
 | `mb.open` | open a listed page, or another app's `opens` entry, by name and key | pages |
 | `mb.format`, `mb.change`, `mb.metricName` | the words, colours and card of a metric in one of its reads | in a drawn block |
 | `mb.read` | a declared read (D7) | no |
@@ -1056,6 +1056,34 @@ vocabulary:
 
 The shell checks each call against the app's file. An action, record type or page
 that is not listed is refused.
+
+**A record's key.** The shell names the app to the api with both record calls. The api
+answers only while the person may open that app, it is not paused and its file lists the
+type. A list hands over keys the app did not bring, so it is refused where the type's key
+column carries a policy tag now, also for a person who may see it (D7). A read by key goes
+on: the app holds the key. No refusal names a column or a tag. A field of a record holds
+what a person typed, or what a script of a page put there when the person confirmed an
+action, or what a service account wrote. Nothing is masked there. The audit of a record
+read for an app names the app.
+
+**A metric's words.** `GET /api/v1/apps/{name}/metrics` names the metrics of the reads the
+person holds that they may see, as a drawn block is told of them: name, label,
+format, unit, which way is good and the card's sentence. It answers a person's own
+browser session alone, and refuses an app as the reads route does. The shell asks it at
+the page's first of these calls and keeps the answer for the frame's visit, at most 10
+minutes. It reads the menu before the first answer and again once 10 seconds have passed, so a
+page may write a hundred numbers in a row, and a pause stops these three calls within 10
+seconds. Every other call that reads, sends or opens something asks each time. A metric the person may not see
+is not there, and nothing says so. `mb.format(value, name)` answers the text, and
+`mb.change(name, value, base)` the text and the tone, by a drawn block's own functions. A
+name outside the list gets one refusal, whether the metric exists or not.
+`mb.metricName(element, name)` marks the element in the app's page. The page reports
+pointing, focus, a press and leaving, with the element's box. The shell holds the box
+within the frame and draws its own card there, one at a time. The app is told nothing of
+the card. The card that only shows words opens without a press. The one that takes the
+focus and holds the link to the metric's page takes the person's press. It closes on
+Escape, on a scroll, when the frame or the tab is hidden and when a dialog or panel of the
+shell's opens.
 
 - `mb.open` and `mb.action` need the person's recent press.
 - `mb.action` takes the key of an object, and none for a listed action that starts from

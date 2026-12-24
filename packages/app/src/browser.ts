@@ -59,6 +59,22 @@ export type AppRecord = {
   updated_at: string;
 };
 
+/** Which records to list. Without any of it, the most recently updated. */
+export type RecordFilter = {
+  /** Up to four choice fields, each with one of its declared options. */
+  where?: Readonly<Record<string, string>>;
+  /** For a type attached to a metric, with `from` and `to` as `YYYY-MM-DD`. */
+  metric?: string;
+  from?: string;
+  to?: string;
+  /** One entity's key. */
+  key?: string;
+  /** 1 to 200; 50 by default. */
+  pageSize?: number;
+  /** The `next_cursor` of the page before, unchanged. */
+  cursor?: string;
+};
+
 /** A value as a read takes it: a key, or a value of a filter. */
 export type ReadValue = string | number | boolean;
 
@@ -116,6 +132,18 @@ export type ReadAnswer = {
   freshness: Readonly<Record<string, unknown>> | null;
 };
 
+/** A change as a table of Metrics Book writes it. */
+export type Change = {
+  /** A share of the comparison, points of a rate, or the difference. */
+  change: number;
+  text: string;
+  arrow: string;
+  /** By which way is good for the metric. */
+  tone: "better" | "worse" | "neither";
+  /** Rounds to zero at the shown precision. */
+  flat: boolean;
+};
+
 /**
  * A call that was refused. `code` is stable, and `message` is a sentence.
  *
@@ -141,8 +169,12 @@ export type ReadAnswer = {
  * `token` and `fetch` also: `app_not_found` (the person may no longer open the
  * app), `unauthorized` (signed out), `unavailable`, `unreachable` and `unknown`.
  *
- * `records` also: `unauthenticated` (signed out), `query_failed` (refused, or too
+ * `records` and `recordList` also: `unauthenticated` (signed out), `query_failed` (refused, or too
  * many reads this minute), `internal_server_error` and `connection_failed`.
+ *
+ * `format`, `change` and `metricName` refuse with `forbidden` a name that is not
+ * a metric of one of the app's reads that the person may see, and a value that is
+ * no number.
  *
  * `read` also: `app_read_not_found` (the file names no such read, or the
  * person lacks its permission) and the codes of the API's refusal, such as `forbidden`,
@@ -247,7 +279,8 @@ export type MetricsBook = {
   /**
    * In a view on a page: how high its block is, a whole number from 60 to 800.
    * A view has `token`, `fetch`, `can` (its own permission), `notice` and `open`
-   * beside it; `read`, `records` and actions refuse with `not_available`. An
+   * beside it; `read`, `format`, `change`, `metricName`, `records`, `recordList` and
+   * actions refuse with `not_available`. An
    * app's own screen has no `height`.
    */
   height(pixels: number): Promise<void>;
@@ -270,11 +303,56 @@ export type MetricsBook = {
    * and masks. There is no query to send: the file names the metrics.
    */
   read(name: string, ask?: ReadAsk): Promise<ReadAnswer>;
+  /**
+   * A number of a metric in one of the app's reads, as a table writes it; with
+   * `short` (`true` or `{short: true}`), a large one as a tile does (`1.2m`). A read's cells are written
+   * already: this is for a figure your page works out, a handful at a time.
+   * The metric is its name, or `dataset.metric` where two datasets share one.
+   */
+  format(
+    value: number | string | null,
+    name: string,
+    short?: boolean | { short?: boolean },
+  ): Promise<string>;
+  /**
+   * The change from `base` to `value` as a table writes it, with its tone.
+   * A rate changes in points and anything else in a share of `base`; with
+   * `"number"` it is the difference. Undefined where either number is missing
+   * or `base` is zero.
+   */
+  change(
+    name: string,
+    value: number | string | null,
+    base: number | string | null,
+    as?: "percent" | "number",
+  ): Promise<Change | undefined>;
+  /**
+   * Makes an element the metric's name, as in a block of Metrics Book: pointing
+   * at it or reaching it with the keyboard shows what the metric means, and a
+   * press keeps that card open with the way to the metric's page. Metrics Book
+   * draws the card over your page. Give it a `span` around the name, a link or
+   * a button, not a heading or a cell. False where the name is no metric of the
+   * app's reads that this person may see: the element then stays as it was.
+   */
+  metricName(element: Element, name: string): Promise<boolean>;
   /** The records of a type listed under `records`, on 1 to 200 keys. */
   records(
     type: string,
     keys: string | number | readonly (string | number)[],
   ): Promise<{ records: readonly AppRecord[] }>;
+  /**
+   * One page of the records of a type listed under `records`, by filter. A page
+   * can hold fewer than `pageSize` while `next_cursor` is set, so read on until
+   * it is null. Refused without `key` where the type's key column carries a policy
+   * tag, whoever is signed in: a list would hand your app keys it does not hold.
+   */
+  recordList(
+    type: string,
+    filter?: RecordFilter,
+  ): Promise<{
+    records: readonly AppRecord[];
+    next_cursor: string | null;
+  }>;
   /** The actions listed under `actions` that the person may run now. */
   actions(): Promise<readonly AppAction[]>;
   /**
@@ -618,6 +696,160 @@ function keepSession(
   };
 }
 
+/** How long the pointer rests on a metric's name before its words show. */
+const REST_MS = 150;
+/** Elements with a role of their own, which a button's would take from them. */
+const OWN_ROLE =
+  "th, td, tr, li, h1, h2, h3, h4, h5, h6, summary, table, ul, ol, img, [role]:not([role=button])";
+
+/**
+ * `mb.metricName`, as a drawn block has it. The page marks the element and says
+ * when it is pointed at, pressed or left, with the name and where the element
+ * stands. Metrics Book draws the card: the page is told nothing of it.
+ */
+function namedMetrics(
+  call: (name: string, args: unknown) => Promise<unknown>,
+  onClosed: (closed: (back: boolean) => void) => void,
+) {
+  type State = "pointed" | "kept";
+  type Shown = { element: HTMLElement; state: State };
+  let shown: Shown | undefined;
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  /** The element the focus is given back to, which opens no card by it. */
+  let returning: Element | undefined;
+  let watching = false;
+  /** Each element's metric, so naming it again adds no listener. */
+  const named = new WeakMap<Element, { name: string }>();
+  /** Each name is asked about once: a table repeats its names. */
+  const known = new Map<string, Promise<boolean>>();
+
+  const say = async (args: object, element?: Element) => {
+    const opened = await call("metricName", args).catch(() => false);
+    if (opened !== true && element !== undefined && shown?.element === element)
+      shown = undefined;
+  };
+  const hide = () => {
+    clearTimeout(resting);
+    if (shown === undefined) return;
+    shown = undefined;
+    void say({ state: "left" });
+  };
+  const show = (element: HTMLElement, name: string, state: State) => {
+    clearTimeout(resting);
+    shown = { element, state };
+    const { left, top, width, height } = element.getBoundingClientRect();
+    void say({ name, state, box: { left, top, width, height } }, element);
+  };
+  const watch = () => {
+    if (watching) return;
+    watching = true;
+    onClosed((back) => {
+      const was = shown;
+      shown = undefined;
+      clearTimeout(resting);
+      if (!back || was?.element.isConnected !== true) return;
+      returning = was.element;
+      was.element.focus({ preventScroll: true });
+      returning = undefined;
+    });
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (shown && !shown.element.contains(event.target as Node)) hide();
+      },
+      true,
+    );
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape") hide();
+      },
+      true,
+    );
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", hide);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") hide();
+    });
+  };
+  const listen = (element: HTMLElement, mine: { name: string }) => {
+    const native = element.matches("a[href], button, input, select, textarea");
+    if (!native && !element.matches("[tabindex]")) element.tabIndex = 0;
+    if (!native && !element.hasAttribute("role"))
+      element.setAttribute("role", "button");
+    element.classList.add("mb-metric-name");
+    element.addEventListener("pointerenter", (event) => {
+      if (!event.isTrusted || event.pointerType !== "mouse" || shown) return;
+      clearTimeout(resting);
+      resting = setTimeout(() => {
+        show(element, mine.name, "pointed");
+      }, REST_MS);
+    });
+    element.addEventListener("pointerleave", (event) => {
+      if (event.pointerType !== "mouse") return;
+      clearTimeout(resting);
+      if (shown?.element === element && shown.state === "pointed") hide();
+    });
+    element.addEventListener("click", (event) => {
+      if (event.isTrusted) show(element, mine.name, "kept");
+    });
+    element.addEventListener("keydown", (event) => {
+      if (
+        !event.isTrusted ||
+        event.target !== element ||
+        native ||
+        (event.key !== "Enter" && event.key !== " ")
+      )
+        return;
+      event.preventDefault();
+      show(element, mine.name, "kept");
+    });
+    element.addEventListener("focus", () => {
+      if (!shown && returning !== element && element.matches(":focus-visible"))
+        show(element, mine.name, "pointed");
+    });
+    element.addEventListener("blur", () => {
+      if (shown?.element === element && shown.state === "pointed") hide();
+    });
+  };
+
+  return async (given: Element, name: string): Promise<boolean> => {
+    const element = given as HTMLElement | null;
+    if (element?.nodeType !== 1)
+      throw new TypeError(
+        "mb.metricName takes the element that holds the name",
+      );
+    if (element.matches(OWN_ROLE) && !element.matches("a[href], button"))
+      throw new TypeError(
+        `mb.metricName takes an element with no role of its own: name a span inside the ${element.localName}`,
+      );
+    let asked = known.get(name);
+    if (asked === undefined) {
+      asked = call("metricName", { name, state: "named" }).then(
+        () => true,
+        (error: unknown) => {
+          known.delete(name);
+          if (error instanceof CallRefused && error.code === "forbidden")
+            return false;
+          throw error;
+        },
+      );
+      known.set(name, asked);
+    }
+    if (!(await asked)) return false;
+    const had = named.get(element);
+    if (had !== undefined) {
+      had.name = name;
+      return true;
+    }
+    const mine = { name };
+    named.set(element, mine);
+    watch();
+    listen(element, mine);
+    return true;
+  };
+}
+
 /** Says hello to the Metrics Book page around this one. Call it once. */
 export function connect({
   stack,
@@ -654,8 +886,14 @@ export function connect({
       "disconnected",
       "Metrics Book closed the connection to this page.",
     );
+  /** Set below, once the page names a metric. */
+  let cardClosed: ((back: boolean) => void) | undefined;
   const receive = ({ data }: MessageEvent<unknown>) => {
     if (!record(data)) return;
+    if (data.event === "nameclosed") {
+      cardClosed?.(record(data.value) && data.value.back === true);
+      return;
+    }
     if (typeof data.event === "string") {
       if (Object.hasOwn(listeners, data.event))
         for (const listener of listeners[data.event as keyof Events])
@@ -759,6 +997,10 @@ export function connect({
     return mine.answer;
   };
 
+  const metricName = namedMetrics(call, (closed) => {
+    cardClosed = closed;
+  });
+
   let kept: Promise<Session> | undefined;
   let endKept: (() => void) | undefined;
 
@@ -799,9 +1041,20 @@ export function connect({
     },
     read: (name, ask) =>
       call("read", { read: name, ...ask }) as Promise<ReadAnswer>,
+    format: (value, name, short) =>
+      call("format", { name, value, short }) as Promise<string>,
+    change: async (name, value, base, as) =>
+      ((await call("change", { name, value, base, as })) ?? undefined) as
+        Change | undefined,
+    metricName,
     records: (type, keys) =>
       call("records", { type, keys }) as Promise<{
         records: readonly AppRecord[];
+      }>,
+    recordList: (type, filter) =>
+      call("recordList", { type, filter }) as Promise<{
+        records: readonly AppRecord[];
+        next_cursor: string | null;
       }>,
     actions: () => call("actions") as Promise<readonly AppAction[]>,
     action: (name, what) =>

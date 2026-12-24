@@ -307,7 +307,12 @@ it("sends each call the shell answers in the words of the contract", async () =>
     actions: { value: [{ name: "receive_order", label: "Receive order" }] },
     action: { value: { id: "send-1", status: "pending" } },
     sent: { value: { id: "send-1", action: "receive_order", status: "done" } },
+    format: { value: "1,234" },
+    change: { value: null },
   });
+  await expect(mb.format(1234, "units")).resolves.toBe("1,234");
+  // Neither number to compare: the shell's null is a drawn block's undefined.
+  await expect(mb.change("units", 1, null)).resolves.toBeUndefined();
   await mb.title("Order 17");
   await mb.path("/orders/17");
   await mb.unsaved(true);
@@ -339,6 +344,8 @@ it("sends each call the shell answers in the words of the contract", async () =>
     status: "done",
   });
   expect(calls).toEqual([
+    { call: "format", args: { name: "units", value: 1234 } },
+    { call: "change", args: { name: "units", value: 1, base: null } },
     { call: "title", args: "Order 17" },
     { call: "path", args: "/orders/17" },
     { call: "unsaved", args: true },
@@ -378,11 +385,14 @@ it("has no call that Metrics Book does not answer yet", () => {
         "can",
         "fetch",
         "height",
+        "missing",
         "notice",
         "on",
         "open",
       ],
-      ...["path", "read", "ready", "records", "sent", "title", "token"],
+      ...["path", "read", "ready", "recordList", "records", "sent", "session"],
+      ...["title", "token"],
+      ...["change", "format", "metricName"],
       "unsaved",
     ].sort(),
   );
@@ -398,4 +408,157 @@ it("answers a closed dialog with its own code", async () => {
   await expect(
     refusal(mb.action("receive_order", { key: "PO-1042" })),
   ).resolves.toBe("cancelled");
+});
+
+/** An element of the page as far as `metricName` uses one; its events are the person's. */
+function element({ ownRole = false } = {}) {
+  const heard = new Map<string, ((event: object) => void)[]>();
+  const attributes = new Map<string, string>();
+  const made = {
+    nodeType: 1,
+    localName: ownRole ? "th" : "span",
+    isConnected: true,
+    tabIndex: -1,
+    classes: new Set<string>(),
+    attributes,
+    classList: { add: (name: string) => made.classes.add(name) },
+    matches: (selector: string) =>
+      selector.startsWith("th, td") ? ownRole : selector === ":focus-visible",
+    hasAttribute: (name: string) => attributes.has(name),
+    setAttribute: (name: string, value: string) => {
+      attributes.set(name, value);
+    },
+    contains: (other: unknown) => other === made,
+    getBoundingClientRect: () => ({ left: 4, top: 8, width: 60, height: 16 }),
+    focus: vi.fn(() => {
+      made.fire("focus");
+    }),
+    addEventListener: (name: string, listener: (event: object) => void) => {
+      heard.set(name, [...(heard.get(name) ?? []), listener]);
+    },
+    fire: (name: string, event: object = {}) => {
+      for (const listener of heard.get(name) ?? [])
+        listener({
+          isTrusted: true,
+          pointerType: "mouse",
+          target: made,
+          preventDefault: () => undefined,
+          ...event,
+        });
+    },
+  };
+  return made;
+}
+type Fake = ReturnType<typeof element>;
+const asElement = (fake: Fake) => fake as unknown as Element;
+
+function namingPage(answers: Record<string, Answer>) {
+  const doc = Object.assign(new EventTarget(), {
+    readyState: "interactive",
+    visibilityState: "visible",
+  });
+  vi.stubGlobal("document", doc);
+  const mb = connect({ stack: STACK });
+  const port = deliver(PORT);
+  return { mb, port, doc, calls: answering(port, answers) };
+}
+const BOX = { left: 4, top: 8, width: 60, height: 16 };
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+it("marks a metric's name as one to press, and reports it with its box", async () => {
+  const { mb, doc, calls } = namingPage({ metricName: { value: true } });
+  const name = element();
+  await expect(mb.metricName(asElement(name), "units")).resolves.toBe(true);
+  expect(name.tabIndex).toBe(0);
+  expect(name.attributes.get("role")).toBe("button");
+  expect([...name.classes]).toEqual(["mb-metric-name"]);
+  // Nothing of the card reaches the page, a screen reader's description neither.
+  expect([...name.attributes.keys()]).toEqual(["role"]);
+  // Named again, it is asked about once and listens once.
+  await mb.metricName(asElement(name), "units");
+  name.fire("click");
+  await settle();
+  doc.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+  await settle();
+  expect(calls.map(({ args }) => args)).toEqual([
+    { name: "units", state: "named" },
+    { name: "units", state: "kept", box: BOX },
+    { state: "left" },
+  ]);
+});
+
+it("reports pointing after a rest and the keyboard's focus at once, and each leaving", async () => {
+  const { mb, calls } = namingPage({ metricName: { value: true } });
+  const name = element();
+  await mb.metricName(asElement(name), "units");
+  // A pointer that passes over opens nothing, and nor does a script's event.
+  name.fire("pointerenter");
+  name.fire("pointerleave");
+  name.fire("pointerenter", { isTrusted: false });
+  name.fire("click", { isTrusted: false });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(calls).toHaveLength(1);
+  name.fire("pointerenter");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  name.fire("pointerleave");
+  name.fire("focus");
+  name.fire("blur");
+  name.fire("keydown", { key: "Enter" });
+  page.dispatchEvent(new Event("scroll"));
+  await settle();
+  expect(calls.slice(1).map(({ args }) => args)).toEqual([
+    { name: "units", state: "pointed", box: BOX },
+    { state: "left" },
+    { name: "units", state: "pointed", box: BOX },
+    { state: "left" },
+    { name: "units", state: "kept", box: BOX },
+    { state: "left" },
+  ]);
+});
+
+it("gives the focus back to the name when the shell closes its card for it", async () => {
+  const { mb, port, calls } = namingPage({ metricName: { value: true } });
+  const name = element();
+  await mb.metricName(asElement(name), "units");
+  name.fire("click");
+  port.postMessage({ event: "nameclosed", value: { back: true } });
+  await settle();
+  expect(name.focus).toHaveBeenCalledWith({ preventScroll: true });
+  // The focus given back opens no card again.
+  expect(calls).toHaveLength(2);
+  name.fire("click");
+  port.postMessage({ event: "nameclosed", value: { back: false } });
+  await settle();
+  expect(name.focus).toHaveBeenCalledTimes(1);
+});
+
+it("leaves an element as it was where the name is not the app's metric", async () => {
+  const { mb } = namingPage({
+    metricName: {
+      error: { code: "forbidden", message: "No such metric for you." },
+    },
+  });
+  const name = element();
+  await expect(mb.metricName(asElement(name), "unit_cost")).resolves.toBe(
+    false,
+  );
+  expect(name.tabIndex).toBe(-1);
+  expect(name.attributes.size).toBe(0);
+  await expect(
+    mb.metricName(asElement(element({ ownRole: true })), "units"),
+  ).rejects.toThrow("name a span inside the th");
+  await expect(mb.metricName(null as never, "units")).rejects.toThrow(
+    TypeError,
+  );
+});
+
+it("refuses a name in a view on a page, as its other calls of a screen", async () => {
+  const { mb } = namingPage({
+    metricName: {
+      error: { code: "not_available", message: "A view has no metricName." },
+    },
+  });
+  await expect(
+    refusal(mb.metricName(asElement(element()), "units")),
+  ).resolves.toBe("not_available");
 });

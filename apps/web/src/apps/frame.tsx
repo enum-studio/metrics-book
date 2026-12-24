@@ -1,4 +1,6 @@
+import type { NumberBrand } from "@metrics-book/charts";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -12,6 +14,8 @@ import { openBridge, type Bridge } from "./bridge";
 import type { Confirm } from "../reports/calls";
 import { answeredFor, appCalls, type AppSend } from "./calls";
 import type { ShellApp } from "./contract";
+import type { AppName } from "./metric-words";
+import { AppNameCard } from "./name-card";
 import { appGate, type Stopped } from "./gate";
 import { framesBlocked, reloadOnce } from "./policy";
 import { onSigningOut } from "./signing-out";
@@ -171,6 +175,8 @@ export type FrameEvents = {
   onMissing: (label: string, message: string) => void;
   /** Whether a panel or a dialog of the shell's stands over the frame. */
   covered: () => boolean;
+  /** The project's locale and currency, for the app's `mb.format` and `mb.change`. */
+  brand?: () => Promise<NumberBrand>;
 };
 
 /** What one frame's port answers, as whoever opens the frame builds it. */
@@ -318,13 +324,64 @@ export function AppFrame({
     latest.current = { address, events };
   });
 
+  // The one card of a metric's name, and what the port is told as it closes.
+  const [named, setNamed] = useState<(AppName & { opening: number }) | null>(
+    null,
+  );
+  const card = useRef<{
+    state?: AppName["state"];
+    openings: number;
+    closed?: (back: boolean) => void;
+  }>({ openings: 0 }).current;
+  const view = useRef<HTMLIFrameElement | null>(null);
+  // Nothing of ours is drawn over a dialog or a panel the person has to answer.
+  const uncovered = useCallback(
+    () =>
+      !latest.current.events.covered() &&
+      ![...document.querySelectorAll("dialog[open]")].some(
+        (each) => !each.contains(view.current),
+      ),
+    [],
+  );
+  const showName = useCallback(
+    (shown: AppName | null) => {
+      // A card the person pressed for is not replaced by a pointer passing by.
+      if (shown?.state === "pointed" && card.state === "kept") return false;
+      const next =
+        shown !== null && document.visibilityState !== "hidden" && uncovered()
+          ? { ...shown, opening: (card.openings += 1) }
+          : null;
+      card.state = next?.state;
+      setNamed(next);
+      return shown === null || next !== null;
+    },
+    [card, uncovered],
+  );
+  const closeName = useCallback(
+    (back = false) => {
+      // Focusing the frame below takes the focus from the card, which asks to
+      // close it again: only the first says whether the focus goes back.
+      if (card.state === undefined) return;
+      card.state = undefined;
+      setNamed(null);
+      // The frame first: the app's element cannot take the focus without it.
+      if (back) view.current?.focus({ preventScroll: true });
+      card.closed?.(back);
+    },
+    [card],
+  );
+
   const channel = useBridgedFrame(app, (send) => {
+    card.closed = (back) => {
+      send("nameclosed", { back });
+    };
     let held: readonly string[] = app.permissions;
     const tell = () => latest.current.events;
     // Paused or gone: nothing more is answered, the frame goes and the menu is
     // read again, which says why.
     const gate = appGate(app.name, answeredFor(person), (why) => {
       // Said over the port before it closes, for what the app keeps by itself.
+      showName(null);
       send("ended", true);
       channel.bridge.current?.close();
       tell().onStopped(why);
@@ -332,6 +389,7 @@ export function AppFrame({
     return {
       // Another document: what the one before it said of itself is gone.
       onDocument: () => {
+        showName(null);
         tell().onTitle("");
         tell().onUnsaved(false);
       },
@@ -382,6 +440,14 @@ export function AppFrame({
         },
         mayInterrupt: () =>
           document.activeElement === channel.frame.current && !tell().covered(),
+        brand: tell().brand,
+        frameSize: () => {
+          const at = view.current?.getBoundingClientRect();
+          return at !== undefined && at.width > 0 && at.height > 0
+            ? at
+            : undefined;
+        },
+        onName: showName,
         token: tokenCall({
           name: app.name,
           person,
@@ -407,6 +473,9 @@ export function AppFrame({
     };
   });
   const { bridge, phase } = channel;
+  useLayoutEffect(() => {
+    view.current = channel.frame.current;
+  });
 
   // The person moved with the shell; where the app moved itself, it knows.
   useEffect(() => {
@@ -418,6 +487,15 @@ export function AppFrame({
   return (
     <>
       <BridgedIframe channel={channel} label={app.label} src={src} />
+      {named !== null && (
+        <AppNameCard
+          key={named.opening}
+          shown={named}
+          frame={channel.frame}
+          close={closeName}
+          allowed={uncovered}
+        />
+      )}
       {phase === "waiting" && (
         <Later>
           <div className="app-cover">

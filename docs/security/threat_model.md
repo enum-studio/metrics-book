@@ -15501,8 +15501,24 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **How often.** A person's apps get 120 tokens a minute together
   (`MB_APP_TOKENS_PER_MINUTE`), counted before Cerbos is asked. The first refusal of a
   minute is recorded and the rest are not.
-- **Record reads.** `mb.records` reads through the person's own session, as the page around
-  the app does. The routes under `/api/v1/records` count a browser session's reads under
+- **Record reads.** `mb.records` and `mb.recordList` read through the person's own session,
+  as the page around the app does, for the types the app's file lists alone. The shell sends
+  the app's name (`app`) and takes none from the page. The api then answers only where the
+  person may open the app, it is not paused and its file lists the type (`admitApp` in
+  `apps/api/src/services/records.ts`). A list hands over keys the app did not bring, so
+  without `key` it is refused where the type's key column carries any policy tag now, also
+  for a person who may see it (`keysMayLeave` with nothing unmasked). A refusal for an app
+  names no column and no tag (`wordedForApp`), and `audit_event` keeps the real reason in
+  `status`. The row of a read for an app names the app in `reason`, allowed or refused, and a
+  name no app has as its digest. A read without `app` is on record as before.
+  Neither call hands the frame a record's `narrow` values or `masked_fields`, an address in
+  `author_name`, or a readable cursor. What is left is the fields. A field holds what a person
+  typed, or what a script of a page put there when the person confirmed an action, or what a
+  service account wrote, and none of it is masked: a tagged value
+  written into a field reaches the app as it reaches every reader of the record, and an app
+  that guesses a key learns whether it has records this person may read
+  (`apps/api/src/rest/records_security_test.ts`, `apps/web/src/apps/calls_security_test.ts`).
+  The routes under `/api/v1/records` count a browser session's reads under
   `records:<person>`, 600 a minute (`MB_RECORD_READS_PER_MINUTE`,
   `createRecordAdmission` in `apps/api/src/services/records.ts`). When the count cannot be
   taken, the read is refused.
@@ -15515,6 +15531,34 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **The app's page.** The package says hello to one exact origin and takes a port only from
   that origin and its parent window, so another site that frames the app gets nothing. It
   sends the token to the page's own origin alone and follows no redirect with it.
+- **A metric's words at the app's word.** `GET /api/v1/apps/{name}/metrics` answers a
+  person's own browser session alone, never a guest, a service account or a token, refuses
+  an app as the reads route does and counts against the person's read calls. It names only
+  the metrics of the reads the person holds that the catalog tells a drawn block of
+  (`CatalogService.drawnMetrics`): row ruled datasets and masked metrics are left out, and
+  nothing says so. `mb.format`, `mb.change` and `mb.metricName` answer for those alone, with
+  one refusal for any other name. The shell reads the menu for them at most every 10
+  seconds in a frame (`CHECK_KEPT_MS` in `apps/web/src/apps/metric-words.ts`), calls made at
+  once sharing one read, so a pause, a right taken away or another person's sign-in in the
+  same browser stops them within 10 seconds, and at once where the shell has heard of it
+  otherwise. Until then they word numbers the app sends with metrics it was already told of.
+  Every other call that reads, sends or opens something asks each time. It keeps the
+  route's answer for one frame, at most 10 minutes, and asks again when the person's reads
+  change. A change to what they may see of a metric alone reaches an open frame within that. The app gets the text and the tone,
+  never the card's words or size. Its page sends a name, a state and four numbers: the shell
+  holds the box within the frame, draws one card with the catalog's words, and takes no word
+  from the app. A page of the app can open the words card without a press, over its own frame
+  and, as in a drawn block, just outside it. The card that takes the focus and links to the
+  metric's page needs the person's press, with focus in the frame and nothing of the shell's
+  over it. Reports are counted, and the card closes on Escape, scroll, a hidden frame or tab
+  and a dialog. It also closes when the frame moves or changes its size and when the frame
+  loads another document. A pointed card is not drawn while another hint of the shell's is
+  open, and does not replace a kept card. A report that was under way when its document went,
+  or a press for a card when the person has since left the frame, opens nothing. A read that
+  failed is the answer for 2 seconds (`FAILED_KEPT_MS`), so a loop of calls makes no loop of
+  requests (`apps/web/src/apps/calls_security_test.ts`,
+  `apps/web/src/apps/name_card_security_test.ts` (the card in a browser),
+  `packages/app/src/browser_security_test.ts`, `apps/api/src/rest/app-reads_security_test.ts`).
 - **A panel at the app's word.** `mb.missing` names a declared permission the person lacks,
   and the shell takes every word from the app's file. It draws the panel only while the app's
   frame has focus and no refusal, confirm dialog or sent panel of its own stands, and once a

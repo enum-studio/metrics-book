@@ -266,13 +266,19 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.open(key, page)` | Opens a page listed under `links`, on the person's own press. `null` for a page without a key |
 | `mb.open(key, { app, opens })` | Opens another app's entry under `opens` that `links` lists, for a person who holds the entry's permission there. Refused while either app is paused |
 | `mb.read(name, ask)` | A read listed under `reads`, with this person's rows and masks. `ask` takes `keys`, `filters` and `period` |
+| `mb.format(value, name, short)` | A number of a metric in one of the app's reads, written as on a page |
+| `mb.change(name, value, base, as)` | The change from `base` as a table writes it: `text`, `arrow` and `tone`. `undefined` where either number is missing or `base` is zero |
+| `mb.metricName(element, name)` | Makes the element the metric's name: Metrics Book draws its card over your page. `false` where the name is no metric you may show |
 | `mb.records(type, keys)` | Reads a record type listed under `records` |
+| `mb.recordList(type, filter)` | Lists a record type under `records`, one page and a `next_cursor`. `filter` takes `where`, `metric`, `from`, `to`, `key`, `pageSize` and `cursor`. Refused without `key` where the type's key column carries a policy tag, whoever is signed in |
 | `mb.actions()` | The actions listed under `actions` that the person may run now, as `{name, label}` |
 | `mb.action(name, {key, fields})` | Runs a listed action on one object, on the person's own press. Without `key` for one that starts from nothing |
 | `mb.sent(id)` | Where the send stands that `mb.action` answered, and what it gave back |
 | `mb.token()` | The token itself, for a call `mb.fetch` cannot make |
 | `mb.session(path, { drawnFor })` | Keeps the person signed in with a cookie, for an app that draws its pages on its server ([above](#keep-the-person-signed-in)). Resolves to `{ held }`: whether this browser keeps it |
 | `mb.on(name, listener)` | Later changes of `theme`, `path` and `permissions`, and `ended` when the person signs out or may no longer open the app. Returns the function that stops it |
+
+`format`, `change` and `metricName` know the metrics of the reads the person holds that they may see. Any other name is refused with the same words, whether or not the metric exists. A metric of a dataset with row rules is refused too, as a drawn block is told nothing of it. Your page is told the text and the tone, never what the card says. A pause of the app reaches these three within 10 seconds, and every other call that reads, sends or opens something at once.
 
 `labels` has each permission in the words of the app's file. A server's refusal names the permission as `edit_orders`: show the person `labels[body.permission]`, which they can ask an administrator for.
 
@@ -323,7 +329,7 @@ const sent = await mb.sent(id);
 
 ### A view on a page of the project
 
-A view under `views` in the app's file is a piece of your screen as a block of a page. It is a path of your app, framed like a screen, with less to ask for. Its token is for that one view: `use` is `part:<view>`, so its server route calls `part(request, "<view>")`, and `person` refuses it. `mb.can` answers for the view's own permission alone. `mb.notice`, `mb.open` and `mb.height` work, `mb.title`, `mb.path` and `mb.unsaved` do nothing, and `mb.read`, `mb.records` and actions refuse with `not_available`.
+A view under `views` in the app's file is a piece of your screen as a block of a page. It is a path of your app, framed like a screen, with less to ask for. Its token is for that one view: `use` is `part:<view>`, so its server route calls `part(request, "<view>")`, and `person` refuses it. `mb.can` answers for the view's own permission alone. `mb.notice`, `mb.open` and `mb.height` work, `mb.title`, `mb.path` and `mb.unsaved` do nothing, and `mb.read`, `mb.format`, `mb.change`, `mb.metricName`, `mb.records`, `mb.recordList` and actions refuse with `not_available`.
 
 ```ts
 await mb.ready;

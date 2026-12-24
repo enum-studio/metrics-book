@@ -32,6 +32,8 @@ export function useTopLayer(
   }: Record<"wrapper" | "anchor" | "panel", RefObject<HTMLElement | null>>,
   over = false,
   allowed?: () => boolean,
+  /** Opened at another origin's word: it does not take the place of one that is open. */
+  yields = false,
 ) {
   // Read when the text is about to be shown, not when the hook is called.
   const permit = useRef(allowed);
@@ -45,7 +47,13 @@ export function useTopLayer(
       close();
       return;
     }
-    if (closeShown !== close) closeShown?.();
+    if (closeShown !== close) {
+      if (yields && closeShown !== null) {
+        close();
+        return;
+      }
+      closeShown?.();
+    }
     closeShown = close;
     // The top layer keeps the text after its button in the document, so Tab
     // reaches its links, and lets no ancestor clip it.
@@ -94,7 +102,7 @@ export function useTopLayer(
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", escape, true);
     };
-  }, [open, close, wrapper, anchor, panel, over]);
+  }, [open, close, wrapper, anchor, panel, over, yields]);
 }
 
 /**

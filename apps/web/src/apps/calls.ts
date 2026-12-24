@@ -1,3 +1,4 @@
+import type { NumberBrand } from "@metrics-book/charts";
 import {
   api,
   ApiError,
@@ -13,10 +14,12 @@ import {
   MAYBE_GONE,
   pageOpener,
   readableKey,
+  readRecordList,
   readRecords,
   record,
   runAction,
   type Confirm,
+  type ForApp,
 } from "../reports/calls";
 import { forbidden, refusal } from "../reports/host";
 import { UNSEEN } from "../reports/unseen";
@@ -24,6 +27,7 @@ import { appAddress, keyAddress, shellAddress } from "./address";
 import { bucket, CallRefused, type Call } from "./bridge";
 import type { ShellApp } from "./contract";
 import { APP_GONE, APP_PAUSED, type Gate } from "./gate";
+import { metricWords, type AppName } from "./metric-words";
 
 /** The longest title and notice the shell draws; more is cut. */
 export const MAX_TITLE = 120;
@@ -46,9 +50,6 @@ export function plainText(value: unknown, max: number): string {
   return letters.length > max ? `${letters.slice(0, max - 1).join("")}…` : line;
 }
 
-/** Calls the contract names and a later version answers. */
-const LATER = ["recordList", "format", "change", "metricName"] as const;
-
 const tooMany = (message: string) => new CallRefused("too_many_calls", message);
 
 /**
@@ -66,6 +67,19 @@ export const answeredFor = (person: string) => (answer: Response) => {
       "Someone else is signed in now. The page is loaded again.",
     );
 };
+
+/**
+ * A record without what stays on this side of the frame. A narrow holds values of
+ * the warehouse as this person may see them. They would reach another origin,
+ * where a tagged one must arrive masked (D7), and only the api can tell which
+ * that is. It judges a list's keys, which is why both calls name the app to it.
+ */
+const forApp = (each: object) =>
+  Object.fromEntries(
+    Object.entries(each).filter(
+      ([field]) => field !== "narrow" && field !== "masked_fields",
+    ),
+  );
 
 type ReadBody = NonNullable<
   operations["read_app_data"]["requestBody"]
@@ -376,13 +390,6 @@ function linkOpener(
   };
 }
 
-const notYet: Call = () => {
-  throw new CallRefused(
-    "not_available",
-    "This call is not available yet in this version of Metrics Book.",
-  );
-};
-
 /**
  * What an app's page may ask of the shell. The app's file decides what is
  * listed; the frame only names it. The names are an HTML app's
@@ -406,6 +413,9 @@ export function appCalls({
   onRefused = () => undefined,
   onMissing = () => undefined,
   mayInterrupt = () => false,
+  brand,
+  frameSize = () => undefined,
+  onName = () => false,
 }: {
   app: Pick<
     ShellApp,
@@ -434,7 +444,10 @@ export function appCalls({
   onUnsaved: (unsaved: boolean) => void;
   onNotice: (text: string) => void;
   token: Call;
-  /** Asked before the shell reads records, sends an action or opens a page. */
+  /**
+   * Asked before the shell reads records, sends an action or opens a page. The words
+   * of a metric ask at most every 10 seconds (metric-words.ts).
+   */
   gate: Gate;
   /** The shell's own dialog. Without one, no action runs. */
   confirm?: Confirm;
@@ -449,6 +462,12 @@ export function appCalls({
    * and no panel or dialog of the shell's stands.
    */
   mayInterrupt?: () => boolean;
+  /** The project's locale and currency, for `format` and `change`. */
+  brand?: () => Promise<NumberBrand>;
+  /** The frame as it is drawn now, which a metric's name is held within. */
+  frameSize?: () => { width: number; height: number } | undefined;
+  /** Opens or closes the one card of a metric's name. */
+  onName?: (shown: AppName | null) => boolean;
 }): Readonly<Record<string, Call>> {
   // The channel a press came over. The opener calls back before it first
   // waits, so this is read as that call's own.
@@ -482,6 +501,16 @@ export function appCalls({
   // Each ask after a send reads the person's sends, out of their queries.
   const mayFollow = bucket(5, 0.2);
   const mine = answeredFor(person);
+  // The api asks again whether the app is open, and whether a key may leave for it.
+  const forThisApp: ForApp = {
+    name: app.name,
+    refused({ kind, message }) {
+      if (kind === APP_PAUSED) gate.stop("paused");
+      else if (kind === APP_GONE) gate.stop("gone");
+      else return;
+      throw new CallRefused(kind, message);
+    },
+  };
   const pressed = app.guest === true ? new Map<string, string>() : undefined;
   // Asked before the dialog and again after it: a pause may come while it
   // stands open, which also closes it.
@@ -579,20 +608,22 @@ export function appCalls({
         signal,
         () => forbidden("This record type is not declared for this app"),
         mine,
+        forThisApp,
       );
-      return {
-        ...answer,
-        // A narrow holds values of the warehouse as this person may see them.
-        // They would reach another origin, where a tagged one must arrive
-        // masked (D7), and only the api can tell which that is.
-        records: answer.records.map((each) =>
-          Object.fromEntries(
-            Object.entries(each).filter(
-              ([field]) => field !== "narrow" && field !== "masked_fields",
-            ),
-          ),
-        ),
-      };
+      return { ...answer, records: answer.records.map(forApp) };
+    },
+    async recordList(request, signal) {
+      if (!mayRead()) throw tooMany("Too many reads at once.");
+      await gate.check(signal);
+      const answer = await readRecordList(
+        app.records,
+        request,
+        signal,
+        () => forbidden("This record type is not declared for this app"),
+        mine,
+        forThisApp,
+      );
+      return { ...answer, records: answer.records.map(forApp) };
     },
     read(request, signal) {
       if (!mayAsk())
@@ -664,6 +695,15 @@ export function appCalls({
         throw tooMany("Too many tokens at once. Ask when a call needs one.");
       return token(args, signal);
     },
-    ...Object.fromEntries(LATER.map((name) => [name, notYet])),
+    ...metricWords({
+      app,
+      gate,
+      judge: mine,
+      brand,
+      arrived,
+      mayInterrupt,
+      frameSize,
+      onName,
+    }),
   };
 }

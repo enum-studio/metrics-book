@@ -31,6 +31,7 @@ import type { QueryTransforms } from "../semantic/query-input.js";
 import type { QueryValue } from "../semantic/types.js";
 import {
   APP_PERSON_HEADER,
+  type AppMetricsAnswer,
   type AppReadAnswer,
   type AppReadCell,
   type AppReadColumn,
@@ -702,6 +703,93 @@ export function createAppReads(deps: AppReadsDeps) {
   }
 
   return {
+    /**
+     * The metrics of the reads the person holds, in the words a drawn block is
+     * given (`drawnMetrics`), for the app page's `mb.format`, `mb.change` and
+     * `mb.metricName`. A metric they may not see is left out, and nothing says
+     * so. A person's own browser session alone: an app they may not open, one
+     * that does not exist and a paused one are answered as `read` answers them.
+     */
+    async metrics(
+      caller: Principal,
+      requestId: string,
+      name: string,
+      token?: string,
+    ): Promise<AppMetricsAnswer> {
+      let allowed = false;
+      const record = (status: string) =>
+        deps.audit.record({
+          principal: caller,
+          requestId,
+          action: "read_app",
+          resource: {
+            kind: "app",
+            id: byName.has(name) ? name : invalidName(name),
+          },
+          decision: allowed ? "allow" : "deny",
+          status,
+          reason: JSON.stringify({ metrics: true }),
+        });
+      try {
+        await count(
+          deps.calls,
+          caller,
+          `app_read_call:${caller.id}`,
+          "Too many reads asked for this minute.",
+        );
+        if (!ownBrowserSession(caller))
+          throw forbidden(
+            "The words of an app's metrics are for a person's own signed-in browser session.",
+            "Sign in to the web app.",
+          );
+        const found = await asker(caller, name, token, null, () => undefined);
+        await refusePausedApp(deps.pool, found.app);
+        const held = new Map(
+          Object.values(found.app.reads ?? {})
+            .filter((read) => found.held?.includes(read.permission) === true)
+            .flatMap((read) =>
+              read.metrics.map(
+                ({ dataset, metric }) =>
+                  [`${dataset}.${metric}`, { dataset, metric }] as const,
+              ),
+            ),
+        );
+        const keys = [...held.keys()].sort();
+        const words =
+          keys.length === 0
+            ? {}
+            : await deps.catalog
+                .forPrincipal(caller)
+                .drawnMetrics(caller, keys);
+        const metrics = keys.flatMap((key) => {
+          const of = held.get(key);
+          const said = Object.hasOwn(words, key) ? words[key] : undefined;
+          if (of === undefined || said === undefined) return [];
+          return [
+            {
+              dataset: of.dataset,
+              name: of.metric,
+              label: said.label ?? inWords(of.metric),
+              ...(said.short_name !== undefined && {
+                short_name: said.short_name,
+              }),
+              text: said.text,
+              format: said.format,
+              unit: tagValue(said.tags, "unit"),
+              direction: tagValue(said.tags, "direction"),
+            },
+          ];
+        });
+        allowed = true;
+        await record("ok");
+        return { metrics };
+      } catch (cause) {
+        const refused =
+          cause instanceof ServiceError ? cause : unavailable(cause);
+        if (!unrecorded.has(refused)) await record(refused.code);
+        throw refused;
+      }
+    },
     /**
      * One declared read, answered with the numbers of whoever it is for, or
      * refused. audit_event names that person, the app and who asked; nothing

@@ -237,7 +237,7 @@ export const openApiApp = createApp({
     frameOrigins: notCalled,
     origins: [],
   },
-  appReads: { read: notCalled },
+  appReads: { read: notCalled, metrics: notCalled },
   appWork: {
     admit: notCalled,
     set: notCalled,
@@ -485,7 +485,7 @@ export const contractDependencies = {
     frameOrigins: invalidInput,
     origins: [],
   },
-  appReads: { read: invalidInput },
+  appReads: { read: invalidInput, metrics: invalidInput },
   appWork: {
     // Counted before what was sent is checked, which this contract tests.
     admit: () => Promise.resolve(),

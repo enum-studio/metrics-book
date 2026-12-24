@@ -475,6 +475,153 @@ async function drawn(person: Person) {
     .sort();
 }
 
+const metricsOf = (
+  headers: Record<string, string>,
+  target = built,
+  of = "purchasing",
+) => from(target.app, `/api/v1/apps/${of}/metrics`, { headers });
+
+const metricsAnswered = async (response: Response) => {
+  const text = await response.text();
+  expect(response.status, text).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  return JSON.parse(text) as { metrics: { dataset: string; name: string }[] };
+};
+
+const named = ({ metrics }: { metrics: { dataset: string; name: string }[] }) =>
+  metrics.map(({ dataset, name }) => `${dataset}.${name}`);
+
+const COGS_KEY = `${COGS.dataset}.${COGS.metric}`;
+
+describe("the words of an app's metrics", () => {
+  const finance = () =>
+    signedIn(["viewer", "finance_viewer"], { markets: MARKETS });
+
+  it("names the metrics of the person's reads they may see, and nothing of the others", async () => {
+    const person = await finance();
+    events.length = 0;
+    const answer = await metricsAnswered(await metricsOf(inBrowser(person)));
+    // GROSS is on the row ruled dataset, where a drawn block is told nothing
+    // of it either.
+    expect(answer.metrics).toEqual([
+      expect.objectContaining({
+        dataset: COGS.dataset,
+        name: COGS.metric,
+        format: expect.any(String) as string,
+      }),
+    ]);
+    expect(JSON.stringify(answer)).not.toContain(GROSS.metric);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        action: "read_app",
+        decision: "allow",
+        status: "ok",
+        reason: JSON.stringify({ metrics: true }),
+      }),
+    );
+    // Finance is restricted: a viewer alone is told of neither, and of no
+    // reason why.
+    expect(await metricsAnswered(await metricsOf(inBrowser(buyer)))).toEqual({
+      metrics: [],
+    });
+  });
+
+  it("names only the metrics of the reads whose permission the person holds", async () => {
+    // One who may see both datasets, and lacks the permission of one read.
+    const person = await finance();
+    const kept = pages;
+    pages = {
+      ...kept,
+      apps: [
+        {
+          ...purchasing,
+          permissions: {
+            ...purchasing.permissions,
+            see_cost: { label: "See cost", roles: ["admin"] },
+          },
+          reads: {
+            orders: read("see_orders", {}),
+            cost: read("see_cost", { metrics: [COGS] }),
+          },
+        },
+        payroll,
+      ],
+    };
+    let split: Built;
+    try {
+      split = served();
+    } finally {
+      pages = kept;
+    }
+    expect(
+      await metricsAnswered(await metricsOf(inBrowser(person), split)),
+    ).toEqual({ metrics: [] });
+    // The same person holds it in the app as declared, and is told.
+    expect(
+      named(await metricsAnswered(await metricsOf(inBrowser(person)))),
+    ).toEqual([COGS_KEY]);
+  });
+
+  it("is for a person's own browser session, and refuses an app as a read does", async () => {
+    const person = await finance();
+    const outside = await signedIn(["sales_viewer"], { markets: MARKETS });
+    const token = await tokenFor(person);
+    for (const headers of [
+      {} as Record<string, string>,
+      { authorization: `Bearer ${token}` },
+      { "metrics-book-person": token },
+    ])
+      expect((await metricsOf(headers)).status).toBe(401);
+    // The app's own account reads, and is told no words.
+    for (const headers of [
+      { authorization: `Bearer ${key}` } as Record<string, string>,
+      forPerson(token),
+      { authorization: `Bearer ${otherKey}` },
+      { ...inBrowser(person), "metrics-book-person": token },
+    ])
+      expect(await refused(await metricsOf(headers))).toEqual([
+        403,
+        "forbidden",
+      ]);
+    expect(
+      (
+        await metricsOf({
+          ...inBrowser(person),
+          "sec-fetch-site": "same-site",
+        })
+      ).status,
+    ).toBe(403);
+    const unopened = [
+      () => metricsOf(inBrowser(outsider)),
+      () => metricsOf(inBrowser(person), built, "nothing"),
+    ];
+    for (const ask of unopened)
+      expect(await refused(await ask())).toEqual([404, "app_not_found"]);
+    await migrator.query(
+      "insert into paused(name,paused_by) values('purchasing','operator')",
+    );
+    try {
+      events.length = 0;
+      const paused = await metricsOf(inBrowser(person));
+      expect(paused.status).toBe(409);
+      expect(await body(paused)).toMatchObject({
+        error: "apps.paused",
+        message: "Purchasing is paused.",
+      });
+      expect(events.map(({ decision, status }) => [decision, status])).toEqual([
+        ["deny", "apps.paused"],
+      ]);
+      // Who could not open it before is told what they were told then.
+      expect(await refused(await metricsOf(inBrowser(outside)))).toEqual([
+        404,
+        "app_not_found",
+      ]);
+    } finally {
+      await migrator.query("delete from paused where name='purchasing'");
+    }
+  }, 90_000);
+});
+
 describe("a declared read", () => {
   it("answers a page's person, and their app's server, with the table's own numbers", async () => {
     const table = await drawn(buyer);
@@ -789,10 +936,14 @@ describe("a declared read", () => {
         limits: { keys: 3, rows: 1000 },
       }),
     );
-    for (const caller of callers)
+    for (const caller of callers) {
       await expect(
         service.read(caller, randomUUID(), "purchasing", "channels", {}),
       ).rejects.toMatchObject({ status: 403, code: "forbidden" });
+      await expect(
+        service.metrics(caller, randomUUID(), "purchasing"),
+      ).rejects.toMatchObject({ status: 403, code: "forbidden" });
+    }
   });
 
   it("counts refused calls too, and records a minute's first refusal once", async () => {

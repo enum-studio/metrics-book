@@ -138,7 +138,7 @@ const deps = {
     continueSend: unreachable,
   },
   apps: { token: unreachable, frameOrigins: unreachable, origins: [] },
-  appReads: { read: unreachable },
+  appReads: { read: unreachable, metrics: unreachable },
   appWork: {
     admit: unreachable,
     set: unreachable,
@@ -860,6 +860,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/alerts/preview",
   "/api/v1/answers/:id",
   "/api/v1/answers/:id/verify",
+  "/api/v1/apps/:name/metrics",
   "/api/v1/apps/:name/people",
   "/api/v1/apps/:name/reads/:read",
   "/api/v1/apps/:name/token",
@@ -1093,7 +1094,10 @@ describe("every REST endpoint", () => {
     // 165: /api/v1/admin/access/changes/preview, what a change of access would open.
     // The walk above proves it refuses without a credential, and
     // services/access-sensitive_security_test.ts that only who may change access reads it.
-    expect(paths.size).toBe(165);
+    // 166: /api/v1/apps/:name/metrics, the words of the metrics of an app's
+    // reads. The walk above proves it refuses without a credential, and
+    // rest/app-reads_security_test.ts who is told of which metric.
+    expect(paths.size).toBe(166);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1144,6 +1148,7 @@ describe("every REST endpoint", () => {
       "/api/v1/pages/:path{.+}/opened",
       "/api/v1/apps/:name/token",
       "/api/v1/apps/:name/reads/:read",
+      "/api/v1/apps/:name/metrics",
       "/api/v1/apps/:name/work/:work/:key",
       "/api/v1/apps/:name/people",
       "/api/v1/me/work",

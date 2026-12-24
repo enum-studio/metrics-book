@@ -5,6 +5,7 @@ import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { guestOf, newGuest } from "../auth/guest.js";
 import {
   APP_PERSON_HEADER,
+  appMetricsAnswer,
   appReadAnswer,
   appReadInput,
 } from "../services/app-read-shapes.js";
@@ -33,6 +34,8 @@ import {
 callers("session", "create_app_token");
 // A person's own browser session, or the app's service account (services/app-reads.ts decides).
 callers("session_or_service_account", "read_app_data");
+// A person's own browser session, never one viewing as someone (services/app-reads.ts decides).
+callers("session", "read_app_metrics");
 // The service account the app's file names, and no person (services/app-work.ts decides).
 callers("service_account", "set_app_work", "end_app_work", "list_app_people");
 // A person's own browser session, never one viewing as someone (services/app-work.ts decides).
@@ -185,6 +188,39 @@ export function appRoutes(
           { "cache-control": "no-store" },
         );
       }),
+  );
+  routes.get(
+    "/apps/:name/metrics",
+    async (c, next) => {
+      const principal = await authenticate(c, resource);
+      c.set("principal", principal);
+      return credentialRefusal(c, principal) ?? crossSite(c) ?? next();
+    },
+    describe(
+      "read_app_metrics",
+      {
+        summary: "Get the words of the metrics of an app's reads",
+        description:
+          "For the web app's own shell, for mb.format, mb.change and mb.metricName in the app's page. The metrics of the reads of the app's file that the person holds: name, label, number format, unit, which way is good and the card's sentence. A metric the person may not see is left out, and nothing says so. A person's own browser session alone: an app they may not open answers like one that does not exist, and a paused one answers apps.paused.",
+      },
+      appMetricsAnswer,
+    ),
+    validate("param", nameInput),
+    validate("query", emptyQuery),
+    validate("header", readHeaders),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await reads.metrics(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("param").name,
+            c.req.valid("header")[APP_PERSON_HEADER],
+          ),
+          200,
+          { "cache-control": "no-store" },
+        ),
+      ),
   );
   return routes;
 }
