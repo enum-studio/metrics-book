@@ -247,8 +247,11 @@ def test_tag_rules(tmp_path, previous, old, ancestor, version, migration, code):
         None,
     ) in runner.calls
     if previous and ancestor:
-        git_calls = [call for call in runner.calls if call[0][0] == "git"]
-        assert git_calls[-2][0][-1] == "HEAD^"
+        # The last release is looked for before this commit, then read.
+        asked = [argv[-1] for argv, _, _ in runner.calls if argv[0] == "git"]
+        assert asked.count("HEAD^") == 1
+        reads = [at for at, last in enumerate(asked) if last.startswith(previous)]
+        assert reads and asked.index("HEAD^") < min(reads)
     assert all("pytest" not in argv for argv, _, _ in runner.calls)
 
 
