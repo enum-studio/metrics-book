@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import type { Principal } from "../access/principal.js";
 import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
 import {
   actionAnswer,
@@ -49,8 +50,19 @@ export function actionRoutes(
   resource: Resource,
   service: ActionService,
   crossSite: (c: Context) => Response | null,
+  /**
+   * The caller as the guest their cookie names, on an open demo with an action that
+   * takes guests; anyone else as they came. Only a press, what its dialog asks before
+   * one and its status go by it: to every other route here a guest has no credential.
+   */
+  asGuest: (c: Context<AppEnv>, principal: Principal) => Promise<Principal> = (
+    _,
+    principal,
+  ) => Promise.resolve(principal),
 ) {
   const routes = new Hono<AppEnv>();
+  const refusal = (c: Context<AppEnv>, principal: Principal) =>
+    principal.guest === undefined ? credentialRefusal(c, principal) : null;
   routes.post(
     "/actions/:name",
     describeAdmin(
@@ -62,9 +74,9 @@ export function actionRoutes(
       },
       200,
       async (c: Context<AppEnv, "/actions/:name">) => {
-        const principal = await authenticate(c, resource);
+        const principal = await asGuest(c, await authenticate(c, resource));
         return (
-          credentialRefusal(c, principal) ??
+          refusal(c, principal) ??
           crossSite(c) ??
           answer(c, async () => {
             const dryRun = c.req.query("dry_run");
@@ -124,9 +136,9 @@ export function actionRoutes(
       },
       200,
       async (c: Context<AppEnv, "/actions/:name">) => {
-        const principal = await authenticate(c, resource);
+        const principal = await asGuest(c, await authenticate(c, resource));
         return (
-          credentialRefusal(c, principal) ??
+          refusal(c, principal) ??
           answer(c, async () => {
             const target: { entity_key?: string; metric?: string } = {};
             for (const key of ["entity_key", "metric"] as const) {
@@ -195,9 +207,9 @@ export function actionRoutes(
       "Get the status of an action send",
       200,
       async (c: Context<AppEnv, "/actions/sends/:id">) => {
-        const principal = await authenticate(c, resource);
+        const principal = await asGuest(c, await authenticate(c, resource));
         return (
-          credentialRefusal(c, principal) ??
+          refusal(c, principal) ??
           answer(c, async () =>
             c.json(
               await service.status(

@@ -16316,13 +16316,33 @@ sign-in. It says that they are a guest, and nothing about a person.
 - **What a guest's id is worth.** It tells two visitors apart and proves nothing else. It is a
   random uuid in `__Host-mb_guest`, HttpOnly, Secure and SameSite=Strict, with a MAC under a key
   derived from `AUTH_SECRET` for it alone. No other key of the api is made from it, and it opens
-  no other route. Whoever steals the cookie sees that guest's drafts for up to a day.
+  route but an action that takes guests and the status of that guest's own send. Whoever steals the
+  cookie sees that guest's orders for up to a day, and can send in their name within the caps.
 - **Telling a guest from a person.** The token's `use` is `guest`, so an app that checks the
   contract refuses it until it says `guests: true`, and this api's own reads refuse it always.
   The id begins with `guest:` and the SDK holds the two together. A session, a key or a bearer in
   the request makes it no guest's, and a session that is over is refused as before.
 - **Another site.** The Origin guard and the cross-site rule hold on the token route, so a
-  page elsewhere, the app's own page included, gets no token and sets no cookie.
+  page elsewhere, the app's own page included, gets no token and sets no cookie. The same two hold
+  on a press, and the cookie does not travel with a request from another site.
+- **What a guest can write.** One row in `action_send`, its grant and its audit row for each press,
+  of an action on an operation whose permission says `guests: true` and that needs no policy, total,
+  warehouse row or assigned value. The key is an id of at most 64 letters, digits and `_.:-`. The
+  project's file says the fields, and the demo's has none a guest types text in. The api holds no
+  right to insert: `action_send_enqueue` refuses a guest, `action_send_enqueue_guest` takes nobody else.
+- **How much.** That function takes one press at a time, so the caps hold when many press at once: 1
+  waiting and 5 in 24 hours for a guest, 20 in an hour for an address, 20 waiting and 500 in 24
+  hours for all. At most 20 sends of guests are ever in front of a person's. Presses, dialogs and
+  status reads stand behind the demo's limits by address as every request, and the first two behind
+  600 a minute for all guests.
+- **What is kept.** The guest's id, the fields and a keyed digest of the address, never the address.
+  The api cannot read the digest, and without `AUTH_SECRET` nobody can test a guess against it. It is
+  in a backup of that day. `prune_anonymous_history` deletes a guest's send a day after it ended,
+  with its steps, result and grant, before the audit rows; one that has not ended stays until it has.
+- **The take asks again.** The deploy has to take guests for that very action still, and the app must
+  not be paused. Anonymous access turned off, or the word taken away, ends what waits.
+- **What the app hears.** `guest:<uuid>`, the name Guest and `guest: true` in the signed body, no
+  email and no assigned value. An app that was not made for guests refuses the call.
 - **A cache.** The demo's pages are public for a minute. They name the apps that take guests and
   no guest, and are the same to the byte with a guest's cookie. The token's answer is `no-store`.
   Which apps they name is kept for ten seconds and asked by one page at a time, a failure too. So
@@ -16351,15 +16371,19 @@ Residual risks:
   guest prevents it: the demo's limits by address do, once the edge passes on each visitor's own
   address. That comes before the live demo gets the app
   (`docs/operations/public-demo.md`, "Harden the edge").
+- The same stranger can use up the 20 waiting sends, the 500 of a day or an address's 20 of an hour.
+  Others then read that the demo is busy, for up to a day. What they drafted stays. Behind an edge
+  that does not pass on each visitor's address, everybody at one of its locations is one address.
 - A flood that takes every change for ten minutes pushes out the drafts of everyone else, also of
   a visitor who is still there: their saves are among those that read that the demo is busy.
 - A stranger can hold the app server's 50 connections for as long as they keep asking. Others then
   get no answer from the app, and nor does its health check.
 - The app's server is as open as the demo is.
 
-Tests: `rest/app-guests_security_test.ts`, `auth/anonymous_security_test.ts` and
-`db/grants_security_test.ts` (api), `app_files_security_test.py` and `test_anonymous_project.py`
-(CLI), `vectors_security_test.ts` (`packages/app`) and `app.test.ts` (the starter).
+Tests: `rest/app-guests_security_test.ts`, `rest/action-guests_security_test.ts`,
+`auth/anonymous_security_test.ts` and `db/grants_security_test.ts` (api),
+`app_action_lane_security_test.py` (the sender), `app_files_security_test.py` and `test_anonymous_project.py`
+(CLI), `vectors_security_test.ts` and `operations_security_test.ts` (`packages/app`) and `app.test.ts` (the starter).
 
 ## Page layouts, 23 December 2026
 

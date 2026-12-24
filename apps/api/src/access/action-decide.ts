@@ -162,7 +162,7 @@ export async function mayRun(
   const aboutNothing =
     !("records" in action.target) && action.entity === undefined;
   const about = aboutNothing ? [] : await decided("datasets", datasets);
-  const runs = runResources(action);
+  const runs = runResources(action, principal);
   const asked: AccessResource[] = [
     ...runs,
     ...about.flatMap(({ name, attr }) =>

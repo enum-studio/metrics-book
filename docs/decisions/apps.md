@@ -367,12 +367,12 @@ How a visitor gets an id is in [auth](auth.md#give-a-visitor-of-the-demo-an-id-o
 What it means for an app:
 
 - **The app has to say it takes guests,** with `metricsBook({ guests: true })`. `person` refuses
-  one otherwise. Code that keeps a row for `who.id`, or shares rows among everyone it lets in,
+  one otherwise, and `operations({ guests: true })` their actions. Code that keeps a row for `who.id`, or shares rows among everyone it lets in,
   would do it for a stranger without knowing.
 - **`person.guest` is the one new field,** and it is absent for people. The id begins with
   `guest:`, which no person's does, and the two are held to go together.
-- **The shell gives a guest a small app:** its open screens, and no read, record, action, link,
-  work, part or view. The api leaves them out of the menu's answer and refuses them besides, and
+- **The shell gives a guest a small app:** its open screens, the actions that take guests, and no
+  read, record, link, work, part or view. The api leaves them out of the menu's answer and refuses them besides, and
   `guest: true` on the app is what lets the web app draw it for a visitor.
 - **The starter keeps guests' orders apart,** in memory (`src/guests.ts`) and never in the database
   of the team's. So no list, column, feed or operation can mix them, and a restart ends them.

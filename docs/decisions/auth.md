@@ -726,9 +726,26 @@ does not. Nothing else needs it, so only the app's token says it.
 - **One audit row for each visit, and no user.** `app_visit_record_guest` writes it before the
   token is signed, and a unique index keeps it to one. It goes with the anonymous history
   after a day.
+- **A guest may send, where an action takes guests.** That is an action on an operation of the app
+  whose permission says `guests: true`, and only a plain one: no policy, running total, row of the
+  warehouse, fields read from one, or value the person was assigned. Each of those asks about a
+  person or about data a guest may not read. The press and its status take the guest from the same
+  cookie and make none. Every other action, the Sent list and Continue answer 401 as before, and
+  another guest's send is not there.
+- **The caps on sends are counted where a send is queued,** in `action_send_enqueue_guest`, one
+  press at a time over all guests: 1 waiting and 5 in 24 hours for a guest, 20 in an hour for an
+  address, 20 waiting and 500 in 24 hours for all. A repeat of a press answers the first send and
+  counts for nothing. The screen says which only for the guest's own two; the audit names each.
+- **An address is kept as a digest,** an HMAC under a key derived from `AUTH_SECRET` for this alone,
+  on the send. An IPv6 address counts by its /64. The api writes it and has no right to read it. It
+  goes with the send, a day after the send ended.
+- **What takes guests is the deploy's.** The api writes the actions' bindings to
+  `delivery_configuration` as it starts, and none with anonymous access off. The sender's take asks
+  there, so a send that waits ends as `access_changed` once either switch is off. A guest's send is
+  one step: a constraint refuses it a wake, a release or a Continue.
 - **All guests share one count of tokens,** 600 a minute, in the database
   (`MB_APP_GUEST_TOKENS_PER_MINUTE`). It stands behind the demo's limits by address, and no
-  cookie, address or restart starts it again. It counts a token that is about to be signed, so
+  cookie, address or restart starts it again. Presses and their dialogs share another of the same size. It counts a token that is about to be signed, so
   wrong requests use up none. There is no count for each guest: whoever drops the cookie is a
   new one.
 - **The word in the app's file opens the door, and the policies open the app.** With

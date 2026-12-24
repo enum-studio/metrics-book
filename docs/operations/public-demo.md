@@ -76,7 +76,9 @@ The sample may hold one app that a visitor opens as a guest and drafts orders in
   memory. It takes 50 connections, 16 KiB a request and five seconds to send one.
 - `APP_ORIGINS` on the api with that origin.
 
-All guests share 600 tokens a minute, `MB_APP_GUEST_TOKENS_PER_MINUTE` on the api.
+A guest can send 5 orders a day, 20 an hour come from one address and 500 a day from all guests.
+These are in the database (`action_send_enqueue_guest`) and no setting changes them.
+All guests share 600 tokens a minute, and 600 presses, `MB_APP_GUEST_TOKENS_PER_MINUTE` on the api.
 Before the live demo gets the app, the edge must pass on each visitor's own address
 ([Harden the edge](#harden-the-edge)). Until then all visitors behind one Cloudflare location
 share one allowance, and one of them can use it up.

@@ -110,7 +110,7 @@ export function createSendAccess({
     )
       return CHANGED;
     if (onlyForPeople(principal, action)) return REFUSED;
-    const resources: AccessResource[] = runResources(action);
+    const resources: AccessResource[] = runResources(action, principal);
     for (const dataset of datasets) {
       const attr = await catalog.attributes(dataset);
       if (attr === null) return CHANGED;

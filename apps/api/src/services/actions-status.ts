@@ -28,7 +28,7 @@ import {
 import { type KeptSteps, toldSteps } from "./action-steps.js";
 import { labelOf } from "./action-words.js";
 import { maskResult } from "./action-result-mask.js";
-import { openApps } from "./apps.js";
+import { appsOnScreen } from "./apps.js";
 import { invalidName } from "./audit-name.js";
 import { refusePausedApp } from "./pauses.js";
 import {
@@ -107,7 +107,7 @@ export function createActionStatus({
    * anything of the send is: an open page keeps asking after either changed.
    */
   async function opened(principal: Principal, name: string) {
-    const found = (await openApps(authorizer, principal, apps)).find(
+    const found = (await appsOnScreen(authorizer, principal, apps)).find(
       ({ app }) => app.name === name,
     );
     if (found === undefined) throw notFound("app_not_found");
@@ -235,6 +235,9 @@ export function createActionStatus({
     // The app is refused before anything of the send is read.
     let refused: ServiceError | undefined;
     try {
+      // A guest of an open demo is told what the app's page is, and nothing besides.
+      if (principal.guest !== undefined && app === undefined)
+        throw notFound("action_not_found");
       const asking =
         app === undefined
           ? undefined

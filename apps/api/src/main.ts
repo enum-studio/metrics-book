@@ -156,6 +156,7 @@ import { deployedApps } from "./access/app-origins.js";
 import {
   appTokenLimiter,
   createApps,
+  guestActionsOf,
   guestAppsOf,
   guestTokenLimiter,
   servedApps,
@@ -597,6 +598,11 @@ const queries = observing(
   ),
   () => warmUpRef.current,
 );
+/** What all guests of an open demo ask for: tokens, and apart from them presses. */
+const guestLimiter = guestTokenLimiter(
+  limiterPool,
+  config.appGuestTokensPerMinute,
+);
 const actionService = createActionService({
   maskingKey: maskingKey(config.authSecret),
   digestKey: rowDigestKey(config.authSecret),
@@ -612,6 +618,7 @@ const actionService = createActionService({
   audit,
   records: createRecordStore(pool, authorizer, pages),
   limiter,
+  ...(config.anonymous !== null && { guests: guestLimiter }),
   appVersion: pageService.appVersion,
 });
 // Asks again before a send leaves, for the actions that need it. A send of an
@@ -783,6 +790,7 @@ const auth = createAuth({
   secret: config.authSecret,
   anonymous: config.anonymous,
   guestApps: guestAppsOf(servedApps(pages)),
+  guestActions: guestActionsOf(servedApps(pages), pages.actions),
   anonymousDiskPath: config.anonymousDiskPath,
   anonymousReadBudget: config.anonymousReadBudget,
   devSignIn: config.devSignIn,
@@ -1041,7 +1049,7 @@ const app = createApp({
       sign: (body) => auth.api.signAppToken({ body }),
       limiter: appTokenLimiter(limiterPool, config.appTokensPerMinute),
       ...(config.anonymous !== null && {
-        guests: guestTokenLimiter(limiterPool, config.appGuestTokensPerMinute),
+        guests: guestLimiter,
       }),
     }),
     appReads: createAppReads({

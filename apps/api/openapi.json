@@ -5884,6 +5884,8 @@
               "actions.not_continued",
               "actions.outcome_unknown",
               "actions.outside_within",
+              "actions.guest_waiting",
+              "actions.guest_day",
               "actions.paused",
               "actions.key_held",
               "actions.app_changed",
@@ -8443,7 +8445,7 @@
                             "additionalProperties": false,
                             "properties": {
                               "kind": {
-                                "enum": ["person", "service_account"],
+                                "enum": ["person", "service_account", "guest"],
                                 "type": "string"
                               },
                               "name": {

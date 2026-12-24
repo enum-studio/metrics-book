@@ -77,17 +77,33 @@ function guestApp(method: string, path: string): string | undefined {
   return method === "POST" ? APP_TOKEN.exec(path)?.[1] : undefined;
 }
 
+/** An action by its name: a press of it, and what its dialog asks before one. */
+const ACTION = /^\/api\/v1\/actions\/([a-z][a-z0-9_]{0,62})$/u;
+/** Where one send stands. */
+const ACTION_SEND =
+  /^\/api\/v1\/actions\/sends\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
+
 /**
- * `guestApps` are the apps whose file has a permission with `guests: true`. Every
- * other app answers a visitor as it did before there were guests.
+ * `guestApps` are the apps whose file has a permission with `guests: true`, and
+ * `guestActions` the actions that take guests. Every other app and action answers a
+ * visitor as it did before there were guests, and so does each of these to one without
+ * a guest's cookie (rest/actions.ts).
  */
 export function anonymousMayReach(
   method: string,
   path: string,
   guestApps?: ReadonlySet<string>,
+  guestActions?: ReadonlySet<string>,
 ): boolean {
   const app = guestApp(method, path);
   if (app !== undefined) return guestApps?.has(app) === true;
+  const action = ACTION.exec(path)?.[1];
+  if (action !== undefined)
+    return (
+      ["GET", "POST"].includes(method) && guestActions?.has(action) === true
+    );
+  if (ACTION_SEND.test(path))
+    return method === "GET" && (guestActions?.size ?? 0) > 0;
   if (path === "/api/mcp") return ["GET", "POST", "DELETE"].includes(method);
   if (path === "/api/v1/query") return method === "POST";
   if (isPageExportRequest(method, path)) return true;

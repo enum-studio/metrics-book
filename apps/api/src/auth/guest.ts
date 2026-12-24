@@ -4,8 +4,9 @@ import { createHmac, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
  * The guest of an open demo (docs/decisions/auth.md, "Give a visitor of the demo
  * an id of their own in an app"): an anonymous visitor's own id in the apps that
  * take guests, so that one of them does not see what another made. It is no sign-in.
- * Only the app token route reads or sets it (rest/apps.ts), and every other route
- * keeps the one shared anonymous principal.
+ * Only the app token route sets it (rest/apps.ts). Beside that route only a press of an
+ * action that takes guests, its limits and its status read it (rest/actions.ts), and
+ * every other route keeps the one shared anonymous principal.
  */
 
 /** No page of another host can set a name of `__Host-`. */
@@ -13,17 +14,28 @@ export const GUEST_COOKIE = "__Host-mb_guest";
 /** How long one id lasts. It is not renewed: the next id starts from nothing. */
 export const GUEST_SECONDS = 24 * 60 * 60;
 
-/** The HMAC key of the cookie: HKDF-SHA256 over AUTH_SECRET, a key of its own. */
-export const guestKey = (authSecret: string): Buffer =>
+const derived = (authSecret: string, purpose: string): Buffer =>
   Buffer.from(
     hkdfSync(
       "sha256",
       Buffer.from(authSecret, "utf8"),
       Buffer.alloc(0),
-      "metrics-book guest cookie",
+      purpose,
       32,
     ),
   );
+/** The HMAC key of the cookie: HKDF-SHA256 over AUTH_SECRET, a key of its own. */
+export const guestKey = (authSecret: string): Buffer =>
+  derived(authSecret, "metrics-book guest cookie");
+/** The HMAC key of the addresses that guests send from, a key of its own. */
+export const guestAddressKey = (authSecret: string): Buffer =>
+  derived(authSecret, "metrics-book guest address");
+/**
+ * What the sends of an address are counted under in the database, which is never told
+ * the address. `bucket` is what the demo's own allowances count it by (failureBucket).
+ */
+export const guestAddress = (key: Buffer, bucket: string): string =>
+  createHmac("sha256", key).update(bucket).digest("hex");
 
 /** `<uuid>.<unix seconds>.<mac>`, as it is written and in no other spelling. */
 const VALUE =

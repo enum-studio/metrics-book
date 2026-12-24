@@ -38,7 +38,7 @@ export const EVERYONE = "everyone";
 /** Who is calling, and through which door. */
 export type Principal = {
   kind: "person" | "service_account" | "anonymous" | "channel";
-  /** The user id, the service account name, "anonymous", or "channel:<name>" (channel-reader.ts). */
+  /** The user id, the service account name, "anonymous" (or `guest`), or "channel:<name>" (channel-reader.ts). */
   id: string;
   /** Resolved on every request, never kept in a token or session. */
   roles: string[];
@@ -121,6 +121,13 @@ export type Principal = {
    * reads it.
    */
   prefetch?: { id: string };
+  /**
+   * Set at the action routes alone (rest/actions.ts), for a visitor of an open demo
+   * whose cookie names a guest: `id` is then theirs, `guest:<uuid>`, and never the
+   * shared "anonymous". `actions` are the ones that take guests, and `address` is the
+   * digest that their address is counted under.
+   */
+  guest?: { id: string; actions: ReadonlySet<string>; address: string };
   /**
    * Set on a read an app asked for (services/app-reads.ts): the app, the read
    * and the policy tags its reviewed file lists under `unmask`. Every other
