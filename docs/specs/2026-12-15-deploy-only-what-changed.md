@@ -157,7 +157,9 @@ its result. A package is changed when its files' digest differs from the one its
 passed load recorded. Record types work the same way.
 
 A chain takes the pipelines to load by name. The rule that `skip_load` needs a complete
-last load then holds per source: each source's own last load must have passed.
+last load then holds per source: each source's own last load must have passed. Since 24
+December 2026 the job `load` takes them (`sources`), and the rule holds per source after
+one whole load; the chain does not take them yet.
 
 ## D6. A scheduled chain builds what got new rows
 

@@ -471,6 +471,34 @@ limits (`docs/specs/2026-12-18-raw-lake.md`). The floor that guards a load
 now guards every build step on the build volume and on `LAKE_URI`'s disk, as
 `BUILD_DISK_FLOOR_BYTES` (same spec, D14).
 
+## A schedule names its sources
+
+**An entry of `schedules` in `stack.yml` may list `sources`. `load` then loads
+those packages alone, and a job of the project's own gets the list.** Decided 24
+December 2026.
+
+Found: a load always read every source, so a project could not read one of them each
+hour without reading all of them each hour. A source that may be asked only at night,
+or that bills by the read, then set the pace for the others.
+
+- **The chain does not take it.** Two pending chains become one, so a chain of some
+  sources would swallow the nightly one of all. `load` has no such rule: a request
+  waits only behind one for the same sources.
+- **Whole loads are judged by source.** `load_started` says `part: true` for a load of
+  named sources. `skip_load` needs a whole load on record, and then each source's own
+  newest load to have passed (D5 of
+  `docs/specs/2026-12-15-deploy-only-what-changed.md`).
+- **Deadlines are judged by entry.** An hourly load of one source that passes does not
+  hide a nightly load of all that failed: `job_next_deadline_timestamp_seconds` is the
+  earliest deadline of the job's entries, each from its own last good run.
+- **The published records are not a source here.** `records_refresh` loads them by
+  themselves, and a load of every source has them.
+- **The served numbers wait for a build.** A saved target also waits for the next chain
+  after such a load, as after any load, since no test has passed over the new rows.
+
+This stops being right when a chain can build only what is downstream of the sources
+that got rows (D6 there). Then a chain could take `sources` too.
+
 ## The stack's limits follow the host
 
 **The stack takes the host it runs on, in three layers, each a setting in the

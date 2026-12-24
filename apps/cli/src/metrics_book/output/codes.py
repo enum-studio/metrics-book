@@ -387,6 +387,10 @@ SERVING_LIMITS_INVALID: Final = "serving_limits_invalid"
 SERVING_MANIFEST_UNSUPPORTED: Final = "serving_manifest_unsupported"
 SERVING_RETIREMENT_UNREADABLE: Final = "serving_retirement_unreadable"
 SYNC_WAREHOUSE_UNSUPPORTED: Final = "sync_warehouse_unsupported"
+# A schedule's or a load's `sources`.
+SCHEDULE_SOURCES_JOB: Final = "schedule_sources_job"
+SCHEDULE_SOURCE_UNKNOWN: Final = "schedule_source_unknown"
+LOAD_SOURCES_INVALID: Final = "load_sources_invalid"
 # A chain or transform that builds part of the dbt project.
 CHAIN_ARGUMENT_UNKNOWN: Final = "chain_argument_unknown"
 CHAIN_LOAD_INCOMPLETE: Final = "chain_load_incomplete"

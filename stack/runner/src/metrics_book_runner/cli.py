@@ -62,6 +62,7 @@ from metrics_book_runner.schedule import (
     render_crontab,
     report_schedules,
     request_scheduled_job,
+    scheduled_names,
     scheduled_requests,
 )
 from metrics_book_runner.secret_report import start_secret_report
@@ -158,13 +159,16 @@ def required(name: str) -> str:
     return value
 
 
-def max_wait(project: Project, job: str) -> float:
-    waits = (
-        s.max_wait_seconds
-        for s in effective_schedules(project.stack.schedules)
-        if s.job == job
+def max_wait(
+    project: Project, job: str, arguments: Mapping[str, object] | None = None
+) -> float:
+    """The wait of the job's schedule for the same sources, or of its first."""
+    entries = [s for s in effective_schedules(project.stack.schedules) if s.job == job]
+    asked = (arguments or {}).get("sources", [])
+    same = [entry for entry in entries if list(entry.sources) == asked]
+    return next(
+        (entry.max_wait_seconds for entry in same or entries), DEFAULT_MAX_WAIT_SECONDS
     )
-    return next(waits, DEFAULT_MAX_WAIT_SECONDS)
 
 
 @dataclass(frozen=True)
@@ -248,7 +252,11 @@ def execute(
         fail("restore_identity_required: use the isolated restore worker", code=1)
     locate_job(job, project.root)
     git_sha = required("GIT_SHA")
-    wait = max_wait(project, job) if max_wait_seconds is None else max_wait_seconds
+    wait = (
+        max_wait(project, job, arguments)
+        if max_wait_seconds is None
+        else max_wait_seconds
+    )
     # The locks are this connection's, so they are let go when it closes.
     with psycopg.connect(required("DATABASE_URL"), autocommit=True) as connection:
         run_id = records.start_run(
@@ -420,7 +428,8 @@ def run_command(
             'dbt selectors, \'{"select": "state:modified+", "exclude": "fct_x"}\', '
             "and '{\"full_refresh\": true}', which builds incremental models "
             "from nothing. chain also takes '{\"skip_load\": true}', which loads "
-            "no source and builds from the rows already loaded.",
+            "no source and builds from the rows already loaded. load takes "
+            '\'{"sources": ["shopify"]}\', which loads these sources and no other.',
         ),
     ] = "{}",
     max_wait_seconds: Annotated[
@@ -689,7 +698,7 @@ def take_and_run(
     _reported_lane_pauses.discard("build")
     started_at = datetime.now(UTC)
     run = Run(connection, project, request.job, request.run_id, git_sha, started_at)
-    wait = max_wait(project, request.job)
+    wait = max_wait(project, request.job, request.args)
     if request.trigger == "schedule":
         # Only the crontab's requests count their time in the queue: after a
         # run that overran, the ones its next times made are skipped, not run
@@ -889,17 +898,17 @@ def worker(
                 "MB_RUNNER_REQUEST_SOCKET",
                 os.path.relpath(Path(directory) / "request.sock"),
             )
-            jobs = {
-                name: max_wait(project, name)
-                for name in {
-                    *HOURLY_JOBS,
-                    *(
-                        schedule.job
-                        for schedule in effective_schedules(project.stack.schedules)
-                    ),
-                }
+            jobs: dict[str, float] = {
+                name: max_wait(project, name) for name in HOURLY_JOBS
             }
-            with scheduled_requests(path, database_url, jobs):
+            sources: dict[str, tuple[str, ...]] = {}
+            for name, entry in scheduled_names(project.stack.schedules):
+                if entry.sources:
+                    jobs[name] = entry.max_wait_seconds
+                    sources[name] = entry.sources
+                else:
+                    jobs[name] = max_wait(project, name)
+            with scheduled_requests(path, database_url, jobs, sources):
                 from metrics_book_runner.jobs import records_refresh, serving_tables
                 from metrics_book_runner.jobs.map_tiles import due_check
                 from metrics_book_runner.jobs.model_profiles import enqueue_due

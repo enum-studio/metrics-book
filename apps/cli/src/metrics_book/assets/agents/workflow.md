@@ -20,6 +20,11 @@ asks for it, a chain can build only what changed from the rows already loaded:
 It refuses unless the last load finished for every source. Load times stay
 those of that load. A change to a pipeline needs a chain that loads.
 
+To load one source more often than the chain does, add an entry to `schedules` in
+`stack.yml` with `job: load` and `sources: [shopify]`, naming packages in `pipelines/`.
+It loads these and no other, and builds nothing. A job of the project's own gets the
+same list as `ctx.args["sources"]`. `mb check` refuses a name that is no package.
+
 `mb dev up --with-monitoring --json` starts the baseline, provisions throwaway
 credentials through the local dev API, then starts the six-service
 `restarts_only` profile. It requires dev admin access and a monitoring service

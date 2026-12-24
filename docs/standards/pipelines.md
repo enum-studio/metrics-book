@@ -509,6 +509,34 @@ Known quirks are the facts a newcomer would otherwise learn by breaking
 something: limits, late-arriving records, fields the system fills only
 sometimes.
 
+## Schedules
+
+The chain loads every source and then builds. An entry of `schedules` in
+`stack.yml` can also load some of them more often:
+
+```yaml
+schedules:
+  - job: chain
+    cron: "20 2 * * *"
+    max_wait_seconds: 3600
+  - job: load
+    cron: "5 * * * *"
+    max_wait_seconds: 600
+    sources: [shopify]
+```
+
+- **`load` with `sources`** loads these packages and no other. The rest keep the
+  rows and the load times they had. It does not load the published records, and it
+  builds nothing: the next build reads the new rows.
+- **A job of the project's own** (`jobs/<name>.py`) gets the list as
+  `ctx.args["sources"]`, and decides what it means.
+- **No other core job takes `sources`**, and each name must be a package in
+  `pipelines/`. `mb check` refuses anything else.
+- **By hand:** `mbr run load --args '{"sources": ["shopify"]}'`.
+
+A chain with `skip_load` goes by each source's own last load. One that failed holds
+such a chain back until that source has loaded well again.
+
 ## Tests
 
 Tests run against recorded responses, never the network:

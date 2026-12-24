@@ -84,6 +84,102 @@ def test_scheduled_chain_accepts_an_existing_chain(
         assert connection.execute("select count(*) from job_request").fetchone() == (1,)
 
 
+def test_an_entry_with_sources_asks_for_them_and_waits_for_no_other_load(
+    database: Database,
+) -> None:
+    schedules = (
+        Schedule("load", "0 2 * * *", 600),
+        Schedule("load", "5 * * * *", 60, ("shop",)),
+    )
+    # The worker reads the sources from stack.yml: the request only numbers them.
+    assert [name for name, _ in schedule.scheduled_names(schedules)][:2] == [
+        "load",
+        "load:1",
+    ]
+    lines = render_crontab(schedules).splitlines()
+    assert "0 2 * * * mbr request load --trigger schedule --by schedule" in lines
+    assert "5 * * * * mbr request load:1 --trigger schedule --by schedule" in lines
+    with (
+        TemporaryDirectory(prefix="mb-schedule-", dir="/tmp") as folder,
+        psycopg.connect(database.url("jobs_rw"), autocommit=True) as connection,
+    ):
+        path = str(Path(folder) / "request.sock")
+        with schedule.scheduled_requests(
+            path,
+            database.url("jobs_rw"),
+            {"load": 600, "load:1": 60},
+            {"load:1": ("shop",)},
+        ):
+            assert schedule.request_scheduled_job(path, "load")
+            assert schedule.request_scheduled_job(path, "load:1")
+            # Each waits for one of its own only.
+            for name in ("load", "load:1"):
+                with pytest.raises(ValueError, match="scheduled request refused"):
+                    schedule.request_scheduled_job(path, name)
+        assert connection.execute(
+            "select job, args from job_request order by requested_at"
+        ).fetchall() == [("load", {}), ("load", {"sources": ["shop"]})]
+
+
+def test_a_load_of_one_source_does_not_hide_that_the_whole_load_is_overdue(
+    database: Database, receiver: Receiver
+) -> None:
+    observed = datetime(2026, 1, 15, tzinfo=UTC)
+    schedules = (
+        Schedule("load", "0 2 * * *", 600),
+        Schedule("load", "0 * * * *", 600, ("shop",)),
+    )
+    now = observed + timedelta(days=2)
+    with psycopg.connect(database.url("jobs_rw"), autocommit=True) as connection:
+        enqueue_deploy_catalog(connection, GIT_SHA)
+        request_id = records.request_job(
+            connection, "load", {"sources": ["shop"]}, by="schedule", trigger="schedule"
+        )
+        run_id = records.start_run(
+            connection, job="load", trigger="schedule", git_sha=GIT_SHA
+        )
+        with psycopg.connect(database.url("migrator"), autocommit=True) as fixture:
+            fixture.execute("update job_request set requested_at = %s", (observed,))
+            fixture.execute(
+                "update job_request set requested_at = %s, taken_at = %s, run_id = %s "
+                "where id = %s",
+                (now, now, run_id, request_id),
+            )
+        records.finish_run(connection, run_id, "passed", None)
+        schedule.report_schedules(
+            connection,
+            schedules,
+            GIT_SHA,
+            {"VICTORIAMETRICS_URL": receiver.url},
+            now,
+        )
+    due = datetime(2026, 1, 15, 2, 11, tzinfo=UTC)
+    assert (
+        f'job_next_deadline_timestamp_seconds{{job="load"}} {due.timestamp():.3f}'
+        in receiver.received[0][2]
+    )
+
+
+def test_a_run_waits_as_long_as_the_entry_for_its_sources_says(tmp_path: Path) -> None:
+    root = write_project(
+        tmp_path / "project",
+        schedules=[
+            {"job": "load", "cron": "0 2 * * *", "max_wait_seconds": 600},
+            {
+                "job": "load",
+                "cron": "5 * * * *",
+                "max_wait_seconds": 60,
+                "sources": ["shop"],
+            },
+        ],
+    )
+    project = load_project(root)
+    assert cli.max_wait(project, "load") == 600
+    assert cli.max_wait(project, "load", {"sources": ["shop"]}) == 60
+    assert cli.max_wait(project, "load", {"sources": ["other"]}) == 600
+    assert cli.max_wait(project, "chain", {}) == cli.DEFAULT_MAX_WAIT_SECONDS
+
+
 def test_schedule_logs_record_errors_and_keeps_handlers_available(
     database: Database, capsys: pytest.CaptureFixture[str]
 ) -> None:

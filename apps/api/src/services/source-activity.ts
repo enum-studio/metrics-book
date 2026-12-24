@@ -52,6 +52,16 @@ type Row = {
 };
 
 /**
+ * The sources run `r` was asked to load, or null for all of them. Its request
+ * has them even when it never began; one started by hand has no request, and
+ * says them as it begins.
+ */
+const NAMED = `coalesce(
+  (select q.args->'sources' from job_request q where q.run_id=r.id limit 1),
+  (select b.detail->'sources' from run_step b where b.run_id=r.id and b.kind='ops'
+    and b.name='load_started' and b.detail->'part'='true'::jsonb limit 1))`;
+
+/**
  * What ran in the period, per pipeline: its load of each run, the run's
  * transform and publish stages, per-day counts, planned loads that did not
  * happen, and whether the newest good load is behind the schedule. Runs are
@@ -121,7 +131,8 @@ export async function addSourceActivity(
           where r.status in ('failed','skipped') and k.run_id=r.id and k.kind='dlt_pipeline'
           limit 1) any_load on true
       ${visible} and (p.status is not null
-        or (r.status in ('failed','skipped') and any_load.id is null)
+        or (r.status in ('failed','skipped') and any_load.id is null
+          and coalesce(${NAMED} ? n.name, true))
         or exists (select 1 from run_step k where k.run_id=r.id and k.kind='ops'
           and k.name='load' and k.detail @> '{"skip_load":true}'::jsonb))
       order by r.started_at desc, r.id limit ${String(limit + 1)}`,
@@ -158,8 +169,8 @@ export async function addSourceActivity(
             and begun.kind='ops' and begun.name='load_started'
           where recent.status='running'
        ), died as materialized (
-         select id, started_at from recent where job='load' and status='failed'
-          order by started_at desc limit 1)
+         select id, started_at, ${NAMED} as named
+           from recent r where job='load' and status='failed')
        select n.id, not (n.attrs @> '{"loaded":false}'::jsonb) as loaded,
               good.run_id as good_run_id, to_char(good.finished_at at time zone 'UTC',
                 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at,
@@ -186,7 +197,10 @@ export async function addSourceActivity(
             where s.kind='dlt_pipeline' and s.name=n.name
               and s.run_id=any(array(select id from recent))
             order by s.started_at desc, s.id desc limit 1) latest on true
-         left join died on not exists (
+         left join lateral (
+           select id, started_at from died
+            where named is null or named ? n.name
+            order by started_at desc limit 1) died on not exists (
            select 1 from run_step done where done.kind='dlt_pipeline'
              and done.name=n.name and done.run_id=died.id)
          left join lateral (
@@ -240,6 +254,7 @@ export async function addSourceActivity(
             where ${RUN_STATUS}='failed'
               and not exists (select 1 from run_step done where done.kind='dlt_pipeline'
                 and done.name=n.name and done.run_id=r.id)
+              and coalesce(${NAMED} ? n.name, true)
             order by r.started_at desc limit 1) died on true
         where n.id=any($1::text[])`,
       [older.map((row) => row.id)],

@@ -392,6 +392,18 @@
             "description": "How long a run waits for the lock another run holds; one that cannot take it in time is recorded as skipped.",
             "type": "integer",
             "minimum": 0
+          },
+          "sources": {
+            "description": "The sources this entry is for, each a package in pipelines/, like [shopify]. The job load then loads these and no other, and a job of the project's own gets them as args.sources. Without it, load loads every source. No other core job takes it.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+              "patternErrorMessage": "a source is named as its folder in pipelines/, like shopify"
+            },
+            "suggestion": "list each source once by its folder in pipelines/, like sources: [shopify], or leave sources out to load them all"
           }
         }
       }

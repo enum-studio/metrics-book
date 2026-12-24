@@ -1020,6 +1020,75 @@ it("counts a load run that died, or never began, as a failed load of each pipeli
   }
 });
 
+it("counts a load of named sources that died or never began for those sources alone", async () => {
+  const { fixture, admin, service, run, step, source, schedule, done } =
+    await world();
+  const read = async () => {
+    const answer = await service.catalogSources(admin, {
+      since: "2026-12-19",
+      until: "2026-12-19",
+    });
+    return {
+      state: answer.sources[0]?.freshness?.state,
+      runs: answer.sources[0]?.activity?.runs.map((each) => each.run_id),
+    };
+  };
+  const ask = (id: string, sources: string[]) =>
+    fixture.db.query(
+      "insert into job_request(job,args,trigger,requested_by,taken_at,run_id) values('load',$1::jsonb,'schedule','schedule',now(),$2)",
+      [JSON.stringify({ sources }), id],
+    );
+  try {
+    await schedule(120);
+    const at = "2026-12-19T02:00:10Z";
+    const good = await run("load", "schedule", at, "passed");
+    await step(good, "dlt_pipeline", source, at, "passed");
+    // Asked for on the schedule: its request says what it was to load.
+    const other = await run(
+      "load",
+      "schedule",
+      "2026-12-19T03:00:00Z",
+      "failed",
+    );
+    await ask(other, ["another_pipeline"]);
+    const waited = await run(
+      "load",
+      "schedule",
+      "2026-12-19T04:00:00Z",
+      "skipped",
+    );
+    await ask(waited, ["another_pipeline"]);
+    // Started by hand: only the step it began with says so.
+    const byHand = await run(
+      "load",
+      "manual",
+      "2026-12-19T05:00:00Z",
+      "failed",
+    );
+    await step(
+      byHand,
+      "ops",
+      "load_started",
+      "2026-12-19T05:00:00Z",
+      "passed",
+      null,
+      {
+        sources: ["another_pipeline"],
+        part: true,
+      },
+    );
+    expect(await read()).toEqual({ state: "fresh", runs: [good] });
+    const own = await run("load", "schedule", "2026-12-19T06:00:00Z", "failed");
+    await ask(own, [source, "another_pipeline"]);
+    expect(await read()).toEqual({ state: "failed", runs: [own, good] });
+  } finally {
+    await fixture.db.query(
+      "delete from job_request where requested_by='schedule' and args ? 'sources'",
+    );
+    await done();
+  }
+});
+
 it("says a source planned every hour is late at any minute, once nothing loads", async () => {
   const { fixture, admin, service, run, step, source, done } = await world(
     "2026-12-19T09:08:00Z",

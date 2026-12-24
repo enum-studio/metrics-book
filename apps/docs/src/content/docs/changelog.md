@@ -18,6 +18,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Added**
 
+- An entry of `schedules` in `stack.yml` can name its `sources`, such as `job: load` with `sources: [shopify]`. The load then reads these sources and no other, so one source can load each hour while the chain loads all of them at night. A job of the project's own gets the list as `ctx.args["sources"]`. `mb check` refuses a name that is no package in `pipelines/` (`schedule_source_unknown`), and `sources` on any other core job (`schedule_sources_job`). By hand: `mbr run load --args '{"sources": ["shopify"]}'`.
 - `time_zone` under `brand` in `stack.yml` says when the project's days end. The default is UTC. `mb brand locale --time-zone` sets it, and `mb check` refuses a name that is no IANA time zone (`time_zone_unknown`).
 - The API's page and shell answers, `get_page` and the last line of a page read carry `days`: the project's date, the last complete day, and the last complete day of each metric whose source is behind.
 - A dimension filter in `shell.yml` may say `pick: one`: a reader picks one value at a time, and none still means all. A read, an export or a `get_page` call with several values is refused with `pages.filter_takes_one`. A link or saved view with several shows the choice instead of the page. `mb check` refuses it beside `needed: several`.

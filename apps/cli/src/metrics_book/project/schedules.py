@@ -1,15 +1,20 @@
 """UTC recurrence bounds shared by project checks and the runner."""
 
+import difflib
 import json
 import sys
 from calendar import monthrange
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+from pathlib import Path
 
 import croniter
 
+from metrics_book.output import codes
 from metrics_book.project import Schedule
+from metrics_book.project.jobs import JOB_NAMES
+from metrics_book.project.pipelines import FOLDER, find_packages
 
 
 def next_occurrence(cron: str, after: datetime) -> datetime:
@@ -112,6 +117,41 @@ def maintenance_refusal(schedule: Schedule, index: int) -> dict[str, str] | None
         "value": schedule.cron,
         "rule": f"{schedule.job} must run at least daily in UTC",
         "suggestion": "Use 0 2 * * * for backup or 30 2 * * * for retention",
+    }
+
+
+def sources_refusal(
+    schedule: Schedule, index: int, project_root: Path
+) -> dict[str, str] | None:
+    """Why the entry's `sources` cannot do what they say: a core job that would
+    not read them, or a name that is no package in pipelines/."""
+    if not schedule.sources:
+        return None
+    field = f"schedules[{index}].sources"
+    if schedule.job in JOB_NAMES - {"load"}:
+        return {
+            "code": codes.SCHEDULE_SOURCES_JOB,
+            "field": field,
+            "value": schedule.job,
+            "rule": "Only load and the project's own jobs take sources; "
+            f"{schedule.job} would ignore them",
+            "suggestion": "Remove sources here, or schedule the job load with them",
+        }
+    packages = find_packages(project_root / FOLDER)
+    unknown = [source for source in schedule.sources if source not in packages]
+    if not unknown:
+        return None
+    near = difflib.get_close_matches(unknown[0], packages, n=1)
+    return {
+        "code": codes.SCHEDULE_SOURCE_UNKNOWN,
+        "field": field,
+        "value": ", ".join(unknown),
+        "rule": f"Each source is a package in {FOLDER}/; there is none by this name",
+        "suggestion": f"Use {near[0]}"
+        if near
+        else f"Use one of: {', '.join(packages)}"
+        if packages
+        else f"Add {FOLDER}/{unknown[0]}/__init__.py, or remove sources",
     }
 
 
