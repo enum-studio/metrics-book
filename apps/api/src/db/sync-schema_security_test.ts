@@ -1206,11 +1206,12 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
             const { rows } = await upgrade.query(
               `select to_regclass('public.sensitive_role') as roles,to_regclass('public.sensitive_holder') as holders,
                   (select array_agg(proname::text order by proname) from pg_proc where pronamespace='public'::regnamespace
-                    and (starts_with(proname,'access_apply') or starts_with(proname,'access_change_') or proname in ('access_other_admins','access_standing')
+                    and (starts_with(proname,'access_apply') or starts_with(proname,'access_change_') or proname in ('access_other_admins','access_standing','access_suspended_admins')
                       or prosrc like '%sensitive%')) as functions,
                   has_function_privilege('api_rw','public.access_apply(text,text,text,text,uuid,jsonb)','EXECUTE') as applies,
                   (select count(*)::int from pg_trigger where starts_with(tgname,'access_sensitive')) as triggers,
                   has_column_privilege('access_owner','public.notification','kind','INSERT') as tells,
+                  has_column_privilege('access_owner','public.audit_event','at','SELECT') as reads,
                   (select count(*)::int from pg_constraint where conname in ('notification_kind','notification_link')
                     and pg_get_constraintdef(oid) like '%''access''%') as checks`,
             );
@@ -1222,6 +1223,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
                 applies: true,
                 triggers: 0,
                 tells: false,
+                reads: false,
                 checks: 0,
               },
             ]);

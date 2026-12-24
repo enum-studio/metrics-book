@@ -590,6 +590,40 @@ it("tells an admin which channel an alert did not reach, why and what to do", as
   ).toBe("Mark read");
 });
 
+it("shows an app's owner who gained a sensitive permission, and who was suspended before", async () => {
+  const message =
+    "Ada Example can now do this in Purchasing: Change costs. Ada Example changed their access. Bo Example was suspended shortly before.";
+  await openAt("/inbox", (client) => {
+    client.setQueryData(inboxCountQuery().queryKey, { unread_count: 1 });
+    putInbox(client, {
+      notifications: [
+        {
+          kind: "access",
+          id: "gained",
+          app: "purchasing",
+          app_label: "Purchasing",
+          permission: "change_cost",
+          permission_label: "Change costs",
+          people: ["Ada Example"],
+          count: 1,
+          by: "Ada Example",
+          cause: "change",
+          suspended: ["Bo Example"],
+          suspended_count: 1,
+          message,
+          created_at: "2026-11-25T12:00:00Z",
+          read_at: null,
+        },
+      ],
+      unread_count: 1,
+      next_cursor: null,
+    });
+  });
+  expect(
+    document.querySelector('[data-notification="gained"]')?.textContent,
+  ).toContain(message);
+});
+
 it("shows a link the api resolved to the project's template as an external link, and a null link as text", async () => {
   const alert = (id: string, link: string | null) => ({
     kind: "alert" as const,

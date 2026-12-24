@@ -233,6 +233,12 @@ accepts is checked and not run.
   rule than the role, and then no reading would find the role. A role is `sure` only where
   everyone who holds it has the permission, and somebody without values too. With the shipped
   policies that is each of them, unless more people hold it than one reading asks about.
+- **A suspension is named, not refused.** One administrator left alone must not be locked out, so
+  suspending the others opens the way. For 24 hours the audit, the owner's notice and the preview
+  then name them.
+  A day covers what is done in one go; a longer time would name people who left long ago. The
+  time comes from the audit, the only place that has it. Stops being right when audit rows are
+  deleted within a day, or when somebody waits a day to stay unnamed.
 - **A suspension and a revoke wait on no reading of the roles.** They are often urgent and give no
   role, so what the database was last told stands. A revoke of a rule that its own maker is under
   still asks Cerbos about that one person.

@@ -15549,7 +15549,9 @@ themselves while another administrator could (`access-sensitive.ts` and `app-rig
 - **What it trusts.** The api says which roles give the permission, from Cerbos. A taken-over api could
   say nothing, as it could skip Cerbos. It cannot write the audit row, the notice or the tables:
   `access_owner`'s functions do. It can no longer call the change without the rule, since
-  `access_apply_change` is granted to nobody. What the maker of a change holds before and after it is
+  `access_apply_change` is granted to nobody. `access_owner` reads when a person was suspended from
+  five columns of the audit, since `audit_event` alone has it; whoever could add rows there still
+  cannot write one that starts with `access_`. What the maker of a change holds before and after it is
   the api's word as well, from Cerbos. The database takes it only for exactly the roles and values it
   finds itself, and refuses every possible gain without it.
 - **What leaves.** Nothing. The owner of the app reads names in their own inbox, never an address. The
@@ -15562,7 +15564,12 @@ themselves while another administrator could (`access-sensitive.ts` and `app-rig
 Residual risks:
 
 - An administrator can suspend the others and then give it to themselves, or be added to a group that
-  a rule names. Both are recorded and told, and neither is refused.
+  a rule names. Both are recorded and told, and neither is refused. For 24 hours after a suspension
+  the audit row, the owner's notice and the preview name the administrators without whose suspension
+  the change would have been refused.
+- They are not named where the change comes later than that, where the others lost `admin` instead, or
+  where the gain waits for a sign-in through another provider. The gain itself is still told, and the
+  suspension or the lost role is in the audit.
 - The owner is told, not asked. An owner without an account is not told, which the change's answer
   and the audit say.
 - With password sign-in an administrator can issue a password link for another administrator, open it

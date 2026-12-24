@@ -31,7 +31,10 @@ DROP FUNCTION public.access_change_before(text,jsonb);
 DROP FUNCTION public.access_standing(text[],text);
 DROP FUNCTION public.access_change_people(jsonb);
 DROP FUNCTION public.access_sensitive_set(jsonb,boolean);
-DROP FUNCTION public.access_sensitive_settle(text[],text,text,text,text,text,uuid);
+DROP FUNCTION public.access_sensitive_settle(text[],text,text);
+DROP FUNCTION public.access_sensitive_tell(jsonb,text,text,text,text,text,uuid,text[]);
+DROP FUNCTION public.access_sensitive_record(text[]);
+DROP FUNCTION public.access_suspended_admins(text);
 DROP FUNCTION public.access_other_admins(text);
 ALTER FUNCTION public.access_apply_change(text,text,text,text,uuid,jsonb) RENAME TO access_apply;
 GRANT EXECUTE ON FUNCTION public.access_apply(text,text,text,text,uuid,jsonb) TO api_rw;
@@ -60,6 +63,8 @@ DROP TABLE public.sensitive_holder;
 DROP TABLE public.sensitive_role;
 --> statement-breakpoint
 REVOKE INSERT(recipient_user_id,kind,rule,"group",withheld,link) ON TABLE public.notification FROM access_owner;
+--> statement-breakpoint
+REVOKE SELECT(action,status,resource_id,at,"before") ON TABLE public.audit_event FROM access_owner;
 --> statement-breakpoint
 -- The older inbox cannot read these. The audit rows say the same.
 DELETE FROM public.notification WHERE kind='access';
