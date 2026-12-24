@@ -677,6 +677,18 @@ class ConnectionOperation:
         return read_token(json.loads(self.scheme)["auth"], secrets, answer)
 
 
+def connection_origins_in_use(
+    root: Path, environ: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """CONNECTION_ORIGINS against the project's connections, or its refusal. `environ`
+    stands in for the process's own; {} reads the files alone."""
+    environment = os.environ if environ is None else environ
+    return deployed_connection_origins(
+        {item.name for item in read_writes(root, "connections")},
+        environment.get(CONNECTION_ORIGINS, ""),
+    )
+
+
 def load_connection_operation(
     root: Path,
     connection: str,
@@ -687,8 +699,10 @@ def load_connection_operation(
     CONNECTION_ORIGINS gives the connection, with a token address of its own origin
     moved along. The digest stays the file's. `environ` stands in for the process's
     own; {} reads the files alone."""
-    definitions = list(read_writes(root, "connections"))
-    definition = next((item for item in definitions if item.name == connection), None)
+    definition = next(
+        (item for item in read_writes(root, "connections") if item.name == connection),
+        None,
+    )
     if definition is None:
         raise ValueError("connection_missing")
     document = definition.document
@@ -709,10 +723,9 @@ def load_connection_operation(
     entry = entries[0]
     names = tuple(document["secret_names"])
     one = names[0] if "auth" not in document else ""
-    environment = os.environ if environ is None else environ
-    origin = deployed_connection_origins(
-        {item.name for item in definitions}, environment.get(CONNECTION_ORIGINS, "")
-    ).get(connection, document["origin"])
+    origin = connection_origins_in_use(root, environ).get(
+        connection, document["origin"]
+    )
     auth = document.get("auth")
     if origin != document["origin"]:
         auth = moved_sign_in(document, origin)

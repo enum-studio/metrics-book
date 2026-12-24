@@ -15,7 +15,11 @@ from metrics_book.project.connection_operations import (
     ConnectionOperation,
     load_connection_operation,
 )
-from metrics_book.project.connection_origins import deployed_connection_origins
+from metrics_book.project.connection_origins import (
+    bound_digest,
+    deployed_connection_origins,
+)
+from metrics_book.project.connection_sign_in import moved_sign_in
 
 CASES: list[dict[str, Any]] = json.loads(
     (
@@ -52,9 +56,24 @@ def token_address(operation: ConnectionOperation) -> tuple[str, str]:
 
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
 def test_the_shared_cases(case: dict[str, Any]) -> None:
+    def signed_in(origins: dict[str, str]) -> None:
+        for name, auth in case.get("auth", {}).items():
+            document = {
+                "origin": case["connections"][name],
+                "auth": auth,
+                "allow": case["allow"][name],
+            }
+            moved_sign_in(document, origins[name])
+
+    if case.get("refused") == "connection_token_url":
+        found = deployed_connection_origins(case["connections"], case["value"])
+        with pytest.raises(ValueError, match="connection_token_url"):
+            signed_in(found)
+        return
     if "origins" in case:
         found = deployed_connection_origins(case["connections"], case["value"])
         assert {**case["connections"], **found} == case["origins"]
+        signed_in(case["origins"])
         return
     with pytest.raises(ProjectError) as refused:
         deployed_connection_origins(case["connections"], case["value"])
@@ -123,3 +142,19 @@ def test_a_secret_url_is_on_the_origin_in_use(declared: Path) -> None:
     assert target == "/hooks/a"
     with pytest.raises(ValueError, match="connection_secret_url"):
         request(moved, {name: f"{FILE}/hooks/a"})
+
+
+BINDINGS: list[dict[str, Any]] = json.loads(
+    (
+        Path(__file__).resolve().parents[4]
+        / "stack/tests/fixtures/connection_bindings.json"
+    ).read_text()
+)
+
+
+@pytest.mark.parametrize("case", BINDINGS, ids=[case["name"] for case in BINDINGS])
+def test_a_send_is_bound_as_the_api_binds_it(case: dict[str, Any]) -> None:
+    assert (
+        bound_digest(case["digest"], case["connections"], case["origins"])
+        == case["bound"]
+    )

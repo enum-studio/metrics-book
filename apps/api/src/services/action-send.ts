@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import type { DeployedConnection } from "../access/connection-origins.js";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
 import { sendChain } from "./action-continue.js";
 import { sendSteps, UNDER_WAY } from "./action-steps.js";
@@ -45,17 +46,41 @@ export function connectionOperationDigest(
 }
 
 /**
+ * `digest`, which the files make, with the origins in use for the connections an action
+ * may call. Unchanged where this deployment names none of them. The sender's twin is
+ * `bound_digest` (apps/cli/src/metrics_book/project/connection_origins.py).
+ */
+export function originBinding(
+  digest: string,
+  connections: readonly { name: string; deployed_origin?: string }[],
+  called: readonly string[],
+): string {
+  const moved = [...new Set(called)].sort().flatMap((name) => {
+    const origin = connections.find(
+      (each) => each.name === name,
+    )?.deployed_origin;
+    return origin === undefined ? [] : [[name, origin]];
+  });
+  if (moved.length === 0) return digest;
+  return createHash("sha256")
+    .update(JSON.stringify([digest, moved]))
+    .digest("hex");
+}
+
+/**
  * What a queued send of an action on a connection or an app is bound to, as the
- * sender checks it: its operation, or its handler on the first of its connections.
- * Undefined for an action on a record, and for one the build left incomplete.
+ * sender checks it: its operation, or its handler on the first of its connections,
+ * and for a connection the origins in use. Undefined for an action on a record, and
+ * for one the build left incomplete.
  */
 export function actionBinding(
-  connections: Connections,
+  connections: readonly DeployedConnection[],
   action: Pick<CatalogAction, "target" | "handler_digest">,
 ): { connection: string; operation: string; digest: string } | undefined {
   const { target } = action;
   if ("records" in target) return undefined;
-  // Its digest is the build's: the api reads no path and signs nothing.
+  // Its digest is the build's: the api reads no path and signs nothing. An app's
+  // origins have no part in it.
   if ("app" in target)
     return {
       connection: target.app,
@@ -63,8 +88,13 @@ export function actionBinding(
       digest: target.digest,
     };
   if ("operation" in target) {
-    const digest = connectionOperationDigest(connections, target);
-    return digest === undefined ? undefined : { ...target, digest };
+    const digest = connectionOperationDigest([...connections], target);
+    return digest === undefined
+      ? undefined
+      : {
+          ...target,
+          digest: originBinding(digest, connections, [target.connection]),
+        };
   }
   const connection =
     "connection" in target ? target.connection : target.connections[0];
@@ -73,7 +103,11 @@ export function actionBinding(
   return {
     connection,
     operation: target.handler,
-    digest: action.handler_digest,
+    digest: originBinding(
+      action.handler_digest,
+      connections,
+      "connection" in target ? [target.connection] : target.connections,
+    ),
   };
 }
 

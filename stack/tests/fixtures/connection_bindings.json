@@ -1,0 +1,56 @@
+[
+  {
+    "name": "no override",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "connections": ["shop"],
+    "origins": {},
+    "bound": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "name": "an override of another connection alone",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "connections": ["shop"],
+    "origins": {
+      "crm": "https://crm.staging.example.com"
+    },
+    "bound": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "name": "one connection",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "connections": ["shop"],
+    "origins": {
+      "shop": "https://shop.staging.example.com",
+      "crm": "https://crm.staging.example.com"
+    },
+    "bound": "3a7ecc6c2065ff48d19b7898828b0eb22d0b97462287b7295110fae58c08268a"
+  },
+  {
+    "name": "its own file's origin still binds",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "connections": ["shop"],
+    "origins": {
+      "shop": "https://shop.example.com"
+    },
+    "bound": "e3bdba9cb780931e80ca5d53c659169a86126f4866d4708b17f241ec613fcfd6"
+  },
+  {
+    "name": "several, sorted by name",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "connections": ["shop", "crm"],
+    "origins": {
+      "shop": "https://shop.staging.example.com",
+      "crm": "https://crm.staging.example.com"
+    },
+    "bound": "51f63cfdd643e1a2d71a02084459d32194aaf4de9714d7a2e2cc8c0e6c6f262b"
+  },
+  {
+    "name": "several, one overridden",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "connections": ["shop", "crm"],
+    "origins": {
+      "shop": "https://shop.staging.example.com"
+    },
+    "bound": "3a7ecc6c2065ff48d19b7898828b0eb22d0b97462287b7295110fae58c08268a"
+  }
+]

@@ -42,10 +42,7 @@
       "crm": "https://crm.example.com"
     },
     "value": "crm=https://crm.staging.example.com",
-    "origins": {
-      "shop": "https://shop.example.com",
-      "crm": "https://crm.staging.example.com"
-    }
+    "refused": "CONNECTION_ORIGINS: shop is missing"
   },
   {
     "name": "two connections on one origin",
@@ -65,7 +62,7 @@
       "shop": "https://shop.example.com",
       "crm": "https://crm.example.com"
     },
-    "value": "shop=https://crm.example.com",
+    "value": "shop=https://crm.example.com,crm=https://crm.example.com",
     "origins": {
       "shop": "https://crm.example.com",
       "crm": "https://crm.example.com"
@@ -277,5 +274,305 @@
     },
     "value": "shop=javascript:alert(1)",
     "refused": "CONNECTION_ORIGINS: shop must be https"
+  },
+  {
+    "name": "each writes its own file's origin",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.example.com,crm=https://crm.example.com",
+    "origins": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    }
+  },
+  {
+    "name": "spaces and tabs around entries",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": " \tshop=https://shop.staging.example.com\t , \tcrm=https://crm.staging.example.com \t",
+    "origins": {
+      "shop": "https://shop.staging.example.com",
+      "crm": "https://crm.staging.example.com"
+    }
+  },
+  {
+    "name": "tabs alone are blank",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "\t \t",
+    "origins": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    }
+  },
+  {
+    "name": "a newline after it",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com,crm=https://crm.staging.example.com\n",
+    "refused": "CONNECTION_ORIGINS: entry 2 must be name=origin"
+  },
+  {
+    "name": "a newline alone",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "\n",
+    "refused": "CONNECTION_ORIGINS: entry 1 must be name=origin"
+  },
+  {
+    "name": "a carriage return before it",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "\rshop=https://shop.staging.example.com,crm=https://crm.staging.example.com",
+    "refused": "CONNECTION_ORIGINS: entry 1 must be name=origin"
+  },
+  {
+    "name": "a byte order mark before it",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "\ufeffshop=https://shop.staging.example.com,crm=https://crm.staging.example.com",
+    "refused": "CONNECTION_ORIGINS: entry 1 must be name=origin"
+  },
+  {
+    "name": "a byte order mark alone",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "\ufeff",
+    "refused": "CONNECTION_ORIGINS: entry 1 must be name=origin"
+  },
+  {
+    "name": "a no-break space before it",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "\u00a0shop=https://shop.staging.example.com,crm=https://crm.staging.example.com",
+    "refused": "CONNECTION_ORIGINS: entry 1 must be name=origin"
+  },
+  {
+    "name": "a next line character before it",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "\u0085shop=https://shop.staging.example.com,crm=https://crm.staging.example.com",
+    "refused": "CONNECTION_ORIGINS: entry 1 must be name=origin"
+  },
+  {
+    "name": "a file separator before it",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "\u001cshop=https://shop.staging.example.com,crm=https://crm.staging.example.com",
+    "refused": "CONNECTION_ORIGINS: entry 1 must be name=origin"
+  },
+  {
+    "name": "over 8 KiB",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com,crm=https://crm.staging.example.com                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                ",
+    "refused": "CONNECTION_ORIGINS: is over 8 KiB"
+  },
+  {
+    "name": "8 KiB exactly",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "value": "shop=https://shop.staging.example.com,crm=https://crm.staging.example.com                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       ",
+    "origins": {
+      "shop": "https://shop.staging.example.com",
+      "crm": "https://crm.staging.example.com"
+    }
+  },
+  {
+    "name": "onto a login host an operation could reach",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "auth": {
+      "crm": {
+        "client_credentials": {
+          "url": "https://login.example.com/oauth/token",
+          "client_id": "CONNECTION__CRM__CLIENT_ID",
+          "client_secret": "CONNECTION__CRM__CLIENT_SECRET"
+        }
+      }
+    },
+    "allow": {
+      "crm": [
+        {
+          "operation": "create_task",
+          "method": "POST",
+          "path": "/oauth/{kind}"
+        }
+      ]
+    },
+    "value": "shop=https://shop.staging.example.com,crm=https://login.example.com",
+    "refused": "connection_token_url"
+  },
+  {
+    "name": "onto a login host, a trailing slash and another case",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "auth": {
+      "crm": {
+        "client_credentials": {
+          "url": "https://login.example.com/OAuth/token/",
+          "client_id": "CONNECTION__CRM__CLIENT_ID",
+          "client_secret": "CONNECTION__CRM__CLIENT_SECRET"
+        }
+      }
+    },
+    "allow": {
+      "crm": [
+        {
+          "operation": "create_task",
+          "method": "POST",
+          "path": "/oauth/Token"
+        }
+      ]
+    },
+    "value": "shop=https://shop.staging.example.com,crm=https://login.example.com",
+    "refused": "connection_token_url"
+  },
+  {
+    "name": "onto a login host no operation reaches",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "auth": {
+      "crm": {
+        "client_credentials": {
+          "url": "https://login.example.com/oauth/token",
+          "client_id": "CONNECTION__CRM__CLIENT_ID",
+          "client_secret": "CONNECTION__CRM__CLIENT_SECRET"
+        }
+      }
+    },
+    "allow": {
+      "crm": [
+        {
+          "operation": "create_task",
+          "method": "POST",
+          "path": "/tasks"
+        }
+      ]
+    },
+    "value": "shop=https://shop.staging.example.com,crm=https://login.example.com",
+    "origins": {
+      "shop": "https://shop.staging.example.com",
+      "crm": "https://login.example.com"
+    }
+  },
+  {
+    "name": "a token address on its own origin moves along",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "auth": {
+      "crm": {
+        "client_credentials": {
+          "url": "https://crm.example.com/oauth/token",
+          "client_id": "CONNECTION__CRM__CLIENT_ID",
+          "client_secret": "CONNECTION__CRM__CLIENT_SECRET"
+        }
+      }
+    },
+    "allow": {
+      "crm": [
+        {
+          "operation": "create_task",
+          "method": "POST",
+          "path": "/tasks"
+        }
+      ]
+    },
+    "value": "shop=https://shop.staging.example.com,crm=https://crm.staging.example.com",
+    "origins": {
+      "shop": "https://shop.staging.example.com",
+      "crm": "https://crm.staging.example.com"
+    }
+  },
+  {
+    "name": "a login host stays where the file says",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "auth": {
+      "crm": {
+        "client_credentials": {
+          "url": "https://login.example.com/oauth/token",
+          "client_id": "CONNECTION__CRM__CLIENT_ID",
+          "client_secret": "CONNECTION__CRM__CLIENT_SECRET"
+        }
+      }
+    },
+    "allow": {
+      "crm": [
+        {
+          "operation": "create_task",
+          "method": "POST",
+          "path": "/oauth/token"
+        }
+      ]
+    },
+    "value": "shop=https://shop.staging.example.com,crm=https://crm.staging.example.com",
+    "origins": {
+      "shop": "https://shop.staging.example.com",
+      "crm": "https://crm.staging.example.com"
+    }
+  },
+  {
+    "name": "onto a login host beside a secret url",
+    "connections": {
+      "shop": "https://shop.example.com",
+      "crm": "https://crm.example.com"
+    },
+    "auth": {
+      "crm": {
+        "client_credentials": {
+          "url": "https://login.example.com/oauth/token",
+          "client_id": "CONNECTION__CRM__CLIENT_ID",
+          "client_secret": "CONNECTION__CRM__CLIENT_SECRET"
+        },
+        "url": "CONNECTION__CRM__URL"
+      }
+    },
+    "allow": {
+      "crm": [
+        {
+          "operation": "create_task",
+          "method": "POST"
+        }
+      ]
+    },
+    "value": "shop=https://shop.staging.example.com,crm=https://login.example.com",
+    "refused": "connection_token_url"
   }
 ]

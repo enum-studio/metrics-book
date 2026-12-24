@@ -21,6 +21,10 @@ const exact = (value: string) => URL.parse(value)?.origin === value;
 export const publicOrigin = (origin: string) =>
   exact(origin) && PUBLIC_ORIGIN.test(origin) && !PRIVATE_HOST.test(origin);
 
+const MAX_BYTES = 8192;
+/** Only space and tab: any other whitespace, or a BOM, is refused. */
+const trimmed = (value: string) => value.replace(/^[ \t]+|[ \t]+$/gu, "");
+
 /** A variable's name=origin entries, or the entry that cannot be read. */
 export function readOverrides(
   value: string,
@@ -28,11 +32,14 @@ export function readOverrides(
   words: { variable: string; unknown: string; example: string },
 ): Map<string, string> {
   const overrides = new Map<string, string>();
-  if (value.trim() === "") return overrides;
+  if (Buffer.byteLength(value) > MAX_BYTES)
+    throw new Error(`${words.variable}: is over 8 KiB`);
+  if (trimmed(value) === "") return overrides;
   for (const [index, entry] of value.split(",").entries()) {
     // Never the entry itself: a pasted address can hold a password.
     const at = `${words.variable}: entry ${String(index + 1)}`;
-    const [, name, origin] = /^([a-z0-9_]+)=(\S+)$/u.exec(entry.trim()) ?? [];
+    const [, name, origin] =
+      /^([a-z0-9_]+)=([!-~]+)$/u.exec(trimmed(entry)) ?? [];
     if (name === undefined || origin === undefined)
       throw new Error(
         `${at} must be name=origin, such as ${words.example}, with a comma between two`,

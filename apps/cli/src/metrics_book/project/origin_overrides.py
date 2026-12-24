@@ -6,7 +6,11 @@ from typing import Final
 
 from metrics_book.project import ProjectError
 
-ENTRY: Final = re.compile(r"([a-z0-9_]+)=(\S+)")
+# Printable ASCII alone, so that both parsers call the same text whitespace.
+ENTRY: Final = re.compile(r"([a-z0-9_]+)=([!-~]+)")
+# Only these are trimmed; any other whitespace, or a BOM, is refused.
+BLANKS: Final = " \t"
+MAX_BYTES: Final = 8192
 
 
 def refuse(at: str, message: str) -> ProjectError:
@@ -24,11 +28,13 @@ def read_overrides(
 ) -> dict[str, str]:
     """A variable's name=origin entries, or the entry that cannot be read."""
     found: dict[str, str] = {}
-    if not value.strip():
+    if len(value.encode("utf-8", "surrogatepass")) > MAX_BYTES:
+        raise ProjectError(f"{variable}: is over 8 KiB", field=variable)
+    if not value.strip(BLANKS):
         return found
     for index, entry in enumerate(value.split(","), start=1):
         at = f"{variable}: entry {index}"
-        parsed = ENTRY.fullmatch(entry.strip())
+        parsed = ENTRY.fullmatch(entry.strip(BLANKS))
         if parsed is None:
             raise refuse(
                 at, f"must be name=origin, such as {example}, with a comma between two"
