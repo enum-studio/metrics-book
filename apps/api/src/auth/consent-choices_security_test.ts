@@ -1,4 +1,5 @@
 import pg from "pg";
+import { APIError } from "better-auth/api";
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import {
@@ -45,11 +46,35 @@ beforeEach(() => {
   ];
   recorded = () => Promise.resolve();
 });
+/** Set by a test: what the sign-in library's client lookup and its consent do instead. */
+let lookup: (() => Promise<never>) | null;
+let consentAnswer: ((given: Response) => Response) | null;
+let consentsAsked: number;
+beforeEach(() => {
+  lookup = null;
+  consentAnswer = null;
+  consentsAsked = 0;
+});
+const breakable: typeof auth = {
+  ...auth,
+  api: new Proxy(auth.api, {
+    get: (api, name, receiver): unknown =>
+      name === "getOAuthClientPublicPrelogin" && lookup !== null
+        ? lookup
+        : Reflect.get(api, name, receiver),
+  }),
+  handler: async (request) => {
+    const consent = new URL(request.url).pathname.endsWith("/oauth2/consent");
+    if (consent) consentsAsked += 1;
+    const given = await auth.handler(request);
+    return consent && consentAnswer !== null ? consentAnswer(given) : given;
+  },
+};
 const app = createApp({
   pool,
   gitSha: "3b5aa24".padEnd(40, "0"),
   logger: createLogger("error"),
-  auth,
+  auth: breakable,
   assistantChoices: createAssistantChoices({
     pool,
     audit: {
@@ -384,6 +409,67 @@ it("says that it may be connected where ending it fails too, and gives no code",
     consents: 1,
     choices: { purchasing: "look" },
   });
+});
+
+it("asks the provider nothing where the client cannot be read", async () => {
+  const { person, client } = await connected();
+  const before = await left(person, client);
+  const { press } = await asked(person, client, WIDER);
+  // As a client's own host does it, by not answering for its document.
+  lookup = () => Promise.reject(new APIError("BAD_REQUEST"));
+  consentsAsked = 0;
+  const answered = await press([
+    ["app:purchasing", "off"],
+    ["app:shop", "off"],
+  ]);
+  expect(answered.status).toBe(400);
+  expect(answered.headers.get("location")).toBeNull();
+  expect(consentsAsked).toBe(0);
+  expect(await left(person, client)).toEqual(before);
+});
+
+// The provider writes its consent before the last things that can fail in it.
+const FAILURES: [string, (given: Response) => Response][] = [
+  ["a refusal", () => Response.json({ error: "gone" }, { status: 400 })],
+  ["a slowed lookup", () => Response.json({}, { status: 429 })],
+  ["an error of its own", () => new Response("no", { status: 500 })],
+  ["a yes that cannot be read", () => new Response("no")],
+  [
+    "a throw",
+    () => {
+      throw new Error("no code written");
+    },
+  ],
+];
+it.each(FAILURES)(
+  "ends the connection where the provider answers with %s after its consent",
+  async (_what, answer) => {
+    const { person, client, access } = await connected();
+    const { press } = await asked(person, client, WIDER);
+    consentAnswer = (given) => {
+      expect(given.status).toBe(200);
+      return answer(given);
+    };
+    const answered = await press([["app:purchasing", "look"]]);
+    expect(answered.status).toBe(503);
+    expect(answered.headers.get("location")).toBeNull();
+    expect(await answered.text()).toContain("The assistant is not connected.");
+    expect(await held(person, client)).toEqual({ consents: 0, choices: {} });
+    expect(await left(person, client)).toEqual(ENDED);
+    expect((await mcp(access)).status).toBe(401);
+  },
+);
+
+it("says that it may be connected where the provider fails and ending fails too", async () => {
+  const { person, client } = await connected();
+  const { press } = await asked(person, client, WIDER);
+  consentAnswer = () => Response.json({}, { status: 400 });
+  failing({ revoke_connection: 0 });
+  const answered = await press([["app:purchasing", "look"]]);
+  expect(answered.status).toBe(503);
+  expect(await answered.text()).toContain("The assistant may be connected.");
+  // No wider than the person had it both before and now.
+  expect((await held(person, client)).choices).toEqual({ purchasing: "look" });
 });
 
 it("lowers before the provider is asked and raises only after it", async () => {

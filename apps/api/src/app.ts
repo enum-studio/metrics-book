@@ -1743,14 +1743,7 @@ export function createApp(
       session.user,
       signedQueryOf(c.req.url),
     );
-    if (request === null)
-      return c.json(
-        {
-          error:
-            "This request has expired or is not one this server made. Start again from the app.",
-        },
-        400,
-      );
+    if (request === null) return c.json({ error: REQUEST_REFUSED }, 400);
     if (deps.assistantChoices === undefined || !asksForApps(request))
       return c.html(consentPage(request, shown), 200, consentHeaders);
     const choices = deps.assistantChoices;
@@ -1785,31 +1778,53 @@ export function createApp(
       (decision !== "allow" && decision !== "deny")
     )
       return c.json({ error: "decision and oauth_query are required" }, 400);
-    /** `store` keeps what goes with the consent, or answers why there is none to give. */
-    const accept = async (
-      store?: () => Promise<Response | null>,
-    ): Promise<Response> => {
-      const answered = await authHandler(
-        jsonRequest(c, `${AUTH_BASE_PATH}/oauth2/consent`, {
-          accept: decision === "allow",
-          oauth_query,
-        }),
-      );
+    /**
+     * `store` keeps what goes with the consent. The provider writes its consent before
+     * the last things that can fail, one of them a lookup at the client's own host. So
+     * `end` answers whatever else than its plain yes or no comes back, and a failed store.
+     */
+    const accept = async (after?: {
+      store: () => Promise<boolean>;
+      end: () => Promise<Response>;
+    }): Promise<Response> => {
+      let answered: Response;
+      try {
+        answered = await authHandler(
+          jsonRequest(c, `${AUTH_BASE_PATH}/oauth2/consent`, {
+            accept: decision === "allow",
+            oauth_query,
+          }),
+        );
+      } catch (error) {
+        // Our own refusals are thrown before the provider writes anything.
+        if (after === undefined || error instanceof HTTPException) throw error;
+        deps.logger.error("consent not answered", {
+          request_id: c.get("requestId"),
+          ...describeError(error),
+        });
+        return after.end();
+      }
       if (answered.status === 503)
         return c.html(
           answerFailedPage(shown, decision === "allow"),
           503,
           consentHeaders,
         );
-      const answer: unknown = await answered.clone().json();
+      const answer: unknown = await answered
+        .clone()
+        .json()
+        .catch(() => null);
       const url =
         typeof answer === "object" && answer !== null && "url" in answer
           ? answer.url
           : undefined;
       if (!answered.ok || typeof url !== "string")
-        return refusalFrom(c, answered, "The answer was not accepted.");
-      const failed = await store?.();
-      if (failed) return failed;
+        return after === undefined ||
+          answered.status === 401 ||
+          answered.status === 403
+          ? refusalFrom(c, answered, "The answer was not accepted.")
+          : after.end();
+      if (after !== undefined && !(await after.store())) return after.end();
       return new Response(null, {
         status: 303,
         headers: { location: url, "cache-control": "no-store" },
@@ -1823,8 +1838,9 @@ export function createApp(
           session.user,
           oauth_query,
         );
-        // The provider says why it takes no such query, and gives nothing for it.
-        if (request === null) return accept();
+        // Never on to the provider: it can take a query whose client could not be read
+        // here, and would write a consent with none of these choices.
+        if (request === null) return c.json({ error: REQUEST_REFUSED }, 400);
         const person = await ownPerson(c, session.user.id);
         const chosen = readAnswer(
           asksForApps(request)
@@ -1854,29 +1870,29 @@ export function createApp(
           ))
         )
           return c.html(answerFailedPage(shown, true), 503, consentHeaders);
-        return accept(async () => {
-          if (
-            await worked(
+        return accept({
+          store: () =>
+            worked(
               "choices for an assistant not stored",
               choices.answer(person, requestId, id, chosen),
-            )
-          )
-            return null;
-          // The consent stands by now, and the client would have its code on its next
-          // try with no page. So it is ended, as the person's own disconnect ends it.
-          const ended = await worked(
-            "connection whose choices were not stored not ended",
-            choices.end(person, requestId, id),
-          );
-          return c.html(
-            connectionFailedPage(
-              shown,
-              registeredBy === "declared" ? "app" : "assistant",
-              ended,
             ),
-            503,
-            consentHeaders,
-          );
+          // The consent can stand by now, and the client would have its code on its next
+          // try with no page. So it is ended, as the person's own disconnect ends it.
+          end: async () => {
+            const ended = await worked(
+              "connection whose approval failed not ended",
+              choices.end(person, requestId, id),
+            );
+            return c.html(
+              connectionFailedPage(
+                shown,
+                registeredBy === "declared" ? "app" : "assistant",
+                ended,
+              ),
+              503,
+              consentHeaders,
+            );
+          },
         });
       });
     return accept();
@@ -2088,6 +2104,10 @@ export function cookieCrossSiteRefusal(
 ): Response | null {
   return bearerCredential(c) ? null : crossSiteRefusal(c, what);
 }
+
+/** The words for a signed query that is expired, forged or of a client nobody can read. */
+const REQUEST_REFUSED =
+  "This request has expired or is not one this server made. Start again from the app.";
 
 /**
  * Why Better Auth refused a request, as far as the person needs to be told: no
