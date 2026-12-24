@@ -63,6 +63,8 @@ const COUNTRY_FIELD = `${ORDERS}.shipping_country_code`;
 /** A plain sum the row-plan proof accepts, unlike net sales. */
 const GROSS = "ecommerce_sales.total_gross_sales_excl_vat";
 const TAGGED = `${ORDERS}.customer_id`;
+/** The column net sales adds up. */
+const NET_COLUMN = "fct_orders_base__order_lines.net_sales_excl_vat_eur";
 const ROLES = ["viewer", "finance_viewer", "admin"];
 
 const page = (
@@ -364,6 +366,21 @@ resourcePolicy:
       `dimension:${COUNTRY_FIELD}`,
     ],
   );
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+     values ($1,'model','semantic',$2,'{}','{ecommerce_sales}'),
+            ($3,'dimension','semantic','net_sales_excl_vat_eur','{}','{ecommerce_sales}')
+     on conflict (id) do nothing`,
+    [`model:${ORDERS}`, ORDERS, `dimension:${NET_COLUMN}`],
+  );
+  await migrator.query(
+    `insert into catalog_edge (child_id, parent_id, level, edge_type)
+     select child, $2, 'column', 'contains' from unnest($1::text[]) as held(child)`,
+    [
+      [CHANNEL, TAGGED, COUNTRY_FIELD].map((each) => `dimension:${each}`),
+      `model:${ORDERS}`,
+    ],
+  );
 
   serve = (chosen = PROVIDERS[0], pages = PAGES, rules = []) => {
     const [provider, model, client] = chosen;
@@ -425,8 +442,13 @@ afterAll(async () => {
     "update catalog_node set label=$2, description=$3, attrs=$4 where id=$1",
     [before.id, before.label, before.description, before.attrs],
   );
+  await migrator.query("delete from catalog_edge where parent_id=$1", [
+    `model:${ORDERS}`,
+  ]);
   await migrator.query("delete from catalog_node where id = any($1::text[])", [
     [
+      `model:${ORDERS}`,
+      `dimension:${NET_COLUMN}`,
       `dimension:${CHANNEL}`,
       `dimension:${TAGGED}`,
       `dimension:${COUNTRY_FIELD}`,
@@ -683,23 +705,13 @@ describe("what a question carries", () => {
       "insert into record(type,entity_key,created_by,created_by_kind) values('ask_note',$1,'owner','person')",
       [written],
     );
-    try {
-      const cookie = await signIn(claude, ["viewer"]);
-      reply = NO_ANSWER;
-      await asked(claude, cookie, "How much did we sell?");
-      const body = sent.at(-1)?.body ?? "";
-      expect(body).toContain("Net sales");
-      for (const held of [written, ...stored])
-        expect(body, `the request holds ${held}`).not.toContain(held);
-    } finally {
-      await migrator.query("delete from record where type='ask_note'");
-      await migrator.query("delete from record_type where name='ask_note'");
-      await migrator.query("delete from answer where question_id=$1", [
-        question?.id,
-      ]);
-      await migrator.query("delete from question where id=$1", [question?.id]);
-      await migrator.query("delete from search_miss where query=$1", [written]);
-    }
+    const cookie = await signIn(claude, ["viewer"]);
+    reply = NO_ANSWER;
+    await asked(claude, cookie, "How much did we sell?");
+    const body = sent.at(-1)?.body ?? "";
+    expect(body).toContain("Net sales");
+    for (const held of [written, ...stored])
+      expect(body, `the request holds ${held}`).not.toContain(held);
   });
 
   it("is not changed by a withheld metric, a tagged field or a hidden block", async () => {
@@ -1049,6 +1061,7 @@ describe("reading a new block", () => {
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines.filter((line) => "error" in line)).toEqual([]);
     expect(lines.some((line) => "answer" in line)).toBe(true);
     expect(lines.at(-1)).toMatchObject({ done: true });
     expect(await queryRows(me)).toBeGreaterThan(audited);
@@ -1068,7 +1081,6 @@ describe("reading a new block", () => {
         const read = z
           .looseObject({
             answer: z.looseObject({
-              masked_fields: z.array(z.unknown()).optional(),
               result: z.looseObject({ records: z.array(z.unknown()) }),
             }),
           })
@@ -1079,7 +1091,7 @@ describe("reading a new block", () => {
   // Over a period the fixture's build has rows in.
   const overYear = { period: "year_to_date", compare: "none" };
 
-  it("masks what the reader's tags mask", async () => {
+  it("reads no figure a tag withholds from the reader", async () => {
     const tag = (sql: string) => migrator.query(sql, [`metric:${SALES}`]);
     await tag(
       `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
@@ -1090,13 +1102,20 @@ describe("reading a new block", () => {
           "fin",
           tagPolicy("fin", "Confidential figures.", {
             mask: "sha256_number",
-            aggregates: "allowed",
+            aggregates: "count_only",
           }),
         ],
       ]);
-      const got = await answers(claude, overYear);
-      expect(got.length).toBeGreaterThan(0);
-      expect(got[0]?.masked_fields?.length).toBeGreaterThan(0);
+      const cookie = await signIn(claude, ["viewer"]);
+      const queries = queried.length;
+      const response = await post(claude, "/ask/read", selection(overYear), {
+        cookie,
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        error: "ask_in_search.not_a_block",
+      });
+      expect(queried.length).toBe(queries);
     } finally {
       policies = new Map();
       await tag(
