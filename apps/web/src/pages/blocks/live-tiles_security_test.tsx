@@ -82,7 +82,10 @@ async function show({
   masked,
   entity,
   search = "",
+  blocks = 1,
 }: {
+  /** How many tile blocks the page has, all the same. */
+  blocks?: number;
   app: (url: string | URL | Request, init?: RequestInit) => Promise<Response>;
   refs?: { from: string; column: string }[];
   live?: object;
@@ -109,7 +112,11 @@ async function show({
         ...live,
         parameter,
         sections: [
-          { blocks: [{ kpi_tiles: { metrics: [SALES], live: refs } }] },
+          {
+            blocks: Array.from({ length: blocks }, () => ({
+              kpi_tiles: { metrics: [SALES], live: refs },
+            })),
+          },
         ],
       });
       client.setQueryData(
@@ -153,7 +160,7 @@ it("draws the metric tiles while the app hangs, and keeps the live tile's place"
   expect(tiles()).toHaveLength(1);
   const [tile] = tiles();
   expect(tile?.textContent).toContain("Spent today (EUR)");
-  expect(tile?.textContent).toContain("Purchasing · live");
+  expect(tile?.textContent).toContain("Purchasing loading");
   expect(tile?.querySelector("[data-live-loading]")).not.toBeNull();
   // It stands after the metric tiles, with no link of its own.
   expect([...(block()?.querySelectorAll("[data-kpi-tile]") ?? [])].at(-1)).toBe(
@@ -191,8 +198,10 @@ it("asks a part without `by` for the empty key, on any page", async () => {
   expect(sentToApps(app)[0]?.[1]?.body).toBe(
     JSON.stringify({ contract: "trial-1", keys: [""] }),
   );
-  expect(said()).toMatch(/Live \d{2}:\d{2}/u);
-  expect(said()).toContain("Refresh");
+  expect(said()).toMatch(/Purchasing live \d{2}:\d{2}/u);
+  expect(
+    block()?.querySelector('button[aria-label="Refresh Purchasing"]'),
+  ).not.toBeNull();
 });
 
 it("asks a part with `by` about the open entity", async () => {
@@ -237,7 +246,7 @@ it("sends no key after the entity's read failed, and offers it again", async () 
     expect(tiles()[0]?.querySelector("[data-live-silent]")).not.toBeNull();
   });
   expect(tiles()[0]?.textContent).toContain("Try again");
-  expect(values()).toEqual([]);
+  expect(values()).toEqual(["Unknown"]);
   expect(sentToApps(app)).toEqual([]);
   expect(token).not.toHaveBeenCalledWith(TOKEN, expect.anything());
   expect(said()).toContain("1,200");
@@ -302,6 +311,7 @@ it.each([
     expect(tiles()[0]?.textContent).toContain("Purchasing isn't answering");
   });
   expect(tiles()[0]?.textContent).toContain("Try again");
+  expect(values()).toEqual(["Unknown"]);
   expect(said()).toContain("1,200");
   expect(said()).not.toContain("many");
 });
@@ -310,7 +320,7 @@ it.each([
   [
     "lacked",
     {},
-    "Columns from Purchasing are left out: you lack its permission.",
+    "What comes from Purchasing is left out here: you don't have access to it.",
   ],
   [
     "tagged",
@@ -335,6 +345,30 @@ it.each([
     expect(token).not.toHaveBeenCalledWith(TOKEN, expect.anything());
   },
 );
+
+it.each([
+  ["a null", { rows: { "": { today: null } } }, "None"],
+  ["nothing of it", { rows: {} }, "Unknown"],
+])("writes %s the app answered as it is", async (_, body, shown) => {
+  await show({ app: answered(body) });
+  await vi.waitFor(() => {
+    expect(values()).toEqual([shown]);
+  });
+});
+
+it("says once for the page what an app's access leaves out", async () => {
+  await show({
+    app: answered({ rows: {} }),
+    live: {
+      live_left_out: [{ app: "purchasing", label: "Purchasing" }],
+    },
+    blocks: 2,
+  });
+  const notes = document.querySelectorAll("[data-live-note]");
+  expect(notes).toHaveLength(1);
+  // Under the first block that lost something.
+  expect(block()?.querySelectorAll("[data-live-note]")).toHaveLength(1);
+});
 
 it("is not in a file", async () => {
   const app = answered({ rows: {} });

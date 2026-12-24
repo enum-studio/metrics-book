@@ -10,17 +10,21 @@ import { entityQuery } from "../entity";
 import { PreviewIdentity } from "../preview-context";
 import { usePdfLayout, usePrintMode } from "../print-mode";
 import { useCsvNotes } from "./block-csv";
-import { NoValue } from "./no-value";
-import { liveRefs, liveText, type LivePart } from "./table/live-data";
+import { liveRefs, liveShown, type LivePart } from "./table/live-data";
 import { liveMissing } from "./table/live-file";
 import {
   liveLoading,
   liveName,
-  liveNotes,
-  LiveSilent,
+  liveNone,
+  LiveSource,
+  liveState,
   liveUnder,
+  silent,
   useLiveAnswers,
+  useLiveNotes,
   useLivePage,
+  useRefresh,
+  useTryAgain,
 } from "./table/live-parts";
 import type { Parameter } from "./types";
 
@@ -30,7 +34,7 @@ export function useLiveTiles(
   parameter: Parameter,
 ): {
   tiles: ReactNode[];
-  /** The lines of what is not here, and the time with Refresh. */
+  /** The lines of what is not here. */
   under: ReactNode;
   /** How many of the block's live figures have no tile. */
   absent: number;
@@ -79,6 +83,8 @@ export function useLiveTiles(
       .map((part) => ({ part, keys: keysOf(part) })),
   );
 
+  const refresh = useRefresh();
+  const tryAgain = useTryAgain();
   const tiles = drawn.map(({ ref, part, column }) => {
     const answer = answers[froms.indexOf(ref.from)];
     const failed =
@@ -88,55 +94,67 @@ export function useLiveTiles(
           ? answer
           : undefined;
     const [key] = keysOf(part);
-    // Undefined until the app answered; null where it has none.
+    // Undefined where the app said nothing; null where it has none.
     const value =
-      key === undefined || answer?.data === undefined
-        ? undefined
-        : (answer.data.get(key)?.get(ref.column) ?? null);
+      key === undefined ? undefined : answer?.data?.get(key)?.get(ref.column);
+    const state =
+      failed === undefined
+        ? liveState(part.label, [answer], key !== undefined)
+        : silent(failed.error, part.label);
+    // A key still waiting for the entity's read is loading too.
+    const waiting =
+      failed === undefined && (key === undefined || answer?.data === undefined);
     const text =
-      value === undefined || value === null ? "" : liveText(value, column.type);
+      value === undefined || value === null
+        ? ""
+        : liveShown(value, column.type);
+    const unknown = !waiting && value === undefined;
     return (
       <div
         key={`${ref.from}.${ref.column}`}
         data-kpi-tile
         data-live-tile
+        data-mb-live="tile"
         className="mb-kpi"
       >
         <p data-kpi-label className="mb-kpi-label">
           {liveName(ref, column)}
-          <span className="block text-ink-muted">{`${part.label} · live`}</span>
         </p>
-        {failed !== undefined ? (
-          <p className="text-meta text-ink-secondary">
-            <LiveSilent
-              error={failed.error}
-              label={part.label}
-              retry={failed.refetch}
-            />
-          </p>
-        ) : (
-          // One line before and after the answer, so the tile keeps its size.
-          <p
-            ref={vars({ "--value-length": String(Math.max(1, text.length)) })}
-            data-kpi-value
-            data-kpi-missing={value === null ? "" : undefined}
-            data-live-cell
-            title={text === "" ? undefined : text}
-            className={
-              column.type === "text"
-                ? "mb-kpi-value whitespace-normal! break-words"
-                : "mb-kpi-value"
+        {/* One line before and after the answer, so the tile keeps its size. */}
+        <p
+          // As long as "Unknown" while there is no figure.
+          ref={vars({ "--value-length": String(text.length || 7) })}
+          data-kpi-value
+          data-live-cell
+          title={text === "" ? undefined : text}
+          className={
+            column.type === "text"
+              ? "mb-kpi-value whitespace-normal! break-words"
+              : "mb-kpi-value"
+          }
+        >
+          {waiting ? (
+            liveLoading("w-24 h-4")
+          ) : failed !== undefined || unknown ? (
+            <span className="text-ink-muted">Unknown</span>
+          ) : value === null ? (
+            liveNone
+          ) : (
+            text
+          )}
+        </p>
+        <LiveSource
+          label={part.label}
+          state={waiting ? { kind: "loading" } : state}
+          again={() => {
+            if (state.kind !== "silent") {
+              refresh(part.app);
+              return;
             }
-          >
-            {value === undefined ? (
-              liveLoading
-            ) : value === null ? (
-              <NoValue />
-            ) : (
-              text
-            )}
-          </p>
-        )}
+            if (failed === entity) void entity?.refetch();
+            tryAgain(part.app);
+          }}
+        />
       </div>
     );
   });
@@ -145,7 +163,7 @@ export function useLiveTiles(
     found.filter(({ part }) => those(part)).map(({ ref }) => ref.from);
   const masked = fromsOf(isMasked);
   const under = liveUnder(
-    liveNotes({
+    useLiveNotes({
       page,
       refs,
       file,
@@ -157,7 +175,6 @@ export function useLiveTiles(
               why: "this page has no key to ask with",
             },
     }),
-    answers,
   );
   return { tiles, under, absent: refs.length - drawn.length };
 }

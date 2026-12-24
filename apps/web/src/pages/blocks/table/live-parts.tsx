@@ -10,9 +10,18 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { useEffect, type ReactNode } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { RotateCw } from "lucide-react";
 import { accountQueryReference } from "../../../api/account-reference";
 import { api, ApiError, read } from "../../../api/client";
+import { BlockIdContext } from "../../page-read";
 import { usePageDefinition } from "../records/data";
 import { appAddress, askPart, LIVE_MS } from "./live-ask";
 import {
@@ -175,43 +184,233 @@ export function useLiveAnswers(
   return answers;
 }
 
-export const liveLoading = (
-  <span data-live-loading>
-    <span aria-hidden="true">…</span>
-    <span className="sr-only">Loading</span>
-  </span>
+/** A grey bar where a value will stand. The app's line says it is loading. */
+export const liveLoading = (wide = "w-10") => (
+  <span
+    data-live-loading
+    aria-hidden="true"
+    className={`inline-block h-2.5 rounded-full bg-border align-middle ${wide}`}
+  />
 );
 
-/** What stands where a value would when a part failed: our own refusals in their own words. */
-export function LiveSilent({
-  error,
+/** What an app that answered has none of. */
+export const liveNone = <span className="text-ink-muted">None</span>;
+
+export type LiveState =
+  | { kind: "loading" }
+  /** Named and no more: a view that says why under its title. */
+  | { kind: "off" }
+  /** `at` is when it answered; none where nothing was asked. */
+  | { kind: "live"; at?: number; busy?: boolean }
+  | { kind: "silent"; message: string };
+
+/** What to say of a part that failed: our own refusals in their own words. */
+export const silent = (error: unknown, label: string): LiveState => ({
+  kind: "silent",
+  message:
+    error instanceof ApiError ? error.message : `${label} isn't answering`,
+});
+
+/** An app's parts as one: any that failed, else any still asked, else the oldest answer. */
+export function liveState(
+  label: string,
+  answers: readonly (UseQueryResult<LiveRows> | undefined)[],
+  asked: boolean,
+): LiveState {
+  const held = answers.flatMap((answer) => answer ?? []);
+  const failed = held.find((answer) => answer.isError);
+  if (failed !== undefined) return silent(failed.error, label);
+  if (asked && held.some((answer) => answer.data === undefined))
+    return { kind: "loading" };
+  const read = held.filter((answer) => answer.data !== undefined);
+  return read.length === 0
+    ? { kind: "live" }
+    : {
+        kind: "live",
+        at: Math.min(...read.map((answer) => answer.dataUpdatedAt)),
+        busy: held.some((answer) => answer.isFetching),
+      };
+}
+
+/**
+ * The line that says whose a live value is (D17): a dot, the app's name, when
+ * it answered, and Refresh or Try again. It stands in a table's band, in a
+ * tile and beside a view's title.
+ */
+export function LiveSource({
   label,
-  retry,
+  state,
+  again,
+  spread = false,
 }: {
-  error: unknown;
   /** The app's. */
   label: string;
-  retry: () => unknown;
+  state: LiveState;
+  /** Asks the app again; none where there is nothing to press. */
+  again?: () => void;
+  /** The control stands at the far end. */
+  spread?: boolean;
 }) {
+  const down = state.kind === "silent";
+  const control = spread ? "ms-auto" : down ? "ms-1" : "ms-0.5";
   return (
-    <span role="status" data-live-silent>
-      {error instanceof ApiError ? error.message : `${label} isn't answering`}{" "}
-      <button
-        type="button"
-        className="mb-button"
-        onClick={(event) => {
-          event.stopPropagation();
-          void retry();
-        }}
-      >
-        Try again
-      </button>
+    <span
+      data-mb-live="source"
+      data-state={state.kind}
+      className={`flex min-h-6 flex-wrap items-center gap-x-1.5 text-start text-meta font-normal text-ink-muted ${spread ? "w-full" : ""}`}
+    >
+      {/* The dot stays with its words; the control may go under them. */}
+      <span className="flex min-w-0 items-center gap-x-1.5">
+        <span
+          aria-hidden="true"
+          className={`size-1.5 shrink-0 rounded-full ${state.kind === "live" ? "bg-accent" : "bg-ink-muted"}`}
+        />
+        <span
+          role="status"
+          data-live-silent={down ? "" : undefined}
+          className="min-w-0"
+        >
+          <b className="font-medium text-ink-secondary">
+            {down ? state.message : label}
+          </b>
+          {state.kind === "loading" && " loading"}
+          {state.kind === "live" && " live"}
+          {state.kind === "live" && state.at !== undefined && (
+            <span className="tabular-nums" data-live-time>
+              {` ${time(state.at)}`}
+            </span>
+          )}
+        </span>
+      </span>
+      {again !== undefined &&
+        (down || (state.kind === "live" && state.at !== undefined)) && (
+          <button
+            type="button"
+            className={
+              down
+                ? `${control} min-h-6 font-semibold text-accent underline underline-offset-4 pointer-coarse:min-h-11 print:hidden`
+                : `${control} inline-grid size-6 place-items-center rounded-control text-ink-muted hover:text-ink pointer-coarse:size-11 print:hidden`
+            }
+            aria-label={down ? undefined : `Refresh ${label}`}
+            title={down ? undefined : "Refresh"}
+            disabled={state.kind === "live" && state.busy}
+            onClick={(event) => {
+              event.stopPropagation();
+              again();
+            }}
+          >
+            {down ? "Try again" : <RotateCw size={14} aria-hidden="true" />}
+          </button>
+        )}
     </span>
   );
 }
 
+/** Views that hear an app is to be asked again. */
+const hearing = new Set<(app: string) => void>();
+
+/** Asks for the app's live columns and figures on the page again. */
+export function useRefresh() {
+  const client = useQueryClient();
+  const page: LivePage | undefined = usePageDefinition();
+  return (app: string) => {
+    const urls = new Set<unknown>(
+      Object.values(page?.live_parts ?? {}).flatMap((part) =>
+        part.app === app ? [part.url] : [],
+      ),
+    );
+    void client.refetchQueries({
+      type: "active",
+      predicate: ({ queryKey }) =>
+        queryKey[0] === "live" && urls.has(queryKey[2]),
+    });
+  };
+}
+
+/** Try again: every part of the app on the page, its views that failed too. */
+export function useTryAgain() {
+  const refresh = useRefresh();
+  return (app: string) => {
+    refresh(app);
+    for (const heard of hearing) heard(app);
+  };
+}
+
+export function useAskedAgain(app: string, again: () => void) {
+  const latest = useRef(again);
+  useLayoutEffect(() => {
+    latest.current = again;
+  });
+  useEffect(() => {
+    const heard = (asked: string) => {
+      if (asked === app) latest.current();
+    };
+    hearing.add(heard);
+    return () => {
+      hearing.delete(heard);
+    };
+  }, [app]);
+}
+
+/** The blocks that lost something, by what was lost, each by its place. */
+const losses = new Map<string, Map<string, number>>();
+const lossHeard = new Set<() => void>();
+const byPlace = (left: string, right: string) =>
+  left.localeCompare(right, "en", { numeric: true });
+
+/**
+ * Which of these losses this block is the one to say: the first of the page's
+ * blocks on the screen that has it says it once for all.
+ */
+export function useFirstLost(losing: readonly string[]) {
+  const place = useContext(BlockIdContext) ?? "";
+  const written = JSON.stringify([...new Set(losing)]);
+  useLayoutEffect(() => {
+    const mine = JSON.parse(written) as string[];
+    const told = () => {
+      for (const heard of lossHeard) heard();
+    };
+    for (const loss of mine) {
+      const places = losses.get(loss) ?? new Map<string, number>();
+      places.set(place, (places.get(place) ?? 0) + 1);
+      losses.set(loss, places);
+    }
+    told();
+    return () => {
+      for (const loss of mine) {
+        const places = losses.get(loss);
+        const held = places?.get(place) ?? 0;
+        if (held > 1) places?.set(place, held - 1);
+        else places?.delete(place);
+        if (places?.size === 0) losses.delete(loss);
+      }
+      told();
+    };
+  }, [written, place]);
+  const first = useSyncExternalStore(
+    (heard) => {
+      lossHeard.add(heard);
+      return () => {
+        lossHeard.delete(heard);
+      };
+    },
+    () =>
+      JSON.stringify(
+        (JSON.parse(written) as string[]).filter(
+          (loss) =>
+            [...(losses.get(loss)?.keys() ?? [])].sort(byPlace)[0] === place,
+        ),
+      ),
+  );
+  return new Set(JSON.parse(first) as string[]);
+}
+
+/** What a person without access to an app is told, once on a page. */
+export const noAccess = (label: string) =>
+  `What comes from ${label} is left out here: you don't have access to it.`;
+
 /** One line for each app whose columns are not here, and why. */
-export function liveNotes({
+export function useLiveNotes({
   page,
   refs,
   file,
@@ -225,41 +424,45 @@ export function liveNotes({
   unasked?: { froms: readonly string[]; why: string };
 }): ReactNode[] {
   const labels = (froms: readonly string[]) => liveLabels(page, froms);
-  if (file) return liveMissing(page, refs).map((said) => liveLine(said, said));
   // The page answer holds no part this person may not have.
-  const absent = refs
-    .map((ref) => ref.from)
-    .filter(
-      (from) =>
-        page?.live_parts === undefined || !Object.hasOwn(page.live_parts, from),
-    );
+  const absent = file
+    ? []
+    : refs
+        .map((ref) => ref.from)
+        .filter(
+          (from) =>
+            page?.live_parts === undefined ||
+            !Object.hasOwn(page.live_parts, from),
+        );
   const tagged = absent.filter((from) => page?.live_tagged?.includes(from));
   const unchecked = absent.filter((from) =>
     page?.live_unchecked?.includes(from),
   );
+  const lacked = labels(
+    absent.filter(
+      (from) => !tagged.includes(from) && !unchecked.includes(from),
+    ),
+  );
+  const lost = [
+    ...lacked.map((label) => ({
+      id: `permission ${label}`,
+      said: noAccess(label),
+    })),
+    ...labels(tagged).map((label) => ({
+      id: `tagged columns ${label}`,
+      said: `Columns from ${label} are left out: what names these rows is tagged.`,
+    })),
+    ...labels(unchecked).map((label) => ({
+      id: `unchecked columns ${label}`,
+      said: `Columns from ${label} are left out: what names these rows could not be checked. Reload the page to try again.`,
+    })),
+  ];
+  const first = useFirstLost(lost.map(({ id }) => id));
+  if (file) return liveMissing(page, refs).map((said) => liveLine(said, said));
   return [
-    ...labels(
-      absent.filter(
-        (from) => !tagged.includes(from) && !unchecked.includes(from),
-      ),
-    ).map((label) =>
-      liveLine(
-        `permission ${label}`,
-        `Columns from ${label} are left out: you lack its permission.`,
-      ),
-    ),
-    ...labels(tagged).map((label) =>
-      liveLine(
-        `tagged ${label}`,
-        `Columns from ${label} are left out: what names these rows is tagged.`,
-      ),
-    ),
-    ...labels(unchecked).map((label) =>
-      liveLine(
-        `unchecked ${label}`,
-        `Columns from ${label} are left out: what names these rows could not be checked. Reload the page to try again.`,
-      ),
-    ),
+    ...lost
+      .filter(({ id }) => first.has(id))
+      .map(({ id, said }) => liveLine(id, said)),
     ...(unasked === undefined ? [] : labels(unasked.froms)).map((label) =>
       liveLine(
         `unasked ${label}`,
@@ -269,34 +472,6 @@ export function liveNotes({
   ];
 }
 
-/** The lines and the "Live" time with Refresh, under a block; null for neither. */
-export function liveUnder(
-  lines: readonly ReactNode[],
-  answers: readonly UseQueryResult<LiveRows>[],
-): ReactNode {
-  const read = answers.filter(
-    (answer) => answer.data !== undefined && !answer.isError,
-  );
-  return lines.length === 0 && read.length === 0 ? null : (
-    <div className="space-y-1">
-      {lines}
-      {read.length > 0 && (
-        <div className="flex items-center gap-2 text-meta text-ink-secondary print:hidden">
-          <span className="tabular-nums" data-live-time>
-            Live {time(Math.min(...read.map((each) => each.dataUpdatedAt)))}
-          </span>
-          <button
-            type="button"
-            className="mb-button"
-            disabled={answers.some((answer) => answer.isFetching)}
-            onClick={() => {
-              for (const answer of answers) void answer.refetch();
-            }}
-          >
-            Refresh
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
+/** The lines under a block; null for none. */
+export const liveUnder = (lines: readonly ReactNode[]): ReactNode =>
+  lines.length === 0 ? null : <div className="space-y-1">{lines}</div>;

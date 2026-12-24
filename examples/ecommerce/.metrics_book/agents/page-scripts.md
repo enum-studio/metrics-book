@@ -60,7 +60,9 @@ data beside the metrics, for the first 200 rows it was given. Such a column has
 under that `name`, null where the app has none. Draw the numbers first and listen
 with `mb.onData(draw)`: the values arrive with a later answer, and a row holds no
 such key until then, nor while the app isn't answering. Say on the drawing that
-they are live and from that app. A value is the app's data: write it with
+they are live and from that app. Under the drawing the page itself writes the app's
+name, when it answered and Refresh, or that it isn't answering; the data holds no such
+state. A value is the app's data: write it with
 `textContent`. The script asks the app for nothing and gets no token, and a file
 or a picture holds the drawing without these values.
 `mb.action(name, body)`

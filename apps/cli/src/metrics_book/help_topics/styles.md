@@ -100,6 +100,7 @@ quiet-filters } }`.
 - `[data-mb-part]`: `title`, `tabs`, `filters`, `views`, `freshness`, `actions`, `questions`, `sections`
 - `[data-mb-row]`: the name your layout gives it
 - `[data-mb-column]`: the name your layout gives it
+- `[data-mb-live]`: `source`, `band`, `cell`, `tile`
 - `[data-block]`: `alerts`, `app`, `areas`, `bridge`, `custom`, `drivers`, `equation`, `glossary`, `kpi_tiles`, `map`, `metric_card`, `metric_list`, `metrics`, `naming`, `notice`, `pivot`, `profit_and_loss`, `prose`, `records`, `statement`, `table`, `trend`, `waterfall`
 - `[data-width]`: `third`, `half`, `two_thirds`, `full`
 - `[data-mb-chip]`, `[data-mb-chip-name]`, `[data-mb-chip-value]`: a filter chip, its name and its value

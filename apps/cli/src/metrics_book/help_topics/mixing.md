@@ -64,9 +64,12 @@ A page's table takes it after its own columns:
 
 The table is read first and stands without the app. The person's browser then asks the
 app's server for the keys of the rows shown, at most 200 at a time, with a token for that
-one part. An outside column carries the app's name and "live". It has no sort, filter or
+one part. An app's columns stand together at the right in one tinted band, headed by the
+app's name, "live", the time and Refresh. Below 1024 they are a tinted part of each row's
+card. "None" stands where the app answered `null`; a row or a column it leaves out stays
+empty. They have no sort, filter or
 total, and it is not in a CSV, a PDF, a message or an assistant's answer. Who lacks the
-permission sees the table without it. A tagged `by` column needs the tag under the
+permission sees the table without it, and one line that says what is left out. A tagged `by` column needs the tag under the
 part's `unmask`, and a key the person sees masked is never sent.
 
 A table keeps a metric column of its own, and takes no live column yet when it splits its

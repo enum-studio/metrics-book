@@ -38,6 +38,13 @@ import { shownTheme } from "../../../shell/theme";
 import { PreviewIdentity } from "../../preview-context";
 import { shellQuery } from "../../data";
 import { usePdfLayout, usePrintMode } from "../../print-mode";
+import {
+  LiveSource,
+  noAccess,
+  useAskedAgain,
+  useFirstLost,
+  useTryAgain,
+} from "../table/live-parts";
 import type { BlockProps } from "../types";
 import { notInView, viewCalls } from "./calls";
 import {
@@ -63,12 +70,18 @@ export default function AppView({ inputs, filters, parameter }: BlockProps) {
   if (label === undefined) return null;
   if (print !== null || pdf || preview !== undefined) return saidInFile(named);
   if (view === undefined)
-    return said(
-      page?.live_tagged?.includes(from)
-        ? `A view from ${label} is left out: what names this page is tagged.`
-        : page?.live_unchecked?.includes(from)
-          ? `A view from ${label} is left out: what names this page could not be checked. Reload the page to try again.`
-          : `A view from ${label} is left out: you lack its permission.`,
+    return page?.live_tagged?.includes(from) ? (
+      <Lost
+        id={`tagged view ${label}`}
+        line={`A view from ${label} is left out: what names this page is tagged.`}
+      />
+    ) : page?.live_unchecked?.includes(from) ? (
+      <Lost
+        id={`unchecked view ${label}`}
+        line={`A view from ${label} is left out: what names this page could not be checked. Reload the page to try again.`}
+      />
+    ) : (
+      <Lost id={`permission ${label}`} line={noAccess(label)} />
     );
   const address = drawableOrigin(view.origin, window.location)
     ? viewAddress(view, parameter, filters)
@@ -84,6 +97,18 @@ export default function AppView({ inputs, filters, parameter }: BlockProps) {
       height={isDeclaredHeight(height) ? height : DEFAULT_HEIGHT}
     />
   );
+}
+
+type ViewState = "loading" | "live" | "silent";
+type Phase = ReturnType<typeof useBridgedFrame>["phase"];
+
+/** A view's title: its name in the app's file, in words. */
+const titleOf = (name: string) =>
+  (name.charAt(0).toUpperCase() + name.slice(1)).replaceAll("_", " ");
+
+/** What is left out, said once for all that lost the same. */
+function Lost({ id, line }: { id: string; line: string }) {
+  return useFirstLost([id]).has(id) ? said(line) : null;
 }
 
 /** For a person on their own account alone: an app would show that person's own work. */
@@ -106,16 +131,22 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
     },
     [client, app],
   );
-  if (me.data !== undefined && me.data.kind !== "person") return null;
-  if (viewing !== undefined && viewing !== null) return null;
-  const person = viewing === null ? me.data?.id : undefined;
-  const why = stopped ?? held?.why;
+  const [state, setState] = useState<ViewState>("loading");
   const listed = menu?.apps?.find(({ name }) => name === app);
   // The menu lists an app by the decision that grants its views.
   const unlisted = menu !== undefined && listed === undefined;
+  const why = stopped ?? held?.why;
   const gone = unlisted || why === "gone";
   const paused =
     !unlisted && (why === "paused" || listed?.paused !== undefined);
+  const closed = paused
+    ? `A view from ${props.view.label} is left out: its app is paused.`
+    : `A view from ${props.view.label} is left out: you can no longer open its app.`;
+  const lost = `${paused ? "paused" : "gone"} view ${props.view.label}`;
+  const first = useFirstLost(paused || gone ? [lost] : []);
+  if (me.data !== undefined && me.data.kind !== "person") return null;
+  if (viewing !== undefined && viewing !== null) return null;
+  const person = viewing === null ? me.data?.id : undefined;
   // Left out, as a view the person may not see is. Trying again helps where
   // the menu could not be read, or has been read since and has the app open.
   if (paused || gone) {
@@ -123,13 +154,10 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
       held === undefined
         ? listed !== undefined && listed.paused === undefined
         : held.unread;
+    if (!first.has(lost)) return null;
     return (
       <>
-        {said(
-          paused
-            ? `A view from ${props.view.label} is left out: its app is paused.`
-            : `A view from ${props.view.label} is left out: you can no longer open its app.`,
-        )}
+        {said(closed)}
         {again && (
           <button
             type="button"
@@ -152,11 +180,20 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
   }
   return (
     <div className="min-w-0">
-      <h3 className="mb-2 font-medium text-ink">
-        {props.view.label}{" "}
-        <span className="text-meta font-normal text-ink-muted">live</span>
-      </h3>
-      <ViewBox key={person ?? ""} person={person} onStop={stop} {...props} />
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-2.5">
+        <h3 className="font-semibold text-ink">{titleOf(props.view.view)}</h3>
+        <LiveSource
+          label={props.view.label}
+          state={{ kind: state === "silent" ? "off" : state }}
+        />
+      </div>
+      <ViewBox
+        key={person ?? ""}
+        person={person}
+        onStop={stop}
+        onState={setState}
+        {...props}
+      />
     </div>
   );
 }
@@ -190,12 +227,14 @@ function ViewBox({
   height,
   person,
   onStop,
+  onState,
 }: {
   view: LiveView;
   address: string;
   height: number;
   person: string | undefined;
   onStop: (why: Stopped) => void;
+  onState: (state: ViewState) => void;
 }) {
   const client = useQueryClient();
   const { box, near } = useNear();
@@ -215,6 +254,8 @@ function ViewBox({
   const retry = () => {
     setAttempt((before) => before + 1);
   };
+  const [frame, setFrame] = useState<Phase>("waiting");
+  const tryAgain = useTryAgain();
   const shown = near && person !== undefined && !otherReader;
   // The key and the filters stand in the frame's address, and a tab left open
   // holds rows and a page's answer, not the right to send them. The api is
@@ -262,14 +303,50 @@ function ViewBox({
     void refreshMenu(client);
   }, [stale, client]);
 
+  const refusedNow =
+    shown && granted.isError && (stale || granted.data === undefined);
+  const framed = shown && granted.data === true && !stale;
+  // No answer: the block shrinks to one line, with Try again.
+  const down = refusedNow || (framed && frame === "silent");
+  const state = down
+    ? "silent"
+    : framed && frame === "open"
+      ? "live"
+      : "loading";
+  useEffect(() => {
+    onState(state);
+  }, [state, onState]);
+  useAskedAgain(view.app, () => {
+    if (down) retry();
+  });
+
   return (
     <div
       ref={box}
       data-app-view
       className="relative w-full overflow-hidden"
-      style={{ height: asked ?? height }}
+      style={{ height: down ? "auto" : (asked ?? height) }}
     >
-      {shown && granted.data === true && !stale && (
+      {down && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded border border-border bg-surface px-4 py-3"
+        >
+          <p className="font-medium text-ink">
+            {refused?.message ?? `${view.label} isn't answering`}
+          </p>
+          <button
+            type="button"
+            className="mb-button"
+            onClick={() => {
+              tryAgain(view.app);
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+      {framed && (
         <ViewFrame
           // One frame per person, app, view and address: any change is a new one.
           key={JSON.stringify([view, address, attempt])}
@@ -277,7 +354,7 @@ function ViewBox({
           address={address}
           person={person}
           onHeight={setAsked}
-          onRetry={retry}
+          onPhase={setFrame}
           onStop={onStop}
         />
       )}
@@ -285,22 +362,10 @@ function ViewBox({
         <Later>
           <div className="app-cover">
             <p role="status" className="text-ink-muted">
-              Loading {view.label}
+              Loading {titleOf(view.view)}
             </p>
           </div>
         </Later>
-      )}
-      {shown && granted.isError && (stale || granted.data === undefined) && (
-        <div className="app-cover">
-          <div role="alert">
-            <p className="font-medium text-ink">
-              {refused?.message ?? `${view.label} isn't answering`}
-            </p>
-            <button type="button" className="mb-button mt-2" onClick={retry}>
-              Try again
-            </button>
-          </div>
-        </div>
       )}
     </div>
   );
@@ -311,14 +376,14 @@ function ViewFrame({
   address,
   person,
   onHeight,
-  onRetry,
+  onPhase,
   onStop,
 }: {
   view: LiveView;
   address: string;
   person: string;
   onHeight: (height: number) => void;
-  onRetry: () => void;
+  onPhase: (phase: Phase) => void;
   onStop: (why: Stopped) => void;
 }) {
   const client = useQueryClient();
@@ -382,28 +447,28 @@ function ViewFrame({
     };
   });
   const { phase } = channel;
+  useEffect(() => {
+    onPhase(phase);
+  }, [phase, onPhase]);
 
   return (
     <>
-      <BridgedIframe channel={channel} label={view.label} src={src} />
+      {/* Kept while silent, unseen: an app may still say hello late. */}
+      <div
+        className={
+          phase === "silent" ? "invisible h-0 overflow-hidden" : "contents"
+        }
+      >
+        <BridgedIframe channel={channel} label={view.label} src={src} />
+      </div>
       {phase === "waiting" && (
         <Later>
           <div className="app-cover">
             <p role="status" className="text-ink-muted">
-              Loading {view.label}
+              Loading {titleOf(view.view)}
             </p>
           </div>
         </Later>
-      )}
-      {phase === "silent" && (
-        <div className="app-cover">
-          <div role="alert">
-            <p className="font-medium text-ink">{view.label} isn't answering</p>
-            <button type="button" className="mb-button mt-2" onClick={onRetry}>
-              Try again
-            </button>
-          </div>
-        </div>
       )}
       {phase === "blocked" && (
         <div className="app-cover">

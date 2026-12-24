@@ -3,6 +3,7 @@ import {
   liveAnswer,
   liveBatches,
   liveKeys,
+  liveShown,
   liveText,
   type LivePart,
 } from "./live-data";
@@ -28,14 +29,21 @@ it("keeps the keys asked and the columns declared", () => {
     COLUMNS,
   );
   expect([...rows.keys()]).toEqual(["A-1"]);
-  expect(Object.fromEntries(rows.get("A-1") ?? [])).toEqual({
-    units: 3,
-    cost: null,
-    note: null,
-    open: null,
-    expected: null,
-    seen: null,
-  });
+  // A column the row leaves out has nothing said of it, so it is not there.
+  expect(Object.fromEntries(rows.get("A-1") ?? [])).toEqual({ units: 3 });
+});
+
+it("keeps the app's own null apart from a column it left out", () => {
+  const rows = liveAnswer({ rows: { a: { units: null } } }, ["a"], COLUMNS);
+  expect(rows.get("a")?.get("units")).toBeNull();
+  expect(rows.get("a")?.has("cost")).toBe(false);
+});
+
+it("writes a date in words, with its year only when it is far off", () => {
+  const now = Date.parse("2026-12-24T12:00:00Z");
+  expect(liveShown("2027-01-04", "date", now)).toBe("4 Jan");
+  expect(liveShown("2028-01-04", "date", now)).toBe("4 Jan 2028");
+  expect(liveShown("12", "text", now)).toBe("12");
 });
 
 it.each([
