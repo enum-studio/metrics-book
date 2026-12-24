@@ -100,7 +100,11 @@ function Title({
   );
 }
 
-function Can({ permission }: { permission: Permission }) {
+export function Can({
+  permission,
+}: {
+  permission: Pick<Permission, "label" | "sensitive" | "writes">;
+}) {
   return (
     <span className="flex flex-wrap items-baseline gap-x-2 text-ink">
       <span className="cards:font-medium">{permission.label}</span>
