@@ -33,15 +33,20 @@ const refOf = (list: string, label: string, place = 1) => {
   return found;
 };
 
-/** Each question the browser test types, answered from the list it came with. */
+/**
+ * Each question the browser test types, answered from the list it came with.
+ * They ask of last year: the sample's days end on a fixed one
+ * (apps/web/scripts/sample-day.ts), so last month has none.
+ */
 const ANSWERS: Record<string, (list: string) => object> = {
-  "which orders have not been shipped": (list) => ({
+  "which orders were not shipped last year": (list) => ({
     ...NOTHING,
     outcome: "shown",
     whole: true,
     block: refOf(list, "name: Orders by fulfillment status", 3),
+    period: "last_year",
   }),
-  "orders by channel last month": (list) => ({
+  "orders by channel last year": (list) => ({
     ...NOTHING,
     outcome: "made",
     whole: true,
@@ -51,7 +56,7 @@ const ANSWERS: Record<string, (list: string) => object> = {
       rows: refOf(list, "Channel"),
       columns: null,
     },
-    period: "last_month",
+    period: "last_year",
   }),
   "how many orders will we get in March": (list) => ({
     ...NOTHING,

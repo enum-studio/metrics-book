@@ -57,8 +57,25 @@ describe("catalogEntries", () => {
         alsoCalled: ["revenue"],
         definition: "Money taken.",
         splits: [{ field: "orders.country", label: "country" }],
-        undated: true,
       },
+    ]);
+  });
+
+  it("marks a metric that has no date, which no period can narrow", () => {
+    const { metrics } = catalogEntries(
+      [
+        row({ id: "metric:sales.net" }),
+        row({
+          id: "metric:sales.stock",
+          name: "stock",
+          attrs: { values: { breakdowns: {} } },
+        }),
+      ],
+      new Set(["sales"]),
+    );
+    expect(metrics.map(({ name, undated }) => [name, undated])).toEqual([
+      ["net", undefined],
+      ["stock", true],
     ]);
   });
 
