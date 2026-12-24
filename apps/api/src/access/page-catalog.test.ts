@@ -233,6 +233,12 @@ it("serves every kind of action, with what it does and may call", () => {
       steps: ["Hide the product"],
       waits: { pause_seconds: 5, wakes: 60, total_seconds: 3600 },
     };
+    const picked = {
+      name: "shelf",
+      type: "row",
+      of: "shelves.shelf_id",
+      datasets: ["stock"],
+    };
     const served = load(
       [
         { name: "plain", ...base },
@@ -296,6 +302,7 @@ it("serves every kind of action, with what it does and may call", () => {
           ...base,
           ...counted,
         },
+        { name: "picks_a_row", ...base, fields: [picked], unmask: ["pii"] },
         { name: "for_all", ...base, roles: "everyone", policy: "refund" },
         { name: "sends_its_row", ...base, ...leaves, unmask: ["pii"] },
       ],
@@ -322,6 +329,7 @@ it("serves every kind of action, with what it does and may call", () => {
       "narrowed",
       "decided",
       "counted",
+      "picks_a_row",
       "for_all",
       "sends_its_row",
     ]);
@@ -437,6 +445,14 @@ it("serves every kind of action, with what it does and may call", () => {
         waits: { ...leaves.waits, ...other },
       })),
       { ...base, ...leaves, from_row: undefined, unmask: ["pii"] },
+      { ...base, unmask: ["pii"] },
+      // A record keeps the key here, so there is nothing to let out.
+      {
+        ...base,
+        target: { records: "note" },
+        fields: [picked],
+        unmask: ["pii"],
+      },
       {
         ...base,
         target: { ...base.target, handler: "hide_product" },

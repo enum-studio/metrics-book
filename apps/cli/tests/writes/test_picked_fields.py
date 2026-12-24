@@ -9,12 +9,16 @@ import pytest
 from testkit.projects import project
 from writes_support import KEY, declarations, write
 
-from metrics_book.semantic_rules.aml import read_repo
+from metrics_book.semantic_rules.aml import AmlBlock, read_repo
+from metrics_book.semantic_rules.from_row import build_refusals
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.writes import check_writes
 
 MODEL = KEY.split(".")[0]
+# Personal: its source column carries the tag pii.
+EMAIL = f"{MODEL}.customer_email"
 ROW = {"name": "customer", "type": "row", "of": KEY, "required": True}
+PICK_EMAIL = {**ROW, "of": EMAIL}
 TABLE = {
     "name": "lists",
     "type": "table",
@@ -143,3 +147,107 @@ def test_a_row_is_searched_by_a_text(declared: Path, searched: str) -> None:
     ]
 
     assert "only a text" in problem.rule
+
+
+def picking(**changes: Any) -> dict[str, Any]:
+    """An action that picks a row by its email. One for an app has no role or entity."""
+    document = {
+        **declarations()["actions/create_task.yml"],
+        "fields": [PICK_EMAIL],
+        **changes,
+    }
+    if "app" in document["target"]:
+        del document["roles"], document["entity"]
+    return document
+
+
+def keyed_by_email(root: Path) -> list[AmlBlock]:
+    return [
+        replace(
+            block,
+            fields=tuple(
+                replace(each, primary_key=each.name == "customer_email")
+                for each in block.fields
+            ),
+        )
+        if block.name == MODEL
+        else block
+        for block in read_repo(root / "semantic")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("changes", "refused", "says"),
+    [
+        ({}, ["actions.row_of_tagged"], "add unmask: [pii]:"),
+        ({"unmask": ["pii"]}, [], ""),
+        (
+            {"unmask": ["no_such_tag"]},
+            ["actions.row_of_tagged", "actions.unknown_policy_tag"],
+            "add unmask: [pii]:",
+        ),
+        # The app's own file says what may leave for it.
+        (
+            {"target": {"app": "desk", "operation": "assign"}},
+            ["actions.row_of_tagged"],
+            "add unmask: [pii] to operations.assign in apps/desk.yml",
+        ),
+    ],
+)
+def test_a_key_with_a_policy_tag_leaves_only_where_a_file_says_so(
+    declared: Path, changes: dict[str, Any], refused: list[str], says: str
+) -> None:
+    write(declared, "actions/create_task.yml", picking(**changes))
+    blocks = keyed_by_email(declared)
+
+    found = [
+        each
+        for each in check_writes(declared / "semantic", blocks)
+        if each.code in ("actions.row_of_tagged", "actions.unknown_policy_tag")
+    ]
+    built = build_refusals(declared, blocks, "create_task", picking(**changes))
+
+    assert sorted(each.code for each in found) == refused
+    assert [each.code for each in built] == [
+        code for code in refused if code == "actions.row_of_tagged"
+    ]
+    for each in built:
+        assert each.field == "actions/create_task.yml:fields.customer.of"
+        assert says in str(each.suggestion)
+
+
+def test_a_record_keeps_a_picked_key_here(declared: Path) -> None:
+    document = picking(target={"records": "note"})
+
+    assert build_refusals(declared, keyed_by_email(declared), "note", document) == []
+
+
+def test_no_app_lists_an_action_that_unmasks_a_picked_key(declared: Path) -> None:
+    write(declared, "apps/desk.yml", {"label": "Desk", "actions": ["create_task"]})
+    write(declared, "actions/create_task.yml", picking(unmask=["pii"]))
+
+    found = check_writes(declared / "semantic", keyed_by_email(declared))
+
+    assert "actions.unmask_in_app" in [each.code for each in found]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"fields": [{"name": "note", "type": "text", "max": 9}]},
+        {"target": {"app": "desk", "operation": "assign"}},
+    ],
+)
+def test_unmask_stands_beside_a_row_that_leaves_for_a_connection(
+    declared: Path, changes: dict[str, Any]
+) -> None:
+    write(declared, "actions/create_task.yml", picking(unmask=["pii"], **changes))
+
+    [problem] = [
+        each
+        for each in check_writes(declared / "semantic", keyed_by_email(declared))
+        if each.path.name == "create_task.yml"
+    ]
+
+    assert problem.code == "actions.invalid"
+    assert "unmask names the policy tags" in str(problem)

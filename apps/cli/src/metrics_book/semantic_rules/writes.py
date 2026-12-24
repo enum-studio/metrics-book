@@ -86,8 +86,10 @@ from metrics_book.semantic_rules.aml import AmlBlock, AmlField
 from metrics_book.semantic_rules.from_row import (
     app_rule,
     filled,
+    held_picks,
     held_tags,
     listed_by_apps,
+    pick_rule,
     tagged_rule,
 )
 from metrics_book.semantic_rules.pages import datasets_holding
@@ -1185,6 +1187,14 @@ def check_writes(
         ]
 
     def check_picks(d: WriteDefinition) -> None:
+        for name, key, held in held_picked(d) if tags else ():
+            refuse(
+                d,
+                "row_of_tagged",
+                f"fields.{name}.of",
+                key,
+                *pick_rule(key, held, d.document["target"]),
+            )
         for field in d.document["fields"]:
             if field["type"] == "list":
                 check_list(d, field)
@@ -1202,6 +1212,17 @@ def check_writes(
                     )
             elif "options_from" in field:
                 check_options_from(d, field)
+
+    def held_picked(d: WriteDefinition) -> list[tuple[str, str, str]]:
+        """None where an app's file cannot be read: its own check says so."""
+        try:
+            return [
+                each
+                for each in held_picks(root.parent, blocks, d.document)
+                if each[1] in dimensions
+            ]
+        except ProjectError:
+            return []
 
     def check_reserved(d: WriteDefinition) -> None:
         if any(field["name"] == "entity_key" for field in d.document["fields"]):
@@ -1891,11 +1912,6 @@ def check_writes(
                 "Remove from_row, or add the entity whose row it starts from.",
             )
             return
-        unmask = doc.get("unmask", [])
-        for tag in unmask:
-            # Unknown when the file cannot be read; its own check says so.
-            if tags is not None:
-                unknown(d, "unmask", tag, tags, "policy_tag")
         entity = dimensions.get(doc["entity"])
         model = (entity.model or entity.owner) if entity else None
         for name in columns:
@@ -1937,9 +1953,17 @@ def check_writes(
                     f"Remove {named} from from_row, or {field_name} from the fill of "
                     f"{d.name} in {page}.",
                 )
-        if unmask:
-            for name in listed_by_apps(root.parent, d.name):
-                refuse(d, "unmask_in_app", "unmask", name, *app_rule(name, d.name))
+
+    def check_unmask(d: WriteDefinition) -> None:
+        """The tags are the project's, and what they let out reaches no app's page."""
+        if not (unmask := d.document.get("unmask", [])):
+            return
+        for tag in unmask:
+            # Unknown when the file cannot be read; its own check says so.
+            if tags is not None:
+                unknown(d, "unmask", tag, tags, "policy_tag")
+        for name in listed_by_apps(root.parent, d.name):
+            refuse(d, "unmask_in_app", "unmask", name, *app_rule(name, d.name))
 
     def check_result(d: WriteDefinition) -> None:
         given = [result["name"] for result in d.document.get("result", [])]
@@ -2102,6 +2126,7 @@ def check_writes(
         check_picks(d)
         check_decide_on(d)
         check_from_row(d)
+        check_unmask(d)
         if "app" in target:
             check_app(d)
             check_scope(d, "update", {})

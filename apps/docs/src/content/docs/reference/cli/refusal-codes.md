@@ -67,6 +67,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.row_changed` | current |
 | `actions.row_held` | current |
 | `actions.row_of_invalid` | current |
+| `actions.row_of_tagged` | current |
 | `actions.row_too_large` | current |
 | `actions.row_unconfirmed` | current |
 | `actions.row_unknown` | current |
@@ -1491,6 +1492,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `actions.row_of_tagged` added: the key of a `type: row` field has a policy tag that
+  `unmask` does not name, in the action or on the app's operation. `mb build` refuses it too.
+  `actions.key_held` now also covers a picked key, for a connection as well as for an app.
 - 2026-12-24: `actions.list_invalid` added for a `list` field that `mb check` refuses, and
   `records.choice_count` and `records.choice_repeated` for a list with too few or too many
   choices, or one twice.

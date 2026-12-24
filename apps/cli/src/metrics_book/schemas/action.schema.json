@@ -527,7 +527,7 @@
       }
     },
     "unmask": {
-      "description": "Policy tags whose columns under from_row may leave for the service, for a person who sees them in the clear. Without it a tagged column is refused. A table's fill takes no tagged column for the action, whatever stands here.",
+      "description": "Policy tags whose columns under from_row, and whose keys picked in a type: row field, may leave for the service, for a person who sees them in the clear. A picked key is kept with the send and in backups. Without it a tagged column or key is refused. A table's fill takes no tagged column for the action, whatever stands here.",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
@@ -710,9 +710,31 @@
     {
       "if": { "required": ["unmask"] },
       "then": {
-        "errorMessage": "unmask names the policy tags of the columns under from_row, so it needs from_row",
-        "suggestion": "Add from_row: [<model>.<dimension>], or remove unmask.",
-        "required": ["from_row"]
+        "errorMessage": "unmask names the policy tags of the columns under from_row and of the keys of type: row fields that leave for a connection, so it needs one of them",
+        "suggestion": "Add from_row: [<model>.<dimension>], or remove unmask. For an app's operation, write unmask in the app's file.",
+        "anyOf": [
+          { "required": ["from_row"] },
+          {
+            "required": ["fields"],
+            "properties": {
+              "fields": {
+                "contains": {
+                  "type": "object",
+                  "required": ["type"],
+                  "properties": { "type": { "const": "row" } }
+                }
+              },
+              "target": {
+                "not": {
+                  "anyOf": [
+                    { "required": ["records"] },
+                    { "required": ["app"] }
+                  ]
+                }
+              }
+            }
+          }
+        ]
       }
     },
     {

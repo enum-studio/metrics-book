@@ -93,7 +93,8 @@ roles: [buyer]
   `unscoped: <why everyone with the role may>`. A result's columns take `policy_tags`, as a
   feed's do.
 - **Two new kinds of field:** `list`, for several choices, and `row`, for picking a row of a
-  dimension the person may read. `options_from` fills a choice from a `read` action, so a list
+  dimension the person may read. The key of that row leaves only where a policy tag on it stands
+  under `unmask`. `options_from` fills a choice from a `read` action, so a list
   of categories is the service's own.
 - **An update may meet another's change.** The handler gets what our data says through
   `from_row`, read by the api and never by the browser, and can stop when the service has another
@@ -163,8 +164,9 @@ resourcePolicy:
   action at all? It decides whether the button is there. `submit` is asked of the action's own
   policy, with the values, before anything is queued. Both must say yes.
 - **Asked again before it is sent.** A send may wait up to ten minutes, and a handler longer.
-  For an action with `policy:` or `within`, the sender waits for a release: the api reads the
-  row again, asks `submit` again, asks whether each column under `from_row` may still leave, and gives a grant of 30 seconds. So an order that closed
+  For an action with `policy:`, or a field with `within`, `options_from` or of type `row`, the sender
+  waits for a release: the api reads the row again, asks `submit` again, asks whether each column
+  under `from_row` and each picked key may still leave, and gives a grant of 30 seconds. So an order that closed
   meanwhile is not refunded. A handler that waits is asked about in the same way each time it is
   woken, whatever its action declares. Every send keeps the database's check of suspension, roles,
   assigned values and the sign-in or key it was asked with.
@@ -563,6 +565,7 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.unlimited` | a writing action has a number that nothing limits | warned; refused when an assistant may ask for it |
 | `actions.unknown_app`, `actions.unknown_operation` | the target names an app or an operation that no file has | refused, with the nearest |
 | `actions.from_row_tagged` | a column under `from_row` has a policy tag that `unmask` does not name | refused, also by `mb build` |
+| `actions.row_of_tagged` | the key of a `row` field has a policy tag that `unmask` does not name | refused, also by `mb build` |
 | `actions.unmask_in_app` | an app lists an action with `unmask` | refused, also by `mb build` and by the api's start |
 | `actions.from_row_filled` | the same column is under `from_row` and in a table's `fill` for the action | refused |
 | `actions.app_unlisted` | the app's file has `actions:` and leaves this one out | refused |

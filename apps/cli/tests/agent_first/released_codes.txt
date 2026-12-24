@@ -77,6 +77,7 @@ actions.row_changed
 actions.row_held
 actions.row_names_differ
 actions.row_of_invalid
+actions.row_of_tagged
 actions.row_too_large
 actions.row_unconfirmed
 actions.row_unknown
