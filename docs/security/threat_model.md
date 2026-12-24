@@ -15210,8 +15210,12 @@ stack alone. The sender still refuses every address that is not public.
   again.
 - **What it says.** The record of the call holds `local: true`, and Sent says that the send
   was delivered on this computer and not by the server. The record is kept for 24 hours.
-  After that the line says how the send ended and no longer how it travelled. The app's
-  answer is printed without the key or the signature.
+  After that the line says how the send ended and no longer how it travelled. A send with
+  no record of its call never has the mark: one whose run was killed after the take, or
+  stopped before it had ended the send, by Ctrl-C too, and one that
+  `action_send_recover` ended. Sent does not say that those went from this computer,
+  though the app may have had them. The app's answer is printed without the key or the
+  signature.
 
 Residual risk: whoever runs it can already use the local Docker engine, and so holds the
 whole development database. The dropped rights guard against a mistake in the command, not

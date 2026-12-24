@@ -499,7 +499,9 @@ Press an action of the app in the panel, and it ends as done in a moment, there 
 Sent.
 
 - Without `--watch` it delivers what waits now and ends. It fails unless each send is done.
-  With `--watch --json` it prints one JSON object a line, for each send.
+  With `--watch --json` it prints one result document a line, for each send, with `ok`
+  false and its refusal where the send is not done. A watch that cannot ask what waits
+  asks again a few times, and then ends.
 - It works on the running `mb dev up` stack of this checkout alone, on a local Docker
   engine, with the same key and to the same addresses as above.
 - The person, the object and the fields are the real ones, and so are the checks. The

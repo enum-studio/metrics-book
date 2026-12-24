@@ -27,7 +27,8 @@ opens in the web app. Not built of B2: `/brand/app.css` and the table of visits.
 `@metrics-book/app`, the starter with a server and no database, `mb apps new` and `verify`,
 `mb dev up --app`, and the reads (D7, and asking for a person in D18). Step 9: the feeds job (D8), the
 package's `feed`, the starter's feed and `mb apps feed`. Step 10: the routes for work and
-people (D9, D10), the messages, the web app's list and counts, and the package's `work`. Not built of B3: `mb apps try` and `preview`, and the SDK's session
+people (D9, D10), the messages, the web app's list and counts, and the package's `work`.
+`mb apps try` is built (D15). Not built of B3: `mb apps preview`, and the SDK's session
 for an app that has its own (D3).
 
 ## The design on one page
