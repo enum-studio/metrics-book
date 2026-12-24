@@ -15322,7 +15322,8 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
 - **What it reveals.** Nothing to who may not open the app: they get the answer of an unknown
   app, and the navigation leaves it out. A paused connection is named only to who may run the
   action on that row. The navigation and an action's refusal tell a person who made the pause,
-  by display name and no more. No name goes to an app, a service account or a script in a frame:
+  by display name and no more, also to a client that acts for that person. No name goes to an
+  app's page or server, a service account or a script in a frame:
   `apps.paused` never holds one, since the web app hands it on to the app's page, a service
   account's refusal has none, and the web app takes it out of what a custom block or an HTML app
   is told. A sign-in without a name stores the address as one, so a name holding `@` is said as

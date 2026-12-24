@@ -1,6 +1,9 @@
 -- Reverses 0163. The older api knows no pause, so what is paused would run again: this
 -- stops while anything is. A send ended by a pause keeps that nothing was sent, in the
 -- nearest word there was before.
+-- Held to the end, so no pause lands between the check and the drop.
+lock table public.paused in access exclusive mode;
+--> statement-breakpoint
 do $$
 begin
   if exists (select from public.paused) then
