@@ -1,6 +1,7 @@
 """What an action's `from_row` may send out of the warehouse, as `mb check` and
 `mb build` hold it, and how a handler and its test meet the values."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,8 @@ from metrics_book.project.action_kinds import load_declared_action
 from metrics_book.project.action_tests import ActionTest, run_action_tests
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.from_row import build_refusals, filled
+from metrics_book.semantic_rules.pages import check_pages
+from metrics_book.semantic_rules.row_fill import names_of
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.writes import check_writes
 
@@ -180,6 +183,65 @@ def test_a_fill_of_another_shape_is_left_to_its_own_check(
 ) -> None:
     write(tmp_path, "pages/desk.yml", {"sections": [{"table": {"fill": fill}}]})
     assert list(filled(tmp_path, NAME)) == []
+
+
+def table_fills(root: Path, column: str, **more: Any) -> None:
+    """A page that builds, whose table lists the column that starts the field."""
+    table = {
+        "rows": KEY,
+        "columns": ["number_of_ordering_customers", column],
+        "actions": [NAME],
+        "fill": {NAME: {"note": column}},
+        **more,
+    }
+    page = {"page": "Desk", "sections": [{"blocks": [{"table": table}]}]}
+    write(root, "pages/desk.yml", page)
+
+
+def fill_refusals(root: Path) -> list[Problem]:
+    semantic = root / "semantic"
+    return [
+        each
+        for each in check_pages(semantic, read_repo(semantic))
+        if each.code == "pages.app_action"
+    ]
+
+
+def test_a_tagged_column_fills_a_field_only_where_the_action_unmasks_it(
+    declared: Path,
+) -> None:
+    sends(declared, CREATED)
+    table_fills(declared, EMAIL)
+    [problem] = fill_refusals(declared)
+    assert f"{EMAIL} is tagged pii" in str(problem.rule)
+    assert f"unmask: [pii] to actions/{NAME}.yml" in str(problem.suggestion)
+    with pytest.raises(RefusalError):
+        page_catalog_json(declared)
+
+    # Allowed, and what is built says both to the api, which asks again.
+    sends(declared, CREATED, unmask=["pii"])
+    assert codes(declared) == []
+    assert fill_refusals(declared) == []
+    catalog = json.loads(page_catalog_json(declared))
+    [action] = [each for each in catalog["actions"] if each["name"] == NAME]
+    assert (action["from_row"], action["unmask"]) == ([CREATED], ["pii"])
+    [page] = [each for each in catalog["pages"] if each["path"] == "desk"]
+    table = page["sections"][0]["blocks"][0]["table"]
+    assert table["fill"] == {NAME: {"note": EMAIL}}
+
+
+@pytest.mark.parametrize("rows", [KEY, "customer_id"])
+def test_fill_and_from_row_read_a_name_alike(declared: Path, rows: str) -> None:
+    sends(declared, CREATED)
+    names = names_of(read_repo(declared / "semantic"))
+    # A bare name is a field of the model the table's rows are of.
+    table_fills(declared, "customer_created_date", rows=rows)
+    assert list(filled(declared, NAME, names)) == [("pages/desk.yml", "note", CREATED)]
+    assert "actions.from_row_filled" in codes(declared)
+    # A metric column fills with a number of ours, which is no column of the row.
+    table_fills(declared, "number_of_ordering_customers", rows=rows)
+    assert list(filled(declared, NAME, names)) == []
+    assert "actions.from_row_filled" not in codes(declared)
 
 
 BODY = f"""

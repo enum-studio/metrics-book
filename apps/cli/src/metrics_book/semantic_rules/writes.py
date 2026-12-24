@@ -88,6 +88,7 @@ from metrics_book.semantic_rules.from_row import (
     listed_by_apps,
     tagged_rule,
 )
+from metrics_book.semantic_rules.row_fill import names_of
 from metrics_book.semantic_rules.rules import UNITS, Problem
 from metrics_book.semantic_rules.terms import Document, read_document
 from metrics_book.templates.library import MANIFEST as TEMPLATE_MANIFEST
@@ -1711,8 +1712,7 @@ def check_writes(
                 f"Declare one primary_key: true dimension in {model}, or remove "
                 "from_row.",
             )
-        for page, field_name, column in filled(root.parent, d.name):
-            named = column if "." in column else f"{model}.{column}"
+        for page, field_name, named in filled(root.parent, d.name, names_of(blocks)):
             if named in columns:
                 refuse(
                     d,

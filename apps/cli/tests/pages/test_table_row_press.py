@@ -481,8 +481,27 @@ def test_a_tagged_column_fills_no_field_of_a_handler(
     assert "names no tags" in str(found.rule)
     assert "no policy tag" in str(found.suggestion)
     # An `unmask` on the action is read as an operation's is. The action's schema
-    # has no such key yet, so no project passes `mb check` with one.
+    # takes one only beside `from_row` (the test below).
     write_handled(project, {"text": column}, columns=[column], unmask=["pii"])
+    assert refused(project) == []
+
+
+@pytest.mark.parametrize("column", ["partners.country", "countries"])
+def test_a_handlers_own_unmask_lets_a_tagged_column_fill(
+    project: Path, column: str
+) -> None:
+    tag_country(project)
+    row = {"from_row": ["partners.joined_date"]}
+    write_handled(project, {"text": column}, columns=[column], **row)
+    [found] = refused(project)
+    assert found.field == f"sections.0.blocks.0.table.fill.{HANDLED}.text"
+    assert "is tagged pii" in str(found.rule)
+    assert f"unmask: [pii] to actions/{HANDLED}.yml" in str(found.suggestion)
+    # Another tag than the column's own lets nothing out.
+    write_handled(project, {"text": column}, columns=[column], **row, unmask=["pay"])
+    [found] = refused(project)
+    assert "is tagged pii" in str(found.rule)
+    write_handled(project, {"text": column}, columns=[column], **row, unmask=["pii"])
     assert refused(project) == []
 
 

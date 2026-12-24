@@ -263,13 +263,11 @@ async function columnMayLeave(
 /**
  * The tags a column may carry and still start a field of this action: those an
  * app's operation lists under `unmask`. An action with a handler takes them from
- * its own `unmask`, which no action has yet, so it is none. Undefined for an
+ * its own `unmask`, which its `from_row` is held to as well. Undefined for an
  * action whose fields start from no row.
  */
 function fillTags(
-  action: Pick<CatalogAction, "target" | "starts_from"> & {
-    unmask?: readonly string[] | undefined;
-  },
+  action: Pick<CatalogAction, "target" | "starts_from" | "unmask">,
 ): readonly string[] | undefined {
   const { target } = action;
   if ("app" in target) return target.unmask ?? [];
@@ -287,7 +285,10 @@ function fillTags(
 export async function heldFill(
   deps: RowDeps,
   principal: Principal,
-  actions: readonly Pick<CatalogAction, "name" | "target" | "starts_from">[],
+  actions: readonly Pick<
+    CatalogAction,
+    "name" | "target" | "starts_from" | "unmask"
+  >[],
   sections: Sections,
 ): Promise<Sections> {
   const fillOf = async (table: TableInputs) =>

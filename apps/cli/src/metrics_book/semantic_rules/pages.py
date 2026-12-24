@@ -114,7 +114,7 @@ from metrics_book.semantic_rules.live_columns import (
     view_problems,
     written_elsewhere,
 )
-from metrics_book.semantic_rules.row_fill import Columns, fill_problems
+from metrics_book.semantic_rules.row_fill import Columns, fill_problems, names_of
 from metrics_book.semantic_rules.rules import (
     PAGE_PREFIX,
     Problem,
@@ -485,7 +485,7 @@ def check_pages(
     for_apps = app_actions(home)
     fillable = fill_actions(home)
     fill_columns = Columns(
-        metric_datasets,
+        names_of(blocks),
         {
             (block.name, field.name): field.type
             for block in blocks
@@ -494,7 +494,6 @@ def check_pages(
             if field.kind == "metric"
         },
         {name: field.type for name, field in dimension_fields.items()},
-        rows_named,
         table_breakdowns.one_per_row,
         view_tags,
         metric_tags,

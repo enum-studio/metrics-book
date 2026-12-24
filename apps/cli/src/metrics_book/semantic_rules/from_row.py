@@ -17,6 +17,9 @@ from metrics_book.project.action_kinds import action_from_row
 from metrics_book.project.inputs import definition_inputs
 from metrics_book.project.policy_tags import load_policy_tags
 from metrics_book.semantic_rules.aml import AmlBlock
+from metrics_book.semantic_rules.row_fill import Names, fill_of, filled_dimensions
+
+NO_NAMES = Names({}, {})
 
 
 def held_tags(
@@ -52,19 +55,17 @@ def listed_by_apps(home: Path, action: str) -> Iterator[str]:
             yield path.stem
 
 
-def filled(home: Path, action: str) -> Iterator[tuple[str, str, str]]:
+def filled(
+    home: Path, action: str, names: Names = NO_NAMES
+) -> Iterator[tuple[str, str, str]]:
     """Each field of the action that a table starts from a column of its row, as the
-    page's file, the field and the column. It reads `fill: {<action>: {<field>:
-    <column>}}` under a table, and leaves a fill it cannot read to that key's check."""
+    page's file, the field and the dimension. `row_fill` reads the `fill` and what its
+    names stand for, as the check of that key does."""
     for path in definition_inputs(home, "pages"):
         for table in _tables(_document(home, path)):
-            fill = table.get("fill")
-            fields = fill.get(action) if isinstance(fill, dict) else None
-            if not isinstance(fields, dict):
-                continue
-            for field, column in fields.items():
-                if isinstance(column, str):
-                    yield path.relative_to(home).as_posix(), str(field), column
+            for field, column in fill_of(table).get(action, {}).items():
+                for dimension in sorted(filled_dimensions(table, column, names)):
+                    yield path.relative_to(home).as_posix(), field, dimension
 
 
 def _tables(document: Any) -> Iterator[Mapping[Any, Any]]:
