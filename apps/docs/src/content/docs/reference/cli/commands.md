@@ -1589,7 +1589,7 @@ mb apps new [OPTIONS] NAME
 
 **Options**
 
-- `--starter VALUE`: Also copy a working app to this new or empty folder outside the project's own: a server that checks the person, one screen and its tests, in TypeScript.
+- `--starter VALUE`: Also copy a working app to this new or empty folder outside the project's own: an order app with a server that checks the person, a pretend supplier and its tests, in TypeScript.
 - `--origin VALUE`: Where the app will run, such as https://purchasing.example.com.
 - `--owner VALUE`: The email address of who answers for the app.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.

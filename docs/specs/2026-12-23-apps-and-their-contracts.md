@@ -1050,8 +1050,9 @@ history reaches an assistant as governed metrics through its feed.
 | `mb apps preview purchasing` | pictures at four sizes, light and dark, on a development stack |
 | `mb apps feed purchasing` | writes the models and dataset of each feed |
 
-The starter is one small app: a page, one SQLite file with nothing to install, one
-screen and one permission at first, then an operation and a feed as those steps land, with tests
+The starter is one small app of purchase orders: a page of three screens, one SQLite file with
+nothing to install, a list to see and a draft to send and receive, two operations, a feed, and a
+pretend supplier that it calls over HTTP, with tests
 that run the vectors. It uses the kit and the SDK. Most apps are written by an
 agent, and a working example with its tests teaches one better than a page of rules.
 

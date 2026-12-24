@@ -30,7 +30,7 @@ mb apps new purchasing --starter ../purchasing \
   --origin https://purchasing.example.com --owner supply@example.com
 ```
 
-This writes `apps/purchasing.yml`, with each key explained, and a small working app to a folder of its own. The app has one screen, one button that needs a permission, a server that checks the person on every request, and tests. It also gives its orders to the warehouse as a feed, and `secrets.yml` gets the name of the token that reads it. Take the `#` away from `reads` in `apps/purchasing.yml`, name metrics your project has, and the screen shows their figures above the app's own list. It is written in TypeScript and runs on Node 24. The answer lists what is left to do. `--dry-run` shows every file and writes none. Without `--starter` you get the file alone, for an app you have already.
+This writes `apps/purchasing.yml`, with each key explained, two actions, and a small working app to a folder of its own. The app is for purchase orders: a list of them, a new order that saves itself as you work, and one order with what has happened to it. Sending and receiving are actions, which the person confirms in Metrics Book. Sending calls a supplier's API, and a pretend supplier in the starter answers it until you put a real one in its place. The server checks the person on every request, and the tests come with it. The app also gives its orders to the warehouse as a feed, and `secrets.yml` gets the name of the token that reads it. Take the `#` away from `reads` in `apps/purchasing.yml`, name metrics your project has, and each product of an order shows what is on hand. It is written in TypeScript and runs on Node 24. The answer lists what is left to do. `--dry-run` shows every file and writes none. Without `--starter` you get the file alone, for an app you have already.
 
 The [starter](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter) uses the package `@metrics-book/app`. It has the check for your server and the calls for your page. The package is not on npm yet. The app takes it from a file you make once from Metrics Book's repository, as the starter's README says under [Get the package](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter#get-the-package).
 
@@ -568,7 +568,7 @@ It holds the project's colours and tokens as `--mb-` names, its fonts, and the d
 
 Set `data-theme` on the page's root element to the theme you are told. Until you do, dark follows the system. When the project changes its colours, the app follows. The fonts load because Metrics Book serves them to the origins of declared apps, and to the `origins` of a frontend in `access/apps.yml`.
 
-The frame is as wide as the space beside the sidebar, about 1010 pixels in a window of 1280. A width in the app's CSS is the frame's and never the window's. Show rows from the width at which they fit, 920 pixels in the starter, and a card for each row below it.
+The frame is as wide as the space beside the sidebar, about 1010 pixels in a window of 1280. A width in the app's CSS is the frame's and never the window's. Show rows from the width at which they fit, 860 pixels in the starter, and a card for each row below it.
 
 ## See it at every size
 
