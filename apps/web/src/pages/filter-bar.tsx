@@ -1,6 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { Check, ChevronDown, ListFilter, Plus, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Ellipsis,
+  ListFilter,
+  Plus,
+  X,
+} from "lucide-react";
 import {
   createContext,
   type KeyboardEvent,
@@ -36,6 +43,7 @@ import {
   type PageFilters,
   type ShellFilter,
 } from "./filters";
+import { useLayoutWidth } from "./layout/width";
 import { NarrowedLine } from "./narrowed-line";
 import {
   asHeld,
@@ -898,6 +906,165 @@ function ClearFiltersButton({
 }
 
 /**
+ * Folds the buttons at a phone strip's end into one where they would not leave
+ * the first chip and half of the next in view, and one button is narrower.
+ */
+function foldToFit(end: HTMLElement, strip: Element, bar: Element) {
+  // A list open under one of the buttons widens them for as long as it shows.
+  if (
+    !end.hasAttribute("data-folded") &&
+    end.querySelector('[aria-expanded="true"]')
+  )
+    return;
+  const width = (element: Element) => element.getBoundingClientRect().width;
+  const px = (value: string) => Number.parseFloat(value) || 0;
+  const [first, second] = bar.querySelectorAll("[data-mb-chip]");
+  const chips =
+    (first ? width(first) : 0) +
+    (second ? px(getComputedStyle(bar).columnGap) + width(second) / 2 : 0);
+  const room = strip.clientWidth - px(getComputedStyle(strip).paddingLeft);
+  const held = document.activeElement;
+  end.removeAttribute("data-folded");
+  const whole = width(end);
+  // Half a pixel: widths are fractions, the strip's is whole.
+  if (chips + whole > room + 0.5) {
+    end.setAttribute("data-folded", "");
+    if (width(end) >= whole) end.removeAttribute("data-folded");
+  }
+  if (held instanceof HTMLElement && end.contains(held))
+    held.focus({ preventScroll: true });
+}
+
+/**
+ * The page's buttons at the end of a phone's strip, which stay there while the
+ * chips scroll beneath them. Folded, one button opens them as a bottom sheet:
+ * the same buttons, never drawn again, so what one holds, such as a file being
+ * made, stays.
+ */
+function StripEnd({ children }: { children: ReactNode }) {
+  const end = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    const element = end.current;
+    const strip = element?.closest(".page-controls");
+    const bar = element?.closest("fieldset");
+    if (open || !element || !strip || !bar) return;
+    if (typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      foldToFit(element, strip, bar);
+    };
+    // Chips and buttons arrive and change their words after the first draw.
+    const sizes = new ResizeObserver(fit);
+    for (const each of [element, strip, bar]) sizes.observe(each);
+    const drawn = new MutationObserver(fit);
+    drawn.observe(bar, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    fit();
+    return () => {
+      sizes.disconnect();
+      drawn.disconnect();
+    };
+  }, [open]);
+
+  useLayoutEffect(() => {
+    const dialog = menu.current;
+    const back = more.current;
+    if (!open || dialog === null) return;
+    dialog.showModal();
+    // The first that takes it: Save is not drawn here where the top bar has it.
+    for (const each of dialog.querySelectorAll<HTMLElement>(
+      "[data-strip-items] :is(button:not(:disabled), a[href])",
+    )) {
+      each.focus();
+      if (document.activeElement === each) break;
+    }
+    return () => {
+      dialog.close();
+      back?.focus({ preventScroll: true });
+    };
+  }, [open]);
+
+  const close = () => {
+    setOpen(false);
+  };
+  return (
+    <div ref={end} data-strip-end="">
+      <button
+        ref={more}
+        type="button"
+        className="mb-button"
+        data-strip-more=""
+        aria-label="More actions"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        <Ellipsis size={18} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+      <dialog
+        ref={menu}
+        data-strip-menu=""
+        className={open ? "pop" : undefined}
+        data-sheet={open ? "" : undefined}
+        // As other sheets: out of reach of a project's stylesheet.
+        data-mb-sealed={open ? "" : undefined}
+        // Closed, it is no dialog to a screen reader, only a group.
+        role={open ? undefined : "group"}
+        aria-label={open ? "Actions" : undefined}
+        // A list or sheet a button opens reaches these handlers too.
+        onClose={(event) => {
+          if (event.target === event.currentTarget) close();
+        }}
+        onClick={({ target, currentTarget }) => {
+          // The backdrop, or a link that goes elsewhere.
+          if (
+            target === currentTarget ||
+            (target instanceof Element &&
+              target.closest("a[href]:not([download])"))
+          )
+            close();
+        }}
+        onKeyDown={(event) => {
+          // Escape closes the alert's own list before the menu.
+          if (
+            event.key === "Escape" &&
+            event.currentTarget.querySelector(
+              '[data-metric-alert-action] [aria-expanded="true"]',
+            )
+          )
+            event.preventDefault();
+        }}
+      >
+        {open && (
+          <div className="pop-head">
+            <span>Actions</span>
+            <button
+              type="button"
+              className="icon-button pop-x"
+              aria-label="Close"
+              onClick={close}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        <div data-strip-items="" className={open ? "pop-body" : undefined}>
+          {children}
+        </div>
+      </dialog>
+    </div>
+  );
+}
+
+/**
  * The layout's filters part: the period and the comparison as chips that open
  * their choices, a dimension's chip once set, and "+ Filter" for the rest.
  */
@@ -1150,6 +1317,7 @@ export function FilterBar({
   const sentinel = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLFieldSetElement>(null);
   const { stuck, headingPast } = useStuck(sentinel, bar, aboveHeading);
+  const phone = useLayoutWidth() === "phone";
   const listed = filters.filter((filter) => page.filters.includes(filter.name));
   const shown = [
     ...listed.filter((filter) => filter.needed !== undefined),
@@ -1219,7 +1387,11 @@ export function FilterBar({
           >
             {trailing}
             {aboveHeading && reset}
-            {actions}
+            {phone && actions !== undefined ? (
+              <StripEnd>{actions}</StripEnd>
+            ) : (
+              actions
+            )}
           </span>
         )}
       </fieldset>

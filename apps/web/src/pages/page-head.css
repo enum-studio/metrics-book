@@ -444,10 +444,3 @@
     flex: none;
   }
 }
-
-/* Words are too wide to stick over a phone's filters: they scroll along. */
-@media (width < 640px) {
-  .filter-actions[data-labels="words"] {
-    position: static;
-  }
-}

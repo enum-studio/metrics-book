@@ -81,7 +81,7 @@ is `apps/web/src/pages/page.tsx` and `content.tsx`; its CSS is `page-head.css`,
 | Below 640 filters and views are one sideways strip | `edge-strip` | `page.tsx`, `dashboard.css` |
 | Freshness, then the actions, end the filter bar on a dashboard (#761) | `trailing`, `actions` | `page.tsx`: `onBar` |
 | Below 1536 the actions on the filter bar are icons | | `dashboard.css` (`.filter-actions`) |
-| Below 640 the actions stay at the end of the sideways strip, as icons, and the usage chip and the questions count hide | | `dashboard.css` |
+| Below 640 the actions stay at the right edge of the sideways strip, as icons, or as one button that opens them where they would leave less than a chip and a half in view, and the usage chip and the questions count hide | | `dashboard.css`, `filter-bar.tsx` |
 | Below 1024 Save stands in the shell's top bar | | `saved.css`, `save-button.tsx` |
 | From 1024 the tabs share the title's row, under one rule; below, they take the line under it; an entity page's tabs always do | | `content.tsx` (`tabsInHead`), `page-head.css` |
 | A fill page's bar: title and tabs left, buttons right, controls between when they fit, else a line of their own | floats from a 40rem container, so a tablet has the desktop's bar; below it the buttons are icons and the tabs and controls each take a line | `fill-page.css` |

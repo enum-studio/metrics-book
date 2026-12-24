@@ -399,8 +399,9 @@
   }
 }
 
-/* A phone's strip scrolls the filters sideways; the buttons stay at its end,
-   on the strip's own surface, so they are never scrolled off. */
+/* A phone's strip scrolls the filters sideways; the buttons stay at its right
+   edge, on the strip's own surface, so nothing shows past them (filter-bar.tsx,
+   StripEnd). */
 @media (width < 640px) {
   .filter-end {
     display: contents;
@@ -418,20 +419,108 @@
     }
   }
 
-  .filter-actions {
+  [data-strip-end] {
     position: sticky;
-    inset-inline-end: 0;
-    z-index: 1;
-    margin-inline: auto calc(var(--sheet-pad-x) * -1);
-    padding-inline: var(--space-2) var(--sheet-pad-x);
+    /* A sticky box stops at the strip's padding; this one goes to its edge. */
+    inset-inline-end: calc(var(--sheet-pad-x, 0px) * -1);
+    z-index: 2;
+    display: flex;
+    flex: none;
+    align-self: stretch;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline: auto calc(var(--sheet-pad-x, 0px) * -1);
+    padding-inline: var(--space-2) var(--sheet-pad-x, 0px);
     background: var(--mb-surface);
   }
 
-  .filter-actions .mb-button {
+  .dark:where([data-page-inset="none"]) [data-strip-end] {
+    background: var(--mb-page);
+  }
+
+  [data-strip-end]:not(:has(a, button:not([data-strip-more]))) {
+    display: none;
+  }
+
+  .filter-actions .mb-button,
+  [data-strip-end] > [data-strip-more] {
     justify-content: center;
     inline-size: var(--tap);
     min-inline-size: 0;
     padding-inline: 0;
+  }
+
+  [data-strip-end] > [data-strip-more] {
+    display: none;
+    min-block-size: var(--tap);
+  }
+
+  [data-strip-end][data-folded] > [data-strip-more] {
+    display: inline-flex;
+  }
+
+  [data-strip-menu]:not([open]),
+  [data-strip-menu]:not([open]) > [data-strip-items] {
+    display: contents;
+  }
+
+  /* Folded away by visibility, so the notice after Save, which is fixed to
+     the window, still shows. */
+  [data-folded] > [data-strip-menu]:not([open]) .filter-actions {
+    position: absolute;
+    visibility: hidden;
+    overflow: hidden;
+    inline-size: 0;
+    block-size: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  [data-folded] > [data-strip-menu]:not([open]) .saved-undo {
+    visibility: visible;
+  }
+
+  /* In the sheet each button is a row that says what it does. */
+  [data-strip-menu][open] .filter-actions,
+  [data-strip-menu][open] .filter-actions .resource-meta {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1);
+    inline-size: auto;
+    max-inline-size: none;
+    background: transparent;
+  }
+
+  /* A count stays the size of its words. */
+  [data-strip-menu][open] .resource-meta > :is(.u-chip, .badge) {
+    align-self: flex-start;
+    margin-inline-start: var(--space-3);
+  }
+
+  [data-strip-menu][open] .filter-actions .mb-button {
+    justify-content: flex-start;
+    inline-size: 100%;
+    min-block-size: calc(var(--space-6) * 2);
+    padding-inline: var(--space-3);
+    border-color: transparent;
+    background: transparent;
+  }
+
+  [data-strip-menu][open] .filter-actions :is(.button-words, .u-text) {
+    position: static;
+    overflow: visible;
+    inline-size: auto;
+    block-size: auto;
+    clip-path: none;
+  }
+
+  [data-strip-menu][open] .filter-actions .button-icon {
+    display: block;
+  }
+
+  [data-strip-menu][open] .saved-undo {
+    position: static;
+    transform: none;
   }
 
   .filter-actions:not([data-counts="shown"])
