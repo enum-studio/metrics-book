@@ -307,15 +307,20 @@ export function createPauses(
     const jointly = new Map<string, Set<string>>();
     for (const mine of byPerson.values()) {
       const [first] = mine;
-      // Judged only where every role of theirs was asked about: else one of
-      // the others may give it alone.
-      if (first === undefined || mine.length < first.roles) continue;
+      if (first === undefined) continue;
+      // With a role of theirs not asked about, that one may give it alone, so
+      // only the roles the file names are then said to have it.
+      const complete = mine.length === first.roles;
       for (const key of first.all) {
         if (mine.some(({ alone }) => alone.has(key))) continue;
         const listed = mine.filter(({ role }) =>
           named.get(key)?.includes(role),
         );
-        for (const { role } of listed.length > 0 ? listed : mine)
+        for (const { role } of listed.length > 0
+          ? listed
+          : complete
+            ? mine
+            : [])
           jointly.set(role, (jointly.get(role) ?? new Set()).add(key));
       }
     }

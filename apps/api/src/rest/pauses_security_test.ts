@@ -684,6 +684,11 @@ describe("what people can do in an app whose project has rules of its own", () =
     const joint = app({ see: [HALF] });
     await signIn(built, [HALF, MATE]);
     expect(await readBy(decides, joint)).toEqual({ see: [[HALF, null]] });
+    // So too where the other role is never asked about.
+    const roles = () => Promise.resolve([]);
+    expect(await readBy(decides, joint, { roles })).toEqual({
+      see: [[HALF, null]],
+    });
   });
 
   it("keeps a listed role whose holders were not all asked about", async () => {
