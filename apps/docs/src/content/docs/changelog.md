@@ -31,6 +31,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- A chart's picture in a PowerPoint no longer shows the screen's controls, such as the metric tabs, the switch between chart and table and the download button. The chart takes their room, and the shown metric's name stands above it as text.
 - In a project with policy tags, a restart that stops the run serving a saved target no longer keeps
   that target back. The run that starts again by itself used to refuse with
   `policy_tags.new_locks_held`, and the target waited for the next chain. A run that had named the
