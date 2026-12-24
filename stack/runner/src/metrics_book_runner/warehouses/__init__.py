@@ -469,6 +469,7 @@ def child_environment(
     elif build_not_ready(config.type):
         # The image may not hold this warehouse's driver, and the worker has to stay up
         # to record the refusal of a build.
+        refuse_unknown_type(config)
         module = importlib.import_module(f"{__name__}.{config.type}_login")
     else:
         module = warehouse_module(config)

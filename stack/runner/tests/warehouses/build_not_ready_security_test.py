@@ -1,6 +1,7 @@
 """A project that names a cloud warehouse that cannot build yet is refused before a
 login is read. One that can build reads its login only for a request to the cloud."""
 
+import pkgutil
 import subprocess
 import sys
 from pathlib import Path
@@ -16,11 +17,13 @@ from testkit import runner
 from testkit.postgres import Database
 
 from metrics_book.project import Project, WarehouseConfig, load_project
-from metrics_book_runner import records
+from metrics_book.project.warehouse_ready import build_not_ready
+from metrics_book_runner import records, warehouses
 from metrics_book_runner.cli import execute
 from metrics_book_runner.warehouses import (
     WarehouseError,
     WarehouseRefusal,
+    child_environment,
     load_warehouse,
     prepare_sync_inputs,
 )
@@ -129,6 +132,23 @@ def test_a_build_job_fails_with_the_refusal_and_builds_nothing(
             (outcome.run_id,),
         ).fetchone() == (0,)
     assert MARKER not in (outcome.error or "")
+
+
+def test_the_steps_of_an_unknown_warehouse_get_no_environment() -> None:
+    with pytest.raises(WarehouseError, match=r"'future' has no module"):
+        child_environment(WarehouseConfig("future", {}), "dbt_build", set())
+
+
+def test_every_warehouse_that_cannot_build_names_its_steps_login() -> None:
+    waiting = [
+        module.name
+        for module in pkgutil.iter_modules(warehouses.__path__)
+        if module.name not in warehouses.SUPPORT_MODULES
+        and build_not_ready(module.name)
+    ]
+    assert "snowflake" in waiting
+    for name in waiting:
+        child_environment(WarehouseConfig(name, {}), "dbt_build", set())
 
 
 @pytest.mark.parametrize("kind", ["dlt_pipeline", "dbt_build", "lineage"])
