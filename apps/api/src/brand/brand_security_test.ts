@@ -467,6 +467,8 @@ it("lets the pages of declared apps and frontends read the fonts, by exact origi
     "https://other.example.com",
     // A redirect URI is no origin of the frontend's pages.
     "https://signin.example.com",
+    "http://portal.example.com",
+    `${frontend}:8443`,
     "http://purchasing.example.com",
     "https://purchasing.example.com:8443",
     "https://purchasing.example.com.example.org",

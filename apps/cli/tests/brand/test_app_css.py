@@ -93,3 +93,12 @@ def test_the_layers_let_an_apps_own_css_win() -> None:
     css = built()
     assert css.lstrip().startswith("@layer mb.tokens, mb.kit;")
     assert "!important" not in layer(css, "mb.tokens")
+
+
+def test_a_dark_only_project_is_dark_with_no_switch() -> None:
+    brand = checked_brand(CORE / "examples/ecommerce")
+    dark = {"dark": brand.colours["dark"]}
+    css = stylesheet(brand.settings, brand.files, dark)
+    assert "color-scheme: dark;" in css
+    assert "color-scheme: light;" not in css
+    assert ":root :is(.mb-menu, .mb-tooltip) { box-shadow: none; }" in css
