@@ -64,7 +64,7 @@ export function readConfig(environment: NodeJS.ProcessEnv): Config {
 }
 
 /**
- * The settings of an open demo, where anybody at all may draft orders. It keeps
+ * The settings of an open demo, where anybody at all may draft and send orders. It keeps
  * nothing after a restart, and has no supplier but the one demo.ts gives it.
  */
 export function demoSettings(environment: NodeJS.ProcessEnv): Config {

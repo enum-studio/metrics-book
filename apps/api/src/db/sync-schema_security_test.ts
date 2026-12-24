@@ -1091,6 +1091,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "0171_app_visit",
           "0172_action_send_continue",
           "0173_guest_visit",
+          "0174_guest_sends",
         ]);
         const migrationHashes = await Promise.all(
           allEntries.map(async ({ tag }) => ({
@@ -1210,6 +1211,22 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           ).rows[0]?.inserts;
         expect(await intentInserts()).toBe(false);
         const afterDown: Record<string, () => Promise<void>> = {
+          "0174_guest_sends": async () => {
+            const { rows } = await upgrade.query(
+              `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and (proname in ('action_send_enqueue_guest','action_send_takes_guests')
+                      or proname in ('action_send_held','action_send_enqueue') and prosrc like '%anonymous%'
+                      or proname='prune_anonymous_history' and prosrc like '%action_send%')) as functions,
+                  (select count(*)::int from information_schema.columns where table_schema='public'
+                    and column_name in ('guest_address','guest_actions')) as columns,
+                  to_regclass('public.action_send_guest_idx') as index,
+                  (select pg_get_constraintdef(oid) like '%anonymous%' from pg_constraint
+                    where conname='action_send_requester_check') as guests`,
+            );
+            expect(rows).toEqual([
+              { functions: 0, columns: 0, index: null, guests: false },
+            ]);
+          },
           "0173_guest_visit": async () => {
             const { rows } = await upgrade.query(
               `select to_regclass('public.audit_event_guest_visit_uidx') as index,
@@ -1599,6 +1616,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
         }
         // Every check above ran, in down order: a skipped down file fails here.
         expect(ran).toEqual([
+          "0174_guest_sends",
           "0173_guest_visit",
           "0172_action_send_continue",
           "0171_app_visit",

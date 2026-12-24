@@ -8,7 +8,7 @@ import {
 } from "@metrics-book/app/server";
 import { firstOrders, SUPPLIERS } from "./catalog.ts";
 import type { Config } from "./config.ts";
-import { BUSY, isGuest, openGuests } from "./guests.ts";
+import { BUSY, isGuest, openGuests, SENT_ALL } from "./guests.ts";
 import {
   draftOf,
   onOrder,
@@ -19,7 +19,14 @@ import {
   type Order,
   type Shown,
 } from "./orders.ts";
-import { CHANGED, checked, follow, receive, send } from "./send.ts";
+import {
+  CANNOT_TELL,
+  CHANGED,
+  checked,
+  follow,
+  receive,
+  send,
+} from "./send.ts";
 import { openStore, type Answer, type Orders } from "./store.ts";
 import { supplierClient } from "./supplier.ts";
 
@@ -65,6 +72,7 @@ export function createApp(config: Config) {
     stack: config.stack,
     origin: config.origin,
     store,
+    guests: config.guests,
   });
   const { supplierUrl: url, supplierToken: token } = config;
   const client = (timeoutMs?: number) =>
@@ -222,10 +230,23 @@ export function createApp(config: Config) {
         const { id } = call.person;
         // An order that is not this person's is not there, and asking for it is
         // no change.
+        const theirs = isGuest(id) ? ordersOf(id).order(call.key) : undefined;
+        const full = theirs
+          ? as === SEND && guests.sentAll(id)
+            ? SENT_ALL
+            : guests.mayChange(id)
+              ? undefined
+              : BUSY
+          : undefined;
+        // Metrics Book reads a 4xx as "nothing was done", which a refusal here
+        // cannot say of an earlier send that nobody can tell of.
+        const unsure = as === SEND && theirs?.attempt !== undefined;
         const answer =
-          isGuest(id) && ordersOf(id).order(call.key) && !guests.mayChange(id)
-            ? { status: 429, body: { message: BUSY } }
-            : await change(call, tx);
+          full === undefined
+            ? await change(call, tx)
+            : unsure
+              ? { status: 502, body: { message: CANNOT_TELL } }
+              : { status: 429, body: { message: full } };
         // What a person does here is in this app's log, and in Metrics Book's.
         console.log(
           JSON.stringify({
@@ -301,11 +322,12 @@ export function createApp(config: Config) {
         : undefined;
     if (request.method === "GET" && id !== undefined && !check) {
       need(who, "see_orders");
-      if (sample) return json({ order: sample });
+      const guest = who.guest && { guest: true };
+      if (sample) return json({ order: sample, ...guest });
       const found = orders.order(id);
       if (found) await refresh(orders, [found]);
       const order = orders.order(id);
-      return order ? json({ order: view(order) }) : missing();
+      return order ? json({ order: view(order), ...guest }) : missing();
     }
     // What the person found out from the supplier, where nobody could tell.
     if (request.method === "POST" && id !== undefined && check) {

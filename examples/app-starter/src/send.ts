@@ -18,7 +18,7 @@ const no = (message: string, status = 409): Answer => ({
  * 502 and not 409: Metrics Book reads a 4xx as proof that nothing was done, and
  * an earlier send may have reached the supplier.
  */
-const CANNOT_TELL =
+export const CANNOT_TELL =
   "Nobody can tell whether the supplier has this order. Ask them, then say what you found on the order.";
 
 /** What a page is told that shows an older order than the one kept. */

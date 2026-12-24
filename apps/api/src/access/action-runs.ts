@@ -64,8 +64,30 @@ export const permissionResources = (
   ];
 };
 
+/** The version of the Cerbos policies that decide for a guest. Only the demo's sample ships any. */
+const GUEST_POLICY = "guest";
+
+/**
+ * A question about an app or one of its permissions, as it is asked for a guest of an
+ * open demo. Without a file of that version Cerbos denies, so a project opens nothing
+ * to guests by the word in its app's file alone.
+ */
+export const askedForGuest = (resource: AccessResource): AccessResource =>
+  resource.kind === "action"
+    ? resource
+    : {
+        ...resource,
+        policyVersion: GUEST_POLICY,
+        attr: { ...resource.attr, guests: true },
+      };
+
 /** Whoever may run the action gets a yes to each of these. */
-export function runResources(action: CatalogAction): AccessResource[] {
+export function runResources(
+  action: CatalogAction,
+  /** Whose question it is: a guest's is asked of the guest policies. */
+  { guest }: Pick<Principal, "guest"> = {},
+): AccessResource[] {
+  if (guest !== undefined) return runResources(action).map(askedForGuest);
   const { target } = action;
   if (!("app" in target)) return [actionResource(action)];
   const { app, permission, roles, sensitive, policy } = target;
@@ -80,9 +102,13 @@ export function runResources(action: CatalogAction): AccessResource[] {
 
 /**
  * Whether nobody but a person may run it and this caller is none. It is refused here,
- * whatever a project's policy says of service accounts.
+ * whatever a project's policy says of service accounts. A guest of an open demo is held
+ * to the actions that take guests, and to no other of any kind (guestActionsOf).
  */
 export const onlyForPeople = (
-  principal: Pick<Principal, "kind">,
-  action: Pick<CatalogAction, "target">,
-): boolean => "app" in action.target && principal.kind !== "person";
+  principal: Pick<Principal, "kind" | "guest">,
+  action: Pick<CatalogAction, "name" | "target">,
+): boolean =>
+  principal.guest === undefined
+    ? "app" in action.target && principal.kind !== "person"
+    : !principal.guest.actions.has(action.name);

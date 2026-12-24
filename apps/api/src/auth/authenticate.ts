@@ -660,7 +660,12 @@ export function createAuthenticate(
       return viaSession(c, resource);
     if (
       auth.anonymous !== null &&
-      anonymousMayReach(c.req.method, c.req.path, auth.guestApps)
+      anonymousMayReach(
+        c.req.method,
+        c.req.path,
+        auth.guestApps,
+        auth.guestActions,
+      )
     )
       return anonymousPrincipal(auth.anonymous, resource.via);
     if (resource.sessionCookie) return viaSession(c, resource);

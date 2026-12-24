@@ -49,6 +49,7 @@ import {
   servedApps,
 } from "../services/apps.js";
 import { GENERATION_HEADER } from "../services/answer-version.js";
+import { clockDays } from "../services/clock-days.js";
 import { createPageService } from "../services/pages.js";
 import { createPreferences } from "../services/preferences.js";
 
@@ -239,6 +240,8 @@ function demo({
       pool,
       authorizer,
       audit,
+      // A day that stands still, so that an answer can be written out.
+      days: clockDays(() => new Date("2026-12-24T12:00:00Z")),
       catalog: { names: () => [], attributes: () => Promise.resolve(null) },
       catalogService: {
         pageDescriptions: () =>
@@ -876,7 +879,7 @@ describe("every other door", () => {
         "the shell": {
           status: 200,
           headers: visitor,
-          body: '{"groups":[],"guides":[],"guide_jobs":[],"filters":[],"exports":[],"csv":true,"ui":{"enabled":true,"sections":{"off":[]},"links":{}}}',
+          body: '{"days":{"today":"2026-12-24","through":"2026-12-23"},"groups":[],"guides":[],"guide_jobs":[],"filters":[],"exports":[],"csv":true,"ui":{"enabled":true,"sections":{"off":[]},"links":{}}}',
         },
         "the account": {
           status: 200,

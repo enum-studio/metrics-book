@@ -927,6 +927,8 @@ export type OperationCall = {
   person: {
     id: string;
     attributes: Readonly<Record<string, readonly string[]>>;
+    /** A visitor of an open demo, as `person.guest` of a token. */
+    guest?: true;
   };
   /** The key of what the action is for, such as an order's number. */
   key: string;
@@ -984,14 +986,20 @@ function signedCall(
     return undefined;
   const { person, key, fields } = sent;
   if (!object(person) || !object(fields)) return undefined;
-  const { id, attributes } = person;
+  const { id, attributes, guest } = person;
   if (typeof id !== "string" || id === "") return undefined;
+  // As in a token: a guest's id and the word for it go together, or neither is there.
+  if (id.startsWith(`${GUEST}:`) !== (guest === true)) return undefined;
   if (!object(attributes) || !Object.values(attributes).every(texts))
     return undefined;
   if (typeof key !== "string" || key === "") return undefined;
   return {
     id: claims.id!,
-    person: { id, attributes: attributes as Record<string, string[]> },
+    person: {
+      id,
+      attributes: attributes as Record<string, string[]>,
+      ...(guest === true && { guest }),
+    },
     key,
     fields,
   };
@@ -1014,6 +1022,7 @@ export function operations<
   stack,
   origin,
   store,
+  guests = false,
 }: {
   /**
    * The value of CONNECTION__<APP>__SIGNING_KEY in the project, from the
@@ -1025,6 +1034,11 @@ export function operations<
   /** This app's own origin, as `origin` in apps/<name>.yml or APP_ORIGINS has it. */
   origin: string;
   store: OperationStore<Tx, Out>;
+  /**
+   * Also takes what the visitors of an open demo confirmed, as `guests` of
+   * `metricsBook` lets them in. Without it their calls are refused.
+   */
+  guests?: boolean;
 }): (
   request: Request,
   operation: { name: string; permission: string },
@@ -1084,6 +1098,8 @@ export function operations<
     });
     if (call === undefined)
       return refuse(400, "This is not a call of this operation.");
+    if (call.person.guest && !guests)
+      return refuse(400, "This app takes no guests.");
     const answer = await store.once(call.id, (tx) => change(call, tx));
     const init = { status: answer.status ?? 200, headers };
     return answer.body === undefined

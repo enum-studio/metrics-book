@@ -14,7 +14,8 @@ export function drawOrder(
   page: Page,
   screen: HTMLElement,
   order: Shown,
-  receive: (button: HTMLButtonElement) => void,
+  /** Left out where the reader is offered no such action. */
+  receive: ((button: HTMLButtonElement) => void) | undefined,
 ) {
   const lang = page.lang();
   const button = el(
@@ -22,8 +23,9 @@ export function drawOrder(
     { type: "button", class: "mb-button primary" },
     "Receive order",
   );
-  button.addEventListener("click", () => receive(button));
-  const may = page.mayEdit && !order.read_only && order.state !== "received";
+  button.addEventListener("click", () => receive?.(button));
+  const may =
+    receive && page.mayEdit && !order.read_only && order.state !== "received";
   const line = (each: Shown["lines"][number]) =>
     el(
       "li",

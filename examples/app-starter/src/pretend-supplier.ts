@@ -99,7 +99,7 @@ export function pretendSupplier({
     )
       return refused(400, "This is not an order");
     if (lines.some((line) => Number(line.units) > MOST_OF_ONE))
-      return refused(422, "We cannot deliver more than 1,000 of one product");
+      return refused(422, "We cannot deliver more than 1,000 of one product.");
     last += 1;
     const kept = {
       number: `NW-${String(last)}`,

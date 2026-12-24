@@ -231,6 +231,66 @@ def test_the_app_gets_the_contracts_claims_signed_and_no_address(
     assert len(transport.requests) == 1
 
 
+GUEST = "8f14e45f-ceea-467f-a0e6-4d0b8d2f5a11"
+
+
+@pytest.fixture
+def guest_send(queue: Connection, root: Path) -> Iterator[str]:
+    """A send of a guest of an open demo, queued as the api queues it."""
+    digest = load_app_operation(root, "purchasing", "approve_order").digest
+    binding = f"approve_order/purchasing/approve_order/{digest}"
+
+    def clear() -> None:
+        queue.execute(
+            "delete from action_send_grant g using action_send s "
+            "where s.id=g.send_id and s.requested_by_kind='anonymous'"
+        )
+        queue.execute("delete from action_send where requested_by_kind='anonymous'")
+        queue.execute("delete from delivery_configuration")
+
+    clear()
+    queue.execute(
+        "insert into delivery_configuration"
+        "(project_name,digest,action_bindings,channels,guest_actions) "
+        "values('guest_lane',repeat('d',64),%s,'{}',%s)",
+        ([binding], [binding]),
+    )
+    row = queue.execute(
+        "select public.action_send_enqueue_guest(%s,repeat('a',64),'{viewer}',%s,now(),"
+        "%s,'approve_order','purchasing','approve_order',%s,'PO-1042','{}','[]')",
+        (GUEST, uuid4(), uuid4(), digest),
+    ).fetchone()
+    assert row is not None
+    yield str(row[0])
+    clear()
+
+
+def test_the_app_is_told_of_a_guest_and_of_nothing_more(
+    root: Path, queue: Connection, transport: Receiver, guest_send: str
+) -> None:
+    assert deliver_pending(queue, root, guest_send, {KEY: SECRET})
+    assert ended(queue, guest_send) == ("done", None)
+    [(_, _, headers, body)] = transport.requests
+    assert json.loads(body)["person"] == {
+        "id": f"guest:{GUEST}",
+        "name": "Guest",
+        "guest": True,
+        "attributes": {},
+    }
+    # The digest of the address stays where it is counted.
+    assert b"a" * 64 not in body
+    assert "a" * 64 not in str(headers)
+
+
+def test_a_guests_send_ends_unsent_once_the_deploy_takes_no_guests(
+    root: Path, queue: Connection, transport: Receiver, guest_send: str
+) -> None:
+    queue.execute("update delivery_configuration set guest_actions='{}'")
+    assert not deliver_pending(queue, root, guest_send, {KEY: SECRET})
+    assert ended(queue, guest_send) == ("failed", "access_changed")
+    assert transport.requests == []
+
+
 def test_a_send_to_a_paused_app_ends_unsent_and_the_next_one_leaves(
     root: Path, queue: Connection, transport: Receiver
 ) -> None:

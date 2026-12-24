@@ -117,6 +117,8 @@ import {
 } from "./auth/client-address.js";
 import { answerFailedPage } from "./auth/access-parts.js";
 import { readConsentRequest } from "./auth/consent.js";
+import { GUEST_PREFIX } from "./auth/app-token.js";
+import { guestAddress, guestOf } from "./auth/guest.js";
 import { CONSENT_PAGE_HEADERS, consentPage } from "./auth/consent-page.js";
 import { describeError } from "./auth/database-errors.js";
 import {
@@ -701,7 +703,12 @@ export function createApp(
           );
           if (
             !hasCredential &&
-            anonymousMayReach(c.req.method, c.req.path, deps.auth.guestApps)
+            anonymousMayReach(
+              c.req.method,
+              c.req.path,
+              deps.auth.guestApps,
+              deps.auth.guestActions,
+            )
           )
             c.set("principal", anonymousPrincipal(anonymous, "api"));
         }
@@ -797,7 +804,12 @@ export function createApp(
       isScreen,
       (method, path) =>
         deps.auth.anonymous !== null &&
-        anonymousMayReach(method, path, deps.auth.guestApps),
+        anonymousMayReach(
+          method,
+          path,
+          deps.auth.guestApps,
+          deps.auth.guestActions,
+        ),
       publicFontPaths(brand),
     ),
   );
@@ -1306,7 +1318,33 @@ export function createApp(
   if (deps.actionService !== undefined)
     app.route(
       "/api/v1",
-      actionRoutes(authenticate, resources.api, deps.actionService, crossSite),
+      actionRoutes(
+        authenticate,
+        resources.api,
+        deps.actionService,
+        crossSite,
+        async (c, principal) => {
+          const { guestActions, guestAddressKey, guestKey } = deps.auth;
+          const id =
+            principal.kind === "anonymous" && guestActions.size > 0
+              ? guestOf(guestKey, c.req.header("cookie"))
+              : undefined;
+          if (id === undefined) return principal;
+          // The address the demo's own allowances count this request by.
+          const address = failureBucket(
+            clientAddress(c, (await deps.auth.$context).options),
+          );
+          return {
+            ...principal,
+            id: `${GUEST_PREFIX}${id}`,
+            guest: {
+              id,
+              actions: guestActions,
+              address: guestAddress(guestAddressKey, address),
+            },
+          };
+        },
+      ),
     );
   if (deps.recordService !== undefined)
     app.route(

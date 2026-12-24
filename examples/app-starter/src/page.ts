@@ -14,6 +14,11 @@ const screen = document.querySelector<HTMLElement>("#screen")!;
 const status = document.querySelector<HTMLParagraphElement>("#status")!;
 const again = document.querySelector<HTMLButtonElement>("#again")!;
 const root = document.documentElement;
+/** `unseen`: the screen below already shows it, so the line is only read out. */
+function tell(text: string, unseen = false) {
+  status.classList.toggle("unseen", unseen);
+  status.textContent = text;
+}
 /** The actions of the project that call this app's two operations. */
 const RECEIVE = "app_starter_receive_order";
 const SEND = "app_starter_send_order";
@@ -144,7 +149,7 @@ const page: Page = {
     void show(path);
   },
   say: (text) => {
-    status.textContent = text;
+    tell(text);
   },
   words,
   stock: (within) => void stock(within),
@@ -156,7 +161,7 @@ const page: Page = {
     if (shown !== `/orders/${id}` && shown !== "/orders/new")
       return void mb.notice(text || `${id} is saved`);
     void draw(`/orders/${id}`).then(() => {
-      if (text) status.textContent = text;
+      if (text) tell(text);
     });
   },
   missing: (error) => error instanceof Refusal && error.code === "not_found",
@@ -165,10 +170,25 @@ const page: Page = {
       return void mb.notice(ENDED);
     void mb.path("/orders");
     void draw("/orders").then(() => {
-      status.textContent = ENDED;
+      tell(ENDED);
     });
   },
 };
+
+/** Whether the reader is a guest of an open demo, as this server last said. */
+let guest = false;
+/** Metrics Book ends a refusal like this when the reader has its reason on the screen. */
+const TOLD = "reads why on the screen.";
+
+/** While a guest's order is on its way this screen says so, and nothing on it changes the order. */
+function underWay() {
+  for (const each of screen.querySelectorAll<HTMLInputElement>(
+    "button, input, select, textarea",
+  ))
+    each.disabled = true;
+  const badge = screen.querySelector(".mb-status");
+  if (badge) badge.textContent = "Sending";
+}
 
 /** Where a send ends up. */
 async function followed(id: string) {
@@ -191,23 +211,42 @@ function act(
   action: string,
   order: Shown,
   fields: Record<string, string | number> | undefined,
-  said: { done: string; failed: () => string; unknown: () => string },
+  said: {
+    done: string;
+    /** The same on this screen, for a guest: Metrics Book shows them no panel. */
+    here?: string;
+    failed: () => string;
+    unknown: () => string;
+  },
 ) {
   button.disabled = true;
   const path = `/orders/${order.id}`;
   mb.action(action, { key: order.id, ...(fields && { fields }) })
-    .then((ran) => (ran.id === undefined ? ran.status : followed(ran.id)))
+    .then((ran) => {
+      if (ran.id === undefined) return ran.status;
+      if (guest) underWay();
+      return followed(ran.id);
+    })
     .then(async (came) => {
+      // They went on to another screen meanwhile: it shows where the order is.
+      if (guest && shown !== path && shown !== "/orders/new")
+        return draw(shown);
       // Read again first: the order may be why it failed.
       await draw(path);
+      if (came === "done" && guest && said.here)
+        return void tell(said.here, true);
       if (came === "done") return mb.notice(said.done);
-      status.textContent = came === "failed" ? said.failed() : said.unknown();
+      const outcome = came === "failed" ? said.failed() : said.unknown();
+      tell(outcome, outcome === `${order.id} was not sent.`);
     })
     .catch(async (error: unknown) => {
       await draw(path);
       // Closing the dialog is the person's own answer.
-      if (!(error instanceof CallRefused && error.code === "cancelled"))
-        status.textContent = words(error);
+      if (!(
+        error instanceof CallRefused &&
+        (error.code === "cancelled" || (guest && error.message.endsWith(TOLD)))
+      ))
+        tell(words(error));
     });
 }
 const receive = (order: Shown) => (button: HTMLButtonElement) =>
@@ -232,11 +271,12 @@ const send = (order: Shown, button: HTMLButtonElement) =>
   // What the person reads and confirms. The server checks it against the draft.
   act(button, SEND, order, sendFields(order), {
     done: `${order.id} is sent to ${order.supplier.name}`,
+    here: `Sent to ${order.supplier.name}`,
     failed: () => notSent(order),
     unknown: () =>
       read?.id === order.id && read.state !== "draft"
         ? `${order.id} is sent.`
-        : `It is not known whether ${order.id} was sent. Look under Sent in Metrics Book.`,
+        : `It is not known whether ${order.id} was sent. Look ${guest ? "at the order" : "under Sent in Metrics Book"}.`,
   });
 
 let shown = location.pathname;
@@ -249,6 +289,10 @@ let read: Shown | undefined;
 let drawn = "";
 /** Saves the draft on the screen. */
 let leave: (() => Promise<unknown>) | undefined;
+
+/** A guest does only what is open to guests, which their list of actions says. */
+const offered = async (action: string) =>
+  !guest || (await mb.actions()).some(({ name }) => name === action);
 
 /** A sample never moves, so nobody asks after it again and again. */
 const moving = (order: Shown) =>
@@ -264,33 +308,33 @@ async function draw(path: string, quiet = false) {
   if (mine !== turn) return;
   read = undefined;
   again.hidden = true;
-  if (!quiet) status.textContent = "";
+  if (!quiet) tell("");
   const [, id] = /^\/orders\/(PO-\d+|new)/u.exec(path) ?? [];
   try {
     page.mayEdit = await mb.can("edit_orders");
     let watch: boolean;
     if (id === undefined) {
-      const { orders, guest } = await ask<{ orders: Shown[]; guest?: Guest }>(
+      const answer = await ask<{ orders: Shown[]; guest?: Guest }>(
         "/api/orders",
       );
+      const { orders } = answer;
       if (mine !== turn) return;
       // Drawn again only when something is new, so the keyboard keeps its place.
       if (!quiet || drawn !== JSON.stringify(orders))
-        drawList(page, screen, orders, guest);
+        drawList(page, screen, orders, answer.guest);
       drawn = JSON.stringify(orders);
       watch = orders.some(moving);
     } else {
-      const order =
+      const answer =
         id === "new"
           ? undefined
-          : (await ask<{ order: Shown }>(`/api/orders/${id}`)).order;
+          : await ask<{ order: Shown; guest?: true }>(`/api/orders/${id}`);
+      const order = answer?.order;
       read = order;
       if (order === undefined || order.state === "draft") {
         const catalog = await ask<Catalog>("/api/catalog");
-        // A guest sends only where the action is open to guests too.
-        const sends =
-          !catalog.guest ||
-          (await mb.actions()).some(({ name }) => name === SEND);
+        ({ guest } = catalog);
+        const sends = await offered(SEND);
         if (mine !== turn) return;
         leave = drawDraft(
           page,
@@ -301,9 +345,14 @@ async function draw(path: string, quiet = false) {
         );
         watch = false;
       } else {
+        guest = answer?.guest === true;
+        const receives = await offered(RECEIVE);
         if (mine !== turn) return;
-        if (!quiet || drawn !== JSON.stringify(order))
-          drawOrder(page, screen, order, receive(order));
+        if (!quiet || drawn !== JSON.stringify(order)) {
+          // What was said is of the order as it was.
+          tell("");
+          drawOrder(page, screen, order, receives ? receive(order) : undefined);
+        }
         drawn = JSON.stringify(order);
         watch = moving(order);
       }
@@ -316,7 +365,7 @@ async function draw(path: string, quiet = false) {
     if (error instanceof Refusal && error.permission !== undefined)
       screen.replaceChildren();
     else again.hidden = false;
-    status.textContent = words(error);
+    tell(words(error));
   }
 }
 
@@ -358,7 +407,7 @@ async function drawView() {
     status.textContent = orders.length === 0 ? "Nothing is on its way." : "";
   } catch (error) {
     again.hidden = false;
-    status.textContent = words(error);
+    tell(words(error));
   }
   // The block as high as what is drawn, within what a view may ask.
   const drawnHeight = Math.ceil(document.body.getBoundingClientRect().height);
@@ -379,6 +428,6 @@ mb.ready.then(
     void show(opened.path.split("?")[0]!);
   },
   (error: unknown) => {
-    status.textContent = words(error);
+    tell(words(error));
   },
 );

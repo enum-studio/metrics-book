@@ -47,7 +47,7 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, "userActivation");
 });
 
-function calls({ arrived = true, mayInterrupt = true } = {}) {
+function calls({ arrived = true, mayInterrupt = true, guest = false } = {}) {
   const heard = {
     onOpen: vi.fn(),
     onOpenApp: vi.fn(),
@@ -82,8 +82,9 @@ function calls({ arrived = true, mayInterrupt = true } = {}) {
         { name: "receive_order", label: "Receive order" },
         { name: "add_supplier", label: "Add supplier", starts_from: "nothing" },
       ],
+      ...(guest && { guest: true }),
     },
-    person: "p-1",
+    person: guest ? "anonymous" : "p-1",
     permissions: () => ["see_orders"],
     arrived: () => arrived,
     mayInterrupt: () => mayInterrupt,
@@ -619,6 +620,40 @@ it("follows a send of a listed action, and hands over nothing from the destinati
   for (const id of [OTHER, "11111111-2222-4333-8444-555555555555"])
     await expect(run("sent", id)).rejects.toEqual(refused("not_found"));
   await expect(run("sent", "../sends")).rejects.toEqual(refused("forbidden"));
+});
+
+it("follows a guest's own press by its id alone, and asks for no list", async () => {
+  const visitor = { "x-answered-for": "anonymous:anonymous:v1" };
+  queued();
+  const get = vi.spyOn(api, "GET").mockResolvedValue({
+    data: { id: "anonymous", send_id: ORDER, status: "done", effect: "all" },
+    response: new Response(null, { headers: visitor }),
+  } as never);
+  const { run } = calls({ guest: true });
+  // Before the press there is no such send, whoever's it is.
+  await expect(run("sent", ORDER)).rejects.toEqual(refused("not_found"));
+  await run("action", receive);
+  await expect(run("sent", ORDER)).resolves.toEqual({
+    id: ORDER,
+    action: "receive_order",
+    status: "done",
+  });
+  expect(get).not.toHaveBeenCalledWith(
+    "/api/v1/action-sends",
+    expect.anything(),
+  );
+  expect(get).toHaveBeenLastCalledWith(
+    "/api/v1/actions/sends/{id}",
+    expect.objectContaining({
+      params: { path: { id: ORDER }, query: { app: "purchasing" } },
+    }),
+  );
+  // Another guest's, or a day later their own: nothing is said of it.
+  get.mockResolvedValue({
+    error: { error: "action_not_found", message: "Not there" },
+    response: new Response(null, { status: 404, headers: visitor }),
+  });
+  await expect(run("sent", ORDER)).rejects.toEqual(refused("action_not_found"));
 });
 
 /** The person's list with one done send, and the status of it for this app. */

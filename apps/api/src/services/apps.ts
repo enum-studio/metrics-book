@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
-import { HOLDS, permissionResources } from "../access/action-runs.js";
+import {
+  askedForGuest,
+  HOLDS,
+  permissionResources,
+} from "../access/action-runs.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
+  type CatalogAction,
   catalogUi,
   linksOf,
   type PageCatalog,
@@ -47,12 +52,13 @@ export function ownBrowserSession(principal: Principal): boolean {
 
 /**
  * Whether the caller is a visitor of an open demo at the web app: the one shared
- * principal without a credential, who may open the apps that take guests. An
- * assistant without a sign-in is the same principal by another door, and is not.
+ * principal without a credential, or a guest at an action, who may open the apps that
+ * take guests. An assistant without a sign-in is the same principal by another door,
+ * and is not.
  */
 const isVisitor = (principal: Principal): boolean =>
   principal.kind === "anonymous" &&
-  principal.id === "anonymous" &&
+  (principal.id === "anonymous" || principal.guest !== undefined) &&
   principal.via !== "mcp" &&
   principal.page_export === undefined &&
   principal.alert_test === undefined &&
@@ -119,32 +125,69 @@ export const appsReading = (
     ),
   );
 
-/** The version of the Cerbos policies that decide for a guest. Only the demo's sample ships any. */
-const GUEST_POLICY = "guest";
-
 /**
- * The app as a guest gets it: its name, its screens and the permissions with
- * `guests: true`. Nothing else of the file is in it, so its reads, records, work,
- * feeds, views, live columns, links and actions are not there to be opened, asked
- * for or named.
+ * The app as a guest gets it: its name, its screens, the permissions with
+ * `guests: true` and the actions it lists, of which a guest is offered those that take
+ * guests (guestActionsOf). Nothing else of the file is in it, so its reads, records,
+ * work, feeds, views, live columns and links are not there to be opened, asked for or
+ * named.
  */
 function forGuests(app: ProjectApp): ProjectApp[] {
   const permissions = Object.fromEntries(
     Object.entries(app.permissions).filter(([, { guests }]) => guests === true),
   );
   if (Object.keys(permissions).length === 0) return [];
-  const { name, label, owner, contract, origin } = app;
+  const { name, label, owner, contract, origin, actions } = app;
   const screens = Object.fromEntries(
     Object.entries(app.screens).filter(([, { permission }]) =>
       Object.hasOwn(permissions, permission),
     ),
   );
-  return [{ name, label, owner, contract, origin, permissions, screens }];
+  return [
+    {
+      name,
+      label,
+      owner,
+      contract,
+      origin,
+      permissions,
+      screens,
+      ...(actions !== undefined && { actions }),
+    },
+  ];
 }
 
 /** The names of the apps that take guests, for the gate (access/anonymous.ts). */
 export const guestAppsOf = (apps: readonly ProjectApp[]): ReadonlySet<string> =>
   new Set(apps.flatMap(forGuests).map(({ name }) => name));
+
+/**
+ * The names of the actions that take a guest of an open demo: one on an operation of an
+ * app that lists it, whose permission says `guests: true`, and that is only a key and
+ * its fields. One with a policy of its own, a total, a row of ours or a value a person
+ * is given is asked again later or is about somebody, and takes no guest.
+ */
+export const guestActionsOf = (
+  apps: readonly ProjectApp[],
+  actions: readonly CatalogAction[],
+): ReadonlySet<string> =>
+  new Set(
+    actions.flatMap((action) => {
+      const { name, target, policy, totals, entity, starts_from } = action;
+      if (!("app" in target) || target.policy !== undefined || target.sensitive)
+        return [];
+      const app = apps.find((each) => each.name === target.app);
+      return app?.actions?.includes(name) === true &&
+        app.permissions[target.permission]?.guests === true &&
+        policy === undefined &&
+        totals === undefined &&
+        entity === undefined &&
+        starts_from === undefined &&
+        action.fields.every(({ within }) => within === undefined)
+        ? [name]
+        : [];
+    }),
+  );
 
 /** An app a person may open, and the names of its permissions they hold. */
 export type OpenedApp = { app: ProjectApp; held: string[] };
@@ -158,16 +201,8 @@ const permissionsOf = ({ permissions }: ProjectApp) =>
  */
 function resourcesOf(app: ProjectApp, asGuest: boolean): AccessResource[] {
   const permissions = permissionsOf(app);
-  // Without a file of that version Cerbos denies, so a project opens no app to
-  // guests by the word in its app's file alone.
   const guest = (resource: AccessResource): AccessResource =>
-    asGuest && resource.kind !== "action"
-      ? {
-          ...resource,
-          policyVersion: GUEST_POLICY,
-          attr: { ...resource.attr, guests: true },
-        }
-      : resource;
+    asGuest ? askedForGuest(resource) : resource;
   return [
     guest({
       kind: "app",

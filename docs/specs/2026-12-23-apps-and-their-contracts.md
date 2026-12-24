@@ -381,7 +381,8 @@ decides through Cerbos and signs:
   frame is not loaded at all, since it would open that person's private data. The one
   exception is an open demo with an app whose permission says `guests: true`: a visitor
   gets a statement of a guest, with `use` as `guest`, an id for a day and no email. An app
-  refuses it unless it says that it takes guests
+  refuses it unless it says that it takes guests. A guest can also press an action on an operation
+  with such a permission, within caps, and the signed call says `guest: true` of its person
   (`docs/decisions/auth.md`, "Give a visitor of the demo an id of their own in an app").
 - **No cookies needed.** Safari blocks and Firefox isolates another site's
   cookies in a frame, so the contract does not rest on them.

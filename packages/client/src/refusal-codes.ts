@@ -66,6 +66,8 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "actions.not_continued",
     "actions.outcome_unknown",
     "actions.outside_within",
+    "actions.guest_waiting",
+    "actions.guest_day",
     "actions.paused",
     "actions.key_held",
     "actions.app_changed",

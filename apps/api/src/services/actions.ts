@@ -108,6 +108,11 @@ export type ActionDeps = {
   /** Counts each caller's runs. */
   limiter: Pick<RateLimiter, "take">;
   /**
+   * Counts what all guests of an open demo ask here together (guestTokenLimiter), so
+   * that no dropped cookie starts a new count. Absent, no guest is answered.
+   */
+  guests?: Pick<RateLimiter, "take">;
+  /**
    * An app's `version` in the menu this person would be drawn now, or undefined where
    * they would see no such app. Without it no press that names one is taken.
    */
@@ -262,6 +267,61 @@ export type ActionAnswer = z.infer<typeof actionAnswer>;
 const MAX_WAITING_SENDS = 20;
 /** One send's longest time: a hint, since others may wait in front. */
 const WAITING_RETRY_SECONDS = 15;
+const GUEST_DAY_RETRY_SECONDS = 24 * 60 * 60;
+/** When a cap that guests share may have room again: a hint, as above. */
+const GUESTS_RETRY_SECONDS = {
+  action_send_guest_address: 60 * 60,
+  action_send_guests_waiting: 60,
+  action_send_guests_day: 60 * 60,
+} as const;
+
+/** What a guest of an open demo is told where all of them, or their address, sent enough. */
+const demoBusy = (retryAfter: number) =>
+  new ServiceError(
+    429,
+    "demo_busy",
+    "The demo is busy. Try again later.",
+    retryAfter,
+    {
+      field: "sends",
+      rule: "what the guests of an open demo may send together",
+      suggestion: "Try again after Retry-After.",
+    },
+  );
+
+/** What a cap of action_send_enqueue_guest answers a guest, by the cap's name there. */
+const guestRefusal = (cap: string | undefined): ServiceError | undefined => {
+  if (cap === "action_send_guest_waiting")
+    return new ServiceError(
+      429,
+      "actions.guest_waiting",
+      "Your last order is still being sent.",
+      WAITING_RETRY_SECONDS,
+      {
+        field: "sends",
+        rule: "one send of a guest under way at a time",
+        suggestion: "Read the send's status, and send again when it is done.",
+      },
+    );
+  if (cap === "action_send_guest_day")
+    return new ServiceError(
+      429,
+      "actions.guest_day",
+      "That's 5 orders today. Come back tomorrow.",
+      GUEST_DAY_RETRY_SECONDS,
+      {
+        field: "sends",
+        rule: "at most 5 sends of a guest in 24 hours",
+        suggestion: "Come back tomorrow.",
+      },
+    );
+  if (cap === "action_send_guest_closed") return notFound("action_not_found");
+  return cap === "action_send_guest_address" ||
+    cap === "action_send_guests_waiting" ||
+    cap === "action_send_guests_day"
+    ? demoBusy(GUESTS_RETRY_SECONDS[cap])
+    : undefined;
+};
 
 const invalidBody = () =>
   new ServiceError(
@@ -609,6 +669,7 @@ export function createActionService({
   maskingKey,
   digestKey,
   limiter,
+  guests,
   appVersion,
 }: ActionDeps) {
   const decision = createActionDecision({
@@ -817,11 +878,15 @@ export function createActionService({
     name: string,
     verb: "run" | "dry_run" | "limits",
   ) {
-    const taken = await limiter
-      .take(principal, "action")
-      .catch((cause: unknown) => {
-        throw unavailable(cause);
-      });
+    const guest = principal.guest !== undefined;
+    if (guest && guests === undefined) throw notFound("action_not_found");
+    const taken = await (
+      guest && guests !== undefined
+        ? guests.take({ ...principal, id: "action:guests" }, true)
+        : limiter.take(principal, "action")
+    ).catch((cause: unknown) => {
+      throw unavailable(cause);
+    });
     if (taken.allowed) return;
     if (taken.first === true)
       await record(principal, requestId, invalidName(name), {
@@ -830,6 +895,7 @@ export function createActionService({
         status: "rate_limited",
         reason: "rate_limited",
       });
+    if (guest) throw demoBusy(taken.retryAfter);
     throw new ServiceError(
       429,
       "rate_limited",
@@ -1676,41 +1742,62 @@ export function createActionService({
         try {
           if (open) await client.query("begin isolation level read committed");
           mayBeQueued = !open;
-          const result = await client.query<{ id: string }>(
-            "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) as id",
-            [
-              action.name,
-              binding.connection,
-              binding.operation,
-              sent.entity_key ?? null,
-              JSON.stringify(sent.fields),
-              principal.kind,
-              principal.id,
-              principal.roles,
-              principal.via,
-              principal.client_id,
-              principal.sid ?? null,
-              requestId,
-              dataset ?? null,
-              JSON.stringify(action.fields),
-              binding.digest,
-              action.entity ?? null,
-              keyDimension,
-              datasets,
-              asked,
-              principal.kind === "person"
-                ? JSON.stringify(principal.attributes)
-                : null,
-              accountKey(principal),
-              // A dry run is rolled back, so its press is never kept.
-              sent.press_id ?? randomUUID(),
-              action.limits?.timeout_seconds ?? null,
-              needsRelease(action),
-              prepared.units === undefined
-                ? null
-                : JSON.stringify(prepared.units),
-            ],
-          );
+          const { guest } = principal;
+          const result = await (guest !== undefined
+            ? // Its own way in: the caps of the guests are counted there, and nowhere here.
+              client.query<{ id: string }>(
+                "select public.action_send_enqueue_guest($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) as id",
+                [
+                  guest.id,
+                  guest.address,
+                  principal.roles,
+                  requestId,
+                  asked,
+                  sent.press_id ?? randomUUID(),
+                  action.name,
+                  binding.connection,
+                  binding.operation,
+                  binding.digest,
+                  sent.entity_key ?? null,
+                  JSON.stringify(sent.fields),
+                  JSON.stringify(action.fields),
+                ],
+              )
+            : client.query<{ id: string }>(
+                "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) as id",
+                [
+                  action.name,
+                  binding.connection,
+                  binding.operation,
+                  sent.entity_key ?? null,
+                  JSON.stringify(sent.fields),
+                  principal.kind,
+                  principal.id,
+                  principal.roles,
+                  principal.via,
+                  principal.client_id,
+                  principal.sid ?? null,
+                  requestId,
+                  dataset ?? null,
+                  JSON.stringify(action.fields),
+                  binding.digest,
+                  action.entity ?? null,
+                  keyDimension,
+                  datasets,
+                  asked,
+                  principal.kind === "person"
+                    ? JSON.stringify(principal.attributes)
+                    : null,
+                  accountKey(principal),
+                  // A dry run is rolled back, so its press is never kept.
+                  sent.press_id ?? randomUUID(),
+                  action.limits?.timeout_seconds ?? null,
+                  needsRelease(action),
+                  prepared.units === undefined
+                    ? null
+                    : JSON.stringify(prepared.units),
+                ],
+              ));
           const id = result.rows[0]?.id;
           if (id === undefined)
             throw new Error("Action enqueue returned no id");
@@ -1778,6 +1865,12 @@ export function createActionService({
             .object({ code: z.literal("23514"), constraint: z.string() })
             .safeParse(cause).data?.constraint;
           if (broken === "action_send_press_used") throw pressReused();
+          const capped = guestRefusal(broken);
+          if (capped !== undefined) {
+            // Which cap it was is for the audit: a guest is told no more than to wait.
+            accepted.reason = broken;
+            throw capped;
+          }
           const stopped = problemOf(broken);
           if (stopped === "missing") throw notFound("action_not_found");
           if (stopped !== undefined) throw continueRefused(stopped);
@@ -1797,7 +1890,10 @@ export function createActionService({
               },
             );
           }
-          if (broken === "action_send_body_check")
+          if (
+            broken === "action_send_body_check" ||
+            broken === "action_send_guest_key"
+          )
             throw new ServiceError(
               400,
               "invalid_body",

@@ -50,7 +50,7 @@ export async function mayRunEach(
     const runs = runsOf(action);
     const same = asked.get(runs) ?? new Map<string, AccessResource>();
     asked.set(runs, same);
-    return runResources(action).map((resource) => {
+    return runResources(action, principal).map((resource) => {
       const key = `${resource.kind}\0${resource.id}`;
       same.set(key, resource);
       return { same, key };

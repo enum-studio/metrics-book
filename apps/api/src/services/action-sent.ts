@@ -113,10 +113,13 @@ const sentLine = sendAnswer
         not_in_data: z.literal(true).optional(),
       })
       .nullable(),
-    /** Only in everyone's list. The name is null for somebody who is gone. */
+    /**
+     * Only in everyone's list. The name is null for somebody who is gone. A guest is a
+     * visitor of an open demo, who has none.
+     */
     who: z
       .object({
-        kind: z.enum(["person", "service_account"]),
+        kind: z.enum(["person", "service_account", "guest"]),
         name: z.string().nullable(),
       })
       .optional(),
@@ -145,7 +148,7 @@ type Row = Parameters<typeof sendStatus>[0] &
   KeptSteps &
   SendScope & {
     requested_by: string;
-    requested_by_kind: "person" | "service_account";
+    requested_by_kind: "person" | "service_account" | "anonymous";
     requested_by_name: string | null;
     at: string;
     run: unknown;
@@ -435,13 +438,16 @@ export function createSentList({
           label: access.declared.get(row.action)?.label ?? inWords(row.action),
           on: row.entity_key === null ? null : onLine(name),
           ...(everyone && {
-            who: {
-              kind: row.requested_by_kind,
-              name:
-                row.requested_by_kind === "service_account"
-                  ? row.requested_by
-                  : nameFor(principal, row.requested_by_name),
-            },
+            who:
+              row.requested_by_kind === "anonymous"
+                ? { kind: "guest", name: "Guest" }
+                : {
+                    kind: row.requested_by_kind,
+                    name:
+                      row.requested_by_kind === "service_account"
+                        ? row.requested_by
+                        : nameFor(principal, row.requested_by_name),
+                  },
           }),
           ...(judged && {
             when_done: {
