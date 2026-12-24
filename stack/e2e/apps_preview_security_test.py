@@ -3,14 +3,23 @@ app on this machine: pictures are taken, and what the app's page asks of anybody
 else is blocked and listed (docs/specs/2026-12-23-apps-and-their-contracts.md, D15).
 
 The browser is the real one of this checkout (stack/dev/setup.sh installs it). The
-app and the server it must not reach are servers of this test. WebRTC is tried
-against a UDP listener on the machine's own address, and tried without the
-switches too: a proof that a packet never comes holds only where one can."""
+app and the server it must not reach are servers of this test.
+
+WebRTC, which no proxy sees, is shut by two switches. They are proven by what the
+browser does with them and without them, everything else the same: with them its
+gathering ends by itself with no candidate and no packet reaches a UDP listener on
+the machine's own address, and without them it does not end so. Where the second run
+sends a packet, that the switches hold a packet back is shown too. On Linux in our
+test container Chromium sends none either way, most likely because it may not open
+the netlink socket it lists the networks with, as its log says; there the gathering
+is the proof."""
 
 import json
 import socket
 import subprocess
 import threading
+import time
+import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,10 +39,21 @@ APP = "purchasing"
 PREVIEW_SECONDS = 600
 # A font any browser reads, for the family whose second source loads.
 FONT = CORE_ROOT / "examples/ecommerce/brand/fonts/figtree-400.woff2"
+# How long a browser is watched, and the switch both watched runs add: with
+# Chromium's local network checks on, gathering on our test container did not end
+# with the WebRTC switches either, so the two runs could not be told apart.
+WATCHED_SECONDS = 10
+NO_LOCAL_CHECKS = (
+    "--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebRTC"
+)
 # What a page does to send a packet by itself.
 STUN = """
+  window.candidates = [];
   const peer = new RTCPeerConnection({
     iceServers: [{ urls: "stun:STUNHOST:STUNPORT" }],
+  });
+  peer.addEventListener("icecandidate", (event) => {
+    if (event.candidate) window.candidates.push(event.candidate.candidate);
   });
   peer.createDataChannel("probe");
   peer
@@ -66,6 +86,12 @@ PAGE = """<!doctype html>
 <p class="notfont">In a font that is a web page</p>
 <script>
 STUNNED
+  // What the browser gathered, told to the app's own server.
+  peer.addEventListener("icegatheringstatechange", () =>
+    fetch(`/gathering/${peer.iceGatheringState}`));
+  peer.addEventListener("icecandidate", (event) => {
+    if (event.candidate) fetch("/candidate");
+  });
   // The person the shell is signed in as is not the app's to read.
   for (const credentials of ["omit", "include"])
     fetch("STACK/api/v1/me", { credentials })
@@ -206,10 +232,31 @@ class Trying(BaseHTTPRequestHandler):
         self.wfile.write(self.server.page)
 
 
-def sends_by_webrtc(*, locked: bool) -> bool:
-    """Whether a page's packet leaves the browser, started as the preview starts it,
-    or the same but for the two WebRTC switches: nothing else may differ, or
-    something else could be what holds the packet back."""
+def hears_itself() -> bool:
+    """Whether the listener gets a plain packet sent to this machine's address."""
+    with listener() as heard, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as out:
+        out.sendto(b"x", (own_address(), heard.getsockname()[1]))
+        heard.settimeout(5)
+        try:
+            heard.recvfrom(2048)
+        except TimeoutError:
+            return False
+        return True
+
+
+@dataclass(frozen=True)
+class Gathered:
+    """What a page's WebRTC had come to when the watch ended."""
+
+    state: str
+    candidates: list[str]
+    sent: bool
+
+
+def gathers(*, locked: bool) -> Gathered:
+    """A page tries WebRTC in a browser started as the preview starts it, or the
+    same but for the two WebRTC switches: nothing else differs, so nothing else can
+    be what tells the two apart."""
     with listener() as heard:
         server = Tried(heard)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -221,28 +268,55 @@ def sends_by_webrtc(*, locked: bool) -> bool:
                     for each in browser_args(proxy.port)
                     if locked or "webrtc" not in each
                 ]
-                browser = driver.chromium.launch(headless=True, args=arguments)
+                browser = driver.chromium.launch(
+                    headless=True, args=[*arguments, NO_LOCAL_CHECKS]
+                )
                 try:
                     page = browser.new_page()
                     page.goto(origin)
-                    # The page did try: else no packet would prove nothing.
+                    # The page did try: else nothing gathered would prove nothing.
                     page.wait_for_function("document.title === 'tried'")
-                    page.wait_for_timeout(5000)
+                    sent = False
+                    until = time.monotonic() + WATCHED_SECONDS
+                    while time.monotonic() < until:
+                        page.wait_for_timeout(100)
+                        sent = reached(heard) or sent
+                    return Gathered(
+                        page.evaluate("peer.iceGatheringState"),
+                        page.evaluate("window.candidates"),
+                        sent,
+                    )
                 finally:
                     browser.close()
         finally:
             server.shutdown()
             server.server_close()
-        return reached(heard)
 
 
 def test_the_switches_shut_webrtc_which_is_open_without_them() -> None:
     assert sum("webrtc" in each for each in browser_args(9)) == 2
-    assert sends_by_webrtc(locked=False), (
-        "this browser sends no packet even without the WebRTC switches, so nothing "
-        "here shows that they shut anything"
+    # A deaf listener would make every "no packet" below empty.
+    assert hears_itself(), "the listener did not get a packet of this machine's own"
+
+    locked = gathers(locked=True)
+    unlocked = gathers(locked=False)
+
+    assert not locked.sent, locked
+    assert (locked.state, locked.candidates) == ("complete", []), locked
+    assert (unlocked.state, unlocked.candidates) != ("complete", []), (
+        "without the WebRTC switches gathering ends just as with them, so nothing "
+        f"here shows that they do anything: {unlocked}"
     )
-    assert not sends_by_webrtc(locked=True)
+    # A browser that names a candidate has something to send from, so it sent.
+    assert unlocked.sent or not unlocked.candidates, unlocked
+    if unlocked.sent:
+        print("WebRTC proof on this host: gathering and the packet")
+    else:
+        warnings.warn(
+            "WebRTC proof on this host: gathering alone, since its browser sends "
+            "no packet with or without the switches",
+            stacklevel=1,
+        )
 
 
 def prepare(root: Path) -> None:
@@ -349,7 +423,12 @@ def test_what_the_app_asks_of_others_is_blocked_and_listed(
     }
 
     assert previewed.outside.heard == []
-    # Nor by WebRTC, which no proxy sees.
+    # Nor by WebRTC: the app's page tried, was given no candidate and sent no
+    # packet. On a host whose browser cannot gather at all, our test container
+    # among them, both of the last two hold with any switches and say nothing
+    # about ours: there the proof is the gathering test above.
+    assert any(path.startswith("/gathering/") for path in previewed.app.asked)
+    assert "/candidate" not in previewed.app.asked
     assert not previewed.by_udp
     assert {
         ("https", "fonts.example.com", 443, "/css"),
