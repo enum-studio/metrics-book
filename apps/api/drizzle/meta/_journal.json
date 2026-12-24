@@ -1226,6 +1226,13 @@
       "when": 1798116161338,
       "tag": "0174_guest_sends",
       "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1798160400000,
+      "tag": "0176_assistant_choice",
+      "breakpoints": true
     }
   ]
 }

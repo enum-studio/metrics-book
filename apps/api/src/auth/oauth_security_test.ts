@@ -31,7 +31,7 @@ import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
 import { displayName, redirectHost } from "./consent-page.js";
 import { authorizeReturn } from "./sign-in-page.js";
 import { clientMetadataFetch } from "./oauth.js";
-import { MCP_WRITE_SCOPES } from "./requested-scope.js";
+import { CONNECTOR_SCOPES } from "./requested-scope.js";
 import { checkOidcDiscovery } from "./oidc-discovery.js";
 
 /** The session cookie's name on the http://localhost:3000 base URL these tests run on. */
@@ -407,10 +407,10 @@ describe("the authorization request", () => {
     expect(back.searchParams.get("code")).toBeNull();
   });
 
-  it("is refused for an MCP write scope on the REST API's resource, before a code is issued", async () => {
+  it("is refused for a scope of the connector alone on the REST API's resource, before a code is issued", async () => {
     const { cookie } = await signIn();
-    expect(MCP_WRITE_SCOPES.length).toBeGreaterThan(0);
-    for (const write of MCP_WRITE_SCOPES) {
+    expect(CONNECTOR_SCOPES.length).toBeGreaterThan(0);
+    for (const write of CONNECTOR_SCOPES) {
       const refused = await send(
         authorizeUrl(
           {
@@ -1200,6 +1200,7 @@ describe("the authorization server's routes", () => {
         "metrics:read",
         "alerts:write",
         "questions:write",
+        "apps:use",
       ],
       grant_types_supported: [
         "authorization_code",
@@ -1631,6 +1632,10 @@ it("no-scope registration, consent, silent authorization, CIMD and refresh never
         );
         expect((back.searchParams.get("scope") ?? "").split(" ")).not.toContain(
           "questions:write",
+        );
+        // It opens nothing: every app is Off until the person chooses.
+        expect((back.searchParams.get("scope") ?? "").split(" ")).toContain(
+          "apps:use",
         );
         const allowed = await answer(back, cookie, "allow");
         expect(allowed.status).toBe(303);

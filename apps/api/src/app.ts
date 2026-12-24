@@ -74,6 +74,8 @@ import {
   adminPeopleRoutes,
 } from "./rest/admin-people.js";
 import type { AdminPeople } from "./services/admin-people.js";
+import { assistantChoiceRoutes } from "./rest/assistant-choices.js";
+import type { AssistantChoices } from "./services/assistant-choices.js";
 import { opsReadRoutes } from "./ops/read-routes.js";
 import { opsUsageRoutes } from "./rest/ops-usage.js";
 import type { OpsUsage } from "./services/ops-usage.js";
@@ -336,6 +338,8 @@ export type AppDeps = {
   /** Lists and revokes connections, behind /api/v1/admin; main.ts builds it. */
   connections?: Connections;
   adminPeople?: AdminPeople;
+  /** What a person lets each connected assistant do; absent, the consent page asks nothing of it. */
+  assistantChoices?: AssistantChoices;
   accessManagement?: AccessManagement;
   metricOwners?: MetricOwners;
   teamCuration?: TeamCuration;
@@ -947,6 +951,16 @@ export function createApp(
       ),
     );
 
+  if (deps.assistantChoices !== undefined)
+    app.route(
+      "/api/v1",
+      assistantChoiceRoutes(
+        authenticate,
+        resources.api,
+        deps.assistantChoices,
+        crossSite,
+      ),
+    );
   if (deps.teamAlerts)
     app.route(
       "/api/v1",

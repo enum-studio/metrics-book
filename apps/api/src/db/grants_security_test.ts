@@ -4106,6 +4106,14 @@ it.each([
   ["action_send_wait", [["backup_reader", ["MAINTAIN"]]]],
   ["action_total", [["backup_reader", ["SELECT"]]]],
   ["app_visit", [["backup_reader", ["MAINTAIN"]]]],
+  // Replaced whole, never changed in place, and in no backup.
+  [
+    "assistant_choice",
+    [
+      ["api_rw", ["DELETE", "INSERT", "SELECT"]],
+      ["backup_reader", ["MAINTAIN"]],
+    ],
+  ],
   ["app_work", [["backup_reader", ["SELECT"]]]],
   [
     "paused",

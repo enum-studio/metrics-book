@@ -1798,7 +1798,7 @@ export const linksOf = ({ links = [] }: Pick<ProjectApp, "links">) => ({
  * falls back to serving everything. Every service and route takes the answer
  * as a required `ui`.
  */
-export function catalogUi(catalog: PageCatalog | undefined): Ui {
+export function catalogUi(catalog: Pick<PageCatalog, "shell"> | undefined): Ui {
   return catalog?.shell.ui ?? DEFAULT_UI;
 }
 /**

@@ -108,7 +108,9 @@ export async function servesApp(
 }
 
 /** The project's apps, or none while its `apps` section is off (shell.yml). */
-export const servedApps = (pages: PageCatalog): readonly ProjectApp[] =>
+export const servedApps = (
+  pages: Pick<PageCatalog, "shell" | "apps">,
+): readonly ProjectApp[] =>
   served(catalogUi(pages), "apps") ? (pages.apps ?? []) : [];
 
 /** The apps whose file reads this metric (the catalog's "used by"). */
@@ -199,7 +201,10 @@ const permissionsOf = ({ permissions }: ProjectApp) =>
  * What Cerbos is asked about one app: opening it, then each permission by name,
  * and the permission's own policy where it has one (access/action-runs.ts).
  */
-function resourcesOf(app: ProjectApp, asGuest: boolean): AccessResource[] {
+export function resourcesOf(
+  app: ProjectApp,
+  asGuest = false,
+): AccessResource[] {
   const permissions = permissionsOf(app);
   const guest = (resource: AccessResource): AccessResource =>
     asGuest ? askedForGuest(resource) : resource;

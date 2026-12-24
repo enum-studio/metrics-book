@@ -78,6 +78,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     }
     assert curation_operations <= operations
     screen_operations = {
+        "choose_assistant_app",
         "context_impersonation",
         "list_own_connections",
         "list_service_accounts",

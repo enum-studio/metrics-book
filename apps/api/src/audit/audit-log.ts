@@ -92,6 +92,22 @@ export type AuditEvent = {
    * row's `after` column as continues.
    */
   continues?: { send: string; first: string };
+  /**
+   * What a person lets one connected assistant do, by app, before and after they
+   * changed it; an app that is not there is Off. Kept in the row's `after` column as
+   * assistant_choices.
+   */
+  assistantChoices?: {
+    client: string;
+    before: Readonly<Record<string, string>>;
+    after: Readonly<Record<string, string>>;
+  };
+  /**
+   * The project's tool an assistant called, the level its file gives and, where it was
+   * refused, which of the four answers said no. Kept in the row's `after` column as
+   * assistant_tool.
+   */
+  assistantTool?: { level: string | null; refused_by?: string };
 };
 const SECRET_ACTIONS = ["list_secrets", "read_secret_hints"];
 
@@ -339,8 +355,8 @@ export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
  * What a row keeps in `after`: the tags a query read and the number whose rows
  * it lists, the positions of the secrets an answer held, or what a start of a
  * run confirmed, what an action's own policy was asked about, the columns of the
- * row that leave with its send, that its row was not in the data yet, or the send it
- * goes on from.
+ * row that leave with its send, that its row was not in the data yet, the send it
+ * goes on from, what a person lets an assistant do, or the tool an assistant called.
  */
 function after({
   action,
@@ -352,6 +368,8 @@ function after({
   fromRow,
   rowNotInData,
   continues,
+  assistantChoices,
+  assistantTool,
 }: AuditEvent): string | null {
   if (secrets !== undefined) {
     if (!SECRET_ACTIONS.includes(action))
@@ -367,7 +385,9 @@ function after({
     submitted === undefined &&
     fromRow === undefined &&
     rowNotInData === undefined &&
-    continues === undefined
+    continues === undefined &&
+    assistantChoices === undefined &&
+    assistantTool === undefined
     ? null
     : JSON.stringify(
         {
@@ -388,6 +408,21 @@ function after({
           ...(rowNotInData && { row_not_in_data: true }),
           ...(continues && {
             continues: { send: continues.send, first: continues.first },
+          }),
+          ...(assistantChoices && {
+            assistant_choices: {
+              client: assistantChoices.client,
+              before: assistantChoices.before,
+              after: assistantChoices.after,
+            },
+          }),
+          ...(assistantTool && {
+            assistant_tool: {
+              level: assistantTool.level,
+              ...(assistantTool.refused_by && {
+                refused_by: assistantTool.refused_by,
+              }),
+            },
           }),
         },
         // One value that holds a credential is hashed, not the whole object.

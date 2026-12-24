@@ -185,6 +185,8 @@ import { createRecordStore } from "./services/record-store.js";
 import { createActionEffects } from "./services/action-effects.js";
 import { createActionReleases } from "./services/action-release.js";
 import { createActionService } from "./services/actions.js";
+import { createAssistantChoices } from "./services/assistant-choices.js";
+import { createAssistantAccess } from "./services/assistant-tools.js";
 import {
   createRecordAdmission,
   createRecordService,
@@ -629,6 +631,16 @@ const actionService = createActionService({
   limiter,
   ...(config.anonymous !== null && { guests: guestLimiter }),
   appVersion: pageService.appVersion,
+});
+const assistantAccess = createAssistantAccess({
+  authorizer,
+  pages,
+  decision: actionService.decision,
+});
+const assistantChoices = createAssistantChoices({
+  pool: limiterPool,
+  audit,
+  access: assistantAccess,
 });
 // Asks again before a send leaves, for the actions that need it. A send of an
 // action that no longer does may still wait, so any action that sends starts it.
@@ -1331,6 +1343,7 @@ const app = createApp({
   }),
   accessManagement,
   metricOwners,
+  assistantChoices,
   adminPeople: createAdminPeople({
     accessRoles,
     actionRights: createActionRights({

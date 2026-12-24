@@ -16,6 +16,7 @@ describe("the protected resource metadata", () => {
         "offline_access",
         "alerts:write",
         "questions:write",
+        "apps:use",
       ],
       bearer_methods_supported: ["header"],
     });

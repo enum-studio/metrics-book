@@ -271,11 +271,12 @@ const tags = [
   "0172_action_send_continue",
   "0173_guest_visit",
   "0174_guest_sends",
+  "0176_assistant_choice",
 ];
 // Numbers another branch holds, so a later one keeps its own until that branch
 // is merged. Take a number out when its migration arrives: the check of each
 // index below refuses it then.
-const AWAITED: number[] = [];
+const AWAITED: number[] = [175];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);
 assert.deepEqual(

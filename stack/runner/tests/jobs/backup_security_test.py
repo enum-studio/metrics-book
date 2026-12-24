@@ -155,6 +155,7 @@ BACKUP_OUT = frozenset(
         "action_send_row",
         "action_send_wait",
         "app_visit",
+        "assistant_choice",
         "catalog_demo_profile_binding",
         "catalog_model_sql",
         "catalog_dbt_test_sql",

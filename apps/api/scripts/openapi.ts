@@ -306,6 +306,12 @@ export const openApiApp = createApp({
     policyTagPeople: notCalled,
     own: () => ({ list: notCalled, revoke: notCalled, signOut: notCalled }),
   },
+  assistantChoices: {
+    switches: notCalled,
+    choices: notCalled,
+    answer: notCalled,
+    change: notCalled,
+  },
   preferences: Object.assign(notCalled, {
     requireSession: () => Promise.resolve(),
   }),
@@ -562,6 +568,12 @@ export const contractDependencies = {
       revoke: invalidInput,
       signOut: invalidInput,
     }),
+  },
+  assistantChoices: {
+    switches: invalidInput,
+    choices: invalidInput,
+    answer: invalidInput,
+    change: invalidInput,
   },
   preferences: Object.assign(invalidInput, {
     requireSession: () => Promise.resolve(),

@@ -96,6 +96,12 @@ const deps = {
       signOut: unreachable,
     }),
   },
+  assistantChoices: {
+    switches: unreachable,
+    choices: unreachable,
+    answer: unreachable,
+    change: unreachable,
+  },
   accessManagement: {
     change: unreachable,
     list: unreachable,
@@ -902,6 +908,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/me/alerts/:id/reset",
   "/api/v1/me/connections",
   "/api/v1/me/connections/:id",
+  "/api/v1/me/connections/:id/apps/:app",
   "/api/v1/me/follows",
   "/api/v1/me/follows/:metric",
   "/api/v1/me/home",
@@ -1225,6 +1232,7 @@ it("walks every route group mounted by app.ts", () => {
     goalsRoutes: "/api/v1/goals",
     accessManagementRoutes: "/api/v1/admin/access/changes",
     adminPeopleRoutes: "/api/v1/admin/people",
+    assistantChoiceRoutes: "/api/v1/me/connections/:id/apps/:app",
     meRoutes: "/api/v1/me",
     contractRoutes: "/api/v1/openapi.json",
     opsUsageRoutes: "/api/v1/ops/usage",

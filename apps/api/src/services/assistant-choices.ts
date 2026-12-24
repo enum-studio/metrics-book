@@ -1,0 +1,277 @@
+import type { Pool, PoolClient } from "pg";
+import type { Principal } from "../access/principal.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import { APPS_USE_SCOPE } from "../auth/requested-scope.js";
+import { guarded } from "./admin-action.js";
+import { ownBrowserSession } from "./apps.js";
+import type {
+  AssistantAccess,
+  AssistantLevel,
+  Switch,
+} from "./assistant-tools.js";
+import { ServiceError, unavailable } from "./service-error.js";
+
+/*
+ * What a person lets each connected assistant do, app by app
+ * (docs/specs/2026-12-23-what-an-assistant-may-do.md, M2). It belongs to the consent, so
+ * whatever deletes that deletes it, in the same transaction, and a client that is
+ * connected again starts from Off. Only the person's own browser session writes it: the
+ * page where they answer a connection request, and My connected apps.
+ */
+
+/** By app, service or `@records`. One that is not there is Off. */
+export type Choices = ReadonlyMap<string, AssistantLevel>;
+type Grant = { personId: string; clientId: string };
+
+const asLevel = (level: string): AssistantLevel | null =>
+  level === "look" || level === "ask" ? level : null;
+const asChoices = (rows: readonly { app: string; level: string }[]): Choices =>
+  new Map(
+    rows.flatMap(({ app, level }) => {
+      const known = asLevel(level);
+      return known === null ? [] : [[app, known] as const];
+    }),
+  );
+
+/** What the person chose for this client, from the database at every call. */
+export async function choicesOf(
+  db: Pick<Pool, "query">,
+  { personId, clientId }: Grant,
+): Promise<Choices> {
+  const { rows } = await db
+    .query<{ app: string; level: string }>(
+      `select a.app,a.level from assistant_choice a join oauth_consent c on c.id=a.consent_id
+        where c.user_id=$1 and c.client_id=$2`,
+      [personId, clientId],
+    )
+    .catch((cause: unknown) => {
+      throw unavailable(cause);
+    });
+  return asChoices(rows);
+}
+
+const gone = () =>
+  new ServiceError(
+    404,
+    "connection_not_found",
+    "No connection has that id. List your connections with GET /api/v1/me/connections.",
+  );
+
+const refusedLevel = (value: string, rule: string, suggestion: string) =>
+  new ServiceError(
+    400,
+    "assistants.choice_refused",
+    "An assistant cannot be given that.",
+    undefined,
+    { field: "level", value, rule, suggestion },
+  );
+
+/** Refuses an app this person has nothing to switch on in, and a level it does not have. */
+export function checkChoice(
+  switches: readonly Switch[],
+  app: string,
+  level: AssistantLevel,
+): void {
+  const found = switches.find(({ name }) => name === app);
+  if (found === undefined)
+    throw refusedLevel(
+      level,
+      "an app or a service with a tool you may use",
+      "Read the apps of the connection with GET /api/v1/me/connections.",
+    );
+  if (level === "ask" && !found.asks)
+    throw refusedLevel(
+      level,
+      `${found.label} has nothing an assistant could ask for`,
+      "Send look or off.",
+    );
+}
+
+/** The consents behind a grant, newest first, held until the transaction ends. */
+async function held(db: PoolClient, { personId, clientId }: Grant) {
+  const { rows } = await db.query<{ id: string; scopes: string[] }>(
+    `select id,scopes from oauth_consent where user_id=$1 and client_id=$2
+      order by created_at desc,id for update`,
+    [personId, clientId],
+  );
+  return rows;
+}
+
+const record = (choices: Choices) =>
+  Object.fromEntries([...choices].sort(([a], [b]) => a.localeCompare(b)));
+
+export function createAssistantChoices(deps: {
+  pool: Pool;
+  audit: AuditLog;
+  access: AssistantAccess;
+}) {
+  const { pool, audit, access } = deps;
+
+  /**
+   * Replaces what is stored with what `next` makes of it, whole, in one transaction that
+   * holds the consent: a disconnect at the same moment comes before or after it. The
+   * change is written down before it is made and after, with what was there.
+   */
+  async function replace(
+    principal: Principal,
+    requestId: string,
+    clientId: string,
+    next: (now: Choices) => Choices,
+  ): Promise<Choices> {
+    const grant = { personId: principal.id, clientId };
+    const told = (status: string, before: Choices, after: Choices) =>
+      audit.record({
+        principal,
+        requestId,
+        action: "choose_assistant_apps",
+        resource: { kind: "oauth_client", id: clientId },
+        decision: "allow",
+        status,
+        reason: "own_session",
+        assistantChoices: {
+          client: clientId,
+          before: record(before),
+          after: record(after),
+        },
+      });
+    const known = await choicesOf(pool, grant);
+    await told("decided", known, next(known));
+    const db = await pool.connect().catch((cause: unknown) => {
+      throw unavailable(cause);
+    });
+    let before: Choices = known;
+    let after: Choices = known;
+    try {
+      await db.query("begin");
+      const consents = await held(db, grant);
+      const [newest] = consents;
+      // Without the scope the connection may have no choices at all.
+      if (!newest?.scopes.includes(APPS_USE_SCOPE)) throw gone();
+      const removed = await db.query<{ app: string; level: string }>(
+        "delete from assistant_choice where consent_id=any($1) returning app,level",
+        [consents.map(({ id }) => id)],
+      );
+      before = asChoices(removed.rows);
+      after = next(before);
+      if (after.size > 0)
+        await db.query(
+          `insert into assistant_choice(consent_id,app,level)
+            select $1,chosen.app,chosen.level from unnest($2::text[],$3::text[]) as chosen(app,level)`,
+          [newest.id, [...after.keys()], [...after.values()]],
+        );
+      await db.query("commit");
+    } catch (cause) {
+      await db.query("rollback").catch(() => undefined);
+      const refused =
+        cause instanceof ServiceError ? cause : unavailable(cause);
+      await told(refused.code, known, known);
+      throw refused;
+    } finally {
+      db.release();
+    }
+    await told("ok", before, after);
+    return after;
+  }
+
+  /** The person themselves, in their own browser and not somebody viewing as them. */
+  async function ownSession(principal: Principal, requestId: string) {
+    if (ownBrowserSession(principal)) return;
+    await audit.record({
+      principal,
+      requestId,
+      action: "choose_assistant_apps",
+      resource: { kind: "person", id: principal.id },
+      decision: "deny",
+      status: "forbidden",
+      reason: "session_required",
+    });
+    throw new ServiceError(
+      403,
+      "forbidden",
+      "Only your own signed-in browser session changes what an assistant may do.",
+      undefined,
+      {
+        field: "credential",
+        rule: "the person's own browser session",
+        suggestion: "Ask the person to open Settings, My connected apps.",
+      },
+    );
+  }
+
+  /** The assistant a person is about to connect or has connected, as both are asked about it. */
+  const assistant = (principal: Principal, clientId: string): Principal => {
+    const { sid, ...person } = principal;
+    return {
+      ...person,
+      ...(sid !== undefined && { sid }),
+      via: "mcp",
+      client_id: clientId,
+      connection: {
+        kind: "oauth",
+        id: clientId,
+        sessionId: null,
+        issuedAt: 0,
+        expiresAt: 0,
+      },
+    };
+  };
+
+  return {
+    /** What this person may switch on for this client, by the person, the files and the ceiling. */
+    switches: (principal: Principal, clientId: string): Promise<Switch[]> =>
+      access.switches(assistant(principal, clientId)),
+
+    choices: (principal: Principal, clientId: string): Promise<Choices> =>
+      choicesOf(pool, { personId: principal.id, clientId }),
+
+    /** Stores what the person answered on the consent page, in place of what was there. */
+    answer: (
+      principal: Principal,
+      requestId: string,
+      clientId: string,
+      chosen: Choices,
+    ): Promise<Choices> =>
+      guarded(async () => {
+        await ownSession(principal, requestId);
+        return replace(principal, requestId, clientId, () => chosen);
+      }),
+
+    /** Changes one app of one connection the person has. */
+    change: (
+      principal: Principal,
+      requestId: string,
+      connection: string,
+      app: string,
+      level: AssistantLevel | "off",
+    ): Promise<{ app: string; level: AssistantLevel | "off" }> =>
+      guarded(async () => {
+        await ownSession(principal, requestId);
+        const id = /^consent_([A-Za-z0-9_-]{1,64})$/u.exec(connection)?.[1];
+        const { rows } = await pool
+          .query<{ client_id: string }>(
+            "select client_id from oauth_consent where id=$1 and user_id=$2",
+            [id ?? "", principal.id],
+          )
+          .catch((cause: unknown) => {
+            throw unavailable(cause);
+          });
+        const clientId = rows[0]?.client_id;
+        if (clientId === undefined) throw gone();
+        // Off needs no right: it only takes away, also from an app that is gone.
+        if (level !== "off")
+          checkChoice(
+            await access.switches(assistant(principal, clientId)),
+            app,
+            level,
+          );
+        await replace(principal, requestId, clientId, (now) => {
+          const next = new Map(now);
+          if (level === "off") next.delete(app);
+          else next.set(app, level);
+          return next;
+        });
+        return { app, level };
+      }),
+  };
+}
+export type AssistantChoices = ReturnType<typeof createAssistantChoices>;

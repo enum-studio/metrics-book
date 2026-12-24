@@ -1,6 +1,7 @@
 import { ACCESS_WRITE_SCOPE, DATA_SCOPE, OPS_WRITE_SCOPE } from "./scopes.js";
 import { SECRETS_READ_SCOPE } from "./client-ids.js";
 import {
+  APPS_USE_SCOPE,
   PERSONAL_ALERTS_WRITE_SCOPE,
   QUESTIONS_WRITE_SCOPE,
 } from "./requested-scope.js";
@@ -249,6 +250,13 @@ export const APP_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
     {
       text: "Ask questions about metrics, datasets, pages and reports in your name.",
       opens: ["ask_question"],
+    },
+  ],
+  // Its tools are the project's own (services/assistant-tools.ts), each behind a choice.
+  [APPS_USE_SCOPE]: [
+    {
+      text: "Use your apps as far as you let it for each one, and nothing in an app that is Off",
+      opens: [],
     },
   ],
 };
