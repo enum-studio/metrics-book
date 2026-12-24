@@ -810,32 +810,9 @@ def test_a_broken_manifest_at_the_start_stops_neither_jobs_nor_the_next_publish(
                 "limit": QUERY_PAGE_SIZE,
             }
             before = client.post("/api/v1/query", json=question)
-            assert before.status_code == 400, before.text
-            refused = before.json()
-            # anfra's own cause, redacted by the api: what went wrong stays,
-            # where the marts live does not.
-            engine = refused.pop("detail")
-            assert engine["code"] == "query_failed", engine
-            assert engine["message"].strip(), engine
-            assert "/srv/" not in engine["message"], engine
-            assert "/var/" not in engine["message"], engine
-            assert refused == {
-                "error": "engine_query_failed",
-                "message": (
-                    "The data source failed to run the query; "
-                    "the AQL itself was accepted."
-                ),
-                "field": "dataset",
-                "value": None,
-                "rule": (
-                    "A query runs only against marts the warehouse has built "
-                    "and can read."
-                ),
-                "suggestion": (
-                    "Check the warehouse and the dataset's models with "
-                    "mb ops doctor --json and mb ops run --json, then retry."
-                ),
-            }
+            # serve_init made empty marts, so this answers no orders, not a refusal.
+            assert before.status_code == 200, before.text
+            assert before.json()["result"]["records"] == [["0"]]
             chain = stack.run_job("chain")
             assert (chain.status, chain.error) == ("passed", None)
             after = client.post("/api/v1/query", json=question)
