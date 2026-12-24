@@ -1301,20 +1301,22 @@ const signedOut = (id: string) =>
   );
 
 it("ends a send that waits for its release, or has it, when the person signed out everywhere", async () => {
-  const before = await waiting(await person());
-  await signedOut(before);
-  // The rules say yes to the person of today. The database holds the press.
-  expect(await serve().releases.drain()).toEqual(["released"]);
-  const after = await waiting(await person());
-  expect(await serve().releases.drain()).toEqual(["released"]);
-  await signedOut(after);
-  for (const id of [before, after]) {
+  const ended = async (id: string) => {
     expect(await take(id)).toBeNull();
     expect(await state(id)).toEqual({
       status: "failed",
       reason: "access_changed",
     });
-  }
+  };
+  const before = await waiting(await person());
+  await signedOut(before);
+  // The rules say yes to the person of today. The database holds the press.
+  expect(await serve().releases.drain()).toEqual(["released"]);
+  await ended(before);
+  const after = await waiting(await person());
+  expect(await serve().releases.drain()).toEqual(["released"]);
+  await signedOut(after);
+  await ended(after);
 });
 
 it("an action without a policy leaves unasked, while the person has what they were given", async () => {
