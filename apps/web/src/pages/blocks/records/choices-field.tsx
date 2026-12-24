@@ -112,7 +112,7 @@ export function ChoicesField({
   const again = (words: string) => (
     <button
       type="button"
-      className="mb-button self-start"
+      className="mb-button min-h-11 self-start px-4"
       disabled={choices.isFetching}
       onClick={() => void choices.refetch()}
     >
@@ -151,7 +151,8 @@ export function ChoicesField({
         ) : null
       }
     >
-      {choices.error === null && again("Refresh")}
+      {/* Nothing to read again until a first answer is there. */}
+      {choices.data !== undefined && choices.error === null && again("Refresh")}
       {children}
     </PickList>
   );

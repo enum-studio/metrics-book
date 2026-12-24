@@ -5,6 +5,7 @@
  * short list of several is checkboxes alone, with no search.
  */
 import { useState, type ReactNode } from "react";
+import { sentence } from "../../../shell/text";
 
 export type Pick = { value: string; label: string };
 
@@ -134,7 +135,8 @@ export function PickList({
             />
             <span className="min-w-0 break-words">
               {pick.label}
-              {pick.label !== pick.value && (
+              {/* A declared option's label is its value in words: said once. */}
+              {![pick.value, sentence(pick.value)].includes(pick.label) && (
                 <span className="text-ink-secondary"> {pick.value}</span>
               )}
             </span>
