@@ -1,0 +1,222 @@
+"""mb check holds a project's ceiling on assistants to what it can really do
+(docs/specs/2026-12-23-what-an-assistant-may-do.md)."""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from metrics_book.checks.assistants import KINDS, assistant_findings, main
+from metrics_book.checks.registry import checks_for
+from metrics_book.output import codes
+
+POLICY = "access/policies/assistant.yaml"
+NAMED = 'R.attr.kind == "metric" && R.attr.name == "{}"'
+
+
+def deny(condition: str, actions: str = "look", effect: str = "EFFECT_DENY") -> str:
+    return (
+        f"    - actions: [{actions}]\n      effect: {effect}\n      roles: ['*']\n"
+        f"      condition:\n        match:\n          expr: >-\n"
+        f"            {condition}\n"
+    )
+
+
+def rule(root: Path, text: str) -> list[dict[str, object]]:
+    path = root / POLICY
+    path.write_text(path.read_text() + text)
+    return assistant_findings(root)
+
+
+def test_the_shipped_policy_has_nothing_to_say(sample_project: Path) -> None:
+    assert assistant_findings(sample_project) == []
+    assert main([str(sample_project / "stack.yml")]) == 0
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        None,
+        ("version: default", "version: draft"),
+        ("version: default", "version: default\n  scope: support"),
+        ("resource: assistant", "resource: assistants"),
+    ],
+)
+def test_a_project_without_the_policy_is_refused_and_told_what_to_do(
+    sample_project: Path,
+    capsys: pytest.CaptureFixture[str],
+    change: tuple[str, str] | None,
+) -> None:
+    path = sample_project / POLICY
+    text = path.read_text()
+    path.unlink()
+    if change is not None:
+        path.write_text(text.replace(*change))
+    assert main([str(sample_project / "stack.yml")]) == 1
+    (finding,) = map(json.loads, capsys.readouterr().out.splitlines())
+    assert finding["code"] == codes.ASSISTANTS_POLICIES_OUTDATED
+    assert finding["value"] == "assistant.yaml"
+    assert "mb upgrade" in finding["suggestion"]
+    assert "mb access policies sync" in finding["suggestion"]
+
+
+def test_the_policy_may_stand_in_a_file_of_any_name(sample_project: Path) -> None:
+    folder = sample_project / "access/policies/people"
+    folder.mkdir()
+    (sample_project / POLICY).rename(folder / "agents.yaml")
+    assert assistant_findings(sample_project) == []
+
+
+def test_every_change_to_a_project_asks_for_it(sample_project: Path) -> None:
+    for name in ("stack.yml", "transform/models/new.sql", "access/apps.yml"):
+        selected = checks_for([sample_project / name], all=False)
+        assert "assistants" in {check.name for check in selected}, name
+    assert next(c for c in selected if c.name == "assistants").required
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        NAMED.format("total_net_sales_excl_vat"),
+        NAMED.format("ecommerce_sales.total_net_sales_excl_vat"),
+        'R.id == "metric:ecommerce_sales.total_net_sales_excl_vat:look"'
+        ' || R.attr.name == "ecommerce_sales.total_net_sales_excl_vat"',
+        "request.resource.attr['name'] in ['total_net_sales_excl_vat']",
+    ],
+)
+def test_a_metric_withheld_by_name_is_refused_with_its_columns(
+    sample_project: Path, condition: str
+) -> None:
+    found = rule(sample_project, deny(condition))
+    finding = next(f for f in found if "total_net_sales" in str(f["value"]))
+    assert finding["code"] == codes.ASSISTANTS_METRIC_BY_NAME
+    assert "severity" not in finding
+    assert finding["field"] == "resourcePolicy.rules.1.condition"
+    text = (sample_project / POLICY).read_text().splitlines()
+    assert "condition:" in text[int(str(finding["line"])) - 1]
+    suggestion = str(finding["suggestion"])
+    assert re.search(r"Give \w+\.\w+", suggestion), suggestion
+    assert 'R.attr.kind == "policy_tag"' in suggestion
+
+
+def test_a_metric_the_project_lacks_is_refused_as_well(sample_project: Path) -> None:
+    (finding,) = rule(sample_project, deny(NAMED.format("margin")))
+    assert (finding["code"], finding["value"]) == (
+        codes.ASSISTANTS_METRIC_BY_NAME,
+        "margin",
+    )
+
+
+def test_a_name_kept_in_a_variable_is_read(sample_project: Path) -> None:
+    path = sample_project / POLICY
+    path.write_text(
+        path.read_text().replace(
+            "  rules:",
+            "  variables:\n    local:\n"
+            "      withheld: R.attr.name == 'total_net_sales_excl_vat'\n  rules:",
+        )
+    )
+    found = rule(sample_project, deny("V.withheld"))
+    assert [f["code"] for f in found] == [codes.ASSISTANTS_METRIC_BY_NAME]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        deny('R.attr.kind == "policy_tag" && R.attr.name == "margin"'),
+        deny('R.attr.kind == "dataset" && R.attr.name == "ecommerce_sales"'),
+        deny('R.attr.name == "ecommerce_sales"'),
+        deny('R.attr.app == "payroll"', "look, ask"),
+        # Who owns a metric is a change to it, and no number.
+        deny(NAMED.format("total_net_sales_excl_vat"), "ask"),
+        "    - {actions: [ask], effect: EFFECT_DENY, roles: [support]}\n",
+    ],
+)
+def test_the_rules_of_the_spec_pass(sample_project: Path, text: str) -> None:
+    assert rule(sample_project, text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "    - {actions: [look], effect: EFFECT_ALLOW, roles: [support]}\n",
+        "    - {actions: ['*'], effect: EFFECT_ALLOW, roles: ['*']}\n",
+        deny('R.attr.app == "payroll"', "look, ask", "EFFECT_ALLOW"),
+    ],
+)
+def test_an_allow_the_default_covers_is_warned_about(
+    sample_project: Path, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    (finding,) = rule(sample_project, text)
+    assert finding["code"] == codes.ASSISTANTS_ALLOW_WITHOUT_EFFECT
+    assert finding["severity"] == "warning"
+    assert finding["field"] == "resourcePolicy.rules.1.effect"
+    assert "EFFECT_DENY" in str(finding["suggestion"])
+    assert main([str(sample_project / "stack.yml")]) == 0
+    assert codes.ASSISTANTS_ALLOW_WITHOUT_EFFECT in capsys.readouterr().out
+
+
+def test_allows_that_stand_in_for_the_default_are_not(sample_project: Path) -> None:
+    path = sample_project / POLICY
+    path.write_text(
+        path.read_text().replace("- actions: [look, ask]", "- actions: [look]")
+    )
+    text = "    - {actions: [ask], effect: EFFECT_ALLOW, roles: [buyer]}\n"
+    assert rule(sample_project, text) == []
+
+
+@pytest.mark.parametrize(
+    ("condition", "value"),
+    [
+        ('R.attr.client == "claude"', "claude"),
+        ("'claude' != request.resource.attr.client", "claude"),
+        ('!(R.attr.client in ["portal", "claude"])', "claude"),
+        ('R.attr["client"] == "claude"', "claude"),
+        ('R.attr.client == "mb"', "mb"),
+        ('R.attr.client.startsWith("por")', 'R.attr.client.startsWith("por")'),
+        ("R.attr.client in P.attr.clients", "R.attr.client in P.attr.clients"),
+        ('R.attr.client == "por" + "tal"', 'R.attr.client == "por" + "tal"'),
+    ],
+)
+def test_a_client_nobody_registered_is_refused(
+    sample_project: Path, condition: str, value: str
+) -> None:
+    declare(sample_project)
+    (finding,) = rule(sample_project, deny(condition))
+    assert (finding["code"], finding["value"]) == (
+        codes.ASSISTANTS_CLIENT_UNPROVEN,
+        value,
+    )
+    assert "severity" not in finding
+    assert '"portal"' in str(finding["suggestion"])
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        'R.attr.client == "portal"',
+        'R.attr.client != "portal"',
+        'R.attr.client in ["portal", ""]',
+        'R.attr.client == ""',
+    ],
+)
+def test_a_declared_client_and_all_the_others_pass(
+    sample_project: Path, condition: str
+) -> None:
+    declare(sample_project)
+    assert rule(sample_project, deny(condition)) == []
+
+
+def declare(root: Path) -> None:
+    (root / "access/apps.yml").write_text(
+        "apps:\n  - name: portal\n"
+        "    redirect_uris: [https://portal.example.com/callback]\n"
+        "    scopes: [metrics:read]\n"
+    )
+
+
+def test_it_knows_the_kinds_the_api_asks_about(repo_root: Path) -> None:
+    source = (repo_root / "apps/api/src/access/assistant-ceiling.ts").read_text()
+    levels = source.split("export const LEVELS", 1)[1].split("\n};", 1)[0]
+    assert set(re.findall(r"^  (\w+): \{", levels, re.MULTILINE)) == KINDS

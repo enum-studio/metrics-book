@@ -24,7 +24,13 @@ from metrics_book.output.dry_run import (
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Result, emit, filesystem, refusing
 from metrics_book.project import ProjectError, find_root
-from metrics_book.upgrade import UpgradeOutcome, apply_upgrade, plan_upgrade
+from metrics_book.upgrade import (
+    ASSISTANT_POLICIES,
+    SECRET_POLICIES,
+    UpgradeOutcome,
+    apply_upgrade,
+    plan_upgrade,
+)
 from metrics_book.upgrade.files import interruptions, write_changes
 from metrics_book.upgrade.migrations import MIGRATIONS
 
@@ -227,6 +233,10 @@ def command(
     closed. A shallow clone gets nothing either, since its history cannot tell: run
     the upgrade in a full one. policies_missing lists the two when the project is
     left without any: mb access policies sync adds them.
+    A project without a policy for assistants gets assistant.yaml and its test,
+    listed in policies_added too. As shipped it takes nothing from anybody. A
+    project that has one under any name keeps it, and one that deleted it gets it
+    back, since mb check refuses a project without it: close it with EFFECT_DENY.
     A project with no CODEOWNERS gets .github/CODEOWNERS. One with a file there,
     in its root or in docs/ keeps it, and missing owners of folders it holds go
     into the one GitHub reads, the first of those three. codeowners_files lists
@@ -276,12 +286,22 @@ def command(
         migration = chain.get(report.get("from_format"))
         lines = migration.describe(report) if migration else []
         text += "".join(f"\n{line}" for line in lines)
-    if added := result.details.get("policies_added"):
-        assert isinstance(added, list)
-        text += (
-            f"\nAdded {', '.join(added)}: once this is deployed, admins can open the "
-            "Secrets section, where values never show."
-        )
+    added = result.details.get("policies_added")
+    assert isinstance(added, list | None)
+    for policies, meaning in (
+        (
+            SECRET_POLICIES,
+            "once this is deployed, admins can open the Secrets section, where "
+            "values never show.",
+        ),
+        (
+            ASSISTANT_POLICIES,
+            "what a person's assistant may do, for you to narrow. As it stands it "
+            "takes nothing from anybody.",
+        ),
+    ):
+        if written := [each for each in added or () if each in policies]:
+            text += f"\nAdded {', '.join(written)}: {meaning}"
     if result.details.get("policies_missing"):
         text += (
             "\nThis project has no policy for the Secrets section, so nobody can open "

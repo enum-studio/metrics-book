@@ -142,6 +142,10 @@ and add a line under Changes. Do not delete the row.
 | `apps.view_key` | current |
 | `apps.view_limit` | current |
 | `apps.view_takes` | current |
+| `assistants.allow_without_effect` | current |
+| `assistants.client_unproven` | current |
+| `assistants.metric_by_name` | current |
+| `assistants.policies_outdated` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |

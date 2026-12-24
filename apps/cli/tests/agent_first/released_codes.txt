@@ -213,6 +213,10 @@ areas.metric_domain
 areas.unknown_domain
 areas.unknown_metric
 asset_conflict
+assistants.allow_without_effect
+assistants.client_unproven
+assistants.metric_by_name
+assistants.policies_outdated
 auth.config
 auth.denied
 auth.expired

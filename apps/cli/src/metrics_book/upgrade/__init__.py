@@ -55,6 +55,13 @@ SECRET_POLICIES = (
     "access/policies/secret_readers.yaml",
     "access/tests/secret_test.yaml",
 )
+# The ceiling on what a person's assistant may do, which takes nothing away as
+# shipped (docs/decisions/access.md). A project from before it has no rule for one,
+# so Cerbos would refuse every connector, mb and personal api key.
+ASSISTANT_POLICIES = (
+    "access/policies/assistant.yaml",
+    "access/tests/assistant_test.yaml",
+)
 # What a change to can give a role a right, send a token somewhere or run for
 # everyone, so mb upgrade gives each one a project holds an owner.
 OWNED_WHEN_HELD = (
@@ -134,11 +141,12 @@ def project_macro_files(root: Path) -> list[Path]:
     return sorted(found)
 
 
-def has_secret_policy(root: Path) -> bool:
-    """Whether a policy file of any name holds the rules for secrets or the
-    secret_readers roles. One that cannot be read here may hold them, so it counts:
-    nothing is written beside it. That is a file that does not parse, which mb
-    check refuses, and a link out of the project, which the staged copy breaks."""
+def holds_policy(root: Path, *wanted: tuple[str, str, str]) -> bool:
+    """Whether a policy file of any name holds one of the wanted, each the kind of
+    policy, the field that names it and its name. One that cannot be read here may
+    hold them, so it counts: nothing is written beside it. That is a file that does
+    not parse, which mb check refuses, and a link out of the project, which the
+    staged copy breaks."""
     for path in sorted((root / "access/policies").rglob("*")):
         if path.suffix not in (".yaml", ".yml", ".json"):
             continue
@@ -150,14 +158,20 @@ def has_secret_policy(root: Path) -> bool:
             document = parse_yaml(path.name, path.read_text(newline=""))
         except (ProjectError, OSError, UnicodeError):
             return True
-        for key, field, name in (
-            ("resourcePolicy", "resource", "secret"),
-            ("derivedRoles", "name", "secret_readers"),
-        ):
+        for key, field, name in wanted:
             policy = document.get(key) if isinstance(document, dict) else None
             if isinstance(policy, dict) and policy.get(field) == name:
                 return True
     return False
+
+
+def has_secret_policy(root: Path) -> bool:
+    """Whether the project has the rules for secrets or the secret_readers roles."""
+    return holds_policy(
+        root,
+        ("resourcePolicy", "resource", "secret"),
+        ("derivedRoles", "name", "secret_readers"),
+    )
 
 
 def add_secret_policies(root: Path) -> tuple[str, ...]:
@@ -175,6 +189,25 @@ def add_secret_policies(root: Path) -> tuple[str, ...]:
         ensure_inside(root, root / relative)
         write_file(root / relative, shipped[relative])
     return SECRET_POLICIES
+
+
+def add_assistant_policies(root: Path) -> tuple[str, ...]:
+    """Writes the ceiling on assistants and its test into a project that has no
+    policy for it, also one that deleted it: a project closes it with EFFECT_DENY,
+    and mb check refuses one without it. A file of the project's own is kept."""
+    if not (root / "access/policies").is_dir() or holds_policy(
+        root, ("resourcePolicy", "resource", "assistant")
+    ):
+        return ()
+    shipped = access_files()
+    added = []
+    for relative in ASSISTANT_POLICIES:
+        if os.path.lexists(root / relative):
+            continue
+        ensure_inside(root, root / relative)
+        write_file(root / relative, shipped[relative])
+        added.append(relative)
+    return tuple(added)
 
 
 def _holds(path: Path) -> bool:
@@ -618,7 +651,7 @@ def apply_upgrade(
     return UpgradeOutcome(
         tuple(kept),
         tuple(migrated),
-        added,
+        (*added, *add_assistant_policies(root)),
         () if present or added else SECRET_POLICIES[:2],
         owner_files if len(owner_files) > 1 else (),
     )

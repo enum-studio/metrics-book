@@ -1,0 +1,78 @@
+name: AssistantCeiling
+description: As shipped, the ceiling takes nothing from anybody's assistant. A rule this project adds to assistant.yaml is proven here.
+principals:
+  buyer:
+    id: buyer
+    roles: [viewer, buyer]
+    attr: { principal_kind: person, via: assistant }
+  no_roles_named:
+    id: no_roles_named
+    roles: [member]
+    attr: { principal_kind: person, via: api }
+resources:
+  dataset:
+    kind: assistant
+    id: dataset:ecommerce_sales:query
+    attr:
+      kind: dataset
+      name: ecommerce_sales
+      app: ""
+      does: ""
+      tags: ["domain:sales"]
+      level: ""
+      client: ""
+  page:
+    kind: assistant
+    id: page:page:sales/overview:view
+    attr:
+      kind: page
+      name: sales/overview
+      app: ""
+      does: ""
+      tags: []
+      level: ""
+      client: ""
+  tagged_column:
+    kind: assistant
+    id: policy_tag:pii:unmask
+    attr:
+      kind: policy_tag
+      name: pii
+      app: ""
+      does: ""
+      tags: [pii]
+      level: ""
+      client: ""
+  action:
+    kind: assistant
+    id: action:approve_order:run
+    attr:
+      kind: action
+      name: approve_order
+      app: purchasing
+      does: update
+      tags: []
+      level: ""
+      client: portal
+tests:
+  - name: An assistant may look at and ask for whatever its person may
+    input:
+      principals: [buyer, no_roles_named, admin]
+      resources: [dataset, page, tagged_column, action]
+      actions: [look, ask]
+    expected:
+      - principals: [buyer, no_roles_named, admin]
+        resources: [dataset, page, tagged_column, action]
+        actions:
+          look: EFFECT_ALLOW
+          ask: EFFECT_ALLOW
+  - name: What is neither look nor ask is refused
+    input:
+      principals: [buyer, admin]
+      resources: [dataset, action]
+      actions: [run]
+    expected:
+      - principals: [buyer, admin]
+        resources: [dataset, action]
+        actions:
+          run: EFFECT_DENY

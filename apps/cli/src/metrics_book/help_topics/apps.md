@@ -690,6 +690,21 @@ Cerbos decides with three policies: `app` (`open`), `app_permission` (`hold`) an
 `app_service` (`set_work`, `list_people`, `read`). A project from before them
 runs `mb access policies sync`; without them every app is denied.
 
+A person's assistant is asked about once more, with a fourth, `assistant`
+(`access/policies/assistant.yaml`): `look` for what reads, `ask` for what changes
+something. An assistant is a connector, `mb`, a personal api key and a frontend of
+`access/apps.yml` that does not say `used_directly: true`. Both answers must be yes, so
+a rule there only takes away. To keep an app from every assistant, under the shipped rule:
+
+    - {actions: [look, ask], effect: EFFECT_DENY, roles: ["*"],
+       condition: {match: {expr: R.attr.app == "payroll"}}}
+
+`mb check` refuses a rule that withholds a metric by its name
+(`assistants.metric_by_name`: tag its columns), one about a client nobody declared
+(`assistants.client_unproven`) and a project without the file
+(`assistants.policies_outdated`: `mb upgrade` adds it). It warns about a second
+`EFFECT_ALLOW`, which narrows nothing (`assistants.allow_without_effect`).
+
 `mb verify` lists which roles gain or lose a permission, what a permission
 covers and unmasks, and each other key of the file that changed, such as
 `origin` or `attributes`: for a pull request with `--permissions-from`, and after

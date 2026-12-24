@@ -50,7 +50,7 @@ FILE_CHECKS = (
     "anfra_validate anfra_config metric_values value_descriptions entity_keys "
     "palettes brand kit "
     "assignments_retired access_admin_guard anonymous_access declared_apps "
-    "app_files preview_attributes "
+    "app_files assistants preview_attributes "
     "agent_readonly_access labels domains_groups model_folder_readmes "
     "model_descriptions "
     "monitoring_config perf_rules sync_definitions python_packages "

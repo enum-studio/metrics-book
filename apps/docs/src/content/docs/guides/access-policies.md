@@ -54,6 +54,7 @@ Policies live in `access/policies/`. The defaults from `mb init` cover these res
 | `admin` | `manage_credentials`, `revoke_connection`, `read_audit`, `read_access`, `manage_access`, `impersonate` | The person's administrative permission |
 | `ops` | `read`, `queue`, `rollback`, `discard` | Operational read permission and person-only job permissions; `rollback` and `discard` are admin only |
 | `secret` | `open`, `list`, `hint` | The secret's `area`, `origin` and `containers`, never its name. People only |
+| `assistant` | `look`, `ask` | What a person's assistant is about to read or change. See [Limit what assistants may do](#limit-what-assistants-may-do) |
 
 In the default dataset policy, `viewer` reads tagged, unrestricted datasets. A role such as `finance_viewer` reads datasets tagged exactly `domain:finance`, including restricted ones. A dataset with missing or malformed tags is refused by these reader rules. `admin` has its own allow rule. CSV reads require `query`; there is no separate `export` action.
 
@@ -83,6 +84,49 @@ Admins keep their access, because `secret.yaml` names them beside each role. Che
 Someone who may list a secret also reads its description and the names of the pipelines, syncs or connections that use it. Service accounts, API keys, connectors, apps and an ordinary CLI login get nothing here, whatever the policy says. A person can grant `mb` one hour to [read the names they may list](/docs/guides/workspace-settings/#read-the-same-list-with-mb), and never the last four characters. Each read is in the audit log.
 
 To close Secrets to everyone, admins included, keep `secret.yaml` and change each effect in it to `EFFECT_DENY`. Change what `access/tests/secret_test.yaml` expects for an admin to `EFFECT_DENY` too. Deleting the files closes it too, and `mb upgrade` leaves it closed, but `mb access policies sync` writes every missing file back.
+
+## Limit what assistants may do
+
+A person who connects Claude or another assistant gives it their own access. `access/policies/assistant.yaml` is a ceiling on top: an assistant gets what its person may have and this file allows, never more. As shipped it allows everything the person may, so nothing changes until you narrow it.
+
+These count as an assistant: a connector, `mb`, any other OAuth client, a personal API key, and a frontend declared in `access/apps.yml` unless it says [`used_directly: true`](/docs/guides/build-your-own-frontend/#sign-each-person-in-as-a-declared-app). A person in their own browser does not, and neither does a service account, which has roles of its own.
+
+The action is `look` for what reads and `ask` for what changes something. Leave the shipped `EFFECT_ALLOW` rule where it is and add `EFFECT_DENY` rules under it. This keeps the columns tagged `margin` from everybody's assistant, and lets the assistants of the `support` role read but change nothing:
+
+```yaml
+    - actions: [look]
+      effect: EFFECT_DENY
+      roles: ["*"]
+      condition:
+        match:
+          expr: R.attr.kind == "policy_tag" && R.attr.name == "margin"
+    - actions: [ask]
+      effect: EFFECT_DENY
+      roles: [support]
+```
+
+A rule can read these, and each is always there, empty where it does not apply:
+
+| Attribute | Holds |
+|---|---|
+| `kind` | `dataset`, `page`, `report`, `policy_tag`, `metric`, `action`, `app`, `app_permission`, `app_service`, `record_type`, `team_alert`, `sync`, `secret`, `ops` or `admin` |
+| `name` | Its name as your project writes it, such as `ecommerce_sales` or `sales/overview` |
+| `app` | The app it belongs to |
+| `does` | What an action does, such as `read` or `update`. An action on a record leaves it empty until a press |
+| `tags` | A dataset's tags without its labels, and a policy tag's own name |
+| `level` | Always empty for now |
+| `client` | An app from `access/apps.yml`, by name. Empty for every other client, `mb` included |
+
+The person's roles and assigned values are there too, as `P.roles` and `P.attr`. A withheld dataset, page or report answers as one that does not exist. A withheld column is masked, and the answer says so, also in the CSV the assistant makes. Their own page still shows it.
+
+To withhold a metric, tag the columns it is worked out from. A rule on a metric's name would stop nobody who can work it out from other metrics, so `mb check` refuses it and names the columns. It also refuses:
+
+- a project without the file, since every assistant would then be refused. `mb upgrade` adds it.
+- a rule about a client that `access/apps.yml` does not declare, since any other client chooses its own name.
+
+It warns about a second `EFFECT_ALLOW`, which narrows nothing. Prove your own rule in `access/tests/assistant_test.yaml`.
+
+An alert an assistant makes is checked when it is made. Its messages go to the person later, with the person's own rights.
 
 ## Write a rule for one action
 
