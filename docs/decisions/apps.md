@@ -72,8 +72,12 @@ accepts is checked and not run.
 - **`APP_ORIGINS` replaces an app's origin where the catalog is loaded.** Everything after
   reads one origin: the token's audience, the policy, the shell and the version. The
   operator sets it, and it passes the rules of the file.
-- **One audit row per token, for now.** One per visit needs the table `app_visit`, and a
-  migration. `recordVisit` in `apps/api/src/services/apps.ts` is where it will be asked.
+- **One audit row when a person opens an app, and one when what they hold changes** (`open_app`,
+  `app_permissions_changed`), not one for each token. `app_visit_record` writes the visit and its
+  row in one transaction before the token is signed. The key of a visit has the person, since the
+  browser makes its id, and the part, since each part or view has permissions of its own: a page
+  with two parts would otherwise change its permissions with every token. The visits are in no
+  backup. A refused token still has a row each time, bounded by the tokens a minute.
 - **`/apps/*` is the section `apps`, apart from `pages`.** A project can have its own apps in
   our navigation and none of our pages. Off means no entry, no card, 404 and no token.
 - **A name nobody may open costs what an unknown one does.** Each token asks Cerbos about
@@ -124,6 +128,31 @@ accepts is checked and not run.
   an app from a machine by surprise.
 - **Record reads have a limit a person, 600 a minute.** The web app's own pages share it: one
   chart with notes is one read. It is counted as the tokens are.
+
+## An app's own session
+
+- **The cookie is the newest token** (`session` and `mb.session` of `@metrics-book/app`). An app that
+  draws its pages on its server cannot send a header with a link, so it needs a cookie. Holding the
+  token there needs no secret of the app's, no store and nothing new signed, and a right is never
+  older than the token. Stops being right when a token no longer fits in a cookie, 4 KB: the browser
+  then keeps none, and the page goes on with the header.
+- **Two minutes, decided by the maintainer on 24 December 2026.** It is 90 seconds and the 30 of
+  leeway from when the token was made. The page trades every 45 seconds, so one lost trade costs
+  nothing. It must not grow to hide a slow one.
+- **The browser drops it 90 seconds after the trade,** whatever the app server's clock says. The
+  server counts from when the token was made, so a kept copy ends as well.
+- **An `Origin` that is there must be the app's own, also on a read.** That is more than a change
+  needs. It costs a page of the app nothing, since a browser sends none with its reads, and it
+  closes a web socket, which is a GET.
+- **A page that was drawn for nobody is loaded again once,** as one drawn for someone else is. An
+  app that draws on its server has nothing to show before that. The page remembers in the tab's
+  storage that it did, so it cannot go round.
+- **A refusal ends the session and a fault does not.** The codes of a fault are listed in
+  `browser.ts`, so a code nobody thought of ends it.
+- **The shell tells the apps of a sign-out before it asks for it,** over a `BroadcastChannel`, since
+  the button stands on another screen than the app. Where the message is lost, the 2 minutes hold.
+- **The starter does not use it.** Its page asks for everything with `mb.fetch`, which is simpler and
+  is over within 90 seconds.
 
 ## Reads
 

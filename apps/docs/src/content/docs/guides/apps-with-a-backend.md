@@ -394,6 +394,33 @@ A refusal is 401 for the token, 403 for a permission and 503 when the public key
 
 A token lives one minute, and the check allows 30 seconds for clocks that differ. So a role you take away stops working in the app within 90 seconds.
 
+### When your server draws the pages
+
+A link, a form or a picture cannot carry a token. An app that draws its pages on its server, or that has a sign-in of its own today, keeps the person signed in with a cookie instead. Answer one path with `session`:
+
+```ts
+const { person, session } = metricsBook({ stack, origin });
+
+if (new URL(request.url).pathname === "/metrics-book/session")
+  return session(request);
+```
+
+Start it in the page, and show nothing before it is ready:
+
+```ts
+const mb = connect({ stack: "https://metrics.example.com" });
+const { held } = await mb.session("/metrics-book/session").ready;
+document.body.hidden = false; // the server sends <body hidden>
+```
+
+`person` and `need` stay as they are: `person` takes the token or the cookie. The cookie is the newest token, and the page trades a new one every 45 seconds while it is in use. What a person can do is always what the newest token says. A role you take away stops working within two minutes, and signing out of Metrics Book ends the session at once.
+
+- `held` is false where the browser keeps no cookie in a frame. Use `mb.fetch` there: it always sends a token.
+- Send the pages with `Cache-Control: no-store`, and change nothing on a GET.
+- Ask for a person's numbers in a call of `mb.fetch`: Metrics Book reads with a token of the last minute alone.
+
+An app whose page asks for everything with `mb.fetch` needs no session. The starter has none. [The package's README](https://github.com/enum-studio/metrics-book/tree/main/packages/app#keep-the-person-signed-in) has the rest.
+
 ### In Python
 
 The same check, with [PyJWT](https://pyjwt.readthedocs.io/) 2.15.1 or later (`pip install "pyjwt[crypto]"`):
@@ -476,6 +503,8 @@ def need(claims, permission):
 ### In any other language
 
 [`vectors.json`](https://github.com/enum-studio/metrics-book/blob/main/packages/app/vectors.json) in `@metrics-book/app` holds public test keys and tokens, one for each way a token can be wrong. A token is its three `parts` joined with a dot. Give your check the file's `keys`, `stack` and `origin`, and test that it accepts exactly those marked `valid`. The file needs no clock set. The Python above and the package both pass it.
+
+A server that keeps a session takes the same token from the cookie `__Host-mb_app`, for less than 120 seconds after its `iat`, whatever its `exp` says. Anything but GET and HEAD needs your own origin in `Origin`, and a token in the header always wins. The file's `cookies` hold one request each: set the clock to its `now`, and take it exactly where it is `valid`.
 
 ## Say what the app knows
 
