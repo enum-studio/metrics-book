@@ -1145,7 +1145,16 @@ describe("reading a new block", () => {
         ]);
         const cookie = await signIn(claude, ["viewer"]);
         const me = await idOf(cookie);
-        const audited = await queryRows(me);
+        // A metric left off the list writes a query row of its own, with the
+        // masking refusal as its status: only the others are queries that ran.
+        const ran = async () =>
+          (
+            await migrator.query<{ n: string }>(
+              "select count(*)::text as n from audit_event e where row_to_json(e)::text like $1 and action='query' and coalesce(status,'') not like 'masked_field%'",
+              [`%${me}%`],
+            )
+          ).rows[0]?.n;
+        const audited = await ran();
         const read = (over: Record<string, unknown>) =>
           post(claude, "/ask/read", selection({ ...overYear, ...over }), {
             cookie,
@@ -1155,7 +1164,7 @@ describe("reading a new block", () => {
           expect(await response.json()).toMatchObject({
             error: "ask_in_search.not_a_block",
           });
-          expect(await queryRows(me)).toBe(audited);
+          expect(await ran()).toBe(audited);
         };
         // The tagged field, forged into each place a selection holds a field.
         for (const forged of [
@@ -1186,6 +1195,8 @@ describe("reading a new block", () => {
         } else {
           expect(errors).toEqual([]);
           expect(answered).not.toEqual([]);
+          // The count sees a query that ran.
+          expect(await ran()).not.toBe(audited);
           expect(JSON.stringify(answered)).not.toContain("masked_fields");
         }
       } finally {
