@@ -326,3 +326,65 @@ def test_the_build_keeps_fill_as_written_and_refuses_what_check_does(
     with pytest.raises(RefusalError) as refusal:
         page_catalog_json(project)
     assert [each.code for each in refusal.value.refusals] == [codes.PAGES_APP_ACTION]
+
+
+def tag_country(root: Path) -> None:
+    """partners.country carries a policy tag, and so does a metric that reads it."""
+    (root / "access").mkdir(exist_ok=True)
+    pii = {
+        "description": "Names a person.",
+        "applies_when": "The value names a person.",
+        "examples": ["a name"],
+        "mask": "null",
+        "aggregates": "allowed",
+    }
+    (root / "access/policy_tags.yml").write_text(yaml.safe_dump({"tags": {"pii": pii}}))
+    model = root / "semantic/models/partners.aml"
+    model.write_text(
+        model.read_text()
+        .replace(
+            "dimension country { type: 'text' }",
+            "@tag('policy:pii') dimension country { type: 'text' }",
+        )
+        .replace(
+            "metric number_of_partners { type: 'number' } }",
+            "metric number_of_partners { type: 'number' } "
+            "@tag('domain:sales.partners') metric countries { type: 'number' "
+            "definition: @aql count(partners.country) ;; } }",
+        )
+    )
+
+
+@pytest.mark.parametrize("column", ["partners.country", "countries"])
+def test_a_tagged_column_fills_only_where_the_operation_unmasks_it(
+    project: Path, column: str
+) -> None:
+    tag_country(project)
+    write_fill(project, {ACTION: {"text": column}}, columns=[column])
+    [found] = refused(project)
+    assert found.field == f"sections.0.blocks.0.table.fill.{ACTION}.text"
+    assert "is tagged pii" in str(found.rule)
+    assert "unmask: [pii]" in str(found.suggestion)
+    with pytest.raises(RefusalError):
+        page_catalog_json(project)
+
+    operations = APP["operations"]
+    unmasked = {**operations["pause_partner"], "unmask": ["pii"]}
+    (project / "apps/purchasing.yml").write_text(
+        yaml.safe_dump(APP | {"operations": operations | {"pause_partner": unmasked}})
+    )
+    assert refused(project) == []
+
+
+def test_a_metric_of_another_dataset_is_no_column_of_the_table(project: Path) -> None:
+    model = project / "semantic/models/partners.aml"
+    model.write_text(
+        model.read_text() + " Dataset web { models: [partners] "
+        "@tag('domain:sales.partners') metric number_of_partners { type: 'number' } }"
+    )
+    columns = [{"metric": "sales.number_of_partners"}]
+    write_fill(project, {ACTION: {"size": "sales.number_of_partners"}}, columns=columns)
+    assert refused(project) == []
+    write_fill(project, {ACTION: {"size": "web.number_of_partners"}}, columns=columns)
+    [found] = refused(project)
+    assert "is no column of this table" in str(found.rule)

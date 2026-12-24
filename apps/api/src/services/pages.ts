@@ -74,7 +74,7 @@ import { ServiceError } from "./service-error.js";
 import { openApps, servedApps, shellApp, shellAppEntry } from "./apps.js";
 import { pausedNames } from "./pauses.js";
 import { liveColumns, type LiveColumns } from "./live-columns.js";
-import { heldActions, heldOpens } from "./part-keys.js";
+import { heldActions, heldFill, heldOpens } from "./part-keys.js";
 import { frontPagePaths, shellParts } from "./shell-parts.js";
 import {
   authorizeEach,
@@ -1783,21 +1783,26 @@ export function createPageService({
           );
           // The answer a missing page gets, after the same reads.
           if (!shown) throw notFound("page_not_found");
-          const sections = namedFigures(
-            mode === "display"
-              ? await heldOpens(
-                  { pool, authorizer, logger },
-                  principal,
-                  servedApps(pages),
-                  visible,
-                )
-              : visible,
-            labels,
-          );
           const offered = offeredActions(
             pages.actions,
             actionDecisions,
             visibleEntities,
+          );
+          const sections = namedFigures(
+            mode === "display"
+              ? await heldFill(
+                  { pool, authorizer, logger },
+                  principal,
+                  offered,
+                  await heldOpens(
+                    { pool, authorizer, logger },
+                    principal,
+                    servedApps(pages),
+                    visible,
+                  ),
+                )
+              : visible,
+            labels,
           );
           const keysHeld =
             mode === "display"

@@ -472,9 +472,17 @@ confirm: true
       column that is not numeric. A table with a breakdown offers no action at all.
     - A column masked or withheld for this person, or empty on the row, leaves its field empty,
       never with the masked value. So does a value a `choice` field does not list, or a `date`
-      field's value that is not a plain date. A number stands as the row holds it.
+      field's value that is not a plain date. A number stands as the row holds it, so a
+      percentage fills as its ratio, and a `number` field stays empty where `Number()` would
+      round the value.
+    - A tagged column, dimension or metric, needs `unmask`: every tag it carries under the
+      operation's list, as for the key. `mb check` and `mb build` refuse the column
+      otherwise. The page's answer asks again with the tags the column carries now and whether
+      this person sees them in the clear, and leaves the field out of `fill` where not, or
+      where it cannot tell. In a project with policy tags a metric cannot be told between a
+      served run and the catalog's sync of it, so it is left out for that time.
     - The values are taken when the panel opens. A later read of the table changes nothing.
-    - Where the row was read before a data load the page knows of, also one that lands while
+    - Where the row was read before a data load or a rebuild the page knows of, also one that lands while
       the panel is open, the panel says "Filled from the row, as of" the time of the read.
     - Without `fill`, the row gives its key alone. Assistants follow with D14.
 - **The permission is the operation's own,** named in the app's file. The action has no

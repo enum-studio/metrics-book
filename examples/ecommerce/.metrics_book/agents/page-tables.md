@@ -228,7 +228,8 @@ never offer one. The row says why where its key is masked or the app is paused.
 row: by action, then field, a column as `columns` names it, never matched by name. The
 person may change each, and the api takes what is posted. A masked or empty value leaves
 the field empty. Only a plain metric or dimension column fills, never a bool field, and a
-number field takes a numeric one (`pages.app_action`).
+number field takes a numeric one (`pages.app_action`). A tagged column needs every tag
+under the operation's `unmask` in the app's file, or `mb check` refuses it.
 
 `breakdown: orders.city` lets a reader open a row and see its values of a finer
 dimension under it, with the same columns. In a list of `rows` it goes in the

@@ -1437,7 +1437,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 ## Changes
 
 - 2026-12-24: `pages.app_action` also refuses a table's `fill` that a row cannot give an app
-  action's field, such as a live column or a number field fed by text.
+  action's field, such as a live column, a number field fed by text or a tagged column the
+  operation does not unmask.
 - 2026-12-24: `actions.key_held` added: the key of a governed row may not leave for an app,
   since its column has a policy tag that the operation does not unmask or that the person
   sees masked. `pages.app_action` now refuses an action on an app's operation only where the

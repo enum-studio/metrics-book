@@ -736,12 +736,17 @@ of an app in `apps/` (`mb help apps`, "A write that matters").
   names it. Nothing is matched by name. The person sees each value and may change it, and
   the api takes what is posted, as for a typed field. A column masked for the person or empty
   on the row leaves the field empty, as does a value a `choice` field does not list or a
-  `date` field's value that is not a plain date. The values are taken when the panel opens.
-  When data has loaded since the row was read, the panel says as of when it was. `mb check`
+  `date` field's value that is not a plain date, and a `number` field's value that would be
+  rounded on the way. A number fills as the row holds it, so a percentage fills as its ratio:
+  a cell that shows 12.3% fills 0.123. A column with a policy tag, dimension or metric, fills
+  only where the operation's `unmask` names every one of its tags and the person sees them in
+  the clear; a tag added by a later run counts too, and the field then opens empty. The values
+  are taken when the panel opens. When data has loaded or been rebuilt since the row was
+  read, the panel says as of when it was. `mb check`
   and `mb build` refuse an action not in `actions`, a field the action does not declare, a
   `bool`, a `number` fed by something not numeric, and a column that is live, a change, a
-  record, limited by `where`, the row's key, named twice or given several values for one row
-  by `segments` (`pages.app_action`).
+  record, limited by `where`, the row's key, named twice, given several values for one row
+  by `segments`, or tagged beyond the operation's `unmask` (`pages.app_action`).
 - With an `entity`, each press is held to the rows the person may see, from the app's own page
   and `mb actions run` too, and they need the right to query the entity's datasets. A key
   column with a policy tag leaves only where the operation's `unmask` names the tag and the

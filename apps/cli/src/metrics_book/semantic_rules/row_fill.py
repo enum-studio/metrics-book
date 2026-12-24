@@ -1,7 +1,8 @@
 """A table's `fill`: what an app action's fields start from on the pressed row
 (docs/specs/2026-12-23-apps-and-their-contracts.md, D5). Each field names one
 column, never matched by name, and only a column that holds one plain value for
-the row."""
+the row. A tagged column leaves for the app only where the action's operation
+lists every one of its tags under `unmask`, as a key does."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from difflib import get_close_matches
@@ -23,6 +24,11 @@ class Columns(NamedTuple):
     rows_named: Mapping[str, Sequence[str]]
     # Whether a row of the first model has one value of the second's fields.
     one_per_row: Callable[[str, str], bool]
+    # The policy tags of a `model.field`, and of a dataset's metric.
+    dimension_tags: Callable[[str], Collection[str]]
+    metric_tags: Callable[[str, str], Collection[str]]
+    # An app's operation, and the tags it lists under `unmask`.
+    unmask: Callable[[str, str], Collection[str]]
 
 
 def fill_problems(
@@ -74,7 +80,14 @@ def fill_problems(
         }
         for field, column in fields.items():
             if problem := _field_problem(
-                action, field, column, declared, inputs, rows, known
+                action,
+                app_actions[action]["target"],
+                field,
+                column,
+                declared,
+                inputs,
+                rows,
+                known,
             ):
                 found.append(((action, field), column, *problem))
     return found
@@ -82,6 +95,7 @@ def fill_problems(
 
 def _field_problem(
     action: str,
+    target: Mapping[str, Any],
     field: str,
     ref: str,
     declared: Mapping[str, str | None],
@@ -109,14 +123,22 @@ def _field_problem(
 
     columns = [_column(entry, known) for entry in inputs.get("columns", [])]
 
+    def metric_of(name: str, entry: Mapping[str, Any]) -> tuple[str, str]:
+        """A metric column's own dataset, and its name."""
+        dataset, _, metric = name.rpartition(".")
+        holders = known.metric_datasets.get(metric, ())
+        return (
+            dataset or str(entry.get("dataset") or min(holders, default="")),
+            metric,
+        )
+
     def names(column: tuple[str, str, Mapping[str, Any]]) -> bool:
-        shape, name, _ = column
+        shape, name, entry = column
         if shape != "metric":
             return name == ref
         dataset, dot, metric = ref.rpartition(".")
-        return metric == name.rpartition(".")[2] and (
-            not dot or dataset in known.metric_datasets.get(metric, ())
-        )
+        own, held = metric_of(name, entry)
+        return metric == held and (not dot or dataset == own)
 
     matches = [column for column in columns if names(column)]
     or_drop = f"or {drop[0].lower()}{drop[1:]}"
@@ -164,15 +186,25 @@ def _field_problem(
         if shape == "dimension":
             column_type = known.dimension_types.get(qualified(name))
         else:
-            dataset, _, metric = name.rpartition(".")
-            holders = known.metric_datasets.get(metric, ())
-            dataset = dataset or str(entry.get("dataset") or min(holders, default=""))
-            column_type = known.metric_types.get((dataset, metric))
+            column_type = known.metric_types.get(metric_of(name, entry))
         if column_type != "number":
             return (
                 f"{field} is a number, and {ref} is not numeric",
                 f"Name a numeric column, {or_drop}",
             )
+    app, operation = str(target.get("app")), str(target.get("operation"))
+    carried = set(
+        known.dimension_tags(qualified(name))
+        if shape == "dimension"
+        else known.metric_tags(*metric_of(name, entry))
+    )
+    if carried - set(known.unmask(app, operation)):
+        tags = ", ".join(sorted(carried))
+        return (
+            f"{ref} is tagged {tags}, and its value would leave for the app",
+            f"Add unmask: [{tags}] to operations.{operation} in apps/{app}.yml "
+            f"so the person's own right decides, {or_drop}",
+        )
     return None
 
 

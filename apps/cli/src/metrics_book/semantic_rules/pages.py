@@ -457,6 +457,20 @@ def check_pages(
     def view_tags(dimension: str) -> set[str]:
         return view_facts().dimension_tags(dimension)
 
+    def metric_tags(dataset: str, metric: str) -> set[str]:
+        facts = view_facts()
+        return {
+            tag
+            for field, block in facts.metrics(metric)
+            if block.name == dataset
+            for read in facts.reads(field, block)
+            for tag in read.tags
+        }
+
+    def operation_unmask(app: str, operation: str) -> list[str]:
+        written = (live_apps(home) or {}).get(app, {}).get("operations", {})
+        return list(written.get(operation, {}).get("unmask", []))
+
     files = {
         kind: {p.stem for p in definition_inputs(home, kind)}
         for kind in ("records", "actions", "alerts")
@@ -475,6 +489,9 @@ def check_pages(
         {name: field.type for name, field in dimension_fields.items()},
         rows_named,
         table_breakdowns.one_per_row,
+        view_tags,
+        metric_tags,
+        operation_unmask,
     )
     tree_roots = set()
     edge_parents: dict[str, set[str]] = {"sum": set(), "product": set()}
