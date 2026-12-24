@@ -8,9 +8,10 @@ from typing import Any
 
 import pytest
 from typer.testing import CliRunner
-from verify_support import ORIGIN, SHA, Api
+from verify_support import OLD_RUN, ORIGIN, SHA, Api
 
 from metrics_book.cli import app
+from metrics_book.output import codes
 from metrics_book.verify.app_permissions import permission_changes, permission_lines
 
 APP = """label: Purchasing
@@ -31,6 +32,11 @@ EDIT_BY_BUYER = EDIT.replace("[finance_lead]", "[buyer, finance_lead]")
 APPROVE = (
     "  approve: {label: Approve orders, sensitive: true, roles: [buyer], "
     "policy: own_desk}\n"
+)
+NO_CHANGE = "No role gains or loses a permission"
+CANCEL = (
+    "operations:\n  cancel_order: {{path: /cancel, object: order, "
+    "permission: {permission}{unmask}}}\n"
 )
 
 
@@ -64,8 +70,9 @@ class Project:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
 
-    def app(self, *permissions: str, name: str = "purchasing") -> None:
-        self.write(f"apps/{name}.yml", APP.format(permissions="".join(permissions)))
+    def app(self, *permissions: str, name: str = "purchasing", more: str = "") -> None:
+        text = APP.format(permissions="".join(permissions)) + more
+        self.write(f"apps/{name}.yml", text)
 
     def commit(self) -> str:
         self.git("add", "--all")
@@ -103,13 +110,18 @@ def test_roles_gain_and_lose_what_the_app_files_give(project: Project) -> None:
     lines = permission_lines(report)
     assert (
         "  buyer gains: Approve orders (Purchasing, sensitive), "
-        "as the policy own_desk narrows it" in lines
+        "as the policy own_desk narrows it [purchasing.approve]" in lines
     )
     assert (
         "  buyer gains: Create and change purchase orders "
-        "(Purchasing, changes something)" in lines
+        "(Purchasing, changes something) [purchasing.edit_orders]" in lines
     )
-    assert "  viewer loses: See purchase orders (Purchasing)" in lines
+    assert (
+        "  viewer loses: See purchase orders (Purchasing) [purchasing.see_orders]"
+        in lines
+    )
+    # What was not evaluated is read before what was.
+    assert lines[1].startswith("  Not evaluated: access/policies/actions/own_desk")
 
 
 def test_a_new_and_a_removed_app_are_listed_whole(project: Project) -> None:
@@ -137,22 +149,122 @@ def test_a_changed_policy_is_listed_where_no_role_changes(project: Project) -> N
     assert (report["gains"], report["losses"]) == ([], [])
     assert (
         "  Approve orders (Purchasing, sensitive): policy changed from own_desk "
-        "to none" in permission_lines(report)
+        "to none [purchasing.approve]" in permission_lines(report)
     )
 
 
-def test_a_file_that_does_not_read_claims_no_gain(project: Project) -> None:
-    project.write("apps/purchasing.yml", "label: [\n")
+def test_an_operation_moved_to_a_held_permission_is_listed(
+    project: Project,
+) -> None:
+    project.app(SEE, EDIT, more=CANCEL.format(permission="edit_orders", unmask=""))
     before = project.commit()
-    project.app(SEE, EDIT)
-    after = project.commit()
+    moved = CANCEL.format(permission="see_orders", unmask=", unmask: [personal]")
+    project.app(SEE, EDIT, more=moved)
+
+    report: dict[str, Any] = permission_changes(before, project.commit())
+
+    assert (report["gains"], report["losses"]) == ([], [])
+    lines = permission_lines(report)
+    assert (
+        "  See purchase orders (Purchasing), held by viewer: now covers "
+        "operations.cancel_order, unmasking personal [purchasing.see_orders]" in lines
+    )
+    assert (
+        "  Create and change purchase orders (Purchasing, changes something), "
+        "held by finance_lead: no longer covers operations.cancel_order "
+        "[purchasing.edit_orders]" in lines
+    )
+    assert not any(NO_CHANGE in line for line in lines)
+
+
+def test_words_marks_and_unmask_of_a_permission_are_listed(project: Project) -> None:
+    project.app(SEE, EDIT, more=CANCEL.format(permission="edit_orders", unmask=""))
+    before = project.commit()
+    changed = EDIT.replace("writes: true", "sensitive: true").replace(
+        "Create and change", "Change"
+    )
+    opened = CANCEL.format(permission="edit_orders", unmask=", unmask: [personal]")
+    project.app(SEE, changed, more=opened)
+
+    report: dict[str, Any] = permission_changes(before, project.commit())
+
+    assert (
+        "  Change purchase orders (Purchasing, sensitive), held by finance_lead: "
+        "operations.cancel_order unmasks personal, was nothing; was called "
+        '"Create and change purchase orders"; no longer marked as changing '
+        "something; now marked sensitive [purchasing.edit_orders]"
+    ) in permission_lines(report)
+
+
+@pytest.mark.parametrize("unread", ["earlier", "later"])
+def test_a_file_that_does_not_read_is_never_reported_as_unchanged(
+    project: Project, unread: str
+) -> None:
+    def state(broken: bool) -> str:
+        project.app(SEE)
+        if broken:
+            project.write("apps/purchasing.yml", "label: [\n")
+        return project.commit()
+
+    before, after = state(unread == "earlier"), state(unread == "later")
 
     report: dict[str, Any] = permission_changes(before, after)
 
+    assert (report["compared"], report["complete"]) == (True, False)
     assert (report["gains"], report["losses"]) == ([], [])
-    reason = f"apps/purchasing.yml does not read at {before[:12]}"
+    commit = before if unread == "earlier" else after
+    reason = f"apps/purchasing.yml does not read at {commit[:12]}"
     assert report["not_compared_apps"] == {"purchasing": reason}
-    assert f"  Unread: purchasing: {reason}" in permission_lines(report)
+    lines = permission_lines(report)
+    assert lines[1] == f"  Unread: purchasing: {reason}"
+    assert not any(NO_CHANGE in line for line in lines)
+    holds = [("viewer", "see_orders")] if unread == "earlier" else []
+    assert _rows(report, "holds") == holds
+
+
+def test_a_changed_policy_file_claims_only_what_the_app_files_give(
+    project: Project,
+) -> None:
+    project.app(SEE)
+    before = project.commit()
+    project.write("access/policies/actions/own_desk.yaml", "apiVersion: v1\n")
+
+    lines = permission_lines(permission_changes(before, project.commit()))
+
+    assert lines[1].startswith("  Not evaluated: ")
+    assert lines[2] == "  No file in apps/ gives or takes a role."
+    assert not any(NO_CHANGE in line for line in lines)
+
+
+@pytest.mark.parametrize("folder", ["no_stack_file", "link", "submodule"])
+def test_a_folder_that_cannot_be_compared_is_not_an_empty_one(
+    project: Project, folder: str
+) -> None:
+    project.app(SEE)
+    before = project.commit()
+    apps = project.root / "apps"
+    if folder == "no_stack_file":
+        (project.root / "stack.yml").unlink()
+        after = project.commit()
+        # The checkout is still the project's; only that commit is not.
+        project.write("stack.yml", "name: permissions_test\n")
+    else:
+        apps.rename(project.root / "elsewhere")
+        if folder == "link":
+            apps.symlink_to("elsewhere")
+            after = project.commit()
+        else:
+            project.git("add", "--all")
+            gitlink = f"160000,{before},project/apps"
+            project.git("update-index", "--add", "--cacheinfo", gitlink)
+            project.git("commit", "-q", "-m", "submodule")
+            after = project.git("rev-parse", "HEAD")
+
+    report: dict[str, Any] = permission_changes(before, after)
+
+    assert (report["compared"], report["complete"]) == (False, False)
+    expected = "stack.yml" if folder == "no_stack_file" else "not a folder"
+    assert expected in report["reason"]
 
 
 def test_a_project_with_no_apps_says_nothing(project: Project) -> None:
@@ -210,6 +322,7 @@ def test_verify_lists_them_whether_it_passes_or_not(
     )
     assert taken.exit_code == 0, taken.output
     api.git_sha = after
+    api.review_report["git_sha"] = after
     if moved:
         api.add("sales", ("2026-01-01", "200"))
 
@@ -224,10 +337,99 @@ def test_verify_lists_them_whether_it_passes_or_not(
 
     assert result.exit_code == int(moved), result.output
     if json_output:
-        report = json.loads(result.stdout)["app_permissions"]
-        assert _rows(report, "gains") == [("buyer", "edit_orders")]
+        document = json.loads(result.stdout)
+        assert [each["code"] for each in document["refusals"]] == (
+            [codes.VERIFY_NUMBER_MOVED] if moved else []
+        )
+        assert _rows(document["app_permissions"], "gains") == [("buyer", "edit_orders")]
     else:
+        assert (f"({codes.VERIFY_NUMBER_MOVED})" in result.output) is moved
         assert (
             "  buyer gains: Create and change purchase orders "
             "(Purchasing, changes something)" in result.output
         )
+
+
+def _verify(*arguments: str) -> tuple[int, dict[str, Any]]:
+    result = CliRunner().invoke(app, ["verify", *arguments, "--json"])
+    return result.exit_code, json.loads(result.stdout)
+
+
+def test_a_later_refusal_keeps_the_list(
+    project: Project, tmp_path: Path, api: Api
+) -> None:
+    project.app(SEE)
+    before = project.commit()
+    project.app(SEE, EDIT)
+    after = project.commit()
+    baseline, body = tmp_path / "baseline.json", tmp_path / "pr.md"
+    body.write_text("no section\n")
+    api.add("sales", ("2026-01-01", "123.45"))
+    api.git_sha = before
+    taken = CliRunner().invoke(
+        app, ["verify-baseline", "--out", str(baseline), "--url", ORIGIN]
+    )
+    assert taken.exit_code == 0, taken.output
+
+    code, document = _verify(
+        *("--sha", after, "--url", ORIGIN),
+        *("--baseline", str(baseline), "--pr-body", str(body)),
+    )
+
+    assert code == 1
+    assert document["refusals"][0]["code"] == codes.VERIFY_PR_BODY_UNREADABLE
+    assert _rows(document["app_permissions"], "gains") == [
+        ("finance_lead", "edit_orders")
+    ]
+
+
+def test_a_rollback_says_it_is_one(project: Project, tmp_path: Path, api: Api) -> None:
+    project.app(SEE)
+    commit = project.commit()
+    baseline, body = tmp_path / "baseline.json", tmp_path / "pr.md"
+    body.write_text("## expected_changes\nnone\n")
+    api.add("sales", ("2026-01-01", "123.45"))
+    api.git_sha = commit
+    api.review_report["git_sha"] = commit
+    taken = CliRunner().invoke(
+        app, ["verify-baseline", "--out", str(baseline), "--url", ORIGIN]
+    )
+    assert taken.exit_code == 0, taken.output
+    api.served = [OLD_RUN]
+
+    code, document = _verify(
+        *("--sha", commit, "--url", ORIGIN),
+        *("--baseline", str(baseline), "--pr-body", str(body)),
+    )
+
+    assert code == 0, document
+    report = document["app_permissions"]
+    assert report["rollback"] is True
+    lines = permission_lines(report)
+    assert lines[1].startswith("  This is a rollback")
+    assert not any(NO_CHANGE in line for line in lines)
+
+
+def test_two_local_commits_are_compared_with_no_deployment(
+    project: Project, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project.app(SEE)
+    before = project.commit()
+    project.app(SEE, EDIT)
+    after = project.commit()
+    monkeypatch.delenv("MB_API_KEY")
+    monkeypatch.delenv("MB_URL")
+
+    code, document = _verify("--permissions-from", before, "--sha", after)
+
+    assert code == 0, document
+    assert _rows(document["app_permissions"], "gains") == [
+        ("finance_lead", "edit_orders")
+    ]
+    code, document = _verify("--permissions-from", SHA, "--sha", after)
+    assert (code, document["app_permissions"]["compared"]) == (2, False)
+    code, document = _verify(
+        "--permissions-from", before, "--sha", after, "--first-deploy"
+    )
+    assert (code, document["refusals"][0]["code"]) == (2, codes.USAGE)
+    assert api.paths == []
