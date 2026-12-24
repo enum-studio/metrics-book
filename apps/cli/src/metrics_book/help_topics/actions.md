@@ -664,6 +664,7 @@ nothing of a total, and the read of the row and the question are audited.
 | In the answer (`data`) | What it says |
 |---|---|
 | `allowed` | `false` where no value could pass: you cannot do this, or not on this row, or nothing is left of a total |
+| `deletes` | `true` where it deletes, and absent otherwise: a press is refused without the `confirm` that `mb actions run --dry-run` gives |
 | `limits` | conditions that must all hold, each `{subject, op, value, unit}`. `subject` is `fields.<name>`, `row.<column>` or `totals.<name>`, a running total with the press in it |
 | `more_rules` | others apply that cannot be said exactly, so a press may still be refused |
 | `fields` | each number with a most, with its `unit`: `per_press` (of a list, its largest value that what is left still takes), `left` and which of the two is `tighter`. `left` is `{total, op, value, within, per}`: what the running total over it still takes now, the least where several do; `per` is `person` for your own total and `everyone` for one that all share |
@@ -1041,12 +1042,16 @@ is `actions.row_changed`.
   something else (`actions.row_changed`). Both print the values as they are now. Send the digest
   back with `--confirm-row`, only when the person says that these values may leave. The action
   panel lists them under "Also sent from this row" and asks to confirm. A press from an app's
-  page, an HTML report or a `custom` block shows them in our own dialog. A repeat of
+  page, an HTML report or a `custom` block shows them in our own dialog, the same one that
+  asks about the action. Where a value changed since, both show it as `1,249.5 to 1,399` in its
+  row. A number whose dimension has a `format` is written with it, unless that would round what
+  is sent. A repeat of
   a press carries the same digest: another one, or none, is `actions.press_reused`.
 - **A value with a NUL character cannot be sent.** The read before the press refuses the row
   and names the column (`actions.row_unsendable`).
 - **A column the person sees masked refuses the press** and is named (`actions.row_held`). It is
-  never sent empty and never as a hash.
+  never sent empty and never as a hash. On a screen the refusal reads "This needs the price, which
+  is hidden from you", with the dimension's label; the API gives name and label under `columns`.
 - **A column with a policy tag is refused by `mb check`** (`actions.from_row_tagged`) unless the
   action says `unmask: [<tag>]`. Then it leaves for whoever sees it in the clear, and refuses the
   press for everybody else. A tag that is added later refuses it at the press. No app may list

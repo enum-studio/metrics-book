@@ -473,20 +473,18 @@ it("reads the limits again after a refusal", async () => {
   });
 });
 
-it("says the api's no in place of the limit and can still be pressed", async () => {
+it("says the api's no alone at the top, with nothing to fill in or to press", async () => {
   const said = "You cannot run Refund: nothing left of 5,000 DKK in 7 days.";
   server({ limits: [{ ...LIMITS, allowed: false, text: said }] });
   show();
   await until(() => {
     expect(text()).toContain(said);
   });
-  await type("900");
+  expect(text().split(said)).toHaveLength(2);
   expect(text()).not.toContain("Up to");
-  expect(text()).not.toContain("too much");
-  expect(button().disabled).toBe(false);
-  expect(button().className).not.toContain("primary");
+  expect(input().closest("[class~=hidden]")).not.toBeNull();
+  expect(button().disabled).toBe(true);
   expect(described(button())).toBe(said);
-  expect(described(input())).toBe(said);
 });
 
 it("says that other rules apply where there is no figure", async () => {
@@ -695,8 +693,7 @@ it("says a used-up count before the press where no field is a number", async () 
   await until(() => {
     expect(text()).toContain(said);
   });
-  expect(button().disabled).toBe(false);
-  expect(button().className).not.toContain("primary");
+  expect(button().disabled).toBe(true);
   expect(described(button())).toBe(said);
 });
 

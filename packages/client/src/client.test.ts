@@ -253,6 +253,7 @@ it("carries the row an action would send only where it is whole", () => {
     columns: [
       { name: "products.name", label: "Name", value: "Mug", type: "text" },
       { name: "products.on_sale", value: null, type: null },
+      { name: "products.price", format: "0.00", value: "1.5", type: "number" },
     ],
   };
   const refusal = (given: unknown) =>
@@ -273,4 +274,17 @@ it("carries the row an action would send only where it is whole", () => {
     { ...row, columns: [...row.columns, { name: "products.cost", value: 3 }] },
   ])
     expect(refusal(broken)).not.toHaveProperty("row");
+});
+
+it("carries the columns a press is refused for, or none where one is not whole", () => {
+  const refusal = (columns: unknown) =>
+    failed(403, {
+      error: "actions.row_held",
+      message: "It may not be sent.",
+      columns,
+    }).detail;
+  const columns = [{ name: "products.cost", label: "Cost" }, { name: "a.b" }];
+  expect(refusal(columns)?.columns).toEqual(columns);
+  for (const broken of ["x", [{ label: "Cost" }], [{ name: "a.b", label: 1 }]])
+    expect(refusal(broken)).not.toHaveProperty("columns");
 });

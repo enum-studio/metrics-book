@@ -311,7 +311,10 @@ export function createActionDecision({
   }
 
   /** The columns that may not leave with a send of this action, for this person. */
-  const rowHeld = ({ label }: CatalogAction, columns: readonly string[]) =>
+  const rowHeld = async (
+    { label }: CatalogAction,
+    columns: readonly string[],
+  ) =>
     new ServiceError(
       403,
       "actions.row_held",
@@ -320,6 +323,7 @@ export function createActionDecision({
       {
         field: "from_row",
         value: columns.join(", "),
+        columns: await inWords(columns),
         rule: "a column with a policy tag leaves only where unmask names the tag, for a person who sees it in the clear",
         suggestion:
           "Ask someone who may see this column to do it, or ask whoever manages access whether you may.",
@@ -347,21 +351,39 @@ export function createActionDecision({
     return held.length === 0 ? null : rowHeld(action, held);
   }
 
-  /** The names the catalog has for these columns, for people. */
-  async function labelled(columns: ShownColumn[]): Promise<ShownColumn[]> {
-    const { rows } = await pool.query<{ id: string; label: string }>(
-      "select id,label from catalog_node where kind='dimension' and id=any($1::text[]) and label<>''",
-      [columns.map(({ name }) => `dimension:${name}`)],
+  /** What the catalog says of these columns for people: a name, and a number's format. */
+  async function described(columns: readonly string[]) {
+    const { rows } = await pool.query<{
+      id: string;
+      label: string;
+      format: string | null;
+    }>(
+      "select id,label,case when attrs->>'type'='number' then attrs->>'format' end as format from catalog_node where kind='dimension' and id=any($1::text[])",
+      [columns.map((name) => `dimension:${name}`)],
     );
-    const labels = new Map(rows.map(({ id, label }) => [id, label]));
-    return columns.map(({ name, ...rest }) => {
-      const label = labels.get(`dimension:${name}`);
-      return { name, ...(label !== undefined && { label }), ...rest };
+    const found = new Map(rows.map(({ id, ...each }) => [id, each]));
+    return (name: string) => {
+      const { label, format } = found.get(`dimension:${name}`) ?? {};
+      return { ...(label && { label }), ...(format && { format }) };
+    };
+  }
+
+  async function labelled(columns: ShownColumn[]): Promise<ShownColumn[]> {
+    const of = await described(columns.map(({ name }) => name));
+    return columns.map(({ name, ...rest }) => ({ name, ...of(name), ...rest }));
+  }
+
+  /** The columns a refusal names, for a screen. A name less never undoes the refusal. */
+  async function inWords(columns: readonly string[]) {
+    const of = await described(columns).catch(() => () => ({}));
+    return columns.map((name) => {
+      const { label }: { label?: string } = of(name);
+      return { name, ...(label !== undefined && { label }) };
     });
   }
 
   /** A value the send could not be kept with: every press of it would fail. */
-  const rowUnsendable = (
+  const rowUnsendable = async (
     { label }: CatalogAction,
     columns: readonly string[],
   ) =>
@@ -373,6 +395,7 @@ export function createActionDecision({
       {
         field: "from_row",
         value: columns.join(", "),
+        columns: await inWords(columns),
         rule: "a value under from_row holds no NUL character",
         suggestion:
           "Correct the value where it comes from, or ask whoever maintains the action to leave the column out of from_row.",
@@ -436,12 +459,12 @@ export function createActionDecision({
       }
       if (found === null || key === undefined)
         throw notFound("action_not_found");
-      if ("held" in found) throw rowHeld(action, found.held);
+      if ("held" in found) throw await rowHeld(action, found.held);
       // Postgres holds no NUL in jsonb, so the send would fail at every press.
       const unsendable = found.columns.flatMap(({ name, value }) =>
         typeof value === "string" && value.includes("\0") ? [name] : [],
       );
-      if (unsendable.length > 0) throw rowUnsendable(action, unsendable);
+      if (unsendable.length > 0) throw await rowUnsendable(action, unsendable);
       if (rowTooLarge(found))
         throw new ServiceError(
           409,

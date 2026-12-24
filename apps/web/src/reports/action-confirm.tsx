@@ -1,57 +1,45 @@
 import { useNavigate } from "@tanstack/react-router";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import type { LeavingRow } from "../api/client";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SideSheet } from "../shell/side-sheet";
+import { sentence } from "../shell/text";
 import { otherPageSearch } from "../url-state";
 import { onReader, personOf } from "../api/reader";
-import type { Confirm, Save } from "./calls";
+import {
+  type Answer,
+  type Confirm,
+  type HeldRecord,
+  type Look,
+  lookAtRecord,
+  type Save,
+} from "./calls";
 import { spelled } from "./unseen";
-import { leavingRows } from "../pages/blocks/records/leaving-row";
-import { ALSO_SENT } from "../pages/blocks/records/leaving-words";
+import type { Action } from "../pages/blocks/records/data";
+import { LeavingValues, Said } from "../pages/blocks/records/leaving-row";
 import { RowName } from "../pages/blocks/records/row-name";
+import { fieldRows, servicesOf } from "../pages/blocks/records/said-rows";
+import type { ResultRow } from "../pages/blocks/table/action-answer";
+import { ResultRows } from "../pages/blocks/table/action-send";
 
 /**
- * An action as the api declares it to the reader. A page names its target; an
- * app's list marks each of its actions `confirm`, and names in `to` the app one
- * is sent to.
+ * An action as the api declares it to the reader. A page names its target and its
+ * fields; an app's list marks each of its actions `confirm`, and names in `to` the app
+ * one is sent to.
  */
 type Declaration = {
   name: string;
   label: string;
   confirm?: boolean;
-  target?: object;
-  /** The labels of where a page's action goes, by name. */
-  services?: Record<string, string>;
-  /** The columns of its row that go with it, where a page declares them. */
-  from_row?: readonly string[];
   to?: string;
-};
-
-/** The app a declaration goes to, by the label it came with. */
-const destination = (action: Declaration | undefined) => {
-  if (action?.to !== undefined) return action.to;
-  const { target, services } = action ?? {};
-  if (target === undefined || !("app" in target)) return undefined;
-  const app = String(target.app);
-  return services?.[app] ?? app;
-};
+} & Partial<Pick<Action, "target" | "services" | "fields">>;
 
 type Pending = Save & {
-  /** What the row is called for this person, as the api read it. */
-  called: LeavingRow["name"];
-  label: string;
+  action: Declaration | undefined;
   /** The label of the app whose script asks. */
   asker: string | undefined;
-  /** The label of the app it is sent to. */
-  to: string | undefined;
-  /** Values of the row go too: the api gives them once this is answered. */
-  more: boolean;
+  /** What the api said of it before the dialog opened. */
+  found: Look;
+  /** The record it changes or hides, as the reader has it now. */
+  held: HeldRecord | undefined;
   answer: (confirmed: boolean) => void;
 };
 
@@ -61,11 +49,13 @@ type Pending = Save & {
  * posted. It asks for every hide, every action with `confirm: true`, every
  * action whose target is not a record (a connection, a handler, an app or a kind
  * added later), since that sends the script's values outside, and every action
- * it was given no declaration for. A delete is asked about again in the api's
- * words of what goes, after the api refused it unconfirmed, and so are the values
- * of its row that an action with `from_row` sends. The row is named as the api reads
- * it for the person, before the dialog opens: one they may not see is refused, and
- * nobody is asked. `asker` is the
+ * it was given no declaration for.
+ *
+ * The api is asked first, and the script waits: one dialog has what the row is
+ * called, the values of it that go with an action with `from_row`, and that a delete
+ * deletes. A row the person may not see is refused, and nobody is asked. One they may
+ * not do it on is said in the api's words, with nothing to confirm. A second dialog
+ * comes only where the press found something else than was shown. `asker` is the
  * label of the app that asks, where one does. `dialog` must be rendered.
  */
 export function useActionConfirm(
@@ -104,34 +94,38 @@ export function useActionConfirm(
   }, []);
   const confirm = useCallback<Confirm>(async (save, signal) => {
     const action = declared.current.find(({ name }) => name === save.name);
-    const hide = "hide" in save.body;
-    const outside =
-      action?.target !== undefined && !("records" in action.target);
-    const deletes = save.deletes !== undefined;
+    const { body } = save;
+    const target = action?.target;
+    const outside = target !== undefined && !("records" in target);
     if (
       action !== undefined &&
       action.confirm !== true &&
       !outside &&
-      !hide &&
-      !deletes &&
+      !("hide" in body) &&
+      save.deletes === undefined &&
       save.row === undefined
     )
       return true;
     const gone = () => signal.aborted || left.current;
     if (gone()) return false;
-    const read = save.row?.values ?? (await save.look?.());
-    if (
-      gone() ||
-      // What was read of the row is somebody else's to see.
-      (read !== undefined && others.current)
-    )
-      return false;
-    return new Promise<boolean>((resolve) => {
+    const record =
+      "record_id" in body && target !== undefined && "records" in target
+        ? await lookAtRecord(save.name, target.records, body.record_id, signal)
+        : undefined;
+    const found: Look = save.row
+      ? { row: save.row.values }
+      : ((await save.look?.()) ?? {});
+    // What was read of the row, or of the record, is somebody else's to see.
+    const theirs =
+      others.current && (found.row !== undefined || record !== undefined);
+    if (gone() || theirs) return false;
+    return new Promise<Answer>((resolve) => {
       const answer = (confirmed: boolean) => {
         signal.removeEventListener("abort", abort);
         waiting.current = undefined;
         setPending(undefined);
-        resolve(confirmed);
+        // Whatever pressed it: nothing is confirmed that nobody may do.
+        resolve(confirmed && found.refused === undefined && { seen: found });
       };
       const abort = () => {
         answer(false);
@@ -140,11 +134,10 @@ export function useActionConfirm(
       waiting.current = answer;
       setPending({
         ...save,
-        called: read?.name,
-        label: hide ? "Hide record" : (action?.label ?? save.name),
+        action,
         asker: asking.current,
-        to: destination(action),
-        more: action?.from_row !== undefined && save.row === undefined && !hide,
+        found,
+        held: record,
         answer,
       });
     });
@@ -159,23 +152,81 @@ export function useActionConfirm(
 // opened this dialog, does not confirm it.
 const READY_AFTER_MS = 500;
 
-const shown = (value: unknown) =>
-  value === ""
-    ? "(empty)"
-    : spelled(typeof value === "string" ? value : JSON.stringify(value), true);
+/** What it is for: the row by its name, or what else we hold of a record. */
+function aboutRows({ body, found, held, row }: Pending): ResultRow[] {
+  if ("record_id" in body) {
+    if (held?.key != null)
+      return [
+        ["For", <RowName key="" name={held.name} entityKey={held.key} />],
+      ];
+    if (held?.metric != null)
+      return [
+        ["For", sentence(held.metric.split(".").at(-1) ?? ""), held.metric],
+      ];
+    // Nothing better is at hand.
+    return held === undefined ? [["Record", spelled(body.record_id)]] : [];
+  }
+  if (!("entity_key" in body)) return [];
+  return [
+    [
+      "For",
+      <RowName
+        key=""
+        name={found.row?.name}
+        was={row?.before?.name?.text}
+        entityKey={body.entity_key ?? ""}
+      />,
+    ],
+  ];
+}
 
-function SaveDialog({
-  name,
-  label,
-  asker,
-  to,
-  body,
-  deletes,
-  row,
-  called,
-  more,
-  answer,
-}: Pending) {
+/** The fields it saves with, or for a hide what the record holds. */
+function valueRows({ body, action, found, held }: Pending): ResultRow[] {
+  const declared = action?.fields ?? [];
+  const unitOf = (name: string) => {
+    const unit = declared.find((field) => field.name === name)?.unit;
+    return found.units?.[name] ?? (typeof unit === "string" ? unit : null);
+  };
+  const rows =
+    "fields" in body
+      ? fieldRows(body.fields, declared, unitOf, held?.fields)
+      : fieldRows(held?.fields ?? {}, declared, unitOf);
+  return rows.map(([term, value, name]) => [
+    term,
+    <Said key={name} text={value} />,
+    name,
+  ]);
+}
+
+/** What the save does, and where it goes. */
+function doing(
+  { action, body, found }: Pending,
+  deletes: boolean,
+): { said: string; sends: boolean } {
+  if ("hide" in body)
+    return {
+      said: "This hides the record. It is saved with your access and logged.",
+      sends: false,
+    };
+  const target = action?.target;
+  const sends =
+    action?.to !== undefined ||
+    deletes ||
+    (found.row?.columns.length ?? 0) > 0 ||
+    (target !== undefined && !("records" in target));
+  const service = action?.to ?? servicesOf(action ?? {});
+  return {
+    said: `${deletes ? "This deletes it. It" : "This"} ${
+      sends
+        ? `is sent to ${service === "" ? "an outside service" : service}`
+        : "saves"
+    } with your access and is logged.`,
+    sends,
+  };
+}
+
+function SaveDialog(pending: Pending) {
+  const { name, action, asker, body, row, found, answer } = pending;
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -185,40 +236,32 @@ function SaveDialog({
       clearTimeout(timer);
     };
   }, []);
-  const rows: [string, ReactNode][] = [
-    ...(asker === undefined
-      ? []
-      : [["Asked by", asker] as [string, ReactNode]]),
-    ["Action", name],
-    ...("entity_key" in body
-      ? [
-          [
-            "For",
-            <RowName
-              key="for"
-              name={called}
-              entityKey={body.entity_key ?? ""}
-            />,
-          ] as [string, ReactNode],
-        ]
-      : []),
-    ...("record_id" in body
-      ? [["Record", spelled(body.record_id)] as [string, ReactNode]]
-      : []),
-    ...("fields" in body
-      ? Object.entries(body.fields).map(
-          ([field, value]): [string, ReactNode] => [
-            spelled(field),
-            shown(value),
-          ],
-        )
-      : []),
+  const label =
+    "hide" in body
+      ? "Hide record"
+      : "record_id" in body
+        ? "Edit record"
+        : (action?.label ?? sentence(name));
+  const deletes =
+    pending.deletes !== undefined ||
+    row?.deletes === true ||
+    found.deletes !== undefined;
+  const { refused } = found;
+  const { said, sends } = doing(pending, deletes);
+  const rows: ResultRow[] = [
+    ...(asker === undefined ? [] : [["Asked by", asker] as const]),
+    ...aboutRows(pending),
+    ...(refused === undefined ? valueRows(pending) : []),
   ];
   return (
     <SideSheet
       dialog
       label={label}
-      heading={<span className="font-medium text-ink">{label}</span>}
+      heading={
+        <h2 className="text-heading font-semibold break-words text-ink">
+          {label}
+        </h2>
+      }
       opener={null}
       onClose={() => {
         answer(false);
@@ -227,13 +270,13 @@ function SaveDialog({
         <>
           <button
             type="button"
-            className="mb-button primary"
-            disabled={!ready}
+            className={`mb-button ${deletes ? "destructive" : "primary"}`}
+            disabled={!ready || refused !== undefined}
             onClick={(event) => {
               if (event.detail <= 1) answer(true);
             }}
           >
-            {deletes === undefined ? "Confirm" : "Delete"}
+            {deletes ? "Delete" : "Confirm"}
           </button>
           <button
             type="button"
@@ -243,63 +286,40 @@ function SaveDialog({
               answer(false);
             }}
           >
-            Cancel
+            {refused === undefined ? "Cancel" : "Close"}
           </button>
         </>
       }
     >
-      {deletes !== undefined && (
-        <p className="[overflow-wrap:anywhere] text-ink">
-          <bdi>{deletes}</bdi>
-        </p>
-      )}
-      {row !== undefined && (
-        <p className="font-semibold text-ink">{row.said}</p>
-      )}
-      <p className="text-ink-secondary">
-        {"hide" in body
-          ? "This hides the record. It is saved with your access and logged."
-          : to !== undefined
-            ? `This is sent to ${to} with your access and is logged.`
-            : more || row !== undefined
-              ? "This is sent to an outside service with your access and is logged."
-              : "This saves with your access and is logged."}
-        {more &&
-          " It also sends values of the row. You see them next, before anything is sent."}
-      </p>
-      <dl className="facts mt-3">
-        {rows.map(([term, value], at) => (
-          // The list is fixed while the dialog is open.
-          <div key={at} className="min-w-0">
-            <dt>
-              <bdi>{term}</bdi>
-            </dt>
-            <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {/* Isolated, so a value cannot reorder the text around it. */}
-              <bdi>{value}</bdi>
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {row !== undefined && (
-        <section aria-label={ALSO_SENT} className="mt-6">
-          <h3 className="text-meta font-semibold text-ink-secondary">
-            {ALSO_SENT}
-          </h3>
-          <dl className="facts mt-3">
-            {leavingRows(row.values).map(([term, value, exact]) => (
-              <div key={exact} className="min-w-0">
-                <dt title={exact}>
-                  <bdi>{term}</bdi>
-                </dt>
-                <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                  {value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-2">
+          {refused !== undefined ? (
+            <p role="alert" className="font-semibold break-words text-ink">
+              {refused}
+            </p>
+          ) : (
+            <>
+              {row !== undefined && (
+                <p role="alert" className="font-semibold text-ink">
+                  {row.said}
+                </p>
+              )}
+              {found.again === true && (
+                <p role="alert" className="font-semibold text-ink">
+                  {sends
+                    ? "This may have been sent already. If it was, nothing more is sent."
+                    : "This may have been saved already. Look at the row before you confirm it again."}
+                </p>
+              )}
+              <p className="text-ink-secondary">{said}</p>
+            </>
+          )}
+        </div>
+        <ResultRows rows={rows} />
+        {found.row !== undefined && found.row.columns.length > 0 && (
+          <LeavingValues leaving={{ row: found.row, before: row?.before }} />
+        )}
+      </div>
     </SideSheet>
   );
 }

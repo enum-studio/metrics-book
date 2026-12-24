@@ -335,10 +335,12 @@ const readsRow = (row: () => Promise<unknown>) =>
 
 it("sends the name the person was shown with the press, and tells the app none", async () => {
   const post = queued();
-  readsRow(() => Promise.resolve({ row: NAMED }));
+  readsRow(() =>
+    Promise.resolve({ allowed: true, text: "", fields: [], row: NAMED }),
+  );
   const { run, confirm, onSent } = calls();
   confirm.mockImplementationOnce((async ({ look }: Save) => {
-    expect(await look?.()).toEqual(NAMED);
+    expect((await look?.())?.row).toEqual(NAMED);
     return true;
   }) as never);
   const told = await run("action", receive);
@@ -872,4 +874,43 @@ it("leaves an emoji whole, and writes out its marks anywhere else", () => {
   expect(spelled("a\u200db")).toBe("a<U+200D>b");
   expect(spelled("a\ufe0f")).toBe("a<U+FE0F>");
   expect(spelled("\u{1F469}\u200db")).toBe("\u{1F469}<U+200D>b");
+});
+
+it("says in the person's words that a column of the row is hidden, and tells the app no name of it", async () => {
+  const post = queued();
+  readsRow(() =>
+    Promise.reject(
+      new ApiError(
+        403,
+        "actions.row_held",
+        "orders.unit_cost may not be sent by Receive order for you.",
+        undefined,
+        undefined,
+        {
+          field: "from_row",
+          value: "orders.unit_cost",
+          rule: null,
+          suggestion: null,
+          columns: [{ name: "orders.unit_cost", label: "Purchase price" }],
+        },
+      ),
+    ),
+  );
+  const { run, confirm, onRefused } = calls();
+  confirm.mockImplementationOnce((async ({ look }: Save) => {
+    await look?.();
+    return true;
+  }) as never);
+  const error = await run("action", receive).then(
+    () => undefined,
+    (thrown: unknown) => thrown as { message: string },
+  );
+  expect(onRefused).toHaveBeenCalledWith(
+    "Receive order",
+    "This needs the purchase price, which is hidden from you. Ask someone who may see it to do it, or ask for access.",
+  );
+  expect(`${error?.message ?? ""} ${JSON.stringify(error)}`).not.toMatch(
+    /unit_cost|purchase price/iu,
+  );
+  expect(post).not.toHaveBeenCalled();
 });

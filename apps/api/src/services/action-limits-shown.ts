@@ -61,6 +61,11 @@ export const actionLimits = z.object({
   done: z.string().optional(),
   /** False where no value could pass: this person cannot do it, or not on this row. */
   allowed: z.boolean(),
+  /**
+   * It deletes, so a press is refused without `confirm`, which a dry run gives for the
+   * very values. Absent where it does not.
+   */
+  deletes: z.literal(true).optional(),
   /** All of them must hold. */
   limits: z.array(shownLimit),
   /** There are rules that `limits` does not say. */

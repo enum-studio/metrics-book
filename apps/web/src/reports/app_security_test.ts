@@ -32,6 +32,7 @@ const APP = `<!doctype html><body><script>
   button("Elsewhere", () => call("elsewhere", () => mb.open("A", "admin/people")));
   button("Away", () => call("away", () => mb.open("https://example.com")));
   button("Unseen", () => call("unseen", save("flag", {entity_key: "P-9", fields: {}})));
+  button("Never", () => call("never", save("flag", {entity_key: "P-8", fields: {reason: "Broken"}})));
   button("Once", () => call("once", save("flag", {entity_key: "P-4", fields: {}})));
   // Asks to save, then tries to give the person's answer for them.
   button("Forge", async () => {
@@ -152,7 +153,14 @@ it("lets an HTML app save only what it declares, from a click, after the person 
               }),
             );
           } else
-            response.end(JSON.stringify(key === "P-2" ? { row: NAMED } : {}));
+            response.end(
+              JSON.stringify({
+                allowed: key !== "P-8",
+                text: "You cannot run Flag product on this row.",
+                fields: [],
+                ...(key === "P-2" && { row: NAMED }),
+              }),
+            );
         } else if (request.url?.startsWith("/api/v1/actions/")) {
           let body = "";
           request.on("data", (chunk: Buffer) => (body += chunk.toString()));
@@ -222,12 +230,13 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     const text = await dialog.textContent();
     for (const part of [
       "Flag product",
-      "flag",
+      "Asked byShop floor",
       "ForRed mug (P-2)",
-      "reason",
-      "Broken",
+      "ReasonBroken",
     ])
       expect(text).toContain(part);
+    // The title says which action it is, in words.
+    expect(text).not.toContain("Action");
     expect(await dialog.locator("button:focus").textContent()).toBe("Cancel");
     expect(posted).toEqual([saved]);
     await answer("Cancel");
@@ -263,6 +272,24 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     await click("Unseen");
     await heard("app unseen: That row is not there.");
     expect(await dialog.count()).toBe(0);
+    expect(posted).toEqual([saved, flagged]);
+    await rest();
+
+    // One they may not flag is said so, with nothing to confirm.
+    await click("Never");
+    await dialog.waitFor();
+    await page.waitForTimeout(700);
+    const never = await dialog.textContent();
+    expect(never).toContain("You cannot run Flag product on this row.");
+    expect(never).not.toContain("Broken");
+    expect(
+      await dialog.getByRole("button", { name: "Confirm" }).isDisabled(),
+    ).toBe(true);
+    await dialog.locator("button[data-first]", { hasText: "Close" }).click();
+    await heard(
+      "app confirm disabled: true",
+      "app never: The person did not confirm this save",
+    );
     expect(posted).toEqual([saved, flagged]);
     await rest();
 

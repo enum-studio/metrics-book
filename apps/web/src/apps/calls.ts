@@ -7,7 +7,9 @@ import {
 import { ANSWERED_FOR_HEADER } from "../api/reader";
 import type { operations } from "../api/schema";
 import { entityPagePath } from "../pages/filters";
+import { rowStays, rowStaysWords } from "../pages/blocks/records/leaving-words";
 import {
+  MAYBE_GONE,
   pageOpener,
   readableKey,
   readRecords,
@@ -243,6 +245,16 @@ async function stillSignedIn(judge: (answer: Response) => void) {
 const NOT_CONFIRMED =
   "Metrics Book did not confirm this action. The person reads why on the screen.";
 
+/** Why the api refused, as the person reads it. */
+const inPersonsWords = (error: ApiError) => {
+  if (!rowStays(error)) return error.message;
+  // The api's own sentence names the columns as the action's file does.
+  const { why, advice } = rowStaysWords(error);
+  // Of a repeat, what is refused now says nothing of the first try.
+  const again = error.message.endsWith(MAYBE_GONE) ? ` ${MAYBE_GONE}` : "";
+  return `${why} ${advice}${again}`;
+};
+
 /**
  * The api's refusal of an action, split: its sentence can name a limit of the
  * person's own, so the shell shows it to them, and the app gets the code.
@@ -254,7 +266,7 @@ const toPerson =
     try {
       return await refusal(
         call.catch((error: unknown) => {
-          if (error instanceof ApiError) said = error.message;
+          if (error instanceof ApiError) said = inPersonsWords(error);
           throw error;
         }),
       );
@@ -352,15 +364,16 @@ export function appCalls({
     called = save.row?.values.name;
     const heard = look && {
       look: async () => {
-        const row = await look();
-        called = row?.name;
-        return row;
+        const found = await look();
+        called = found.row?.name;
+        return found;
       },
     };
-    if (await confirm({ ...save, ...heard }, gate.signal)) {
+    const answer = await confirm({ ...save, ...heard }, gate.signal);
+    if (answer !== false) {
       await stillSignedIn(mine);
       await gate.check(standing);
-      return true;
+      return answer;
     }
     throw new CallRefused(
       "cancelled",

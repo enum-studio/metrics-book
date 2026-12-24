@@ -22,7 +22,10 @@ export type RefusalDetail = {
   detail?: EngineDetail;
   /** A press's row: its name and the values it would send, for who has to confirm them. */
   row?: ShownRow;
+  /** The columns the refusal is about, with what the catalog calls each. */
+  columns?: RefusedColumn[];
 };
+export type RefusedColumn = { name: string; label?: string };
 
 /** True only while notFound builds its error: the one way to make a not-found refusal. */
 let buildingNotFound = false;
@@ -40,6 +43,7 @@ export class ServiceError extends Error {
   readonly suggestion: string | null;
   readonly detail: EngineDetail | undefined;
   readonly row: ShownRow | undefined;
+  readonly columns: readonly RefusedColumn[] | undefined;
 
   constructor(
     readonly status: 400 | 403 | 404 | 409 | 429 | 500 | 501 | 502 | 503,
@@ -63,6 +67,7 @@ export class ServiceError extends Error {
     this.suggestion = options.suggestion ?? null;
     this.detail = options.detail;
     this.row = options.row;
+    this.columns = options.columns;
   }
 }
 

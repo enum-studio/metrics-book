@@ -1358,7 +1358,12 @@ export function createActionService({
       ...(most.submitted && { submitted: most.submitted }),
       ...(row && action.from_row && { fromRow: action.from_row }),
     });
-    return { ...most.answer, ...(row && { row }) };
+    return {
+      ...most.answer,
+      ...(!("records" in action.target) &&
+        actionDeletes(connections, action) && { deletes: true as const }),
+      ...(row && { row }),
+    };
   }
 
   /** One press, with what it holds of its action's totals where it has any. */

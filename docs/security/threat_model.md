@@ -1408,7 +1408,7 @@ file and grants no read or write operation.
   `connect-src` is closed, so it is always asked about. A page names each
   action's target, and `mb build` marks such an action `confirm` in an app's
   list. The
-  dialog is the host's, outside the frame, and shows the action, the record and
+  dialog is the host's, outside the frame, and shows the action by its label, the row and
   every value from the one parsed body it then posts, each isolated against
   text direction, with control, bidi and zero-width characters written as their
   code points. An app page's dialog also names the app that asks and, for an
@@ -13044,7 +13044,13 @@ What holds:
   and off the screen once an answer names another reader. Without the values on the screen the
   button is off. The panel never swaps them by itself. A script in a frame (an app's page, an
   HTML report, a `custom` block) cannot confirm them: the shell's dialog, outside the frame,
-  shows them, and the script is told that the person confirmed or not, and no value.
+  shows them, and the script is told that the person confirmed or not, and no value. The shell
+  reads them, and a delete's `confirm` from a dry run, before that one dialog opens. Its yes
+  covers only what it drew: `runAction` sends the digest and `confirm` where the dialog answers
+  with the very answer it showed, and any other yes leaves the api's refusal to ask again. A
+  repeat of a save whose answer was lost keeps its press and the digest it was confirmed with, so
+  a value that changed since cannot turn a send that went through into a refusal. That a person
+  may not act on the row is said in the dialog, and the script hears that nobody confirmed.
 - The values are kept in `action_send_row`, at most 32 KiB, written by `action_send_row_keep`
   (`api_rw`) in the transaction that queues the send. `action_send_row_read`
   (`sync_grant_consumer`) gives them only while that send is being sent. No role reads the

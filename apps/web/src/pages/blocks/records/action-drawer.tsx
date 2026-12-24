@@ -37,9 +37,10 @@ import { RowName } from "./row-name";
 import {
   askedAgain,
   asksForRow,
-  columnsInWords,
   rowStays,
+  rowStaysWords,
 } from "./leaving-words";
+import { fieldRows, servicesOf } from "./said-rows";
 import { holdStopped } from "../../../apps/gate";
 import { refreshMenu } from "../../../api/stale-menu";
 import { useAppPress } from "../table/row-press";
@@ -297,34 +298,35 @@ export function ActionDrawer({
       : undefined,
   );
   const readByAnother = changedHands || limits.error instanceof ReadForAnother;
-  const refusedRow = (error: ApiError): Leaving => ({
-    why: columnsInWords(error.message, action.from_row ?? []),
-    advice: error.detail?.suggestion ?? undefined,
-  });
   const leavingNow = (): Leaving => {
     if (readByAnother)
       return { why: "Someone else is signed in now. Reload the page." };
     if (held !== undefined)
-      return "row" in held ? held : refusedRow(held.refused);
+      return "row" in held ? held : rowStaysWords(held.refused);
     if (limits.isFetching) return { reading: true };
     if (limits.error instanceof ApiError && rowStays(limits.error))
-      return refusedRow(limits.error);
+      return rowStaysWords(limits.error);
     if (limits.error !== null)
       return {
         why: "What is sent from this row could not be read, so nothing can be sent.",
         advice: limits.error.message,
         again: () => void limits.refetch(),
       };
-    if (limits.data?.allowed === false)
-      return {
-        why: "Values of this row are sent too. They are shown only where you can do this.",
-      };
     return {
       why: "What is sent from this row was not shown, so nothing can be sent.",
       advice: "Reload the page, then try again.",
     };
   };
-  const leaving = sendsRow ? leavingNow() : undefined;
+  // What limit lines may be drawn from. A lost press may already count in a fresh
+  // figure, and after a reading that failed the old one is not to be trusted.
+  const known = unanswered || limits.isError ? undefined : limits.data;
+  // No value could pass: the api's own sentence stands alone, with nothing to fill in.
+  const refused =
+    known?.allowed === false
+      ? known.text ||
+        `You cannot do this${entityKey === null ? "" : " on this row"}.`
+      : undefined;
+  const leaving = sendsRow && refused === undefined ? leavingNow() : undefined;
   // Of the row as it stands on the screen: its values, or its name alone.
   const digest =
     leaving === undefined
@@ -364,29 +366,24 @@ export function ActionDrawer({
       limitOf(name)?.unit ?? (typeof declared === "string" ? declared : null)
     );
   };
-  // What limit lines may be drawn from. A lost press may already count in a fresh
-  // figure, and after a reading that failed the old one is not to be trusted.
-  const known = unanswered || limits.isError ? undefined : limits.data;
   const knownOf = (name: string) =>
     known?.fields.find((each) => each.name === name);
   // Said once: where the row could not be read, its own place says so.
   const limitsUnread = limits.isError && !unseen && barred === undefined;
-  // No value could pass: the api's own sentence, under the first number field.
-  const refused = known?.allowed === false ? known.text : undefined;
   const figured = numbers.some(({ name }) => tightest(knownOf(name)));
-  // With no number field to stand under, the api's no stands above the button.
-  const refusedAbove = numbers.length === 0 ? refused : undefined;
-  const over =
-    refused === undefined
-      ? numbers.filter(({ name }) => isOver(knownOf(name), typed[name] ?? ""))
-      : [];
+  const over = numbers.filter(({ name }) =>
+    isOver(knownOf(name), typed[name] ?? ""),
+  );
   // The button says the figure only where there is no doubt which one it is.
   const [counted, ...others] = numbers.filter(
     (field) => field.unit !== undefined,
   );
   const amount =
     // Nothing is spent by a lookup, so its button names no figure.
-    counted !== undefined && others.length === 0 && !reads
+    counted !== undefined &&
+    others.length === 0 &&
+    !reads &&
+    refused === undefined
       ? typed[counted.name]
       : "";
   const unit = counted && unitOf(counted.name);
@@ -396,18 +393,11 @@ export function ActionDrawer({
         `${label} · ${figure(Number(amount), unit)}`
       : label;
 
-  // The services it goes to, by the labels of the connections or the app.
-  const { target } = action;
-  const services = new Intl.ListFormat("en-GB").format(
-    ("connections" in target
-      ? target.connections
-      : "connection" in target
-        ? [target.connection]
-        : "app" in target
-          ? [target.app]
-          : []
-    ).map((name) => action.services?.[name] ?? sentence(name)),
-  );
+  const services = servicesOf(action);
+  const deletes =
+    action.does === "delete" ||
+    limits.data?.deletes === true ||
+    unconfirmed !== undefined;
   // Read again once it is over: what is left now is the api's to say.
   const after = useQuery({
     ...limitsQuery(action.name, entityKey, viewer, `after ${press}`),
@@ -419,21 +409,10 @@ export function ActionDrawer({
     state === "done" && sendId !== undefined && action.does === "create";
   const typedRows = () => {
     if (hide || write.variables === undefined) return [];
-    return Object.entries(fieldValues(action.fields, write.variables.data)).map(
-      ([name, value]) =>
-        [
-          sentence(name),
-          typeof value === "number"
-            ? figure(value, unitOf(name))
-            : typeof value === "boolean"
-              ? value
-                ? "Yes"
-                : "No"
-              : action.fields.find((field) => field.name === name)?.type ===
-                  "choice"
-                ? sentence(value)
-                : value,
-        ] as const,
+    return fieldRows(
+      fieldValues(action.fields, write.variables.data),
+      action.fields,
+      unitOf,
     );
   };
   const resultRows = (): ResultRow[] => {
@@ -564,6 +543,8 @@ export function ActionDrawer({
             </p>
           ) : (lost && !refusal(error)) ||
             unconfirmed !== undefined ||
+            // Said at the top, once the limits were read again.
+            refused !== undefined ||
             // Said where the values stood.
             (held !== undefined && "refused" in held) ? null : (
             <Refused error={error} />
@@ -579,24 +560,18 @@ export function ActionDrawer({
             {barred}
           </p>
         )}
-        {!hide && action.summary !== undefined && (
+        {!hide && refused === undefined && action.summary !== undefined && (
           <p className="text-ink-secondary">{action.summary}</p>
-        )}
-        {refusedAbove !== undefined && (
-          <p id={`${formId}-refused`} className="font-semibold">
-            {refusedAbove}
-          </p>
         )}
         <button
           key="act"
           form={formId}
-          // Over a limit, or with none left, it looks quiet and still sends: the
-          // api says why not.
-          className={`mb-button h-auto min-h-11 w-full py-2 whitespace-normal ${refused !== undefined || over.length > 0 ? "border-transparent bg-sunken text-ink-secondary" : "primary"}`}
+          // Over a limit it looks quiet and still sends: the api says why not.
+          className={`mb-button h-auto min-h-11 w-full py-2 whitespace-normal ${over.length > 0 ? "border-transparent bg-sunken text-ink-secondary" : deletes ? "destructive" : "primary"}`}
           type="submit"
           aria-describedby={
             refused !== undefined
-              ? `${formId}-${numbers[0]?.name ?? "refused"}`
+              ? `${formId}-refused`
               : over.length > 0
                 ? overId
                 : unseen
@@ -608,6 +583,7 @@ export function ActionDrawer({
             unread ||
             stopped !== undefined ||
             barred !== undefined ||
+            refused !== undefined ||
             unseen
           }
           // A double click confirms nothing, and does not send again what
@@ -707,6 +683,15 @@ export function ActionDrawer({
       }
       footer={footer}
     >
+      {refused !== undefined && (state === undefined || reads) && (
+        <p
+          id={`${formId}-refused`}
+          role="status"
+          className="mb-6 max-w-md font-semibold break-words last:mb-0"
+        >
+          {refused}
+        </p>
+      )}
       {"records" in action.target && entityKey !== null && (
         <section aria-label="Record history" className="mb-6">
           <h3 className="text-section mb-3">Record history</h3>
@@ -766,7 +751,13 @@ export function ActionDrawer({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (stopped !== undefined || barred !== undefined || unseen) return;
+          if (
+            stopped !== undefined ||
+            barred !== undefined ||
+            refused !== undefined ||
+            unseen
+          )
+            return;
           const data = new FormData(event.currentTarget);
           if (reads) {
             if (asking) return;
@@ -812,102 +803,100 @@ export function ActionDrawer({
             available.
           </p>
         )}
-        {!hide &&
-          action.fields.map((field) => {
-            const { name } = field;
-            const limit = field.type === "number" ? knownOf(name) : undefined;
-            const lines = `${formId}-${name}`;
-            const first = name === numbers[0]?.name;
-            const alone = first && !figured;
-            // Whether anything stands under the field to describe it.
-            const noted =
-              !unanswered &&
-              (limitsUnread ||
-                (refused !== undefined
-                  ? first
-                  : tightest(limit) !== undefined ||
-                    (alone && known?.more_rules === true)));
-            const input = (
-              <ActionField
-                key={name}
-                field={field}
-                current={record?.fields[name] ?? filled?.[name]}
-                error={error}
-                markOptional
-                number={
-                  field.type !== "number"
-                    ? undefined
-                    : {
-                        alone: action.fields.length === 1,
-                        unit: unitOf(name),
-                        over: over.some((each) => each.name === name),
-                        // Kept while the lines are not drawn: the browser must
-                        // not start to block what it has let through.
-                        capped: tightest(limitOf(name)) !== undefined,
-                        describedBy: noted ? lines : undefined,
-                        onText: (value) => {
-                          setTyped((all) => ({ ...all, [name]: value }));
-                        },
-                        below: !noted ? null : limitsUnread ? (
-                          <p
-                            id={lines}
-                            className="text-meta text-ink-secondary"
-                          >
-                            Your limits could not be read.
-                          </p>
-                        ) : refused !== undefined ? (
-                          <p id={lines} className="font-semibold">
-                            {refused}
-                          </p>
-                        ) : (
-                          known && (
-                            <LimitLines
+        {/* Out of sight and not gone where nothing may be sent: a limit read again
+            may let what was typed through after all. */}
+        <div className={refused === undefined ? "contents" : "hidden"}>
+          {!hide &&
+            action.fields.map((field) => {
+              const { name } = field;
+              const limit = field.type === "number" ? knownOf(name) : undefined;
+              const lines = `${formId}-${name}`;
+              const first = name === numbers[0]?.name;
+              const alone = first && !figured;
+              // Whether anything stands under the field to describe it.
+              const noted =
+                !unanswered &&
+                (limitsUnread ||
+                  tightest(limit) !== undefined ||
+                  (alone && known?.more_rules === true));
+              const input = (
+                <ActionField
+                  key={name}
+                  field={field}
+                  current={record?.fields[name] ?? filled?.[name]}
+                  error={error}
+                  markOptional
+                  number={
+                    field.type !== "number"
+                      ? undefined
+                      : {
+                          alone: action.fields.length === 1,
+                          unit: unitOf(name),
+                          over: over.some((each) => each.name === name),
+                          // Kept while the lines are not drawn: the browser must
+                          // not start to block what it has let through.
+                          capped: tightest(limitOf(name)) !== undefined,
+                          describedBy: noted ? lines : undefined,
+                          onText: (value) => {
+                            setTyped((all) => ({ ...all, [name]: value }));
+                          },
+                          below: !noted ? null : limitsUnread ? (
+                            <p
                               id={lines}
-                              overId={
-                                over[0]?.name === name
-                                  ? overId
-                                  : `${lines}-over`
-                              }
-                              limit={limit}
-                              answer={known}
-                              typed={typed[name] ?? ""}
-                              min={field.min}
-                              alone={alone}
-                              use={(value) => {
-                                const input =
-                                  form.current?.elements.namedItem(name);
-                                if (input instanceof HTMLInputElement) {
-                                  input.value = String(value);
-                                  // The button that was pressed goes away.
-                                  input.focus();
+                              className="text-meta text-ink-secondary"
+                            >
+                              Your limits could not be read.
+                            </p>
+                          ) : (
+                            known && (
+                              <LimitLines
+                                id={lines}
+                                overId={
+                                  over[0]?.name === name
+                                    ? overId
+                                    : `${lines}-over`
                                 }
-                                setTyped((all) => ({
-                                  ...all,
-                                  [name]: String(value),
-                                }));
-                                changed();
-                              }}
-                            />
-                          )
-                        ),
-                      }
-                }
-              />
-            );
-            if (filled?.[name] === undefined) return input;
-            const change = changeOf(field);
-            // One wrapper, changed or not: another would draw a new input.
-            return (
-              <div key={name} className="flex flex-col gap-1">
-                {input}
-                {change !== null && (
-                  <p className="text-meta break-words text-ink-secondary">
-                    {change}
-                  </p>
-                )}
-              </div>
-            );
-          })}
+                                limit={limit}
+                                answer={known}
+                                typed={typed[name] ?? ""}
+                                min={field.min}
+                                alone={alone}
+                                use={(value) => {
+                                  const input =
+                                    form.current?.elements.namedItem(name);
+                                  if (input instanceof HTMLInputElement) {
+                                    input.value = String(value);
+                                    // The button that was pressed goes away.
+                                    input.focus();
+                                  }
+                                  setTyped((all) => ({
+                                    ...all,
+                                    [name]: String(value),
+                                  }));
+                                  changed();
+                                }}
+                              />
+                            )
+                          ),
+                        }
+                  }
+                />
+              );
+              if (filled?.[name] === undefined) return input;
+              const change = changeOf(field);
+              // One wrapper, changed or not: another would draw a new input.
+              return (
+                <div key={name} className="flex flex-col gap-1">
+                  {input}
+                  {change !== null && (
+                    <p className="text-meta break-words text-ink-secondary">
+                      {change}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+        </div>
         {leaving !== undefined && (
           <LeavingValues
             id={`${formId}-row`}

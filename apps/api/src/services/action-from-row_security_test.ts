@@ -112,8 +112,16 @@ const elsewhere: CatalogAction = {
   name: "hold_elsewhere",
   entity_label: { dimension: TITLE, datasets: ["finance"] },
 };
+/** Nothing in its file says that it deletes, but the operation it uses does. */
+const removed: CatalogAction = {
+  ...send,
+  name: "remove_product",
+  label: "Take out of the shop",
+  uses: ["shop.remove"],
+};
 const actions = [
   send,
+  removed,
   unmasked,
   decided,
   plain,
@@ -130,6 +138,11 @@ const connections = [
     secret_names: ["CONNECTION__SHOP__TOKEN"],
     allow: [
       { operation: "update", method: "POST" as const, path: "/products" },
+      {
+        operation: "remove",
+        method: "DELETE" as const,
+        path: "/products/{entity_key}",
+      },
     ],
   },
 ];
@@ -665,6 +678,37 @@ describe("a press", () => {
   });
 });
 
+describe("what a screen writes it with", () => {
+  it("is the format of a number, which changes nothing of what is confirmed", async () => {
+    const buyer = await person();
+    const before = await rowOf(await shown(buyer));
+    await migrator.query(
+      `update catalog_node set attrs=attrs||'{"format":"#,##0.0"}' where id=any($1)`,
+      [[`dimension:${PRICE}`, `dimension:${TITLE}`]],
+    );
+    const { columns, digest } = await rowOf(await shown(buyer));
+    // A text has none, whatever its file says.
+    expect(columns).toEqual([
+      { name: TITLE, label: "Product title", value: SECRET, type: "text" },
+      { name: PRICE, format: "#,##0.0", value: "120.50", type: "number" },
+    ]);
+    expect(digest).toBe(before.digest);
+  });
+
+  it("is that an action deletes, also where only its operation says so", async () => {
+    const buyer = await person();
+    expect(await body(await shown(buyer, removed.name))).toMatchObject({
+      deletes: true,
+    });
+    expect(await body(await shown(buyer))).not.toHaveProperty("deletes");
+    const dry = await body(
+      await press(buyer, removed.name, { query: "?dry_run=true" }),
+    );
+    expect(typeof dry.confirm).toBe("string");
+    expect(await sends()).toEqual([]);
+  });
+});
+
 describe("a column that may not leave", () => {
   /** Refused at the read before the press, at a dry run and at the press. */
   const refusedEverywhere = async (cookie: string, name: string) => {
@@ -679,6 +723,7 @@ describe("a column that may not leave", () => {
       expect(JSON.parse(text)).toMatchObject({
         error: "actions.row_held",
         value: TITLE,
+        columns: [{ name: TITLE, label: "Product title" }],
       });
       for (const value of [SECRET, "h4sh", "120.50"])
         expect(text).not.toContain(value);
@@ -728,6 +773,7 @@ describe("a column that may not leave", () => {
     ).toMatchObject({
       error: "actions.row_held",
       value: `${TITLE}, ${PRICE}`,
+      columns: [{ name: TITLE, label: "Product title" }, { name: PRICE }],
     });
     const asked = vi.spyOn(authorizer, "authorize");
     expect((await shown(reader, unmasked.name)).status).toBe(200);

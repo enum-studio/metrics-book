@@ -35,6 +35,11 @@ export const shownRow = z.object({
       /** The dimension's name for people, where the catalog has one. */
       label: z.string().optional(),
       /**
+       * The number format the semantic layer declares for it, to write the value as
+       * the tables do. What leaves is `value`, whatever a format would round away.
+       */
+      format: z.string().optional(),
+      /**
        * A number is its exact decimal text, as in every governed read, a date its day.
        * Null where the row holds nothing. A masked value is never here.
        */

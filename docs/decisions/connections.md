@@ -605,6 +605,13 @@ the 30 seconds that 50 actions may cost.
   An action without a release keeps the check of the press for its at most ten minutes.
 - **No app lists an action with `unmask`.** The app's page reads the result with `mb.sent`, and a
   handler could put a value it was given into that.
+- **One dialog for a script's press.** The shell first asked about the action and then, once the api
+  refused, about the values or the delete. Two questions in a row teach a person to press without
+  reading. It asks the api first now (`GET /api/v1/actions/{name}`, and for a delete a dry run, since
+  only that gives `confirm` for the very values), and the script's call waits. A second dialog means
+  that something changed. The price is a request before each dialog.
+- **A format never rounds what is confirmed.** A number is written as its dimension's `format` says,
+  and by its digits where the format would leave some out.
 - **What a handler does with a value** is for its review, as with every call it makes. It could
   give one back as a result or say it in `action.fail`, which is kept for 24 hours.
 

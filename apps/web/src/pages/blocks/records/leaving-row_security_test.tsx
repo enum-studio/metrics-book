@@ -10,6 +10,7 @@ import { hearReader } from "../../../api/reader";
 import { ActionDrawer } from "./action-drawer";
 import { limitsQuery } from "./action-limits";
 import type { Action } from "./data";
+import { inFormat } from "./leaving-row";
 import { ACTION } from "./fixtures";
 
 vi.mock("../../../api/client", async (original) => {
@@ -77,7 +78,15 @@ const HELD = {
   field: "from_row",
   value: "products.price",
   rule: "a rule",
-  suggestion: "Ask someone who may see this column.",
+  suggestion: "Leave the column out of from_row.",
+  columns: [{ name: "products.price", label: "Unit price" }],
+};
+const TOO_LARGE = {
+  ...HELD,
+  error: "actions.row_too_large",
+  message: "The values are too large.",
+  value: null,
+  columns: undefined,
 };
 const PENDING = { status: "pending", send_id: "s1", record: null };
 
@@ -226,7 +235,10 @@ it.each([
   await until(() => {
     expect(place()).toContain("1,399");
   });
-  expect(place()).not.toContain("1,249.5");
+  // What it was stands beside what it is, and what did not change stands alone.
+  expect(place()).toContain("Price1,249.5 to 1,399");
+  expect(place()).toContain("Product nameRed mug");
+  expect(place().match(/ to /gu)).toHaveLength(1);
   expect(said()).toContain(
     "Price changed since you saw this row, and nothing was sent.",
   );
@@ -293,16 +305,25 @@ it("reads the row anew for a new try", async () => {
 });
 
 it.each<[string, Answer, string]>([
-  ["is held back from them", [403, HELD], "Price may not be sent"],
+  [
+    "is held back from them",
+    [403, HELD],
+    "This needs the unit price, which is hidden from you.Ask someone who may see it to do it, or ask for access.",
+  ],
+  [
+    "is held back by an api that names no label",
+    [403, { ...HELD, columns: undefined }],
+    "This needs the price, which is hidden from you.",
+  ],
   [
     "is too large",
-    [409, { ...HELD, error: "actions.row_too_large", message: "Too large." }],
-    "Too large.",
+    [409, TOO_LARGE],
+    "This row holds more than can be sent.Ask whoever looks after this action.",
   ],
   [
     "holds what cannot be sent",
     [409, { ...HELD, error: "actions.row_unsendable", message: "A NUL." }],
-    "A NUL.",
+    "The unit price holds a character that cannot be sent.",
   ],
   [
     "could not be read",
@@ -311,17 +332,37 @@ it.each<[string, Answer, string]>([
   ],
   // Never as if nothing left.
   ["is missing from the answer", [200, LIMITS], "nothing can be sent"],
-  [
-    "is not shown to who may not press",
-    [200, { ...LIMITS, allowed: false, text: "Not you." }],
-    "Values of this row are sent too.",
-  ],
 ])("says so and sends nothing where the row %s", async (_, reading, words) => {
   server({ readings: [reading] });
   show();
   await until(() => {
     expect(place()).toContain(words);
   });
+  // The key of the action's file is for who maintains it.
+  expect(said()).not.toContain("from_row");
+  expect(button().disabled).toBe(true);
+  await press();
+  act(() => {
+    document
+      .querySelector("form")
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(posted).toEqual([]);
+});
+
+it("says one thing to who may not do it on this row, and sends nothing", async () => {
+  server({
+    readings: [[200, { ...LIMITS, allowed: false, text: "Not on this row." }]],
+  });
+  show();
+  await until(() => {
+    expect(said()).toContain("Not on this row.");
+  });
+  // No value of the row, nothing to fill in, and no way to send.
+  expect(place()).toBe("");
+  expect(
+    document.querySelector("[name=note]")?.closest("[class~=hidden]"),
+  ).not.toBeNull();
   expect(button().disabled).toBe(true);
   await press();
   act(() => {
@@ -339,7 +380,7 @@ it("takes the values away once a press says that they may not be seen", async ()
   await press();
   await press();
   await until(() => {
-    expect(place()).toContain("Price may not be sent");
+    expect(place()).toContain("This needs the unit price");
   });
   expect(said()).not.toContain("1,249.5");
   expect(button().disabled).toBe(true);
@@ -557,3 +598,22 @@ it("breaks no word of a long name", async () => {
   });
   expect(title()?.querySelector(".break-all")).toBeNull();
 });
+
+it.each([
+  ["1249.5", "€#,##0.00", "€1,249.50"],
+  ["-1249.5", "#,##0.00", "-1,249.50"],
+  ["0.255", "0.0%", "25.5%"],
+  // The format would round it, and all of it is sent.
+  ["1249.567", "€#,##0.00", "1,249.567"],
+  ["1249.5", "€#,##0", "1,249.5"],
+  // It would lose its sign, or be a word.
+  ["-5", "0;0", "-5"],
+  ["5", '[>=3]"High";0', "5"],
+])(
+  "writes %s as %s does only where all of it stands",
+  (value, format, said) => {
+    expect(inFormat(value, format, { locale: "en-GB", currency: "EUR" })).toBe(
+      said,
+    );
+  },
+);

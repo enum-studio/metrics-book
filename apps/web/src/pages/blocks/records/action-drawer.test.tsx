@@ -103,6 +103,8 @@ it("does not let the press that asked to delete also confirm it", async () => {
     expect(document.body.textContent).toContain("This deletes task P-1.");
   });
   expect(button().textContent).toBe("Delete");
+  expect(button().className).toContain("destructive");
+  expect(button().className).not.toContain("primary");
   expect(button().disabled).toBe(true);
   await press();
   expect(sent).toHaveLength(1);

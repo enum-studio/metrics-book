@@ -1,25 +1,47 @@
 import { ApiError } from "@metrics-book/client";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type * as Client from "../api/client";
-import { runAction, type Save } from "./calls";
+import { type Answer, runAction, type Save } from "./calls";
 
 type Wire = {
   sent: unknown[];
   answers: unknown[];
   /** The row the dialog names, as the api reads it. */
   row?: unknown;
+  /** What else the api says of the save before it, or the refusal of that read. */
+  says?: object | Error;
+  /** Each save that was asked about without being sent. */
+  dry: unknown[];
 };
-const wire = vi.hoisted((): Wire => ({ sent: [], answers: [] }));
+const wire = vi.hoisted((): Wire => ({ sent: [], answers: [], dry: [] }));
 // Only the transport is made up: the client's own reading words each failure.
 vi.mock("../api/client", async (original) => ({
   ...(await original<typeof Client>()),
   api: {
     GET: () =>
-      Promise.resolve({
-        data: { row: wire.row },
-        response: new Response(null),
-      }),
-    POST: (_path: string, request: { body: unknown }) => {
+      wire.says instanceof Error
+        ? Promise.reject(wire.says)
+        : Promise.resolve({
+            data: {
+              allowed: true,
+              text: "",
+              fields: [],
+              row: wire.row,
+              ...wire.says,
+            },
+            response: new Response(null),
+          }),
+    POST: (
+      _path: string,
+      request: { body: unknown; params: { query?: { dry_run?: boolean } } },
+    ) => {
+      if (request.params.query?.dry_run === true) {
+        wire.dry.push(request.body);
+        return Promise.resolve({
+          data: { status: "dry_run", confirm: "token", row: wire.row },
+          response: new Response(null),
+        });
+      }
       wire.sent.push(request.body);
       const next = wire.answers.shift();
       if (next instanceof Error) return Promise.reject(next);
@@ -45,6 +67,12 @@ beforeAll(() => {
 });
 afterAll(() => {
   vi.unstubAllGlobals();
+});
+beforeEach(() => {
+  wire.sent.length = 0;
+  wire.dry.length = 0;
+  wire.row = undefined;
+  wire.says = undefined;
 });
 
 const MAYBE_SAVED =
@@ -178,7 +206,7 @@ const rowRefusal = (kind: string, row: ReturnType<typeof VALUES>) =>
   });
 const asked: Save[] = [];
 const listing = (
-  answer: (save: Save) => boolean,
+  answer: (save: Save) => Answer | Promise<Answer>,
   body: object = { entity_key: "P-20", fields: {} },
 ) => {
   asked.length = 0;
@@ -282,7 +310,7 @@ it("sends the digest of the name on the dialog, and asks again under a new one",
     { name: "list_product", body: { entity_key: "P-30", fields: {} } },
     new AbortController().signal,
     async (save) => {
-      const row = save.row?.values ?? (await save.look?.());
+      const row = save.row?.values ?? (await save.look?.())?.row;
       said.push(row?.name?.text ?? undefined, save.row?.said);
       return true;
     },
@@ -329,4 +357,149 @@ it("tells a script with no dialog no name of the row", async () => {
   expect(error).toBeInstanceOf(Error);
   expect(String(error)).not.toContain("Blue mug");
   expect(JSON.stringify(error)).not.toContain("Blue mug");
+});
+
+/** The shell's dialog, which has all that was looked up on the screen: yes to that. */
+const drawn = async (save: Save): Promise<Answer> =>
+  save.look === undefined || { seen: await save.look() };
+const pending = { status: "pending", send_id: "s1" };
+type Sent = { press_id: string; row_digest?: string; confirm?: string };
+const sent = () => wire.sent as Sent[];
+
+it("asks once for the name and the values of a row, and sends them with one press", async () => {
+  wire.row = { ...VALUES("one", "10"), name: CALLED("", "Red mug").name };
+  wire.answers.push(pending);
+  await listing(drawn, { entity_key: "P-40", fields: {} });
+  expect(asked).toHaveLength(1);
+  expect(sent().map(({ row_digest }) => row_digest)).toEqual(["one"]);
+});
+
+it("asks a second time only where the row changed, with what it was before", async () => {
+  wire.row = VALUES("one", "10");
+  wire.answers.push(
+    rowRefusal("actions.row_changed", VALUES("two", "12")),
+    pending,
+  );
+  await listing(drawn, { entity_key: "P-41", fields: {} });
+  expect(asked).toHaveLength(2);
+  expect(asked[1]?.row).toMatchObject({
+    before: { digest: "one" },
+    values: { digest: "two" },
+  });
+  expect(sent().map(({ row_digest }) => row_digest)).toEqual(["one", "two"]);
+  expect(new Set(sent().map(({ press_id }) => press_id)).size).toBe(1);
+});
+
+it("asks once for a delete, and confirms it only with that yes", async () => {
+  wire.row = VALUES("one", "10");
+  wire.says = { deletes: true };
+  const body = { entity_key: "P-42", fields: { note: "Old" } };
+  await expect(
+    listing(async (save) => {
+      await save.look?.();
+      return false;
+    }, body),
+  ).rejects.toThrow("did not confirm");
+  // A dry run asked for the confirmation, and nothing was sent.
+  expect(wire.dry).toEqual([body]);
+  expect(wire.sent).toEqual([]);
+  wire.answers.push(pending);
+  await listing(drawn, body);
+  expect(asked).toHaveLength(1);
+  expect(sent()).toMatchObject([{ confirm: "token", row_digest: "one" }]);
+});
+
+it("never confirms a delete with a dialog that did not say so", async () => {
+  wire.says = { deletes: true };
+  wire.answers.push(
+    new ApiError(
+      409,
+      "actions.unconfirmed",
+      "This deletes P-43.",
+      undefined,
+      undefined,
+      {
+        field: "confirm",
+        value: "token",
+        rule: null,
+        suggestion: null,
+      },
+    ),
+    pending,
+  );
+  await listing(
+    async (save) => {
+      await save.look?.();
+      return true;
+    },
+    { entity_key: "P-43", fields: {} },
+  );
+  expect(asked).toHaveLength(2);
+  expect(asked[1]?.deletes).toBe("This deletes P-43.");
+  expect(sent().map(({ confirm }) => confirm)).toEqual([undefined, "token"]);
+});
+
+it("tells the dialog that nobody may do it, and never the script", async () => {
+  wire.says = { allowed: false, text: "Not on this row." };
+  let refused: string | undefined;
+  const error: unknown = await listing(
+    async (save) => {
+      refused = (await save.look?.())?.refused;
+      return false;
+    },
+    { entity_key: "P-44", fields: {} },
+  ).catch((reason: unknown) => reason);
+  expect(refused).toBe("Not on this row.");
+  expect(String(error)).not.toContain("Not on this row.");
+  expect(wire.sent).toEqual([]);
+});
+
+it("repeats a lost save as the same press with what was confirmed first", async () => {
+  const body = { entity_key: "P-45", fields: {} };
+  wire.row = VALUES("one", "10");
+  wire.answers.push(new ApiError(502, "unknown", "No answer."));
+  await expect(listing(drawn, body)).rejects.toThrow(MAYBE_GONE);
+  const [first] = sent();
+  // The row changed since, and a total the first try counts in may be used up.
+  wire.row = VALUES("two", "12");
+  wire.says = { allowed: false, text: "Nothing left." };
+  wire.answers.push(pending);
+  let looked: object | undefined;
+  await listing(async (save) => {
+    const seen = await save.look?.();
+    looked = seen;
+    return seen === undefined || { seen };
+  }, body);
+  // The dialog says that it may have gone through, and no refusal stands in the way.
+  expect(looked).toMatchObject({ again: true });
+  expect(looked).not.toHaveProperty("refused");
+  // With other values the api would refuse it, though the first try was sent.
+  expect(sent()).toEqual([first]);
+});
+
+it("sends what was just confirmed where nothing of the lost save had come", async () => {
+  const body = { entity_key: "P-46", fields: {} };
+  wire.row = VALUES("one", "10");
+  wire.answers.push(new ApiError(502, "unknown", "No answer."));
+  await expect(listing(drawn, body)).rejects.toThrow(MAYBE_GONE);
+  const id = sent()[0]?.press_id;
+  wire.row = VALUES("two", "12");
+  wire.answers.push(
+    rowRefusal("actions.row_changed", VALUES("two", "12")),
+    pending,
+  );
+  await listing(drawn, body);
+  expect(asked).toHaveLength(1);
+  expect(sent().map(({ row_digest }) => row_digest)).toEqual(["one", "two"]);
+  expect(sent().every(({ press_id }) => press_id === id)).toBe(true);
+});
+
+it("lets a repeat ask the save itself where the api refuses to say", async () => {
+  const body = { entity_key: "P-47", fields: {} };
+  wire.answers.push(new ApiError(502, "unknown", "No answer."));
+  await expect(listing(drawn, body)).rejects.toThrow(MAYBE_GONE);
+  wire.says = new ApiError(409, "actions.paused", "Paused.");
+  wire.answers.push(pending);
+  await expect(listing(drawn, body)).resolves.toEqual(pending);
+  expect(wire.sent).toHaveLength(1);
 });

@@ -567,9 +567,10 @@ secret. This spec adds what trying real integrations showed was missing.
   query. If the person may change it, it is a field; if it must be what our data says, the api reads it.
   The person is shown every value and confirms them, since they leave the stack: in the panel
   under "Also sent from this row", with the time they were read. The panel swaps no value by
-  itself. Where the row changed, the press sends nothing, and the panel shows the new values and
-  asks again. A press from an app's frame, an HTML report or a `custom` block shows them in the
-  shell's own dialog, and the page that asked is told none. One they see
+  itself. Where the row changed, the press sends nothing, and the panel shows each old value beside
+  the new one and asks again. A press from an app's frame, an HTML report or a `custom` block shows
+  them in the shell's own dialog, the one that asks about the action, and the page that asked is
+  told none. One they see
   masked refuses the press, and a tagged one needs `unmask: [<tag>]`, which no action an app
   lists may have. [How it is built](../decisions/connections.md).
 - **The row by its name.** Built. Every dialog that asks for an action says what it is for, the
@@ -986,7 +987,8 @@ that is not listed is refused.
   HTML app's script is reviewed in the project's git. An app's page is not, and may
   change any day, so the person reads the values before they are sent. The dialog
   has today's rules: Cancel has the focus, Confirm waits half a second, and one press
-  opens one dialog.
+  opens one dialog. The shell asks the api before it opens, so that dialog has the row's name,
+  what else is sent and that a delete deletes. A second comes only where the row changed.
 - `mb.can` hides buttons. It protects nothing, and the SDK says so beside it.
 
 **States the shell draws, so no app does:** loading after 300 ms; "Purchasing isn't

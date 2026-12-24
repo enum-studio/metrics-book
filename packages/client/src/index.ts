@@ -41,7 +41,11 @@ export interface Refusal {
    * passes them on or keeps them.
    */
   row?: LeavingRow;
+  /** The columns of the row that a press is refused for, with the label the catalog has. */
+  columns?: RefusedColumns;
 }
+
+type RefusedColumns = NonNullable<components["schemas"]["Refusal"]["columns"]>;
 
 /** The row an action is for, and what it sends of it, with the digest that confirms both. */
 export type LeavingRow = NonNullable<components["schemas"]["Refusal"]["row"]>;
@@ -67,10 +71,20 @@ const isLeavingRow = (value: unknown): value is LeavingRow =>
       isRecord(column) &&
       typeof column.name === "string" &&
       (column.label === undefined || typeof column.label === "string") &&
+      (column.format === undefined || typeof column.format === "string") &&
       (column.type === null || typeof column.type === "string") &&
       (column.value === null ||
         typeof column.value === "string" ||
         typeof column.value === "boolean"),
+  );
+
+const isRefusedColumns = (value: unknown): value is RefusedColumns =>
+  Array.isArray(value) &&
+  value.every(
+    (column: unknown) =>
+      isRecord(column) &&
+      typeof column.name === "string" &&
+      (column.label === undefined || typeof column.label === "string"),
   );
 
 /**
@@ -256,6 +270,8 @@ export function failed(
     };
     const row: unknown = Reflect.get(body, "row");
     if (isLeavingRow(row)) detail.row = row;
+    const columns: unknown = Reflect.get(body, "columns");
+    if (isRefusedColumns(columns)) detail.columns = columns;
     const engine: unknown = Reflect.get(body, "detail");
     if (typeof engine === "object" && engine !== null) {
       const said = text(engine, "message");

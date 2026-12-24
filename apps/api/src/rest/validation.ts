@@ -170,6 +170,10 @@ export const refusal = z
     detail: engineDetailShape.optional(),
     /** A press's row, its name and the values it would send, where it is to be confirmed. */
     row: shownRow.optional(),
+    /** The columns of the row a press is refused for, with what the catalog calls each. */
+    columns: z
+      .array(z.object({ name: z.string(), label: z.string().optional() }))
+      .optional(),
   })
   .meta({ id: "Refusal" });
 export const authRefusal = z

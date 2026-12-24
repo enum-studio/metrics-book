@@ -50,36 +50,66 @@ function actionBody(value: unknown): ActionBody {
   throw forbidden("Invalid action entity");
 }
 
+/** What the api says of a save before the person is asked, for the dialog alone. */
+export type Look = {
+  /** Why no value could pass: the api's sentence. Nothing can be confirmed. */
+  refused?: string;
+  /** The row's name for this person, and every value of it that leaves. */
+  row?: LeavingRow | undefined;
+  /** It deletes, with the confirmation of these very values where the api gave it. */
+  deletes?: { confirm?: string | undefined };
+  /** What a number counts, by its field. */
+  units?: Readonly<Record<string, string | null>>;
+  /** The same save got no answer before, so it may have gone through. */
+  again?: true;
+};
+
 /**
- * A save waiting for the person's answer: exactly what would be posted, for a
- * delete the api's own words of what goes, and for an action with `from_row` the
- * values of its row that go with it. `look` reads what the row is called, once,
- * for the dialog that is about to be shown. The dialog shows those; the script that
- * asked is told of none.
+ * A save waiting for the person's answer: exactly what would be posted. `look` asks
+ * the api about it, once, before the dialog is shown, so one dialog says everything:
+ * the row's name, the values that leave with it, and that it deletes. The script that
+ * asked is told of none. A second one comes only where something is not as it was
+ * shown: `row` has the values as they are now, with what was `before` and one sentence
+ * on it, and `deletes` the api's words of what goes where nothing had said so.
  */
 export type Save = {
   name: string;
   body: ActionBody;
   deletes?: string;
-  row?: { values: LeavingRow; said: string };
-  look?: () => Promise<LeavingRow | undefined>;
+  row?: {
+    values: LeavingRow;
+    before?: LeavingRow | undefined;
+    said: string;
+    deletes?: true;
+  };
+  look?: () => Promise<Look>;
 };
-/** Resolves true when the save may go ahead. */
-export type Confirm = (save: Save, signal: AbortSignal) => Promise<boolean>;
+/**
+ * No, or yes to what the save itself says. Only `seen` says yes to what `look` brought
+ * as well: the dialog had the values, or the delete, on the screen.
+ */
+export type Answer = boolean | { seen: Look };
+export type Confirm = (save: Save, signal: AbortSignal) => Promise<Answer>;
 
 let actionPending = false;
 
 const MAYBE_SAVED =
   "It may have been saved. Look at the row before you send it again.";
 // The body does not say which kind of action it is for.
-const MAYBE_GONE =
+export const MAYBE_GONE =
   "It may have gone through. If this writes a record, look at the row first. If it goes to a connection, a handler or an app, the same save again, before the page is reloaded, is sent only once.";
 // The press of a save whose answer was lost, by what it saved: the same save
 // again is the same press, so the api answers with the first send. It is sent with
-// the digest it was confirmed with, and never with the values: this outlives a page.
+// the digests it was confirmed with, and never with the values: this outlives a page.
 const lost = new Map<string, Press>();
-/** A press, with the digest of the row it was confirmed with. */
-type Press = { id: string; digest?: string | undefined };
+/** A press, with the digests that the row and a delete were confirmed with. */
+type Press = {
+  id: string;
+  digest?: string | undefined;
+  confirm?: string | undefined;
+};
+const pressOf = (name: string, body: ActionBody) =>
+  JSON.stringify([name, body]);
 
 /**
  * The api tells a person who paused what an action uses. What a script is told can leave
@@ -99,8 +129,8 @@ const unnamed = (error: unknown): never => {
  * Posts one save, with the press the api sends it once by. A delete is refused
  * until it carries the confirmation of its values, and an action with `from_row`
  * until it carries the digest of its row's: the person gives both, in the shell's
- * dialog. `about` is the row that the dialog named already. Without one the refusal
- * stands and nothing is sent.
+ * dialog. `about` is the row that the dialog named already, and `yes` what they
+ * confirmed there. Without a dialog the refusal stands and nothing is sent.
  */
 async function post(
   name: string,
@@ -109,16 +139,20 @@ async function post(
   confirm: Confirm | undefined,
   unnaming: (error: unknown) => never,
   about?: LeavingRow,
+  yes: Answer = true,
 ) {
-  const saved = JSON.stringify([name, body]);
+  const saved = pressOf(name, body);
   const kept = lost.get(saved);
+  const shown = typeof yes === "object" ? yes.seen : undefined;
   // Values that leave are confirmed by a dialog that shows them, never by its name.
   const named = about?.columns.length === 0 ? about : undefined;
   const press: Press = {
     id: kept?.id ?? pressId(),
-    digest: named?.digest ?? kept?.digest,
+    // Values are part of a press, so a repeat carries those of the first try: the api
+    // answers with that send, or says that nothing came and what the row holds now.
+    digest: named?.digest ?? kept?.digest ?? shown?.row?.digest,
+    confirm: shown?.deletes?.confirm ?? kept?.confirm,
   };
-  let confirmation: string | undefined;
   const send = () =>
     readSave(
       api.POST("/api/v1/actions/{name}", {
@@ -130,13 +164,15 @@ async function post(
             : {
                 ...body,
                 press_id: press.id,
-                ...(confirmation !== undefined && { confirm: confirmation }),
+                ...(press.confirm !== undefined && { confirm: press.confirm }),
                 ...(press.digest !== undefined && { row_digest: press.digest }),
               },
         signal,
       }),
     ).catch(unnaming);
-  let seen = named;
+  /** The row as the person last had it on the screen. */
+  let seen = named ?? shown?.row;
+  let deletes = shown?.deletes !== undefined;
   /** Asks the person what the refusal asks, or throws what the script is told. */
   const ask = async (error: unknown) => {
     if (!(error instanceof ApiError)) throw error;
@@ -145,20 +181,42 @@ async function post(
       throw row === undefined ? error : rowUntold(error);
     if (
       error.kind === "actions.unconfirmed" &&
-      confirmation === undefined &&
-      typeof value === "string"
+      typeof value === "string" &&
+      value !== press.confirm
     ) {
-      const look = () => Promise.resolve(row ?? about);
-      if (
-        !(await confirm({ name, body, deletes: error.message, look }, signal))
-      )
+      const now = row ?? seen ?? about;
+      const look = () => Promise.resolve({ row: now });
+      const answer = await confirm(
+        { name, body, deletes: error.message, look },
+        signal,
+      );
+      if (answer === false)
         throw forbidden("The person did not confirm this delete");
-      confirmation = value;
-    } else if (asksForRow(error) && row !== undefined) {
+      press.confirm = value;
+      deletes = true;
+      if (typeof answer === "object" && now !== undefined) {
+        seen = now;
+        press.digest = now.digest;
+      }
+    } else if (
+      asksForRow(error) &&
+      row !== undefined &&
+      row.digest === seen?.digest &&
+      row.digest !== press.digest
+    )
+      // A repeat, of which nothing had come: the row holds what they just confirmed.
+      press.digest = row.digest;
+    else if (asksForRow(error) && row !== undefined) {
       const said = askedAgain(row, seen, kept !== undefined);
       // The digest of an earlier yes does not stand beside a no.
       press.digest = undefined;
-      if (!(await confirm({ name, body, row: { values: row, said } }, signal)))
+      const asked = {
+        values: row,
+        said,
+        ...(seen !== undefined && { before: seen }),
+        ...(deletes && { deletes: true as const }),
+      };
+      if ((await confirm({ name, body, row: asked }, signal)) === false)
         throw forbidden(
           "The person did not confirm the values of the row that go with this action",
         );
@@ -217,7 +275,14 @@ const rowUntold = ({ status, kind }: ApiError) =>
   );
 
 const withAdvice = (error: ApiError, advice: string) =>
-  new ApiError(error.status, error.kind, `${error.message} ${advice}`);
+  new ApiError(
+    error.status,
+    error.kind,
+    `${error.message} ${advice}`,
+    undefined,
+    error.retryAfter,
+    error.detail,
+  );
 
 function releaseActivation() {
   if (navigator.userActivation.isActive)
@@ -250,15 +315,85 @@ export function pastArrival(): () => boolean {
   return () => !arriving || performance.now() >= until;
 }
 
-/** The row as this person may see it now, for the dialog: its name and its digest. */
-async function readRow(name: string, entity_key: string, signal: AbortSignal) {
-  const { row } = await read(
+/**
+ * What the api says of a save on a row before anybody is asked: whether they may do it,
+ * the row as this person sees it, and for a delete the confirmation of its values, which
+ * only a dry run of the save gives. Nothing is sent by either.
+ */
+async function lookAt(
+  name: string,
+  body: ActionBody & { entity_key: string },
+  signal: AbortSignal,
+  /** A repeat: only the save itself can say what became of the first try. */
+  again: boolean,
+): Promise<Look> {
+  const params = { path: { name } };
+  const { allowed, text, row, fields, deletes } = await read(
     api.GET("/api/v1/actions/{name}", {
-      params: { path: { name }, query: { entity_key } },
+      params: { ...params, query: { entity_key: body.entity_key } },
       signal,
     }),
   );
-  return row;
+  const units = Object.fromEntries(
+    fields.map((field) => [field.name, field.unit]),
+  );
+  if (!allowed && !again)
+    return { units, refused: text || "You cannot do this on this row." };
+  if (deletes !== true || again)
+    return { units, row, ...(deletes && { deletes: {} }) };
+  const dry = await read(
+    api.POST("/api/v1/actions/{name}", {
+      params: { ...params, query: { dry_run: true } },
+      body,
+      signal,
+    }),
+  );
+  return { units, row: dry.row ?? row, deletes: { confirm: dry.confirm } };
+}
+
+/** A record as the reader has it now, for a dialog that is about changing it. */
+export type HeldRecord = {
+  /** Null for one that is about a metric. */
+  key: string | null;
+  metric: string | null;
+  /** What the row it is about is called. */
+  name: LeavingRow["name"];
+  fields: Readonly<Record<string, unknown>>;
+};
+
+/** Undefined where it cannot be read: the save itself is what the api decides on. */
+export async function lookAtRecord(
+  name: string,
+  type: string,
+  id: string,
+  signal: AbortSignal,
+): Promise<HeldRecord | undefined> {
+  try {
+    const { records } = await read(
+      api.GET("/api/v1/records/{type}/{id}/history", {
+        params: { path: { type, id } },
+        signal,
+      }),
+    );
+    const [first, ...rest] = records;
+    if (first === undefined) return undefined;
+    const { key, metric, fields } = rest.reduce(
+      (latest, each) => (each.version > latest.version ? each : latest),
+      first,
+    );
+    const about =
+      key === null
+        ? undefined
+        : await read(
+            api.GET("/api/v1/actions/{name}", {
+              params: { path: { name }, query: { entity_key: key } },
+              signal,
+            }),
+          ).catch(() => undefined);
+    return { key, metric, fields, name: about?.row?.name };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -294,30 +429,39 @@ export async function runAction(
     // Parsed once: the person confirms the same object that is posted.
     const { name } = request;
     const body = actionBody(request.body);
-    const key = "entity_key" in body ? body.entity_key : undefined;
+    const again = lost.has(pressOf(name, body));
     let about: LeavingRow | undefined;
-    let looking: Promise<LeavingRow | undefined> | undefined;
+    let looking: Promise<Look> | undefined;
     // A row they may not see is refused here, before the person is asked anything.
-    const look = (entity_key: string) =>
-      (looking ??= told(readRow(name, entity_key, signal).catch(unnaming)).then(
-        (row) => (about = row),
-      ));
-    if (
+    // What is refused of a repeat says nothing of the first try, so the save asks.
+    const look = (keyed: ActionBody & { entity_key: string }) =>
+      (looking ??= told(
+        lookAt(name, keyed, signal, again).catch((error: unknown): Look => {
+          if (again && !signal.aborted) return {};
+          return unnaming(error);
+        }),
+      ).then((found) => {
+        about = found.row;
+        return { ...found, ...(again && { again }) };
+      }));
+    const { entity_key } = "entity_key" in body ? body : {};
+    const yes =
       confirm &&
-      !(await confirm(
+      (await confirm(
         {
           name,
           body,
-          ...(key !== undefined && { look: () => look(key) }),
+          ...(entity_key !== undefined && {
+            look: () => look({ ...body, entity_key }),
+          }),
         },
         signal,
-      ))
-    )
-      throw forbidden("The person did not confirm this save");
+      ));
+    if (yes === false) throw forbidden("The person did not confirm this save");
     signal.throwIfAborted();
     // The api's own words reach the script, as a refused query's do, save
     // where the caller keeps them.
-    return await told(post(name, body, signal, confirm, unnaming, about));
+    return await told(post(name, body, signal, confirm, unnaming, about, yes));
   } finally {
     requestAnimationFrame(releaseActivation);
   }

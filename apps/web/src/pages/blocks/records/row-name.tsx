@@ -8,9 +8,12 @@ import { spelled } from "../../../reports/unseen";
  */
 export function RowName({
   name,
+  was,
   entityKey,
 }: {
   name: Partial<NonNullable<LeavingRow["name"]>> | undefined;
+  /** What it was called when the person last saw it, where that is another name. */
+  was?: string | null | undefined;
   entityKey: string;
 }) {
   // Marks that draw nothing or turn the text around are written out, and each part
@@ -30,6 +33,11 @@ export function RowName({
     return <span className="[overflow-wrap:anywhere]">{key}</span>;
   return (
     <span className="[overflow-wrap:anywhere]">
+      {was != null && was !== name.text && (
+        <>
+          <bdi>{spelled(was)}</bdi> to{" "}
+        </>
+      )}
       <bdi>{spelled(name.text)}</bdi> <span className={aside}>({key})</span>
     </span>
   );

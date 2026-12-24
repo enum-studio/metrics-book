@@ -20,12 +20,40 @@ export const rowStays = ({ kind }: ApiError) => STAYS.has(kind);
 export const inWords = (name: string) =>
   sentence(name.slice(name.lastIndexOf(".") + 1));
 
-/** The api's sentence with the columns it names in words. */
-export const columnsInWords = (text: string, columns: readonly string[]) =>
-  // The longest first: one name may start another.
-  [...columns]
-    .sort((a, b) => b.length - a.length)
-    .reduce((said, name) => said.replaceAll(name, inWords(name)), text);
+/** A label inside a sentence: "the price", and "the SKU" as it is. */
+const inSentence = (label: string) =>
+  `the ${/^\p{Lu}(?:\p{Ll}|\P{L}|$)/u.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label}`;
+
+/**
+ * Why nothing of the row may be sent, and whom to ask, for the person. The api's own
+ * sentence is written for who maintains the action: it names keys of the action's file.
+ */
+export function rowStaysWords({ kind, detail }: ApiError): {
+  why: string;
+  advice: string;
+} {
+  const maintainer = "Ask whoever looks after this action.";
+  if (kind === "actions.row_too_large")
+    return { why: "This row holds more than can be sent.", advice: maintainer };
+  const names =
+    detail?.columns?.map(({ name, label }) => label ?? inWords(name)) ??
+    (typeof detail?.value === "string"
+      ? detail.value.split(", ").map(inWords)
+      : []);
+  const said = new Intl.ListFormat("en-GB").format(
+    names.map((name) => inSentence(spelled(name))),
+  );
+  const one = names.length < 2;
+  if (kind === "actions.row_unsendable")
+    return {
+      why: `${said === "" ? "A value of this row" : said.charAt(0).toUpperCase() + said.slice(1)} ${one ? "holds" : "hold"} a character that cannot be sent.`,
+      advice: maintainer,
+    };
+  return {
+    why: `This needs ${said === "" ? "a value of the row" : said}, which ${one ? "is" : "are"} hidden from you.`,
+    advice: `Ask someone who may see ${one ? "it" : "them"} to do it, or ask for access.`,
+  };
+}
 
 /** What the row is called now, where that alone is what the person confirms. */
 function calledAgain(
