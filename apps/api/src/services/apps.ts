@@ -587,7 +587,10 @@ export function createApps({
         principal.id,
         principal.roles,
         principal.client_id,
-        principal.sid ?? null,
+        // `sid` is the session behind another client's token; only a session opens an app.
+        principal.connection?.kind === "session"
+          ? principal.connection.id
+          : null,
         requestId,
         app.name,
         visit,

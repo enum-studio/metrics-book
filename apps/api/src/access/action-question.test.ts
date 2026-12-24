@@ -7,7 +7,7 @@ import {
   submitQuestion,
 } from "./action-question.js";
 import { runResources, runsOf } from "./action-runs.js";
-import { cerbosPrincipal } from "./authorize.js";
+import { cerbosPrincipal, cerbosResource } from "./authorize.js";
 import type { CatalogAction } from "./page-catalog.js";
 import type { Principal } from "./principal.js";
 
@@ -212,7 +212,7 @@ it.each(shared)("asks what mb actions can asks: $name", (each) => {
   expect(
     runResources(each.action).map((resource) => ({
       principal: cerbosPrincipal(each.principal),
-      resource,
+      resource: cerbosResource(resource),
       action: runsOf(each.action)[resource.kind]?.join(),
     })),
   ).toEqual([

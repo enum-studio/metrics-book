@@ -78,6 +78,7 @@ NOT_ASKED = (
     "whether their row rules show them the row, and which columns are masked",
     "the type and limits of each field, beyond its number or bool",
     "what counts in each total by now",
+    "whether access/policies/assistant.yaml lets a person's assistant do it",
 )
 
 

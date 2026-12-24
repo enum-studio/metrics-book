@@ -320,6 +320,7 @@ export function createMetricOwners(deps: {
       ...grantShape.parse(grant),
       via: "api",
       client_id: null,
+      nobody_calls: true,
     };
   }
   function assignmentDecisions(

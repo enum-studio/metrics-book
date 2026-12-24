@@ -138,8 +138,8 @@ it("boxes the middle group, after the end it stands between", async () => {
     row("heading", ["title"], ["tabs"], ["actions"]),
     row("controls", ["filters"], ["freshness"], ["views"]),
   ]);
-  const boxes = [...found("header").children].map((each) =>
-    each.getAttribute("data-mb-group"),
+  const boxes = [...found('header[data-mb-row="heading"]').children].map(
+    (each) => each.getAttribute("data-mb-group"),
   );
   expect(boxes).toEqual(["start", "end", "middle"]);
   expect(partsIn('header > [data-mb-group="middle"]')).toEqual(["tabs"]);

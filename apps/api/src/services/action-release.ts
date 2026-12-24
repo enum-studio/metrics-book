@@ -80,6 +80,8 @@ export function createActionReleases(deps: ActionReleaseDeps) {
       via: send.via,
       client_id: send.client_id,
       ...(send.session_id !== null && { sid: send.session_id }),
+      // Pressed in their own browser, so asked again as the person alone.
+      ...(send.via === "browser" && { nobody_calls: true as const }),
     };
     if (principal.kind === "person") {
       // Nobody who is gone or suspended has a role here.

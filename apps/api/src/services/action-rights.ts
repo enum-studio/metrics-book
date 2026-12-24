@@ -379,6 +379,8 @@ const asPerson = (
   attributes: { ...who.attributes },
   via: DOOR_VIA[door],
   client_id: null,
+  // In the browser it is the person alone. By another door it is their assistant.
+  ...(door === "browser" && { nobody_calls: true as const }),
 });
 
 export function createActionRights(deps: {

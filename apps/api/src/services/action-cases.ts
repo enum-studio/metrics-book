@@ -68,7 +68,7 @@ export type CaseAnswer = { id: string } & (
 
 /** The credential each door leaves on a request (`doorOf` reads it back). */
 const DOORS = {
-  browser: { via: "browser", client_id: null },
+  browser: { via: "browser", client_id: null, nobody_calls: true },
   mb: { via: "api", client_id: "mb-cli" },
   app: { via: "api", client_id: "app" },
 } as const;

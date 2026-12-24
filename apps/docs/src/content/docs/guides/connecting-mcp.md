@@ -38,6 +38,8 @@ A connector stays connected for up to 30 days from the sign-in that connected it
 
 For example: "Find net sales, explain what it includes, and show it by month. Check the dataset before writing the query."
 
+A project can keep some things from its people's assistants, also what the person sees in the browser: [limit what assistants may do](/docs/guides/access-policies/#limit-what-assistants-may-do).
+
 The agent should use `search`, then `get_metric` and `get_dataset`, then `query`. `get_term` explains business terms. `trace_lineage` follows sources. `list_reports` and `get_report` find existing reports. `list_labels` and `get_label` show how the project groups its resources. `list_policy_tags` and `get_policy_tag` say which columns are masked, what the person sees instead and who sees the real values. The [API and MCP reference](/docs/reference/api-and-mcp/) lists every tool and today's query answer.
 
 The connector reads and queries. To change a metric, term, report or policy, edit project files in git and review the change in a pull request.

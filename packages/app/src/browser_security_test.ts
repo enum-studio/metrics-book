@@ -301,6 +301,7 @@ it("sends each call the shell answers in the words of the contract", async () =>
     unsaved: done,
     notice: done,
     height: done,
+    missing: done,
     open: done,
     records: { value: { records: [] } },
     read: { value: { read: "stock" } },

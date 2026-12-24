@@ -275,7 +275,8 @@ def test_a_page_block_offers_no_action_that_only_an_apps_page_takes(
         assert "mb.action" in str(problem.suggestion)
         assert "mb actions run" in str(problem.suggestion)
     else:
-        assert "names no entity" in str(problem.rule)
+        # The app's own file would say what its rows are about, and there is none.
+        assert "nothing says what a row's key is" in str(problem.rule)
 
 
 CREATE = """

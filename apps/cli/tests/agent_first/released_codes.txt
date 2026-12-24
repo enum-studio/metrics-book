@@ -218,6 +218,12 @@ areas.metric_domain
 areas.unknown_domain
 areas.unknown_metric
 asset_conflict
+assistants.allow_without_effect
+assistants.client_unproven
+assistants.deny_by_role
+assistants.metric_by_name
+assistants.never_asked
+assistants.policies_outdated
 auth.config
 auth.denied
 auth.expired

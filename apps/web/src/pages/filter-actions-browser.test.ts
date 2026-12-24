@@ -120,9 +120,10 @@ const look = (page: Page, to: "start" | "end") =>
     const gap = Number.parseFloat(
       getComputedStyle(one(".page-controls fieldset")).columnGap,
     );
-    // Every point from the buttons' left edge to the window's is theirs.
+    // Every point from the buttons' left edge to their right one is theirs. That one
+    // is the window's but for a part of a pixel, which `short` tells.
     const through: number[] = [];
-    for (let x = box.left + 1; x < innerWidth; x += 4)
+    for (let x = box.left + 1; x < Math.min(innerWidth, box.right); x += 4)
       for (const y of [box.top + 1, box.top + box.height / 2, box.bottom - 1])
         if (!end.contains(document.elementFromPoint(x, y))) through.push(x);
     return {
@@ -412,14 +413,11 @@ it("keeps a pending export when the window crosses 640 and back", async () => {
   }
 }, 60_000);
 
-// From 1024 the row holds Save too, ahead of the alert.
-it.each([
-  [640, "Set up alert"],
-  [800, "Set up alert"],
-  [1280, "Save"],
-] as const)(
+// From 1024 the row holds Save too, ahead of the alert, and the focus stays on the
+// button the sheet had it on.
+it.each([640, 800, 1280])(
   "closes the sheet when the window grows to %i",
-  async (width, first) => {
+  async (width) => {
     const page = await open(375);
     try {
       await addButtons(page);
@@ -427,7 +425,7 @@ it.each([
       await page.setViewportSize({ width, height: 800 });
       await expect.poll(() => page.locator("dialog[open]").count()).toBe(0);
       await settled(page);
-      expect(await focused(page)).toBe(first);
+      expect(await focused(page)).toBe("Set up alert");
     } finally {
       await page.close();
     }
@@ -565,11 +563,11 @@ it("focuses the one button after dismissing under a folded strip", async () => {
     await addButtons(page);
     await page.getByRole("button", { name: "More actions" }).click();
     await choosePdf(page);
-    await page.getByRole("alert").waitFor();
+    // The page around it may say something of its own.
+    const sheet = page.getByRole("dialog", { name: "Actions" });
+    await sheet.getByRole("alert").waitFor();
     await page.keyboard.press("Escape");
-    await page
-      .getByRole("dialog", { name: "Actions" })
-      .waitFor({ state: "hidden" });
+    await sheet.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Dismiss error" }).click();
     await expect.poll(() => focused(page)).toBe("More actions");
   } finally {

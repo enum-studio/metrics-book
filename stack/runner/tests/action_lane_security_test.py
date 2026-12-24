@@ -423,17 +423,8 @@ def test_a_send_of_a_suspended_person_ends_and_the_next_one_leaves(
     root = operation_project(tmp_path / "project", "PUT")
     descriptor = load_connection_operation(root, "crm", "create_task")
     credentials = {descriptor.secret_name: TOKEN}
-    # The database keeps an admin who can sign in, so another one stands by.
     with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
-        connection.execute(
-            'insert into "user"(id,name,email,provider,email_verified_at_sign_in) '
-            "values ('stands_by','By','stands_by@example.com','oidc',true)"
-        )
-        connection.execute(
-            "insert into access_assignment"
-            "(email,provider,roles,created_by,accepted_user_id,accepted_at) values "
-            "('stands_by@example.com','oidc','{admin}','fixture','stands_by',now())"
-        )
+        stand_by(connection)
         waiting = enqueue(connection, descriptor.digest)
         connection.execute(
             "update \"user\" set banned=true,ban_reason='Test suspension' "
@@ -451,6 +442,22 @@ def test_a_send_of_a_suspended_person_ends_and_the_next_one_leaves(
         following = enqueue(connection, descriptor.digest)
         assert deliver_pending(connection, root, following, credentials)
         assert len(transport.requests) == 1
+
+
+def stand_by(connection: Connection) -> None:
+    """Another admin, since the database always keeps one who can sign in."""
+    connection.execute(
+        'insert into "user"(id,name,email,provider,email_verified_at_sign_in) '
+        "values ('stands_by','By','stands_by@example.com','oidc',true) "
+        "on conflict (id) do nothing"
+    )
+    connection.execute(
+        "insert into access_assignment"
+        "(email,provider,roles,created_by,accepted_user_id,accepted_at) "
+        "select 'stands_by@example.com','oidc','{admin}','fixture','stands_by',now() "
+        "where not exists("
+        "select from access_assignment where accepted_user_id='stands_by')"
+    )
 
 
 def pause(connection: Connection, name: str) -> None:

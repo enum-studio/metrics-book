@@ -1,12 +1,15 @@
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
 import { z } from "zod";
+import { doesToRecord } from "../access/action-decide.js";
 import {
   AuthorizerUnavailable,
   type AccessResource,
+  type Asking,
   type Authorizer,
 } from "../access/authorize.js";
 import { withoutLabelTags } from "../access/labels.js";
 import {
+  askingOf,
   recordTypeResource,
   rolesNamed,
   type CatalogAction,
@@ -497,23 +500,51 @@ export function createRecordStore(
     }
   }
 
+  /** What a write to a record type carries for the ceiling on assistants. */
+  function askingWrite(
+    type: string,
+    operation: "create" | "edit" | "hide",
+    id: string | null,
+    by: CatalogAction | undefined,
+  ): Asking {
+    const does = doesToRecord(
+      catalog.record_types.find((each) => each.name === type),
+      operation === "hide"
+        ? { hide: true }
+        : id === null
+          ? {}
+          : { record_id: id },
+    );
+    return by === undefined ? { does } : askingOf(by, does);
+  }
+
   /** Whether Cerbos lets the principal write the type's records of a metric, and why. */
   async function decideWrite(
     principal: Principal,
     type: string,
     metric: string,
     reader: Pick<Pool, "query">,
+    /** What the write does, and the action it is pressed by, where there is one. */
+    asked: {
+      operation: "create" | "edit" | "hide";
+      id?: string | null;
+      by?: CatalogAction | undefined;
+    },
     backfilling = false,
   ) {
     // A backfill is its own Cerbos action, so a project's policy can keep it
     // narrower than the write of an open period.
     const action = backfilling ? "backfill" : "write";
-    const { resource, owner } = await recordWriteInput(
+    const { resource: input, owner } = await recordWriteInput(
       reader,
       catalog,
       type,
       metric,
     );
+    const resource = {
+      ...input,
+      asking: askingWrite(type, asked.operation, asked.id ?? null, asked.by),
+    };
     let allowed: boolean;
     let matched: string[] = [];
     try {
@@ -566,6 +597,8 @@ export function createRecordStore(
     backfill = false,
     settle?: Settle,
     declaredBy?: CatalogAction,
+    /** The action of a hide, which its refusal does not name. */
+    hiddenBy?: CatalogAction,
   ): Promise<Written> {
     if (principal.kind === "anonymous")
       throw new ServiceError(403, "forbidden", "Sign in to write records.");
@@ -607,6 +640,7 @@ export function createRecordStore(
       type,
       metric,
       reader,
+      { operation, id, by: declaredBy ?? hiddenBy },
       backfilling,
     );
     let result: Written | null;
@@ -692,6 +726,7 @@ export function createRecordStore(
       replace = false,
       backfill = false,
       settle?: Settle,
+      action?: CatalogAction,
     ): Promise<BudgetBatch> {
       if (principal.impersonation)
         throw new ServiceError(
@@ -749,6 +784,7 @@ export function createRecordStore(
               "budget",
               metric,
               client,
+              { operation: "create", by: action },
             );
             const item = items[index];
             if (allowed || item === undefined) continue;
@@ -763,6 +799,9 @@ export function createRecordStore(
               fields,
               false,
               transaction,
+              false,
+              undefined,
+              action,
             ).catch((error: unknown) => {
               throw batchRefusal(error, index);
             });
@@ -780,6 +819,10 @@ export function createRecordStore(
             null,
             false,
             transaction,
+            false,
+            undefined,
+            undefined,
+            action,
           );
         const changes: BudgetChange[] = [];
         for (const [index, item] of items.entries()) {
@@ -797,6 +840,8 @@ export function createRecordStore(
                 false,
                 transaction,
                 backfill,
+                undefined,
+                action,
               ),
             );
           } catch (error) {
@@ -851,8 +896,14 @@ export function createRecordStore(
           principal,
           "write",
           [
-            writeRecordTypeResource(catalog, followUpType),
-            writeRecordTypeResource(catalog, annotationType, followUpType),
+            {
+              ...writeRecordTypeResource(catalog, followUpType),
+              asking: askingWrite(followUpType, "edit", id, action),
+            },
+            {
+              ...writeRecordTypeResource(catalog, annotationType, followUpType),
+              asking: askingWrite(annotationType, "create", null, action),
+            },
           ],
         );
         if (!canClose || !canAnnotate)
@@ -997,6 +1048,7 @@ export function createRecordStore(
       id: string,
       dryRun = false,
       settle?: Settle,
+      action?: CatalogAction,
     ) =>
       apply(
         principal,
@@ -1010,6 +1062,8 @@ export function createRecordStore(
         undefined,
         false,
         settle,
+        undefined,
+        action,
       ),
 
     /** The current, shown version of each record of the type on these keys. */
@@ -1048,6 +1102,8 @@ export function createRecordStore(
         narrower?: boolean;
         /** Each rule needs one of its narrow keys to hold an allowed value; a total holds none. */
         rowRules?: readonly NarrowRowRule[];
+        /** Leaves out the records an alert opened, as an assistant's read may. */
+        noFollowUps?: boolean;
       } = {},
     ): Promise<(StoredRecord & { matched_count: string })[]> {
       const order = bounds.newest === true ? "desc" : "asc";
@@ -1069,6 +1125,7 @@ export function createRecordStore(
              where r.narrow ? k.key and rule."values" @> jsonb_build_array(r.narrow->k.key)
            )
          )
+         and not ($10::boolean and exists (select from alert_follow_up f where f.record_id=r.id))
          order by r.attach_from ${order},r.created_at ${order},r.id ${order} limit $6`,
         [
           type,
@@ -1080,6 +1137,7 @@ export function createRecordStore(
           bounds.narrow === undefined ? null : JSON.stringify(bounds.narrow),
           JSON.stringify(bounds.rowRules ?? []),
           bounds.narrower === true,
+          bounds.noFollowUps === true,
         ],
       );
       return rows;
@@ -1102,6 +1160,8 @@ export function createRecordStore(
         rules: readonly (NarrowRowRule & { metric?: string })[];
         after?: { at: string; id: string };
         limit: number;
+        /** The metrics whose records an alert opened are left out. */
+        noFollowUps?: readonly string[];
       },
     ): Promise<(StoredRecord & { cursor: string })[]> {
       const { rows } = await pool.query<StoredRecord & { cursor: string }>(
@@ -1123,6 +1183,7 @@ export function createRecordStore(
            )
          )
          and ($8::timestamptz is null or (v.at, r.id) < ($8::timestamptz, $9::uuid))
+         and not (coalesce(r.attach_metric=any($11::text[]),false) and exists (select from alert_follow_up f where f.record_id=r.id))
          order by v.at desc, r.id desc limit $10`,
         [
           type,
@@ -1135,6 +1196,7 @@ export function createRecordStore(
           find.after?.at ?? null,
           find.after?.id ?? null,
           find.limit,
+          [...(find.noFollowUps ?? [])],
         ],
       );
       return rows;

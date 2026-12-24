@@ -69,6 +69,7 @@ export function createNotificationDelivery(deps: {
       attributes: grant?.attributes ?? {},
       via: "alert_check",
       client_id: requestId,
+      nobody_calls: true,
     };
     return principal;
   }

@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { startPolicyCerbos, type PolicyCerbos } from "./policy-cerbos.js";
 
 type PolicyFile =
+  | "assistant.yaml"
   | "team_alert.yaml"
   | "dataset.yaml"
   | "report.yaml"

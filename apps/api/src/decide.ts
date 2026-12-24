@@ -34,6 +34,7 @@ async function started(authorizer: Authorizer): Promise<boolean> {
           attributes: {},
           via: "api",
           client_id: null,
+          nobody_calls: true,
         },
         "query",
         [{ kind: "dataset", id: "started", attr: {} }],
