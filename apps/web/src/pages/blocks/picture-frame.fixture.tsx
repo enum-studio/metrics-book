@@ -12,12 +12,13 @@ import "../../styles.css";
 
 /*
  * One block's picture as the renderer draws it, on a page of the address's
- * kind at its width; or, with `format=pptx`, a page with a chart as the
- * renderer draws it for a PowerPoint. Only picture-width-browser.test.ts
+ * kind at its width; or, with `format=pptx` or `pdf`, a page with a chart as
+ * the renderer draws it for that file. Only picture-width-browser.test.ts
  * serves it.
  */
 const search = new URLSearchParams(location.search);
-const slides = search.get("format") === "pptx";
+const format = search.get("format");
+const file = format === "pptx" || format === "pdf" ? format : undefined;
 const trend = {
   metrics: ["net_sales", "orders"].map((metric) => ({
     dataset: "shop",
@@ -50,9 +51,9 @@ const page: Page = {
   filters: [],
   parameter: null,
   sections: [
-    { title: "The areas", blocks: [slides ? { trend } : { areas: {} }] },
+    { title: "The areas", blocks: [file ? { trend } : { areas: {} }] },
   ],
-  exports: ["png", "pptx"],
+  exports: ["png", "pptx", "pdf"],
   csv: true,
   reference_date: "2026-11-24",
   metric_descriptors: { viewer: "person:viewer", items: described },
@@ -61,7 +62,7 @@ const page: Page = {
 const client = new QueryClient({
   defaultOptions: {
     queries: {
-      enabled: slides,
+      enabled: file !== undefined,
       retry: false,
       staleTime: Number.POSITIVE_INFINITY,
     },
@@ -94,8 +95,8 @@ createRoot(root).render(
         path: page.path,
         theme: "light",
         filters: {},
-        ...(slides
-          ? { exportFormat: "pptx" }
+        ...(file
+          ? { exportFormat: file }
           : {
               exportFormat: "png",
               block: "0.0",

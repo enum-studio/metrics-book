@@ -181,63 +181,75 @@ it("scrolls a picture nearly as tall as the renderer's window wholly into it", a
   await page.close();
 }, 30_000);
 
-// The deck's picture of a chart is a screenshot of its block as it stands on
-// the screen, so only a real browser says what a reader of the slide sees.
-it("draws a chart with no control for a PowerPoint, and names its metric", async () => {
-  if (!browser || !vite) throw new Error("No browser");
-  const page = await browser.newPage({
-    viewport: { width: 1280, height: 800 },
-  });
-  const points = (...values: number[]) => ({
-    columns: [
-      {
-        name: "value",
-        adhoc: true,
-        fieldName: "value",
-        isMeasure: true,
-        label: "value",
-      },
-    ],
-    result: {
-      fields: ["bucket", "value"],
-      records: values.map((value, at) => [
-        `2026-${String(9 + at).padStart(2, "0")}-01`,
-        value,
-      ]),
-    },
-    result_id: "result",
-    next_cursor: null,
-    has_more: false,
-    total_rows: values.length,
-  });
-  await page.route("**/api/v1/pages/guides/areas/read*", (route) =>
-    route.fulfill({
-      contentType: "application/x-ndjson",
-      body: [
-        { block: "0.0", part: "trend:0:current", answer: points(10, 30, 20) },
-        { block: "0.0", part: "trend:0:comparison", answer: points(8, 9, 12) },
-        { done: true, queries: 2, timings: [] },
-      ]
-        .map((line) => `${JSON.stringify(line)}\n`)
-        .join(""),
-    }),
-  );
-  await page.goto(`${vite.origin}${framePath}?format=pptx`);
-  const block = page.locator("[data-block=trend]");
-  await page.locator("body[data-page-settled]").waitFor({ timeout: 15_000 });
-  if (process.env["MB_SHOTS_DIR"])
-    await block.screenshot({
-      path: join(process.env["MB_SHOTS_DIR"], "pptx-trend.png"),
+// A slide holds a screenshot of the block as it stands on the screen, and a
+// PDF prints it, so only a real browser says what a reader of the file sees.
+it.each([
+  ["pptx", "screen"],
+  ["pdf", "print"],
+] as const)(
+  "draws a chart with no control for a %s, and names its metric",
+  async (format, media) => {
+    if (!browser || !vite) throw new Error("No browser");
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 800 },
     });
-  const controls = block.locator(
-    "button:not(.explained-name), select, input, a[download], [role=tab], [role=tablist], .mb-segmented",
-  );
-  expect(await controls.filter({ visible: true }).count()).toBe(0);
-  const name = block.locator("[data-picture-choice]");
-  expect(await name.isVisible()).toBe(true);
-  expect(await name.textContent()).toBe("Net sales");
-  // The row the buttons had is gone with them: the name leads the block.
-  const top = (await block.boundingBox())?.y ?? 0;
-  expect((await name.boundingBox())?.y).toBeCloseTo(top, 0);
-  await page.close();
-}, 30_000);
+    const points = (...values: number[]) => ({
+      columns: [
+        {
+          name: "value",
+          adhoc: true,
+          fieldName: "value",
+          isMeasure: true,
+          label: "value",
+        },
+      ],
+      result: {
+        fields: ["bucket", "value"],
+        records: values.map((value, at) => [
+          `2026-${String(9 + at).padStart(2, "0")}-01`,
+          value,
+        ]),
+      },
+      result_id: "result",
+      next_cursor: null,
+      has_more: false,
+      total_rows: values.length,
+    });
+    await page.route("**/api/v1/pages/guides/areas/read*", (route) =>
+      route.fulfill({
+        contentType: "application/x-ndjson",
+        body: [
+          { block: "0.0", part: "trend:0:current", answer: points(10, 30, 20) },
+          {
+            block: "0.0",
+            part: "trend:0:comparison",
+            answer: points(8, 9, 12),
+          },
+          { done: true, queries: 2, timings: [] },
+        ]
+          .map((line) => `${JSON.stringify(line)}\n`)
+          .join(""),
+      }),
+    );
+    await page.emulateMedia({ media });
+    await page.goto(`${vite.origin}${framePath}?format=${format}`);
+    const block = page.locator("[data-block=trend]");
+    await page.locator("body[data-page-settled]").waitFor({ timeout: 15_000 });
+    if (process.env["MB_SHOTS_DIR"])
+      await block.screenshot({
+        path: join(process.env["MB_SHOTS_DIR"], `${format}-trend.png`),
+      });
+    const controls = block.locator(
+      "button:not(.explained-name), select, input, a[download], [role=tab], [role=tablist], .mb-segmented",
+    );
+    expect(await controls.filter({ visible: true }).count()).toBe(0);
+    const name = block.locator("[data-picture-choice]");
+    expect(await name.isVisible()).toBe(true);
+    expect(await name.textContent()).toBe("Net sales");
+    // The row the buttons had is gone with them: the name leads the block.
+    const top = (await block.boundingBox())?.y ?? 0;
+    expect((await name.boundingBox())?.y).toBeCloseTo(top, 0);
+    await page.close();
+  },
+  30_000,
+);

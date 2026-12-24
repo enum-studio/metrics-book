@@ -50,9 +50,10 @@ html:has([data-picture-frame]) {
 /*
  * A reader of a picture has nothing to press, so it has no control of any
  * block, and no row that held only controls. A picture is one block's own file,
- * or a block of a PowerPoint's page (preview-page.tsx). A button that is the content
- * itself stays: a name with its meaning, a number with its rows, a column's
- * heading. What a hidden picker had chosen stands as text (PictureChoice).
+ * or the page of a PDF or a PowerPoint (preview-page.tsx). A button that is the
+ * content itself stays: a name with its meaning, a number with its rows, a
+ * column's heading. What a hidden picker had chosen stands as text
+ * (PictureChoice).
  */
 [data-picture]
   :is(

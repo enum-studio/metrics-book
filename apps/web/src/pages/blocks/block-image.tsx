@@ -12,6 +12,7 @@ import type { Page } from "../data";
 import { exportResult } from "../export-menu";
 import { inFormat } from "../export-formats";
 import type { FilterSearch } from "../filters";
+import { FileLayout } from "./column-parts";
 
 /**
  * The page as its reader has it on screen, for a block's picture: its path,
@@ -43,16 +44,10 @@ export const PictureSheet = createContext<
   | undefined
 >(undefined);
 
-/**
- * On a PowerPoint's page, whose blocks the renderer takes pictures of as they
- * stand: they have no control, as a block's own picture has none.
- */
-export const PicturedSlides = createContext(false);
-
 /** In a picture, what a control it leaves out had chosen, such as the metric shown, as plain text. */
 export function PictureChoice({ children }: { children: ReactNode }) {
-  const slides = useContext(PicturedSlides);
-  if (useContext(PictureSheet) === undefined && !slides) return null;
+  const file = useContext(FileLayout);
+  if (useContext(PictureSheet) === undefined && !file) return null;
   return (
     <p data-picture-choice className="text-meta font-medium text-ink">
       {children}
