@@ -1548,6 +1548,37 @@ describe("a key column a run has tagged since the build", () => {
     expect(await shown([], both)).not.toHaveProperty("open");
   });
 
+  it("tells nothing of a table's open to a person without the entry's permission", async () => {
+    const apps: ProjectApp[] = [
+      {
+        ...purchasing,
+        opens: {
+          product: {
+            path: "/products/{key}",
+            permission: "see_cost",
+            entity: "products.product_sku",
+            unmask: ["pii"],
+          },
+        },
+      },
+    ];
+    const open = { app: "purchasing", name: "product" };
+    const table = { rows: "products.product_sku", columns: [], open };
+    const shown = async (principal: Principal) => {
+      const [section] = await heldOpens(unlinked(), principal, apps, [
+        { blocks: [{ table }] },
+      ]);
+      return section?.blocks[0]?.table;
+    };
+    // A buyer opens the app and may send the key, and does not hold see_cost.
+    expect(await shown(reader)).not.toHaveProperty("open");
+    const finance = { ...reader, roles: [...reader.roles, "finance_lead"] };
+    expect(await shown(finance)).toHaveProperty("open", open);
+    // The menu shows an app to a person's own browser alone, and so does this.
+    for (const [, stranger] of strangers(finance))
+      expect(await shown(stranger)).not.toHaveProperty("open");
+  });
+
   it("holds a tile's keyed part as a table's, and not a part that takes no key", async () => {
     const [app] = tagged();
     const apps: ProjectApp[] = [

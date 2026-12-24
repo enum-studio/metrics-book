@@ -241,6 +241,8 @@ export function shellApp(
   runnable: ReadonlyMap<string, { label: string; target?: object }>,
   /** What is paused: the shell shows such an app and does not open it. */
   held: ReadonlyMap<string, Held>,
+  /** Every action of the project, whoever may run it. */
+  declared: PageCatalog["actions"],
 ) {
   const { app, held: permissions } = opened;
   const paused = held.get(app.name);
@@ -256,6 +258,13 @@ export function shellApp(
         : undefined;
     return [{ name, label: found.label, ...(to !== undefined && { to }) }];
   });
+  // What each send of an action on this app is bound to, so that a deploy which
+  // points one elsewhere makes the menu that was drawn an old one.
+  const sends = declared.flatMap(({ name, target, entity }) =>
+    "app" in target && target.app === app.name
+      ? [[name, target.digest, entity ?? null]]
+      : [],
+  );
   return {
     name: app.name,
     label: app.label,
@@ -272,6 +281,7 @@ export function shellApp(
           attributesFor(app, principal),
           pages,
           actions,
+          sends,
           ...(paused === undefined ? [] : ["paused"]),
         ]),
       )

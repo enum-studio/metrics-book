@@ -15200,7 +15200,9 @@ sync lane signs and sends it. None of the three trusts the one before it for all
     that waits for a release is asked again. One without a `policy:` or `within` is not: a tag
     added in the ten minutes it may wait does not stop it, as for a connection.
   - *What was shown.* A press from a row carries the `version` of the app in the person's menu, a
-    digest of the app's file, the person and what they hold. The api works out the version now
+    digest of the app's file, the person, what they hold and what each action on the app sends
+    (its digest and entity), so a deploy that points an action elsewhere refuses a menu drawn
+    before it. The api works out the version now
     with the code that draws the menu (`appVersion` in `services/pages.ts`) and refuses another
     one. It is a guard against acting on an old screen and no right: a caller may leave it out,
     and every check above still holds.
@@ -15441,7 +15443,8 @@ reach an app's server (`apps/api/src/services/app-work.ts`, `app-holders.ts`).
   permission, never for a masked or empty key or a paused app. A tagged column leaves only
   where `unmask` lists each tag and the reader sees it in the clear: `mb check` holds the
   file to that, and the page's answer drops `open` where the tags the column carries now
-  say otherwise or cannot be read (`heldOpens`). The link gives no right: the app's backend
+  say otherwise or cannot be read, and for who does not hold the entry's permission, asked as
+  for the menu, so they are not told the entry (`heldOpens`). The link gives no right: the app's backend
   decides on the token what that person may see of that key.
 - **How much.** 10,000 open pieces an app (`MB_APP_OPEN_WORK`), held by one lock an app, 600
   sets and ends a minute (`MB_APP_WORK_PER_MINUTE`) and 60 reads of the people. Refused calls

@@ -1050,7 +1050,7 @@ export function createPageService({
     return {
       held,
       apps: opened.map((each) =>
-        shellApp(each, principal, linked, runnable, held),
+        shellApp(each, principal, linked, runnable, held, pages.actions),
       ),
     };
   }

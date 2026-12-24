@@ -13,6 +13,7 @@ import type {
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { Logger } from "../log.js";
+import { openApps } from "./apps.js";
 import type { ReadPool } from "./catalog.js";
 import { dimensionTags } from "./query-masking.js";
 import { readSnapshot } from "./read-snapshot.js";
@@ -127,9 +128,11 @@ export async function heldActions(
 }
 
 /**
- * The sections without a table's `open` where its rows' key may not leave for
- * the app: the entry's `entity` is held as a part's `by` is. An entry that is
- * gone, or a check that fails, leaves it out too, so the rows open nothing.
+ * The sections without a table's `open` where the person does not hold the
+ * entry's permission, asked as for the menu (openApps), so that the answer tells
+ * them nothing of the entry, or where its rows' key may not leave for the app:
+ * the entry's `entity` is held as a part's `by` is. An entry that is gone, or a
+ * check that fails, leaves it out too, so the rows open nothing.
  */
 export async function heldOpens(
   deps: RowDeps,
@@ -137,12 +140,32 @@ export async function heldOpens(
   apps: readonly ProjectApp[],
   sections: Sections,
 ): Promise<Sections> {
-  const mayOpen = (open: { app: string; name: string }) => {
-    const opens = apps.find(({ name }) => name === open.app)?.opens ?? {};
+  const named = new Set(
+    sections.flatMap(({ blocks }) =>
+      blocks.flatMap(({ table }) => table?.open?.app ?? []),
+    ),
+  );
+  const opened = await openApps(
+    deps.authorizer,
+    principal,
+    apps.filter(({ name }) => named.has(name)),
+  ).catch((error: unknown) => {
+    deps.logger?.warn("who may open an app is not checked", {
+      error: error instanceof Error ? error.message : "failed",
+    });
+    return [];
+  });
+  const mayOpen = async (open: { app: string; name: string }) => {
+    const found = opened.find(({ app }) => app.name === open.app);
+    const opens = found?.app.opens ?? {};
     const entry = Object.hasOwn(opens, open.name)
       ? opens[open.name]
       : undefined;
-    return rowKeyMayLeave(deps, principal, open.app, entry);
+    return (
+      entry !== undefined &&
+      found?.held.includes(entry.permission) === true &&
+      (await rowKeyMayLeave(deps, principal, open.app, entry))
+    );
   };
   return Promise.all(
     sections.map(async (section) => ({
