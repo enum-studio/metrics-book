@@ -27978,6 +27978,8 @@ export interface operations {
                 options_from?: {
                   action: string;
                   label: string;
+                  row: boolean;
+                  table: string;
                   value: string;
                 };
                 required?: boolean;

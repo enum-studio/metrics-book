@@ -1370,7 +1370,14 @@ export const declaredAction = action.extend({
       datasets: z.array(name).optional(),
       /** On a choice: the read action whose table gives the choices, and its columns. */
       options_from: z
-        .strictObject({ action: name, value: snakeName, label: snakeName })
+        .strictObject({
+          action: name,
+          value: snakeName,
+          label: snakeName,
+          /** The table of the read's result, and whether the read starts from a row. */
+          table: snakeName,
+          row: z.boolean(),
+        })
         .optional(),
       /** The assigned value that must hold what is typed. */
       within: snakeName.optional(),

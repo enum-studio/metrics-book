@@ -226,6 +226,9 @@ def compiled_picks(
                     "action": wanted["action"],
                     "value": value,
                     "label": wanted.get("label", second),
+                    # What the form needs to run the read and find the choices.
+                    "table": table["name"],
+                    "row": "entity" in read,
                 },
             }
         found.append(field)

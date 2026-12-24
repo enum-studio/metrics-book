@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ApiError } from "../../../api/client";
 import { Select } from "../../../shell/page";
 import { sentence } from "../../../shell/text";
+import { ChoicesField } from "./choices-field";
 import type { Action } from "./data";
 import { isWord } from "./action-limits";
 import { isLongText, LongText, ShortText } from "./long-text";
@@ -51,8 +52,11 @@ export function ActionField({
   multiline = false,
   markOptional = false,
   number,
+  entityKey = null,
 }: {
   field: Field;
+  /** The row the action is about, which a read behind `options_from` starts from. */
+  entityKey?: string | null;
   /** The value the record holds now, when it is being edited. */
   current?: unknown;
   error: Error | null;
@@ -93,6 +97,17 @@ export function ActionField({
       <RowField field={field} legend={legend}>
         {refused}
       </RowField>
+    );
+  if (field.options_from !== undefined)
+    return (
+      <ChoicesField
+        field={field}
+        from={field.options_from}
+        entityKey={entityKey}
+        legend={legend}
+      >
+        {refused}
+      </ChoicesField>
     );
   if (field.type === "choice" && (field.options?.length ?? 0) > LIST_FROM)
     return (

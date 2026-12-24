@@ -52905,12 +52905,25 @@
                                       "pattern": "^[a-z][a-z0-9_]{0,62}$",
                                       "type": "string"
                                     },
+                                    "row": {
+                                      "type": "boolean"
+                                    },
+                                    "table": {
+                                      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                                      "type": "string"
+                                    },
                                     "value": {
                                       "pattern": "^[a-z][a-z0-9_]{0,62}$",
                                       "type": "string"
                                     }
                                   },
-                                  "required": ["action", "value", "label"],
+                                  "required": [
+                                    "action",
+                                    "value",
+                                    "label",
+                                    "table",
+                                    "row"
+                                  ],
                                   "type": "object"
                                 },
                                 "required": {

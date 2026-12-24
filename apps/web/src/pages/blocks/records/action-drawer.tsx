@@ -882,6 +882,7 @@ export function ActionDrawer({
                 <ActionField
                   key={name}
                   field={field}
+                  entityKey={entityKey}
                   current={record?.fields[name] ?? filled?.[name]}
                   error={error}
                   markOptional

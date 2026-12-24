@@ -105,7 +105,7 @@ async function lineInList(id: string, person: string | undefined) {
 }
 
 /** One send, or an error where it was read for anyone but `person`. */
-async function sendFor(id: string, person: string | undefined) {
+export async function sendFor(id: string, person: string | undefined) {
   const answer = await api.GET("/api/v1/actions/sends/{id}", {
     params: { path: { id } },
   });
