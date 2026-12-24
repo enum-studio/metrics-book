@@ -305,6 +305,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.assistant_door` | current |
 | `actions.batch_unlimited` | current |
 | `actions.cerbos_unavailable` | current |
+| `actions.no_button` | current |
 | `actions.decide_on_missing` | current |
 | `actions.decide_on_unused` | current |
 | `actions.delete_unconfirmed` | current |
@@ -1482,6 +1483,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   could not be asked. `access.policy_exists` and `access.policy_name` added for
   `mb access policies new`. `actions.refused` and `actions.outside_within` are also a no
   of `mb actions can`.
+- 2026-12-24: `actions.no_button` added, a warning: no screen has a button for an action.
+  A connection with `auth: refresh_token` must now say `changes: false`
+  (`connections.auth_incomplete`, `connections.auth_invalid`).
 - 2026-12-23: `actions.assistant_door` added, a warning: an action's policy tells an
   assistant apart, and no assistant comes through that door yet.
 - 2026-12-23: `actions.policy_placeholder` added, a warning: a rule still has the sentence

@@ -13,7 +13,8 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from writes_support import write
 
 from metrics_book.output.codes import MAX_CREDENTIAL_BYTES
-from metrics_book.page_catalog import bound_connection
+from metrics_book.output.refusal import RefusalError
+from metrics_book.page_catalog import bound_connection, page_catalog_json
 from metrics_book.project import ProjectError
 from metrics_book.project.connection_operations import (
     ConnectionOperation,
@@ -39,7 +40,13 @@ def client_credentials(**changes: Any) -> dict[str, Any]:
 
 
 def refresh_token(**changes: Any) -> dict[str, Any]:
-    settings = {"url": TOKEN_URL, "client_id": ID, "refresh_token": REFRESH, **changes}
+    settings = {
+        "url": TOKEN_URL,
+        "client_id": ID,
+        "refresh_token": REFRESH,
+        "changes": False,
+        **changes,
+    }
     return connection(secret_names=[ID, REFRESH], auth={"refresh_token": settings})
 
 
@@ -295,6 +302,40 @@ def test_a_connection_signs_in_for_one_token_beside_a_signature(
     document["secret_names"] += [REFRESH]
     document["auth"] |= refresh_token()["auth"]
     assert "auth_invalid" in {p.code for p in connection_problems("crm", document)}
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "suggestion"),
+    [
+        (None, "auth_incomplete", "changes: false"),
+        (True, "auth_invalid", "cannot be used from an action yet"),
+    ],
+)
+def test_a_refresh_token_is_used_only_where_the_file_says_it_stays_the_same(
+    declared: Path, answer: bool | None, code: str, suggestion: str
+) -> None:
+    document = refresh_token(changes=answer)
+    if answer is None:
+        del document["auth"]["refresh_token"]["changes"]
+    [problem] = connection_problems("crm", document)
+    assert problem.code == code
+    assert "nothing stores the new one" in problem.rule
+    assert suggestion in problem.suggestion
+    assert f"connections.{code}" in codes(declared, document)
+    # The sender refuses the file too, so no token is asked for.
+    with pytest.raises((ValueError, ProjectError)):
+        load_connection_operation(declared, "crm", "create_task")
+    # And the build refuses it, whether or not an action uses it.
+    with pytest.raises(RefusalError) as refused:
+        page_catalog_json(declared)
+    assert [each.code for each in refused.value.refusals] == [f"connections.{code}"]
+
+
+def test_a_refresh_token_that_stays_the_same_asks_for_one(declared: Path) -> None:
+    operation = load(declared, refresh_token())
+    sent = ask(operation, {ID: "an-id", REFRESH: "synthetic-refresh"})
+    assert sent is not None
+    assert "changes" not in dict(parse_qsl(sent.body.decode()))
 
 
 def test_a_secret_address_and_a_token_address_cannot_share_a_host() -> None:

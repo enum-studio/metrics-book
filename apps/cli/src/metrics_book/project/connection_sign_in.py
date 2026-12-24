@@ -41,6 +41,12 @@ _TOKEN_FIELDS = frozenset(
     }
 )
 _CLAIMS = frozenset({"iss", "sub", "iat", "exp", "nbf"})
+# Ways to sign in that the spec names and nothing does yet.
+_NOT_BUILT = ("script", "client_certificate")
+_CHANGES = (
+    "changes says whether the service gives a new refresh token at each use: a "
+    "changed token is lost, because nothing stores the new one yet"
+)
 
 EXAMPLES = {
     "headers": "headers: [{name: X-Api-Key, secret: CONNECTION__SHOP__API_KEY}]",
@@ -58,7 +64,7 @@ EXAMPLES = {
     "refresh_token": "refresh_token: {url: https://shop.example.com/oauth/token, "
     "client_id: CONNECTION__SHOP__CLIENT_ID, "
     "client_secret: CONNECTION__SHOP__CLIENT_SECRET, "
-    "refresh_token: CONNECTION__SHOP__REFRESH_TOKEN}",
+    "refresh_token: CONNECTION__SHOP__REFRESH_TOKEN, changes: false}",
 }
 
 
@@ -184,11 +190,14 @@ def shape_problems(auth: object) -> dict[str, ConnectionProblem]:
         if name not in EXAMPLES:
             near = get_close_matches(str(name), EXAMPLES, n=1)
             hint = f"Did you mean {near[0]}? " if near else ""
+            rule = "auth names a way to sign in that Metrics Book has"
+            if name in _NOT_BUILT:
+                hint, rule = "", f"auth.{name} is not built yet"
             found[where] = ConnectionProblem(
                 "auth_unknown",
                 where,
                 name,
-                "auth names a way to sign in that Metrics Book has",
+                rule,
                 f"{hint}Use one of: {methods}. See mb help connections.",
             )
             continue
@@ -204,6 +213,27 @@ def shape_problems(auth: object) -> dict[str, ConnectionProblem]:
                 example,
             )
     return found
+
+
+def refresh_token_problem(
+    auth: Mapping[str, Any] | None,
+) -> ConnectionProblem | None:
+    """A refresh token is used only where the file says the service keeps it the
+    same: using one that changes spends it, and the new one is lost."""
+    if not auth or "refresh_token" not in auth:
+        return None
+    changes = auth["refresh_token"].get("changes")
+    if changes is False:
+        return None
+    return ConnectionProblem(
+        "auth_incomplete" if changes is None else "auth_invalid",
+        "auth.refresh_token.changes",
+        "missing" if changes is None else changes,
+        _CHANGES,
+        "changes: false"
+        if changes is None
+        else "A service that changes it cannot be used from an action yet.",
+    )
 
 
 def sign_in_problems(document: Mapping[str, Any]) -> list[ConnectionProblem]:
@@ -239,6 +269,8 @@ def sign_in_problems(document: Mapping[str, Any]) -> list[ConnectionProblem]:
             "A connection signs in for one token",
             f"Keep {methods[0]} or {methods[1]}.",
         )
+    if problem := refresh_token_problem(auth):
+        found.append(problem)
     for name in methods:
         settings = auth[name]
         if name == "jwt":
