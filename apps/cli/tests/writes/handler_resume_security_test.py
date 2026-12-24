@@ -194,7 +194,7 @@ def test_a_continued_run_has_the_first_send_s_chain() -> None:
             {
                 "does": "read",
                 "uses": ["crm.find"],
-                "result": [{"name": "found", "type": "text"}],
+                "result": [{"name": "found", "type": "text", "max": 100}],
             },
             "resume",
             "Leave out resume",
