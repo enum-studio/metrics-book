@@ -19,6 +19,7 @@ import {
   record,
   runAction,
   type Confirm,
+  type ForApp,
 } from "../reports/calls";
 import { forbidden, refusal } from "../reports/host";
 import { UNSEEN } from "../reports/unseen";
@@ -71,7 +72,7 @@ export const answeredFor = (person: string) => (answer: Response) => {
  * A record without what stays on this side of the frame. A narrow holds values of
  * the warehouse as this person may see them. They would reach another origin,
  * where a tagged one must arrive masked (D7), and only the api can tell which
- * that is.
+ * that is. It judges a list's keys, which is why both calls name the app to it.
  */
 const forApp = (each: object) =>
   Object.fromEntries(
@@ -478,6 +479,16 @@ export function appCalls({
   // Each ask after a send reads the person's sends, out of their queries.
   const mayFollow = bucket(5, 0.2);
   const mine = answeredFor(person);
+  // The api asks again whether the app is open, and whether a key may leave for it.
+  const forThisApp: ForApp = {
+    name: app.name,
+    refused({ kind, message }) {
+      if (kind === APP_PAUSED) gate.stop("paused");
+      else if (kind === APP_GONE) gate.stop("gone");
+      else return;
+      throw new CallRefused(kind, message);
+    },
+  };
   // Asked before the dialog and again after it: a pause may come while it
   // stands open, which also closes it.
   // One action runs at a time, so this is what the last dialog called its row.
@@ -574,6 +585,7 @@ export function appCalls({
         signal,
         () => forbidden("This record type is not declared for this app"),
         mine,
+        forThisApp,
       );
       return { ...answer, records: answer.records.map(forApp) };
     },
@@ -586,6 +598,7 @@ export function appCalls({
         signal,
         () => forbidden("This record type is not declared for this app"),
         mine,
+        forThisApp,
       );
       return { ...answer, records: answer.records.map(forApp) };
     },

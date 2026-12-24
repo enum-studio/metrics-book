@@ -502,6 +502,22 @@ export const readableKey = (key: unknown): key is string =>
   key.length <= 1024 &&
   key.isWellFormed();
 
+/** An app's page that is told the answer: another origin than ours. */
+export type ForApp = {
+  /** Named to the api, which keeps a protected key and a paused app's answer here. */
+  name: string;
+  /** Hears the api's refusal first, and may throw what the page is told instead. */
+  refused: (error: ApiError) => void;
+};
+
+/** Hands a refusal of the api to the app's page that asked, where one did. */
+const heardBy =
+  (app: ForApp | undefined) =>
+  (error: unknown): never => {
+    if (error instanceof ApiError) app?.refused(error);
+    throw error;
+  };
+
 /**
  * Reads the shown records of one declared type on an entity's keys, through
  * the same records endpoint as the screens: it decides, masks, applies row
@@ -515,6 +531,8 @@ export async function readRecords(
   undeclared: () => Error,
   /** Judges the answer before anything of it is read, and throws to refuse it. */
   judge: (answer: Response) => void = () => undefined,
+  /** The app whose page asked; an HTML report and a drawn block name none. */
+  app?: ForApp,
 ) {
   if (
     !record(request) ||
@@ -537,7 +555,10 @@ export async function readRecords(
         .GET("/api/v1/records/{type}", {
           params: {
             path: { type: request.type },
-            query: { keys_json: JSON.stringify(keys) },
+            query: {
+              keys_json: JSON.stringify(keys),
+              ...(app !== undefined && { app: app.name }),
+            },
           },
           signal,
         })
@@ -545,7 +566,7 @@ export async function readRecords(
           judge(answer.response);
           return answer;
         }),
-    ).then(forScript),
+    ).then(forScript, heardBy(app)),
   );
 }
 
@@ -581,6 +602,8 @@ export async function readRecordList(
   undeclared: () => Error,
   /** Judges the answer before anything of it is read, and throws to refuse it. */
   judge: (answer: Response) => void = () => undefined,
+  /** The app whose page asked; an HTML report and a drawn block name none. */
+  app?: ForApp,
 ) {
   if (
     !record(request) ||
@@ -624,6 +647,7 @@ export async function readRecordList(
       throw forbidden(`List 1 to ${String(MAX_PAGE)} records a page`);
     query.page_size = String(filter.pageSize);
   }
+  if (app !== undefined) query.app = app.name;
   return refusal(
     read(
       api
@@ -635,7 +659,7 @@ export async function readRecordList(
           judge(answer.response);
           return answer;
         }),
-    ).then(forScript),
+    ).then(forScript, heardBy(app)),
   );
 }
 

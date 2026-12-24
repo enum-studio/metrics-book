@@ -1042,7 +1042,7 @@ vocabulary:
 | Call | What it does | In an HTML app today |
 |---|---|---|
 | `mb.action`, `mb.actions`, `mb.sent` | run a listed action, list those allowed, follow one this app started and read what it gave back | yes, except `mb.sent`, which D6 brings |
-| `mb.records`, `mb.recordList` | read the listed record types | yes |
+| `mb.records`, `mb.recordList` | read the listed record types, by key or by filter. A list is refused where the type's key is tagged (below) | yes |
 | `mb.open` | open a listed page, or another app's `opens` entry, by name and key | pages |
 | `mb.format`, `mb.change`, `mb.metricName` | the words, colours and card of a metric in one of its reads | in a drawn block |
 | `mb.read` | a declared read (D7) | no |
@@ -1055,6 +1055,14 @@ vocabulary:
 
 The shell checks each call against the app's file. An action, record type or page
 that is not listed is refused.
+
+**A record's key.** The shell names the app to the api with both record calls. The api
+answers only while the person may open that app, it is not paused and its file lists the
+type. A list hands over keys the app did not bring, so it is refused where the type's key
+column carries a policy tag now, also for a person who may see it (D7). A read by key goes
+on: the app holds the key. No refusal names a column or a tag. The fields of a record are
+what a person typed or an action's file declares, and no column fills one, so nothing
+is masked there.
 
 **A metric's words.** `GET /api/v1/apps/{name}/metrics` names the metrics of the reads the
 person holds that they may see, as a drawn block is told of them: name, label,

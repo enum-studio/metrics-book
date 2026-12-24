@@ -1127,6 +1127,10 @@ it("reads a listed record type, without values of the warehouse or an email addr
   ).rejects.toEqual(refused("forbidden"));
   expect(get).not.toHaveBeenCalled();
   const answer = await run("records", { type: "product_note", keys: ["A-1"] });
+  // The api is told which app's page gets the answer.
+  expect(get.mock.calls[0]?.[1]).toMatchObject({
+    params: { query: { keys_json: '["A-1"]', app: "purchasing" } },
+  });
   expect(answer).toEqual({
     records: [
       {
@@ -1198,7 +1202,11 @@ it("lists a listed record type by filter, without a press", async () => {
     {
       params: {
         path: { type: "product_note" },
-        query: { "where.status": "open", page_size: "20" },
+        query: {
+          "where.status": "open",
+          page_size: "20",
+          app: "purchasing",
+        },
       },
       signal,
     },
@@ -1216,6 +1224,47 @@ it("lists nothing for a paused app, and nothing read for someone else", async ()
   await expect(run("recordList", { type: "product_note" })).rejects.toEqual(
     refused("app_changed"),
   );
+});
+
+it.each(["records", "recordList"])(
+  "names the app to the api on %s whatever the page sends, and stops where it is paused or gone",
+  async (name) => {
+    const get = vi.spyOn(api, "GET");
+    const asked = {
+      type: "product_note",
+      keys: ["A-1"],
+      app: "payroll",
+      ...(name === "recordList" && { filter: { key: "A-1" } }),
+    };
+    for (const [status, code, why] of [
+      [409, "apps.paused", "paused"],
+      [404, "app_not_found", "gone"],
+    ] as const) {
+      get.mockRejectedValueOnce(new ApiError(status, code, "Refused."));
+      const { run, gate } = calls();
+      await expect(run(name, asked)).rejects.toEqual(refused(code));
+      expect(gate.stop).toHaveBeenCalledExactlyOnceWith(why);
+      expect(get.mock.lastCall?.[1]).toMatchObject({
+        params: { query: { app: "purchasing" } },
+      });
+    }
+    // Any other refusal is the call's alone: a protected key stops no app.
+    get.mockRejectedValueOnce(new ApiError(403, "forbidden", "Keys stay."));
+    const { run, gate } = calls();
+    await expect(run(name, asked)).rejects.toThrow("Keys stay.");
+    expect(gate.stop).not.toHaveBeenCalled();
+  },
+);
+
+it("lets no filter of the page name another app", async () => {
+  const get = vi.spyOn(api, "GET");
+  await expect(
+    calls().run("recordList", {
+      type: "product_note",
+      filter: { app: "payroll" },
+    }),
+  ).rejects.toEqual(refused("forbidden"));
+  expect(get).not.toHaveBeenCalled();
 });
 
 it("asks a declared read with the person's session, and hands over no one else's answer", async () => {

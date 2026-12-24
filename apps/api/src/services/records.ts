@@ -9,9 +9,11 @@ import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
   recordTypeResource,
   type CatalogRecordType,
+  type ProjectApp,
 } from "../access/page-catalog.js";
 import { mayNamePeople, nameFor, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
+import { openApps } from "./apps.js";
 import { invalidName } from "./audit-name.js";
 import type { ReadPool } from "./catalog.js";
 import { auditedRead } from "./audited-read.js";
@@ -29,6 +31,8 @@ import {
 } from "./rate-limit.js";
 import { unavailable } from "./service-error.js";
 import { narrowFields, narrowMasking } from "./narrow-masking.js";
+import { keysMayLeave } from "./part-keys.js";
+import { refusePausedApp } from "./pauses.js";
 import {
   catalogTagPolicies,
   type MaskedField,
@@ -82,6 +86,8 @@ export type RecordDeps = {
   /** The datasets whose `query` decision the read follows. */
   catalog: DatasetCatalog;
   recordTypes: readonly CatalogRecordType[];
+  /** The project's apps: whose page may be told records, and of which types. */
+  apps?: readonly ProjectApp[];
   /** api_rw reads the catalog's semantic memberships; narrow masking reads one snapshot. */
   pool: Pick<Pool, "query"> & ReadPool;
   queries?: Pick<QueryService, "queryDataset" | "metricReading">;
@@ -131,6 +137,8 @@ export type FindQuery = {
   pageSize: number;
   /** The `next_cursor` of the page before, unchanged. */
   cursor?: string;
+  /** The app whose page is told the answer. */
+  app?: string;
 };
 
 const PLAIN_CURSOR =
@@ -183,6 +191,66 @@ const refuse = (
     rule,
     suggestion,
   });
+
+/**
+ * The refusal of a list for an app's page where the type's key is tagged. Its reader is
+ * the app's developer: it names no column and no tag, and is the same whoever is signed in.
+ */
+const keysStay = () =>
+  new ServiceError(
+    403,
+    "forbidden",
+    "The keys of these records may not leave Metrics Book, so an app's page cannot list them. Pass the key of a record your app already has.",
+    undefined,
+    {
+      field: "key",
+      rule: "A list gives an app the key of each record. A protected key stays here, whoever is signed in.",
+      suggestion:
+        "Read the records on keys your app holds: mb.records(type, keys), or mb.recordList(type, {key}).",
+    },
+  );
+
+/** What a read for an app's page may be refused with in its own words. */
+const saidToApp = ({ code }: ServiceError) =>
+  code.startsWith("records.") ||
+  [
+    "app_not_found",
+    "apps.paused",
+    "record_type_not_found",
+    "not_found",
+    "forbidden",
+    "rate_limited",
+  ].includes(code);
+
+/**
+ * The answer of a read for an app's page. A row rule on a masked column is refused by the
+ * query or by the narrow's masking, in words that name the column and its tag: those are
+ * for the audit row and the person's own screens, and the page is told only that the
+ * records cannot be read. Without an app the answer and every refusal stay as they are.
+ */
+export async function wordedForApp<T>(
+  app: string | undefined,
+  answer: Promise<T>,
+): Promise<T> {
+  if (app === undefined) return answer;
+  try {
+    return await answer;
+  } catch (error) {
+    if (!(error instanceof ServiceError) || saidToApp(error)) throw error;
+    if (error.status !== 403) throw unavailable(error);
+    throw new ServiceError(
+      403,
+      "forbidden",
+      "These records cannot be read for this person in an app.",
+      undefined,
+      {
+        field: "type",
+        rule: "A value that is hidden from the person decides which of these records they may see.",
+        suggestion: "Leave the records out of the page where they are refused.",
+      },
+    );
+  }
+}
 
 /**
  * Records attach to a metric's bare name. A name with a dot is a qualified
@@ -378,6 +446,7 @@ export function createRecordService({
   authorizer,
   catalog,
   recordTypes,
+  apps = [],
   pool,
   queries,
   audit,
@@ -459,6 +528,22 @@ export function createRecordService({
     tagPolicies,
     ...(queries && { queries }),
   });
+
+  /**
+   * Refuses a read for the page of an app this person may not open, one that is
+   * paused, or one whose file does not list the type, which answers like a type that
+   * does not exist. The web app names the app, so the answer goes to that app's
+   * origin. Asked at every read: an open page keeps asking after any of it changed.
+   */
+  async function admitApp(principal: Principal, name: string, type: string) {
+    const found = (await openApps(authorizer, principal, apps)).find(
+      ({ app }) => app.name === name,
+    );
+    if (found === undefined) throw notFound("app_not_found");
+    await refusePausedApp(pool, found.app);
+    if (found.app.records?.includes(type) !== true)
+      throw notFound("record_type_not_found");
+  }
 
   /**
    * Says who wrote each record, by the rule every name follows (nameFor).
@@ -722,6 +807,8 @@ export function createRecordService({
       name: string,
       keys: string[],
       requestId?: string,
+      /** The app whose page is told the answer. It holds the keys already. */
+      app?: string,
     ) =>
       auditedRead(
         audit,
@@ -729,6 +816,7 @@ export function createRecordService({
         principal,
         auditId(name),
         async (keepMasking) => {
+          if (app !== undefined) await admitApp(principal, app, name);
           if (keys.length < 1 || keys.length > MAX_KEYS)
             throw refuse(
               "records.too_many_keys",
@@ -791,6 +879,8 @@ export function createRecordService({
         principal,
         auditId(name),
         async (keepMasking) => {
+          const { app } = query;
+          if (app !== undefined) await admitApp(principal, app, name);
           const declared = byName.get(name);
           if (declared === undefined || principal.page_export)
             throw notFound("record_type_not_found");
@@ -816,6 +906,18 @@ export function createRecordService({
           if (declared.entity !== undefined) {
             datasets = await recordDatasets(pool, declared);
             await decide(principal, declared, datasets);
+            // An app's page is another origin, where a tagged key stays away also
+            // from a person who may see it (D7).
+            if (
+              app !== undefined &&
+              query.key === undefined &&
+              (declared.key === undefined ||
+                !(await keysMayLeave({ pool, authorizer }, principal, {
+                  by: declared.key,
+                  unmask: [],
+                })))
+            )
+              throw keysStay();
             // A list names keys the reader did not bring: a key a policy tag
             // masks for them is not listed (a read by key shows only the key sent).
             if (query.key === undefined && declared.key !== undefined) {

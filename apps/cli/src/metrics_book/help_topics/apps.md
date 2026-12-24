@@ -145,7 +145,8 @@ A screen can also be the front screen of a section, as
 
 What works now: the screens; `mb.token()`, with the person's name, address,
 permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records` for
-the listed `records`; `mb.format`, `mb.change` and `mb.metricName` for the metrics of
+the listed `records` by key, and `mb.recordList` by filter, refused where the type's key
+column carries a policy tag, whoever is signed in; `mb.format`, `mb.change` and `mb.metricName` for the metrics of
 the `reads` (below); `mb.open` for the listed `links` that the person may see,
 another app's entry only for who holds its permission there and while neither app
 is paused;

@@ -343,7 +343,8 @@ export type MetricsBook = {
   /**
    * One page of the records of a type listed under `records`, by filter. A page
    * can hold fewer than `pageSize` while `next_cursor` is set, so read on until
-   * it is null.
+   * it is null. Refused without `key` where the type's key column carries a policy
+   * tag, whoever is signed in: a list would hand your app keys it does not hold.
    */
   recordList(
     type: string,

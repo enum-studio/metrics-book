@@ -2750,7 +2750,7 @@ export interface paths {
     };
     /**
      * Find records of a type by filter
-     * @description One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed.
+     * @description One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed. With app the answer is for the page of that app: without key, a type whose key carries a policy tag is refused (403 forbidden), also for a caller who may see it.
      */
     get: operations["find_records"];
     put?: never;
@@ -31765,6 +31765,8 @@ export interface operations {
         to?: string;
         /** @description true also answers records narrowed on a dimension no narrow.<dimension> names: a note on one market shows on the all-markets chart. */
         include_narrower?: "true" | "false";
+        /** @description The name of a project's app whose page will be told the answer, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. A type the app's file does not list answers like a type that does not exist. */
+        app?: string;
       };
       header?: never;
       path: {
@@ -31926,6 +31928,8 @@ export interface operations {
         key?: string;
         page_size?: string;
         cursor?: string;
+        /** @description The name of a project's app whose page will be told the answer, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. A type the app's file does not list answers like a type that does not exist. */
+        app?: string;
       };
       header?: never;
       path: {

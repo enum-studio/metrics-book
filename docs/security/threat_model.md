@@ -15502,8 +15502,18 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   (`MB_APP_TOKENS_PER_MINUTE`), counted before Cerbos is asked. The first refusal of a
   minute is recorded and the rest are not.
 - **Record reads.** `mb.records` and `mb.recordList` read through the person's own session,
-  as the page around the app does, for the types the app's file lists alone. Neither hands
-  the frame a record's `narrow` values or `masked_fields`, and a list's cursor is sealed.
+  as the page around the app does, for the types the app's file lists alone. The shell sends
+  the app's name (`app`) and takes none from the page. The api then answers only where the
+  person may open the app, it is not paused and its file lists the type (`admitApp` in
+  `apps/api/src/services/records.ts`). A list hands over keys the app did not bring, so
+  without `key` it is refused where the type's key column carries any policy tag now, also
+  for a person who may see it (`keysMayLeave` with nothing unmasked). A refusal for an app
+  names no column and no tag (`wordedForApp`), and `audit_event` keeps the real reason.
+  Neither call hands the frame a record's `narrow` values or `masked_fields`, an address in
+  `author_name`, or a readable cursor. What is left is what a person typed: a tagged value
+  written into a field reaches the app as it reaches every reader of the record, and an app
+  that guesses a key learns whether it has records this person may read
+  (`apps/api/src/rest/records_security_test.ts`, `apps/web/src/apps/calls_security_test.ts`).
   The routes under `/api/v1/records` count a browser session's reads under
   `records:<person>`, 600 a minute (`MB_RECORD_READS_PER_MINUTE`,
   `createRecordAdmission` in `apps/api/src/services/records.ts`). When the count cannot be

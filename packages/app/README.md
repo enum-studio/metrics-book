@@ -270,7 +270,7 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.change(name, value, base, as)` | The change from `base` as a table writes it: `text`, `arrow` and `tone`. `undefined` where either number is missing or `base` is zero |
 | `mb.metricName(element, name)` | Makes the element the metric's name: Metrics Book draws its card over your page. `false` where the name is no metric you may show |
 | `mb.records(type, keys)` | Reads a record type listed under `records` |
-| `mb.recordList(type, filter)` | Lists a record type under `records`, one page and a `next_cursor`. `filter` takes `where`, `metric`, `from`, `to`, `key`, `pageSize` and `cursor` |
+| `mb.recordList(type, filter)` | Lists a record type under `records`, one page and a `next_cursor`. `filter` takes `where`, `metric`, `from`, `to`, `key`, `pageSize` and `cursor`. Refused without `key` where the type's key column carries a policy tag, whoever is signed in |
 | `mb.actions()` | The actions listed under `actions` that the person may run now, as `{name, label}` |
 | `mb.action(name, {key, fields})` | Runs a listed action on one object, on the person's own press. Without `key` for one that starts from nothing |
 | `mb.sent(id)` | Where the send stands that `mb.action` answered, and what it gave back |

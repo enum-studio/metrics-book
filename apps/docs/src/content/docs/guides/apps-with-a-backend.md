@@ -116,6 +116,8 @@ The server refuses a permission by its name, `edit_orders`. Pass that name to `m
 
 `mb.records(type, keys)` reads the records of a type listed under `records` on the keys you give. To list records you cannot name by key, such as every open follow-up, call `mb.recordList(type, {where: {status: "open"}})`. It takes [the filters an HTML report takes](/docs/guides/pages/), answers one page and a `next_cursor`, and needs no press. Both read with the person's own access, row rules and masks.
 
+A list hands your app the key of each record. Where the type's key column carries a policy tag, `mb.recordList` is refused, also for a person who may see that column: a tagged column never reaches an app's origin in the clear. `mb check` accepts such a type under `records`, because `mb.records` works on the keys your app already holds, and so does `mb.recordList` with a `key`. What people typed in a record's fields arrives as they typed it, so keep a tagged value out of a note's text.
+
 One person's apps may ask for 120 tokens a minute, and their browser may read records 600 times a minute. The operator can change both, with [`MB_APP_TOKENS_PER_MINUTE`](/docs/deploy/vm/#app-token-allowance) and [`MB_RECORD_READS_PER_MINUTE`](/docs/deploy/vm/#record-read-allowance).
 
 ## Show governed numbers
