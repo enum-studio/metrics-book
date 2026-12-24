@@ -169,7 +169,13 @@ class BigQueryDriver(Protocol):
         *,
         most_bytes: int = MAX_QUERY_BYTES,
     ) -> list[tuple[Any, ...]]: ...
-    def dry_run(self, sql: str) -> tuple[int, tuple[str, ...]]: ...
+    def dry_run(
+        self,
+        sql: str,
+        parameters: Sequence[
+            bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+        ] = (),
+    ) -> tuple[int, tuple[str, ...]]: ...
     def list_routines(self, dataset: str) -> tuple[str, ...]: ...
     def routine_body(self, dataset: str, name: str) -> str | None: ...
     def list_models(self, dataset: str) -> tuple[str, ...]: ...
@@ -416,9 +422,16 @@ class GoogleBigQueryDriver:
                 suggestion="Narrow the query or raise job_timeout_seconds.",
             ) from None
 
-    def dry_run(self, sql: str) -> tuple[int, tuple[str, ...]]:
+    def dry_run(
+        self,
+        sql: str,
+        parameters: Sequence[
+            bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+        ] = (),
+    ) -> tuple[int, tuple[str, ...]]:
         config = bigquery.QueryJobConfig(
             dry_run=True,
+            query_parameters=list(parameters),
             job_timeout_ms=self.job_timeout_seconds * 1000,
             use_query_cache=False,
             maximum_bytes_billed=self.maximum_bytes_billed,
@@ -622,11 +635,18 @@ class BigQueryWarehouse(PruningWarehouse):
         self, record_table: str, model: str, column: str, limit: int
     ) -> OrphanAnswer:
         self.confirm_prune_locks()
-        (row,) = self._driver().query(
-            cloud_sql.bigquery_orphan_keys(
-                record_table, run_schema(self._run_id), model, column
-            ),
-            (bigquery.ScalarQueryParameter("limit", "INT64", limit),),
+        driver = self._driver()
+        sql = cloud_sql.bigquery_orphan_keys(
+            record_table, run_schema(self._run_id), model, column
+        )
+        parameters = (bigquery.ScalarQueryParameter("limit", "INT64", limit),)
+        # What is reserved of the day's allowance is not given back, so it is what
+        # this query reads and not the project's cap for any query. A dry run is free.
+        read, tables = driver.dry_run(sql, parameters)
+        (row,) = driver.query(
+            sql,
+            parameters,
+            most_bytes=read + cloud_sql.LEAST_BILLED_BYTES * max(len(tables), 2),
         )
         return OrphanAnswer(int(row[0]), tuple(row[1]))
 

@@ -70,7 +70,7 @@ Snowflake costs nearly the same at 300 questions a day as at 3,000. A warehouse 
 
 ## Build in BigQuery, ask on your server
 
-Some data is too much for one server to transform. Then [BigQuery can do the building](/docs/guides/cloud-warehouse/): it loads and transforms, the finished tables are copied to your server, and every question is answered there. BigQuery bills the build. It never sees a question. This is a month with 1 TB of data:
+Some data is too much for one server to transform. Then [BigQuery can do the building](/docs/guides/cloud-warehouse/): your data is loaded and transformed there, the finished tables are copied to your server, and every question is answered there. BigQuery bills the build. It never sees a question. This is a month with 1 TB of data:
 
 <CloudBuildCost />
 
@@ -79,6 +79,12 @@ Some data is too much for one server to transform. Then [BigQuery can do the bui
 - **With very few questions, BigQuery alone can cost a little less,** as the first row shows. That turns around as soon as agents start asking.
 
 In this example dbt and the copy read {built.scanned_tib.toFixed(0)} TiB a month, which BigQuery bills at {usd(built.bigquery_usd)} with the storage. The rest is the server, a {built.server.name}. The copy reads the days that changed. We count it as {Math.round(assumptions.cloud_build.copied_share_of_dbt * 100)}% of what dbt reads, which is an assumption and not a measurement.
+
+Three things can come on top, and the table leaves them out:
+
+- **Sending the copy to your server.** Google's price page does not settle whether it bills this. If it does, it adds up to {usd(built.possible_network_usd)} a month here, and the order of the three options stays the same.
+- **Copies for rollback.** BigQuery keeps each incremental table once for every run you can roll back to, at $0.02 per GiB a month.
+- **The queries that load.** How much they read depends on your sources.
 
 What we did measure: on 24 December 2026 one run of our example shop, on a real BigQuery account, billed 6.5 GB. The 120 questions asked after it billed nothing. [The guide](/docs/guides/cloud-warehouse/#what-it-costs) says what that costs and how to cap it.
 

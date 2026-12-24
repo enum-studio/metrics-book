@@ -5,6 +5,8 @@ from metrics_book_runner.warehouses import WarehouseRefusal
 
 # Where Google signs a service account in, whatever a key's document names.
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
+# The least BigQuery bills for each table that a query reads.
+LEAST_BILLED_BYTES = 10 * 1024**2
 # The last way on from a run that lacks the rows it would add to.
 REBUILD = (
     'Only if you can lose old rows, run it with the argument {"full_refresh": true}: '

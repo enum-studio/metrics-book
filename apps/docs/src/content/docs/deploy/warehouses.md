@@ -47,7 +47,7 @@ warehouse:
 
 The core creates every dataset it uses, with an access list that names only this account. It refuses a dataset with anyone else in its access list, or that this installation did not make, with `publish_foreign_marts`.
 
-**The core does not see access that Google Cloud gives on the whole project or on one table.** Someone with BigQuery Data Viewer or BigQuery Admin on the project can read every row, raw data and masked columns too. Give nobody such a role on this project.
+**The core does not see access that Google Cloud gives on the whole project or on one table.** An Owner or Editor of the project, anyone with a BigQuery role that reads data, and anyone who may make a key for the service account can read every row, raw data and masked columns too. So can someone who has such a role on the folder or organisation above it. [Check who else can read the data](/docs/guides/cloud-warehouse/#check-who-else-can-read-the-data) has the commands.
 
 ### What a run does, in order
 
@@ -70,6 +70,7 @@ For a large mart, write both settings in the model:
 {{ config(
     materialized="incremental",
     unique_key="order_id",
+    on_schema_change="append_new_columns",
     partition_by={"field": "order_date", "data_type": "date", "granularity": "day"}
 ) }}
 ```
@@ -123,11 +124,11 @@ Loading, building, testing, publishing, rollback, pruning, syncs and every page 
 
 ## Limits and retention
 
-- `max_bytes_billed_per_query` bounds each query, the copy's queries too.
+- `max_bytes_billed_per_query` bounds each query of a build and of the copy. dlt's own queries, which load, are bounded only by the daily warehouse limit.
 - `max_chain_runs_per_day` bounds the billable runs of a day. `mb check` refuses a schedule that plans more.
 - `max_copy_bytes_per_run` bounds what one run copies: the changed partitions, and the whole of every other mart. Over it, the run is refused with `copy.over_limit` before a row is read. A second read of a mart counts too, and is refused before it starts.
 - BigQuery bills the queries that load, build and copy, and the storage of the datasets.
-- The daily warehouse limit under **Settings > System > Warehouse resources** bounds the bytes of a day. Once they are used, a load, build or copy is refused with `warehouse_budget_exhausted`. Pages, questions, publication and rollback go on.
+- The daily warehouse limit under **Settings > System > Warehouse resources** bounds the bytes of a day, the checks after publish included. Once they are used, a load, build or copy is refused with `warehouse_budget_exhausted`. Pages, questions, publication and rollback go on.
 
 DuckDB keeps the served run and the earlier runs a rollback can go to, as on `duckdb`. A `marts__<run>` dataset is dropped when its run is no longer one of them, and so is a failed run's. The core drops only datasets that carry this installation's id.
 

@@ -84,7 +84,7 @@ warehouse:
   settings: {}
 ```
 
-dbt builds the marts and DuckDB serves them, on your server. Postgres is the app database only. A project can instead [build in BigQuery](/docs/guides/cloud-warehouse/): BigQuery loads and transforms, the finished marts are copied to your server, and DuckDB still serves. Snowflake is planned.
+dbt builds the marts and DuckDB serves them, on your server. Postgres is the app database only. A project can instead [build in BigQuery](/docs/guides/cloud-warehouse/): your data is loaded and transformed there, the finished marts are copied to your server, and DuckDB still serves. Snowflake is planned.
 
 One module per warehouse type is the only code that knows which one builds.
 

@@ -118,9 +118,6 @@ def test_chain_continues_after_orphan_failure_even_if_step_recording_fails(
 
     monkeypatch.setattr(chain, "JOBS", ("load", "publish", "catalog"))
     monkeypatch.setattr(chain, "find_job", job)
-    # What else the chain does after publish, with tests of its own.
-    monkeypatch.setattr(chain.load, "mark_records_served", lambda context: None)
-    monkeypatch.setattr(chain.serving_tables, "after_publish", lambda context: None)
     chain.run(
         SimpleNamespace(
             project=SimpleNamespace(root=tmp_path),

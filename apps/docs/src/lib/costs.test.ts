@@ -83,6 +83,30 @@ describe("built in BigQuery, asked on a server", () => {
       );
   });
 
+  it("loses to BigQuery alone at 300 questions a day and wins from 3,000, as the cost page says", () => {
+    const cheaper = queryVolume.map((r) => {
+      const built = builtInBigQuery(r.case);
+      const most = built.monthly_usd + built.possible_network_usd;
+      return [
+        built.monthly_usd < built.all_on_bigquery_usd,
+        most < built.all_on_bigquery_usd,
+      ];
+    });
+    expect(cheaper).toEqual([
+      [false, false],
+      [true, true],
+      [true, true],
+    ]);
+  });
+
+  it("prices what sending the copy could add", () => {
+    const built = builtInBigQuery(caseFor(1, 3_000));
+    expect(built.possible_network_usd).toBeCloseTo(
+      1.5 * 0.1 * 0.25 * 1024 * data.days_per_month * 0.12,
+      6,
+    );
+  });
+
   it("never costs less than building on the server, as the cost page says", () => {
     for (const r of queryVolume)
       expect(builtInBigQuery(r.case).monthly_usd).toBeGreaterThan(

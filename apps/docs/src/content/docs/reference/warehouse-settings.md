@@ -27,7 +27,7 @@ Publish needs the bytes it copies plus 1 GiB free, and refuses while a build ste
 | `job_timeout_seconds` | No | 1 to 3600 | 600 |
 | `threads` | No | At least 1 | 4 |
 
-- `max_bytes_billed_per_query`: BigQuery fails a query that would bill more.
+- `max_bytes_billed_per_query`: BigQuery fails a query of a build or a copy that would bill more. dlt's own queries, which load, do not carry it: the daily warehouse limit bounds those.
 - `max_chain_runs_per_day`: the billable runs of one UTC day. `mb check` refuses schedules that plan more. Runs started by hand take what the schedules leave.
 - `max_copy_bytes_per_run`: the bytes of marts one run copies from BigQuery into DuckDB, counted from table metadata. It counts the changed partitions of a mart that is `incremental` and partitioned by a date, and the whole of every other mart. The first run and a `full_refresh` copy every mart whole, so allow for the size of all your marts. See [What a run copies](/docs/deploy/warehouses/#what-a-run-copies).
 - `job_timeout_seconds`: the deadline of each BigQuery job, a slow model's too.
@@ -39,4 +39,4 @@ The one secret is `WAREHOUSE_BIGQUERY_CREDENTIALS_JSON`, the service account's k
 
 Open **Settings > System > Warehouse resources**. On `duckdb` it sets the profiler's limits. The saved memory, thread and deadline limits apply to the profiler only. [Sizing](/docs/deploy/vm/#step-3) sets what builds and queries may use.
 
-On `bigquery` it sets a daily limit in bytes, off by default. It counts what loads, builds and copies bill in one UTC day. Once it is reached, Metrics Book stops the running job and refuses the next one until midnight. Pages, questions, publication and rollback read DuckDB, so the limit never stops them.
+On `bigquery` it sets a daily limit in bytes, off by default. It counts what loads, builds, copies and the checks after publish bill in one UTC day. Once it is reached, Metrics Book stops the running job and refuses the next one until midnight. Pages, questions, publication and rollback read DuckDB, so the limit never stops them.

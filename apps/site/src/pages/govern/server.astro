@@ -103,7 +103,7 @@ const faq = [
   },
   {
     q: "Can I keep my data in BigQuery or Snowflake?",
-    a: `In BigQuery, yes. Your raw data stays in your own Google Cloud project and is built there. Only the finished tables are copied to your server, and every question is answered from them. Snowflake is planned. <a href="${LINKS.cloudWarehouse}">Build in BigQuery</a> has each step.`,
+    a: `In BigQuery, yes. Your raw data is stored in your own Google Cloud project. It passes through your server while it loads, in temporary files that are then removed. Only the finished tables are kept on your server, and every question is answered from them. Snowflake is planned. <a href="${LINKS.cloudWarehouse}">Build in BigQuery</a> has each step.`,
   },
   {
     q: "Does it run anywhere else?",

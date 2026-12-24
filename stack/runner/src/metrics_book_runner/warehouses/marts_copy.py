@@ -57,7 +57,6 @@ MAX_REPLY_BYTES = 4096
 LARGEST_NAMED = 5
 # A copy slower than this is stuck: D7 measured about four times as much.
 SLOWEST_BYTES_PER_SECOND = 10 * 1024**2
-LEAST_BILLED_BYTES = 10 * 1024**2
 BILLED_IN = 1024**2
 # A mart larger than this that is copied whole gives a warning.
 LARGE_WHOLE_MART_BYTES = 1024**3
@@ -254,7 +253,7 @@ def layout(mart: Mapping[str, Any]) -> Layout:
 
 def billed_bytes(logical_bytes: int) -> int:
     """What BigQuery bills for a query that reads this much."""
-    return max(LEAST_BILLED_BYTES, -(-logical_bytes // BILLED_IN) * BILLED_IN)
+    return max(cloud_sql.LEAST_BILLED_BYTES, -(-logical_bytes // BILLED_IN) * BILLED_IN)
 
 
 def read_plan(

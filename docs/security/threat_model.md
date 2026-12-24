@@ -8647,10 +8647,13 @@ reads anywhere.
   built into, copied from or dropped only when its name, its run labels, the id
   and the dataset's own access list are right, so a reader added there is refused
   too. The dataset of a run that the app database does not know is never dropped: the
-  database came from a backup, and the dataset may hold the newest rows. The core does not see a role on the Google Cloud project or on one table:
-  a person with BigQuery Data Viewer on the project reads every row, raw and
-  masked columns too. IAM on the project must keep such roles away, and the docs
-  say so. A
+  database came from a backup, and the dataset may hold the newest rows. The core
+  does not see a role on the Google Cloud project, on the folder or organisation
+  above it, or on one table. These read every row, raw and masked columns too:
+  an Owner or Editor, who can make a key for the owner account; the basic roles
+  Admin, Writer and Reader; a BigQuery role that reads data; and anyone who may
+  make a key or token for that account. IAM must keep them away. The setup guide
+  names them and gives the commands that list them. A
   restored copy of the app database has the same id: it must not use the same
   Google Cloud project, or each stack drops the other's runs. Labels record intent;
   they do not establish trust against a principal able to rewrite labels and ACLs.

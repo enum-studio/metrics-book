@@ -365,6 +365,8 @@ class RecordedBigQuery(HTTPAdapter):
         # The answer to a query: its columns' names and types, and its rows as text.
         self.columns: list[tuple[str, str]] = []
         self.rows: list[tuple[str | None, ...]] = []
+        # What a dry run says a query reads, and from which tables.
+        self.reads: tuple[int, tuple[str, ...]] = (0, ())
 
     def add_dataset(
         self, name: str, labels: Mapping[str, str], access: list[dict[str, Any]]
@@ -455,6 +457,21 @@ class RecordedBigQuery(HTTPAdapter):
                     "totalRows": str(len(self.rows)),
                     "rows": [{"f": [{"v": each} for each in row]} for row in self.rows],
                 }
+            case "POST", ["jobs"] if body["configuration"].get("dryRun"):
+                read, names = self.reads
+                tables = [
+                    dict(
+                        zip(
+                            ("projectId", "datasetId", "tableId"),
+                            name.split("."),
+                            strict=True,
+                        )
+                    )
+                    for name in names
+                ]
+                sizes = {"totalBytesProcessed": str(read), "referencedTables": tables}
+                status = {"state": "DONE"}
+                return 200, {**body, "status": status, "statistics": {"query": sizes}}
             case "POST", ["jobs"]:
                 return self.submit(body)
             case "GET", ["jobs", key]:

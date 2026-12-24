@@ -277,6 +277,8 @@ export interface CloudBuild {
   scanned_tib: number;
   bigquery_usd: number;
   monthly_usd: number;
+  /** What sending the copy could add, if Google bills it: its price page leaves it open. */
+  possible_network_usd: number;
   /** The same case with every question on BigQuery too. */
   all_on_bigquery_usd: number;
 }
@@ -304,6 +306,13 @@ export function builtInBigQuery(c: Case): CloudBuild {
     scanned_tib: tibPerDay * days,
     bigquery_usd: bigqueryUsd,
     monthly_usd: server.monthly_usd + bigqueryUsd,
+    possible_network_usd:
+      c.dbt_tib_scanned_per_day *
+      data.cloud_build.copied_share_of_dbt *
+      data.cloud_build.sent_share_of_copied *
+      1024 *
+      days *
+      usd("bigquery_read_network_gib"),
     all_on_bigquery_usd: cost(tibScannedPerDay(c)) + stackServer().usd,
   };
 }

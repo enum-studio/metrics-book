@@ -49,7 +49,7 @@ const ways = [
 const places = [
   {
     name: "In your BigQuery",
-    rows: ["Loads your sources", "Builds and tests every table", "Bills you for the build"],
+    rows: ["Stores your raw data", "Builds and tests every table", "Bills you for the build"],
   },
   {
     name: "On your server",
@@ -109,7 +109,7 @@ const faq = [
   },
   {
     q: "Can I keep building in BigQuery?",
-    a: `Yes. BigQuery loads and builds your tables, and the finished ones are copied to your server, where every question is answered. Snowflake is planned. <a href="${LINKS.cloudWarehouse}">Build in BigQuery</a> has each step.`,
+    a: `Yes. Your data is loaded into BigQuery and your tables are built there. The finished ones are copied to your server, where every question is answered. Snowflake is planned. <a href="${LINKS.cloudWarehouse}">Build in BigQuery</a> has each step.`,
   },
   {
     q: "Do I need an agent?",
@@ -198,7 +198,7 @@ const faq = [
   </CardGrid>
 
   <Lead id="bigquery" title="Build in your BigQuery when one server is not enough">
-    Add a Google Cloud project and change one setting. BigQuery does the heavy work, and a question from your team or
+    Connect a Google Cloud project and name it in one file. BigQuery does the heavy work, and a question from your team or
     its agents never adds to its bill. <a href={LINKS.cloudWarehouse}>Set it up</a> or <a href={LINKS.cost}>see what it costs</a>.
     <div class="ways" slot="show">
       {

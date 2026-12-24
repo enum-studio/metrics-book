@@ -215,6 +215,37 @@ def record(name: str, partition_id: str, *values: object) -> tuple[str | None, .
     return (name, partition_id, *(None if v is None else str(v) for v in values))
 
 
+def test_the_check_for_orphans_reserves_what_it_reads_and_not_the_cap_of_any_query(
+    warehouse: RecordedWarehouse,
+) -> None:
+    warehouse.cloud.columns = [("orphans", "INTEGER"), ("keys", "STRING")]
+    warehouse.cloud.rows = [("1", "k")]
+    warehouse.cloud.reads = 5_000, ("test.raw_records.notes", f"test.{DATASET}.dim")
+    admitted: list[int] = []
+
+    def admit(amount: int) -> int:
+        admitted.append(amount)
+        return amount
+
+    warehouse.driver.admit_query = admit
+    warehouse.driver.maximum_bytes_billed = 10**12
+    answer = warehouse.orphaned_keys("notes", "dim", "customer_id", 100)
+    assert (answer.count, answer.keys) == (1, ("k",))
+    # BigQuery bills at least 10 MiB for each of the two tables.
+    assert admitted == [5_000 + 2 * 10 * 1024**2]
+    (sized,) = warehouse.cloud.sent("POST", "/jobs")
+    (ran,) = warehouse.cloud.sent("POST", "/queries")
+    assert sized["configuration"]["dryRun"] is True
+    planned = sized["configuration"]["query"]
+    assert planned["query"] == ran["query"]
+    assert planned["queryParameters"] == ran["queryParameters"]
+    assert ran["maximumBytesBilled"] == str(admitted[0])
+    # The project's own cap still holds where it is lower.
+    warehouse.driver.maximum_bytes_billed = 7
+    warehouse.orphaned_keys("notes", "dim", "customer_id", 100)
+    assert admitted[-1] == 7
+
+
 def test_the_partitions_of_several_marts_are_one_capped_query(
     warehouse: RecordedWarehouse,
 ) -> None:
