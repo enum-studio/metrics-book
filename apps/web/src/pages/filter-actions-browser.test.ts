@@ -12,7 +12,9 @@ import { startTestVite } from "../test-vite-server";
 // The buttons at the right edge of a phone's filter strip (filter-bar.tsx,
 // StripEnd), on the page filter-chips.fixture.tsx draws. Its box holds two,
 // alert and export: one is left by hiding the alert, four by adding two.
-// `?hide=` hides from the first draw on.
+// `?hide=` hides from the first draw on. `?moved` draws the same page on a
+// layout that puts the buttons beside the title at tablet width
+// (filter-actions.fixture.ts).
 const path = "/filter-actions-test";
 
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
@@ -22,8 +24,9 @@ beforeAll(async () => {
   const look = sampleLook();
   const html = (
     hide: string,
+    script: string,
   ) => `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">${look}<style>${hide} { display: none !important }</style></head>
-<body><div id="root"></div><script type="module" src="/src/pages/filter-chips.fixture.tsx"></script></body></html>`;
+<body><div id="root"></div><script type="module" src="/src/pages/${script}"></script></body></html>`;
   vite = await startTestVite({
     name: "filter-actions-test",
     configureServer(server) {
@@ -35,9 +38,14 @@ beforeAll(async () => {
         }
         response.setHeader("content-type", "text/html");
         const hide = url.searchParams.get("hide") ?? "[data-nothing]";
-        void server.transformIndexHtml(path, html(hide)).then((page) => {
-          response.end(page);
-        }, next);
+        const script = url.searchParams.has("moved")
+          ? "filter-actions.fixture.ts"
+          : "filter-chips.fixture.tsx";
+        void server
+          .transformIndexHtml(path, html(hide, script))
+          .then((page) => {
+            response.end(page);
+          }, next);
       });
     },
   });
@@ -55,7 +63,13 @@ async function open(
   {
     hide,
     exporting,
-  }: { hide?: string; exporting?: (route: Route) => void } = {},
+    moved = false,
+  }: {
+    hide?: string;
+    exporting?: (route: Route) => void;
+    /** On the layout that moves the buttons at tablet width. */
+    moved?: boolean;
+  } = {},
 ): Promise<Page> {
   if (!browser || !vite) throw new Error("No browser");
   const page = await browser.newPage({
@@ -67,7 +81,10 @@ async function open(
       exporting(route);
     });
   const hidden = hide === undefined ? "" : `&hide=${encodeURIComponent(hide)}`;
-  await page.goto(`${vite.origin}${path}?theme=light&row=plain${hidden}`);
+  const layout = moved ? "&moved" : "";
+  await page.goto(
+    `${vite.origin}${path}?theme=light&row=plain${hidden}${layout}`,
+  );
   // Attached: a case hides chips.
   await page
     .locator('[data-mb-chip="dimension"]')
@@ -441,6 +458,200 @@ it("draws no box of its own around the buttons from 640", async () => {
           .evaluate((element) => getComputedStyle(element).display),
       ).toBe("contents");
     expect(await page.locator("[data-strip-more]").isVisible()).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+/** Answers what a pin asks, then pins the page as the `P` key does. */
+async function pin(page: Page) {
+  await page.route("**/api/v1/me/**", (route) => {
+    void route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: route.request().url().includes("/saved/state")
+        ? '{"pinned":true,"saved":false,"folder_id":null}'
+        : "{}",
+    });
+  });
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("mb:resource-command", { detail: { action: "pin" } }),
+    );
+  });
+  const undo = page.getByRole("button", { name: "Undo" });
+  await undo.waitFor();
+  // The notice stays while the focus is in it.
+  await undo.focus();
+}
+
+/** Each of the two is on top where it stands, and neither lies over the other. */
+const apart = (page: Page) =>
+  page.evaluate(() => {
+    const [one, two] = [".saved-undo", "[data-export-notice]"].map(
+      (selector) => {
+        const found = document.querySelector(selector);
+        if (found === null) throw new Error(`no ${selector}`);
+        const box = found.getBoundingClientRect();
+        const seen = found.contains(
+          document.elementFromPoint(
+            box.left + box.width / 2,
+            box.top + box.height / 2,
+          ),
+        );
+        return { box, seen };
+      },
+    );
+    if (one === undefined || two === undefined) throw new Error("no notices");
+    return (
+      one.seen &&
+      two.seen &&
+      (one.box.bottom <= two.box.top ||
+        two.box.bottom <= one.box.top ||
+        one.box.right <= two.box.left ||
+        two.box.right <= one.box.left)
+    );
+  });
+
+const choosePdf = async (page: Page) => {
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("button", { name: "PDF", exact: true }).click();
+};
+
+it.each(
+  [375, 768].flatMap((width) =>
+    EXPORTS.filter(({ state }) => state !== "pending").map((each) => ({
+      width,
+      ...each,
+    })),
+  ),
+)(
+  "keeps a $state export apart from Save's notice at $width, until dismissed",
+  async ({ width, state, role, text, exporting }) => {
+    const page = await open(width, { exporting });
+    try {
+      await choosePdf(page);
+      const said = page.getByRole(role).filter({ hasText: text });
+      await said.waitFor();
+      expect(await page.getByRole(role).filter({ hasText: text }).count()).toBe(
+        1,
+      );
+      await pin(page);
+      await settled(page);
+      expect(await apart(page)).toBe(true);
+      const close = page.getByRole("button", {
+        name: state === "refused" ? "Dismiss error" : "Dismiss download",
+      });
+      await close.focus();
+      await page.keyboard.press("Enter");
+      await said.waitFor({ state: "detached" });
+      await expect.poll(() => focused(page)).toBe("Export");
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+it("focuses the one button after dismissing under a folded strip", async () => {
+  const page = await open(375, { exporting: EXPORTS[1].exporting });
+  try {
+    await addButtons(page);
+    await page.getByRole("button", { name: "More actions" }).click();
+    await choosePdf(page);
+    await page.getByRole("alert").waitFor();
+    await page.keyboard.press("Escape");
+    await page
+      .getByRole("dialog", { name: "Actions" })
+      .waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "Dismiss error" }).click();
+    await expect.poll(() => focused(page)).toBe("More actions");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+/** The export's box beside the title, where the moved layout has it at 800. */
+const BESIDE_TITLE = ".page-actions [data-export-menu]";
+const ON_BAR = ".filter-actions [data-export-menu]";
+
+it.each(EXPORTS.filter(({ state }) => state !== "pending"))(
+  "keeps an export that ends $state while a layout moves its buttons",
+  async ({ role, text, exporting }) => {
+    const held: Route[] = [];
+    const page = await open(1280, {
+      moved: true,
+      exporting: (route) => held.push(route),
+    });
+    let saved = 0;
+    page.on("download", () => {
+      saved += 1;
+    });
+    const wait = page.getByRole("status").filter({ hasText: "Preparing PDF" });
+    const said = page.getByRole(role).filter({ hasText: text });
+    try {
+      await choosePdf(page);
+      await wait.waitFor();
+      await page.setViewportSize({ width: 800, height: 800 });
+      await page.locator(BESIDE_TITLE).waitFor();
+      expect(await page.locator(ON_BAR).count()).toBe(0);
+      expect(await wait.isVisible()).toBe(true);
+      await expect.poll(() => held.length).toBe(1);
+      for (const route of held) exporting(route);
+      await said.waitFor();
+      for (const [width, place] of [
+        [375, ON_BAR],
+        [800, BESIDE_TITLE],
+        [1280, ON_BAR],
+      ] as const) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.locator(place).waitFor({ state: "attached" });
+        await said.waitFor();
+      }
+      await settled(page);
+      expect(saved).toBe(role === "link" ? 1 : 0);
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+it.each(["Export", "Set up alert"])(
+  "leaves the %s menu working when its buttons move under it",
+  async (name) => {
+    const page = await open(1280, { moved: true });
+    try {
+      const button = page.getByRole("button", { name, exact: true });
+      await button.click();
+      await page.setViewportSize({ width: 800, height: 800 });
+      // The width is held while the menu is in use.
+      await page.keyboard.press("Escape");
+      await page.locator(BESIDE_TITLE).waitFor();
+      expect(await page.locator("dialog[open], [role=dialog]").count()).toBe(0);
+      expect(await button.getAttribute("aria-expanded")).toBe("false");
+      await button.click();
+      expect(await button.getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+it("closes the phone's sheet cleanly when the window grows and the buttons move", async () => {
+  const page = await open(375, { moved: true, exporting: () => undefined });
+  try {
+    await addButtons(page);
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.setViewportSize({ width: 800, height: 800 });
+    await page.locator(BESIDE_TITLE).waitFor();
+    expect(await page.locator("dialog[open]").count()).toBe(0);
+    await choosePdf(page);
+    await page
+      .getByRole("status")
+      .filter({ hasText: "Preparing PDF" })
+      .waitFor();
   } finally {
     await page.close();
   }

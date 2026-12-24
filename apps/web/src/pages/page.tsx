@@ -38,6 +38,7 @@ import {
   useRemoveFilter,
   useSetFilter,
 } from "./filter-bar";
+import { ExportHold } from "./export-menu";
 import { RowFilterHostContext } from "./blocks/table/row-filter-host";
 import { chosenFilters } from "./narrowing";
 import {
@@ -612,69 +613,77 @@ export default function PageScreen() {
                   <BlockChoicesContext.Provider
                     value={format === undefined ? liveChoices : presentChoices}
                   >
-                    <PageContent
+                    <ExportHold
                       key={path}
-                      blocks={BLOCKS}
-                      exportFormat={format}
-                      top={top}
-                      controls={
-                        !live && format === undefined
-                          ? controls(filtersRow, {})
-                          : undefined
-                      }
-                      waiting={
-                        open && (
-                          <ChooseNeeded
-                            key={open.name}
-                            filter={open}
-                            chosen={chosenFilters(
-                              declared,
-                              values.dimensions,
-                              shell.data.filters,
-                            )}
-                          />
-                        )
-                      }
-                      tabs={
-                        !live &&
-                        format === undefined &&
-                        page.data.family !== null
-                          ? tabsOf(page.data.family, path)(undefined)
-                          : undefined
-                      }
-                      actions={live ? undefined : buttons(false)}
-                      entity={
-                        format === undefined &&
-                        parameter?.choices !== undefined ? (
-                          <EntitySwitcher
-                            page={page.data}
-                            parameter={parameter}
-                            filters={linkFilters}
-                          />
-                        ) : undefined
-                      }
-                      eyebrow={guide?.eyebrow}
-                      period={period}
+                      signedIn={me.data?.kind === "person"}
                       page={page.data}
-                      filters={values}
+                      filters={exportFilters}
                       theme={theme}
-                      metricSearch={{
-                        value:
-                          typeof search.metric_search === "string"
-                            ? search.metric_search
-                            : "",
-                        change: (value) => {
-                          void navigate({
-                            search: (previous) => ({
-                              ...previous,
-                              metric_search: value,
-                            }),
-                            replace: true,
-                            resetScroll: false,
-                          });
-                        },
-                      }}
-                    />
+                    >
+                      <PageContent
+                        key={path}
+                        blocks={BLOCKS}
+                        exportFormat={format}
+                        top={top}
+                        controls={
+                          !live && format === undefined
+                            ? controls(filtersRow, {})
+                            : undefined
+                        }
+                        waiting={
+                          open && (
+                            <ChooseNeeded
+                              key={open.name}
+                              filter={open}
+                              chosen={chosenFilters(
+                                declared,
+                                values.dimensions,
+                                shell.data.filters,
+                              )}
+                            />
+                          )
+                        }
+                        tabs={
+                          !live &&
+                          format === undefined &&
+                          page.data.family !== null
+                            ? tabsOf(page.data.family, path)(undefined)
+                            : undefined
+                        }
+                        actions={live ? undefined : buttons(false)}
+                        entity={
+                          format === undefined &&
+                          parameter?.choices !== undefined ? (
+                            <EntitySwitcher
+                              page={page.data}
+                              parameter={parameter}
+                              filters={linkFilters}
+                            />
+                          ) : undefined
+                        }
+                        eyebrow={guide?.eyebrow}
+                        period={period}
+                        page={page.data}
+                        filters={values}
+                        theme={theme}
+                        metricSearch={{
+                          value:
+                            typeof search.metric_search === "string"
+                              ? search.metric_search
+                              : "",
+                          change: (value) => {
+                            void navigate({
+                              search: (previous) => ({
+                                ...previous,
+                                metric_search: value,
+                              }),
+                              replace: true,
+                              resetScroll: false,
+                            });
+                          },
+                        }}
+                      />
+                    </ExportHold>
                   </BlockChoicesContext.Provider>
                   {resource && !waiting && placed.questionsBelow && (
                     <QuestionsPart

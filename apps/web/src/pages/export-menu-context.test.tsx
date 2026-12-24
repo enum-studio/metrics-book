@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ExportMenu } from "./export-menu";
+import { ExportHold, ExportMenu } from "./export-menu";
 import { STANDARD_LAYOUT } from "./test-layouts";
 
 vi.mock("../api/client", async (importOriginal) => {
@@ -270,5 +270,135 @@ it("downloads a page's only format from one button, then leaves the file's link"
   expect(save).toHaveBeenCalledOnce();
   expect(requests).toHaveLength(1);
   expect(await requests[0]?.json()).toMatchObject({ format: "pdf" });
-  expect(document.querySelector("button")).toBeNull();
+  // The link stands where the button did, with only its own dismissal.
+  expect(
+    [...document.querySelectorAll("button")].map((button) =>
+      button.getAttribute("aria-label"),
+    ),
+  ).toEqual(["Dismiss download"]);
+});
+
+function dismiss(name: string) {
+  const button = document.querySelector<HTMLButtonElement>(
+    `[aria-label="${name}"]`,
+  );
+  if (button === null) throw new Error(`Missing button ${name}`);
+  act(() => {
+    button.focus();
+    button.click();
+  });
+}
+const refuse = () =>
+  Promise.resolve(Response.json({ message: "Refused" }, { status: 422 }));
+
+it("dismisses a refusal, once announced, and puts the focus on Export", async () => {
+  vi.stubGlobal("fetch", refuse);
+  show(original);
+  click("Export");
+  click("PDF");
+  await settled(() => {
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+  });
+  expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  dismiss("Dismiss error");
+  await settled(() => {
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Export");
+  });
+});
+
+it("dismisses a ready file and gives a single format its button back", async () => {
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response("the PDF")));
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:report");
+  const revoke = vi
+    .spyOn(URL, "revokeObjectURL")
+    .mockImplementation(() => undefined);
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    () => undefined,
+  );
+  show({ ...original, page: { ...original.page, exports: ["pdf"] } });
+  click("Download PDF");
+  await settled(() => {
+    expect(document.querySelector("a[download]")).not.toBeNull();
+  });
+  dismiss("Dismiss download");
+  await settled(() => {
+    expect(document.querySelector("a[download]")).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Download PDF");
+  });
+  expect(document.activeElement?.tagName).toBe("BUTTON");
+  expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:report");
+});
+
+it("does not bring a refusal back when the filters return to what they were", async () => {
+  vi.stubGlobal("fetch", refuse);
+  show(original);
+  click("Export");
+  click("PDF");
+  await settled(() => {
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+  });
+  show({ ...original, filters: { country: "SE" } });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  show(original);
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("keeps the wait and saves the file once when a layout moves the menu", async () => {
+  const file = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", (request: Request) =>
+    request.method === "POST"
+      ? Promise.resolve(
+          Response.json(
+            { export_id: "job", status: "pending" },
+            { status: 202 },
+          ),
+        )
+      : file.promise,
+  );
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:moved");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  const save = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => undefined);
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  client = new QueryClient();
+  const held = client;
+  /** Another element around the menu mounts it again, as another row does. */
+  const at = (Row: "div" | "section") => {
+    act(() => {
+      root?.render(
+        <QueryClientProvider client={held}>
+          <ExportHold {...original}>
+            <Row>
+              <ExportMenu {...original} />
+            </Row>
+          </ExportHold>
+        </QueryClientProvider>,
+      );
+    });
+  };
+  at("div");
+  click("Export");
+  click("PDF");
+  await settled(() => {
+    expect(document.querySelector('[role="status"]')).not.toBeNull();
+  });
+  at("section");
+  expect(document.querySelector('section [role="status"]')).not.toBeNull();
+  await act(async () => {
+    file.resolve(new Response("the PDF"));
+    await file.promise;
+  });
+  await settled(() => {
+    expect(document.querySelector("section a[download]")).not.toBeNull();
+  });
+  at("div");
+  expect(document.querySelector("div a[download]")?.getAttribute("href")).toBe(
+    "blob:moved",
+  );
+  expect(save).toHaveBeenCalledOnce();
 });

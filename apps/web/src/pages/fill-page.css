@@ -212,7 +212,7 @@
   .fill-bar
     > .page-actions
     > [data-export-menu]
-    > :is([role="status"], [role="alert"]) {
+    > :is([role="status"], [data-export-notice="refused"]) {
     inline-size: 0;
     min-inline-size: 100%;
   }
