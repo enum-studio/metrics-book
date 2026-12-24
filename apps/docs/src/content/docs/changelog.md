@@ -7,7 +7,32 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+There is a database migration, which the api applies when it starts.
+
+**Added**
+
+- Search finds the chart or table a page already shows: `search` answers it as kind `block`, with its page, among the blocks its reader may see. A hit is `strong` when the block holds at least half of the asked words, and beside a strong one the app's All view lists no weak one.
+- Every data block on a page takes `title` and `about:`, the questions it answers. `mb check` warns about what is missing or repeated (`pages.block_about_missing`, `pages.block_title_missing`, `pages.block_title_repeated`, `pages.block_question_repeated`); it refuses only for a section your project marks `required`. A title is your choice: `off: [pages.block_title_missing]` in `conventions.yml` turns that warning off.
+- A block's question can carry `opens: {split: ...}` where a table answers it only after a button. Search answers that press with the hit, and `mb check` refuses a split the table does not offer (`pages.about_opens_not_offered`).
+- `mb check` warns when what a block shows changed since the merge base with `main` and its questions did not (`pages.block_question_stale`).
+- `mb quality --questions` asks each block's own questions of the search of `mb dev` and says where each block came.
+- `get_page` and the Markdown export head each block with its `title` and list its questions under it.
+- A link with `#block=<section>.<block>-<key>` opens a page at that block. The page answer carries each block's key in `block_keys`.
+- The panel behind a report's (?) lists its charts and tables under their titles, with the questions each one answers.
+- ⌘K lists up to three charts and tables that answer what you type, above its pages.
+- `documentation.block` in `conventions.yml` sets what a block documents, `mb conventions show` lists the sections of every documentation type, and `mb conventions apply` writes a project's block sections into its agent files.
+- Ask AI in search, off until a project turns it on. A person types a question and gets one block a page has, or a new one made from your metrics, with a line that says how the question was read. The provider gets the question and names, never a figure. `ask_in_search` in `stack.yml` names the provider, Claude, OpenAI or Gemini, and the model; a policy says who may ask. [Ask AI in search](/docs/guides/ask-ai/)
+- `mb ask limits show` and `mb ask limits set`, and a settings page, hold what a project and each person may spend on AI. They start at 1 US dollar a day and 10 a month for the project and 2 a month for each person, and cover search embeddings too where Ask AI is on.
+
+**Changed**
+
+- The app draws a block's `title` above every data block that has one, the same whatever draws the block. Only key numbers drawn by the app showed theirs before. A saved block in your space does not repeat the name its card shows.
+- The sample shop's blocks say which questions they answer, and those a section's title does not already name have a title.
+- `mb quality --local` has one more check for each page: the share of its blocks that say what they answer. Its page scores fall until you write the lines. The score the app and the API show counts no blocks.
+
+**Fixed**
+
+- A chart in a PDF or a PowerPoint no longer shows the screen's controls, such as the metric tabs, the switch between chart and table and the download button. The chart takes their room, and the shown metric's name stands above it as text. A list that a guide cuts short on screen says there how much of it is shown, such as "5 of 7 metrics".
 
 ## 0.5.38 (2026-12-24)
 

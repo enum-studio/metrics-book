@@ -367,6 +367,98 @@ describe("catalog search", () => {
     expect(answer.notice).toMatch(/provider failed/i);
   });
 
+  it("matches words only once the project's AI budget is used, and only with Ask AI on", async () => {
+    await putSearchData([
+      {
+        id: fixture.id.netSales,
+        text: "revenue",
+        embedding: [1],
+        model: "text-embedding-3-large",
+      },
+    ]);
+    const embedder = fakeEmbedder(() => [1]);
+    const embed = embedder.embed.bind(embedder);
+    let sent = 0;
+    embedder.embed = (text) => {
+      sent += 1;
+      return embed(text);
+    };
+    const daily = (microUsd: number) =>
+      migrator.query(
+        "update ask_in_search_limit set micro_usd=$1 where scope='project_day' and person_id is null",
+        [microUsd],
+      );
+    await daily(0);
+    try {
+      const limited = await dependencies(embedder, { aiLimited: true }).search(
+        principal(),
+        { query: "revenue" },
+      );
+      expect(limited.mode).toBe("words");
+      expect(limited.notice).toBe(
+        "The project's AI budget is used up; search used words only.",
+      );
+      // Words still find it, behind the metric whose alias is "revenue".
+      expect(limited.anchors.map((anchor) => anchor.id)).toContain(
+        fixture.id.netSales,
+      );
+      expect(sent).toBe(0);
+      const without = await dependencies(embedder).search(principal(), {
+        query: "revenue",
+      });
+      expect(without.mode).toBe("hybrid");
+      expect(sent).toBe(1);
+    } finally {
+      await daily(1_000_000);
+    }
+  });
+
+  it("embeds only the start of a long search text where spend is limited", async () => {
+    await putSearchData([
+      {
+        id: fixture.id.netSales,
+        text: "revenue",
+        embedding: [1],
+        model: "text-embedding-3-large",
+      },
+    ]);
+    const embedder = fakeEmbedder(() => [1]);
+    const embed = embedder.embed.bind(embedder);
+    const sent: number[] = [];
+    embedder.embed = (text) => {
+      sent.push(Array.from(text).length);
+      return embed(text);
+    };
+    const query = `revenue ${"å".repeat(2000)}`;
+    await dependencies(embedder, { aiLimited: true }).search(principal(), {
+      query,
+    });
+    await dependencies(embedder).search(principal(), { query });
+    expect(sent).toEqual([500, 2008]);
+  });
+
+  it("embeds the words of a text that starts with a long run of spaces", async () => {
+    await putSearchData([
+      {
+        id: fixture.id.netSales,
+        text: "revenue",
+        embedding: [1],
+        model: "text-embedding-3-large",
+      },
+    ]);
+    const embedder = fakeEmbedder(() => [1]);
+    const embed = embedder.embed.bind(embedder);
+    const sent: string[] = [];
+    embedder.embed = (text) => {
+      sent.push(text);
+      return embed(text);
+    };
+    await dependencies(embedder, { aiLimited: true }).search(principal(), {
+      query: `${" ".repeat(600)}revenue \n\n  by month`,
+    });
+    expect(sent).toEqual(["revenue by month"]);
+  });
+
   it("leaves nodes marked unsearchable out, even for an exact id", async () => {
     await fixture.db.query(
       "update catalog_node set search_text = 'private name', attrs = attrs || '{\"searchable\": false}'::jsonb where id = $1",

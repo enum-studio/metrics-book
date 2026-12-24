@@ -25,7 +25,9 @@ import "../styles.css";
  * answers already in the cache: eight sections, five of them with nothing to show.
  * `window.answerTable(at)` answers the table of the section at `at`, and
  * `?answered=0,1,2` says which are answered from the start; all are without
- * it. empty-sections-browser.test.ts serves it.
+ * it. `?titled` names every table and puts two more in the first section, one
+ * without rows and one without values; `?pdf` exports the page.
+ * empty-sections-browser.test.ts serves it.
  */
 const ASKED = new URLSearchParams(location.search);
 const PATH = "venues/harbour-baths";
@@ -129,10 +131,32 @@ const TAGS = {
   late_bookings: ["unit:count", "rollup:sum"],
   amount: ["unit:money", "rollup:sum"],
 };
-const inputsOf = ({ rows, columns }: (typeof TABLES)[number]) => ({
+const TITLED = ASKED.has("titled");
+const inputsOf = ({ title, rows, columns }: (typeof TABLES)[number]) => ({
   rows: `visits.${rows}`,
   columns,
+  ...(TITLED && { title: `${title} table` }),
 });
+/** The two more tables of the first section: no rows, and no values. */
+const MORE: typeof TABLES = TITLED
+  ? [
+      {
+        title: "No rows",
+        rows: "court",
+        columns: [metric("members", "Members")],
+        answer: [],
+      },
+      {
+        title: "No values",
+        rows: "room",
+        columns: [
+          metric("guest_visits", "Guest visits"),
+          metric("late_bookings", "Late bookings"),
+        ],
+        answer: [{ room: "North", guest_visits: null, late_bookings: null }],
+      },
+    ]
+  : [];
 
 const SHELL: Shell = {
   days: { today: "2026-11-24", through: "2026-11-23" },
@@ -172,9 +196,11 @@ const PAGE: Page = {
   parameter: VENUE,
   sections: [
     { blocks: [{ statement: { size: "a4" } }] },
-    ...TABLES.map((table) => ({
+    ...TABLES.map((table, at) => ({
       title: table.title,
-      blocks: [{ table: inputsOf(table) }],
+      blocks: [table, ...(at === 0 ? MORE : [])].map((each) => ({
+        table: inputsOf(each),
+      })),
     })),
   ],
   exports: ["pdf"],
@@ -201,7 +227,9 @@ const filters = pageFilters(
 function answerTable(at: number) {
   const table = TABLES[at];
   if (table === undefined) throw new Error(`No table ${String(at)}`);
-  const key = `visits.${table.rows}`;
+  answer(table, `${String(at + 1)}.0`);
+}
+function answer(table: (typeof TABLES)[number], block: string) {
   const { queryKey } = tableQuery(
     inputsOf(table),
     filters,
@@ -211,11 +239,15 @@ function answerTable(at: number) {
     undefined,
     {
       read: { key: read, generation: snapshot.generation },
-      block: `${String(at + 1)}.0`,
+      block,
       name: "table",
     },
   );
-  client.setQueryData(queryKey, {
+  client.setQueryData(queryKey, answerOf(table));
+}
+function answerOf(table: (typeof TABLES)[number]) {
+  const key = `visits.${table.rows}`;
+  return {
     rows: table.answer.map(({ [table.rows]: name, ...values }) => ({
       [key]: name,
       ...values,
@@ -227,7 +259,7 @@ function answerTable(at: number) {
     tags: TAGS,
     csv: "/api/v1/query-results/result.csv",
     capped: false,
-  });
+  };
 }
 Reflect.set(window, "answerTable", answerTable);
 
@@ -269,11 +301,16 @@ for (const at of answered === null
   ? TABLES.keys()
   : answered.split(",").filter(Boolean).map(Number))
   answerTable(at);
+MORE.forEach((table, at) => {
+  answer(table, `1.${String(at + 1)}`);
+});
 
 const router = createRouter({
   routeTree,
   context: { queryClient: client },
-  history: createMemoryHistory({ initialEntries: [`/pages/${PATH}`] }),
+  history: createMemoryHistory({
+    initialEntries: [`/pages/${PATH}${ASKED.has("pdf") ? "?export=pdf" : ""}`],
+  }),
 });
 const root = document.querySelector("#root");
 if (root === null) throw new Error("No root");
@@ -282,3 +319,19 @@ createRoot(root).render(
     <RouterProvider router={router} />
   </QueryClientProvider>,
 );
+
+// An export asks each table for more than the screen does, so under a key of
+// its own: whichever the drawn page asked for is answered by its rows field.
+if (ASKED.has("pdf"))
+  setInterval(() => {
+    for (const { queryKey, state } of client
+      .getQueryCache()
+      .findAll({ queryKey: ["pages", "table"] })) {
+      const rows = (queryKey[2] as { rows?: string }).rows;
+      const table = [...TABLES, ...MORE].find(
+        (each) => `visits.${each.rows}` === rows,
+      );
+      if (table !== undefined && state.data === undefined)
+        client.setQueryData(queryKey, answerOf(table));
+    }
+  }, 50);

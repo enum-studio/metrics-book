@@ -133,7 +133,8 @@ async function open(
     truncated: false,
     catalog: { git_sha: "abc", synced_at: "2026-10-30T10:00:00Z" },
   });
-  const key = ["search", "sales", undefined];
+  const type = new URL(path, "http://test").searchParams.get("type");
+  const key = ["search", "sales", type ?? undefined];
   if (data instanceof ApiError) {
     client.setQueryData(key, answer);
     client
@@ -523,3 +524,90 @@ it("lists a report found by its purpose under Reports and opens its page", async
   // A question never matches a title exactly; its report is still an answer.
   expect(text()).not.toContain("No strong match");
 });
+
+it("lists a chart or table under On your pages, above reports, and opens its page at it", async () => {
+  await open({
+    ...answer,
+    truncated: false,
+    anchors: [
+      ...hits.filter(({ kind }) => kind === "report"),
+      {
+        kind: "block",
+        id: "block:sales/week/0.1-0123456789ab",
+        name: "Net sales by market",
+        score: 0.016,
+        summary: "Which market sells the most?",
+        strong: true,
+        opens: { split: "orders.country", key: "table.orders.channel.by" },
+        page: { path: "sales/week", title: "Weekly sales" },
+        aliases: [],
+        from_template: false,
+      },
+    ],
+  });
+  await tick();
+  expect(groups()[0]).toBe("On your pages1");
+  const link = [...document.querySelectorAll("main a")].find((each) =>
+    each.textContent.includes("Net sales by market"),
+  );
+  expect(link?.textContent).toContain("Weekly sales");
+  expect(link?.textContent).toContain("Which market sells the most?");
+  expect(link?.getAttribute("href")).toBe(
+    "/pages/sales/week?table.orders.channel.by=orders.country#block=0.1-0123456789ab",
+  );
+  expect(text()).not.toContain("No strong match");
+});
+
+it("keeps saying there is no strong match above a chart that shares little", async () => {
+  await open({
+    ...answer,
+    truncated: false,
+    anchors: [
+      {
+        kind: "block",
+        id: "block:sales/week/0.1-0123456789ab",
+        name: "Net sales by market",
+        score: 0.016,
+        summary: "Which market sells the most?",
+        strong: false,
+        page: { path: "sales/week", title: "Weekly sales" },
+        aliases: [],
+        from_template: false,
+      },
+    ],
+  });
+  await tick();
+  expect(groups()).toEqual(["On your pages1"]);
+  expect(text()).toContain("No strong match");
+  expect(text()).toContain("Net sales by market");
+});
+
+it.each([
+  ["All", "/search?q=sales", ["On your pages1"], false],
+  ["their own tab", "/search?q=sales&type=block", ["On your pages2"], true],
+])(
+  "lists a weak chart beside one that answers only in %s",
+  async (_, path, listed, shown) => {
+    const block = (at: number, name: string, strong: boolean) => ({
+      kind: "block" as const,
+      id: `block:sales/week/0.${String(at)}-0123456789ab`,
+      name,
+      score: 0.016,
+      summary: "",
+      strong,
+      page: { path: "sales/week", title: "Weekly sales" },
+      aliases: [],
+      from_template: false,
+    });
+    const anchors = [
+      block(0, "Return reasons", true),
+      block(1, "Sales by city", false),
+    ];
+    await open({ ...answer, truncated: false, anchors }, path);
+    await tick();
+    expect(groups()).toEqual(listed);
+    expect(text()).toContain("Return reasons");
+    if (shown) expect(text()).toContain("Sales by city");
+    else expect(text()).not.toContain("Sales by city");
+  },
+);

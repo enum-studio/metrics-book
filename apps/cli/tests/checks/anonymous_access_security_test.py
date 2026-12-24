@@ -90,6 +90,17 @@ def test_anonymous_refusals(
     )
 
 
+def test_anonymous_refuses_ask_ai_in_search(tmp_path: Path) -> None:
+    root = tmp_path / "sample"
+    testkit.project(root, "sample")
+    (root / "access").mkdir(exist_ok=True)
+    (root / "access/anonymous.yml").write_text("version: 1\nroles: [viewer]\n")
+    stack = yaml.safe_load((root / "stack.yml").read_text())
+    stack["ask_in_search"] = {"provider": "anthropic", "model": "claude-sonnet-5-6"}
+    (root / "stack.yml").write_text(yaml.safe_dump(stack))
+    assert "ask_in_search" in [finding["field"] for finding in check_root(root)]
+
+
 def test_sample_source_passes(sample_project: Path) -> None:
     assert check_root(sample_project) == []
 

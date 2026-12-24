@@ -15,6 +15,8 @@ import {
 import { MetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import { ShortText } from "../../../catalog/short-text";
+import { PreviewIdentity } from "../../preview-context";
+import { ShowAll } from "../show-all";
 
 function RelatedMetrics({
   tree,
@@ -26,6 +28,8 @@ function RelatedMetrics({
   byName: Map<string, Metric>;
 }) {
   const [expanded, setExpanded] = useState(false);
+  // A file has nothing to press, so it says how much of the list it shows.
+  const file = useContext(PreviewIdentity) !== undefined;
   const metrics = (
     term.related_metrics?.flatMap((name) => byName.get(name) ?? []) ?? []
   ).sort((left, right) => metricLabel(left).localeCompare(metricLabel(right)));
@@ -52,7 +56,16 @@ function RelatedMetrics({
           </li>
         ))}
       </ul>
-      {metrics.length > 5 && (
+      {metrics.length > 5 && file && (
+        <ShowAll
+          show={5}
+          total={metrics.length}
+          expanded={expanded}
+          onChange={setExpanded}
+          className="mt-1"
+        />
+      )}
+      {metrics.length > 5 && !file && (
         <button
           type="button"
           className="link mt-1"

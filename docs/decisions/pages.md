@@ -403,6 +403,15 @@ line height is set, since the reader's machine may draw another font.
 One section stays one slide, so a table of many rows gets very small text. This
 stops being right when a section may run over several slides.
 
+## A PDF and a PowerPoint hide controls as a block's picture does
+
+The renderer takes a slide's picture from the block as the screen draws it, so
+print rules never reach it, and a chart in a PDF measures its box before the
+page prints. So the export's page carries the mark a block's own picture carries
+(`data-picture`), and one rule in `print.css` hides every control under it, on
+the screen and on paper. A choice a hidden picker showed stands as text. This stops
+being right when a block's picture and its place in a file should differ.
+
 ## Page exports render as the person who asked
 
 A PDF or PowerPoint export uses the requester's live session or OAuth connection, with current
@@ -1020,6 +1029,81 @@ project adds the questions its own meetings need or turns a core one off.
 This stops being right if reports are built by people who never touch a page
 file; then the answers need an editor in the app.
 
+## Search finds the chart, not only the page
+
+The design is `docs/specs/2026-12-23-questions-on-blocks.md`. Search returns
+the kind `block`, one chart or table that a page shows.
+
+- **A block counts with one asked word.** A page needs half of them, but in a
+  trial of 30 questions the right block often shared only one. So blocks are
+  ranked without that rule and cut by `limit`.
+- **A rare word counts for more.** "Sales" stands on half the sample shop's
+  blocks and says little. A word weighs by how few of the reader's blocks hold
+  it, and by where: the block's title and its section's, then its questions,
+  then the names of its metrics, fields and values, then the page's title.
+- **Ranked over the reader's own blocks.** The api takes the pages Cerbos lets
+  them open, their view of each, and hands Postgres those blocks alone, so a
+  hidden one changes no rank and no count. Nothing is stored or indexed.
+- **The declaration and the definitions only.** No drawing, script or template
+  setting is read, so how a block is drawn never changes what finds it.
+- **A trimmed block loses its title and questions** everywhere: the page, search
+  and `get_page`. The author wrote them for the whole block, and nothing can
+  tell which line is about the part that is gone.
+- **Words only.** Block text goes to no embedding provider, as page text does
+  not. Ask AI, when a project turns it on, sends page titles, block titles and
+  block questions to that project's model provider, and only when a person
+  presses its button. A page's own `about` rows are not sent.
+
+This stops being right when a project has so many blocks that reading their
+words on each search is too slow; then they need an index of their own.
+
+## A block says what it answers, in the page file
+
+A data block takes the page's `about:` rows and the `title` that only tiles had
+(`docs/specs/2026-12-23-questions-on-blocks.md`, D1 to D3 and D10). What is
+asked of a block is the sixth documentation type, `documentation.block`.
+
+- **Only the question is asked.** `decision` and `action` are part of the
+  format, allowed and not asked. A block's rows are ways to ask one thing, so a
+  section is answered by any one of them, not by each row as on a page.
+- **Missing words warn.** Every project that exists has none, so a refusal would
+  fail each of them on upgrade, and the format keeps its version.
+- **A kind, never a drawing.** `applies_to: block:table` holds for every drawing
+  of a table.
+- **One check per page in `mb quality --local`,** the share of its blocks with
+  every asked section, weighed like one of the page's sections. A sub page is
+  scored there on its blocks also without rows of its own.
+- **The served score counts no blocks.** The api shows a page's score to everyone
+  who may open the page, and a viewer may get fewer of its blocks than the file
+  holds. A count, a gap or a smaller score would tell them of a block they may not
+  see, and so would withholding the score from them alone. `mb check` and
+  `mb quality --local` read the files, so their reader has them already.
+- **A guide is asked nothing:** no missing, title or repeated-question warning.
+
+This stops being right when projects need a different weight for blocks than
+for a page's own sections.
+
+A question may carry `opens: {split}`, the one press a table needs (T4). Only a
+split is named: a period is the reader's to pick, and no other choice of a
+block has been asked for. It lives inside `about:`, so every rule for a block's
+words covers it and a saved block keeps its key.
+
+`mb check` warns where a block's questions stayed and what it shows did not
+(T6). A block has no name, so its questions find it again in the files that
+differ from the change base. What it shows is what a saved block's key is made
+of, with a table's rows and a map's points, computed from the page file. It is a
+warning: a question can still be true after the change.
+
+`mb quality --questions` asks each question of the project's own search (T7).
+It asks only `mb dev` on this machine. A deployed stack's `search_miss` is where
+we learn what people look for in vain, which the project's own lines must not
+enter, its search limit is its readers', and the useful moment is before the pull
+request. It refuses where the sign-in is not served every question, since a block
+the reader does not get would read as one search cannot find. It is a flag, not
+part of every `mb quality`, since it makes one search per question. Its result is
+printed, never stored or served. This stops being right if a project has to test
+lines only a deployed stack can answer, such as ones that need its embeddings.
+
 ## A reader chooses a chart's step
 
 A trend opens on the step its author set, and a menu beside Chart and Table
@@ -1093,6 +1177,12 @@ row rules holds and the reader may query, as `value_order` does, and never for a
 field with a policy tag (`mb check`). A primary key's value that holds a digit,
 also in a dimension with the key's own definition, and any value of a field named
 as an id, stay as stored, because people copy them.
+
+**The other words people use for a value stand beside its name**, as
+`{name: Meta Ads, also_called: [Facebook]}`, once, and travel with the names
+under the same rule. Search reads them, so "facebook" finds Meta. No screen,
+export or message draws them. They are not a metric's "Also called", which
+names the number, not a value of a field.
 
 A figure limited by `where` says its filter behind the tile's (?), since a line
 on the tile made every limited tile taller than the ones beside it. Paper and
@@ -1715,6 +1805,19 @@ number can never exist for this entity. The page file now says the second
   through the export's own recorded query (`docs/security/threat_model.md`).
 
 This stops being right when a block other than tiles needs the same rule.
+
+## The page draws a block's title
+
+A data block's `title` is drawn by the page, round whatever draws the block
+(`apps/web/src/pages/content.tsx`), with the block's (?) beside it. A drawing
+that drew it itself would differ between our drawing and a project's script, and
+tiles a project drew lost it. A saved card does not repeat the name it already
+shows. The script host still names its frame and its CSV file by the title: that
+is a name for a screen reader and a file, not a drawn heading. A drawing that
+gives nothing, such as an empty table on paper, gets no heading and no (?), and
+a title never makes its section count as filled.
+This stops being right if a kind needs its title inside its own drawing, such as
+a heading that is part of a printed sheet.
 
 ## A filter may take one value, and several are refused
 

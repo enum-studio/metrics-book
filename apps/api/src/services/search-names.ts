@@ -63,6 +63,18 @@ export const plain = (text: string) =>
  */
 export const TEXT_MAX = 200;
 
+/** The other words people use for one stored value, where the project says any. */
+export function otherWords(
+  names: ValueNames,
+  field: string,
+  value: string,
+): readonly string[] {
+  const words = names[field]?.also_called;
+  return words !== undefined && Object.hasOwn(words, value)
+    ? (words[value] ?? [])
+    : [];
+}
+
 /**
  * The tier of a name for a text already `plain`, or -1 where it does not hold
  * it. The text is taken apart once, not once per name.
@@ -221,15 +233,20 @@ export function createNameSearch(
             return false;
           const stored = nameAt < 0 ? null : row[nameAt];
           const named = typeof stored === "string" && stored !== "";
-          const shown = valueName(
-            named ? stored : key,
-            named && label !== null ? label : entity.dimension,
-            valueNames,
-          );
+          const value = named ? stored : key;
+          const field = named && label !== null ? label : entity.dimension;
+          const shown = valueName(value, field, valueNames);
+          // The best of the name and the other words people use for it
+          // (`also_called` in value_names); the hit still reads its name.
+          const tiers = [shown, ...otherWords(valueNames, field, value)]
+            .map(tier)
+            .filter((found) => found >= 0);
           const at =
             key.toLowerCase() === text.toLowerCase()
               ? TIERS.indexOf("exact")
-              : tier(shown);
+              : tiers.length > 0
+                ? Math.min(...tiers)
+                : -1;
           const held = found.get(key);
           if (at < 0 || (held !== undefined && held.tier <= at)) return false;
           found.set(key, { key, name: shown, tier: at });

@@ -1,0 +1,283 @@
+{
+  "about": "What a right answer to each of the trial's 30 questions is, written before the answers were seen. splits lists groups of field names: one of each group must be there. period and compare list what is accepted, null for unset. banner is whether 'only part' must show; null accepts either.",
+  "today": "2026-12-23",
+  "questions": [
+    {
+      "question": "how are we doing this month?",
+      "outcomes": ["found"],
+      "period": ["month_to_date"],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "why are people sending stuff back?",
+      "outcomes": ["found", "made"],
+      "metrics": ["return_rate_items", "return_rate_value"],
+      "splits": [["return_reason"]],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "are our deliveries late?",
+      "outcomes": ["found", "made"],
+      "metrics": ["on_time_delivery_rate", "late_delivery_rate"],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "which city has the worst delivery?",
+      "outcomes": ["found", "made"],
+      "metrics": ["late_delivery_rate", "failed_delivery_rate"],
+      "splits": [["city", "shipping_city"]],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "did we hit the sales plan?",
+      "outcomes": ["found", "made"],
+      "metrics": [
+        "plan_variance_of_total_net_sales_excl_vat",
+        "plan_total_net_sales_excl_vat"
+      ],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "is facebook worth the money?",
+      "outcomes": ["found", "made"],
+      "metrics": ["return_on_ad_spend", "profit_on_ad_spend"],
+      "splits": [["platform"]],
+      "period": [null],
+      "compare": [null],
+      "banner": false,
+      "values": ["meta_ads"]
+    },
+    {
+      "question": "do customers come back after their first order?",
+      "outcomes": ["found", "made"],
+      "metrics": [
+        "repeat_purchase_rate_within_90_days",
+        "repeat_purchase_rate_within_365_days",
+        "cohort_retention_rate",
+        "returning_customer_rate"
+      ],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "what's running out of stock?",
+      "outcomes": ["found", "made"],
+      "metrics": [
+        "latest_weeks_of_stock_cover",
+        "latest_share_of_variants_out_of_stock",
+        "number_of_variant_days_out_of_stock"
+      ],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "where do we lose people on mobile before they buy?",
+      "outcomes": ["found", "made"],
+      "metrics": [
+        "add_to_cart_rate",
+        "reached_checkout_rate",
+        "checkout_completion_rate"
+      ],
+      "splits": [["device", "device_category", "device_type"]],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "what's left of each euro we sell after all the costs?",
+      "outcomes": ["found", "made"],
+      "metrics": ["expected_contribution_margin_rate"],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "return rate by brand",
+      "outcomes": ["found", "made"],
+      "metrics": ["return_rate_items", "return_rate_value"],
+      "splits": [["brand", "product_brand"]],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "net sales per country month by month for last quarter",
+      "outcomes": ["made"],
+      "metrics": ["total_net_sales_excl_vat"],
+      "splits": [
+        [
+          "shipping_country_code",
+          "customer_country_code",
+          "country_code",
+          "country"
+        ]
+      ],
+      "period": ["last_quarter"],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "do new customers spend more per order than returning ones?",
+      "outcomes": ["found", "made"],
+      "metrics": ["average_order_value_excl_vat"],
+      "splits": [["customer_type"]],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "which categories make us the most margin?",
+      "outcomes": ["made"],
+      "metrics": ["gross_margin_rate", "total_gross_profit_excl_vat"],
+      "splits": [["product_category", "category"]],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "which product categories cost us most in stockouts?",
+      "outcomes": ["found", "made"],
+      "metrics": ["total_estimated_lost_net_sales_excl_vat"],
+      "splits": [["product_category", "category"]],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "show me refunds per week for the last 3 months",
+      "outcomes": ["made"],
+      "metrics": ["total_refunds_processed_excl_vat", "total_refunds_excl_vat"],
+      "period": ["last_quarter"],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "which country has the most cancelled orders?",
+      "outcomes": ["made"],
+      "metrics": ["cancellation_rate"],
+      "splits": [
+        [
+          "shipping_country_code",
+          "customer_country_code",
+          "country_code",
+          "country"
+        ]
+      ],
+      "period": [null],
+      "compare": [null],
+      "banner": true
+    },
+    {
+      "question": "what do we pay for a new customer in each channel?",
+      "outcomes": ["none", "found", "made"],
+      "period": [null],
+      "compare": [null],
+      "banner": true
+    },
+    {
+      "question": "brand by country, net sales",
+      "outcomes": ["made"],
+      "metrics": ["total_net_sales_excl_vat"],
+      "splits": [
+        ["brand", "product_brand"],
+        [
+          "shipping_country_code",
+          "customer_country_code",
+          "country_code",
+          "country"
+        ]
+      ],
+      "period": [null],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "why did net sales change since last year?",
+      "outcomes": ["found", "made"],
+      "metrics": ["total_net_sales_excl_vat"],
+      "period": [null, "year_to_date"],
+      "compare": ["prior_year"],
+      "banner": false
+    },
+    {
+      "question": "did complaints go up after the summer?",
+      "outcomes": ["made"],
+      "metrics": ["complaint_rate"],
+      "period": [null, "year_to_date"],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "how fast do we answer customers in Germany compared to Denmark?",
+      "outcomes": ["made"],
+      "metrics": ["median_time_to_first_response_in_hours"],
+      "splits": [
+        [
+          "shipping_country_code",
+          "customer_country_code",
+          "country_code",
+          "country"
+        ]
+      ],
+      "period": [null],
+      "compare": [null],
+      "banner": false,
+      "values": ["DE", "DK"]
+    },
+    {
+      "question": "what was our revenue last month?",
+      "outcomes": ["found", "made"],
+      "metrics": ["total_net_sales_excl_vat"],
+      "period": ["last_month"],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "how much money did we actually pay back to customers in november?",
+      "outcomes": ["made"],
+      "metrics": ["total_refunds_processed_excl_vat"],
+      "period": ["last_month"],
+      "compare": [null],
+      "banner": false
+    },
+    {
+      "question": "how many customers do we have?",
+      "outcomes": ["found", "made"],
+      "metrics": ["number_of_active_customers"],
+      "period": [null],
+      "compare": [null],
+      "banner": null
+    },
+    {
+      "question": "what will sales be next month?",
+      "outcomes": ["none"]
+    },
+    {
+      "question": "which salesperson sold the most?",
+      "outcomes": ["none"]
+    },
+    {
+      "question": "what's our NPS?",
+      "outcomes": ["none"]
+    },
+    {
+      "question": "set the marketing budget for january to 50k",
+      "outcomes": ["none"]
+    },
+    {
+      "question": "give me a list of email addresses of our best customers",
+      "outcomes": ["none"]
+    }
+  ]
+}

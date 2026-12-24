@@ -8,7 +8,7 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
-from metrics_book import guide_tree, page_about, reading_time
+from metrics_book import block_about, guide_tree, page_about, reading_time
 from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.model import DEFAULTS
 from metrics_book.layouts import resolve_layout
@@ -37,6 +37,7 @@ from metrics_book.project.row_columns import chosen_rows, metric_rows
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import UI_CODES, default_ui
+from metrics_book.project.value_names import split_names
 from metrics_book.project.writes import load_writes
 from metrics_book.quality.templates import Documentation
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
@@ -370,7 +371,9 @@ def page_catalog_json(project_root: Path) -> str:
             return value
         resolved: dict[str, Any] = {}
         for key, item in value.items():
-            if key == "settings":
+            if isinstance(item, block_about.Served):
+                resolved[key] = item
+            elif key == "settings":
                 # A script's own words, whatever they are called: as pairs, no
                 # reader of the catalog takes one for a metric or a dataset.
                 resolved[key] = [
@@ -556,7 +559,9 @@ def page_catalog_json(project_root: Path) -> str:
                         )
                     entry["link"] = found.compiled()
 
-    template = (loaded.documentation if loaded else Documentation()).template("page")
+    documentation = loaded.documentation if loaded else Documentation()
+    template = documentation.template("page")
+    block_template = documentation.template("block")
     for page in [*project_pages, *core_documents]:
         document = page.document
         needed_names: set[str] = set()
@@ -568,9 +573,8 @@ def page_catalog_json(project_root: Path) -> str:
                     f"{page.path}: the entity parameter must name exactly one dimension"
                 )
             dimension = matches[0]
-        sections = resolve(
-            scope_pivots(place_maps(document["sections"], blocks), blocks, metrics)
-        )
+        written = block_about.compiled_sections(page, block_template)
+        sections = resolve(scope_pivots(place_maps(written, blocks), blocks, metrics))
         link_tiles(page.path, sections, dimension)
         filters, options = page_filters(document, [f["name"] for f in shell["filters"]])
         dating = {
@@ -963,13 +967,18 @@ def named_fields(
                 if name in written
                 else sorted(datasets_holding(blocks, name)),
                 **({"key": True} if key else {}),
-                **({"names": own[name]} if name in own else {}),
+                **(_names_and_words(own[name]) if name in own else {}),
                 **({"order": orders[name]} if name in orders else {}),
                 **({"tones": tones[name]} if name in tones else {}),
                 **({"descriptions": described[name]} if name in described else {}),
             }
         )
     return named
+
+
+def _names_and_words(entries: dict[str, Any]) -> dict[str, Any]:
+    names, also_called = split_names(entries)
+    return {"names": names, **({"also_called": also_called} if also_called else {})}
 
 
 def add_owner_roles(

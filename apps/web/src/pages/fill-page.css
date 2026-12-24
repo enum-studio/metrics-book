@@ -86,6 +86,30 @@
     block-size: 100%;
   }
 
+  /* A titled block: its drawing takes the height its title leaves. */
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]
+    > .block-titled {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+  }
+
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]
+    > .block-titled
+    > :is(iframe, .city:not([data-fills-screen])) {
+    flex: 1;
+    block-size: auto !important;
+    min-block-size: 0;
+  }
+
   /* The frame sets the block's `height` on itself, which counts only where
      there is no window to fill. */
   .fill-page
@@ -127,6 +151,14 @@
     > [data-block]
     > .city:not([data-fills-screen]) {
     block-size: 100%;
+  }
+
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]
+    :is(.city:not([data-fills-screen])) {
     border: 0;
     border-radius: var(--radius-none);
   }
@@ -163,6 +195,13 @@
     > section
     > .report-section-blocks
     > [data-block]
+    > :not(iframe, dialog, .city, .block-titled),
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]
+    > .block-titled
     > :not(iframe, dialog, .city) {
     margin: var(--space-4) var(--sheet-pad-x);
   }

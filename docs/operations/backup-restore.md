@@ -330,7 +330,7 @@ evidence. Do not edit timestamps or remove an unrelated file.
    The fresh server permits the dedicated function owners to receive their objects
    during this offline restore. Temporary schema grants are revoked on success
    or failure. Runtime roles receive no membership or schema grant.
-   On current archives, the final literal grants restore exact ACLs for 27
+   On current archives, the final literal grants restore exact ACLs for 28
    access_owner functions, 16 sync_owner functions and chain_owner's
    `request_chain`. Migration 0041 replaces
    the 11-argument enqueue with its 12-argument signature; retaining both would
@@ -466,6 +466,17 @@ DO $$ BEGIN
     IF pg_catalog.to_regprocedure('public.password_link_live(public.password_link)') IS NOT NULL THEN
       REVOKE ALL ON FUNCTION public.password_link_live(public.password_link) FROM PUBLIC;
     END IF;
+    RESET ROLE;
+  END IF;
+END $$;
+DO $$ BEGIN
+  -- The Ask AI limits migration creates the limit table and its access_owner function together.
+  IF pg_catalog.to_regclass('public.ask_in_search_limit') IS NOT NULL THEN
+    SET LOCAL ROLE access_owner;
+    REVOKE ALL ON FUNCTION public.ask_in_search_limit_apply(text,text,text,text,uuid,jsonb)
+      FROM PUBLIC,api_rw,jobs_rw,backup_reader;
+    GRANT EXECUTE ON FUNCTION public.ask_in_search_limit_apply(text,text,text,text,uuid,jsonb)
+      TO api_rw;
     RESET ROLE;
   END IF;
 END $$;

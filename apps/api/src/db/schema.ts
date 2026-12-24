@@ -4560,3 +4560,93 @@ export const passwordCredential = pgTable(
     ),
   ],
 );
+
+/*
+ * Ask AI in search (docs/specs/2026-12-23-ask-in-search.md, decision 10):
+ * what each call cost, and the limits it is held to. api_rw reads both and
+ * writes neither: ask_in_search_reserve, _settle and _limit_apply do
+ * (drizzle/0157_ask_limits.sql), so a limit is checked and held in one
+ * transaction and a change is in the audit.
+ */
+export const askUse = pgTable(
+  "ask_in_search_use",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: timestamp("at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    // No foreign key: what was spent stays when a person is removed.
+    personId: text("person_id").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    purpose: text("purpose").notNull().default("ask"),
+    requestId: uuid("request_id").notNull(),
+    /** The most the call could cost; it counts until the real cost is known. */
+    holdMicroUsd: bigint("hold_micro_usd", { mode: "number" }).notNull(),
+    costMicroUsd: bigint("cost_micro_usd", { mode: "number" }),
+    inputTokens: integer("input_tokens"),
+    cacheWriteTokens: integer("cache_write_tokens"),
+    cacheReadTokens: integer("cache_read_tokens"),
+    outputTokens: integer("output_tokens"),
+    outcome: text("outcome"),
+    whole: boolean("whole"),
+    markedRight: boolean("marked_right"),
+    durationMs: integer("duration_ms"),
+  },
+  (table) => [
+    check(
+      "ask_in_search_use_provider_check",
+      sql`${table.provider} in ('anthropic', 'openai', 'gemini')`,
+    ),
+    check("ask_in_search_use_purpose_check", sql`${table.purpose} = 'ask'`),
+    check(
+      "ask_in_search_use_money_check",
+      sql`${table.holdMicroUsd} >= 0 and ${table.costMicroUsd} >= 0`,
+    ),
+    check(
+      "ask_in_search_use_tokens_check",
+      sql`${table.inputTokens} >= 0 and ${table.cacheWriteTokens} >= 0 and ${table.cacheReadTokens} >= 0 and ${table.outputTokens} >= 0 and ${table.durationMs} >= 0`,
+    ),
+    check(
+      "ask_in_search_use_outcome_check",
+      sql`${table.outcome} in ('found', 'made', 'none', 'refused', 'cut_off', 'unreadable', 'unavailable')`,
+    ),
+    index("ask_in_search_use_at_idx").on(table.at),
+    index("ask_in_search_use_person_at_idx").on(table.personId, table.at),
+  ],
+);
+
+export const askLimit = pgTable(
+  "ask_in_search_limit",
+  {
+    scope: text("scope").notNull(),
+    /** A named person's own line; null is the project's, or everyone's. */
+    personId: text("person_id").references(() => user.id, {
+      onDelete: "cascade",
+    }),
+    /** Null is no limit; 0 is off. */
+    microUsd: bigint("micro_usd", { mode: "number" }),
+    setBy: text("set_by"),
+    setAt: timestamp("set_at", { withTimezone: true }),
+  },
+  (table) => [
+    check(
+      "ask_in_search_limit_scope_check",
+      sql`${table.scope} in ('project_day', 'project_month', 'person_month')`,
+    ),
+    check(
+      "ask_in_search_limit_person_check",
+      sql`${table.personId} is null or ${table.scope} = 'person_month'`,
+    ),
+    check(
+      "ask_in_search_limit_amount_check",
+      sql`${table.microUsd} >= 0 and ${table.microUsd} <= '10000000000'::bigint`,
+    ),
+    uniqueIndex("ask_in_search_limit_default_key")
+      .on(table.scope)
+      .where(sql`${table.personId} is null`),
+    uniqueIndex("ask_in_search_limit_person_key")
+      .on(table.personId)
+      .where(sql`${table.personId} is not null`),
+  ],
+);

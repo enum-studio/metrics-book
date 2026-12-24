@@ -80,6 +80,7 @@ An omitted setting keeps its default.
 | `semantic.label_folds` | None | Lowercase non-ASCII letter to 1-3 lowercase ASCII letters | No |
 | `semantic.label_stop_words` | None | Extra ASCII words ignored in label comparisons | No |
 | `pages.prose_blocks` | `anywhere` | `anywhere`, or `guides_only` to refuse a `prose` block on any page but a guide | No |
+| `pages.block_title_missing` | On | Off only | Yes |
 
 Prefixes, suffixes, words and tag keys are at most 16 characters.
 Model and boolean prefixes are a lowercase letter followed by lowercase letters
@@ -151,6 +152,7 @@ and one exact target; wildcards are refused.
 | `semantic.label_matches_name` | `name: <model>.<dimension>` or `<dataset>.<metric>` |
 | `sql.*` except `sql.line_length` | `path: <source-file>` |
 | `pages.prose_blocks` | `path: pages/<page>.yml` |
+| `pages.block_title_missing` | `path: pages/<page>.yml` |
 
 A model prefix exception waives the name shape, including `__`, but keeps layer
 folders, unit tests and mart contracts.
@@ -220,7 +222,10 @@ documentation:
         applies_to: "unit:money"
 ```
 
-- One template per type: `metric`, `dataset`, `model`, `source`, `page`.
+- One template per type: `metric`, `dataset`, `model`, `source`, `page`,
+  `block`. `mb conventions show --json` lists the sections of all six: each one,
+  whether it is core or the project's, where it applies, whether it is asked for
+  and whether it is required.
 - `sections` adds a section, or tightens a core one with `required: true` or
   `applies_to`, a tag such as `unit:money` or a list of tags where one is enough.
   Names are plain text of at most 60 characters. There are no expressions and no plugins.
@@ -247,4 +252,45 @@ documentation:
   sections, so required sections take it.
 
 `mb quality --local --json` shows which template each type used and which sections
-the project added.
+the project added. It does not list the `block` template; `mb conventions show
+--json` does.
+
+### What a block documents
+
+A data block on a page writes these under its own
+[`about:`](/docs/guides/pages/#say-what-each-block-answers).
+
+| Section | From the core | Effect |
+|---|---|---|
+| Question | asked | warned about and scored when missing |
+| Decision, Action | allowed | shown when written, never warned about or scored |
+| a project's own | none | asked where it applies; `required: true` makes it a refusal |
+
+```yaml
+documentation:
+  block:
+    sections:
+      - { name: Decision }
+      - { name: Target, applies_to: "block:kpi_tiles" }
+      - { name: Known gaps, applies_to: ["block:table", "label:finance"] }
+      - { name: Data owner, required: true }
+```
+
+- Listing `Decision` or `Action` asks for it. `off: [Question]` ends the core's
+  own request; a block may still hold questions.
+- `applies_to` takes `block:<kind>` beside the page's labels, where one of the
+  tags is enough. A kind names the block's data, never its drawing:
+  `block:table` holds for the table, for bars and for your own drawing of it.
+- A section is answered once per block, in any of its rows. A section of your
+  own is written in one row only.
+- `mb conventions apply` writes these sections into
+  `.metrics_book/conventions.md`, which agents read.
+- `mb quality --local` has one check for a page's blocks: the share of them that
+  have every section asked for. It weighs as much as one of the page's own
+  sections. The score the app shows counts no blocks, so that it tells nobody of
+  a block they may not see.
+- `mb quality --questions --url <mb dev address>` shows whether search can tell
+  your blocks apart. It asks every block's own questions of the search of `mb
+  dev` on your machine, never of a deployed stack, and says where each block
+  came. It asks once per question, against the limit of 60 queries a minute, so a
+  large project takes a few minutes.

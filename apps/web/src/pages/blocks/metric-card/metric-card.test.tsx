@@ -17,6 +17,7 @@ import { PreviewIdentity } from "../../preview-context";
 import { pageFilters } from "../../filters";
 import MetricCard, { MetricCardContent, type CardMetric } from "./metric-card";
 import { EquationContent } from "../equation/equation";
+import { GlossaryTerms } from "../glossary";
 
 let root: Root;
 afterEach(() => {
@@ -261,6 +262,68 @@ it("honours the moves_with count", async () => {
     />,
   );
   expect(document.querySelectorAll("[data-moves-with] li")).toHaveLength(2);
+});
+it("says in a file how many moves it shows, and has no button there", async () => {
+  await show(
+    <PreviewIdentity value="person">
+      <MetricCardContent
+        metric={metric}
+        tree={tree}
+        dataset="shop"
+        show={6}
+        owners={ownership}
+      />
+    </PreviewIdentity>,
+  );
+  const moves = document.querySelector("[data-moves-with]");
+  expect(moves?.querySelectorAll("li")).toHaveLength(6);
+  expect(moves?.textContent).toContain("6 of 7 metrics");
+  expect(moves?.querySelector("button")).toBeNull();
+});
+it("says in a file how many of a term's metrics it shows", async () => {
+  const names = ["alpha", "bravo", "charlie", "delta", "echo", "golf", "hotel"];
+  await show(
+    <PreviewIdentity value="person">
+      <GlossaryTerms
+        tree={{
+          ...tree,
+          domains: [
+            {
+              name: "sales",
+              metrics: names.map((name) => ({
+                name,
+                label: null,
+                dataset: "shop",
+                tier: "driver",
+                tags: [],
+                aliases: [],
+                summary: null,
+              })),
+            },
+          ],
+          terms: [
+            {
+              id: "term:order",
+              kind: "term",
+              name: "order",
+              label: null,
+              aliases: [],
+              type: null,
+              summary: "What a shopper buys.",
+              defined_in: "terms/order.md",
+              model: null,
+              diagrams: [],
+              group: null,
+              related_metrics: names.map((name) => `shop.${name}`),
+            },
+          ],
+        }}
+      />
+    </PreviewIdentity>,
+  );
+  expect(document.body.textContent).toContain("Echo");
+  expect(document.body.textContent).not.toContain("Golf");
+  expect(document.body.textContent).toContain("5 of 7 metrics");
 });
 it("draws the sum's signs and catalog links with a phone column below 768", async () => {
   await show(

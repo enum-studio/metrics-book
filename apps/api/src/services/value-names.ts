@@ -11,6 +11,8 @@ export const valueNamesAnswer = z.record(
     key: z.literal(true).optional(),
     /** The project's own names, by stored value. */
     names: z.record(z.string(), z.string()).optional(),
+    /** Other words people use for a value, by stored value: searched, never drawn. */
+    also_called: z.record(z.string(), z.array(z.string())).optional(),
     /** The order the project lists the field's values in. */
     order: z.array(z.string()).optional(),
     /** Which stored values are a bad state, one to watch or a fine one. */
@@ -21,7 +23,7 @@ export const valueNamesAnswer = z.record(
 );
 
 /**
- * The fields this reader gets names, an order, tones and descriptions for. All hold values from git,
+ * The fields this reader gets names, other words, an order, tones and descriptions for. All hold values from git,
  * so a field's are sent only to a reader who may query a dataset that holds it
  * without row rules: there, each value with rows can be read already. One named
  * ahead of its first row is sent too, as the pages guide says.
@@ -41,6 +43,7 @@ export function readableValueNames(
       const about = {
         ...(key && { key }),
         ...(open && own.names && { names: own.names }),
+        ...(open && own.also_called && { also_called: own.also_called }),
         ...(open && own.order && { order: own.order }),
         ...(open && own.tones && { tones: own.tones }),
         ...(open && own.descriptions && { descriptions: own.descriptions }),

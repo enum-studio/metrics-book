@@ -14,10 +14,11 @@ each to the first sections in template order.
 import json
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from metrics_book import __version__, page_about
+from metrics_book import __version__, block_about, page_about
 from metrics_book.conventions.load import load_conventions
 from metrics_book.dbt_rules.rules import model_layer
 from metrics_book.output import codes
@@ -40,6 +41,7 @@ from metrics_book.project.pages import load_pages
 from metrics_book.quality.model_text import HEADING, repeats_grain, section_text
 from metrics_book.quality.model_text import grain_sentence as first_sentence
 from metrics_book.quality.templates import (
+    BLOCK_CHECK,
     LAYER_TAGS,
     Documentation,
     Section,
@@ -797,26 +799,44 @@ def _source_resources(
     return resources
 
 
-def _page_resources(root: Path, documentation: Documentation) -> list[dict[str, Any]]:
-    """The reports: every page that answers for itself (metrics_book.page_about).
-    A page the template asks nothing of is not scored."""
+def _page_resources(
+    root: Path, documentation: Documentation, *, count_blocks: bool
+) -> list[dict[str, Any]]:
+    """The reports: each page but a guide. One that answers for itself
+    (metrics_book.page_about) is scored on its sections. With count_blocks,
+    every page with blocks something is asked of has one check more
+    (metrics_book.block_about). A page the templates ask nothing of is not
+    scored."""
     template = documentation.template("page")
+    block_template = documentation.template("block")
     resources = []
     for page in load_pages(root):
-        if not page_about.answers_for_itself(page):
+        if page.kind == "guide":
             continue
         file = f"pages/{page.path}.yml"
         tags = page_about.page_tags(page)
         rows = page_about.rows_of(page)
 
+        answer = (
+            block_about.quality_answer(page, block_template) if count_blocks else None
+        )
+        sections = template.sections if page_about.answers_for_itself(page) else ()
+        if answer is not None:
+            sections += (Section(BLOCK_CHECK, "Block answers"),)
+
         def evaluate(
             section: Section,
             rows: list[dict[str, str]] = rows,
             tags: list[str] = tags,
+            answer: tuple[float, str] | None = answer,
         ) -> tuple[float, str]:
+            if section.id == BLOCK_CHECK and answer is not None:
+                return answer
             return page_about.answered(section, template, tags, rows)
 
-        checks = _documentation("page", template, tags, file, evaluate)
+        checks = _documentation(
+            "page", replace(template, sections=sections), tags, file, evaluate
+        )
         if not checks:
             continue
         resources.append(
@@ -835,10 +855,19 @@ def _page_resources(root: Path, documentation: Documentation) -> list[dict[str, 
 
 
 def quality_document(
-    root: Path, manifest: Manifest | None = None, *, build_sha: str | None = None
+    root: Path,
+    manifest: Manifest | None = None,
+    *,
+    build_sha: str | None = None,
+    count_blocks: bool = False,
 ) -> dict[str, Any]:
     """The quality.json document of the project at root. `manifest` is dbt's;
-    None means a project with no dbt models or sources."""
+    None means a project with no dbt models or sources.
+
+    count_blocks adds each page's check of its blocks, for who reads the
+    project's own files. The written document leaves it out: the api serves a
+    page's score to everyone who may open the page, and a count over blocks
+    would tell of one they may not see."""
     manifest = manifest or {}
     loaded = load_conventions(root)
     documentation = loaded.documentation if loaded else Documentation()
@@ -871,7 +900,7 @@ def quality_document(
     datasets = _dataset_resources(root, blocks, documentation, feeds, domains)
     models = _model_resources(manifest, blocks, documentation, feeds)
     sources = _source_resources(root, manifest, documentation, feeds, domains)
-    pages = _page_resources(root, documentation)
+    pages = _page_resources(root, documentation, count_blocks=count_blocks)
     for metric in metrics:
         metric.pop("_critical")
         metric.pop("_dataset")

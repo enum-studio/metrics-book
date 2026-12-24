@@ -56,6 +56,11 @@ An ambiguous name lists only visible candidates.
 | `answer_too_large` | 400 | Lower `limit`, select fewer columns or aggregate. |
 | `api_key_not_allowed` | 400 | Declare `api_key` in the account's `credential_kinds` in git and deploy. |
 | `api_key_not_found` | 404 | Use the API key id returned when it was created. |
+| `ask_in_search.admin_required` | 403 | Ask an administrator to change the limit, or sign in as one. |
+| `ask_in_search.forbidden` | 403 | Sign in to the app in your own browser; an administrator writes the policy that lets you use Ask AI. |
+| `ask_in_search.not_a_block` | 400 | Ask the question again and read the answer it gives. |
+| `ask_in_search.person_unknown` | 400 | Use the email of a person who has signed in; `mb ask limits show` and Access list them. |
+| `ask_question_not_found` | 404 | Use the id of an answer you got from Ask AI. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |
 | `chain_limit` | 409 | The day's runs by hand are used up. Wait until 00:00 UTC, or raise the setting `field` names in `stack.yml`. |
 | `chain_limit_unset` | 409 | The build worker has not written the day's limit. Check that it runs the current release. |

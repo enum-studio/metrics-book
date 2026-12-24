@@ -28,7 +28,10 @@ everywhere a person sees it, `gift_card` as Gift Card and true or false as Yes
 or No; a query, a filter, an
 address and a CSV keep the stored value. Name a value yourself in the same file:
 `value_names: {dim_products.category: {gift_card: Gifts & Cards, tv: TV}}`, one
-name per value of a text or true/false field without a policy tag. `get_page` shows names and
+name per value of a text or true/false field without a policy tag. Where people call a value
+something else, give the words with the name, `meta_ads: {name: Meta Ads, also_called: [Facebook]}`:
+search finds it by them, and no screen draws them. Give words that mean the
+same, not a part of it, and as the name the one a screen already writes. `get_page` shows names and
 ends with "Stored values", the codes to filter by.
 A value's meaning is written once, where the value is made: on the dbt column,
 `meta: {value_descriptions: {shipped: "Every line has left the warehouse."}}`,
@@ -45,9 +48,9 @@ long or not text (`value_descriptions.text`, `value_descriptions.shape`), and an
 over a field with a policy tag (`policy_tags.value_descriptions_tagged`). A reader
 sees it beside the value's name on hover and keyboard focus, and on a tap where the value is not itself a link or a filter choice, in pivot headings, table rows,
 tile breakdowns and filter lists; `get_page` lists it under "What values mean" and
-`get_dataset` gives it for a field named in `fields`. `title` puts a small
-heading above the block's tiles: a few words, at most 32 characters, on one
-line; what the tiles mean goes in `hint`. The tile picks the form: shares of one bar for
+`get_dataset` gives it for a field named in `fields`. `title` names the
+block in a small heading above its tiles: a few words, at most 32 characters, on
+one line; what the tiles mean goes in `hint`. The tile picks the form: shares of one bar for
 counts and amounts that add up, a meter for rates, dots for the rest.
 `get_page` gives each breakdown as a table.
 To show one value of a field, limit the figure, never add a metric for it:

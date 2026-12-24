@@ -26,6 +26,8 @@ const named = (grants: Readonly<Record<string, readonly GrantLine[]>>) =>
  * Kept by hand: the contract does not say which role an operation needs.
  */
 const ROLE_READS = [
+  // What AI spend there is and what each person used.
+  "get_ask_limits",
   // With manage=true an admin reads what every team's home shows.
   "get_curated_team",
   "get_warehouse_resources",
