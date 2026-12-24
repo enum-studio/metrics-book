@@ -51,33 +51,19 @@ const table = (sales: number, note: string | null) => ({
   ...ANSWER,
   rows: [{ [ENTITY]: "PO-1", sales, "orders.note": note }],
 });
-/** `openAt` sets the clock to noon, so the seeded answer was read then. */
-const fresh = (loadedAt: string) => ({
-  complete: true,
-  transformed_at: null,
-  inputs: [
-    {
-      node_id: "dlt_source:shop.orders",
-      label: "Orders",
-      loaded_at: loadedAt,
-      source_updated_at: null,
-      behind: false,
-    },
-  ],
-});
-const BEFORE = `${TODAY}T10:00:00Z`;
-const AFTER = `${TODAY}T12:30:00Z`;
-
 const show = async ({
   answer = table(1234.5678, "Two pallets"),
   masked,
-  loadedAt,
   action = FILLS,
+  inputs = TABLE,
+  more = {},
 }: {
   answer?: ReturnType<typeof table>;
   masked?: string[];
-  loadedAt?: string;
   action?: Action;
+  inputs?: typeof TABLE;
+  /** What else the answer says, such as a column it left out. */
+  more?: object;
 } = {}) => {
   posted.length = 0;
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -95,11 +81,10 @@ const show = async ({
   const page = {
     ...PAGE,
     actions: [action],
-    sections: [{ blocks: [{ table: TABLE }] }],
-    ...(loadedAt !== undefined && { data_freshness: fresh(loadedAt) }),
+    sections: [{ blocks: [{ table: inputs }] }],
   };
   const key = tableQuery(
-    TABLE,
+    inputs,
     pageFilters(
       shell.filters,
       {},
@@ -112,7 +97,7 @@ const show = async ({
   const opened = await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(shellQuery.queryKey, shell);
     client.setQueryData(pageQuery(PAGE.path).queryKey, page);
-    client.setQueryData(key, { ...answer, ...(masked && { masked }) });
+    client.setQueryData(key, { ...answer, ...more, ...(masked && { masked }) });
   });
   return { ...opened, page, key };
 };
@@ -253,44 +238,99 @@ it("keeps what the panel shows over a later read of the table", async () => {
   expect(field("comment").value).toBe("Checked");
 });
 
+// The page cannot know of every load or rebuild, so it dates no row (D5).
+it("says nothing of when the row was read, also after a later load", async () => {
+  const { client, page } = await show();
+  await open();
+  act(() => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...page,
+      data_freshness: {
+        complete: true,
+        transformed_at: `${TODAY}T12:30:00Z`,
+        inputs: [],
+      },
+    });
+  });
+  expect(panel().textContent).not.toContain("as of");
+});
+
+/** Rows by another dimension of the orders, so the answer is keyed by their id. */
+const NUMBER = "orders.order_number";
+const BY_NUMBER = { ...TABLE, rows: NUMBER };
+const NUMBERED = {
+  ...table(30, "Two pallets"),
+  rows: [
+    { [NUMBER]: "N-1001", [ENTITY]: "PO-1", sales: 30, "orders.note": null },
+  ],
+};
+const CONNECTIONS = [
+  ["an operation", { connection: "crm", operation: "approve_order" }],
+  ["a handler", { connection: "crm", handler: "approve_order" }],
+  [
+    "a handler on two connections",
+    { connections: ["crm", "mail"], handler: "approve_order" },
+  ],
+] satisfies [string, Action["target"]][];
+
+it.each(CONNECTIONS)(
+  "sends the row's key, not its rows value, to a connection by %s",
+  async (_, target) => {
+    await show({
+      inputs: BY_NUMBER,
+      answer: NUMBERED,
+      action: { ...HANDLED, fields: [], target },
+    });
+    await open();
+    await press(submit());
+    await vi.waitFor(() => {
+      expect(posted).toEqual([expect.objectContaining({ entity_key: "PO-1" })]);
+    });
+  },
+);
+
 it.each([
-  ["a load after the row was read", AFTER, true],
-  ["a load before it", BEFORE, false],
-  ["a page with no freshness", undefined, false],
-])("says as of when the row was read after %s: %s", async (_, at, said) => {
-  await show({ ...(at !== undefined && { loadedAt: at }) });
-  await open();
-  const text = panel().textContent;
-  if (said) expect(text).toContain("Filled from the row, as of 24 Nov, 12:00");
-  else expect(text).not.toContain("Filled from the row");
-});
-
-it("says so after a rebuild with no new load", async () => {
-  const { client, page } = await show({ loadedAt: BEFORE });
-  act(() => {
-    client.setQueryData(pageQuery(PAGE.path).queryKey, {
-      ...page,
-      data_freshness: { ...fresh(BEFORE), transformed_at: AFTER },
-    });
-  });
-  await open();
-  expect(panel().textContent).toContain("Filled from the row, as of");
-});
-
-it("says so once a load lands while the panel is open", async () => {
-  const { client, page } = await show({ loadedAt: BEFORE });
-  await open();
-  expect(panel().textContent).not.toContain("Filled from the row");
-  act(() => {
-    client.setQueryData(pageQuery(PAGE.path).queryKey, {
-      ...page,
-      data_freshness: fresh(AFTER),
-    });
-  });
-  await vi.waitFor(() => {
-    expect(panel().textContent).toContain("Filled from the row, as of");
-  });
-});
+  ["its rows value came masked", { masked: [NUMBER] }],
+  ["its key came masked", { masked: [ENTITY] }],
+  [
+    "its first column is withheld",
+    {
+      more: {
+        dataset: "shop",
+        withheld: [
+          {
+            dataset: "shop",
+            name: NUMBER,
+            error: {
+              status: 403,
+              code: "masked_field_use",
+              message: "Withheld.",
+              value: "pii",
+            },
+          },
+        ],
+      },
+    },
+  ],
+])(
+  "draws no button of a connection on a row while %s",
+  async (_, given: { masked?: string[]; more?: object }) => {
+    for (const [, target] of CONNECTIONS) {
+      await show({
+        ...given,
+        inputs: BY_NUMBER,
+        answer: NUMBERED,
+        action: { ...HANDLED, fields: [], target },
+      });
+      const row = document.querySelector(
+        "[data-block=table] tbody tr.data-row",
+      );
+      expect(row?.textContent).toContain("Key masked for you");
+      expect(row?.textContent).not.toContain("Approve order");
+      close();
+    }
+  },
+);
 
 it.each([
   ["a choice among its options", { type: "choice" }, "open", "open"],
