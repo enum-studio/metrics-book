@@ -36,6 +36,7 @@ import {
 } from "./reply.js";
 import type { AskSettings } from "./settings.js";
 import type { AskCatalog, AskView } from "./view.js";
+import { isTyped } from "./values.js";
 import { bannerOf } from "./words.js";
 
 // One question, one answer (docs/specs/2026-12-23-ask-in-search.md, decisions
@@ -174,7 +175,13 @@ function resetsAt(limit: string, now: Date): string {
 }
 
 /** The fields whose values the reply needs: typed ones, and a trend's lines. */
-function valueFields(reply: Reply, { refs }: AskList): string[] {
+function valueFields(
+  reply: Reply,
+  { refs }: AskList,
+  question: string,
+): string[] {
+  // A reply that puts a word in the person's mouth gets no answer and no query.
+  if (reply.values.some(({ typed }) => !isTyped(typed, question))) return [];
   const block = refs.blocks.get(reply.block ?? "");
   const metrics =
     reply.outcome === "made"
@@ -416,7 +423,7 @@ export function createAsk(deps: AskDependencies) {
             await view.project(
               principal,
               seen,
-              valueFields(reply, list),
+              valueFields(reply, list, question),
               requestId,
             ),
           );
