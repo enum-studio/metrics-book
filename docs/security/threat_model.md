@@ -12462,7 +12462,7 @@ record transaction and persists only action audit rows marked `dry_run`.
 Both real and dry runs record a store refusal in a separate deny audit row
 with its code after rollback, including when the store's own deny audit row
 was rolled back.
-An action whose target is a connection or a handler sends outside the stack: it
+An action whose target is a connection, a handler or an app's operation sends outside the stack: it
 queues one send with its audit row (`action_send_enqueue`), and the isolated jobs lane
 delivers it. A dry run queues nothing. Pages, custom blocks and the CLI share
 this endpoint. No MCP tool runs an action. MCP's own write tools create and
