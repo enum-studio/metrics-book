@@ -8709,6 +8709,24 @@ reads anywhere.
   as parameters in the query and in the lake's delete. The catalog it writes is as
   untrusted to the supervisor as the one a DuckDB build writes, and publish checks it
   the same way.
+- The `raw_copy` step of the job `copy_raw` brings a BigQuery project's raw tables and
+  dbt snapshots into `build.duckdb`, before the project moves to DuckDB alone (the same
+  spec, D16). It gets the owner's credential as `marts_copy` does and connects to the
+  same three hosts, with core code only. Only a person starts it, with `mbr` in the
+  `jobs` container: no API route or MCP tool offers it, `mb check` refuses it in a
+  schedule, and the job refuses every trigger but `manual`. It reads only the `raw_`
+  datasets and the datasets of the served run's snapshots, and refuses one that is not
+  this installation's alone.
+  The build volume then holds raw rows, personal data before any mask among them. Until
+  then a BigQuery project keeps none there. They stay when the project does not switch.
+  dlt parses the schemas it stored in BigQuery in a child without a credential. Names
+  reach SQL only as quoted identifiers, and types only through the core's type table.
+  Each table and its record in `mb_copy_raw.copied` are committed together after a count
+  of the rows. Project code can write that file: a changed record can make a later copy
+  skip a table or refuse, and cannot make it read another dataset.
+  The bytes are reserved in the day's allowance before a row is read, and no query may
+  bill more than was reserved for it. A plan reserves the reading of the stored schemas
+  as well. `max_copy_bytes_per_run` does not apply: a person has read the plan.
 - Before dlt loads and before dbt builds, the core makes every dataset they will
   use; for dbt it reads them from dbt's own parse. dbt or dlt would make a missing
   one that every Viewer of the Google Cloud project can read. A model in another
