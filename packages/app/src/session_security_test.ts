@@ -421,15 +421,23 @@ describe("the app's page", () => {
     for (const port of ports) port.close();
   });
 
-  /** Waits for what crosses a port or is checked, on no clock. */
-  const until = async (done: () => boolean) => {
-    for (let turn = 0; turn < 20_000 && !done(); turn += 1)
+  // A signature is checked on another thread, so a busy machine takes many turns for it:
+  // both go by the real clock, which these tests leave alone.
+  const turnsFor = async (ms: number, done: () => boolean) => {
+    const end = performance.now() + ms;
+    while (!done() && performance.now() < end)
       await new Promise((resolve) => setImmediate(resolve));
+  };
+  /** Waits for what crosses a port or is checked. */
+  const until = async (done: () => boolean) => {
+    await turnsFor(4000, done);
     expect(done()).toBe(true);
   };
+  /** Lets whatever is under way end, where nothing says that it did. */
   const settle = async () => {
     for (let turn = 0; turn < 200; turn += 1)
       await new Promise((resolve) => setImmediate(resolve));
+    await turnsFor(25, () => false);
   };
 
   /** The page as the frame loads it, with Metrics Book's end of its port. */
@@ -536,7 +544,7 @@ describe("the app's page", () => {
       shell.refuses = code;
       await vi.advanceTimersByTimeAsync(45_000);
       await until(() => methods().includes("DELETE"));
-      await settle();
+      await until(() => inJar() === undefined);
       expect(await drawn()).toBeUndefined();
       expect(asked).toBe(1);
       await vi.advanceTimersByTimeAsync(600_000);
@@ -683,7 +691,7 @@ describe("the app's page", () => {
           : app.session(asking);
       await vi.advanceTimersByTimeAsync(45_000);
       await until(() => methods().includes("DELETE"));
-      await settle();
+      await until(() => inJar() === undefined);
       expect(await drawn()).toBeUndefined();
       await vi.advanceTimersByTimeAsync(600_000);
       await settle();
@@ -729,7 +737,7 @@ describe("the app's page", () => {
     tell("ended");
     await until(() => methods().includes("DELETE"));
     slow.resolve(undefined);
-    await settle();
+    await until(() => inJar() === undefined && heard.mock.calls.length > 0);
     expect(heard).toHaveBeenCalledWith(true);
     expect(await drawn()).toBeUndefined();
     // It goes also when the page does at that moment.
@@ -745,7 +753,7 @@ describe("the app's page", () => {
     shell.refuses = "unauthorized";
     await vi.advanceTimersByTimeAsync(45_000);
     await until(() => asked === 2);
-    await settle();
+    await until(() => inJar() === undefined);
     expect(await drawn()).toBeUndefined();
   });
 

@@ -39,12 +39,20 @@ export async function authorizeInChunks(
  * every action of the project: one that is not there is offered to nobody. A press is
  * held to it whatever this says.
  */
-export async function mayRunEach(
+export const mayRunEach = async (
+  ...asked: Parameters<typeof runQuestions>
+): Promise<boolean[]> => runQuestions(...asked)();
+
+/**
+ * The questions of `mayRunEach`, asked once the answer is called: an action that cannot
+ * be asked about throws here, before anything beside it was asked.
+ */
+export function runQuestions(
   authorizer: Authorizer,
   principal: Principal,
   actions: readonly CatalogAction[],
   all: readonly CatalogAction[],
-): Promise<boolean[]> {
+): () => Promise<boolean[]> {
   // Two operations may ask for one permission, and Cerbos takes each id once. The
   // project's own actions are asked apart, since an app's are asked something else.
   // An assistant is asked about each action by name, so where two share a
@@ -86,24 +94,29 @@ export async function mayRunEach(
       });
     });
   });
-  const allowed = new Map(
-    await Promise.all(
-      batches.map(async ({ runs, same }) => {
-        const decisions = await authorizeInChunks(authorizer, principal, runs, [
-          ...same.values(),
-        ]);
-        const yes = [...same.keys()].filter(
-          (_, index) => decisions[index] === true,
-        );
-        return [same, new Set(yes)] as const;
-      }),
-    ),
-  );
-  return wanted.map(
-    (each) =>
-      each?.every(({ same, key }) => allowed.get(same)?.has(key) === true) ===
-      true,
-  );
+  return async () => {
+    const allowed = new Map(
+      await Promise.all(
+        batches.map(async ({ runs, same }) => {
+          const decisions = await authorizeInChunks(
+            authorizer,
+            principal,
+            runs,
+            [...same.values()],
+          );
+          const yes = [...same.keys()].filter(
+            (_, index) => decisions[index] === true,
+          );
+          return [same, new Set(yes)] as const;
+        }),
+      ),
+    );
+    return wanted.map(
+      (each) =>
+        each?.every(({ same, key }) => allowed.get(same)?.has(key) === true) ===
+        true,
+    );
+  };
 }
 
 /**

@@ -232,9 +232,22 @@ it("closes on a scroll, on a hidden tab and as the frame changes its size", asyn
     window.scrollTo(0, 60);
   });
   await gone(page);
-  await page.evaluate(() => {
-    window.scrollTo(0, 0);
-  });
+  // The browser tells of a scroll a frame later, and a card shown before that would close.
+  await page.evaluate(
+    () =>
+      new Promise<void>((told) => {
+        window.addEventListener(
+          "scroll",
+          () => {
+            requestAnimationFrame(() => {
+              told();
+            });
+          },
+          { once: true },
+        );
+        window.scrollTo(0, 0);
+      }),
+  );
   await pointed(page, frame);
   // No scroll and no resize of the window: the frame alone shrinks.
   await page.evaluate(() => {

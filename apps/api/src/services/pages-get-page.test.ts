@@ -118,6 +118,16 @@ const CALENDAR = [
   { name: "other_against", kind: "compare" },
 ];
 
+/** One action of the project, as the build writes it. */
+const CLOSE = {
+  name: "close",
+  label: "Close",
+  entity: "order",
+  fields: [],
+  roles: ["viewer"],
+  target: { records: "note" },
+};
+
 let ticking = false;
 /** What the page read asked `drawnMetrics` for, and whether it fails. */
 const drawnAsked: string[][] = [];
@@ -131,9 +141,7 @@ afterEach(() => {
 function service(
   refused: ReadonlySet<string> = new Set(),
   failing: ReadonlySet<string> = new Set(),
-  actions: unknown[] = [
-    { name: "close", entity: "order", roles: ["viewer"], target: {} },
-  ],
+  actions: unknown[] = [CLOSE],
   sections: unknown[] = [],
   customerSections: unknown[] = [],
   customerDefault?: string,
@@ -171,10 +179,15 @@ function service(
   const authorizer = {
     authorize: (
       _who: Principal,
-      action: string,
+      action: string | Record<string, readonly string[]>,
       resources: { kind: string; id: string }[],
     ) => {
-      for (const { kind } of resources) asked.push({ kind, action, turn });
+      // One word for all, or the words for each kind of resource.
+      const wordsOf = (kind: string) =>
+        typeof action === "string" ? [action] : (action[kind] ?? []);
+      for (const { kind } of resources)
+        for (const word of wordsOf(kind))
+          asked.push({ kind, action: word, turn });
       // An answer arrives in a later turn, as Cerbos's does.
       return new Promise<boolean[]>((resolve, reject) =>
         setImmediate(() => {
@@ -183,7 +196,9 @@ function service(
           else
             resolve(
               resources.map(
-                ({ id }) => !refused.has(id) && !refused.has(`${action} ${id}`),
+                ({ kind, id }) =>
+                  !refused.has(id) &&
+                  !wordsOf(kind).some((word) => refused.has(`${word} ${id}`)),
               ),
             );
         }),
@@ -580,7 +595,7 @@ it("answers a refused page as missing when an action cannot be asked about, with
   const { pageService, asked } = service(
     new Set(["page:overview"]),
     new Set(),
-    [{ name: "close", entity: "order", roles: ["viewer"] }],
+    [{ ...CLOSE, target: undefined }],
   );
   await expect(pageService.getPage(person, "overview")).rejects.toMatchObject({
     status: 404,

@@ -654,7 +654,10 @@ def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
                         path,
                         number,
                         rule,
-                        name=None if pattern in RESERVED_NAMES else name,
+                        # An exact pattern is the name, and the rule says it anyway.
+                        name=None
+                        if pattern in RESERVED_NAMES and pattern.endswith("*")
+                        else name,
                     )
     error = jsonschema.exceptions.best_match(
         jsonschema.Draft202012Validator(schema).iter_errors(document)

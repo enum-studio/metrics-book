@@ -96,6 +96,7 @@ import {
   queryableEntities,
   visibleDatasets,
   mayRunEach,
+  runQuestions,
   entitiesOf,
 } from "./visibility.js";
 
@@ -1613,12 +1614,18 @@ export function createPageService({
             const types = pages.record_types.map((type) =>
               recordTypeResource(type),
             );
+            const run = runQuestions(
+              authorizer,
+              principal,
+              pages.actions,
+              pages.actions,
+            );
             return Promise.allSettled([
               visibleDatasets(authorizer, catalog, principal),
               queriesAnyway
                 ? visibleDatasets(authorizer, catalog, principal, "query")
                 : undefined,
-              mayRunEach(authorizer, principal, pages.actions, pages.actions),
+              run(),
               authorizeInChunks(authorizer, principal, "read", types),
               Promise.allSettled(
                 [...entities].map(async (entity) => ({

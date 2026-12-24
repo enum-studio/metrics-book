@@ -31,7 +31,9 @@ assignments with `mb access assignments list --json`, invitations with
 hold it with `mb access roles --json`, what one person can do and which role
 or assignment gives it with `mb access people explain ADDRESS --json`, what each
 role may do with the project's actions with `mb access actions --json`, one person's
-limits and what is left of them with `mb access people actions ADDRESS --json`, and conditional
+limits and what is left of them with `mb access people actions ADDRESS --json`, what the
+assistants of a role get with `mb assistants show --role ROLE --json`, why one person's
+assistant lacks a tool with `mb assistants can TOOL --as ADDRESS --json`, and conditional
 matches with `mb access test --email ADDRESS --json`.
 Agents do not run access-changing commands unless a person tells them to.
 Writes require that person's explicit one-hour `access:write` device grant:
