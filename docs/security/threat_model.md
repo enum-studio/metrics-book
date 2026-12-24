@@ -12933,7 +12933,8 @@ Postgres jsonb text of that body. It expires after ten minutes. The existing
 isolated lane credential, `sync_grant_consumer`, can read only
 `action_send_pending` and execute `action_send_next`, `action_send_take`,
 `action_send_finish`, `action_send_recover`, `action_send_pause`, `action_send_row_read`,
-`action_send_steps_read` and `action_send_step`. The view's `person` column gives it the requester's id,
+`action_send_steps_read`, `action_send_step`, `action_send_wait` and `action_send_wake`.
+The view's `person` column gives it the requester's id,
 their email where they are a person, and the roles the send was queued with,
 for a handler's `action.person`.
 It cannot insert a send, create a grant, change a binding or extend expiry.
@@ -13149,6 +13150,44 @@ something ends the send. A stopped sender lane ends none, but the api does witho
 seconds `delivery_reconcile` ends up to 100 sends whose ten minutes ran out, and any left `sending`
 a minute past its longest run. While the api is down as well, or its delivery configuration is not
 the one deployed, they stay until one of the two runs again.
+
+**The boundary moved on 24 December 2026: a handler may end its run and be woken for another.**
+A send then lives for up to an hour, over several runs, and what one run kept reaches the next.
+What holds:
+
+- A wait is written by `action_send_wait` (`sync_grant_consumer`), for a send that is being sent and
+  whose grant was consumed. The bounds are those of the deployed file, and the database holds its own
+  over them: a pause of 5 seconds or more, at most 60 wakes, at most an hour from the start of the
+  first run. The sender passes the id of the send it took; the handler gives none.
+- A wake is taken once. The send goes back to `pending` with no grant that works, and
+  `action_send_take` lets it go only on a new one. `action_send_wake` deletes the state in the statement
+  that returns it, and only while the send is being sent. Two workers cannot both have it. A run that
+  dies after its take ends `sender_failed`, read as `unknown`, and is never begun again.
+- Only `action_send_release` (`api_rw`) gives the new grant, for every send that has waited, also where the
+  action needed none for its first take. Before it the api asks as at a release: suspension,
+  roles, assigned values, `within`, the action's policy with the row read anew, whether each column
+  under `from_row` may leave, and what is paused. The take repeats the database's own checks of
+  access and pauses. Each answer has its row in `audit_event`. While nobody can answer the send
+  stays, until its total time is over.
+- An action, handler or connection that a deployment changed ends the send
+  (`action_send_release_changed`, `delivery_reconcile`). No handler gets what another version kept.
+- The state (`action_send_wait.state`) is a JSON object of at most 8 KiB, by constraint. No role may read the
+  table, a trigger drops the row when the send ends, and backups leave it out. It is in no
+  log, audit row or answer of the API. It holds only what the handler had already read, with
+  secrets and tokens taken out of each answer before.
+- The calls and the working time of earlier runs are passed on by the sender from the database, never by the
+  handler, so no handler can spend its limits twice.
+- `action_send.wrote` keeps that an earlier run may have written. Such a send never reads `none`, and an
+  amount it holds is not given back, also when the record of its calls is gone.
+- `GET /api/v1/actions/sends/{id}` and the Sent list give `waiting`, `wakes_at` and how often it
+  waited. The page of an app is told `sending` and neither of the others.
+
+What remains: an effect at the service may come up to an hour after the press, and each wake is
+decided on the person as they are then, not on a session that is still open. A handler that passed
+review can keep up to 8 KiB of what it read for an hour, out of everybody's sight. Nobody can stop
+one send: pausing the app or connection ends all that wait there, at their next look. Proof:
+`handler_waits_security_test.py` in `stack/runner/tests` and `apps/cli/tests/writes`, and
+`services/action-release_security_test.ts` ("a handler that waits").
 
 **The boundary moved on 24 December 2026: a handler says which step it is on, and the
 screens show it while it runs.** An action's file may list `steps`. What holds:

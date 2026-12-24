@@ -6,8 +6,8 @@ job later, or fetch a file for a row.
 **Built:** credentials and signing in for a token (below), `GET`, `DELETE` and
 `{entity_key}` in a path, what an action does, handlers with several connections, and
 results, through the API, the sender and `mb` (below), and the screens that start an
-action from nothing and show its result. **Not built:** `again` and `action.state`; files;
-and saved records. Each key and handler call of the specs that is not built says "not
+action from nothing and show its result, and a handler that waits (`again`, "Waiting" below).
+**Not built:** files and saved records. Each key and handler call of the specs that is not built says "not
 built yet" with what to use today, so nobody takes it for a typing mistake
 (`metrics_book.project.not_built`, `handlers/child.py`). Without a handler an action sends one fixed JSON body, and gets back
 whether it was accepted and the one table its `result` declares.
@@ -36,6 +36,7 @@ label: Get shipping label
 entity: orders.order_id
 fields: []
 target: {connection: carrier, handler: shipping_label}
+waits: {pause_seconds: 10, wakes: 20}
 does: update
 uses: [create_label, job, label_file]
 result:
@@ -49,11 +50,11 @@ roles: [warehouse_viewer]
 def run(action, call):
     if not action.state:
         job = call("create_label", json={"order": action.entity_key})
-        return action.again(seconds=10, job=job.json["id"])
+        return action.again(after=10, state={"job": job.json["id"]})
 
     job = call("job", path={"id": action.state["job"]})
     if job.json["status"] == "running":
-        return action.again(seconds=30, **action.state)
+        return action.again(after=30, state=action.state)
     if job.json["status"] == "failed":
         return action.fail("The carrier could not make the label.")
 
@@ -130,8 +131,8 @@ file, checked and written to the page catalog, and the sender holds an action to
   not be the author's own: off Linux it runs a handler's test in the pinned jobs image with
   no network, or lists it as not run.
 - **The pipe carries small typed messages** (`metrics_book.handlers.protocol`). The host
-  refuses a type it does not know and ends the run. `again`, a saved record or a file will
-  each be a new type, and an answer may gain keys. No handler of today changes for them.
+  refuses a type it does not know and ends the run. `again` is one. A saved record or a file will
+  each be a new one, and an answer may gain keys. No handler of today changes for them.
 - **A handler says `does` and `uses`.** One operation's method cannot tell what several
   calls do.
 - **Done, failed or unknown.** A run that does not reach its own `done` is failed only where
@@ -192,16 +193,16 @@ worker that has it, so that no other ends it.
 ## What a handler gets
 
 - `action.entity_key`, `action.fields`, `action.person` (id, email and roles) and
-  `action.id` (usable as an idempotency key). Later `action.state`, with `again`.
+  `action.id` (usable as an idempotency key), `action.chain_id` and `action.state` ("Waiting"
+  below).
 - `call(operation, path=, query=, json= or form=, expect=)`: one declared operation. It
   returns the status, the JSON or the bytes. A 4xx or 5xx is an answer the
   handler reads, not a failure.
 - `action.step(name)`: what the run is on, by a name under `steps` ("Named steps" below).
-- `action.done(...)`, `action.fail(message)` and, not built, `action.again(seconds=, ...)`.
+- `action.done(...)`, `action.fail(message)` and `action.again(after=, state=)`.
 
-`again` holds no process while it waits and survives a restart. An action ends
-within its declared `limits`, 10 minutes by default and at most an hour, and
-after 100 calls by default. Longer work belongs in a scheduled job. Nothing is
+An action ends within its declared `limits`, 10 minutes of work by default and at most an hour,
+and after 100 calls by default. Longer work belongs in a scheduled job. Nothing is
 retried by the core: a run that dies midway fails the action, because a POST
 may already have landed. A handler may call again when it knows that is safe.
 
@@ -729,6 +730,53 @@ handler says which one it is on.
 This stops being right when a person needs to read what differs from run to run, such as which
 picture failed. That is text of the handler's own, with the rules of `action.fail`.
 
+## Waiting
+
+24 December 2026. Many services start a job and are done minutes later. A handler that slept until
+then would hold the one lane that sends for everyone. So it ends its run with `action.again`, and
+is run again.
+
+- **The same send, not a new one.** One row, one press, one audit trail, one amount held. Its status
+  is `waiting`, with the time it wakes. `action.chain_id` is the send's own id today. It has a
+  name of its own because continuing after a failure will be a new send with the same chain.
+- **A wake is taken once, by Postgres.** What the handler kept is deleted in the statement that hands
+  it to the sender, and only the sender that holds the send can read it. A run that dies after that
+  has nothing left to start from, and ends `unknown`. It is never run again from the old state,
+  since nobody knows which of its calls landed.
+- **Every wake is a first take.** The api gives each a new grant, by the release that sends with a
+  policy already use, and asks what it asks there: sign-in, roles, assigned values, the policy
+  with the row as it is now, the columns under `from_row`, and what is paused. So a send whose
+  action has no policy is asked about too, once it has waited. The values of `from_row` are
+  those the person confirmed: reading them anew would send what nobody saw.
+- **Another action ends it.** The state was written by one version of the handler. Handed to the next,
+  it could mean something else. So a deployment that changes the action, its handler or its
+  connection ends a send that waits. One that changes nothing of it does not.
+- **The file sets the bounds** (`waits`), as `limits` does. The shortest pause is at least 5
+  seconds, since each wake is a decision, an audit row and often a query. `total_seconds` says
+  until when a run may begin. One that began in time may finish within `limits`: to cut it off
+  would leave a write that nobody knows of.
+- **The limits are of the whole job.** Calls, working time and steps are added up from run to run, so
+  a handler cannot get round a limit by waiting.
+- **What it kept is no record.** It may hold what a service answered. So it is at most 8 KiB, in a
+  table of its own that no login reads and no backup holds, and a trigger drops it when the send
+  ends. A restored stack finds a send that waits without it, and ends it.
+- **What an earlier run did is remembered with the send** (`action_send.wrote`), beside the
+  record of the calls. That record is gone after a day, and "Nothing was done" and giving an
+  amount back must not come back when it is.
+- **It waits its turn.** A wake that is due queues behind the sends that were asked for before it
+  was due.
+- **An empty state is refused.** That is how a handler knows its first run, so one that kept
+  nothing would do the first part again.
+- **The page of an app is told `sending`.** Its contract has no other word for "not ended yet".
+- **Lost access hides the send's own address,** as for any send. The panel then reads the ending from
+  the person's own list, which names no service and nothing they may no longer see.
+
+There is no button that stops one. Pausing the app or a connection ends it at its next look, for
+everyone who uses it.
+
+**Reconsider when** people wait for jobs longer than an hour, which needs a schedule and a
+notification rather than a panel, or when they ask to stop one send of their own.
+
 ## Not in this design
 
 Client certificates, AWS signing, a sign-in script, a refresh token that changes,
@@ -738,7 +786,7 @@ continuing after a failure.
 
 ## Built in steps
 
-1. Credentials, handlers, the sender and action tests. Built.
+1. Credentials, handlers, the sender and action tests. Built. So is waiting.
 2. Results, files and saved records. Results are built.
 3. The screens and `mb.sent`. Built.
 4. An actions lane of their own, so a person waiting for a label is not queued

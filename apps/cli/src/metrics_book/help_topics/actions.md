@@ -733,9 +733,10 @@ So after a lost reply, run it again with `--press-id`, never as a new press.
 An action on a record has no press. Where the api cannot tell whether the write was saved, it
 answers `actions.outcome_unknown`: look at the row before you send it again.
 
-`mb actions status <send_id> --wait` says where it is: `pending`, `sending`, `done`, `failed`
-with a `reason` and what to do (`advice`), or `unknown`. Unknown means it may have gone
-through: check the service before doing it again.
+`mb actions status <send_id> --wait` says where it is: `pending`, `sending`, `waiting` (its
+handler looks again at `wakes_at`, by itself), `done`, `failed` with a `reason` and what to do
+(`advice`), or `unknown`. Unknown means it may have gone through: check the service before doing
+it again.
 
 `effect` says what the send did at the service, whatever its status:
 
@@ -895,12 +896,15 @@ def run(action, call):
 | `action.entity_key` | the row's key, `None` for an action that starts from no row |
 | `action.row["products.product_name"]` | a column of the row under `from_row`, read by the api at the press ("What our data says of the row" below) |
 | `action.person` | `id`, `email` and `roles` of who asked; `email` may be `None` |
-| `action.id` | this run's own id, for a service that takes an idempotency key |
+| `action.id` | this send's own id, for a service that takes an idempotency key |
+| `action.chain_id` | the id of the whole job, the same in every run of it. Give this one to a service that takes a key |
+| `action.state` | what the last run kept with `action.again`; `{}` in the first run ("Look again later" below) |
 | `call(operation, path=, query=, json= or form=, expect=)` | one operation under `uses`. `path` fills every `{name}` of its path. `expect` lists the refusals you reckon with |
 | `.status`, `.ok`, `.json`, `.text` | the answer. A 4xx or 5xx is an answer too, so ask `.ok`. It is false for a 200 that holds a refusal, or cannot be read for one, where the connection has `refused_at` |
 | `action.step("Add the pictures")` | what the run is on now, by a name under `steps` ("Say what it is on" below) |
 | `return action.done(name=value)` | the end, with the values `result` declares |
 | `return action.fail("...")` | the end, with a sentence for the person |
+| `return action.again(after=30, state={...})` | the end of this run alone: the handler is run again in so many seconds |
 
 **Several services:** `target: {connections: [shop, books], handler: add_product}`, at most
 four. Each operation is then written as `connection.operation`.
@@ -957,13 +961,81 @@ how often it finished. A step the run has not come to is not shown.
 - What was done at the service is for `effect` alone. The steps say where the handler was. So
   name the next one only when you have looked at the answer of the last.
 
+**Look again later.** A service that makes a label or a picture says "started", and is done a
+minute later. Do not wait inside the run: end it, and be run again. The action's file allows it:
+
+```yaml
+# actions/shipping_label.yml
+steps: [Ask for the label, Wait for the label]
+waits: {pause_seconds: 10, wakes: 20, total_seconds: 900}
+```
+
+```python
+# handlers/shipping_label.py
+def run(action, call):
+    if not action.state:
+        action.step("Ask for the label")
+        made = call("create_label", json={"order": action.entity_key})
+        if not made.ok:
+            return action.fail("The carrier did not take the order.")
+        return action.again(after=10, state={"job": made.json["id"]})
+
+    action.step("Wait for the label")
+    job = call("job", path={"id": action.state["job"]})
+    if job.ok and job.json["status"] == "ready":
+        return action.done(tracking=job.json["tracking"])
+    return action.again(after=30, state=action.state)
+```
+
+| `waits` | What it is | Bounds |
+|---|---|---|
+| `pause_seconds` | the shortest wait `after` may ask for | 5 to 3600 |
+| `wakes` | how often the handler is run again, at most | 1 to 60 |
+| `total_seconds` | from the start of the first run: no run begins later. Left out, 600 | up to 3600 |
+
+- **Nothing is held while it waits**, neither a process nor its place among the sends. It also
+  survives a restart. When its time comes it queues like any other send, so it is woken at
+  `after` or later, never earlier. If the stack was down it is woken late, and where
+  `total_seconds` is over by then it ends (`wait_over`).
+- **`state` is small**: a dict of JSON values, not empty, at most 8 KiB. Keep an id, and read the
+  rest again. The next run gets it once. It is gone when the send ends, and is in no backup, no
+  audit, no log and no answer of the API.
+- **Each run asks everything again** before it begins, as if it were pressed now: that the person
+  may still sign in and do it, their values, the action's policy with today's row, the columns
+  under `from_row`, and that nothing it calls is paused. `action.row` keeps the values the person
+  confirmed.
+- **One set of limits.** `calls` and `timeout_seconds` under `limits` count over all runs
+  together, and so do the steps. The time it waits is in `total_seconds` alone. An amount in a
+  running total stays held until the send ends.
+- **Never the same run twice.** A run that breaks off after it was woken ends as `unknown`, and is
+  not begun again from what it kept. After a call that writes and got no answer the run has
+  ended, so `action.again` cannot carry on from there.
+- `mb check` refuses `action.again` where the file has no `waits`, and an `after` written out
+  that it does not allow (`actions.handler_wait_undeclared`).
+
+A send that waits can end without another run, and the person reads why:
+
+| `reason` | What they read |
+|---|---|
+| `connection_changed` | "The action changed while it waited.": a deployment changed its file, its handler or its connection |
+| `paused` | "Shop was paused." |
+| `access_changed` | "You no longer have access.", also where the action's policy says no to the row as it is now |
+| `wait_over` | "It was not ready in the time the action gives it." |
+
+Over it stands "Only part of it was done" where an earlier run wrote something, and "Nothing was
+done" only where that is sure. In the first case what it held of a running total stays held.
+
+While it waits, `status` is `waiting` and `wakes_at` says when it looks again. The panel and Sent
+say "Running", the step, and "Looks again at 14:20". The person can close the panel. There is no
+button that stops it: `mb access pause` on the app or a connection it uses ends it at its next
+look, and everything else that goes there with it.
+
 **It computes and calls, and nothing else.** It has no network, file, environment,
 process or secret. It imports only modules that compute, such as `json`, `datetime`, `re`,
 `decimal` and `hashlib` (`actions.handler_import` lists them). Secrets and tokens are taken
 out of every answer before the handler reads it. It prints nothing: a `print` fails it.
 
-**Not built yet.** `action.again`, `action.state`, `action.chain_id`,
-`action.fail(..., resume=True)`, `action.save` and `.file` on an answer say so in the
+**Not built yet.** `action.fail(..., resume=True)`, `action.save` and `.file` on an answer say so in the
 handler's test and at a run, with what to do instead. `mb check` says the same of the
 keys `saves` and `rows`, a field's `options_from`, the
 field types `list` and `row` and a result of type `file`.
@@ -1008,7 +1080,7 @@ reach the same service at once.
 
 An answer is at most 1 MiB, also in a test, where `json:` is measured as `mb` writes it: a
 service may write the same answer longer or shorter, so give `text:` where the exact bytes
-matter. Longer work belongs in a job.
+matter. Longer work belongs in a job, or on the service's side with `action.again` to look for it.
 
 **Read a handler before you run its test.** On Linux the kernel keeps it from files and
 the network. On another system `mb actions test` runs it on your computer with only the
@@ -1040,6 +1112,40 @@ changed.
 `steps: [Create the product, Publish]` under `expect` holds every step the handler names, in its
 order, one named in a loop each time. Left out, the test asks nothing of them. The answer of
 `mb actions test` lists them as `steps`.
+
+**Where the handler waits, the test says what happens at each wake.** Nobody sleeps: the test has
+a clock of its own. `responses` are those of the first run, and `wakes` has one entry for each
+`action.again`:
+
+```yaml
+# tests/actions/shipping_label.yml
+- name: ready at the second look
+  entity_key: "1042"
+  responses: [{operation: create_label, status: 201, json: {id: j1}}]
+  wakes:
+    - responses: [{operation: job, json: {status: running}}]
+    - responses: [{operation: job, json: {status: ready, tracking: T-1}}]
+  expect:
+    requests: [{operation: create_label, json: {order: "1042"}}]
+    waits: [10, 30]
+    result: {tracking: T-1}
+- name: the carrier is paused while it waits
+  entity_key: "1042"
+  responses: [{operation: create_label, status: 201, json: {id: j1}}]
+  wakes: [{meanwhile: paused}]
+  expect: {outcome: unknown}
+```
+
+- `meanwhile` is what happened while it waited: `access_lost`, `paused` or `action_changed`. It
+  ends the send there, as it would for the person: `unknown` where an earlier run may have
+  written, else `failed`.
+- `late_seconds: 300` beside `responses` wakes it so much later than it asked, as after a stack
+  that was down. Past `total_seconds` it ends as `wait_over`.
+- A test names every wake the handler comes to, and none more. `waits` under `expect` holds the
+  seconds of each `action.again`. Left out, the test asks nothing of them. The answer of
+  `mb actions test` lists them as `waits`.
+- `mb check` also gives every call of every run a lost answer, an error and nonsense, as it does
+  for a handler that never waits.
 
 `responses` are in the order the handler calls. `requests` may leave out a call that only
 reads, and names every one that writes. `entity_key` and `person: {id, email, roles}`
