@@ -32,7 +32,7 @@ There is a database migration, which the api applies when it starts.
 
 **Fixed**
 
-- A chart in a PDF or a PowerPoint no longer shows the screen's controls, such as the metric tabs, the switch between chart and table and the download button. The chart takes their room, and the shown metric's name stands above it as text.
+- A chart in a PDF or a PowerPoint no longer shows the screen's controls, such as the metric tabs, the switch between chart and table and the download button. The chart takes their room, and the shown metric's name stands above it as text. A list that a guide cuts short on screen says there how much of it is shown, such as "5 of 7 metrics".
 
 ## 0.5.38 (2026-12-24)
 
