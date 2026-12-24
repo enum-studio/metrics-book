@@ -145,7 +145,8 @@ manage access read it, and the audit keeps it. To change it, resume and pause ag
 person whose press is refused is told who made it, by display name, or `an administrator`
 for one without a name. A service account is told no name. `mb access pauses` shows
 each connection's host, the actions that go through it, and `waiting`: the sends still
-pending that a pause ends as not sent, those of a handler that may call it included.
+pending that a pause ends as not sent, those of a handler that may call it included. Access has
+the same under Apps, as Outside systems.
 
 While it is paused, a press or a dry run of an action that uses it is refused
 (`actions.paused`), also where a handler names it as one of several. A send that was waiting

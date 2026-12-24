@@ -2057,7 +2057,7 @@ describe("the limits shown", () => {
         allowed: true,
         presses_left: null,
         fields: [{ per_press: { value: 800 }, left: null }],
-        text: "amount at most 800 EUR; shared at most 1,000 EUR",
+        text: "Amount at most 800 EUR; everyone's limit of 1,000 EUR in 7 days.",
       });
       expect((await left(cookie, "share_deal", ON_ROW)).left).toBe(200);
       // An action that starts from no row has none to name.
@@ -2389,8 +2389,18 @@ describe("a paused connection", () => {
     await pause("crm");
     const missing = await body(await press(cookie, "absent"));
     expect(await body(await press(viewer, "plain_deal"))).toEqual(missing);
+    // Its policy reads the row, so a row that is not there is noticed, by both doors.
     rows = [];
-    expect(await body(await press(cookie, "plain_deal"))).toEqual(missing);
+    expect(await body(await press(cookie, "refund_deal", refund()))).toEqual(
+      missing,
+    );
+    expect(
+      await body(
+        await from(target, "/api/v1/actions/refund_deal?entity_key=d1", {
+          headers: { cookie },
+        }),
+      ),
+    ).toEqual(missing);
   });
 
   it("does not make a press that was accepted read as refused", async () => {

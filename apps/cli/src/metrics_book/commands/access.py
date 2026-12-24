@@ -563,7 +563,10 @@ def pauses(url: UrlOption = None, json_output: JsonOption = False) -> None:
     waiting counts the sends still pending that a pause ends as not sent: for an app
     those of the actions on it, for a connection its own and those of every handler
     that may call it. A connection also shows its host and the actions that go
-    through it.
+    through it. With --json an app also says its owner and permissions: what people
+    can do there, the roles that give each as the policies decide, and how many
+    people hold the role, or null where only some of them have it or there were too
+    many to ask about.
 
     Example: mb access pauses --json
     """

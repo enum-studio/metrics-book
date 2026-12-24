@@ -192,7 +192,8 @@ function batchesOf<T>(items: readonly T[]): T[][] {
     batches.push(items.slice(start, start + RIGHTS_ASKING));
   return batches;
 }
-async function inBatches<T, R>(
+/** Does the work for each, RIGHTS_ASKING at once. */
+export async function inBatches<T, R>(
   items: readonly T[],
   work: (item: T) => Promise<R>,
 ): Promise<R[]> {

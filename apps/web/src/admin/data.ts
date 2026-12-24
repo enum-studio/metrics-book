@@ -8,15 +8,18 @@ export type Person =
 export const PEOPLE_READ = 2000;
 export const peopleQuery = queryOptions({
   queryKey: ["people"],
-  // `actions` is how many the project has, which every page of people says.
+  // `actions` and `pausable` are how many the project has, which every page says
+  // to who may read access.
   queryFn: async (): Promise<{
     people: Person[];
     complete: boolean;
     actions?: number;
+    pausable?: number;
   }> => {
     const people: Person[] = [];
     let cursor: string | undefined;
-    let actions: number;
+    let actions: number | undefined;
+    let pausable: number | undefined;
     do {
       const page = await read(
         api.GET("/api/v1/admin/people", {
@@ -25,9 +28,15 @@ export const peopleQuery = queryOptions({
       );
       people.push(...page.people);
       actions = page.actions;
+      pausable = page.pausable;
       cursor = page.next_cursor ?? undefined;
     } while (cursor !== undefined && people.length < PEOPLE_READ);
-    return { people, complete: cursor === undefined, actions };
+    return {
+      people,
+      complete: cursor === undefined,
+      ...(actions !== undefined && { actions }),
+      ...(pausable !== undefined && { pausable }),
+    };
   },
 });
 export type AuditUser = { id: string; email: string };

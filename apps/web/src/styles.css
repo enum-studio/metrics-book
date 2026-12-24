@@ -698,8 +698,12 @@
     vertical-align: top;
   }
 
-  .table tbody.data-span:last-child > tr > th {
+  .table tbody.data-span:last-child > tr > :is(th, .data-actions) {
     border-bottom: 0;
+  }
+
+  .table tbody.data-span > tr > .data-actions {
+    text-align: end;
   }
 
   /*
@@ -929,6 +933,41 @@
         + .data-cell {
         grid-column: auto;
       }
+    }
+
+    /* A name and one value: the value right under the name, at any width. */
+    .data-table .table tbody.data-span.data-pairs > tr.data-row {
+      @apply grid-cols-1 gap-y-0.5;
+    }
+
+    .data-table
+      .table
+      tbody.data-span.data-pairs
+      > tr.data-row
+      > .data-cell.data-cell {
+      grid-column: 1;
+    }
+
+    /* What is done with all the lines stands beside the title. */
+    .data-table
+      .table
+      tbody.data-span
+      > tr.data-row
+      > :is(.data-title, .data-actions) {
+      grid-row: 1;
+    }
+
+    .data-table .table tbody.data-span > tr.data-row > .data-actions {
+      @apply m-0 self-start justify-self-end;
+    }
+
+    .data-table
+      .table
+      tbody.data-span
+      > tr.data-row:has(> .data-actions)
+      > .data-title {
+      /* As tall as the button on a touch screen, over the line under it. */
+      @apply mb-2.5 min-h-14 pe-24;
     }
 
     .data-table tbody th.table-group {

@@ -95,7 +95,13 @@ function Row({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
     <li className="flex flex-wrap items-center">
       <mb.Link
         to={entry}
-        title={compact ? entry.label : undefined}
+        title={
+          !compact
+            ? undefined
+            : entry.note === undefined
+              ? entry.label
+              : `${entry.label}, ${entry.note}`
+        }
         className={`${NAV_ROW} flex-1 aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "justify-center aria-[current=true]:bg-sunken" : "nav-item"} ${entry.empty ? "text-ink-muted" : ""}`}
       >
         <Icon
@@ -108,6 +114,17 @@ function Row({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
           {entry.label}
         </span>
         {entry.count && <Count count={entry.count} />}
+        {entry.note !== undefined && (
+          <span
+            className={
+              compact
+                ? "sr-only"
+                : "ml-auto shrink-0 text-meta font-normal text-ink-secondary"
+            }
+          >
+            {entry.note}
+          </span>
+        )}
       </mb.Link>
       {tabs.length > 0 && (
         <>

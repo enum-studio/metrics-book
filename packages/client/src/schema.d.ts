@@ -254,7 +254,7 @@ export interface paths {
     };
     /**
      * List what can be paused, and what is
-     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it, when and why, or null. waiting counts the sends still pending that a pause ends as not sent: for an app those of the actions on it, and for a connection its own and those of every handler action that may call it. A connection also says the host its file points at and the labels of the actions that go through it.
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it, when and why, or null. An app also says its owner and what people can do there: each permission of its file with the roles that the policies give it to now, each with how many people hold the role, or null where only some of them have the permission or there were too many to ask about each. can_change says whether the policies let you pause and resume. waiting counts the sends still pending that a pause ends as not sent: for an app those of the actions on it, and for a connection its own and those of every handler action that may call it. A connection also says the host its file points at and the labels of the actions that go through it.
      */
     get: operations["list_access_pauses"];
     put?: never;
@@ -3121,7 +3121,9 @@ export interface components {
           person_id: string;
         };
     AccessPauses: {
-      apps: components["schemas"]["Pausable"][];
+      apps: components["schemas"]["PausableApp"][];
+      /** @description Whether the policies let the reader pause and resume. `mb` needs an access:write login for it too. Each change decides again. */
+      can_change: boolean;
       connections: components["schemas"]["PausableConnection"][];
     };
     AccessResult: {
@@ -4247,6 +4249,38 @@ export interface components {
         };
         reason: string | null;
       } | null;
+      /** @description The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it. */
+      waiting: number;
+    };
+    PausableApp: {
+      label: string;
+      name: string;
+      owner: string;
+      paused: {
+        at: string;
+        by: {
+          email: string;
+          name: string | null;
+        };
+        reason: string | null;
+      } | null;
+      /** @description What people can do in the app, in the file's order. */
+      permissions: {
+        label: string;
+        name: string;
+        /** @description The roles that give it now, as the policies decide: those the app's file lists first, then any other that a policy of the project allows. A role the policies refuse is not listed. */
+        roles: {
+          /** @description The name a team's home gives it, else its own in words. */
+          label: string;
+          /** @description How many people hold the role now, all of whom have the permission. Suspended people do not count. 0 when nobody holds it yet. Null when some of its holders have the permission and others do not, or there were too many to ask about each. */
+          people: number | null;
+          role: string;
+        }[];
+        /** @description It shows what most colleagues should not see. */
+        sensitive: boolean;
+        /** @description It changes something. */
+        writes: boolean;
+      }[];
       /** @description The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it. */
       waiting: number;
     };
@@ -7642,9 +7676,11 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description How many actions the project has, as many as who may do what with each lists. */
-            actions: number;
+            /** @description How many actions the project has, as many as who may do what with each lists. Left out for a reader without admin/read_access. */
+            actions?: number;
             next_cursor: string | null;
+            /** @description How many apps and connections the project has, as many as what can be paused lists. Left out for a reader without admin/read_access. */
+            pausable?: number;
             people: {
               access_now: ("allow" | "deny") | null;
               assignments?: {

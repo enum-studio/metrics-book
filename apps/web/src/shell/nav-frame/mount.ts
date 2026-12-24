@@ -214,7 +214,10 @@ export function navPlugin(
                 finite(value.right) &&
                 finite(value.middle)
                 ? {
-                    label: entry.label,
+                    label:
+                      entry.note === undefined
+                        ? entry.label
+                        : `${entry.label}, ${entry.note}`,
                     right: value.right,
                     middle: value.middle,
                   }

@@ -165,6 +165,9 @@ and every navigation draws that:
   them, so a count is never a bare number to a screen reader. The host fills counts
   after the entries, through the same governed queries as today, since a badge follows
   the page's period and filters.
+- **`note` is a word to know before an entry is opened,** such as `Paused` for an app
+  somebody paused. It stands at the end of the row, where the count of such an entry would.
+  It names no person.
 - **Host panels are not entries.** The settings menu, the catalog's trees and a section's
   list belong to the screen that is open. The core draws them: under the entries in
   `side`, as today, and as a column beside the screen for every other navigation.

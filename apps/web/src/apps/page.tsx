@@ -29,7 +29,7 @@ import { useSendWatch } from "../pages/blocks/table/send-watch";
 import { shellQuery } from "../pages/data";
 import { useActionConfirm } from "../reports/action-confirm";
 import { announce } from "../shell/command-menu";
-import { momentWords } from "../shell/dates";
+import { fullMoment, momentWords } from "../shell/dates";
 import { Sheet } from "../shell/shell";
 import { SideSheet } from "../shell/side-sheet";
 import { ErrorState, Loading } from "../shell/states";
@@ -73,6 +73,35 @@ function useOpened() {
   const [kept, setKept] = useState(written);
   if (kept !== written && openedApp(written) !== undefined) setKept(written);
   return openedApp(kept);
+}
+
+/** How often a paused app's place asks whether it was resumed. */
+const PAUSED_ASK_MS = 60_000;
+
+/**
+ * Where a paused app would stand. Nothing tells a tab of a pause that ended, so
+ * the menu is read again when this shows and each minute while it stands.
+ */
+function Paused({ label, by, at }: { label: string; by: string; at: string }) {
+  useQuery({
+    ...shellQuery,
+    refetchOnMount: "always",
+    refetchInterval: PAUSED_ASK_MS,
+  });
+  return (
+    <Sheet wide>
+      <div className="app-paused">
+        <h1 className="page-title">{label} is paused</h1>
+        <p>
+          {by} paused it{" "}
+          <time dateTime={at} title={fullMoment(at)}>
+            {momentWords(at)}
+          </time>
+          . You can open it again when it is resumed.
+        </p>
+      </div>
+    </Sheet>
+  );
 }
 
 export default function AppPage() {
@@ -158,17 +187,7 @@ export default function AppPage() {
     );
   // No frame, so nothing of the app loads and no token is asked for.
   if (app.paused !== undefined)
-    return (
-      <Sheet wide>
-        <div className="app-paused">
-          <h1 className="page-title">{app.label} is paused</h1>
-          <p>
-            {app.paused.by} paused it {momentWords(app.paused.at)}. You can open
-            it again when it is resumed.
-          </p>
-        </div>
-      </Sheet>
-    );
+    return <Paused label={app.label} {...app.paused} />;
   if (!drawableOrigin(app.origin, window.location))
     return (
       <Message title={`${app.label} can't be opened safely`}>

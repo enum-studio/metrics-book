@@ -38,7 +38,8 @@ screens:
 
 These are the required keys, with `description` as the one optional line.
 
-- **Permissions.** A permission is held by the roles it lists and by nobody else.
+- **Permissions.** A permission is held by the roles it lists and by nobody else, unless a rule
+  of yours in `access/policies` says otherwise.
   `admin` is not exempt: a list that should include admins names `admin`. A
   permission without `roles` is held by nobody. `writes: true` marks one that
   changes something, and `sensitive: true` one that shows what most colleagues
@@ -427,7 +428,9 @@ has the check in Python.
 `mb access pauses` lists what is paused, by whom, since when and why. `--reason "..."` says
 why, in one line of at most 200 characters, to those who manage access alone. Who may open the
 app reads in the navigation who paused it, by display name, and never an address or the
-reason. The app itself is told no name.
+reason. The app itself is told no name. Access has the same under Apps, with what people can do
+in each app and which roles may, as the policies decide now: how many people hold each, or
+"some of them" where a rule allows only some or there are too many to ask about.
 
 While an app is paused it opens for nobody and its columns and views on our pages show
 nothing. Its server gets 409 `apps.paused` from the work, people and read routes, its work is

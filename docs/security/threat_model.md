@@ -15110,7 +15110,8 @@ Residual risks:
 
 - An app that is taken over can do in its own backend what the people who open it may do
   there, and reads their name, address and asked-for values. Removing its file ends its
-  tokens at the next deploy. Pausing one at once is not built yet.
+  tokens at the next deploy. Pausing it gives no new one from then on, and one already given
+  lasts its minute ([below](#pausing-an-app-or-a-connection)).
 - A person who may open an app reads in the shell's answer the names of the actions and record
   types its file lists, and the words of its permissions, also of those they do not hold. The
   app's own page is told these words too, so it can say what to ask for. The answer
@@ -15401,7 +15402,12 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
   with the name, is shown by the shell to the person alone. A sign-in without a name stores the address as one, so a name holding `@` is said as
   an administrator. The address and the reason are read
   only under the `pauses` route and `access_pause`, both Cerbos's `admin` actions, and from the
-  audit log. The query that tells others reads neither.
+  audit log. That route also says which roles give each permission of an app, as Cerbos decides it
+  for the people who hold them, and how many people hold the role, never who: `read_access` reads
+  people and their roles already. One read makes a bounded number of checks, and reads that
+  overlap share one. How many apps and connections there are, in the list of people, is left out
+  for a reader who has `read_audit` without `read_access`. The query that tells others reads
+  neither the address nor the reason.
 - **The reason** is text a person typed, shown in a terminal and in Access. The table refuses
   more than one line: control characters, line and paragraph separators and marks that turn
   the direction of text.

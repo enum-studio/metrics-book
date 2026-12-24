@@ -506,6 +506,21 @@ it("gives the frame no address while the api signs nothing for it", async () => 
   expect(invalidated).toHaveBeenCalledWith({ queryKey: ["pages", "page"] });
 });
 
+it("says in its own box that the app is paused, and leaves the page as it is", async () => {
+  vi.mocked(api.POST).mockImplementation((() =>
+    Promise.resolve({
+      error: { error: "apps.paused", message: "Purchasing is paused." },
+      response: new Response(null, { status: 409 }),
+    })) as never);
+  await show();
+  await shows(() => {
+    expect(box()?.textContent).toContain("Purchasing is paused.");
+  });
+  expect(frame()).toBeNull();
+  expect(box()?.style.height).toBe("300px");
+  expect(document.querySelector("#main h1")).not.toBeNull();
+});
+
 it("reads the page again when the api refuses the view's own token later", async () => {
   const invalidated = vi.spyOn(QueryClient.prototype, "invalidateQueries");
   await show();

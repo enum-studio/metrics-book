@@ -20,8 +20,8 @@ this is built.
 Status: written for the maintainer's review, and changed after a general and a
 security review of the design. Built so far: the project side of step B1,
 which is the file, its checks, policies and catalog, and `mb apps list` and `show`
-([decisions](../decisions/apps.md)); pausing an app or a connection (D2) in the api, `mb`, the
-sender and the feeds job, not yet in Access; and of B2 the token, the frame and the bridge with
+([decisions](../decisions/apps.md)); pausing an app or a connection (D2) in the api, `mb`, Access, the
+sender and the feeds job; and of B2 the token, the frame and the bridge with
 `can`, `title`, `path`, `unsaved`, `notice`, `open` for pages, `records` and `token`. An app
 opens in the web app. Not built of B2: `/brand/app.css` and the table of visits. Of B3:
 `@metrics-book/app`, the starter with a server and no database, `mb apps new` and `verify`,
@@ -236,14 +236,21 @@ A pause takes an optional reason: one line of plain text, at most 200 characters
 table refuses otherwise. It is in the audit row, and only those who manage access read it.
 They also read who paused it, by name and address, how many sends still pending a pause ends
 as not sent, and for a connection the host its file points at and the actions that go through
-it. Whoever else may open the app reads in the navigation who made the pause, by display name
+it. Access shows this on a tab Apps, where the project has an app or a connection: who owns
+each app, what people can do in it and which roles may, with how many people hold each. Cerbos is
+asked about every role the workspace knows, as when a token is signed, so a rule of the project's
+own that refuses or allows a role shows. Where only some holders of a role may, Access says so
+instead of a number ([what it can miss](../decisions/apps.md)). A person who only reads access sees the tab without its buttons. The web app asks
+before a pause and says what stops; to resume takes one press.
+Whoever else may open the app reads in the navigation who made the pause, by display name
 or as an administrator, and since when, and a refused action tells a person the name: never
 an address and never the reason. `apps.paused` names nobody, and no name reaches the app, a
 service account or a script in a frame.
 
 - **A paused app** gives nobody a token (`apps.paused`), which stops its live parts and views
   too. Who may not open it still gets the answer of an unknown app. The navigation says
-  `paused: {by, at}`. Its service account is refused at the work, people and read routes, its work
+  `paused: {by, at}`: the entry stays with the word Paused, and its place says who paused it and
+  when, with no frame. That place asks each minute whether the app was resumed. Its service account is refused at the work, people and read routes, its work
   is neither listed, counted nor mailed, and the feeds job does not call it and keeps the last
   good load. An action on it takes no new press, dry run or release (`actions.paused`, which
   names the app by its label), and a send already queued for it ends as not sent with the

@@ -362,6 +362,115 @@ it("says the same of an app that is not there and one the person may not open", 
   expect(frame()).toBeNull();
 });
 
+const PAUSED = { by: "Alex Winther", at: "2026-11-02T13:05:00Z" };
+
+it("says who paused an app and since when, loads nothing of it and asks no token", async () => {
+  vi.stubEnv("TZ", "UTC");
+  const post = vi.spyOn(api, "POST");
+  await openAt("/apps/purchasing/orders", (client) => {
+    const shell = shellWith({ paused: PAUSED });
+    client.setQueryData(shellQuery.queryKey, {
+      ...shell,
+      groups: [
+        {
+          name: "Supply",
+          pages: [
+            {
+              app: "purchasing",
+              screen: null,
+              label: "Purchasing",
+              icon: null,
+              path: "/orders",
+              paused: PAUSED,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  expect(heading()).toBe("Purchasing is paused");
+  expect(main()).toContain(
+    "Alex Winther paused it on 2 Nov 2026 at 13:05. You can open it again when it is resumed.",
+  );
+  expect(document.querySelector("#main time")?.getAttribute("title")).toBe(
+    "2 Nov 2026, 13:05 UTC",
+  );
+  expect(document.querySelector("iframe")).toBeNull();
+  const paths = (post.mock.calls as unknown[][]).map(([path]) => path);
+  expect(paths).not.toContain("/api/v1/apps/{name}/token");
+  // It stays in the navigation, where it is the open entry.
+  const entry = document.querySelector(
+    "aside a[href='/apps/purchasing/orders']",
+  );
+  expect(entry?.textContent).toBe("PurchasingPaused");
+  expect(entry?.getAttribute("aria-current")).toBe("page");
+  vi.unstubAllEnvs();
+});
+
+it("takes the open frame away when the app is paused, and gives it back when resumed", async () => {
+  const { client } = await openAt("/apps/purchasing/orders", withApp);
+  const first = frame();
+  await greet().ask("unsaved", true);
+  const shown = (over: Partial<ShellApp>) =>
+    change(() => {
+      client.setQueryData(shellQuery.queryKey, shellWith(over));
+    });
+  await shown({ version: "v2", paused: PAUSED });
+  expect(first?.isConnected).toBe(false);
+  expect(frame()).toBeNull();
+  expect(heading()).toBe("Purchasing is paused");
+  await shown({});
+  expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/orders`);
+});
+
+it("asks for the menu again only while a paused app stands open, and opens it once resumed", async () => {
+  const started = vi.spyOn(globalThis, "setInterval");
+  const ended = vi.spyOn(globalThis, "clearInterval");
+  /** What runs each minute now. */
+  const running = () =>
+    started.mock.calls.flatMap(([work, ms], index) => {
+      const id: unknown = started.mock.results[index]?.value;
+      const over = (ended.mock.calls as unknown[][]).some(([of]) => of === id);
+      return ms === 60_000 && !over ? [work] : [];
+    });
+  let answer = shellWith({ version: "v2", paused: PAUSED });
+  const get = vi
+    .spyOn(api, "GET")
+    .mockImplementation(((path: string) =>
+      path === "/api/v1/shell"
+        ? Promise.resolve({ data: answer, response: new Response() })
+        : new Promise(() => undefined)) as never);
+  const asked = () =>
+    (get.mock.calls as unknown[][]).filter(([path]) => path === "/api/v1/shell")
+      .length;
+  const { client } = await openAt("/apps/purchasing/orders", (seeded) => {
+    withApp(seeded);
+    seeded.setQueryDefaults(shellQuery.queryKey, { enabled: true });
+  });
+  const others = running();
+  expect(frame()).not.toBeNull();
+  expect(asked()).toBe(0);
+  await change(() => {
+    client.setQueryData(shellQuery.queryKey, answer);
+  });
+  expect(heading()).toBe("Purchasing is paused");
+  // As it shows: a tab may hold a menu from before the resume.
+  await shows(() => {
+    expect(asked()).toBe(1);
+  });
+  const mine = running().filter((work) => !others.includes(work));
+  expect(mine).toHaveLength(1);
+  answer = shellWith();
+  await change(() => {
+    mine[0]?.();
+  });
+  await shows(() => {
+    expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/orders`);
+  });
+  expect(asked()).toBe(2);
+  expect(running()).toEqual(others);
+});
+
 it("opens no address that could leave the app, and no app on our own host", async () => {
   await openAt("/apps/purchasing/orders%2f..%2f..%2fadmin", withApp);
   expect(frame()).toBeNull();
@@ -551,7 +660,6 @@ it("says it is loading after a moment and that the app is silent after ten secon
   expect(place.textContent).toBe("Loading Purchasing");
 });
 
-const PAUSED = { by: "Alex Example", at: "2026-11-02T13:05:00Z" };
 const USES: Partial<ShellApp> = {
   records: ["product_note"],
   actions: [{ name: "receive_order", label: "Receive order" }],
@@ -618,22 +726,6 @@ const release = async () => {
 };
 const dialog = () =>
   document.querySelector("dialog[aria-label='Receive order']");
-
-it("says who paused an app and since when, loads nothing of it and asks no token", async () => {
-  vi.stubEnv("TZ", "UTC");
-  const post = vi.spyOn(api, "POST");
-  await openAt("/apps/purchasing/orders", (client) => {
-    client.setQueryData(shellQuery.queryKey, shellWith({ paused: PAUSED }));
-  });
-  vi.unstubAllEnvs();
-  expect(heading()).toBe("Purchasing is paused");
-  expect(main()).toContain(
-    "Alex Example paused it on 2 Nov 2026 at 13:05. You can open it again when it is resumed.",
-  );
-  expect(document.querySelector("iframe")).toBeNull();
-  const paths = (post.mock.calls as unknown[][]).map(([path]) => path);
-  expect(paths).not.toContain("/api/v1/apps/{name}/token");
-});
 
 it("takes the frame away and answers nothing more when a token is refused for the pause", async () => {
   const { state, first, app } = await openThenPause();

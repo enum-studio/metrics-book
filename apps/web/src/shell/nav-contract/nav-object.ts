@@ -148,7 +148,11 @@ export function appEntry(
       app.icon !== null && shellIcons.has(app.icon) ? app.icon : "layout-grid",
     href: appHref(app.app, app.path),
     ...marked(open?.entry === app ? open.as : undefined),
-    ...counted(input.counts, id),
+    // Nothing waits in a paused app. Who paused it is said on its own screen: a
+    // project's drawing gets this object, and is told no person's name.
+    ...(app.paused === undefined
+      ? counted(input.counts, id)
+      : { note: WORDS.paused }),
   };
 }
 

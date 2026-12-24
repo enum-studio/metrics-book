@@ -259,9 +259,13 @@
         "properties": {
           "apps": {
             "items": {
-              "$ref": "#/components/schemas/Pausable"
+              "$ref": "#/components/schemas/PausableApp"
             },
             "type": "array"
+          },
+          "can_change": {
+            "description": "Whether the policies let the reader pause and resume. `mb` needs an access:write login for it too. Each change decides again.",
+            "type": "boolean"
           },
           "connections": {
             "items": {
@@ -270,7 +274,7 @@
             "type": "array"
           }
         },
-        "required": ["apps", "connections"],
+        "required": ["can_change", "apps", "connections"],
         "type": "object"
       },
       "AccessResult": {
@@ -4793,6 +4797,124 @@
           }
         },
         "required": ["name", "label", "paused", "waiting"],
+        "type": "object"
+      },
+      "PausableApp": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "at": {
+                    "type": "string"
+                  },
+                  "by": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "email": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["name", "email"],
+                    "type": "object"
+                  },
+                  "reason": {
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["by", "at", "reason"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "permissions": {
+            "description": "What people can do in the app, in the file's order.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "roles": {
+                  "description": "The roles that give it now, as the policies decide: those the app's file lists first, then any other that a policy of the project allows. A role the policies refuse is not listed.",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "label": {
+                        "description": "The name a team's home gives it, else its own in words.",
+                        "type": "string"
+                      },
+                      "people": {
+                        "anyOf": [
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "How many people hold the role now, all of whom have the permission. Suspended people do not count. 0 when nobody holds it yet. Null when some of its holders have the permission and others do not, or there were too many to ask about each."
+                      },
+                      "role": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["role", "label", "people"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "sensitive": {
+                  "description": "It shows what most colleagues should not see.",
+                  "type": "boolean"
+                },
+                "writes": {
+                  "description": "It changes something.",
+                  "type": "boolean"
+                }
+              },
+              "required": ["name", "label", "writes", "sensitive", "roles"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "waiting": {
+            "description": "The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "paused",
+          "waiting",
+          "owner",
+          "permissions"
+        ],
         "type": "object"
       },
       "PausableConnection": {
@@ -10631,7 +10753,7 @@
     },
     "/api/v1/admin/access/pauses": {
       "get": {
-        "description": "Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it, when and why, or null. waiting counts the sends still pending that a pause ends as not sent: for an app those of the actions on it, and for a connection its own and those of every handler action that may call it. A connection also says the host its file points at and the labels of the actions that go through it.",
+        "description": "Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it, when and why, or null. An app also says its owner and what people can do there: each permission of its file with the roles that the policies give it to now, each with how many people hold the role, or null where only some of them have the permission or there were too many to ask about each. can_change says whether the policies let you pause and resume. waiting counts the sends still pending that a pause ends as not sent: for an app those of the actions on it, and for a connection its own and those of every handler action that may call it. A connection also says the host its file points at and the labels of the actions that go through it.",
         "operationId": "list_access_pauses",
         "responses": {
           "200": {
@@ -11823,13 +11945,19 @@
                   "additionalProperties": false,
                   "properties": {
                     "actions": {
-                      "description": "How many actions the project has, as many as who may do what with each lists.",
+                      "description": "How many actions the project has, as many as who may do what with each lists. Left out for a reader without admin/read_access.",
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
                     },
                     "next_cursor": {
                       "type": ["string", "null"]
+                    },
+                    "pausable": {
+                      "description": "How many apps and connections the project has, as many as what can be paused lists. Left out for a reader without admin/read_access.",
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
                     },
                     "people": {
                       "items": {
@@ -12050,7 +12178,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["people", "next_cursor", "actions"],
+                  "required": ["people", "next_cursor"],
                   "type": "object"
                 }
               }
