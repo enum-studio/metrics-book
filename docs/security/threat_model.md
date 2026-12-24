@@ -15314,6 +15314,55 @@ Proof: `services/app-actions_security_test.ts`, `services/app-row-press_security
 `app_local_delivery_security_test.py` and `sync_dev_sender_security_test.py` (runner), and one
 press on a running development stack in `stack/e2e/test_app_press.py`.
 
+**`mb apps preview`** takes pictures of an app in the shell, with a browser on the
+developer's machine: Playwright, which the person or their agent installs. `mb` downloads
+nothing. The preview job and its sealed browser take no part and gain no network.
+
+- **Which stack and app.** The checkout's own running `mb dev up` stack, checked as for
+  `mb apps try --queued`, and the app at the address the stack was started with
+  (`APP_ORIGINS` of its `jobs` container): `localhost`, `127.0.0.1`, `[::1]` or a name
+  under `.localhost`, and never the stack's own host, since a browser sends a host's
+  cookies to every port of it. No flag names another address.
+- **What the browser may reach.** Those two origins. It is started with a proxy of the
+  CLI's own (`app_backends/preview_proxy.py`, standard library), bound to `127.0.0.1` on a
+  port of its own for the run, with loopback sent through it too
+  (`--proxy-bypass-list=<-loopback>`). The proxy forwards plain HTTP and `CONNECT` to
+  exactly the two host and port pairs, dials literal loopback addresses, so it looks no
+  name up, and refuses all else. It judges one request a connection and closes, and
+  follows no redirect, so each hop is judged as a request. A request with a chunked or
+  doubled length is refused. Beside it, `--host-resolver-rules` maps every name to
+  nothing, QUIC and WebRTC over UDP outside the proxy are off, and service workers and
+  downloads are blocked. Route interception is not relied on, since it sees no redirect
+  hop.
+- **The session.** It signs in through the dev sign-in, which only a development stack
+  has, as the dev admin, or with `--role` as a dev person whom an assignment already gives
+  that role. It reads the assignments as the dev admin and changes none. The session
+  cookie is held in the CLI's process and the browser, is never printed or written, and is
+  signed out when the run ends. The browser is a fresh one each run, with nothing of the
+  person's own profile. The theme of a shot is put over `/api/v1/me` by a script in the
+  shell's own window alone, so nothing is stored and nothing of the profile reaches the
+  app's frame. No request is intercepted, so the browser asks the stack every question
+  itself, preflights included.
+- **What the app can put into the answer.** An agent reads it, and the measuring script
+  runs in the app's own world, so nothing from it is trusted: facts that are no facts are
+  one finding that nothing was checked, a class name is kept only as `mb-` and lower case
+  letters, and every text is cut and holds no control character, in lists with a most.
+  A picture that does not finish within two minutes ends the run.
+- **What it writes.** PNGs under `.metrics_book/state/app-preview/<app>/`, files `0600` in
+  folders `0700`, following no link. They show what the dev person may see on the
+  development stack. The output lists what was blocked as scheme, host, port and path,
+  never a query, header or body, and console lines with queries and tokens cut.
+
+Residual risk: the proxy and the switches bound what a page can ask for, not what code
+that has taken the browser over can do. Chromium runs without its own sandbox, which is
+Playwright's default, and the page it draws is the app the developer already runs
+unconfined on the same machine. While a run lasts, any local process can use the proxy,
+and reaches through it only two loopback ports it can reach anyway. A path of a blocked
+address can itself hold a value the app put there.
+
+Proof: `apps_preview_proxy_security_test.py` and `apps_preview_security_test.py` (CLI),
+and with the real browser `stack/e2e/apps_preview_security_test.py`.
+
 ### The feeds an app gives back
 
 The feeds job calls the project's apps, each hour, with a credential, and loads what they

@@ -87,6 +87,12 @@ and add a line under Changes. Do not delete the row.
 | `apps.policies_outdated` | current |
 | `apps.policy_invalid` | current |
 | `apps.policy_untested` | current |
+| `apps.preview_font_missing` | current |
+| `apps.preview_no_address` | current |
+| `apps.preview_no_frame` | current |
+| `apps.preview_no_holder` | current |
+| `apps.preview_not_installed` | current |
+| `apps.preview_not_local` | current |
 | `apps.redirect_invalid` | current |
 | `apps.scope_not_allowed` | current |
 | `apps.screen_unreachable` | current |
@@ -1443,6 +1449,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-24: `apps.unknown_open`, `apps.open_entity`, `apps.open_key` and
   `apps.open_conflict` added for a table's `open`, which opens an entry of an app's `opens`
   by the row's key. `pages.app_open` added: an HTML report cannot open one.
+- 2026-12-24: `apps.preview_not_installed`, `apps.preview_no_address`,
+  `apps.preview_not_local`, `apps.preview_no_holder` and `apps.preview_no_frame`
+  added for `mb apps preview`, which also returns `apps.preview_font_missing` and, as a
+  warning, `styles.class_unknown` in its findings.
 - 2026-12-24: `actions.unknown_app`, `actions.app_unlisted` and `actions.secret_undeclared`
   added for an action on an app's operation: the app must be one of the project's, its file
   must list the action, and `secrets.yml` must name its signing key. `pages.app_action`

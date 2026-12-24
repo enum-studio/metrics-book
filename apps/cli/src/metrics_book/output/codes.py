@@ -1193,6 +1193,15 @@ APPS_PERMISSION_UNHELD: Final = "apps.permission_unheld"
 APPS_POLICIES_OUTDATED: Final = "apps.policies_outdated"
 APPS_POLICY_INVALID: Final = "apps.policy_invalid"
 APPS_POLICY_UNTESTED: Final = "apps.policy_untested"
+# mb apps preview: no browser to take the pictures with, no app on this machine to
+# take them of, nobody who holds the role, and a shell that drew no frame.
+APPS_PREVIEW_NOT_INSTALLED: Final = "apps.preview_not_installed"
+APPS_PREVIEW_NO_ADDRESS: Final = "apps.preview_no_address"
+APPS_PREVIEW_NOT_LOCAL: Final = "apps.preview_not_local"
+APPS_PREVIEW_NO_HOLDER: Final = "apps.preview_no_holder"
+APPS_PREVIEW_NO_FRAME: Final = "apps.preview_no_frame"
+# A font the app's page asked for did not load there.
+APPS_PREVIEW_FONT_MISSING: Final = "apps.preview_font_missing"
 APPS_SCREEN_UNREACHABLE: Final = "apps.screen_unreachable"
 APPS_SECRET_MISSING: Final = "apps.secret_missing"
 APPS_SENSITIVE_FOR_EVERYONE: Final = "apps.sensitive_for_everyone"

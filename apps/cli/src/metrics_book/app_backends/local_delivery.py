@@ -181,9 +181,28 @@ class LocalStack:
     queue: Queue
 
 
-def local_stack(workspace: Workspace, executor: Executor) -> LocalStack:
+@dataclass(frozen=True)
+class MarkedStack:
+    """This checkout's running development stack, as its own containers say it."""
+
+    url: str
+    # APP_ORIGINS as the stack was started with it.
+    app_origins: str
+    # docker compose of the stack, with what it printed.
+    capture: Callable[..., str]
+
+
+def marked_stack(
+    workspace: Workspace,
+    executor: Executor,
+    *,
+    not_local: str = codes.APPS_TRY_NOT_LOCAL,
+    unanswered: str = "Read mb dev logs postgres. A send that was already taken "
+    "ends as nobody can tell, and is not sent again.",
+    stopped: str = "Start it with mb dev up, and press again.",
+) -> MarkedStack:
     """This checkout's running development stack on the local Docker engine. Anything
-    else is refused before the database is reached."""
+    else is refused: another engine, a stopped stack, one without mb dev up's mark."""
     docker = local_docker_environment(workspace.project.root, executor)
     try:
         started = existing_stack(workspace, executor)
@@ -211,8 +230,7 @@ def local_stack(workspace: Workspace, executor: Executor) -> LocalStack:
                 codes.DEV_REFUSED,
                 "The development stack did not answer.",
                 field="stack",
-                suggestion="Read mb dev logs postgres. A send that was already taken "
-                "ends as nobody can tell, and is not sent again.",
+                suggestion=unanswered,
             ) from None
 
     running = capture("ps", "--status", "running", "--services").split()
@@ -222,29 +240,37 @@ def local_stack(workspace: Workspace, executor: Executor) -> LocalStack:
             "this checkout's development stack is not running",
             field="stack",
             value="stopped",
-            suggestion="Start it with mb dev up, and press again.",
+            suggestion=stopped,
         )
     # Asked of the container and not of this process: only the overlay of mb dev up
     # sets the mark, and a deployed stack may have a loopback address too.
-    mark, _, url = capture(
+    said = capture(
         "exec",
         "--no-TTY",
         "jobs",
         "sh",
         "-c",
-        'printf "%s\\n%s" "$MB_DEV_STACK" "$PUBLIC_BASE_URL"',
-    ).partition("\n")
+        'printf "%s\\n%s\\n%s" "$MB_DEV_STACK" "$PUBLIC_BASE_URL" "$APP_ORIGINS"',
+    ).split("\n")
+    mark, url, origins = (*said, "", "")[:3]
     if mark != "1" or not development_stack(url.strip()):
         raise refuse(
-            codes.APPS_TRY_NOT_LOCAL,
+            not_local,
             "the running stack is not marked as a development stack on this machine",
             field="stack",
             suggestion="Start it with mb dev up, which marks it.",
         )
+    return MarkedStack(url.strip(), origins.strip(), capture)
+
+
+def local_stack(workspace: Workspace, executor: Executor) -> LocalStack:
+    """The queue of this checkout's running development stack. Anything else is
+    refused before the database is reached."""
+    stack = marked_stack(workspace, executor)
     return LocalStack(
-        url.strip(),
+        stack.url,
         Queue(
-            lambda text: capture(
+            lambda text: stack.capture(
                 "exec", "--no-TTY", "--user", "postgres", "postgres", *PSQL, stdin=text
             )
         ),
