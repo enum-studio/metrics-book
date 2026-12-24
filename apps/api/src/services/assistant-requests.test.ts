@@ -228,7 +228,8 @@ function query(text: string, values: unknown[] = []) {
   if (text.includes("from public.record r"))
     return Promise.resolve({
       rows: (values[0] as string[])
-        .filter((id) => !gone.has(id))
+        // Ids come back in small letters, and only those are compared.
+        .filter((id) => id === id.toLowerCase() && !gone.has(id))
         .map((id) => ({ id })),
     });
   if (text.includes("from public.action_send"))
@@ -1254,6 +1255,15 @@ describe("the page says all that an approval counts for", () => {
     table.length = 0;
     const { all, id } = await pageOf(hidden);
     expect((await all.mine(browser, "r")).requests).toMatchObject([{ id }]);
+    // An id may be sent in capitals.
+    const capitals = "2A2B2C2D-2222-4222-8222-222222222222";
+    const loud = await pageOf({
+      ...hidden,
+      body: { record_id: capitals, hide: true },
+      written: { id: capitals.toLowerCase(), version: 2 },
+    });
+    expect(loud.view.state).toBe("waiting");
+    table.pop();
     gone.add(NOTE);
     try {
       expect((await all.mine(browser, "r")).requests).toEqual([]);

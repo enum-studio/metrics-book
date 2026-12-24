@@ -602,7 +602,7 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     // Somebody may have hidden the record since, and then no press changes it.
     const changing = asked.flatMap((row) => {
       const id = recordOf(row);
-      return id === undefined ? [] : [[row.id, id] as const];
+      return id === undefined ? [] : [[row.id, id.toLowerCase()] as const];
     });
     if (changing.length > 0) {
       const live = await pool
@@ -619,8 +619,7 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
           return new Set<string>();
         });
       for (const [row, id] of changing)
-        if (!live.has(id.toLowerCase()))
-          found.set(row, { theirs: false, key: null });
+        if (!live.has(id)) found.set(row, { theirs: false, key: null });
     }
     return found;
   }
