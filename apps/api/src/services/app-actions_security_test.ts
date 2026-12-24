@@ -443,14 +443,13 @@ describe("a paused app", () => {
 
   it("is refused at the press, by its label, and a person is told who paused it", async () => {
     const buyer = await person(["buyer"]);
-    const admin = await person(["admin"]);
-    const { id } = (await body(
-      await from(appOf(), "/api/v1/me", { headers: admin }),
-    )) as { id: string };
-    await migrator.query(`update "user" set name='Example Admin' where id=$1`, [
-      id,
-    ]);
-    await pause(id);
+    await person(["admin"]);
+    const { rows } = await migrator.query<{ id: string }>(
+      `update "user" set name='Example Admin'
+        where id=(select id from "user" order by created_at desc limit 1)
+        returning id`,
+    );
+    await pause(rows[0]?.id);
     for (const answer of [
       await press(appOf(), buyer),
       await press(appOf(), buyer, approve.name, { query: "?dry_run=true" }),
