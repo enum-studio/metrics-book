@@ -13,6 +13,17 @@ import type { Principal } from "../access/principal.js";
 import { type AuditLog, recordEach } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import {
+  changedColumns,
+  type Continuing,
+  continueProblem,
+  continueRefused,
+  finishedSteps,
+  problemOf,
+  sameSteps,
+  stoppedSend,
+} from "./action-continue.js";
+import { sentAction } from "./action-send-access.js";
+import {
   actionBinding,
   actionDeletes,
   confirmation,
@@ -45,7 +56,7 @@ import {
   unavailable,
 } from "./query.js";
 import type { QueryService } from "./query.js";
-import { pausedAction } from "./pauses.js";
+import { actionConnections, pausedAction } from "./pauses.js";
 import { ACTION_RATE_LIMIT, type RateLimiter } from "./rate-limit.js";
 import { refuseQualifiedMetric } from "./records.js";
 import {
@@ -63,7 +74,7 @@ import {
   type RecordWrite,
   batchRefusal,
 } from "./record-store.js";
-import { outOfBounds } from "./action-words.js";
+import { outOfBounds, serviceName } from "./action-words.js";
 import { editDistance, recordRefusal } from "./record-refusal.js";
 
 export type ActionDeps = {
@@ -150,6 +161,16 @@ export const sendBody = z.strictObject({
   row_digest: rowDigestShown,
 });
 
+/**
+ * One press of Continue. The action, the row and the values are those of the send it
+ * goes on from, so a request names none.
+ */
+export const continueBody = sendBody.pick({
+  press_id: true,
+  confirm: true,
+  row_digest: true,
+});
+
 // A set operation uses exact decimal text. Postgres casts and checks the value.
 export const budgetItem = singleActionBody.options[3].extend({
   attach_to: z.iso.date(),
@@ -190,6 +211,30 @@ export const actionAnswer = z.object({
   confirm: z.string().optional(),
   /** A dry run on a row: its name, and for `from_row` what it would send of it. */
   row: shownRow.optional(),
+  /** A dry run of a Continue: what the person confirms beside `row`. */
+  continues: z
+    .object({
+      /** The steps that finished, which are not run again. */
+      finished: z.array(z.string()),
+      /** What was typed at the first press, and goes again. */
+      fields: z.array(
+        z.object({
+          name: z.string(),
+          value: z.json(),
+          unit: z.string().nullable(),
+        }),
+      ),
+      /** The columns under `row` whose value changed since, with what it was. */
+      changed: z.array(
+        z.object({
+          name: z.string(),
+          was: z.union([z.string(), z.boolean()]).nullable(),
+        }),
+      ),
+      /** The services it goes to, by name. */
+      services: z.array(z.string()),
+    })
+    .optional(),
   changes: z.array(budgetChange).optional(),
   replaced: z.array(budgetReplaced).optional(),
   counts: z
@@ -603,12 +648,13 @@ export function createActionService({
     principal: Principal,
     action: CatalogAction,
     body: SendBody,
+    continued: Continuing | undefined,
   ) {
     const { rows } = await pool
       // The digest of the values that left is part of the press too, and is kept with
       // the send. One of a name alone is not: the row's key is what was sent.
       .query<{ send: string; same: boolean }>(
-        "select p.send,p.same and s.row_digest is not distinct from $7 as same from public.action_send_pressed($1,$2,$3,$4,$5,$6) p join public.action_send s on s.id=p.send",
+        "select p.send,p.same and s.row_digest is not distinct from $7 and s.continues is not distinct from $8 as same from public.action_send_pressed($1,$2,$3,$4,$5,$6) p join public.action_send s on s.id=p.send",
         [
           principal.kind,
           principal.id,
@@ -617,6 +663,7 @@ export function createActionService({
           body.entity_key ?? null,
           JSON.stringify(body.fields),
           (action.from_row && body.row_digest) ?? null,
+          continued?.send ?? null,
         ],
       )
       .catch((cause: unknown) => {
@@ -687,6 +734,7 @@ export function createActionService({
       submitted?: Submitted;
       fromRow?: readonly string[];
       rowNotInData?: true;
+      continues?: Continuing | undefined;
     },
   ) {
     try {
@@ -802,6 +850,7 @@ export function createActionService({
     raw: unknown,
     dryRun: boolean,
     access: TargetAccess = targetAccess,
+    continued?: Continuing,
   ) {
     const action = byName.get(name);
     const verb = dryRun ? "dry_run" : "run";
@@ -851,6 +900,7 @@ export function createActionService({
         status,
         reason,
         ...more,
+        continues: continued,
       });
     const sends = !("records" in action.target);
     /** Set once they may run it: before that, nothing is said of either. */
@@ -912,7 +962,12 @@ export function createActionService({
     // since. Nothing is queued, so nothing more has to hold.
     const repeats = async () => {
       if (!sends || dryRun || body === undefined) return null;
-      const earlier = await pressed(principal, action, body as SendBody);
+      const earlier = await pressed(
+        principal,
+        action,
+        body as SendBody,
+        continued,
+      );
       if (earlier === null) return null;
       await record(principal, requestId, action.name, {
         action: verb,
@@ -920,6 +975,7 @@ export function createActionService({
         status: earlier.same ? "repeated" : "actions.press_reused",
         ...(dataset && { dataset }),
         ...(!earlier.same && { reason: "actions.press_reused" }),
+        continues: continued,
       });
       if (!earlier.same) throw pressReused();
       return { repeated: earlier.send };
@@ -934,6 +990,19 @@ export function createActionService({
       });
       const accepted = await repeats();
       if (accepted !== null) return accepted;
+      // Asked again as the send is queued, where nothing can come in between.
+      if (continued !== undefined)
+        await onRecord(async () => {
+          const problem = await continueProblem(
+            pool,
+            principal,
+            continued.send,
+          ).catch((cause: unknown) => {
+            throw unavailable(cause);
+          });
+          if (problem === "missing") throw notFound("action_not_found");
+          if (problem !== null) throw continueRefused(problem);
+        });
       // Before the row, and the same for every key, so a no tells nothing of one.
       await onRecord(async () => {
         const held = await decision.keyHeld(principal, action);
@@ -1163,6 +1232,7 @@ export function createActionService({
           ...(submitted && { submitted }),
           ...(row && action.from_row && { fromRow: action.from_row }),
           ...(row?.name?.not_in_data && { rowNotInData: true }),
+          continues: continued,
         });
       }
       return {
@@ -1389,6 +1459,7 @@ export function createActionService({
       dryRun: boolean,
       hold: TotalHold | undefined,
       accepted: Accepted,
+      continued?: Continuing,
     ): Promise<ActionAnswer> {
       const settle = hold && ((client: PoolClient) => hold.settle(client));
       if (typeof raw === "object" && raw !== null && "items" in raw) {
@@ -1514,7 +1585,15 @@ export function createActionService({
           throw recordAnswer(error, dryRun);
         }
       }
-      const checked = await prepare(principal, requestId, name, raw, dryRun);
+      const checked = await prepare(
+        principal,
+        requestId,
+        name,
+        raw,
+        dryRun,
+        targetAccess,
+        continued,
+      );
       const prepared =
         "repeated" in checked
           ? checked
@@ -1536,6 +1615,29 @@ export function createActionService({
         const binding = actionBinding(connections, action);
         if (binding === undefined) throw notFound("action_not_found");
         const sent = prepared.body as SendBody;
+        const goesOn =
+          continued === undefined || !dryRun
+            ? undefined
+            : {
+                finished: continued.finished,
+                fields: Object.entries(sent.fields).map(([field, value]) => ({
+                  name: field,
+                  value,
+                  unit: prepared.units?.[field] ?? null,
+                })),
+                // Only of columns they were just read in the clear.
+                changed: await changedColumns(
+                  pool,
+                  principal,
+                  continued.send,
+                  prepared.row?.columns ?? [],
+                ).catch((cause: unknown) => {
+                  throw unavailable(cause);
+                }),
+                services: actionConnections(action).map((each) =>
+                  serviceName(connections, each),
+                ),
+              };
         const client = await pool.connect().catch((cause: unknown) => {
           throw unavailable(cause);
         });
@@ -1551,7 +1653,8 @@ export function createActionService({
           hold !== undefined ||
           leaving !== undefined ||
           unnamed ||
-          action.steps !== undefined;
+          action.steps !== undefined ||
+          continued !== undefined;
         /** From here a send may be queued though nobody could tell the api. */
         let mayBeQueued = false;
         try {
@@ -1606,6 +1709,12 @@ export function createActionService({
               id,
               action.steps,
             ]);
+          // Last, once the new send has all that the two are compared by.
+          if (continued !== undefined)
+            await client.query("select public.action_send_continue($1,$2)", [
+              id,
+              continued.send,
+            ]);
           if (!dryRun && open) {
             await hold?.settle(client, id);
             mayBeQueued = true;
@@ -1618,6 +1727,7 @@ export function createActionService({
                 record: null,
                 ...(prepared.confirm && { confirm: prepared.confirm }),
                 ...(row && { row }),
+                ...(goesOn && { continues: goesOn }),
               }
             : { status: "pending", send_id: id, record: null };
         } catch (cause) {
@@ -1647,6 +1757,9 @@ export function createActionService({
             .object({ code: z.literal("23514"), constraint: z.string() })
             .safeParse(cause).data?.constraint;
           if (broken === "action_send_press_used") throw pressReused();
+          const stopped = problemOf(broken);
+          if (stopped === "missing") throw notFound("action_not_found");
+          if (stopped !== undefined) throw continueRefused(stopped);
           if (broken === "action_send_waiting_check") {
             accepted.reason = "sends_waiting";
             throw new ServiceError(
@@ -1797,6 +1910,44 @@ export function createActionService({
     },
   };
 
+  async function attempt(
+    principal: Principal,
+    requestId: string,
+    name: string,
+    raw: unknown,
+    dryRun: boolean,
+    continued?: Continuing,
+  ): Promise<ActionAnswer> {
+    const action = byName.get(name);
+    const hold =
+      action?.totals &&
+      holdTotals(pool, principal, action, dryRun, continued?.send);
+    const accepted: Accepted = { datasets: [] };
+    try {
+      return await press.run(
+        principal,
+        requestId,
+        name,
+        raw,
+        dryRun,
+        hold,
+        accepted,
+        continued,
+      );
+    } catch (error) {
+      await refusedAfter(principal, requestId, name, dryRun, accepted, error);
+      throw error;
+    } finally {
+      // What was done stays counted. Left behind, the rest stops by itself.
+      await hold?.drop().catch((cause: unknown) => {
+        logger.warn("An action's reservation was left to run out", {
+          request_id: requestId,
+          error: errorName(cause),
+        });
+      });
+    }
+  }
+
   return {
     limits,
     /** The press's own questions, which a release asks again (action-release.ts). */
@@ -1834,32 +1985,88 @@ export function createActionService({
       dryRun: boolean,
     ): Promise<ActionAnswer> {
       await counted(principal, requestId, name, dryRun ? "dry_run" : "run");
-      const action = byName.get(name);
-      const hold =
-        action?.totals && holdTotals(pool, principal, action, dryRun);
-      const accepted: Accepted = { datasets: [] };
-      try {
-        return await press.run(
-          principal,
-          requestId,
-          name,
-          raw,
-          dryRun,
-          hold,
-          accepted,
-        );
-      } catch (error) {
-        await refusedAfter(principal, requestId, name, dryRun, accepted, error);
-        throw error;
-      } finally {
-        // What was done stays counted. Left behind, the rest stops by itself.
-        await hold?.drop().catch((cause: unknown) => {
-          logger.warn("An action's reservation was left to run out", {
-            request_id: requestId,
-            error: errorName(cause),
-          });
+      return attempt(principal, requestId, name, raw, dryRun);
+    },
+    /**
+     * Goes on with a send of the caller's own that stopped where its handler can. It is
+     * a press like any other, of the same action, row and values, which nobody sends
+     * here: the api reads them from the first send, and decides, reads the row and
+     * counts anew. The database lets each send be gone on from once.
+     */
+    async continueSend(
+      principal: Principal,
+      requestId: string,
+      id: string,
+      raw: unknown,
+      dryRun: boolean,
+    ): Promise<ActionAnswer> {
+      const verb = dryRun ? "dry_run" : "run";
+      await counted(principal, requestId, id, verb);
+      const stopped = await stoppedSend(pool, principal, id).catch(
+        (cause: unknown) => {
+          throw unavailable(cause);
+        },
+      );
+      const refuse = async (
+        error: ServiceError,
+        name: string,
+        continues?: Continuing,
+      ) => {
+        await record(principal, requestId, name, {
+          action: verb,
+          decision: "deny",
+          status: error.code,
+          reason: error.code,
+          continues,
         });
-      }
+        return error;
+      };
+      if (stopped === undefined)
+        throw await refuse(notFound("action_not_found"), invalidName(id));
+      const continued: Continuing = {
+        send: id,
+        first: stopped.first,
+        finished: finishedSteps(stopped),
+      };
+      const body = continueBody.safeParse(raw);
+      if (!body.success)
+        throw await refuse(
+          new ServiceError(
+            400,
+            "invalid_body",
+            "The body does not say how to continue this send.",
+            undefined,
+            {
+              field: "body",
+              rule: "{press_id}, with confirm and row_digest where a dry run gave them",
+              suggestion:
+                "Send {press_id} with a new UUID. The values are those of the first send and cannot be changed.",
+            },
+          ),
+          stopped.action,
+          continued,
+        );
+      const action = sentAction(byName, connections, stopped);
+      if (action === undefined || !sameSteps(action, stopped))
+        throw await refuse(
+          continueRefused("changed"),
+          stopped.action,
+          continued,
+        );
+      return attempt(
+        principal,
+        requestId,
+        stopped.action,
+        {
+          ...(stopped.entity_key !== null && {
+            entity_key: stopped.entity_key,
+          }),
+          fields: stopped.fields,
+          ...body.data,
+        },
+        dryRun,
+        continued,
+      );
     },
   };
 }

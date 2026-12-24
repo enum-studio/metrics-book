@@ -3514,6 +3514,21 @@ export const actionSend = pgTable(
     /** The app or connection whose pause ended it. */
     pausedName: text("paused_name"),
     /**
+     * The send this one goes on from, where a person pressed Continue. Each send is
+     * gone on from once.
+     */
+    continues: uuid("continues"),
+    /** The first send of the chain it goes on with. Null for one that is a first. */
+    chainId: uuid("chain_id"),
+    /** How often its chain was continued up to this one. */
+    continued: integer("continued").notNull().default(0),
+    /**
+     * Until when a send that stopped may be continued. Null where its handler did not
+     * ask for that, or where the action has changed since. What it kept for it is in
+     * `action_send_wait` and `action_send_row`, and is gone by then.
+     */
+    continueUntil: timestamp("continue_until", { withTimezone: true }),
+    /**
      * What it did at the service, kept once it ended: the record it is read from
      * goes after a day. Null before that, and where nothing was left to read.
      */
@@ -3578,8 +3593,32 @@ export const actionSend = pgTable(
     ),
     check(
       "action_send_steps_check",
-      sql`(${t.stepNames} is null and ${t.stepCounts} is null and ${t.stepNow} is null and ${t.stepBefore} is null) or (${t.stepNames} is not null and ${t.stepCounts} is not null and cardinality(${t.stepNames}) between 1 and 20 and array_position(${t.stepNames}, null) is null and array_position(${t.stepNames}, '') is null and length(array_to_string(${t.stepNames}, '')) <= 1200 and cardinality(${t.stepCounts}) = cardinality(${t.stepNames}) and array_position(${t.stepCounts}, null) is null and 0 <= all(${t.stepCounts}) and 1000 >= all(${t.stepCounts}) and (${t.stepNow} is null or (${t.stepNow} >= 1 and ${t.stepNow} <= cardinality(${t.stepNames}))) and (${t.stepBefore} is null or (${t.stepNow} is not null and ${t.stepBefore} >= 1 and ${t.stepBefore} <= cardinality(${t.stepNames}))))`,
+      sql`(${t.stepNames} is null and ${t.stepCounts} is null and ${t.stepNow} is null and ${t.stepBefore} is null) or (${t.stepNames} is not null and ${t.stepCounts} is not null and cardinality(${t.stepNames}) between 1 and 20 and array_position(${t.stepNames}, null) is null and array_position(${t.stepNames}, '') is null and length(array_to_string(${t.stepNames}, '')) <= 1200 and cardinality(${t.stepCounts}) = cardinality(${t.stepNames}) and array_position(${t.stepCounts}, null) is null and 0 <= all(${t.stepCounts}) and 1000 >= all(${t.stepCounts}) and (${t.stepNow} is null or (${t.stepNow} >= 1 and ${t.stepNow} <= cardinality(${t.stepNames}))) and (${t.stepBefore} is null or ((${t.stepNow} is not null or ${t.continues} is not null) and ${t.stepBefore} >= 1 and ${t.stepBefore} <= cardinality(${t.stepNames}))))`,
     ),
+    check(
+      "action_send_continues_check",
+      sql`(${t.continues} is null and ${t.chainId} is null and ${t.continued} = 0) or (${t.continues} is not null and ${t.chainId} is not null and ${t.continues} <> ${t.id} and ${t.chainId} <> ${t.id} and ${t.continued} >= 1 and ${t.continued} <= 5 and ${t.requestedByKind} = 'person')`,
+    ),
+    check(
+      "action_send_continue_until_check",
+      sql`${t.continueUntil} is null or (${t.status} = 'failed' and ${t.reason} = 'destination_refused' and ${t.startedAt} is not null and ${t.continued} < 5 and ${t.requestedByKind} = 'person' and ${t.continueUntil} > ${t.finishedAt} and ${t.continueUntil} <= ${t.finishedAt} + interval '24 hours')`,
+    ),
+    foreignKey({
+      name: "action_send_continues_fk",
+      columns: [t.continues],
+      foreignColumns: [t.id],
+    }),
+    foreignKey({
+      name: "action_send_chain_id_fk",
+      columns: [t.chainId],
+      foreignColumns: [t.id],
+    }),
+    uniqueIndex("action_send_continues_idx")
+      .on(t.continues)
+      .where(sql`${t.continues} is not null`),
+    index("action_send_continue_until_idx")
+      .on(t.continueUntil)
+      .where(sql`${t.continueUntil} is not null`),
     uniqueIndex("action_send_press_idx")
       .on(t.requestedByKind, t.requestedBy, t.pressId)
       .where(sql`${t.pressId} is not null`),
@@ -3675,7 +3714,8 @@ export const actionSendResult = pgTable(
 /**
  * What the api read of the row for an action with `from_row`, by column, for its
  * handler. A trigger deletes it when the send ends, whatever its end, and backups
- * leave its rows out.
+ * leave its rows out. One that may be continued has its row until then, so that the
+ * person is told which value changed.
  */
 export const actionSendRow = pgTable(
   "action_send_row",
@@ -3697,7 +3737,8 @@ export const actionSendRow = pgTable(
  * What a run left for the next one, where its handler asked to be woken: its own
  * state, and what the whole send has used of its limits. The state is text and never
  * read here. A trigger deletes it when the send ends, whatever its end, and backups
- * leave its rows out.
+ * leave its rows out. One that ended and may be continued has its row until then, for
+ * 24 hours at most.
  */
 export const actionSendWait = pgTable(
   "action_send_wait",

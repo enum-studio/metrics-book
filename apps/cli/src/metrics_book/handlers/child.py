@@ -77,7 +77,7 @@ class _Row(dict[str, Any]):
 @dataclass(frozen=True)
 class Action:
     """What the person asked for. `id` is the send's own, the same at every call and in
-    every run of it."""
+    every run of it. A Continue is a new send, with an id of its own."""
 
     id: str
     entity_key: str | None
@@ -87,16 +87,19 @@ class Action:
     # person. None is an empty value, and a number is exact decimal text.
     row: Mapping[str, Any] = field(default_factory=_Row, repr=False)
     _steps: tuple[str, ...] = field(default=(), repr=False)
-    # What the run before this one gave to `again`. Empty in the first.
+    # What the run before this one gave to `again`, or to `fail` with `resume=True`.
+    # Empty in the first.
     state: dict[str, Any] = field(default_factory=dict, repr=False)
     # `waits` of the action's file, for the words of a refusal. The host holds it.
     _waits: Mapping[str, int] | None = field(default=None, repr=False)
+    # The first send's id, where a person continued one that stopped.
+    _first: str | None = field(default=None, repr=False)
 
     @property
     def chain_id(self) -> str:
-        """The first send's id, through every wait: the key for a service that knows
-        a request by one."""
-        return self.id
+        """The first send's id, through every wait and every Continue: the key for a
+        service that knows a request by one."""
+        return self._first or self.id
 
     def __getattr__(self, name: str) -> NoReturn:
         if name in _UNBUILT_ON_ACTION:
@@ -127,39 +130,60 @@ class Action:
                 f"{most - 1}, "
                 f"as waits in the action's file says, and not {after!r}"
             )
-        try:
-            if not isinstance(state, dict):
-                raise TypeError
-            size = len(_json_text(state).encode())
-        except (TypeError, ValueError, RecursionError):
-            raise HandlerError(
-                "state is a dict of JSON values: text, numbers, true, false, None, "
-                "lists and dicts"
-            ) from None
-        if not state:
-            raise HandlerError(
-                "state is empty, which is how a handler knows its first run, so it "
-                "would start over. Keep what this run did, such as the id it got"
-            )
-        if size > MAX_STATE_BYTES:
-            raise HandlerError(
-                f"state holds {size} bytes as JSON, and at most {MAX_STATE_BYTES} are "
-                "kept. Keep an id, and read the rest again"
-            )
+        _check_state(state)
         return _Ending({"type": "again", "after": after, "state": state})
 
     def done(self, **values: Any) -> _Ending:
         return _Ending({"type": "done", "values": values})
 
-    def fail(self, message: str, *, resume: bool = False) -> _Ending:
-        if resume:
-            raise _unbuilt(
-                "action.fail(..., resume=True)",
-                "Fail with a sentence that says what was already done",
-            )
+    def fail(
+        self,
+        message: str,
+        *,
+        resume: bool = False,
+        state: Mapping[str, Any] | None = None,
+    ) -> _Ending:
+        """End the run with a sentence for the person. With `resume=True` they may
+        continue it for 24 hours, in a new run that is given `state`."""
         if not isinstance(message, str) or not message.strip():
             raise HandlerError("action.fail takes a sentence for the person")
-        return _Ending({"type": "fail", "message": message})
+        if not resume:
+            if state is not None:
+                raise HandlerError(
+                    "action.fail keeps state only for a person who may continue. Add "
+                    "resume=True, or leave state out"
+                )
+            return _Ending({"type": "fail", "message": message})
+        if state is None:
+            raise HandlerError(
+                "action.fail(..., resume=True) needs state={...}: what this run did, "
+                "such as the id it got, for the run that goes on from here"
+            )
+        _check_state(state)
+        return _Ending({"type": "fail", "message": message, "state": state})
+
+
+def _check_state(state: object) -> None:
+    """What one run may keep for the next, in words for the handler's author."""
+    try:
+        if not isinstance(state, dict):
+            raise TypeError
+        size = len(_json_text(state).encode())
+    except (TypeError, ValueError, RecursionError):
+        raise HandlerError(
+            "state is a dict of JSON values: text, numbers, true, false, None, "
+            "lists and dicts"
+        ) from None
+    if not state:
+        raise HandlerError(
+            "state is empty, which is how a handler knows its first run, so it "
+            "would start over. Keep what this run did, such as the id it got"
+        )
+    if size > MAX_STATE_BYTES:
+        raise HandlerError(
+            f"state holds {size} bytes as JSON, and at most {MAX_STATE_BYTES} are "
+            "kept. Keep an id, and read the rest again"
+        )
 
 
 @dataclass(frozen=True)
@@ -307,6 +331,7 @@ def _run(start: Mapping[str, Any]) -> Mapping[str, Any]:
         tuple(start["steps"]),
         given.get("state", {}),
         start.get("waits"),
+        given.get("chain_id"),
     )
     try:
         # The project's own reviewed code, in the process made for it.

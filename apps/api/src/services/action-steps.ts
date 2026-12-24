@@ -9,7 +9,10 @@ export type KeptSteps = {
   step_names: string[] | null;
   /** How often the handler named each. */
   step_counts: number[] | null;
-  /** The one it named last, by its place from 1, and the one it named before. */
+  /**
+   * The one it named last, by its place from 1, and the one it named before. Before the
+   * first of a send that continues another, the last that finished in that one.
+   */
   step_now: number | null;
   step_before: number | null;
 };
@@ -48,7 +51,8 @@ export function toldSteps(
 ): z.infer<z.ZodObject<typeof sendSteps>> {
   if (step_names === null || step_counts === null) return {};
   const running = UNDER_WAY.includes(status);
-  const last = status === "done" ? step_now : step_before;
+  // One that goes on from another send is on no step until its handler names one.
+  const last = status === "done" ? (step_now ?? step_before) : step_before;
   return {
     steps: step_names.flatMap((name, index) => {
       const named = step_counts[index] ?? 0;

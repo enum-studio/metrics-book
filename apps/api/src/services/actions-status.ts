@@ -10,6 +10,7 @@ import type { MaskingAudit } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
+import { CHAIN_COLUMNS, type InChain, toldChain } from "./action-continue.js";
 import {
   CHANGED,
   createSendAccess,
@@ -40,6 +41,7 @@ import {
 import { catalogTagPolicies, type TagPolicies } from "./query-masking.js";
 
 type Row = Parameters<typeof sendStatus>[0] &
+  InChain &
   KeptSteps & {
     requested_by: string;
     requested_by_kind: string;
@@ -223,6 +225,8 @@ export function createActionStatus({
     let answer: AnswerState;
     let does: SendAnswer["does"];
     let row: Row | undefined;
+    /** Its action, where the caller sent it and may still run it on that row. */
+    let mine: CatalogAction | undefined;
     let did: Parameters<typeof sendStatus>[1] | undefined;
     let answered: Awaited<ReturnType<typeof kept>> = {};
     let masking: MaskingAudit | undefined;
@@ -253,10 +257,11 @@ export function createActionStatus({
         const action = asked && (await visible(principal, scope));
         if (asked && action) {
           const { rows } = await pool.query<Row>(
-            "select id,status,reason,effect,requested_at,started_at,finished_at,requested_by,requested_by_kind,step_names,step_counts,step_now,step_before,waits,wakes_at,wrote,paused_name from public.action_send where id=$1",
+            `select s.id,s.status,s.reason,s.effect,s.requested_at,s.started_at,s.finished_at,s.requested_by,s.requested_by_kind,s.step_names,s.step_counts,s.step_now,s.step_before,s.waits,s.wakes_at,s.wrote,s.paused_name,${CHAIN_COLUMNS} from public.action_send s where s.id=$1`,
             [id],
           );
           row = rows[0];
+          if (scope.own) mine = action;
           does = action.does;
           const record = row && (await recorded(requestId, row));
           // The page of an app is another origin: its reasons name no service.
@@ -352,6 +357,7 @@ export function createActionStatus({
       ...(app === undefined && {
         ...(waits !== undefined && { waits }),
         ...toldSteps(row, status),
+        ...(mine && toldChain(principal, row, status.effect, mine)),
       }),
       // Said only of a send that did all of it: any other gave no result.
       ...(answer !== undefined &&

@@ -87,6 +87,11 @@ export type AuditEvent = {
    * Kept in the row's `after` column as row_not_in_data.
    */
   rowNotInData?: true;
+  /**
+   * The send this press goes on from, and the first one of that chain. Kept in the
+   * row's `after` column as continues.
+   */
+  continues?: { send: string; first: string };
 };
 const SECRET_ACTIONS = ["list_secrets", "read_secret_hints"];
 
@@ -334,7 +339,8 @@ export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
  * What a row keeps in `after`: the tags a query read and the number whose rows
  * it lists, the positions of the secrets an answer held, or what a start of a
  * run confirmed, what an action's own policy was asked about, the columns of the
- * row that leave with its send, or that its row was not in the data yet.
+ * row that leave with its send, that its row was not in the data yet, or the send it
+ * goes on from.
  */
 function after({
   action,
@@ -345,6 +351,7 @@ function after({
   submitted,
   fromRow,
   rowNotInData,
+  continues,
 }: AuditEvent): string | null {
   if (secrets !== undefined) {
     if (!SECRET_ACTIONS.includes(action))
@@ -359,7 +366,8 @@ function after({
     rowsBehind === undefined &&
     submitted === undefined &&
     fromRow === undefined &&
-    rowNotInData === undefined
+    rowNotInData === undefined &&
+    continues === undefined
     ? null
     : JSON.stringify(
         {
@@ -378,6 +386,9 @@ function after({
           ...(rowsBehind && { rows_behind: rowsBehind }),
           ...(fromRow && { from_row: fromRow }),
           ...(rowNotInData && { row_not_in_data: true }),
+          ...(continues && {
+            continues: { send: continues.send, first: continues.first },
+          }),
         },
         // One value that holds a credential is hashed, not the whole object.
         (_key, value: unknown) =>

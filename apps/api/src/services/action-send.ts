@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
+import { sendChain } from "./action-continue.js";
 import { sendSteps, UNDER_WAY } from "./action-steps.js";
 import { againWords, partWords, serviceName } from "./action-words.js";
 import { ServiceError } from "./service-error.js";
@@ -177,20 +178,24 @@ type Waited = {
   wrote: boolean;
   /** The app or connection whose pause ended it. */
   paused_name: string | null;
+  /** The send it goes on from, whose calls stand with its own. */
+  continues: string | null;
 };
 
 /**
- * Why a send that waited came to no end of its own. What it did stands beside it, so
+ * Why a send that waited, or goes on from another, came to no end of its own. What it did stands beside it, so
  * this never says that nothing was sent.
  */
 function whyStopped(
   reason: Reason | null,
-  { waits = 0, paused_name: paused = null }: Partial<Waited>,
+  { waits = 0, paused_name: paused = null, continues = null }: Partial<Waited>,
   { connections = [], unnamed = false }: Did,
 ): string | undefined {
   if (reason === "wait_over") return ADVICE.wait_over;
-  if (waits === 0) return undefined;
+  if (waits === 0 && continues === null) return undefined;
   switch (reason) {
+    case "grant_expired":
+      return "It waited too long for the sender.";
     case "connection_changed":
       return "The action changed while it waited.";
     // True also where only the row changed, and for whoever else reads the send.
@@ -504,6 +509,7 @@ export const sendAnswer = z.object({
   started_at: z.string().nullable(),
   finished_at: z.string().nullable(),
   ...sendSteps,
+  ...sendChain,
   /**
    * Delivered on a developer's own machine to an app that runs there, and not by the
    * sender. Its record is kept for 24 hours; after that nothing says so.

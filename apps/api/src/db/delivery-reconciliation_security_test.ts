@@ -228,6 +228,65 @@ it("ends one that waits when it is due or its time is over, and leaves the rest 
   });
 });
 
+it("deletes what was kept to continue with once a day is over or the action is another one", async () => {
+  await transaction(async (client) => {
+    const stopped = async (action: string, hours: number) => {
+      const id = await enqueue(client, action);
+      expect(await take(client, id)).toBe(id);
+      await client.query("set local role sync_grant_consumer");
+      await client.query(
+        `select public.action_send_finish_kept($1,'{"job":1}',true,'{"calls":[]}')`,
+        [id],
+      );
+      await client.query("reset role");
+      await client.query(
+        `update action_send set requested_at=requested_at-d,started_at=started_at-d,finished_at=finished_at-d,
+           continue_until=continue_until-d from (select make_interval(hours=>$2) as d) gone where id=$1`,
+        [id, hours],
+      );
+      await client.query(
+        `insert into action_send_row(send_id,columns) values($1,'{"shop.price":"1"}')`,
+        [id],
+      );
+      return id;
+    };
+    const over = async (digest = DIGEST) => {
+      await client.query("set local role api_rw");
+      const { rows } = await client.query<{ gone: number }>(
+        "select public.action_send_continue_over('delivery_test',$1) as gone",
+        [digest],
+      );
+      await client.query("reset role");
+      return rows[0]?.gone;
+    };
+    const left = async () =>
+      (
+        await client.query<{ send_id: string }>(
+          "select send_id from action_send_wait join action_send_row using(send_id) order by send_id",
+        )
+      ).rows.map(({ send_id }) => send_id);
+    const fresh = await stopped("kept", 23);
+    await stopped("kept", 24);
+    const removed = await stopped("removed", 0);
+    // An api of another version says nothing of the actions, and time still counts.
+    expect(await over("f".repeat(64))).toBe(1);
+    expect(await left()).toEqual([fresh, removed].sort());
+    expect(await over()).toBe(1);
+    expect(await left()).toEqual([fresh]);
+    // A change back brings nothing back.
+    await client.query(
+      "update delivery_configuration set action_bindings=action_bindings||$1::text[]",
+      [[`removed/crm/create_task/${OPERATION}`]],
+    );
+    expect(await over()).toBe(0);
+    const { rows } = await client.query(
+      "select public.action_send_continue_problem($1,'test','person') as problem",
+      [removed],
+    );
+    expect(rows).toEqual([{ problem: "nothing" }]);
+  });
+});
+
 it("preserves fresh in-flight work and consumed grants while expiring old pending and abandoned sends", async () => {
   await transaction(async (client) => {
     const fresh = await enqueue(client, "removed");

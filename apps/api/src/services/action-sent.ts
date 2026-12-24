@@ -7,6 +7,7 @@ import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import { inTheClear, namedIn, readRowNames } from "./action-row-scope.js";
 import type { ShownName } from "./action-row-shown.js";
+import { CHAIN_COLUMNS, type InChain, toldChain } from "./action-continue.js";
 import {
   CHANGED,
   createSendAccess,
@@ -140,6 +141,7 @@ export const sentAnswer = z.object({
 export type SentAnswer = z.infer<typeof sentAnswer>;
 
 type Row = Parameters<typeof sendStatus>[0] &
+  InChain &
   KeptSteps &
   SendScope & {
     requested_by: string;
@@ -367,7 +369,7 @@ export function createSentList({
     const { rows: found } = await pool.query<Row>(
       `select l.*,k.* from public.action_send_list($1,$2,$3,$4,$5,$6) l
          cross join lateral (select s.row_not_in_data,s.step_names,s.step_counts,s.step_now,s.step_before,
-             s.waits,s.wakes_at,s.wrote,s.paused_name
+             s.waits,s.wakes_at,s.wrote,s.paused_name,${CHAIN_COLUMNS}
            from public.action_send s where s.id=l.id) k
          order by l.requested_at desc,l.id desc`,
       [
@@ -422,6 +424,13 @@ export function createSentList({
           // those of the file when they pressed, so nothing newer is told.
           ...((opens || (row.own && action === CHANGED)) &&
             toldSteps(row, status)),
+          ...(row.own &&
+            toldChain(
+              principal,
+              row,
+              status.effect,
+              opens ? action : undefined,
+            )),
           action: row.action,
           label: access.declared.get(row.action)?.label ?? inWords(row.action),
           on: row.entity_key === null ? null : onLine(name),

@@ -116,10 +116,8 @@ def test_what_an_action_cannot_do_yet_is_said(name: str) -> None:
         getattr(action, name)
 
 
-def test_resume_and_a_file_of_an_answer_are_said() -> None:
+def test_a_file_of_an_answer_is_said() -> None:
     action = child.Action("s1", None, {}, PERSON)
-    with pytest.raises(child.HandlerError, match=r"resume=True.*not built yet"):
-        action.fail("Stopped.", resume=True)
     with pytest.raises(child.HandlerError, match="file on an answer is not built yet"):
         _ = child.Answer(200, True, "{}").file
     # Anything else stays Python's own.

@@ -10,7 +10,7 @@ asks to be run again later, and then the action has not ended.
 import json
 import time
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 from urllib.parse import parse_qs
 
@@ -150,6 +150,17 @@ class HandlerEnding:
     # The text of that error. It may hold a value, so only a test shows it.
     detail: str | None = field(default=None, repr=False)
     calls: tuple[CallRecord, ...] = ()
+    # Set where the person may continue: what the handler keeps for that run.
+    kept: "Kept | None" = None
+
+
+@dataclass(frozen=True)
+class Kept:
+    """What a run that failed leaves for the one a person may continue with."""
+
+    # JSON text of at most MAX_STATE_BYTES.
+    state: str = field(repr=False)
+    wrote: bool
 
 
 @dataclass(frozen=True)
@@ -177,6 +188,32 @@ class Waiting:
     calls: tuple[CallRecord, ...]
     spent: int
     wrote: bool
+
+
+def continued(calls: tuple[CallRecord, ...], wrote: bool) -> Earlier:
+    """What a run that a person continued starts from. Its calls count from zero, since
+    it was allowed anew. The handler said where to go on from after each refusal, so
+    none of them stands against how this run ends."""
+    return Earlier(
+        tuple(
+            replace(call, expected=call.expected or is_refusal(call.status))
+            for call in calls
+        ),
+        wrote=wrote,
+    )
+
+
+def _untold(calls: list[CallRecord]) -> CallRecord | None:
+    """The first call after which nobody can tell what was done. A service that did it
+    may have answered with an error too, so only a 2xx with no refusal in it and a 4xx
+    say how a call stands."""
+    for call in calls:
+        taken = call.status is not None and 200 <= call.status < 300
+        if call.write and (call.refused or call.unclear):
+            taken = False
+        if not (taken or is_refusal(call.status)):
+            return call
+    return None
 
 
 def is_refusal(status: object) -> bool:
@@ -471,16 +508,40 @@ def run_handler(
                         calls=tuple(calls),
                     )
                 return HandlerEnding("done", result=result, calls=tuple(calls))
-            elif kind == "fail" and message.keys() == {"type", "message"}:
+            elif kind == "fail" and message.keys() - {"state"} == {"type", "message"}:
                 text = message["message"]
                 if not isinstance(text, str):
                     raise ProtocolError
+                detail = None
+                if "state" in message:
+                    state = _state_text(message["state"])
+                    if state is None:
+                        raise ProtocolError
+                    untold = _untold(calls)
+                    if untold is None and not declared.reads_only:
+                        return HandlerEnding(
+                            "unknown" if wrote else "failed",
+                            "handler_said_so",
+                            # What was written is told apart, and never as a run whose
+                            # end nobody knows.
+                            "destination_refused",
+                            message=_sentence(text, clean),
+                            calls=tuple(calls),
+                            kept=Kept(state, wrote),
+                        )
+                    detail = (
+                        "it only reads, so it is asked again and not continued"
+                        if untold is None
+                        else f"{untold.operation} answered {untold.status}, so nobody "
+                        "can tell what was done, and it cannot be continued"
+                    )
                 return HandlerEnding(
                     "unknown" if wrote else "failed",
                     "handler_said_so",
                     "sender_failed" if wrote else "destination_refused",
                     # Cleaned whole, so a cut cannot leave the start of a secret.
                     message=_sentence(text, clean),
+                    detail=detail,
                     calls=tuple(calls),
                 )
             elif kind == "again" and message.keys() == {"type", "after", "state"}:
@@ -532,14 +593,19 @@ def _asked_again(
         declared.waits is None
         or type(after) is not int
         or not declared.waits.pause_seconds <= after < declared.waits.total_seconds
-        or not isinstance(state, dict)
-        # Empty is how a handler knows its first run, so it would start over.
-        or not state
+        or (text := _state_text(state)) is None
     ):
+        return None
+    return after, text
+
+
+def _state_text(state: object) -> str | None:
+    # Empty is how a handler knows its first run, so it would start over.
+    if not isinstance(state, dict) or not state:
         return None
     try:
         text = json.dumps(state, ensure_ascii=False, allow_nan=False)
-        return (after, text) if len(text.encode()) <= MAX_STATE_BYTES else None
+        return text if len(text.encode()) <= MAX_STATE_BYTES else None
     except ValueError:
         return None
 

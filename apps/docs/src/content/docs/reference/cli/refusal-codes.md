@@ -51,6 +51,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_required` | current |
 | `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
+| `actions.not_continued` | current |
 | `actions.outcome_unknown` | current |
 | `actions.key_held` | current |
 | `actions.outside_within` | current |
@@ -347,6 +348,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.handler_import` | current |
 | `actions.handler_invalid` | current |
 | `actions.handler_missing` | current |
+| `actions.handler_resume_invalid` | current |
 | `actions.handler_step_undeclared` | current |
 | `actions.handler_untested` | current |
 | `actions.handler_wait_undeclared` | current |
@@ -1545,6 +1547,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   could not be asked. `access.policy_exists` and `access.policy_name` added for
   `mb access policies new`. `actions.refused` and `actions.outside_within` are also a no
   of `mb actions can`.
+- 2026-12-24: `actions.not_continued` added for `mb actions continue`: a send cannot be gone
+  on with, and `value` says why. `actions.handler_resume_invalid` added: a handler's
+  `action.fail` lets the person continue without a state, in an action that only reads,
+  or where the handler never reads `action.state`.
 - 2026-12-24: `actions.handler_step_undeclared` added: a handler names a step with
   `action.step` that its action does not list under `steps`.
 - 2026-12-24: `actions.handler_wait_undeclared` added: a handler calls `action.again`

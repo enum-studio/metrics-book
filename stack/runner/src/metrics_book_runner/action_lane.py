@@ -18,6 +18,7 @@ from metrics_book.handlers.host import (
     Earlier,
     HandlerEnding,
     Waiting,
+    continued,
 )
 from metrics_book.handlers.protocol import Channel
 from metrics_book.project import ProjectError
@@ -73,7 +74,8 @@ def next_pending(connection: Connection) -> tuple[str, str] | None:
     until = time.monotonic() + _ANSWER_SECONDS
     while True:
         row = connection.execute(
-            "select id,connection,waits from public.action_send_next()"
+            # This sender knows of a send that goes on from another (action_send_take).
+            "select id,connection,waits from public.action_send_next(true)"
         ).fetchone()
         if row is None or row[2] is not True or time.monotonic() >= until:
             break
@@ -127,8 +129,8 @@ def deliver_pending(
         if held is not None and held[0] is True:
             return False
     taken = connection.execute(
-        "select id,requested_attributes,waits "
-        "from public.action_send_take(%s,%s,%s,%s,%s)",
+        "select id,requested_attributes,waits,chain_id "
+        "from public.action_send_take(%s,%s,%s,%s,%s,true)",
         (
             send_id,
             name,
@@ -139,6 +141,10 @@ def deliver_pending(
     ).fetchone()
     if taken is None or taken[0] is None:
         return False
+    woken, first = bool(taken[2]), taken[3]
+    # Runs before this one have left what they did, in this send or in the one that a
+    # person continued.
+    goes_on = woken or first is not None
     reason: str | None = "sender_failed"
     result: dict[str, list[dict[str, Any]]] | None = None
     ending: HandlerEnding | None = None
@@ -158,7 +164,7 @@ def deliver_pending(
             if channel is None:
                 raise RuntimeError("action_handler_process")
             _same_steps(connection, send_id, declared.steps)
-            left = _left(connection, send_id) if taken[2] else _Left()
+            left = _left(connection, send_id, woken) if goes_on else _Left()
             ending = deliver_handler(
                 channel,
                 declared,
@@ -170,6 +176,7 @@ def deliver_pending(
                     "row": _leaving_row(connection, send_id, declared.from_row),
                     "person": _person(requested_by, person),
                     "state": left.state,
+                    "chain_id": str(first or send_id),
                 },
                 credentials=credentials,
                 stepped=_step_keeper(connection, send_id, left.step),
@@ -259,7 +266,17 @@ def deliver_pending(
     if ending is not None and ending.status == "waiting":
         # Written down already, with what it left, and nothing has ended.
         return True
-    if ending is not None:
+    if ending is not None and ending.kept is not None:
+        connection.execute(
+            "select public.action_send_finish_kept(%s,%s,%s,%s::jsonb)",
+            (
+                send_id,
+                ending.kept.state,
+                ending.kept.wrote,
+                json.dumps(run_record(ending), ensure_ascii=False),
+            ),
+        )
+    elif ending is not None:
         connection.execute(
             "select public.action_send_finish(%s,%s,%s,%s::jsonb,%s::jsonb)",
             (
@@ -272,7 +289,7 @@ def deliver_pending(
                 json.dumps(run_record(ending), ensure_ascii=False),
             ),
         )
-    elif reason in _RECORDED and not taken[2]:
+    elif reason in _RECORDED and not goes_on:
         # Without a status of its own it is no handler's run, so nobody is shown one.
         connection.execute(
             "select public.action_send_finish(%s,'failed',%s,null::jsonb,%s::jsonb)",
@@ -344,7 +361,8 @@ def _step_keeper(
 
 @dataclass(frozen=True)
 class _Left:
-    """What the run before this one left, for a send that was woken."""
+    """What the run before this one left, for a send that was woken or that goes on from
+    another."""
 
     state: Mapping[str, Any] = field(default_factory=dict, repr=False)
     earlier: Earlier = FIRST_RUN
@@ -352,7 +370,7 @@ class _Left:
     step: int | None = None
 
 
-def _left(connection: Connection, send_id: str) -> _Left:
+def _left(connection: Connection, send_id: str, woken: bool) -> _Left:
     """Given once: the database deletes it as it is read. Without it the run does not
     begin, since what was done before could be done again."""
     row = connection.execute(
@@ -364,6 +382,8 @@ def _left(connection: Connection, send_id: str) -> _Left:
         raise RuntimeError("action_send_wake")
     state, spent, ran_ms, wrote, run, step, named = row
     calls = tuple(CallRecord(**call) for call in run["calls"])
+    if not woken:
+        return _Left(json.loads(state), continued(calls, wrote))
     return _Left(json.loads(state), Earlier(calls, spent, wrote, named), ran_ms, step)
 
 

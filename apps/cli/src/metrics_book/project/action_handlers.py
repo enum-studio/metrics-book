@@ -118,6 +118,69 @@ def _waits(tree: ast.AST, actions: set[str]) -> Iterator[tuple[int, list[object]
             yield node.lineno, [value for each in after for value in _values(each)]
 
 
+def _reads_state(tree: ast.AST, actions: set[str]) -> bool:
+    return any(
+        isinstance(node, ast.Attribute)
+        and node.attr == "state"
+        and isinstance(node.value, ast.Name)
+        and node.value.id in actions
+        for node in ast.walk(tree)
+    )
+
+
+def _resumes(
+    tree: ast.AST, actions: set[str], reads_only: bool
+) -> Iterator[tuple[int, str, str, str]]:
+    """Each `action.fail` that lets the person continue where that cannot work: its
+    line, what is wrong, the rule and the fix."""
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "fail"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in actions
+        ):
+            continue
+        given = {each.arg: each.value for each in node.keywords}
+        # `**more` may hold either, and is held when the handler runs.
+        if None in given:
+            continue
+        resumes = "resume" in given and set(_values(given["resume"])) != {False}
+        state = given.get("state")
+        if not resumes:
+            if state is not None:
+                yield (
+                    node.lineno,
+                    "state",
+                    "action.fail keeps state only for a person who may continue",
+                    "Add resume=True, or leave state out.",
+                )
+        elif reads_only:
+            yield (
+                node.lineno,
+                "resume",
+                "An action with does: read leaves nothing half done to continue",
+                "Leave out resume and state: the person asks again.",
+            )
+        elif state is None or (isinstance(state, ast.Dict) and not state.keys):
+            yield (
+                node.lineno,
+                "missing" if state is None else "{}",
+                "action.fail(..., resume=True) keeps what this run did, or the run "
+                "that goes on would start over",
+                'state={"product": made.json["id"]}, with what the next run needs.',
+            )
+        elif not _reads_state(tree, actions):
+            yield (
+                node.lineno,
+                "resume",
+                "A handler that lets the person continue reads action.state, or the "
+                "run that goes on would do everything again",
+                "Begin run with: if not action.state: and do there what is done once.",
+            )
+
+
 def handler_problems(
     handler: Handler,
     connections: tuple[str, ...],
@@ -125,6 +188,8 @@ def handler_problems(
     steps: tuple[str, ...] = (),
     # The shortest and the longest wait the action's file allows; None for no wait.
     pauses: tuple[int, int] | None = None,
+    # The action has `does: read`.
+    reads_only: bool = False,
 ) -> list[HandlerProblem]:
     """What reading the file can tell. The sender asks `uses` again at each call."""
     try:
@@ -212,6 +277,10 @@ def handler_problems(
                     + f" {name} to steps in the action's file.",
                 )
             )
+    found += [
+        HandlerProblem("handler_resume_invalid", *each)
+        for each in _resumes(tree, actions, reads_only)
+    ]
     for line, afters in _waits(tree, actions):
         if pauses is None:
             found.append(

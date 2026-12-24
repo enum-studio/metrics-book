@@ -21,7 +21,7 @@ from metrics_book.project.action_tests import run_action_tests
 from metrics_book.project.writes import SCHEMAS, read_writes
 from metrics_book.remote import JsonObject
 from metrics_book.remote.client import remote_client
-from metrics_book.remote.contracts import json_value
+from metrics_book.remote.contracts import WireReply, json_value
 from metrics_book.remote.options import DryRunOption, JsonOption, UrlOption
 from metrics_book.remote.results import remote_result
 
@@ -95,8 +95,11 @@ def test_action(
     back what it held of a running total, or `unknown`, which keeps it. `steps` lists
     each step the handler named, for `expect: {steps: [...]}`, and `waits` the seconds
     of each action.again. `wakes` in the test says what comes back after each, and
-    nobody sleeps. Who may run the action is asked by `mb check`. `mb help actions` has
-    the format.
+    nobody sleeps. `continues` says the same of each time the person presses Continue
+    after `action.fail(..., resume=True)`: every such run is listed as a test of its
+    own, `can_continue` under `ended` says that there could be one, and
+    `not_continued` why there could not. Who may run the action is asked by `mb check`.
+    `mb help actions` has the format.
 
     On Linux the kernel keeps the handler from files and the network. Elsewhere only
     the interpreter does, which hostile code gets past: run only code you have read.
@@ -770,6 +773,17 @@ def run(
             name_the_press(error, press)
         confirm_the_row(error, entity_key, json_output)
         raise
+    answer_the_press("actions run", reply, press, entity_key, json_output)
+
+
+def answer_the_press(
+    command: str,
+    reply: WireReply,
+    press: str | None,
+    key: str | None,
+    json_output: bool,
+) -> None:
+    """What was queued, or what a dry run says a press would send."""
     result = remote_result(
         reply.data, status_code=reply.status_code, request_id=reply.request_id
     )
@@ -781,12 +795,89 @@ def run(
         rest = {key: value for key, value in data.items() if key != "row"}
         told = json.dumps({**result.details, "data": rest}, indent=2)
         emit(
-            "actions run",
+            command,
             result,
             json_output=False,
-            text=f"{told}\n{row_to_confirm(row, entity_key)}",
+            text=f"{told}\n{row_to_confirm(row, key)}",
         )
-    answer("actions run", result, json_output)
+    answer(command, result, json_output)
+
+
+@app.command("continue")
+@refusing("actions continue", (codes.USAGE, *codes.REMOTE_CODES, *codes.ACTIONS_CODES))
+def continue_send(
+    send_id: Annotated[str, typer.Argument(help="Your own send that stopped.")],
+    press_id: Annotated[
+        str | None,
+        typer.Option(
+            help="The UUID of an earlier run whose answer was lost, to repeat it "
+            "safely. A new one is made when left out."
+        ),
+    ] = None,
+    confirm: Annotated[
+        str | None,
+        typer.Option(help="What a refused or dry-run delete asked to be sent back."),
+    ] = None,
+    confirm_row: Annotated[
+        str | None,
+        typer.Option(
+            help="The digest of the row's name and values that a refused or dry run "
+            "printed."
+        ),
+    ] = None,
+    dry_run: DryRunOption = False,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Go on with your own send that stopped halfway, from where it stopped.
+
+    Agents run it against a production project only when a person tells them to.
+    `mb actions status` and `mb actions sent` say with `continue_until` that a send can
+    be continued, and until when: 24 hours after it stopped. What is done is not done
+    again. The action, the row and the values are those of the first send, and cannot
+    be changed here. It is a new send with an id of its own, under the same roles,
+    policy and limits as any press, and each send can be continued once.
+
+    Run it with --dry-run first. Under `continues` it prints the steps that are
+    `finished`, the `fields` that go again, the `services` they go to, and each value of
+    the row that `changed` since, with what it `was`. Show the person all of it and
+    every value under `row`, and run it with --confirm-row and the digest only when they
+    say yes. A delete needs --confirm as well, as for `mb actions run`.
+
+    Refused with actions.not_continued, whose `value` says why: `again` (it was
+    continued already), `nothing` (it did not stop where it can go on), `untold` (nobody
+    can tell how far it came: check the service), `often` (continued 5 times), `late`
+    (over 24 hours), `access` (you have lost access you had then) or `changed` (the
+    action is another one now). Somebody else's send answers like a missing one.
+
+    Example: mb actions continue <send_id> --dry-run --json
+    """
+    press = press_id
+    if press is None and not dry_run:
+        press = str(uuid4())
+    payload: JsonObject = {
+        name: value
+        for name, value in (
+            ("press_id", press),
+            ("confirm", confirm),
+            ("row_digest", confirm_row),
+        )
+        if value is not None
+    }
+    try:
+        reply = remote_client(url).call(
+            "continue_action_send",
+            path_parameters={"id": send_id},
+            parameters={"dry_run": str(dry_run).lower()},
+            body=payload,
+        )
+    except RefusalError as error:
+        if press is not None and not dry_run:
+            name_the_press(error, press)
+        # The send's own row, so the key is what `mb actions sent` calls it.
+        confirm_the_row(error, None, json_output)
+        raise
+    answer_the_press("actions continue", reply, press, None, json_output)
 
 
 def name_the_press(error: RefusalError, press: str) -> None:
@@ -841,6 +932,9 @@ def status(
     `run.result`, never in `result`. Where the action's file names `steps`, those the
     run came to are there in its words, each `finished`, `running` or `stopped`, and
     `last_finished` names the last that finished of a run that did not do all of it.
+    `continue_until` on your own send means that it stopped where it can go on: see
+    `mb actions continue`. `continues` and `continued_by` name the sends before and
+    after it.
 
     Example: mb actions status <send_id> --wait --json
     """
@@ -901,8 +995,9 @@ def sent(
     `all`. `steps` and `last_finished` say where a handler's run is or ended, in the
     words of the action's file, and `wakes_at` when one that is `waiting` looks again.
     `message` is the handler's own sentence, for 24
-    hours and only on your own sends. `opens` says whether `mb actions status`
-    answers you for that send. What was typed is in no list.
+    hours and only on your own sends. `continue_until`, also only there, says that
+    `mb actions continue` can go on with it until then. `opens` says whether
+    `mb actions status` answers you for that send. What was typed is in no list.
 
     --everyone adds `who`, and is refused to anybody but an administrator.
 
