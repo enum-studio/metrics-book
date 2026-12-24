@@ -169,7 +169,7 @@ A refused run changes nothing for readers. They keep the last good tables.
 | `publish_foreign_marts` | A dataset was made by someone else, or someone else has access to it | Take their access away. If they could write, look at the rows first: a changed row goes into every later number. Or use an empty Google Cloud project |
 | `build.served_mart_missing` | An incremental table has nothing to add to | See [When a run refuses to start over](/docs/deploy/warehouses/#when-a-run-refuses-to-start-over). Read it first: starting over can lose rows |
 | `copy.over_limit` | The run would copy more than `max_copy_bytes_per_run` | Raise the limit for a first run or a `full_refresh`, which copy everything. For later runs, make the largest tables incremental |
-| `copy.raw_outdated` | After a move to DuckDB: a run in BigQuery came after the last copy | Go back to `type: bigquery`, copy again, and switch before the next run |
+| `copy.raw_outdated` | After a move to DuckDB: a run in BigQuery came after the last copy, or the last copy did not finish | Go back to `type: bigquery`, copy again, and switch before the next run |
 | `copy.type_refused` | A column has a type that DuckDB cannot hold | Cast it as the message says |
 | `copy.rows_differ` | The server's copy has other rows than BigQuery | Run again. If it stays, something else writes to the dataset |
 | `warehouse_budget_exhausted` | The daily warehouse limit is used up | Wait until midnight UTC, or raise the limit |

@@ -54,17 +54,25 @@ MADE_COLUMNS = (
 PREPARE_STEP = "start from served marts"
 START_STEP = "start copy_raw"
 RESULT_STEP = "copy_raw"
-# Whether the run was built in the cloud, with no whole copy_raw since. A later copy
-# that stopped, or was killed and says nothing, leaves the build file half replaced.
-# Both jobs hold the build lock, so the order of their steps is the order of their work.
+STEPS = {"prepared": PREPARE_STEP, "started": START_STEP, "copied": RESULT_STEP}
+WHOLE_COPY = (
+    "copied.name = %(copied)s and copied.kind = 'ops' and copied.status = 'passed' "
+    "and copied.detail->>'plan' = 'false'"
+)
+# A row when the run was built in the cloud with no whole copy_raw since: whether the
+# last copy did not finish. One that stopped, or was killed and says nothing, leaves the
+# build file half replaced, also after a whole one. Both jobs hold the build lock, so
+# the order of their steps is the order of their work.
 OUTDATED = (
-    "select 1 from run_step built where built.run_id = %s and built.name = %s "
+    "select exists (select 1 from run_step begun where begun.name = %(started)s "
+    "and begun.kind = 'ops' and not exists (select 1 from run_step copied where "
+    f"{WHOLE_COPY} and copied.id > begun.id)) "
+    "from run_step built where built.run_id = %(served)s and built.name = %(prepared)s "
     "and built.kind = 'ops' and built.status = 'passed' and not exists ("
-    "select 1 from run_step copied where copied.name = %s and copied.kind = 'ops' "
-    "and copied.status = 'passed' and copied.detail->>'plan' = 'false' "
+    f"select 1 from run_step copied where {WHOLE_COPY} "
     "and copied.id > built.id and not exists ("
-    "select 1 from run_step begun where begun.name = %s and begun.kind = 'ops' "
-    "and begun.id > copied.id))"
+    "select 1 from run_step begun where begun.name = %(started)s "
+    "and begun.kind = 'ops' and begun.id > copied.id))"
 )
 
 type Relation = tuple[str, str]

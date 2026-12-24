@@ -244,7 +244,13 @@ class Comparison:
             if self.built["vars_changed"]
             else set()
         )
-        return sorted((edited or differ) | read)
+        changed = (edited or differ) | read
+        # Where the run before built in another warehouse, dbt's own macros for it are
+        # other ones. A project's or a package's that calls them has not changed.
+        adapter = f"macro.dbt_{self.parsed['metadata']['adapter_type']}."
+        if not any(name.startswith(adapter) for name in self.built["macros"]):
+            changed &= self.others
+        return sorted(changed)
 
     def same(
         self,

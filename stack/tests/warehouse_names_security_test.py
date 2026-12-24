@@ -14,7 +14,8 @@ ALLOWLIST = (
     "apps/cli/src/metrics_book/secrets/core.yml",
     "apps/cli/src/metrics_book/project/warehouse_traits.yml",
     # A cloud warehouse's column types and the lake's type for each, which mb check
-    # and the copy both read. Code asks copied_types(), so none compares a name.
+    # and the copy both read. Its copied_types() holds the one comparison of a name,
+    # so the code that asks holds none.
     "apps/cli/src/metrics_book/project/cloud_types.py",
     "apps/cli/src/metrics_book/dbt_rules/dialect.py",
     "apps/cli/src/metrics_book/dbt_rules/dialect_functions/bigquery.txt",

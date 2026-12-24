@@ -2008,21 +2008,21 @@ class DuckdbWarehouse(PruningWarehouse):
         if served is None:
             return
         row = context.connection.execute(
-            raw_copies.OUTDATED,
-            (
-                served,
-                raw_copies.PREPARE_STEP,
-                raw_copies.RESULT_STEP,
-                raw_copies.START_STEP,
-            ),
+            raw_copies.OUTDATED, {**raw_copies.STEPS, "served": served}
         ).fetchone()
         if row is None:
             return
+        # Its rows are there and dlt's position is not, so a load brings them twice into
+        # the raw tables too. A person may have deleted the file since.
+        half = bool(row[0]) and bool(self.raw_held(()).copied)
         arguments = context.args
         whole = "select" not in arguments and "exclude" not in arguments
         kept = keeps_rows(manifest, full_refresh=True) if manifest else ()
-        if arguments.get("full_refresh") is True and whole and not kept:
+        if arguments.get("full_refresh") is True and whole and not kept and not half:
             return
+        delete = (
+            f"delete {self.build_path} and the files beside it, then " if half else ""
+        )
         raise WarehouseRefusal(
             COPY_RAW_OUTDATED,
             field="run",
@@ -2032,9 +2032,9 @@ class DuckdbWarehouse(PruningWarehouse):
             "load again otherwise, and an incremental mart could hold them twice.",
             suggestion="Set warehouse.type back to bigquery and deploy, run copy_raw, "
             "then switch again before the next run there. If the sources still hold "
-            "everything, run mbr run chain --args '{\"full_refresh\": true}' instead: "
-            "it builds every incremental model from nothing, unless one sets "
-            "full_refresh to false.",
+            f"everything, {delete}run mbr run chain --args "
+            "'{\"full_refresh\": true}' instead: it builds every incremental model "
+            "from nothing, unless one sets full_refresh to false.",
         )
 
     def _lake_step(

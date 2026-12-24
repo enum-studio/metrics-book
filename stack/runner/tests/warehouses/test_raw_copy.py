@@ -347,8 +347,14 @@ def test_a_later_copy_that_stopped_refuses_the_first_chain(shop: RawShop) -> Non
     shop.refused(StepRefusal, again=True)
     shop.use("duckdb", path=str(shop.build_file))
     context = shop.context()
-    with pytest.raises(WarehouseRefusal, match=r"copy\.raw_outdated"):
-        context.warehouse.refuse_unreadable_served_generation(context)
+    # A load would bring the copied rows again, because dlt's position is not there.
+    for arguments in ({}, {"full_refresh": True}):
+        context.args = arguments
+        with pytest.raises(WarehouseRefusal, match=r"copy\.raw_outdated") as refused:
+            context.warehouse.refuse_unreadable_served_generation(context)
+        assert f"delete {shop.build_file}" in refused.value.suggestion
+    shop.build_file.unlink()
+    context.warehouse.refuse_unreadable_served_generation(context)
 
 
 @pytest.mark.parametrize("own", [None, False])

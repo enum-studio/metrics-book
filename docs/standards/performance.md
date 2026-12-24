@@ -352,10 +352,11 @@ mart's config is `incremental_strategy: changed_rows`, its `unique_key`, and
   partitioning and sort order. A model with `full_refresh: false` is not.
   `changed_rows` asks for it when a column was removed or changed type. A
   `DECIMAL(38,9)` column, as BigQuery leaves money before a move to `duckdb`,
-  stays when it holds every value of the new decimal. On
-  `duckdb`, add `"select": "+<mart>"` to build only that mart and its upstream
-  models (Build only what changed). `--json` prints the run and each step. A
-  person decides to run it (`sql.md`).
+  stays when it holds every value of the new decimal. On `duckdb`, add
+  `"select": "<mart> +<mart>,config.materialized:table +<mart>,config.materialized:view"`
+  to build only that mart with the tables and views it reads (Build only what
+  changed). `"+<mart>"` starts the incremental models it reads over as well.
+  `--json` prints the run and each step. A person decides to run it (`sql.md`).
 - **A rebuild reads every source row again** and publishes what it gives, so a
   closed period can change. Run `mb verify-baseline` before it, and `mb verify`
   against that baseline after (`mb verify --help`).

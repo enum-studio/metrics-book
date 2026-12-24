@@ -686,7 +686,9 @@ reading them costs, and copies nothing.
   `copy.raw_outdated`, before anything loads, when the served run was built in the cloud
   and no whole copy came after it. A copy that stopped later counts against it, because it
   leaves raw tables half replaced: `copy_raw` records a step before it writes.
-  `{"full_refresh": true}` without a selection passes, as it adds to no old row. Where a
+  `{"full_refresh": true}` without a selection passes, as it adds to no old row. After
+  half a copy it does not: the rows are there and dlt's position is not, so a load would
+  bring them twice. A person deletes the build file first. Where a
   mart sets `full_refresh: false` it does add, so the build refuses there, once dbt has
   parsed the project.
 - **After the switch** each pipeline continues from the copied position. A source without a

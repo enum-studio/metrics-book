@@ -45,7 +45,7 @@ class Step:
         tests/warehouses/test_raw_copy.py ask them in full."""
         return self
 
-    def execute(self, sql: str, parameters: Sequence[object]) -> "Step":
+    def execute(self, sql: str, parameters: object) -> "Step":
         self.asked_outdated = sql == raw_copies.OUTDATED
         assert self.asked_outdated or parameters == ("lake_raw_copy",)
         return self

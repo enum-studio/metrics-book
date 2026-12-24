@@ -121,7 +121,7 @@ class Step:
     def connection(self) -> "Step":
         return self
 
-    def execute(self, sql: str, _: Sequence[object]) -> "Step":
+    def execute(self, sql: str, _: Mapping[str, object]) -> "Step":
         assert sql == raw_copies.OUTDATED
         return self
 
