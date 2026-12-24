@@ -67,37 +67,42 @@ const signs = () =>
 const show = async (live: object = LIVE, search = "") =>
   openAt(`/pages/sales/overview${search}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, pageWith(live));
+    client.setQueryData(shellQuery.queryKey, menuWith(true));
   });
 
 const block = () => document.querySelector("[data-block=app]");
 const said = () => block()?.textContent ?? "";
 const PAUSED = { by: "Alex Example", at: "2026-11-02T13:05:00Z" };
+/** The menu with the app in it, or without it, as the api answers it. */
+const menuWith = (listed: boolean, app: object = {}) => ({
+  ...SHELL,
+  apps: listed
+    ? [
+        {
+          name: "purchasing",
+          label: "Purchasing",
+          origin: ORIGIN,
+          version: "v1",
+          screens: [],
+          permissions: ["see_orders"],
+          labels: {},
+          actions: [],
+          reads: [],
+          records: [],
+          pages: [],
+          opens: {},
+          ...app,
+        },
+      ]
+    : [],
+});
 /** The menu as the api answers it now; every other read goes where it did. */
 const menu = (app: object = {}) => {
   const real = api.GET.bind(api) as (...asked: unknown[]) => unknown;
   vi.spyOn(api, "GET").mockImplementation(((path: string, init?: unknown) =>
     path === "/api/v1/shell"
       ? Promise.resolve({
-          data: {
-            ...SHELL,
-            apps: [
-              {
-                name: "purchasing",
-                label: "Purchasing",
-                origin: ORIGIN,
-                version: "v1",
-                screens: [],
-                permissions: ["see_orders"],
-                labels: {},
-                actions: [],
-                reads: [],
-                records: [],
-                pages: [],
-                opens: {},
-                ...app,
-              },
-            ],
-          },
+          data: menuWith(true, app),
           response: new Response(null, {
             headers: { "x-answered-for": "person:viewer:v1" },
           }),
@@ -589,28 +594,6 @@ it("takes its frame away when the menu says at an open that the app is paused", 
 const NOTE = "purchasing.order_note";
 const frames = () => document.querySelectorAll("iframe.app-frame");
 const buttons = () => document.querySelectorAll("[data-block=app] button");
-/** The menu with the app in it, or without it. */
-const menuWith = (listed: boolean) => ({
-  ...SHELL,
-  apps: listed
-    ? [
-        {
-          name: "purchasing",
-          label: "Purchasing",
-          origin: ORIGIN,
-          version: "v1",
-          screens: [],
-          permissions: ["see_orders"],
-          labels: {},
-          actions: [],
-          reads: [],
-          records: [],
-          pages: [],
-          opens: {},
-        },
-      ]
-    : [],
-});
 
 it.each([
   ["has the app open", true, 1, 1],
@@ -630,6 +613,7 @@ it.each([
           { blocks: [{ app: { view: NOTE, height: 300 } }] },
         ],
       });
+      client.setQueryData(shellQuery.queryKey, menuWith(true));
       client.setQueryDefaults(shellQuery.queryKey, {
         enabled: true,
         retry: false,
@@ -692,6 +676,32 @@ it.each([
     });
   },
 );
+
+it("takes a view away when the menu alone says the app is gone", async () => {
+  const { client } = await show();
+  await drawn();
+  await change(() => {
+    client.setQueryData(shellQuery.queryKey, menuWith(false));
+  });
+  await shows(() => {
+    expect(frame()).toBeNull();
+  });
+  expect(said()).toContain("you can no longer open its app");
+  expect(buttons()).toHaveLength(0);
+});
+
+it("leaves a view out where the api says at its first question that the app is gone", async () => {
+  vi.mocked(api.POST).mockImplementation((() =>
+    Promise.resolve({
+      error: { error: "app_not_found", message: "There is no such app." },
+      response: new Response(null, { status: 404 }),
+    })) as never);
+  await show();
+  await shows(() => {
+    expect(said()).toContain("you can no longer open its app");
+  });
+  expect(frame()).toBeNull();
+});
 
 // Last: the press on the page is remembered for a few seconds.
 it("opens nothing just after a press on the page around it", async () => {

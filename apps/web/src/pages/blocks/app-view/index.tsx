@@ -149,10 +149,14 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
   const person = viewing === null ? me.data?.id : undefined;
   const why = stopped ?? held?.why;
   const listed = menu?.apps?.find(({ name }) => name === app);
-  const paused = why === "paused" || listed?.paused !== undefined;
+  // The menu lists an app by the decision that grants its views.
+  const unlisted = menu !== undefined && listed === undefined;
+  const gone = unlisted || why === "gone";
+  const paused =
+    !unlisted && (why === "paused" || listed?.paused !== undefined);
   // Left out, as a view the person may not see is. Trying again helps where
   // the menu could not be read, or has been read since and has the app open.
-  if (paused || why === "gone") {
+  if (paused || gone) {
     const again =
       held === undefined
         ? listed !== undefined && listed.paused === undefined
