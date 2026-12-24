@@ -39,7 +39,7 @@ A refusal is JSON with one shape: `{"error", "message", "permission"}`, the last
 
 ### Guests of an open demo
 
-In an open demo of Metrics Book a visitor has no sign-in. `person` refuses them, unless you make it with `guests: true` and a permission in the app's file says `guests: true` too. A guest has `guest: true`, no email address, the name "Guest" and an id such as `guest:3f0e...` that lasts a day. It never has the id of a person. Keep what a guest makes for that id alone, let it end, and count what they may write. A guest has no session, part, read or work. The [starter](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter#guests-of-an-open-demo) does all of it.
+In an open demo of Metrics Book a visitor has no sign-in. `person` refuses them, unless you make it with `guests: true` and a permission in the app's file says `guests: true` too. A guest has `guest: true`, no email address, the name "Guest" and an id such as `guest:3f0e...` that lasts a day. It never has the id of a person. Keep what a guest makes for that id alone, let it end, and count what they may write. A guest has no session, part, read or work. They can send an action of the project only where its operation has such a permission, and `operations` takes that call only when it is made with `guests: true`: `call.person.guest` is then `true`, and `call.person` has no assigned values. The [starter](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter#guests-of-an-open-demo) does all of it.
 
 ### Keep the person signed in
 

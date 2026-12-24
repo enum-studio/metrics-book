@@ -53,8 +53,10 @@ These are the required keys, with `description` as the one optional line.
   permission too, as a guest whose id lasts a day, where a Cerbos policy of the
   version `guest` allows it. `mb check` refuses it in a project without
   `access/anonymous.yml` (`apps.guests_closed`). A guest gets no read, record, work,
-  view, live column or operation, and the app has to say that it takes guests:
-  `metricsBook({ stack, origin, guests: true })`.
+  view or live column. They can press one kind of action: one on an operation with such a
+  permission, without `policy`, `totals`, `entity`, `starts_from` or a field `within`,
+  5 a day and one at a time. The app has to say that it takes guests:
+  `metricsBook({ stack, origin, guests: true })`, and `operations({ ..., guests: true })`.
 - **Origin.** `https`, one exact public host name, with no port, path or user
   name. Two apps never share one, nor an app and a frontend in `access/apps.yml`.
 - **Name.** The file's name. It may not be `goals` or `records`, or the name of a

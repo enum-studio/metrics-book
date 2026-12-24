@@ -17,6 +17,7 @@ from metrics_book.cli import app as mb
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError, validate
 from metrics_book.project.action_kinds import action_facts, load_declared_action
+from metrics_book.project.action_sends import NoEnvelopeError, app_body
 from metrics_book.project.app_operations import app_operation_digest, load_app_operation
 from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.writes import connection_names
@@ -343,6 +344,42 @@ def test_the_envelope_carries_the_contracts_claims_and_no_address(root: Path) ->
         "person": {"id": "person-1", "attributes": {"markets": ["DK"]}},
         "key": "PO-1042",
     }
+
+
+def test_the_body_says_guest_of_a_guest_alone(root: Path) -> None:
+    operation = load_app_operation(root, "purchasing", "approve_order", {})
+
+    def body(kind: str, person: str, key: str | None = "PO-1") -> Any:
+        said = app_body(
+            operation,
+            {"PUBLIC_BASE_URL": "https://metrics.example.com"},
+            send_id="send-1",
+            kind=kind,
+            person=person,
+            assigned={"markets": ["DK"]},
+            key=key,
+            fields="{}",
+        )
+        return json.loads(said)["person"]
+
+    who = "guest:8f14e45f-ceea-467f-a0e6-4d0b8d2f5a11"
+    assert body("anonymous", who) == {
+        "id": who,
+        "name": "Guest",
+        "guest": True,
+        "attributes": {},
+    }
+    assert body("person", "person-1") == {
+        "id": "person-1",
+        "attributes": {"markets": ["DK"]},
+    }
+    for kind, person, key in (
+        ("anonymous", "anonymous", "PO-1"),
+        ("anonymous", who, None),
+        ("service_account", who, "PO-1"),
+    ):
+        with pytest.raises(NoEnvelopeError):
+            body(kind, person, key)
 
 
 def test_a_deployment_names_its_own_origin_and_the_digest_stays(root: Path) -> None:
