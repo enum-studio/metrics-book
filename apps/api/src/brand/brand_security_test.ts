@@ -317,8 +317,9 @@ describe("the project's stylesheet", () => {
     );
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(response.headers.get("etag")).toBe(`"${digest}"`);
-    // The file as it was written is never a path of the api.
-    expect((await branded.request("/brand/styles.css")).status).toBe(404);
+    // The file as it was written is no path of the api, and as for any other the
+    // answer does not say so.
+    expect((await branded.request("/brand/styles.css")).status).toBe(401);
   });
 
   it("stops the start when it is not the copy the build checked", () => {
