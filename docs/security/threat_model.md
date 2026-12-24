@@ -2548,7 +2548,14 @@ connector request ID before submission and records its query ID after response.
 Recovery can match the unique request marker in the same provider user's
 history. A missing or ambiguous response stays pending. Terminal evidence must
 cover every registered submission. The absence of history rows cannot settle
-a recorded request.
+a recorded request. A BigQuery query that failed with no billed amount settles at
+zero, because BigQuery bills nothing for it and gives it no number. A script that
+failed and work that was cancelled have a number. Should it be missing, they count as
+their whole byte cap. When BigQuery leaves a question about a job unanswered, the
+monitor asks again. It stops the child once every question went unanswered for 30
+seconds, or once one job did while others answered. A question takes up to 5 seconds,
+so with many jobs one silent job is found later. Until then the child's jobs can pass
+the hard threshold, and each of them keeps its own byte cap.
 
 Migration 0027 adds compact access storage ahead of the Access and CLI write
 services. The existing file assignments remain the live admission source until
@@ -4632,6 +4639,16 @@ from runtime resolution to the merge.
   the worker and could, as it could replace the check itself. A new core or
   sqlglot means a new process, and each process starts empty. No boundary
   moves.
+- **The check reads the SQL that ran, 24 December 2026.** Compiled after the
+  build, a model finds the table it just wrote and may take another branch, one
+  that reads no tagged column. So the step takes each model's SQL from the build's
+  digest-bound manifest. dbt compiles anew only for a build of part of the project,
+  whose manifest lacks the models it skipped, and for a `microbatch` model, whose
+  SQL dbt leaves out. The build's SQL is then put back wherever it left some
+  (`catalog/dbt.py`). Nobody has the SQL that ran for a `microbatch` model. When
+  its SQL holds Jinja other than `ref`, `source` and `config`, or the project has a
+  macro of its own by one of those names, its columns count as untraced: each needs every tag of what the model reads, and an undeclared one
+  every tag of the project (`unknown_branch`, `column_tags.py`).
 - **Declared tags move to the run, 29 November 2026.** The same step writes
   every raw and dbt column of the run's build, with the tags it declares and
   those its type cannot take, to `policy_tag_lineage_column` (migration 0095,
@@ -6423,7 +6440,17 @@ count across the next seven days exceeds that budget. The installed CLI prefers
 its bundled runner manifest over adjacent files when selecting release image
 extras. Unknown and non-text warehouse types select no extra; stack.yml refuses
 them. Offline dbt stand-ins exercise parsing without real credentials. BigQuery
-builds as early access until a real-account run passes. Snowflake is refused.
+builds as early access: the whole stack has passed twice on a real account
+(`docs/decisions/warehouses.md`). Snowflake is refused.
+
+The paid tests in `stack/e2e_real` hold the owner's BigQuery key in the environment
+of a maintainer's process. They refuse a project with a dataset the maintainer did
+not list, apart from Google's own, whose names start with `_`. They delete only listed
+datasets and those labelled with the run's own installation id. The key, the project
+and the account are replaced in the evidence and in what pytest captures, and the
+test of the whole stack refuses to run with output that is shown live. It also checks
+that what Docker says of each container, its environment, command, labels and mounts,
+holds the key for `jobs` alone.
 
 The planned Snowflake adapter holds `WAREHOUSE_SNOWFLAKE_PRIVATE_KEY`
 in jobs. A dlt child inherits only
@@ -8592,8 +8619,10 @@ reads anywhere.
   timeouts. The schedule guard checks peak UTC days across all fourteen
   combinations of leap year and first weekday. It counts schedules only; runs
   started by hand get what the busiest day leaves free, counted by request_chain.
-  Server enforcement, IAM isolation and byte-cap refusal require the
-  real-account run. BigQuery stays early access until that passes.
+  On a real account BigQuery refused a query over the byte cap, and the core refused a
+  dataset that a reader was added to. The server's own job deadline is untested there.
+  A refused `mb ops bench` returns its fixed reason to the caller. The api passes on no
+  other warehouse refusal: a run's error can quote private text.
 - The `marts_copy` step brings the finished marts of a BigQuery build into the
   DuckLake (`docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`, D4). It runs
   after dbt's tests, as the step identity, under `python -I`, with core code only.

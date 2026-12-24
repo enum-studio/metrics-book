@@ -56,6 +56,9 @@ alongside an agent"):
   never read the clipboard yourself.
 - Test a source's credentials with `mb secrets run --only <name> -- <command>`.
   Never with `env` or a command that prints the variable.
+- Run the paid tests in `stack/e2e_real` only when a maintainer asks for that run,
+  on the disposable cloud project they name. Never ask for the key, and never print
+  or copy it: the process that starts the test hands it over in its environment.
 - When `mb check` reports a stored name that is no longer declared, ask the
   person to run `mb secrets remove <name> --container <container>`. It rewrites
   the encrypted file. `--dry-run` previews names only, and asks too.
