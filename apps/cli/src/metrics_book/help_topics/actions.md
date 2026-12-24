@@ -559,7 +559,7 @@ secret is needed. Any action may have such tests, and one with a policy must.
 | Key | What it is |
 |---|---|
 | `who` | a person in `tests/people.yml`: `roles`, and where they have them `assigned`, `email` and `kind: service_account`. They need a role that may query the action's dataset too, such as `viewer` |
-| `via` | the door: `browser`, `mb` or `app`. Left out, `browser` |
+| `via` | the door: `browser`, `mb` or `app`. Left out, `browser`. The other two are a person's assistant, so `access/policies/assistant.yaml` is asked too |
 | `row` | `key`, the row's key, and its columns as this person sees them, each written in its column's type (below) |
 | `fields` | what they type |
 | `missing` | each column or field the policy reads that has no value here, such as `[status]` for one that is masked |
@@ -665,7 +665,7 @@ for no.
 | `policy`, `rules`, `says` | the policy, each rule that spoke, and the sentence the person gets. A rule is named when it has a `name` and an `output` |
 | `missing` | the options that would give what the policy reads and you left out, and each required field (`actions.value_missing`) |
 | `questions` | what Cerbos was asked, word for word |
-| `not_asked` | what the api checks besides: whether they may query the dataset and see the row, the limits of each field, and what counts in a total by now |
+| `not_asked` | what the api checks besides: whether they may query the dataset and see the row, the limits of each field, what counts in a total by now, and what `access/policies/assistant.yaml` lets an assistant do |
 
 A value the policy reads and you left out gives no answer, even where Cerbos said yes without
 it: a rule with a `has()` guard says yes only because it did not hear the value. Say that there

@@ -224,6 +224,7 @@ account runs what its roles allow, as today.
 
 It needs actions with a kind (A2), fine rights (A5) and apps with operations (7), so it comes
 in round 2, before the branch lands. Each step gets a security review.
+**M1 is built** (`docs/decisions/access.md`, "A person's assistant is asked about twice"). The rest is not.
 
 | Step | Needs | What | Proof |
 |---|---|---|---|

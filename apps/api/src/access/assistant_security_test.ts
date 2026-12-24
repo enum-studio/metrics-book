@@ -1,4 +1,6 @@
+import { globSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 import { expect, it, onTestFinished } from "vitest";
 import { type Caller, assistantOf } from "./action-question.js";
 import { ceilingQuestion, LEVELS, levelOf } from "./assistant-ceiling.js";
@@ -551,4 +553,16 @@ it("takes what nobody has judged for a change", () => {
     levelOf(thing("app_permission", { attr: { writes: false } }), "hold"),
   ).toBe("look");
   expect(levelOf(thing("app_permission"), "hold")).toBe("ask");
+});
+
+it("is the only place that can ask Cerbos, so no route goes past it", () => {
+  const folder = fileURLToPath(new URL("../", import.meta.url));
+  const asking = globSync("**/*.ts", { cwd: folder }).filter(
+    (file) =>
+      !file.endsWith("test.ts") &&
+      /@cerbos\/(?!core")|\/api\/(?:check|plan)\/resources/u.test(
+        readFileSync(`${folder}${file}`, "utf8"),
+      ),
+  );
+  expect(asking).toEqual(["access/authorize.ts"]);
 });

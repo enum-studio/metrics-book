@@ -7,8 +7,9 @@ import {
 import { cerbosUrl } from "./database.js";
 
 export type AskedCheck = {
-  resources: { resource: { id: string }; actions: string[] }[];
+  resources: { resource: { kind: string; id: string }; actions: string[] }[];
 };
+type AskedPlan = { resource: { kind: string }; actions: string[] };
 
 /**
  * An authorizer over a proxy to the real Cerbos that counts the checks and
@@ -17,7 +18,7 @@ export type AskedCheck = {
  */
 export async function countingCerbos(shared = 0) {
   const checks: AskedCheck[] = [];
-  const plans: unknown[] = [];
+  const plans: AskedPlan[] = [];
   const state = { failing: false };
   const proxy = createServer((incoming, outgoing) => {
     const body: Buffer[] = [];
@@ -27,7 +28,7 @@ export async function countingCerbos(shared = 0) {
       if (incoming.url?.includes("/check/resources"))
         checks.push(JSON.parse(sent.toString()) as AskedCheck);
       if (incoming.url?.includes("/plan/resources"))
-        plans.push(JSON.parse(sent.toString()));
+        plans.push(JSON.parse(sent.toString()) as AskedPlan);
       if (state.failing) {
         outgoing.writeHead(500).end();
         return;
@@ -64,6 +65,20 @@ export async function countingCerbos(shared = 0) {
     ),
     checks,
     plans,
+    /**
+     * Every question so far, one for each action. A plan names no id, as whether
+     * somebody holds an admin right at all.
+     */
+    sent: () => [
+      ...checks.flatMap(({ resources }) =>
+        resources.flatMap(({ resource: { kind, id }, actions }) =>
+          actions.map((action) => ({ kind, id, action })),
+        ),
+      ),
+      ...plans.flatMap(({ resource: { kind }, actions }) =>
+        actions.map((action) => ({ kind, id: "", action })),
+      ),
+    ],
     state,
   };
 }

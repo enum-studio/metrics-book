@@ -12,6 +12,15 @@ import { createRecordStore } from "../services/record-store.js";
 import { createAlertService } from "../services/alerts.js";
 import { createQueryEvidence } from "../services/query-evidence.js";
 import { createHash, randomUUID } from "node:crypto";
+import { createAdminActions } from "../services/admin-action.js";
+import { createAlertEditors } from "../services/alert-editors.js";
+import { createAuditRead } from "../services/audit-read.js";
+import { createConnections } from "../services/connections.js";
+import { createModelPreviews } from "../services/model-previews.js";
+import { createModelProfiles } from "../services/model-profiles.js";
+import { createPreferences } from "../services/preferences.js";
+import { createQualityService } from "../services/quality.js";
+import { createTeamAlerts } from "../services/team-alerts.js";
 import { createMyMetrics } from "../services/my-metrics.js";
 import { createGoalsService } from "../services/goals.js";
 import { createMetricOwnerReader } from "../services/metric-owners.js";
@@ -40,7 +49,15 @@ import {
 } from "../../test/anfra-fixture.js";
 import { seedCatalog, type Fixture } from "../../test/catalog-fixture.js";
 import { seedTemplateCatalog } from "../../test/template-catalog.js";
+import {
+  tagWithheld,
+  unaccompanied,
+  walkRoutes,
+  withheld,
+} from "../../test/assistant-ceiling.js";
+import { countingCerbos } from "../../test/cerbos-counting-proxy.js";
 import { cerbosUrl, roleUrl, superuserUrl } from "../../test/database.js";
+import { policiesBefore } from "../../test/policies-before.js";
 import {
   API,
   approve,
@@ -56,6 +73,7 @@ import {
   type Connection,
 } from "../../test/mcp-harness.js";
 import { createAuthorizer } from "../access/authorize.js";
+import { CLI_CLIENT_ID } from "../auth/client-ids.js";
 import { loadDatasetCatalog } from "../access/catalog.js";
 import { loadReportCatalog } from "../access/report-catalog.js";
 import { type AppDeps, createApp } from "../app.js";
@@ -80,7 +98,29 @@ const api = deadlinedPool(roleUrl("api_rw"));
 const auditPool = deadlinedPool(roleUrl("audit_writer"));
 const migrator = deadlinedPool(roleUrl("migrator"));
 const audit = createAuditLog(auditPool, api);
-const authorizer = createAuthorizer(cerbosUrl());
+const shipped = createAuthorizer(cerbosUrl());
+// What every service below asks. A test about the ceiling on assistants sets one
+// over other policies, or one that records, and builds the app again.
+let authorizer = shipped;
+// The ceiling of a project that keeps one thing each from people's assistants.
+const ceilings = policiesBefore({
+  dataset: {
+    "assistant.yaml": withheld(
+      'R.attr.kind == "dataset" && "domain:sales" in R.attr.tags',
+    ),
+  },
+  page: {
+    "assistant.yaml": withheld(
+      'R.attr.kind == "page" && R.attr.name.endsWith("/sales")',
+    ),
+  },
+  report: {
+    "assistant.yaml": withheld(
+      'R.attr.kind == "report" && R.attr.name.endsWith("/sales.html")',
+    ),
+  },
+  tag: { "assistant.yaml": tagWithheld("pii") },
+});
 const limiter = createRateLimiter(api, { limit: 1000, windowSeconds: 86400 });
 const logs: string[] = [];
 const identities = new Map<string, Connection>();
@@ -343,6 +383,7 @@ function appWith(
   contentAuthorizer = authorizer,
   recordService?: AppDeps["recordService"],
   queryPool = api,
+  more: Partial<AppDeps> = {},
 ) {
   if (anfra === undefined) throw new Error("anfra has not started");
   const reports = loadReportCatalog(root);
@@ -673,6 +714,7 @@ function appWith(
     pageService,
     recordService,
     queryLimiter: limiter,
+    ...more,
   });
 }
 
@@ -3515,7 +3557,8 @@ it("returns an empty check-in and isolates another person's follows through REST
   });
 });
 
-it("leaves a pivot over a pii customer out of get_page for a masked reader and shows the ids to a pii_reader", async () => {
+/** With a page whose pivot is over the pii-tagged customer, and somebody who sees them. */
+async function withPivot(run: () => Promise<void>) {
   const tagged = `dbt_column:${CUSTOMER}`;
   const dimension = `dimension:${CUSTOMER}`;
   const metric = "metric:ecommerce_sales.total_net_sales_excl_vat";
@@ -3556,6 +3599,18 @@ it("leaves a pivot over a pii customer out of get_page for a masked reader and s
   maskedPivot = true;
   app = appWith(audit);
   try {
+    await run();
+  } finally {
+    maskedPivot = false;
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [[tagged, dimension, metric]],
+    );
+  }
+}
+
+it("leaves a pivot over a pii customer out of get_page for a masked reader and shows the ids to a pii_reader", async () => {
+  await withPivot(async () => {
     // The reader who may unmask is the control: the grid exists and shows ids.
     const reader = await call("pii_reader", "get_page", {
       path: "sales/pivot",
@@ -3567,13 +3622,7 @@ it("leaves a pivot over a pii customer out of get_page for a masked reader and s
     const text = JSON.stringify(masked);
     expect(text).not.toMatch(/cus_\d+/u);
     expect(text).not.toContain("| Total |");
-  } finally {
-    maskedPivot = false;
-    await migrator.query(
-      "delete from catalog_node where id = any($1::text[])",
-      [[tagged, dimension, metric]],
-    );
-  }
+  });
 });
 
 // The two ways in that take a caller's own query. Pages, exports, alerts and
@@ -3689,3 +3738,359 @@ it.each(["the MCP query tool", "the REST query route"])(
     }
   },
 );
+
+// The ceiling a project puts on its people's assistants
+// (docs/specs/2026-12-23-what-an-assistant-may-do.md): the connector, mb and a
+// declared app are asked about twice, their person in a browser once.
+async function form(path: string, body: Record<string, string>, cookie = "") {
+  const response = await send(path, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      origin: BASE,
+      cookie,
+    },
+    body: new URLSearchParams(body),
+  });
+  expect(response.status, path).toBe(200);
+  return response;
+}
+/** The token `mb login` gets, once the person said yes in their browser. */
+async function mbToken(cookie: string): Promise<string> {
+  const device = z
+    .object({ device_code: z.string(), user_code: z.string() })
+    .parse(
+      await (
+        await form("/api/auth/device/code", {
+          client_id: CLI_CLIENT_ID,
+          resource: API,
+          scope: "metrics:read offline_access",
+        })
+      ).json(),
+    );
+  await form("/device", { user_code: device.user_code }, cookie);
+  await form(
+    "/device",
+    { user_code: device.user_code, decision: "approve" },
+    cookie,
+  );
+  const tokens = await form("/api/auth/oauth2/token", {
+    client_id: CLI_CLIENT_ID,
+    resource: API,
+    grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+    device_code: device.device_code,
+  });
+  return z.object({ access_token: z.string() }).parse(await tokens.json())
+    .access_token;
+}
+/** A declared app's token, and the app's name. */
+async function appToken(cookie: string) {
+  const portal = await declareApp();
+  const granted = await approve(portal.client, cookie, "metrics:read", API);
+  const exchanged = await redeem(
+    portal.client,
+    granted.code,
+    granted.verifier,
+    API,
+  );
+  expect(exchanged.status).toBe(200);
+  return {
+    name: portal.name,
+    token: z.object({ access_token: z.string() }).parse(await exchanged.json())
+      .access_token,
+  };
+}
+const inBrowser = (role: string) => ({
+  cookie: identity(role).cookie,
+  origin: BASE,
+});
+const bearing = (token: string) => ({ authorization: `Bearer ${token}` });
+async function status(
+  path: string,
+  headers: Record<string, string>,
+  body?: unknown,
+) {
+  const response = await send(
+    `/api/v1${path}`,
+    {
+      ...(body !== undefined && {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+      headers: { ...headers, "content-type": "application/json" },
+    },
+    undefined,
+    app,
+  );
+  await response.text();
+  return response.status;
+}
+async function under(ceiling: typeof authorizer, run: () => Promise<void>) {
+  authorizer = ceiling;
+  app = appWith(audit);
+  try {
+    await run();
+  } finally {
+    authorizer = shipped;
+    app = appWith(audit);
+  }
+}
+/** What a tool says of something withheld is what it says of something missing. */
+async function expectMissing(tool: ReturnType<typeof cases>[number]) {
+  const found = await call("viewer", tool.name, tool.args);
+  const missing = await call("viewer", tool.name, tool.missing);
+  if (tool.list) expect(found.structuredContent[tool.list]).toEqual([]);
+  else expect(found.isError, tool.name).toBe(true);
+  expect(found.structuredContent, tool.name).toEqual(missing.structuredContent);
+}
+
+it("keeps a dataset from an assistant in every tool and route that serves it, and not from its person", async () => {
+  const served = cases().filter(
+    ({ name }) => name !== "get_page" && name !== "get_report",
+  );
+  const routes: [string, unknown?][] = [
+    [`/datasets/${fixture.sales}`],
+    [`/metrics/${fixture.ask.netSales}`],
+    [`/terms/${fixture.id.channel}`],
+    [`/lineage/${fixture.id.netSales}?direction=up&level=column`],
+    ["/query", { dataset: "ecommerce_sales", aql: SALES, limit: 2 }],
+  ];
+  const mb = bearing(await mbToken(identity("viewer").cookie));
+  const portal = await appToken(identity("viewer").cookie);
+  // The shipped ceiling holds nothing back.
+  for (const tool of served)
+    expect(
+      Boolean((await call("viewer", tool.name, tool.args)).isError),
+      tool.name,
+    ).toBe(false);
+  for (const headers of [inBrowser("viewer"), mb, bearing(portal.token)])
+    for (const [path, body] of routes)
+      expect(await status(path, headers, body), path).toBe(200);
+
+  await under(createAuthorizer(ceilings.url("dataset")), async () => {
+    for (const tool of served) await expectMissing(tool);
+    for (const [path, body] of routes) {
+      expect(await status(path, inBrowser("viewer"), body), path).toBe(200);
+      for (const headers of [mb, bearing(portal.token)])
+        expect(await status(path, headers, body), path).toBe(404);
+    }
+  });
+  // An app its people use directly is them. A connector and mb never are.
+  await under(
+    createAuthorizer(ceilings.url("dataset"), {
+      directApps: new Set([portal.name, "mb-cli"]),
+    }),
+    async () => {
+      for (const [path, body] of routes) {
+        expect(await status(path, bearing(portal.token), body), path).toBe(200);
+        expect(await status(path, mb, body), path).toBe(404);
+      }
+    },
+  );
+});
+
+it("keeps a page from an assistant in every tool and route that serves it, and not from its person", async () => {
+  const path = `${fixture.prefix}/sales`;
+  const mb = bearing(await mbToken(identity("viewer").cookie));
+  const page = cases().find(({ name }) => name === "get_page");
+  if (!page) throw new Error("No tool reads a page");
+  expect(await status(`/pages/${path}`, mb)).toBe(200);
+  await under(createAuthorizer(ceilings.url("page")), async () => {
+    await expectMissing(page);
+    expect((await call("viewer", "get_page")).structuredContent.pages).toEqual(
+      [],
+    );
+    expect(await status(`/pages/${path}`, mb)).toBe(404);
+    expect(await status(`/pages/${path}`, inBrowser("viewer"))).toBe(200);
+  });
+});
+
+it("keeps a report from an assistant in every tool and route that serves it, and not from its person", async () => {
+  const path = `${fixture.prefix}/sales.html`;
+  const mb = bearing(await mbToken(identity("viewer").cookie));
+  const report = cases().find(({ name }) => name === "get_report");
+  if (!report) throw new Error("No tool reads a report");
+  expect(await status(`/reports/${path}`, mb)).toBe(200);
+  await under(createAuthorizer(ceilings.url("report")), async () => {
+    await expectMissing(report);
+    expect(
+      (await call("viewer", "list_reports")).structuredContent.reports,
+    ).toEqual([]);
+    const found = await call("viewer", "search", {
+      query: fixture.id.salesReport,
+      kinds: ["report"],
+    });
+    expect(found.structuredContent.anchors).toEqual([]);
+    const metric = await call("viewer", "get_metric", {
+      name: fixture.ask.netSales,
+    });
+    expect(metric.isError).toBeUndefined();
+    expect(JSON.stringify(metric)).not.toContain(fixture.id.salesReport);
+    expect(await status(`/reports/${path}`, mb)).toBe(404);
+    expect(await status(`/reports/${path}`, inBrowser("viewer"))).toBe(200);
+  });
+});
+
+it("masks a tagged column for an assistant whose person sees it, and says so", async () => {
+  const input = {
+    dataset: "ecommerce_sales",
+    aql: `explore { dimensions { c: ${CUSTOMER} } measures { n: count(${ORDERS}.order_id) } }`,
+    limit: 20,
+  };
+  const inPerson = async () => {
+    const response = await send(
+      "/api/v1/query",
+      {
+        method: "POST",
+        headers: {
+          ...inBrowser("pii_reader"),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(input),
+      },
+      undefined,
+      app,
+    );
+    expect(response.status).toBe(200);
+    return response.text();
+  };
+  await withPivot(async () => {
+    const open = await call("pii_reader", "query", input);
+    expect(JSON.stringify(open.structuredContent)).toMatch(/cus_\d+/u);
+    await under(createAuthorizer(ceilings.url("tag")), async () => {
+      const masked = await call("pii_reader", "query", input);
+      expect(masked.isError).toBeUndefined();
+      expect(JSON.stringify(masked)).not.toMatch(/cus_\d+/u);
+      expect(masked.structuredContent.masked_fields).toEqual([
+        expect.objectContaining({ field: "c", tag: "pii" }),
+      ]);
+      expect(await inPerson()).toMatch(/cus_\d+/u);
+      // The page's pivot is left out for them, as for a person without the tag.
+      const page = await call("pii_reader", "get_page", {
+        path: "sales/pivot",
+      });
+      expect(JSON.stringify(page)).not.toMatch(/cus_\d+/u);
+    });
+  });
+});
+
+it("asks Cerbos nothing about an assistant without the second question, on every route and tool", async () => {
+  const mb = await mbToken(identity("admin").cookie);
+  const portal = await appToken(identity("admin").cookie);
+  const cerbos = await countingCerbos();
+  await under(cerbos.authorizer, async () => {
+    const common = {
+      pool: api,
+      authorizer,
+      audit,
+      catalog: fixture.datasetCatalog,
+      gitSha: fixture.gitSha,
+    };
+    const act = createAdminActions({
+      baseUrl: new URL(BASE),
+      authorizer,
+      audit,
+    });
+    app = appWith(audit, authorizer, undefined, api, {
+      connections: createConnections({ pool: api, access: auth.access, act }),
+      auditRead: createAuditRead({ pool: api, act }),
+      preferences: createPreferences({ pool: api, authorizer, audit }),
+      modelProfiles: createModelProfiles({ ...common, allowAnonymous: false }),
+      modelPreviews: createModelPreviews({ ...common, allowAnonymous: false }),
+      quality: createQualityService({
+        ...common,
+        pages: {
+          shell: { groups: [], filters: [], exports: [], csv: true },
+          pages: [],
+        },
+      }),
+      teamAlerts: createTeamAlerts({
+        ...common,
+        teams: ["viewer"],
+        weekStarts: "monday",
+        datasets: fixture.datasetCatalog,
+        catalog: services.catalog,
+      }),
+      alertEditors: createAlertEditors({
+        teams: ["viewer"],
+        pool: api,
+        authorizer,
+        baseUrl: new URL(BASE),
+      }),
+    });
+
+    const listed = await mcp(identity("admin").accessToken, {
+      app,
+      body: { jsonrpc: "2.0", id: 2, method: "tools/list" },
+    });
+    const tools = z
+      .object({
+        result: z.object({ tools: z.array(z.object({ name: z.string() })) }),
+      })
+      .parse(await listed.json())
+      .result.tools.map(({ name }) => name);
+    expect(tools.length).toBeGreaterThanOrEqual(TOOLS.length);
+    const stored = await call("admin", "query", {
+      dataset: "ecommerce_sales",
+      aql: SALES,
+    });
+    for (const name of tools) {
+      const known = [...cases(), ...cases(true)].filter(
+        (tool) => tool.name === name,
+      );
+      for (const args of known.length > 0
+        ? known.map((tool) => tool.args)
+        : name === "get_query_page"
+          ? [{ result_id: stored.structuredContent.result_id }]
+          : [labelArgs(name)])
+        await call("admin", name, args);
+    }
+    expect(cerbos.sent().map(({ kind }) => kind)).toEqual(
+      expect.arrayContaining(["dataset", "page", "report", "assistant"]),
+    );
+    expect(unaccompanied(cerbos.sent())).toEqual([]);
+
+    const reached = await walkRoutes({
+      routes: app.routes,
+      // What a parameter may name. Each is tried for every parameter.
+      names: [
+        fixture.sales,
+        "ecommerce_sales",
+        fixture.ask.netSales,
+        fixture.id.netSales,
+        fixture.id.channel,
+        `${fixture.prefix}/sales`,
+        `${fixture.prefix}/sales.html`,
+        `${fixture.prefix}_fct_sales`,
+        labelName(),
+        tagName(),
+        "viewer",
+        randomUUID(),
+      ],
+      bodies: [{}, { dataset: "ecommerce_sales", aql: SALES, limit: 2 }],
+      send: async (path, init) => {
+        const asked = () => cerbos.checks.length + cerbos.plans.length;
+        const before = asked();
+        for (const token of [mb, portal.token]) {
+          const response = await send(
+            path,
+            {
+              ...init,
+              headers: {
+                ...bearing(token),
+                "content-type": "application/json",
+              },
+            },
+            undefined,
+            app,
+          );
+          await response.arrayBuffer();
+        }
+        return asked() > before;
+      },
+    });
+    // The walk is worth something only where it gets past the credential.
+    expect(reached.length).toBeGreaterThan(10);
+    expect(unaccompanied(cerbos.sent())).toEqual([]);
+  });
+}, 300_000);

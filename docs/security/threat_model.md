@@ -1067,6 +1067,21 @@ file and grants no read or write operation.
   assignment belongs to a seeded demo identity. The response contains a fixed
   sample name. A reassignment to an ordinary account keeps its name, address
   and profile out of the anonymous response.
+- What a person's assistant may do is held to a ceiling of the project's own
+  (`access/policies/assistant.yaml`, `docs/decisions/access.md`, "A person's
+  assistant is asked about twice"). A connector, `mb`, any OAuth client, a
+  personal api key and a declared app that is not `used_directly` are asked
+  about twice in the authorizer: the thing itself, and `assistant`. Both must
+  say yes, and an error or a missing half refuses. Who is one is worked out from
+  the stored connection (`assistantOf`), so nothing a client says of itself
+  lifts the ceiling. `client` names an app of `access/apps.yml` or nothing.
+  Columns withheld this way are masked, and the masks are in the key of every
+  kept result, so a person's fuller result is never their assistant's. What this
+  does not stop: an assistant that drives the person's signed-in browser is the
+  person to the api, and so is an app that says `used_directly` and is not.
+  Proved by `apps/api/src/access/assistant_security_test.ts`,
+  `apps/api/src/mcp/tools_security_test.ts` and
+  `apps/api/src/services/assistant-results_security_test.ts`.
 - MCP tools use the authenticated principal. Responses carry
   `Cache-Control: no-store`. Catalog and query tools read data. The shared
   alert drafting tool returns project YAML for review. Signed-in people can

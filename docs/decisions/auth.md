@@ -515,6 +515,10 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
   (pins, saved items, recents, home choices), read or written, and every
   personal write (alerts, follows, preferences) stay with the person's own
   sign-in: a browser session or the CLI.
+- **It is held to the ceiling on assistants, unless it says otherwise.** The api
+  cannot tell a portal a person looks at from one that hands what it reads to a
+  model, so the declaration says it: `used_directly: true`, reviewed in git
+  (`docs/decisions/access.md`, "A person's assistant is asked about twice").
 - **`profile` reads the person's own profile.** A token that holds it reads
   `GET /api/v1/me`, the same answer the person's session gets and nothing
   about anyone else, so an app can show who signed in. A token without it,

@@ -23,6 +23,9 @@ the next Cerbos bump; the policy tests and `apps/cli/tests/check/test_cerbos_che
 | `ops_reader` | `ops` `read` |
 | `admin` | every action the kinds name, on every resource (on `secret`, as a person only), and `open` every domain |
 
+`assistant` is no resource of its own but a ceiling on the others: every role has it as
+shipped ("A person's assistant is asked about twice", below).
+
 **A dataset is decided by its declared domain.** Since phase 2 of access by
 domain (Martin, 29 November 2026), Cerbos reads three attributes the build
 baked into the api image, never a tag. `mb build` writes each dataset's one
@@ -382,6 +385,46 @@ No action shows a value.
 
 Stops being right when a project needs a grant for one secret. Then Cerbos must
 see something that stands for the name, and its log with it.
+
+## A person's assistant is asked about twice
+
+Decided 23 December 2026 (`docs/specs/2026-12-23-what-an-assistant-may-do.md`, step M1). A
+person who connects an assistant gives it all they may see. A project can want less for it,
+such as margin for people and not for their assistants. So for an assistant Cerbos is asked
+two questions: the one about the thing itself, unchanged, and one of the resource
+`assistant`. Both must say yes, so a rule about assistants can only take away.
+
+- **The authorizer asks it, never a route** (`apps/api/src/access/authorize.ts`). Every way
+  of asking goes through it: `authorize`, `decide`, `ask`, `plan`, `hasAdminPermission` and
+  the sync lane. Both halves travel in one request to Cerbos, up to its 50 resources. An
+  error, or an answer that lacks either half, refuses as an unavailable Cerbos does.
+- **One function says who is an assistant**: `assistantOf` in `action-question.ts`, from the
+  stored connection behind the request and never from a token's words. A person in their own
+  browser session is not one, viewing as somebody included. A connector, `mb`, any other
+  OAuth client, a personal api key and a declared app are, the last unless
+  `access/apps.yml` says `used_directly`. Service accounts, guests and the api's own work,
+  such as an alert that is due, are not. A caller that does not say how it signed in is
+  taken for one.
+- **A CSV link, an export and a stored result keep it.** A link and an export store the
+  connection they were made through. A result is decided again for whoever reads it.
+- **`look` reads, `ask` changes something.** `LEVELS` in `assistant-ceiling.ts` says which,
+  by kind and action. A new kind does not compile until it stands there, and an action
+  nobody judged is `ask`.
+- **Every attribute is always there**, empty where it does not apply, because Cerbos
+  evaluates strictly and a rule on `app` would fail for a dataset.
+- **A client has a name only if the project declared it.** Anything else, `mb` too, is `""`:
+  a public client can say it is anybody.
+- **Kept answers cannot cross.** Each half is kept under its own exact question, and the
+  columns masked after both answers are part of the key of every kept result.
+- **A plan is not joined with a condition.** For a list Cerbos answers with a filter. A
+  ceiling that says yes leaves it as it is, and anything else, a condition included, lists
+  nothing. A project that meets this writes its rule on what the question holds.
+- **A project without the policy is refused** by `mb check`, and `mb upgrade` adds it, also
+  where somebody deleted it. To close, a project writes `EFFECT_DENY`.
+
+Scoped policies of Cerbos were considered: an action a scope does not mention falls back to
+its parent, and here forgetting must mean no. This stops being right if Cerbos gets a way to
+intersect two principals, or if a plan ever needs a condition of the ceiling.
 
 ## Cerbos keeps no decision log
 
