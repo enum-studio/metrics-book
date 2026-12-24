@@ -325,15 +325,20 @@ export function createAsk(deps: AskDependencies) {
   ): Promise<AskAnswer> {
     await mayAsk(principal, requestId, "ask");
     const question = readQuestion(body);
-    if (!asked.count(principal.id, QUESTIONS_A_MINUTE, 60_000))
+    if (!asked.count(principal.id, QUESTIONS_A_MINUTE, 60_000)) {
+      await record(principal, requestId, "ask", "deny", "rate_limited");
       throw new ServiceError(
         429,
         "rate_limited",
         "Rate limited. Retry after 60 s.",
         60,
       );
+    }
     const provider = deps.provider;
-    if (provider === null) return { outcome: "unavailable" };
+    if (provider === null) {
+      await record(principal, requestId, "ask", "allow", "unavailable");
+      return { outcome: "unavailable" };
+    }
 
     const seen = await view.metricsOf(principal, requestId);
     const { blocks, masking } = await view.blocksOf(principal, seen);

@@ -56,6 +56,7 @@ const SALES = "ecommerce_sales.total_net_sales_excl_vat";
 const COGS = "ecommerce_profit.total_cost_of_goods_sold_excl_vat";
 const ORDERS = "fct_orders_base__orders";
 const CHANNEL = `${ORDERS}.channel`;
+const COUNTRY_FIELD = `${ORDERS}.shipping_country_code`;
 /** A plain sum the row-plan proof accepts, unlike net sales. */
 const GROSS = "ecommerce_sales.total_gross_sales_excl_vat";
 const TAGGED = `${ORDERS}.customer_id`;
@@ -103,11 +104,19 @@ const catalogOf = (pages: CatalogPage[]): PageCatalog => ({
   record_types: [],
   connections: [],
   alert_rules: [],
+  // A name a person may type for a stored value.
+  value_names: [
+    {
+      field: COUNTRY_FIELD,
+      datasets: ["ecommerce_sales"],
+      names: { SE: "Sweden" },
+    },
+  ],
 });
 const PAGES = [page("sales/overview", "Sales overview", "everyone", SALES)];
 /** A reader of sales sees the markets their attribute names, and no other. */
 const COUNTRY: RowRule = {
-  field: `${ORDERS}.shipping_country_code`,
+  field: COUNTRY_FIELD,
   attribute: "markets",
   table: "marts.fct_orders_base__orders",
   column: "shipping_country_code",
@@ -300,7 +309,7 @@ resourcePolicy:
        attrs = attrs || $3::jsonb where id=$1`,
     [
       metric,
-      `**Read it by:** ${CHANNEL}, ${TAGGED}`,
+      `**Read it by:** ${CHANNEL}, ${TAGGED}, ${COUNTRY_FIELD}`,
       JSON.stringify({
         definition_text: "Net sales after discounts.",
         formula: HIDDEN.formula,
@@ -311,9 +320,15 @@ resourcePolicy:
   await migrator.query(
     `insert into catalog_node (id, kind, layer, name, label, attrs, dataset, datasets)
      values ($1,'dimension','semantic','channel','Channel','{}',null,'{ecommerce_sales}'),
-            ($2,'dimension','semantic','customer_id',$3,'{"policy_tags":["pii"]}',null,'{ecommerce_sales}')
+            ($2,'dimension','semantic','customer_id',$3,'{"policy_tags":["pii"]}',null,'{ecommerce_sales}'),
+            ($4,'dimension','semantic','shipping_country_code','Shipping country','{}',null,'{ecommerce_sales}')
      on conflict (id) do nothing`,
-    [`dimension:${CHANNEL}`, `dimension:${TAGGED}`, HIDDEN.label],
+    [
+      `dimension:${CHANNEL}`,
+      `dimension:${TAGGED}`,
+      HIDDEN.label,
+      `dimension:${COUNTRY_FIELD}`,
+    ],
   );
 
   serve = (chosen = PROVIDERS[0], pages = PAGES, rules = []) => {
@@ -374,7 +389,11 @@ afterAll(async () => {
     [before.id, before.label, before.description, before.attrs],
   );
   await migrator.query("delete from catalog_node where id = any($1::text[])", [
-    [`dimension:${CHANNEL}`, `dimension:${TAGGED}`],
+    [
+      `dimension:${CHANNEL}`,
+      `dimension:${TAGGED}`,
+      `dimension:${COUNTRY_FIELD}`,
+    ],
   ]);
   await fixture.close();
   cerbos.close();
@@ -559,7 +578,9 @@ describe("what a question carries", () => {
       expect(body).toContain("How much did we sell last month?");
       expect(body).toContain("Net sales");
       expect(body).toContain("Channel");
-      for (const held of [...Object.values(HIDDEN), me.id, me.email, "pii"])
+      // "Sweden" is a value's name, from the project's definitions.
+      const held_back = [me.id, me.email, "pii", "Sweden"];
+      for (const held of [...Object.values(HIDDEN), ...held_back])
         expect(body, `${provider} request holds ${held}`).not.toContain(held);
       expect(body).not.toContain("total_cost_of_goods_sold");
     },
@@ -612,6 +633,72 @@ describe("a metric the person may not have", () => {
       await tag(
         "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
       );
+    }
+  });
+});
+
+describe("a typed value", () => {
+  const scoped = (value: boolean) =>
+    migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}',to_jsonb($1::boolean)) where id='dataset:ecommerce_sales'",
+      [value],
+    );
+
+  /** One person's answer to a question that names this country. */
+  async function typed(built: Built, word: string) {
+    const cookie = await signIn(built, ["viewer"], { markets: ["DK"] });
+    reply = made(
+      { kind: "kpi_tiles", metrics: ["m1"] },
+      { values: [{ field: "f2", typed: word }] },
+    );
+    const got = await asked(built, cookie, `What did we sell in ${word}?`);
+    expect(sent.at(-1)?.body).toContain("f2 | Shipping country");
+    const me = z
+      .looseObject({ id: z.string() })
+      .parse(
+        await (
+          await from(built.app, `${API}/me`, { headers: { cookie } })
+        ).json(),
+      );
+    const applied = z
+      .looseObject({
+        values: z.array(z.looseObject({ value: z.string().nullable() })),
+      })
+      .parse(got).values[0]?.value;
+    // Without the id and the person's own word, what the answer says.
+    const said = JSON.stringify({ ...got, id: undefined }).replaceAll(
+      word,
+      "?",
+    );
+    return { applied, said, me: me.id };
+  }
+
+  it("that the reader may not see is answered as one that is not there", async () => {
+    // Without row rules both words name a value, so both are there to hide.
+    expect((await typed(claude, "SE")).applied).toBe("SE");
+    expect((await typed(claude, "Sweden")).applied).toBe("SE");
+    await scoped(true);
+    try {
+      const ruled = serve(PROVIDERS[0], PAGES, [COUNTRY]);
+      const own = await typed(ruled, "DK");
+      expect(own.applied).toBe("DK");
+      for (const [there, absent] of [
+        ["SE", "XX"],
+        ["Sweden", "Wakanda"],
+      ] as const) {
+        const hidden = await typed(ruled, there);
+        const nothing = await typed(ruled, absent);
+        expect(hidden.applied).toBeNull();
+        expect(hidden.said).toBe(nothing.said);
+      }
+      // The listing is a data request of theirs, audited as any query.
+      const { rows } = await migrator.query<{ n: number }>(
+        "select count(*)::int as n from audit_event where principal_id=$1 and action='query' and decision='allow'",
+        [own.me],
+      );
+      expect(rows[0]?.n).toBeGreaterThan(0);
+    } finally {
+      await scoped(false);
     }
   });
 });
@@ -824,6 +911,42 @@ describe("reading a new block", () => {
     });
     expect(response.status).toBe(400);
     expect(queried.length).toBe(queries);
+  });
+});
+
+describe("the audit of a question", () => {
+  it("says what was sent and how it came out, and what was turned away", async () => {
+    const cookie = await signIn(claude, ["viewer"]);
+    reply = made({ kind: "kpi_tiles", metrics: ["m1"] });
+    for (let asks = 0; asks < 5; asks++)
+      await asked(claude, cookie, "What did we sell?");
+    const sixth = await post(
+      claude,
+      "/ask",
+      { question: "What did we sell?" },
+      { cookie },
+    );
+    expect(sixth.status).toBe(429);
+    const me = z
+      .looseObject({ id: z.string() })
+      .parse(
+        await (
+          await from(claude.app, `${API}/me`, { headers: { cookie } })
+        ).json(),
+      );
+    const { rows } = await migrator.query<{
+      decision: string;
+      status: string;
+      n: number;
+    }>(
+      "select decision, status, count(*)::int as n from audit_event where principal_id=$1 and action='ask' group by 1, 2 order by 1, 2",
+      [me.id],
+    );
+    expect(rows).toEqual([
+      { decision: "allow", status: "made", n: 5 },
+      { decision: "allow", status: "sent", n: 5 },
+      { decision: "deny", status: "rate_limited", n: 1 },
+    ]);
   });
 });
 

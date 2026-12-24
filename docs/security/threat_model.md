@@ -14475,6 +14475,14 @@ access.
   answer is one this person's own filter lists or one the project names; a
   value in a selection sent by hand reaches a query only as an escaped literal
   or a filter value, as a page's does.
+- A typed value is matched by the api, never by the model. The project's value
+  names are matched only for a reader who holds a dataset of the field without
+  row rules; the rest is the list of the reader's own filter, read through the
+  query service with its Cerbos decision, row rules, masks and audit row. So a
+  value the reader may not see is answered as one that does not exist.
+- Audit: every question that reaches the model has an `ask` row before it
+  leaves and one with its outcome; a refusal and a rate limit have one too.
+  None holds the question.
 - Money: the call is held for before it is sent and settled whether or not the
   browser is still there. A refusal by the provider with a 4xx status releases
   the hold; every other failure keeps it, which counts as spent.
