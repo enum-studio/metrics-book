@@ -32,7 +32,7 @@ There is a database migration, which the api applies when it starts.
 
 **Fixed**
 
-- A chart's picture in a PowerPoint no longer shows the screen's controls, such as the metric tabs, the switch between chart and table and the download button. The chart takes their room, and the shown metric's name stands above it as text.
+- A chart in a PDF or a PowerPoint no longer shows the screen's controls, such as the metric tabs, the switch between chart and table and the download button. The chart takes their room, and the shown metric's name stands above it as text.
 
 ## 0.5.38 (2026-12-24)
 

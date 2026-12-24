@@ -1,4 +1,3 @@
-import { PicturedSlides } from "./blocks/block-image";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo } from "react";
 import { brandQuery } from "../shell/brand";
@@ -109,7 +108,8 @@ export function PagePreview({
       shown: page.filters,
     },
   );
-  const slides = parameters.exportFormat === "pptx";
+  const file =
+    parameters.exportFormat === "pdf" || parameters.exportFormat === "pptx";
   return (
     <PreviewFrame.Provider value="/report-preview-frame">
       <PreviewIdentity.Provider
@@ -119,8 +119,8 @@ export function PagePreview({
       >
         <PreviewProse.Provider value={names}>
           <main
-            // A slide's picture of a block has no control (print.css).
-            data-picture={slides ? "" : undefined}
+            // Nothing on paper or a slide can be pressed (print.css).
+            data-picture={file ? "" : undefined}
             className={`preview-sheet min-h-screen bg-surface text-ink ${
               // A block's picture has its margin in its own frame (print.css).
               parameters.block === undefined ? "p-6" : ""
@@ -128,18 +128,16 @@ export function PagePreview({
           >
             <PageReadContext.Provider value={readOptions}>
               <BlockChoicesContext.Provider value={choices}>
-                <PicturedSlides value={slides}>
-                  <PageContent
-                    blocks={blocks}
-                    exportFormat={parameters.exportFormat}
-                    // A picture draws its one block alone.
-                    only={only}
-                    pictureWidth={parameters.width}
-                    page={page}
-                    filters={filters}
-                    theme={parameters.theme}
-                  />
-                </PicturedSlides>
+                <PageContent
+                  blocks={blocks}
+                  exportFormat={parameters.exportFormat}
+                  // A picture draws its one block alone.
+                  only={only}
+                  pictureWidth={parameters.width}
+                  page={page}
+                  filters={filters}
+                  theme={parameters.theme}
+                />
               </BlockChoicesContext.Provider>
             </PageReadContext.Provider>
           </main>
