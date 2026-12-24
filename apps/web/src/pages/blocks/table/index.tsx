@@ -111,7 +111,7 @@ import { withTableSplit } from "../../filters";
 import { against, Change } from "./change";
 import { dateWords } from "../../../shell/dates";
 import { ActionDrawer } from "../records/action-drawer";
-import { loadedSince, rowFill } from "./row-fill";
+import { rowFill } from "./row-fill";
 import {
   ACTION_WORDS,
   type BlockAction,
@@ -355,10 +355,6 @@ function SplitTable({
     stale === undefined
       ? live
       : { ...live, data: stale.data, isPlaceholderData: true };
-  // When each answer was read: one kept over a newer read has no time of its own.
-  const readTimes = useRef(new WeakMap<object, number>());
-  if (live.data !== undefined && !live.isPlaceholderData)
-    readTimes.current.set(live.data, live.dataUpdatedAt);
   const declared = columnsOf(inputs, filters.comparison !== null).filter(
     (column) => privateViewer !== null || column.kind !== "record",
   );
@@ -611,8 +607,6 @@ function SplitTable({
     appVersion?: string;
     /** What the panel's fields start with from the row, taken at the press. */
     filled: Readonly<Record<string, string>>;
-    /** When the row's numbers were read. */
-    readAt: number | undefined;
   } | null>(null);
   const segments = inputsOf(inputs.segments);
   const mine = (row: TableRow) => {
@@ -1036,32 +1030,44 @@ function SplitTable({
     const buttons = actions.flatMap((entry) => {
       let pressed = text(row[key]);
       let appVersion: string | undefined;
-      if ("app" in entry.target) {
-        const press = appPress(entry);
-        if (press === null) return [];
-        // The value of `rows`, which `mb check` holds to the operation's entity:
-        // the table may read its rows by another key.
+      // What goes to an app or a connection leaves: never a key this reader
+      // may not see.
+      const { target } = entry;
+      if (!("records" in target)) {
         const rowsName = text(inputs.rows);
-        pressed = rowFilterValue(row[rowsName]);
-        const service =
-          entry.services?.[entry.target.app] ?? label(entry.target.app);
+        const press = "app" in target ? appPress(entry) : undefined;
+        if (press === null) return [];
+        const service = (
+          "app" in target
+            ? [target.app]
+            : "connections" in target
+              ? target.connections
+              : [target.connection]
+        )
+          .map((name) => entry.services?.[name] ?? label(name))
+          .join(" and ");
         const masked =
           answer.data.masked?.includes(rowsName) === true ||
           answer.data.masked?.includes(key) === true ||
           withheld(declared[0]) !== undefined;
-        if (masked || entry.target.key_held === true) {
+        if (masked || ("app" in target && target.key_held === true)) {
           said.set(
             masked ? "Key masked for you" : "Key may not be sent",
             `The key of this row may not be sent to ${service} for you.`,
           );
           return [];
         }
-        if (pressed === "") return [];
-        if ("why" in press) {
-          said.set(press.why, `${press.why}, so nothing is sent to it.`);
-          return [];
+        if (press !== undefined) {
+          // The value of `rows`, which `mb check` holds to the operation's
+          // entity: the table may read its rows by another key.
+          pressed = rowFilterValue(row[rowsName]);
+          if (pressed === "") return [];
+          if ("why" in press) {
+            said.set(press.why, `${press.why}, so nothing is sent to it.`);
+            return [];
+          }
+          appVersion = press.version;
         }
-        appVersion = press.version;
       }
       return [
         <button
@@ -1086,7 +1092,6 @@ function SplitTable({
                           withheld(column) !== undefined,
                       })
                     : {},
-                readAt: readTimes.current.get(answer.data),
               });
           }}
         >
@@ -2889,13 +2894,6 @@ function SplitTable({
               entityKey={action.key}
               appVersion={action.appVersion}
               filled={action.filled}
-              filledAsOf={
-                action.readAt !== undefined &&
-                Object.keys(action.filled).length > 0 &&
-                loadedSince(page?.data_freshness, action.readAt)
-                  ? action.readAt
-                  : undefined
-              }
               close={() => {
                 setAction(null);
               }}

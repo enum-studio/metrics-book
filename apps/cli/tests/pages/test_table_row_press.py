@@ -498,3 +498,170 @@ def test_a_metric_of_another_dataset_is_no_column_of_the_table(project: Path) ->
     write_fill(project, {ACTION: {"size": "web.number_of_partners"}}, columns=columns)
     [found] = refused(project)
     assert "is no column of this table" in str(found.rule)
+
+
+CONNECTED = [
+    {"target": {"connection": "crm", "operation": "hold_partner"}},
+    {"target": {"connection": "crm", "handler": HANDLED}},
+    {"target": {"connections": ["crm", "mail"], "handler": HANDLED}},
+    {"target": {"connection": "crm", "operation": "look_up"}, "does": "read"},
+]
+
+
+def write_connected(
+    root: Path,
+    changes: dict[str, Any],
+    rows: str | list[dict[str, str]] = ENTITY,
+    **more: Any,
+) -> None:
+    """A table that offers an action on a connection. A change to None leaves
+    that key out of the action's file."""
+    definition = {"label": "Hold partner", "entity": ENTITY} | changes
+    (root / f"actions/{HANDLED}.yml").write_text(
+        yaml.safe_dump({k: v for k, v in definition.items() if v is not None})
+    )
+    write_table(root, rows=rows, actions=[HANDLED], **more)
+
+
+# Another dimension of the key's model, as the template's add note names an order.
+NAMED = "partners.partner"
+
+
+@pytest.mark.parametrize("changes", CONNECTED)
+@pytest.mark.parametrize("entity", [ENTITY, NAMED])
+@pytest.mark.parametrize("rows", [ENTITY, "partner_id", "partners.country"])
+def test_a_connections_action_is_offered_where_the_key_is_the_primary_key(
+    project: Path, changes: dict[str, Any], entity: str, rows: str
+) -> None:
+    write_connected(project, {**changes, "entity": entity}, rows)
+    assert refused(project) == []
+
+
+def test_a_hidden_primary_key_offers_it_on_no_other_dimension(project: Path) -> None:
+    model = project / "semantic/models/partners.aml"
+    model.write_text(
+        model.read_text().replace(
+            "dimension partner_id { type: 'text' primary_key: true }",
+            "dimension partner_id { type: 'text' primary_key: true hidden: true }",
+        )
+    )
+    write_connected(project, {"entity": NAMED}, NAMED)
+    [found] = refused(project)
+    assert "hidden" in str(found.rule)
+    assert found.suggestion == (
+        f"Remove hidden: true from {ENTITY}, or remove {HANDLED} from actions"
+    )
+
+
+def test_a_drawn_table_is_not_held_to_the_key(project: Path) -> None:
+    write_connected(project, {}, "partners.country", draw="bars")
+    assert refused(project) == []
+
+
+def refused_on(root: Path, key: str) -> None:
+    [found] = refused(root)
+    assert found.value == HANDLED
+    assert found.field == "sections.0.blocks.0.table.actions.0"
+    for each in (HANDLED, key):
+        assert each in str(found.rule)
+    assert found.suggestion == f"Set rows: {key}, or remove {HANDLED} from actions"
+    with pytest.raises(RefusalError) as raised:
+        page_catalog_json(root)
+    assert codes.PAGES_APP_ACTION in {each.code for each in raised.value.refusals}
+
+
+@pytest.mark.parametrize("changes", CONNECTED)
+@pytest.mark.parametrize(
+    ("rows", "shown"),
+    [
+        ("visits.channel", "visits.channel"),
+        # The entity's own foreign key in another model.
+        ("visits.partner_id", "visits.partner_id"),
+        # A name without its model keys the table by itself.
+        ("country", "country"),
+        (SPLIT, "a list of dimensions"),
+    ],
+)
+def test_a_connections_action_is_refused_on_rows_with_another_key(
+    project: Path,
+    visits: None,
+    changes: dict[str, Any],
+    rows: str | list[dict[str, str]],
+    shown: str,
+) -> None:
+    write_connected(project, {**changes, "entity": NAMED}, rows)
+    [found] = refused(project)
+    for each in (NAMED, shown):
+        assert each in str(found.rule)
+    refused_on(project, ENTITY)
+
+
+LINKED = "markets/[market]"
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"link": LINKED},
+        {
+            "columns": [
+                {
+                    "dimension": "partners.account_manager",
+                    "key": "partners.country",
+                    "link": LINKED,
+                },
+                "number_of_partners",
+            ]
+        },
+        {"breakdown": NAMED},
+    ],
+)
+def test_a_table_keyed_by_its_rows_offers_it_only_on_the_primary_key(
+    project: Path, more: dict[str, Any]
+) -> None:
+    write_connected(project, CONNECTED[0], "partners.country", **more)
+    refused_on(project, ENTITY)
+
+
+def test_a_link_by_the_rows_own_name_leaves_the_primary_key(project: Path) -> None:
+    write_connected(
+        project, CONNECTED[0], "partners.country", link="countries/[country]"
+    )
+    assert refused(project) == []
+
+
+@pytest.mark.parametrize(
+    ("rows", "allowed"), [("notes.note", True), ("notes.author", False)]
+)
+def test_a_model_without_a_primary_key_offers_it_on_the_entitys_rows_alone(
+    project: Path, rows: str, allowed: bool
+) -> None:
+    model = project / "semantic/models/partners.aml"
+    model.write_text(
+        model.read_text().replace(
+            "Dataset sales { models: [partners] ",
+            "Model notes { dimension note { type: 'text' } "
+            "dimension author { type: 'text' } }\n"
+            "Dataset sales { models: [partners, notes] ",
+        )
+    )
+    write_connected(project, {**CONNECTED[0], "entity": "notes.note"}, rows)
+    if allowed:
+        assert refused(project) == []
+    else:
+        refused_on(project, "notes.note")
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {**CONNECTED[0], "does": "create"},
+        {**CONNECTED[3], "entity": None},
+        {**CONNECTED[0], "entity": None},
+    ],
+)
+def test_a_connections_action_from_nothing_or_without_an_entity_is_not_held(
+    project: Path, changes: dict[str, Any]
+) -> None:
+    write_connected(project, changes, "partners.country")
+    assert refused(project) == []
