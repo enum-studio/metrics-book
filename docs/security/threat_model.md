@@ -672,8 +672,11 @@ file and grants no read or write operation.
   screen when it was asked for. An export answer read for anyone else, or a
   file or job that names nobody, is neither offered nor saved, and what is
   held goes when a later answer in the tab names another person or the
-  signed-in account changes. Tests:
+  signed-in account changes. A block's picture is made the same way
+  (`apps/web/src/pages/blocks/block-image.tsx`): each of its answers must be
+  read for the person the page is drawn for, or nothing is saved. Tests:
   `apps/web/src/pages/export-menu-context.test.tsx`,
+  `apps/web/src/pages/blocks/download-menu.test.tsx`,
   `apps/web/src/pages/last-view_security_test.ts`,
   `apps/api/src/auth/impersonation_security_test.ts`.
   Beside them the tab keeps, in sessionStorage `mb-last-view`, the HTML of
