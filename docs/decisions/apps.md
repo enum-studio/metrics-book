@@ -101,7 +101,8 @@ accepts is checked and not run.
   name and knows no label. The page gets the labels from the shell, so nobody copies them
   into the app, where they would grow apart from the file.
 - **The vectors need no clock.** A good one lives until 2100, so a check in any language runs
-  them as they are. A check that also limits a token's whole life would refuse them. The
+  them as they are. A check that also limits a token's whole life would refuse them. Those
+  under `cookies` are judged by their age, so each names the time to set the clock to. The
   keys that signed them were thrown away. A token is stored in three parts, because secret
   scanners take a whole one for a leaked credential.
 - **The app's manifest names one `protected` address.** `mb apps verify` needs a route to
