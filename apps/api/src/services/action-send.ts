@@ -323,6 +323,15 @@ export function sendEffect(
     : "unknown";
 }
 
+/**
+ * Whether the record says that a command on a developer's machine made the call, for
+ * an app that runs there. Only that command writes `local`: the sender refuses every
+ * address that is not public, and a deployed stack has no such app.
+ */
+const localRun = z.object({
+  calls: z.array(z.object({ local: z.literal(true) })).min(1),
+});
+
 /** The writes of a run's record, by the connection that each went to. */
 function writesByConnection(run: unknown) {
   const record = recordedCalls.safeParse(run);
@@ -417,6 +426,11 @@ export const sendAnswer = z.object({
   requested_at: z.string(),
   started_at: z.string().nullable(),
   finished_at: z.string().nullable(),
+  /**
+   * Delivered on a developer's own machine to an app that runs there, and not by the
+   * sender. Its record is kept for 24 hours; after that nothing says so.
+   */
+  local: z.literal(true).optional(),
   /** What it gave back, by name, for 24 hours and only to whoever asked. */
   result: z.record(z.string(), z.json()).optional(),
   /** The result's columns a policy tag masks for this reader. */
@@ -495,6 +509,7 @@ export function sendStatus(
     requested_at: row.requested_at.toISOString(),
     started_at: row.started_at?.toISOString() ?? null,
     finished_at: row.finished_at?.toISOString() ?? null,
+    ...(localRun.safeParse(did.run).success && { local: true }),
   });
 }
 

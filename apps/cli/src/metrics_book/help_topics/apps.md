@@ -180,8 +180,9 @@ confirm: true
 - **What the app does:** check it with `operations` of `@metrics-book/app/server`, decide
   whether this person may touch this object, and handle each `id` once.
 - **What it answers:** 2xx is done and 4xx is a refusal. Anything else reads as unknown.
-- **Where it runs:** on public `https`. A press never reaches an app on
-  `http://<name>.localhost`. Try the operation there with `mb apps try`, below.
+- **Where it runs:** on public `https`. A stack's sender never reaches an app on
+  `http://<name>.localhost`. There `mb apps try <name> --queued` delivers what was
+  pressed, below.
 
 `mb help actions` says what else such an action takes.
 
@@ -532,8 +533,36 @@ mb apps try purchasing receive_order --object PO-1042 \
   then one good send twice with the same id, to be answered 2xx and the same both times.
 - It decides nothing about who may do it: `mb actions test` does.
 
-On a development stack the jobs worker starts no sender for actions, since it has no sender
-login. A press stays unsent, and the page says to use this command.
+### Deliver a press to an app on your machine
+
+A development stack starts no sender for actions, since it has no sender login, and a
+sender would not reach your machine. This delivers what was pressed there, until you stop
+it:
+
+```sh
+mb apps try purchasing --queued --watch \
+  --app purchasing=http://purchasing.localhost:5174 --json
+```
+
+Press an action of the app in the panel, and it ends as done in a moment, there and under
+Sent.
+
+- Without `--watch` it delivers what waits now and ends. It fails unless each send is done.
+  With `--watch --json` it prints one result document a line, for each send, with `ok`
+  false and its refusal where the send is not done. A watch that cannot ask what waits
+  asks again a few times, and then ends.
+- It works on the running `mb dev up` stack of this checkout alone, on a local Docker
+  engine, with the same key and to the same addresses as above.
+- The person, the object and the fields are the real ones, and so are the checks. The
+  database lets a send go once, as it does for the sender. A pause, a lost role or value,
+  or ten minutes of waiting end it unsent, as `not_sent`, and Sent says why.
+- `outcome` is `done` for a 2xx and `refused` for a 4xx. `unknown` is any other answer, or
+  none after the request left: look in the app before you press again. `not_reached` is an
+  app that does not run. None of them is sent again.
+- A send to a connection is never delivered by it. It says `left_waiting`, and the send
+  stays in the queue.
+- Sent says for a day that such a send was delivered on this computer and not by the
+  server.
 
 Cerbos decides with three policies: `app` (`open`), `app_permission` (`hold`) and
 `app_service` (`set_work`, `list_people`, `read`). A project from before them

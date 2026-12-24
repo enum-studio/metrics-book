@@ -15179,8 +15179,8 @@ sync lane signs and sends it. None of the three trusts the one before it for all
   its own app's key and no other. The api, the build and the feeds worker get none. `secrets.yml` takes the
   name only from an app that an action targets.
 - **Where it goes.** To the declared path at the origin of the file or of `APP_ORIGINS`,
-  through the send's guard: https, public addresses, no redirect. An app on a developer's
-  machine is never called. `PUBLIC_BASE_URL` and `APP_ORIGINS` reach the child in its
+  through the send's guard: https, public addresses, no redirect. The sender never calls an
+  app on a developer's machine; `mb apps try --queued` does, below. `PUBLIC_BASE_URL` and `APP_ORIGINS` reach the child in its
   request, which takes no other name. Neither is a secret.
 - **What comes back.** A status, mapped as for a connection. The app's own words are kept as
   for every action.
@@ -15204,6 +15204,44 @@ proxy, and refuses a `PUBLIC_BASE_URL` that is not on this machine. The person i
 (`mb-apps-try`). Neither the key nor a signature is in its output, also where the app's
 answer repeats one. Whoever can read `.env.local` can sign for that local app without it.
 
+**`mb apps try --queued`** is a second way out for a send a person pressed, on a development
+stack alone. The sender still refuses every address that is not public.
+
+- **Which stack.** The one of this checkout, by its Compose project name, on a Docker engine
+  behind a local Unix socket, which is pinned for the run. Its running `jobs` container must
+  hold `MB_DEV_STACK=1` and a loopback `PUBLIC_BASE_URL`. The address, the key and the stack
+  are all checked before a send is taken.
+- **Which sends.** Those whose action targets an operation of the named app. One for a
+  connection or another app is told of and left in the queue, until its grant runs out.
+- **Which rights.** Postgres has no port on the host and the sender's role has no login
+  there, so each step is one `psql` in the `postgres` container. It opens over the
+  container's socket as `postgres`, the superuser, as the healthcheck does. Its first
+  statement is `set session authorization sync_grant_consumer`, and it stops unless the
+  session then has that role, with no superuser right and no membership. Every statement
+  after that runs with the deployed sender's rights: the view of what waits, and the
+  functions to recover, ask for a release, take and finish. The statements are fixed text,
+  and values reach them as one base64 text, so none can undo the first one. No login,
+  password, grant or role is made or changed.
+- **Who decides.** `action_send_take`, as for the sender: an expired grant, a pause, a
+  suspended person and a lost role or value end the send with the same reasons, and an
+  action with a `policy:` waits for the api's release. What is signed and what the answer
+  means come from the sender's own functions (`metrics_book/project/action_sends.py`).
+- **Once.** The take is committed before the POST. A run that breaks off after it ends as
+  "nobody can tell", at once or by `action_send_recover` in the next run, and is never sent
+  again.
+- **What it says.** The record of the call holds `local: true`, and Sent says that the send
+  was delivered on this computer and not by the server. The record is kept for 24 hours.
+  After that the line says how the send ended and no longer how it travelled. A send with
+  no record of its call never has the mark: one whose run was killed after the take, or
+  stopped before it had ended the send, by Ctrl-C too, and one that
+  `action_send_recover` ended. Sent does not say that those went from this computer,
+  though the app may have had them. The app's answer is printed without the key or the
+  signature.
+
+Residual risk: whoever runs it can already use the local Docker engine, and so holds the
+whole development database. The dropped rights guard against a mistake in the command, not
+against that person: a session that began as the superuser could take them back.
+
 A development stack with no `SYNC_GRANT_DATABASE_URL`, no sync and no notification starts
 its jobs worker with no sender, so nothing an action sends leaves it. It is one only with
 both a loopback `PUBLIC_BASE_URL` and `MB_DEV_STACK=1`, which the dev overlay of `mb dev up`
@@ -15211,8 +15249,9 @@ alone sets: a deployed stack may have a loopback address, behind a tunnel. Every
 stack is held to the sender's startup checks.
 
 Proof: `services/app-actions_security_test.ts`, `access/page-catalog.test.ts`,
-`app_action_security_test.py` and `test_apps_try_security.py` (CLI),
-`app_action_lane_security_test.py` and `sync_dev_sender_security_test.py` (runner).
+`app_action_security_test.py`, `test_apps_try_security.py` and
+`apps_try_queued_security_test.py` (CLI), `app_action_lane_security_test.py`,
+`app_local_delivery_security_test.py` and `sync_dev_sender_security_test.py` (runner).
 
 ### The feeds an app gives back
 

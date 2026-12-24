@@ -70,17 +70,32 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         headers = {name.lower(): value for name, value in self.headers.items()}
         self.server.received.append((headers, body))
+        if self.server.mode == "trickles":
+            self.trickle()
+            return
         status, answer = self.answer(headers, body)
         self.send_response(status)
         if status == 302:
             self.send_header("Location", "http://192.0.2.1/elsewhere")
-        self.send_header("Content-Length", str(len(answer)))
+        missing = 8 if self.server.mode == "cut_short" else 0
+        self.send_header("Content-Length", str(len(answer) + missing))
         self.end_headers()
         self.wfile.write(answer)
 
+    def trickle(self) -> None:
+        """A header line at a time, each well inside the socket's own limit."""
+        try:
+            self.wfile.write(b"HTTP/1.1 200 OK\r\n")
+            for number in range(40):
+                time.sleep(0.05)
+                self.wfile.write(f"X-{number}: a\r\n".encode())
+            self.wfile.write(b"Content-Length: 0\r\n\r\n")
+        except OSError:
+            pass
+
     def answer(self, headers: dict[str, str], body: bytes) -> tuple[int, bytes]:
         mode = self.server.mode
-        if mode == "anything":
+        if mode in ("anything", "cut_short"):
             return 200, b"ok"
         if mode == "redirect":
             return 302, b""
@@ -240,6 +255,28 @@ def test_a_redirect_is_not_followed_and_is_not_done(root: Path, serve: Any) -> N
 
     assert cases(document) == {"signed": (302, False)}
     assert len(backend.received) == 1
+
+
+def test_an_answer_cut_off_before_its_length_is_no_answer(
+    root: Path, serve: Any
+) -> None:
+    backend = serve("cut_short")
+    document, _ = run(*SEND, "--app", backend.origin, exit_code=1)
+
+    [refusal] = document["refusals"]
+    assert refusal["code"] == codes.APPS_NOT_ANSWERING
+
+
+def test_an_app_that_trickles_is_cut_off_at_one_deadline(
+    root: Path, serve: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(try_operation, "_SECONDS", 0.3)
+    backend = serve("trickles")
+    document, _ = run(*SEND, "--app", backend.origin, exit_code=1)
+
+    [refusal] = document["refusals"]
+    assert refusal["code"] == codes.APPS_NOT_ANSWERING
+    assert "TimeoutError" in refusal["rule"]
 
 
 def test_no_output_holds_the_key_or_a_signature(root: Path, serve: Any) -> None:

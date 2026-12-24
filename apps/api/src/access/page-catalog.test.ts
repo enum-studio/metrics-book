@@ -905,13 +905,13 @@ it("loads a parent with its sub pages in tab order", () => {
   expect(catalog.pages[0]?.subpages).toEqual([byMarket, bridge]);
 });
 
-it("keeps a page's app layout, and knows no other", () => {
+it("keeps a page's layout by name, and refuses what is no name", () => {
   expect(
     loadPages([{ ...familyPage(profit), layout: "fill" }]).pages[0]?.layout,
   ).toBe("fill");
   expect(loadPages([familyPage(profit)]).pages[0]).not.toHaveProperty("layout");
   expect(() =>
-    loadPages([{ ...familyPage(profit), layout: "wide" }]),
+    loadPages([{ ...familyPage(profit), layout: "Not a name" }]),
   ).toThrow();
 });
 

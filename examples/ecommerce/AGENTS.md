@@ -236,10 +236,11 @@ fades, sizes or arranges what is on the page: the layout does that, or `draw:` o
 
 Every `mb` command takes `--json` and prints one document: `ok`, `changed`,
 `checks` (each with its measured number) and `refusals` (`code`, `field`,
-`value`, `rule`, `suggestion`). Match on the `code`. Nothing prompts. A command
-that writes project files takes `--dry-run` and prints the diff without writing.
-Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly. `mb --help
---json` lists every command, its flags and its refusal codes.
+`value`, `rule`, `suggestion`). A `--watch` prints one such document a line.
+Match on the `code`. Nothing prompts. A command that writes project files takes
+`--dry-run` and prints the diff without writing. Exit codes: 0 done, 1 refused
+or a check failed, 2 used wrongly. `mb --help --json` lists every command, its
+flags and its refusal codes.
 
 ### Standards
 

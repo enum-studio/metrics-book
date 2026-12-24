@@ -7,17 +7,20 @@ this machine alone, signs with the key of the development stack alone, and
 neither the key nor a signature is part of anything it returns."""
 
 import base64
+import contextlib
 import http.client
 import json
 import os
 import re
 import secrets
+import socket
+import threading
 import time
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from metrics_book.dev import DevError
 from metrics_book.dev.identity import derive_dev_identity
@@ -41,6 +44,8 @@ _ORIGIN = re.compile(
     r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.localhost)(?::(?P<port>[1-9][0-9]{0,4}))?"
 )
 _SIGNING_KEY = re.compile(r"whsec_[A-Za-z0-9+/]{32,}={0,2}")
+# The longest one POST may take once connected, its answer included. An app that
+# trickles must not hold a send past when the database's recovery ends it.
 _SECONDS = 10.0
 _ANSWER_BYTES = 32 * 1024
 _SHOWN = 2048
@@ -270,10 +275,33 @@ def signed(
             field="--field",
             exit_code=2,
         )
+    return sign(
+        operation,
+        signing_key,
+        body,
+        key=key,
+        fields=json.loads(fields),
+        send_id=send_id,
+        timestamp=timestamp,
+    )
+
+
+def sign(
+    operation: AppOperation,
+    signing_key: str,
+    body: bytes,
+    *,
+    key: str,
+    fields: Mapping[str, object],
+    send_id: str,
+    timestamp: int,
+) -> Signed:
+    """The body at the operation's path, with the sender's signature on it."""
     target, headers = operation.request(
         {operation.secret_names[0]: signing_key},
         body,
-        fields={**json.loads(fields), "entity_key": key},
+        # Last, so no typed field replaces the key that was authorised.
+        fields={**fields, "entity_key": key},
         send_id=send_id,
         timestamp=timestamp,
     )
@@ -296,17 +324,54 @@ def _silent(address: Address, reason: str) -> Exception:
     )
 
 
-def post(address: Address, request: Signed) -> Answer:
+@dataclass(frozen=True)
+class Exchange:
+    """How one POST ended, in the words the sender has for it."""
+
+    reason: Literal["ok", "http", "redirect", "network", "timeout", "too_large"]
+    status: int | None
+    elapsed_ms: int
+    # Writing the request began, so without an answer it may have arrived.
+    began: bool
+    body: bytes = field(default=b"", repr=False)
+    # The type of the error alone: a message could repeat what was sent.
+    error: str = ""
+
+
+def _cut(connected: socket.socket, late: threading.Event) -> None:
+    """Ends a read that waits, from the deadline's thread."""
+    late.set()
+    with contextlib.suppress(OSError):
+        connected.shutdown(socket.SHUT_RDWR)
+
+
+def exchange(address: Address, request: Signed, *, answer_bytes: int) -> Exchange:
     """One POST to this machine. http.client reads no proxy from the environment
     and follows no redirect."""
-    reason = "nothing listens there"
+    started = time.monotonic()
+    status: int | None = None
+    began = False
+    body = bytearray()
+
+    def ended(reason: Any, error: str = "") -> Exchange:
+        elapsed = int((time.monotonic() - started) * 1000)
+        return Exchange(
+            reason, status, elapsed, began, bytes(body[:answer_bytes]), error
+        )
+
     for host in address.hosts:
         connection = http.client.HTTPConnection(host, address.port, timeout=_SECONDS)
+        late = threading.Event()
+        deadline: threading.Timer | None = None
         try:
             try:
                 connection.connect()
             except OSError:
                 continue
+            # The socket's own limit starts over with every read.
+            deadline = threading.Timer(_SECONDS, _cut, (connection.sock, late))
+            deadline.daemon = True
+            deadline.start()
             connection.putrequest(
                 "POST", request.target, skip_host=True, skip_accept_encoding=True
             )
@@ -317,29 +382,50 @@ def post(address: Address, request: Signed) -> Answer:
                 ("Connection", "close"),
             ):
                 connection.putheader(name, value)
+            began = True
             connection.endheaders(request.body)
             response = connection.getresponse()
-            body = bytearray()
-            until = time.monotonic() + _SECONDS
-            while len(body) < _ANSWER_BYTES:
-                part = response.read1(_ANSWER_BYTES - len(body))
+            status = response.status
+            while not late.is_set() and len(body) <= answer_bytes:
+                part = response.read1(answer_bytes + 1 - len(body))
                 if not part:
                     break
                 body += part
-                if time.monotonic() > until:
-                    raise TimeoutError
-            return Answer(response.status, bytes(body))
+            # A cut socket reads as an answer that ended.
+            if late.is_set():
+                raise TimeoutError
+            # read1 says nothing where the connection closed short of Content-Length.
+            if len(body) <= answer_bytes and response.length not in (None, 0):
+                return ended("network", "IncompleteRead")
+            if 300 <= status < 400:
+                return ended("redirect")
+            if len(body) > answer_bytes:
+                return ended("too_large")
+            return ended("ok" if 200 <= status < 300 else "http")
+        except TimeoutError:
+            return ended("timeout", "TimeoutError")
         except (OSError, http.client.HTTPException) as error:
-            # The type alone: a message could repeat what was sent.
-            raise _silent(address, type(error).__name__) from None
+            if late.is_set():
+                return ended("timeout", "TimeoutError")
+            return ended("network", type(error).__name__)
         finally:
+            if deadline is not None:
+                deadline.cancel()
             connection.close()
-    raise _silent(address, reason)
+    return ended("network", "nothing listens there")
 
 
-def _shown(answer: Answer, signing_key: str, requests: Sequence[Signed]) -> str:
+def post(address: Address, request: Signed) -> Answer:
+    """What the app answered, or a refusal where nothing came back."""
+    made = exchange(address, request, answer_bytes=_ANSWER_BYTES)
+    if made.status is None or made.error:
+        raise _silent(address, made.error)
+    return Answer(made.status, made.body)
+
+
+def shown(body: bytes, signing_key: str, requests: Sequence[Signed]) -> str:
     """The app's answer, without the key or a signature where it repeats one."""
-    text = answer.body.decode("utf-8", "replace")
+    text = body.decode("utf-8", "replace")
     plain = signing_key.removeprefix("whsec_")
     hidden = [signing_key, plain, plain.rstrip("=")]
     for request in requests:
@@ -399,7 +485,7 @@ def try_operation(
                 "case": name,
                 "expected": expected,
                 "status": answer.status,
-                "answer": _shown(answer, signing_key, requests),
+                "answer": shown(answer.body, signing_key, requests),
                 "as_expected": 200 <= answer.status < 300
                 if expected == "2xx"
                 else 400 <= answer.status < 500,

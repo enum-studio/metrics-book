@@ -684,6 +684,9 @@ const receive = { name: "receive_order", key: "PO-1" };
 async function openThenPause() {
   await openAt("/apps/purchasing/orders", (client) => {
     client.setQueryData(shellQuery.queryKey, shellWith(USES));
+    // This client reads nothing by itself. The page reads the menu again once
+    // the app is stopped, as it does with the app's own client.
+    client.setQueryDefaults(shellQuery.queryKey, { enabled: true });
   });
   const state = { paused: false };
   const got = vi.spyOn(api, "GET").mockImplementation(((path: string) =>

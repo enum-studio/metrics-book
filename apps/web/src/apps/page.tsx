@@ -466,10 +466,9 @@ function SentPanel({
 }) {
   const send = useQuery(actionSendQuery(id));
   const state = sendState(send.data, false);
-  // A send goes to public https addresses alone, so one to an app on this
-  // machine never arrives. Only a development stack has such an app.
-  const unreachable =
-    localOrigin(app.origin) && (state === "waiting" || state === "failed");
+  // The server sends to public https addresses alone, so one to an app on this
+  // machine waits for its developer. Only a development stack has such an app.
+  const waitsHere = localOrigin(app.origin) && state === "waiting";
   return (
     <SideSheet
       label={label}
@@ -488,11 +487,11 @@ function SentPanel({
       }
     >
       <ActionSendStatus sendId={id} confirms rows={[["For", key]]} />
-      {unreachable && (
+      {waitsHere && (
         <p className="mt-5 break-words text-ink-secondary">
-          {app.label} runs on this computer, where a send never arrives: Metrics
-          Book sends to public https addresses only. If you build the app, try
-          the operation with <code>mb apps try {app.name}</code>.
+          {app.label} runs on this computer, where the server does not send. It
+          waits to be delivered from this computer, for ten minutes at most.
+          After that it ends, and nothing was sent.
         </p>
       )}
     </SideSheet>
