@@ -41,33 +41,47 @@ A refusal is JSON with one shape: `{"error", "message", "permission"}`, the last
 
 A page sends its token with every call of `mb.fetch`, and that is enough for most apps. Use a session only for an app that draws its pages on its server, or that has a sign-in of its own today: a link, a form, a picture and a download cannot carry a token. An app whose page asks for everything with `mb.fetch` needs none, and there a right that is taken away ends sooner, within 90 seconds instead of two minutes.
 
-Answer one path on the server:
+[The guide has such an app, whole](https://metricsbook.io/docs/guides/apps-with-a-backend/#when-your-server-draws-the-pages): the server on `node:http`, the page's script, and Express. In short, answer one path on the server:
 
 ```ts
 const { person, session } = metricsBook({ stack, origin });
 
-if (new URL(request.url).pathname === "/metrics-book/session")
-  return session(request);
+// `request` is a web Request, or Node's or Express's own. The answer is a web Response.
+if (pathname === "/metrics-book/session") return session(request);
 
 const who = await person(request); // the token, or the cookie: nothing else changes
 ```
 
-And start it in the page, before it shows anything:
+Write `who.id` into each page, or nothing where `person` refuses, and start the session in the page:
 
 ```ts
 const mb = connect({ stack: "https://metrics.example.com" });
-const { held } = await mb.session("/metrics-book/session").ready;
-document.body.hidden = false; // the server sends <body hidden>
+try {
+  const { held } = await mb.session("/metrics-book/session", {
+    drawnFor: document.body.dataset.person, // the server sends <body hidden data-person="...">
+  });
+  if (!held) await drawWithToken(); // this browser keeps no cookie here
+} catch (error) {
+  document.body.textContent = error.message; // and a button that loads the page again
+}
+document.body.hidden = false;
 ```
 
-The cookie `__Host-mb_app` is the newest token itself, so you keep no secret and no store. The page trades a new one every 45 seconds while it is open and in use. The person's permissions are always those of the newest token. The session ends within two minutes of the last one. It ends at once when the person signs out of Metrics Book, and at the next trade when they lose the app, are suspended or signed out elsewhere.
+The cookie `__Host-mb_app` is the newest token itself, so you keep no secret and no store. The page trades a new one every 45 seconds while it is open and in use. The person's permissions are always those of the newest token. Your server takes the cookie for 90 seconds after its token was made, by its own clock. So a right that is taken away works for two minutes at most, with a clock that is 30 seconds off either way. The session ends at once when the person signs out of Metrics Book, and at the next trade when they lose the app, are suspended or signed out elsewhere.
 
-- **Show nothing before `ready`.** The first page of a visit is drawn for nobody, so it is loaded again once when the cookie holds. A page drawn for the person who used this browser a minute ago is loaded again too. Send your pages with `Cache-Control: no-store`, so none is kept for the next person.
-- **`held` is false where the browser keeps no cookie in a frame.** Then go on with `mb.fetch`, which always sends the token.
+- **Answer a request without a person with a page that has the script,** and status 200. The first page of a visit is drawn for nobody, and is loaded again once when the cookie holds. A 401 in JSON or a redirect to a sign-in stops there.
+- **Show nothing before it resolves.** The page may be drawn for the person who used this browser a minute ago, or in another tab. `mb.session` compares `drawnFor` with the person in front of it: the same, and the page shows at once; another or nobody, and it is loaded again. Send your pages with `Cache-Control: no-store`, so none is kept for the next person.
+- **Say so when it rejects.** What may pass, such as your server not answering, is tried again for about 20 seconds first. Then nothing is shown unless you show it.
+- **Let Metrics Book alone frame your pages.** Send `Content-Security-Policy: frame-ancestors https://metrics.example.com` with each one. The cookie signs the person in inside any page that may frame yours, which could then draw something over your buttons.
+- **Send forms people type in with `mb.fetch`.** A form of the browser's own comes with the cookie, and when that is over, what was typed is lost.
+- **`held` is false where the browser keeps no cookie in a frame.** The page is then still the one for nobody: ask for it again with `mb.fetch`, which always sends the token, or say what to do. Where your app and Metrics Book are under one domain, browsers keep the cookie unless the person blocks all of them. Under two domains it takes Chrome or Edge 114, Firefox 141 or Safari 26.2, or later.
+- **Each page says where it is.** Call `mb.path(location.pathname + location.search)` as it loads, and answer `mb.on("path", ...)` by going there.
+- **Keep no session of your own beside it.** Find your own user by `who.id` on each request. A session of yours would keep a right that was taken away.
 - **Anything but GET and HEAD needs the page's own `Origin`** when it comes with the cookie. Browsers send it with `fetch` and with forms. A page with `Referrer-Policy: no-referrer` sends `null` with a form, which is refused. Pass the whole request to `person`: with its headers alone it counts as a change.
 - **Change nothing on a GET.** A page of another host of your domain can make the browser send one with the cookie.
+- **Run it on Node.** Bun strips characters around a cookie's name before this package sees them, so there a page of another host of your domain can plant a cookie that signs the browser in as someone else.
 - **Numbers need a new token.** `numbers.for(who)` reads with a token of the last minute, and the cookie's is often older: `ReadRefused` with `app_token_refused`. Ask for numbers in a call of `mb.fetch`.
-- **A view on a page has no session.** Its token is for that one view: use `mb.fetch` there.
+- **A view on a page has no session.** `mb.session` refuses there with `not_available` and leaves the app's cookie alone. Its token is for that one view: use `mb.fetch`.
 
 A token in the header always wins over the cookie. A request that brings the two of different people is refused.
 
@@ -253,7 +267,7 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.action(name, {key, fields})` | Runs a listed action on one object, on the person's own press. Without `key` for one that starts from nothing |
 | `mb.sent(id)` | Where the send stands that `mb.action` answered, and what it gave back |
 | `mb.token()` | The token itself, for a call `mb.fetch` cannot make |
-| `mb.session(path)` | Keeps the person signed in with a cookie, for an app that draws its pages on its server ([above](#keep-the-person-signed-in)). `ready` says whether this browser keeps it |
+| `mb.session(path, { drawnFor })` | Keeps the person signed in with a cookie, for an app that draws its pages on its server ([above](#keep-the-person-signed-in)). Resolves to `{ held }`: whether this browser keeps it |
 | `mb.on(name, listener)` | Later changes of `theme`, `path` and `permissions`, and `ended` when the person signs out or may no longer open the app. Returns the function that stops it |
 
 `labels` has each permission in the words of the app's file. A server's refusal names the permission as `edit_orders`: show the person `labels[body.permission]`, which they can ask an administrator for.
@@ -267,7 +281,8 @@ A refused call throws `CallRefused` with a `message` and a stable `code`:
 | `forbidden` | Not declared in the app's file, a wrong argument, or no press of the person's where one is needed |
 | `too_many_calls`, `rate_limited` | Too many calls at once, or tokens in this minute |
 | `app_changed` | Someone else signed in, or the app moved. Metrics Book loads the page again |
-| `ended`, `other_person` | For `session`: the person signed out while it started, or the page is still drawn for someone else after it was loaded again |
+| `ended`, `other_person` | For `session`: the person signed out while it started, or the page is still drawn for someone else, or for nobody, after it was loaded again |
+| `invalid_token`, `not_available` | For `session`: your own server refused the token, or the page is a view |
 | `app_not_found`, `unauthorized` | For a token: the person may no longer open the app, or is signed out |
 | `unauthenticated`, `query_failed` | For records: the person is signed out, or the read was refused |
 | `app_read_not_found`, `invalid_body`, `forbidden`, `rate_limited`, `unavailable` | For `read`: the file names no such read or the person lacks its permission, or the API's own refusal with its message |
@@ -314,7 +329,7 @@ await mb.height(Math.ceil(document.body.getBoundingClientRect().height));
 
 ## In another language
 
-`@metrics-book/app/vectors.json` holds public keys and tokens: some to accept and many to refuse, such as an expired one, one for another app and one with `alg: none`. Run your own check against it. Each token is its three `parts` joined with a dot. `cookies` is for an app that keeps a session: each is one request, with the clock it is judged by. The guide shows the whole check in Python.
+`@metrics-book/app/vectors.json` holds public keys and tokens: some to accept and many to refuse, such as an expired one, one for another app and one with `alg: none`. Run your own check against it. Each token is its three `parts` joined with a dot. `cookies` is for an app that keeps a session: each is one request, with its cookies and the clock it is judged by. The guide shows the whole check in Python.
 
 ## In the Metrics Book repository
 

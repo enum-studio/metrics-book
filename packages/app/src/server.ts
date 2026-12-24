@@ -64,8 +64,8 @@ export type {
 const CONTRACT = "trial-1";
 
 /**
- * The person in front of the app, as Metrics Book signed it a minute ago or less,
- * or two where the page keeps a session (`mb.session`).
+ * The person in front of the app, as Metrics Book signed it 90 seconds ago or less
+ * by this server's clock.
  */
 export type Person = {
   /** Stable: store this one. An email address and a name can change. */
@@ -134,9 +134,12 @@ const LEEWAY_SECONDS = 30;
 
 /** Holds the page's newest token. No page of another host can set a name of `__Host-`. */
 const COOKIE = "__Host-mb_app";
+/** Names the person a page knew, on its call that drops the cookie. */
+const KNOWN = "mb-person";
 /**
- * As the cookie a token is good for this long after it was made, and the leeway:
- * two minutes, which is how long a right that was taken away can still work.
+ * As the cookie a token is good for this long after it was made, as it is in the
+ * header. With a clock that is 30 seconds behind that is two minutes, which is how
+ * long a right that was taken away can still work.
  */
 const COOKIE_SECONDS = 90;
 
@@ -189,7 +192,9 @@ function bearer(request: WithHeaders): string {
 function cookie(request: WithHeaders): string | undefined {
   const [held, second] = (header(request, "cookie") ?? "")
     .split(";")
-    .map((each) => each.trim())
+    // Not trim(): it also strips characters a browser takes for part of a name, and
+    // a page of another host can set "\u00a0__Host-mb_app".
+    .map((each) => each.replace(/^[ \t]+|[ \t]+$/gu, ""))
     .filter((each) => each.startsWith(`${COOKIE}=`));
   if (second !== undefined) throw invalid("it came in two cookies");
   return held?.slice(COOKIE.length + 1);
@@ -298,9 +303,10 @@ export function metricsBook({
   ) => Promise<Response>;
   /**
    * Answers a whole request at the one path `mb.session` of the page is given: it
-   * trades a new token for the cookie, says whose the cookie is, and drops it.
+   * trades a new token for the cookie, says whose the cookie is, and drops it. It
+   * takes what `person` takes, and Node's own server writes the answer back itself.
    */
-  session: (request: Request) => Promise<Response>;
+  session: (request: WithHeaders) => Promise<Response>;
 } {
   const issuer = exactOrigin("stack", stack);
   const audience = exactOrigin("origin", origin);
@@ -319,16 +325,12 @@ export function metricsBook({
         : fetch(url, options),
   });
   /** The person of a token for exactly this use, and when it was made. */
-  const verify = async (
-    token: string,
-    use: string,
-    clockTolerance = LEEWAY_SECONDS,
-  ) => {
+  const verify = async (token: string, use: string) => {
     const { payload, protectedHeader } = await jwtVerify(token, keySet, {
       algorithms: ["EdDSA"],
       issuer,
       audience,
-      clockTolerance,
+      clockTolerance: LEEWAY_SECONDS,
       requiredClaims: ["iat", "exp", "jti"],
     }).catch((cause: unknown) => {
       // An error of the token has a code of its own. The plain one is the
@@ -372,15 +374,18 @@ export function metricsBook({
     if (typeof made !== "number") throw invalid('no "iat" claim');
     return Math.floor(Date.now() / 1000) - made;
   };
-  /** The person of the cookie: a token like any other, counted from when it was made. */
+  /** The person of the cookie: a token like any other, also held to when it was made. */
   const visitor = async (held: string) => {
-    const most = COOKIE_SECONDS + LEEWAY_SECONDS;
-    // Its own `exp` is a minute after it was made, so it is let past that far.
-    const found = await verify(held, "app", most - 60);
+    const found = await verify(held, "app");
     const seconds = age(found.made);
-    if (seconds >= most || seconds < -LEEWAY_SECONDS)
+    if (seconds >= COOKIE_SECONDS || seconds < -LEEWAY_SECONDS)
       throw invalid("the cookie was not renewed in time");
     return found;
+  };
+  /** The id of the cookie's person, or null without one. */
+  const holder = async (request: WithHeaders) => {
+    const held = cookie(request);
+    return held === undefined ? null : (await visitor(held)).who.id;
   };
   /**
    * The browser sends the cookie for a page of another host too, so the Origin
@@ -448,23 +453,25 @@ export function metricsBook({
       try {
         ownPage(request);
         switch (request.method) {
-          case "GET": {
-            const held = cookie(request);
-            return said(
-              held === undefined ? null : (await visitor(held)).who.id,
-            );
-          }
+          case "GET":
+            return said(await holder(request));
           case "POST": {
             // The token of this call alone: the cookie it replaces may be another's.
             const { who, token, made } = await verify(bearer(request), "app");
-            const left = COOKIE_SECONDS + LEEWAY_SECONDS - age(made);
-            return said(
-              who.id,
-              setCookie(token, Math.min(COOKIE_SECONDS, left)),
-            );
+            const left = Math.min(COOKIE_SECONDS, COOKIE_SECONDS - age(made));
+            return said(who.id, setCookie(token, Math.max(1, left)));
           }
-          case "DELETE":
-            return said(null, setCookie("", 0));
+          case "DELETE": {
+            // A tab left from before may not drop the cookie of who came after.
+            const known = header(request, KNOWN);
+            const now =
+              known === undefined
+                ? null
+                : await holder(request).catch(() => null);
+            return now === null || encodeURIComponent(now) === known
+              ? said(null, setCookie("", 0))
+              : said(now);
+          }
           default:
             return Response.json(
               { error: "invalid_request", message: "Use GET, POST or DELETE." },
