@@ -31,6 +31,13 @@ accepts is checked and not run.
   and the merged tree. `mb build` also looks at the folder on disk, because the image
   copies it. Any entry counts: a file, a link or a submodule. Only `apps/` and
   `handlers/` are treated so (`owners_when_present` in `definition-paths.json`).
+- **`mb upgrade` writes owners above a project's rules, and only for what it holds.** The
+  last match wins in `CODEOWNERS`, so a line added below could take a file from its
+  reviewer. The owner is that of the `/access/` rule, else of the `/.github/CODEOWNERS`
+  rule, and never a placeholder. With neither, nothing is written. A folder the project
+  lacks gets no line, so a project with syncs that has no apps keeps its activation.
+  `mb check` reports a missing owner of `apps/`, `handlers/` and `shell/` only. Stops
+  being right when GitHub gives an earlier rule precedence over a later one.
 - **A new folder's owner is one the protected branch already names.** Otherwise one
   change could add an app and name its author as the reviewer. The base must also own
   its `CODEOWNERS` file. A folder that the base holds without an owner counts as new.

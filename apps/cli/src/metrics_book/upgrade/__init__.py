@@ -29,7 +29,8 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.perf.format import format_rules, rules_path
 from metrics_book.project import FORMAT, ProjectError, find_root, parse_yaml
-from metrics_book.project.codeowners import WHEN_PRESENT, parse_ownership
+from metrics_book.project.codeowners import parse_ownership
+from metrics_book.secrets.stored import PLACEHOLDER_OWNERS
 from metrics_book.templates.lock import sha256
 from metrics_book.upgrade.changelog import (
     ChangelogEntry,
@@ -50,10 +51,17 @@ SECRET_POLICIES = (
     "access/policies/secret_readers.yaml",
     "access/tests/secret_test.yaml",
 )
-# A line in one of these can give a role a right or send a token somewhere
-# (docs/specs/2026-12-23-apps-and-their-contracts.md, D1). Their owner is merged
-# before the folder is, so it is added whether or not the folder is there.
-OWNED_BEFORE_USE = ("apps/", "handlers/", "actions/", "connections/")
+# What a change to can give a role a right, send a token somewhere or run for
+# everyone, so mb upgrade gives each one a project holds an owner.
+OWNED_WHEN_HELD = (
+    "apps/",
+    "handlers/",
+    "actions/",
+    "connections/",
+    "layouts/",
+    "shell/",
+    "styles.css",
+)
 MACRO_NAME = re.compile(r"{%[-+]?\s*macro\s+(\w+)")
 JINJA_COMMENT = re.compile(r"{#.*?#}", re.DOTALL)
 
@@ -166,38 +174,39 @@ def add_secret_policies(root: Path) -> tuple[str, ...]:
 
 
 def add_missing_owners(root: Path, owners: Path) -> None:
-    """Append an owner for each of those folders that has none, and for what
-    else mb check asks an owner for that the project holds. The owner is the one
-    access/ has, as a new file gives each path one. No line is changed or moved.
-    A file that cannot be read, and a path a line of its own already names, are
-    left to mb check: a later line would take the path over."""
+    """Give each of OWNED_WHEN_HELD that the project holds, and nothing owns, the
+    owner of /access/, or else of CODEOWNERS itself. The lines go above every
+    rule: the last match wins, so each rule of the file still decides what it
+    decided. A path with a line of its own is left alone, and with neither owner
+    or a file that cannot be read nothing is written."""
     content = owners.read_bytes()
     try:
         ownership = parse_ownership(content, ".github/CODEOWNERS")
     except RefusalError:
         return
+    own = {rule.pattern.strip("/"): rule.owners for rule in ownership.rules}
+    for path in ("access", ".github/CODEOWNERS"):
+        if reviewer := [o for o in own.get(path, ()) if o not in PLACEHOLDER_OWNERS]:
+            break
+    else:
+        return
     everyone = frozenset(owner for rule in ownership.rules for owner in rule.owners)
-    reviewer = " ".join(ownership.owners_for("access/roles.yml"))
-    held = (name for name in WHEN_PRESENT if (root / name).exists())
     lines = []
-    for name in dict.fromkeys((*OWNED_BEFORE_USE, *held)):
-        if any(
-            rule.pattern.lstrip("/").rstrip("/") == name.rstrip("/")
-            or rule.pattern.lstrip("/").startswith(name)
-            for rule in ownership.rules
-        ):
+    for name in OWNED_WHEN_HELD:
+        if name.rstrip("/") in own or not (root / name).exists():
             continue
         try:
             ownership.require_data_owners(everyone, (name,))
         except RefusalError:
-            lines.append(f"/{name} {reviewer or '@your-github-handle'}")
+            lines.append(f"/{name} {' '.join(reviewer)}")
     if not lines:
         return
+    rows = content.splitlines(keepends=True)
+    top = next(i for i, row in enumerate(rows) if not row.lstrip().startswith(b"#"))
     end = b"\r\n" if b"\r\n" in content else b"\n"
-    if content and not content.endswith(b"\n"):
-        content += end
-    added = ("# Added by mb upgrade: reviewed like access/.", *lines)
-    owners.write_bytes(content + b"".join(line.encode() + end for line in added))
+    added = ("# Added by mb upgrade, reviewed like access/. A later line wins.", *lines)
+    rows[top:top] = [line.encode() + end for line in added]
+    owners.write_bytes(b"".join(rows))
 
 
 def refuse_macro_conflicts(root: Path) -> None:

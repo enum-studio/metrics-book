@@ -9793,10 +9793,19 @@ Every check and `mb fmt` pass file operands after `--`, so a project file named
 like an option cannot end a check early or point a tool at a planted config
 (`conventions/conventions_check_security_test.py::test_option_like_file_names_cannot_skip_the_check`,
 `check/end_of_options_security_test.py`).
-`mb upgrade` changes no line of a project's existing CODEOWNERS. It appends
-owners, the ones `/access/` has, for `apps/`, `handlers/`, `actions/` and
-`connections/` where they have none, and for what else is owned once the project
-holds it (`upgrade/test_upgrade_command.py::test_upgrade_appends_the_owners_an_existing_file_lacks`).
+`mb upgrade` changes no line of a project's existing CODEOWNERS. It gives each of
+`apps/`, `handlers/`, `actions/`, `connections/`, `layouts/`, `shell/` and
+`styles.css` that the project holds and nobody owns the owner of the `/access/`
+rule, or else of the `/.github/CODEOWNERS` rule. It never writes a placeholder, and
+writes nothing when it knows neither. The lines go above every rule and the last
+match wins, so no file loses its reviewer
+(`upgrade/test_upgrade_command.py::test_upgrade_puts_missing_owners_above_every_rule`,
+`::test_upgrade_takes_no_path_from_its_reviewer`,
+`::test_upgrade_owns_no_folder_the_project_lacks`,
+`::test_upgrade_leaves_an_owner_file_it_has_nothing_to_add_to`).
+A folder that stays unowned is reported for `apps/`, `handlers/` and `shell/` only;
+without syncs no check asks for an owner of `actions/`, `connections/`, `layouts/`
+or `styles.css`.
 A project made before
 conventions existed has no owner for `/conventions.yml` or `/standards/` until a
 person adds one; `mb check --json` warns until then.

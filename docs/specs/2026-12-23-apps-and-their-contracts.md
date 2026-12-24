@@ -184,8 +184,9 @@ required. The rest is optional, so the smallest app is a dozen lines.
 A line in this folder can give a role a right, or send a person's token to a new
 address. So:
 
-- `mb upgrade` and `mb init` add owners for `/apps/`, `/handlers/`, `/actions/` and
-  `/connections/` to the project's `CODEOWNERS`. Today's file has none of the four.
+- `mb init` adds owners for `/apps/`, `/handlers/`, `/actions/` and `/connections/` to the
+  project's `CODEOWNERS`. `mb upgrade` adds them only for the folders a project holds, above
+  its rules ([decision](../decisions/apps.md)).
 - `mb check` refuses a project with files in `apps/` or `handlers/` and no owner for
   the folder. The owner of a new folder is one the protected branch already names.
 - Both folders join the definition digest, so a deploy knows they changed.
