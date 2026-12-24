@@ -36,7 +36,7 @@
 
 /* A block with no row of controls: just above its top right corner, left of
    where Add to Your space shows (space.css). */
-[data-block]:has(> .reach-corner) {
+[data-block]:has(> .reach-corner, > .block-titled > .reach-corner) {
   position: relative;
 }
 

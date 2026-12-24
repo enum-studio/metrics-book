@@ -14,7 +14,7 @@ import { visibleSections } from "./pages.js";
 import type { DatasetCatalog } from "./query.js";
 import type { PageHits } from "./search-pages.js";
 import type { SearchAnchor } from "./search-shapes.js";
-import { blockKey, blockKind, blockLabel } from "./space-blocks.js";
+import { addressKey, blockKind, blockLabel } from "./space-blocks.js";
 
 // Finds the chart or table a page already shows
 // (docs/specs/2026-12-23-questions-on-blocks.md, D4 and D5). All of it comes
@@ -352,7 +352,7 @@ function anchorOf(
     .join(", ");
   return {
     kind: "block",
-    id: `block:${page.path}/${place}-${blockKey(block).slice(0, 12)}`,
+    id: `block:${page.path}/${place}-${addressKey(block)}`,
     name: blockLabel(block, page.title, section),
     summary: (press?.text ?? questionsOf(about)[0] ?? measured).slice(
       0,

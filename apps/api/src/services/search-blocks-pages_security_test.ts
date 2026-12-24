@@ -20,6 +20,7 @@ import type { CatalogPage, PageCatalog } from "../access/page-catalog.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import { createRateLimiter } from "./rate-limit.js";
+import { createPageService } from "./pages.js";
 import { createSearchService } from "./search.js";
 
 // Blocks through the whole search, with Cerbos deciding the page and the
@@ -391,5 +392,74 @@ describe("a figure limited to a field the caller sees masked", () => {
     expect(await audited(viewer.id)).toEqual([
       { decision: "deny", reason: "unavailable", after: masked() },
     ]);
+  });
+});
+
+/** The page service over the same pages; only what a page's blocks need is real. */
+const serving = (pages: CatalogPage[]) =>
+  createPageService({
+    pages: {
+      shell: { groups: [], filters: [], exports: [], csv: true },
+      pages,
+      actions: [],
+      record_types: [],
+      goals: [],
+    } as unknown as PageCatalog,
+    pool: api,
+    authorizer: createAuthorizer(cerbosUrl()),
+    catalog: fixture.datasetCatalog,
+    catalogService: {
+      catalogTree: () => Promise.resolve({ domains: [] }),
+      pageMetricDescriptors: () => Promise.resolve({}),
+      drawnMetrics: () => Promise.resolve({}),
+      pageDescriptions: () => Promise.resolve({ metrics: {}, dimensions: {} }),
+      pageDataFreshness: () => Promise.resolve({}),
+    },
+    audit: createAuditLog(auditPool, api),
+    logger: { warn: () => undefined },
+  } as unknown as Parameters<typeof createPageService>[0]);
+
+describe("a block's key", () => {
+  // A key is a hash of the metrics a block names. A key of the whole block
+  // would let a reader test guesses about a metric they may not see.
+  it("is of the block as the reader gets it, the same in a hit and on the page", async () => {
+    const page = (hidden: string) =>
+      blockPage("sales/keys", "Keys", [
+        {
+          blocks: [
+            {
+              table: {
+                title: "Takings by channel",
+                rows: channel(),
+                columns: [
+                  netSales(),
+                  { dataset: fixture.finance, metric: hidden },
+                ],
+                dataset: fixture.sales,
+              },
+            },
+          ],
+        },
+      ]);
+    const keysFor = async (roles: string[], hidden: string) => {
+      const who = reader(roles);
+      const served = await serving([page(hidden)]).getPage(who, "sales/keys");
+      const { anchors } = await searching([page(hidden)]).search(who, {
+        query: "net sales channel",
+        kinds: ["block"],
+      });
+      const [key] = served.block_keys?.[0] ?? [];
+      expect(key).toMatch(/^[0-9a-f]{12}$/u);
+      expect(anchors.map(({ id }) => id)).toEqual([
+        `block:sales/keys/0.0-${key ?? ""}`,
+      ]);
+      return key;
+    };
+
+    const cut = await keysFor(["viewer"], "zephyr_margin");
+    expect(await keysFor(["viewer"], "another_margin")).toBe(cut);
+    const whole = await keysFor(["admin"], "zephyr_margin");
+    expect(whole).not.toBe(cut);
+    expect(await keysFor(["admin"], "another_margin")).not.toBe(whole);
   });
 });
