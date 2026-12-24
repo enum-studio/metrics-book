@@ -819,8 +819,9 @@ starts from:
   nobody has defined those. To get them, give it back as a feed.
 - **What the cells say.** While the app is asked they hold grey bars of the value's own
   width, so nothing moves. "None" stands only where the app answered that there is nothing
-  (a `null`). Where it said nothing of the row, or left the column out of it, the cell is
-  empty. A date is written as words, `29 Dec`, with its year when it is far off.
+  (a `null`). Where it said nothing of the row, left the column out of it or answered an empty
+  text, the cell is empty. A date is written as words, `29 Dec`, with its year when it is
+  far off, and a timestamp in the reader's own time.
 - **Parts a project can restyle.** `[data-mb-live]` is `source` (the app's line), `band`,
   `cell` or `tile` (`mb help styles`).
 - **A view is the app's page in a block,** in the frame of D11 with the bridge of D12. It gets
@@ -843,10 +844,12 @@ starts from:
 - **One side failing leaves the other.** After 10 seconds "Purchasing isn't answering"
   stands once in the band, with Try again, and its cells are empty. A tile says "Unknown". A
   view shrinks to one line with Try again. Try again anywhere asks again for every part of
-  that app on the page that did not answer.
+  that app on the page that did not answer, and Refresh for all of them. A press while a
+  call runs sends no second one.
 - **One line for what is left out.** A person without access sees no column, tile or view of
   the app, and one line under the first block that lost something: "What comes from
-  Purchasing is left out here: you don't have access to it."
+  Purchasing is left out here: you don't have access to it." Where the page still shows
+  something of that app, it starts "Some of what comes from Purchasing".
 - **Files, Present and assistants.** A PDF, a CSV, a scheduled message and `get_page` hold the
   governed part and say what is missing. A live answer has no place in a file that is read
   next week. Present shows it, since a person is there.

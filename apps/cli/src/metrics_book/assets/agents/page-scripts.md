@@ -57,7 +57,8 @@ From contract 1.8, a drawn table with `{from: <app>.<part>, column: <name>}` col
 data beside the metrics, for the first 200 rows it was given. Such a column has
 `name` `<app>.<part>.<column>`, `kind` `"live"`, `live` (the app's label),
 `heading`, `full_name`, `type` and, where declared, `unit`; a row holds its value
-under that `name`, null where the app has none. Draw the numbers first and listen
+under that `name`, null where the app has none, where it left the row or the column out
+and where the row has no key: the data does not tell these apart. Draw the numbers first and listen
 with `mb.onData(draw)`: the values arrive with a later answer, and a row holds no
 such key until then, nor while the app isn't answering. Say on the drawing that
 they are live and from that app. Under the drawing the page itself writes the app's
