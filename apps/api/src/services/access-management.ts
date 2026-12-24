@@ -9,6 +9,7 @@ import type { Principal } from "../access/principal.js";
 import { connectionEnded } from "../auth/revocation.js";
 import { ServiceError, notFound, unavailable } from "./query.js";
 import { passwordLinkIssuer } from "./password-links.js";
+import { createPauses, type Pausables } from "./access-pauses.js";
 
 const fields = grantShape.shape;
 export const accessChange = z
@@ -102,6 +103,23 @@ function databaseError(
     .safeParse(error);
   if (!parsed.success) return unavailable(error);
   const { code, constraint } = parsed.data;
+  // A NUL is a control character that Postgres refuses before any constraint.
+  if (
+    constraint === "paused_reason_check" ||
+    (resourceId === "pause" && code === "22021")
+  )
+    return new ServiceError(
+      400,
+      "invalid_body",
+      "The database refused this reason.",
+      undefined,
+      {
+        field: "reason",
+        rule: "one line of plain text, at most 200 characters",
+        suggestion:
+          "Use a short line, such as Looking into double orders, or leave it out.",
+      },
+    );
   if (constraint === "curation_person_check")
     return new ServiceError(
       403,
@@ -364,7 +382,9 @@ export function createPersonAccess(deps: {
       | "metric_read"
       | "metric_follows"
       | "person_title"
-      | "password_link",
+      | "password_link"
+      | "pauses"
+      | "pause",
     prepare: (person: Principal) => Input | Promise<Input>,
     work: (
       client: PoolClient,
@@ -386,6 +406,7 @@ export function createPersonAccess(deps: {
     const write = [
       "change",
       "password_link",
+      "pause",
       "curation_change",
       "metric_owner",
       "metric_follow",
@@ -611,10 +632,16 @@ export function createAccessManagement(
   deps: Parameters<typeof createPersonAccess>[0] & {
     /** Whether stack.yml declares password sign-in. */
     password?: boolean;
+    /** What the project declares that can be paused. */
+    pausable?: Pausables;
   },
 ) {
   const run = createPersonAccess(deps);
   return {
+    ...createPauses(
+      run,
+      deps.pausable ?? { apps: [], connections: [], actions: [] },
+    ),
     passwordLink: passwordLinkIssuer(run, {
       baseUrl: deps.baseUrl,
       password: deps.password === true,

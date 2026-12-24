@@ -53,6 +53,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.connection_not_yet` | current |
 | `actions.outcome_unknown` | current |
 | `actions.outside_within` | current |
+| `actions.paused` | current |
 | `actions.refused` | current |
 | `actions.press_id_required` | current |
 | `actions.press_reused` | current |
@@ -444,6 +445,7 @@ and add a line under Changes. Do not delete the row.
 | `access.password_no_assignment` | current |
 | `access.password_other_provider` | current |
 | `access.password_sign_in_off` | current |
+| `access.pause_not_found` | current |
 | `access.policies_overwrite` | current |
 | `access.policy_exists` | current |
 | `access.policy_name` | current |
@@ -1398,6 +1400,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   must list the action, and `secrets.yml` must name its signing key. `pages.app_action`
   added: a page block cannot offer an app's action yet. `apps.try_no_key`,
   `apps.try_not_local` and `apps.try_unexpected` added for `mb apps try`.
+- 2026-12-24: `access.pause_not_found` added for `mb access pause` and `resume`: the project
+  has no app or connection of that name. `actions.paused` added for `mb actions run` and
+  `show`: a person paused a connection the action uses.
 - 2026-12-23: `scenarios.failed`, `scenarios.wrong_reason`, `scenarios.missing`,
   `scenarios.unknown_name` and `scenarios.value_missing` added: `mb check` asks who may run
   a project's actions, from the tests in `tests/actions/` that say `who`. `mb actions test`

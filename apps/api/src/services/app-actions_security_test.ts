@@ -471,6 +471,7 @@ it("tells the shell the app an action is sent to, so its dialog can name it", ()
         { label: "Add a note", target: { records: "product_note" } },
       ],
     ]),
+    new Map(),
   );
   expect(shown.actions).toEqual([
     { name: "approve_order", label: "Approve order", to: "Purchasing" },

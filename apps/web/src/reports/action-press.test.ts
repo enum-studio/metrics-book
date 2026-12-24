@@ -129,3 +129,28 @@ it("adds nothing where a record write was not written", async () => {
   );
   expect(error).toMatchObject({ message: "Retry." });
 });
+
+it("tells a script that a connection is paused, and never by whom", async () => {
+  const paused = () =>
+    new ApiError(
+      409,
+      "actions.paused",
+      "Shop is paused by Example Admin, so nothing is sent to it.",
+    );
+  const said = "A connection this action uses is paused, so nothing is sent.";
+  // The second is a repeat of a save whose answer was lost.
+  wire.answers.push(
+    paused(),
+    new ApiError(502, "unknown", "No answer."),
+    paused(),
+  );
+  const told = async () => {
+    const error: unknown = await save({ entity_key: "P-9", fields: {} }).catch(
+      (reason: unknown) => reason,
+    );
+    return error instanceof Error ? error.message : error;
+  };
+  expect(await told()).toBe(said);
+  await told();
+  expect(await told()).toBe(`${said} ${MAYBE_GONE}`);
+});

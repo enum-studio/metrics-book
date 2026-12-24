@@ -14,6 +14,7 @@ import {
 } from "./action-decision.js";
 import { actionBinding } from "./action-send.js";
 import { totalsOfSend } from "./action-totals.js";
+import { actionConnections, pausedNames } from "./pauses.js";
 
 const SCAN_MS = 2000;
 /** An answer older than this is thrown away, and the sender asks again. */
@@ -91,7 +92,13 @@ export function createActionReleases(deps: ActionReleaseDeps) {
         };
   }
 
-  type Verdict = { reason?: string; dataset?: string; submitted?: Submitted };
+  type Verdict = {
+    reason?: string;
+    /** What it calls, where one of these is paused: it then ends as that. */
+    paused?: readonly string[];
+    dataset?: string;
+    submitted?: Submitted;
+  };
   /** The questions of the press, asked now. A reason is a no; it throws where nobody could say. */
   async function ask(send: Wanted, principal: Principal): Promise<Verdict> {
     if (principal.roles.length === 0) return { reason: "requester_gone" };
@@ -106,6 +113,9 @@ export function createActionReleases(deps: ActionReleaseDeps) {
       (action.starts_from === "nothing") !== (send.entity_key === null)
     )
       return { reason: "action_changed" };
+    const calls = actionConnections(action);
+    if ((await pausedNames(pool, calls)).size > 0)
+      return { reason: "paused", paused: calls };
     const { made } = await decision.admit(
       {
         principal,
@@ -151,7 +161,7 @@ export function createActionReleases(deps: ActionReleaseDeps) {
     const started = now();
     try {
       const principal = await requester(send);
-      const { reason, ...about } = await ask(send, principal);
+      const { reason, paused, ...about } = await ask(send, principal);
       if (now() - started > DECISION_MS) throw new Error("decided too late");
       const event = {
         principal,
@@ -163,7 +173,12 @@ export function createActionReleases(deps: ActionReleaseDeps) {
       // On record before it has any effect, as a press is.
       await deps.audit.record({
         ...event,
-        status: reason === undefined ? "released" : "access_changed",
+        status:
+          reason === undefined
+            ? "released"
+            : paused === undefined
+              ? "access_changed"
+              : "paused",
         ...(reason !== undefined && { reason }),
         ...about,
       });
@@ -172,8 +187,11 @@ export function createActionReleases(deps: ActionReleaseDeps) {
         .query<{ held: boolean }>(
           reason === undefined
             ? "select public.action_send_release($1,$2) as held"
-            : "select public.action_send_release_refuse($1,$2) as held",
-          [send.id, send.wanted],
+            : paused === undefined
+              ? "select public.action_send_release_refuse($1,$2) as held"
+              : // The database looks again, so a resume in between ends nothing.
+                "select public.action_send_pause($1,$2) as held",
+          [send.id, paused ?? send.wanted],
         )
         .catch(async (cause: unknown) => {
           // The row above says more than happened, so another says how it ended.

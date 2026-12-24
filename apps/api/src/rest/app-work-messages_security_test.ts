@@ -870,3 +870,28 @@ it("lets a person route each kind of work they may see, and names no other", asy
     "email",
   ]);
 });
+
+it("sends nothing about the work of an app that is paused before the message leaves", async () => {
+  const buyer = await person(["buyer"]);
+  await set("PO-1");
+  expect(await pending(buyer)).toBe(1);
+  try {
+    expect(
+      await deliver({
+        before: () =>
+          migrator.query(
+            "insert into paused(name,paused_by) values('purchasing','operator')",
+          ),
+      }),
+    ).toBeNull();
+  } finally {
+    await migrator.query("delete from paused where name='purchasing'");
+  }
+  // It was not sent and is not sent later; the piece itself still waits.
+  expect(await pending(buyer)).toBe(0);
+  expect(await take()).toBeNull();
+  const { rows } = await migrator.query(
+    "select ended_at from app_work where app='purchasing'",
+  );
+  expect(rows).toEqual([{ ended_at: null }]);
+});

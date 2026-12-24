@@ -12,7 +12,7 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 | Works now | Checked, but not run yet |
 |---|---|
 | The app's screens in the sidebar and on the home | An action that writes to the app (`operations`, `actions`) |
-| A token that says who the person is, what they may do and the `attributes` you list | Opening the app from a page (`opens`), and pausing an app |
+| A token that says who the person is, what they may do and the `attributes` you list | Opening the app from a page (`opens`) |
 | Governed numbers under `reads`, for the app's page and its server | |
 | [What waits for people](#tell-people-what-waits) (`work`): under Waiting for you on the inbox page and as a number beside the app's entry | |
 | The record types under `records` | |
@@ -20,6 +20,7 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 | Opening the pages under `links`, for a person who may see them | |
 | [Live columns and figures](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table or tiles (`provides`) | |
 | [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`) | |
+| Pausing the app for everyone at once, without a deployment: `mb access pause app purchasing` | |
 
 `mb apps show` marks the second column.
 

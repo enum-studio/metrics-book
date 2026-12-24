@@ -8,6 +8,7 @@ access.owner_cannot_query
 access.password_no_assignment
 access.password_other_provider
 access.password_sign_in_off
+access.pause_not_found
 access.person_required
 access.policies_overwrite
 access.policy_exists
@@ -51,6 +52,7 @@ actions.invalid
 actions.outcome_unknown
 actions.outside_within
 actions.owners_not_owned
+actions.paused
 actions.policy_invalid
 actions.policy_missing
 actions.policy_placeholder

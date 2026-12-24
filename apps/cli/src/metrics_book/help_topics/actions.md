@@ -422,6 +422,8 @@ row as they are by then. A limit that was lowered since the press ends it too, a
 one does not. If it is no longer allowed, the send fails as `access_changed`.
 When nobody can say, because the warehouse or Cerbos does not answer, it is asked again
 until the send is ten minutes old (`grant_expired`).
+While a connection of the action is paused, a press is refused (`actions.paused`) and a send
+that waited ends as `paused`, with nothing sent: `mb help connections`.
 An action without `policy` is decided as before.
 
 **Budgets sent together** are each asked about. `replace: true` (`mb budgets set --replace`)

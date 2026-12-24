@@ -93,8 +93,8 @@ live columns in a page's table and live figures in its tiles for `provides`, and
 views as blocks (`mb help mixing`); and `mb.can`, `mb.title`, `mb.path`,
 `mb.unsaved` and `mb.notice`; and `feeds`, from the app to a dataset. The app's server can
 set `work`, which the web app lists and counts, and read its people. An action can call the
-app's `operations`, and the page may ask for the listed `actions` with `mb.action`. Not yet:
-`opens`, and pausing an app.
+app's `operations`, and the page may ask for the listed `actions` with `mb.action`. A person
+can pause the app ("Stop it at once" below). Not yet: `opens`.
 
 ## A write that matters
 
@@ -418,6 +418,24 @@ Book, `aud` the app's origin, `use` `app` (`part:<name>` alone for a part under
 refuse, to test that with. The guide at
 [Apps with their own backend](https://metricsbook.io/docs/guides/apps-with-a-backend/)
 has the check in Python.
+
+## Stop it at once
+
+`mb access pause app purchasing` stops the app for everyone without a deployment, and
+`mb access resume app purchasing` starts it again. Both are access changes: a person's
+`access:write` login, and an agent runs them only when a person tells it to.
+`mb access pauses` lists what is paused, by whom, since when and why. `--reason "..."` says
+why, in one line of at most 200 characters, to those who manage access alone. Who may open the
+app reads in the navigation who paused it, by display name, and never an address or the
+reason. The app itself is told no name.
+
+While an app is paused it opens for nobody and its columns and views on our pages show
+nothing. Its server gets 409 `apps.paused` from the work, people and read routes, its work is
+not listed, counted or sent, and its feeds keep the last load. Nothing is deleted: open work
+is listed again when the app is resumed. A message that was due meanwhile is not sent later.
+A token given before the pause works for the rest of its minute, and what the app does in
+sessions of its own goes on. The metrics its service account may query as any account are not
+stopped: revoke its key for that.
 
 ## Run and check it
 

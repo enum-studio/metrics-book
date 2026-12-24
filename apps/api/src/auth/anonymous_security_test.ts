@@ -756,6 +756,8 @@ it("opens demo screens and me without granting access to settings data", async (
     { method: "DELETE", path: "/api/v1/settings/warehouse-resources" },
     { method: "DELETE", path: "/api/v1/admin/connections/sample" },
     { method: "POST", path: "/api/v1/admin/access/changes" },
+    { method: "PUT", path: "/api/v1/admin/access/pauses/app/purchasing" },
+    { method: "DELETE", path: "/api/v1/admin/access/pauses/app/purchasing" },
   ]) {
     expect(
       (await app.request(write.path, { method: write.method })).status,

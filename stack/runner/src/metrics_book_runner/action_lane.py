@@ -142,6 +142,16 @@ def deliver_pending(
         allowed = False
     except (ValueError, OSError, ProjectError):
         bound = None
+    if declared is not None and declared.handler is not None:
+        # The take asks only of the send's own connection. The others stand in the
+        # action's file, so one of them that is paused ends the send here, before
+        # its grant is spent.
+        held = connection.execute(
+            "select public.action_send_pause(%s,%s)",
+            (send_id, list(declared.connections)),
+        ).fetchone()
+        if held is not None and held[0] is True:
+            return False
     taken = connection.execute(
         "select id,requested_attributes from public.action_send_take(%s,%s,%s,%s,%s)",
         (
