@@ -42,7 +42,8 @@ import {
 } from "./address";
 import type { AppSend } from "./calls";
 import type { ShellApp } from "./contract";
-import { AppFrame, Later, Unconfirmed } from "./frame";
+import { AppFrame, Closed, Later, Unconfirmed } from "./frame";
+import { holdStopped, useHeldStop } from "./gate";
 import { showAppTitle } from "./title";
 import "../pages/fill-page.css";
 import "./apps.css";
@@ -292,6 +293,16 @@ function OpenApp({
     setAttempt((before) => before + 1);
     setState("shown");
   };
+  // What the api or the menu said of the app, while the menu is not read since.
+  const held = useHeldStop(client, app.name);
+  const readAgain = (then: "shown" | "refused") => {
+    setState("asking");
+    // A new frame, also where the menu comes before "asking" is drawn.
+    setAttempt((before) => before + 1);
+    void askAgain(client).then(() => {
+      setState((now) => (now === "asking" ? then : now));
+    });
+  };
 
   return (
     <Sheet wide>
@@ -314,7 +325,24 @@ function OpenApp({
           </div>
         </div>
         <div className="app-stage">
-          {state === "shown" ? (
+          {state === "asking" ? (
+            <div className="app-cover">
+              <Later>
+                <Loading what={app.label} />
+              </Later>
+            </div>
+          ) : held !== undefined ? (
+            <div className="app-cover">
+              <Closed
+                label={app.label}
+                why={held.why}
+                onRetry={() => {
+                  refusedFor.current = undefined;
+                  readAgain("shown");
+                }}
+              />
+            </div>
+          ) : state === "shown" ? (
             <AppFrame
               key={`${declared}\n${String(attempt)}`}
               app={app}
@@ -368,23 +396,22 @@ function OpenApp({
                   return;
                 }
                 refusedFor.current = declared;
-                setState("asking");
-                // A new frame, also where the menu comes before "asking" is drawn.
-                setAttempt((before) => before + 1);
-                void askAgain(client).then(() => {
-                  setState((now) => (now === "asking" ? "shown" : now));
-                });
+                readAgain("shown");
+              }}
+              onStopped={(why) => {
+                holdStopped(client, app.name, why);
+                setTitle("");
+                // The frame is gone, so there is nothing left to save.
+                setUnsaved(false);
+                // Said twice of one declaration ends as a token refused twice.
+                const again = refusedFor.current === declared;
+                refusedFor.current = declared;
+                readAgain(again ? "refused" : "shown");
               }}
             />
           ) : (
             <div className="app-cover">
-              {state === "asking" ? (
-                <Later>
-                  <Loading what={app.label} />
-                </Later>
-              ) : (
-                <Unconfirmed label={app.label} onRetry={retry} />
-              )}
+              <Unconfirmed label={app.label} onRetry={retry} />
             </div>
           )}
         </div>

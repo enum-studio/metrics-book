@@ -12,7 +12,7 @@ import { openBridge, type Bridge } from "./bridge";
 import type { Confirm } from "../reports/calls";
 import { answeredFor, appCalls, type AppSend } from "./calls";
 import type { ShellApp } from "./contract";
-import { appGate } from "./gate";
+import { appGate, type Stopped } from "./gate";
 import { framesBlocked, reloadOnce } from "./policy";
 import { tokenCall, type TokenFailure } from "./token";
 
@@ -96,6 +96,32 @@ export function Unconfirmed({
   );
 }
 
+/** The app was stopped, and the menu has not been read since: no frame. */
+export function Closed({
+  label,
+  why,
+  onRetry,
+}: {
+  label: string;
+  why: Stopped;
+  onRetry: () => void;
+}) {
+  return (
+    <AppState title={`${label} is closed`}>
+      <p className="page-note">
+        Metrics Book said{" "}
+        {why === "paused"
+          ? "this app is paused"
+          : "you may no longer open this app"}
+        , and has not checked again since. Try again in a moment.
+      </p>
+      <button type="button" className="mb-button mt-4" onClick={onRetry}>
+        Try again
+      </button>
+    </AppState>
+  );
+}
+
 /** The browser refused to draw the app, and a fresh document did not change that. */
 function Blocked({ label }: { label: string }) {
   return (
@@ -130,6 +156,8 @@ export type FrameEvents = {
   /** The api says the person holds something else than the screen was told. */
   onPermissions: () => void;
   onFailure: (failure: TokenFailure) => void;
+  /** The api or the menu says the app is paused or gone. */
+  onStopped: (why: Stopped) => void;
   /** The shell's own dialog, which every action of an app asks in. */
   confirm: Confirm;
   /** The app queued a send. */
@@ -278,11 +306,11 @@ export function AppFrame({
   const channel = useBridgedFrame(app, (send) => {
     let held: readonly string[] = app.permissions;
     const tell = () => latest.current.events;
-    // Paused or gone: nothing more is answered, and the menu is read again,
-    // which takes the frame away and says why.
-    const gate = appGate(app.name, answeredFor(person), () => {
+    // Paused or gone: nothing more is answered, the frame goes and the menu is
+    // read again, which says why.
+    const gate = appGate(app.name, answeredFor(person), (why) => {
       channel.bridge.current?.close();
-      tell().onFailure("changed");
+      tell().onStopped(why);
     });
     return {
       // Another document: what the one before it said of itself is gone.
@@ -346,8 +374,8 @@ export function AppFrame({
             tell().onPermissions();
           },
           onFailure: (failure) => {
-            if (failure === "paused") gate.stop("paused");
-            else tell().onFailure(failure);
+            if (failure === "changed") tell().onFailure(failure);
+            else gate.stop(failure);
           },
         }),
       }),

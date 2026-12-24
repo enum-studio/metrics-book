@@ -190,7 +190,8 @@ accepts is checked and not run.
 - **The frame's address stays in the page's policy.** The web app decides to show the pause, and
   a frame without a token shows nothing of ours. An open page is told by nobody, so the shell
   reads the menu before it answers `records`, `open` or `action`. It asks for no token there,
-  as each one writes an audit row.
+  as each one writes an audit row. What a tab has heard stands until it has read the menu again or is reloaded:
+  a failed read draws no frame and offers to try again.
 - **Its service account keeps its other rights.** A pause stops the app's own routes. The metrics
   it may query as any service account are stopped by revoking its key.
 - **`mb connections test`, `mb actions can` and `mb apps verify` still run.** A person runs them

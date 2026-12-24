@@ -15240,6 +15240,7 @@ stack alone. The sender still refuses every address that is not public.
   suspended person and a lost role or value end the send with the same reasons, and an
   action with a `policy:` waits for the api's release. What is signed and what the answer
   means come from the sender's own functions (`metrics_book/project/action_sends.py`).
+  An answer that ends before its headers have ended is no answer, as it is for the sender.
 - **Once.** The take is committed before the POST. A run that breaks off after it ends as
   "nobody can tell", at once or by `action_send_recover` in the next run, and is never sent
   again.
@@ -15265,7 +15266,8 @@ stack is held to the sender's startup checks.
 Proof: `services/app-actions_security_test.ts`, `access/page-catalog.test.ts`,
 `app_action_security_test.py`, `test_apps_try_security.py` and
 `apps_try_queued_security_test.py` (CLI), `app_action_lane_security_test.py`,
-`app_local_delivery_security_test.py` and `sync_dev_sender_security_test.py` (runner).
+`app_local_delivery_security_test.py` and `sync_dev_sender_security_test.py` (runner), and one
+press on a running development stack in `stack/e2e/test_app_press.py`.
 
 ### The feeds an app gives back
 
@@ -15505,7 +15507,12 @@ Residual risks:
 - A page open at the pause. The shell takes the frame away when a token or a read is refused
   with `apps.paused`, says that what was not saved in it is lost, and reads the menu before it answers `records`, `open` or `action`, for an
   action again after the person confirms. So nothing of the project is read, opened or sent
-  through the shell after the pause. Calls that do not read the menu (`sent`, `can`, `title`,
+  through the shell after the pause. Once the api or the menu has said paused or gone, the tab
+  draws no frame of the app, its own page or a view, until it has read the menu again, so a
+  failed read leaves it closed. "Gone" is the answer `app_not_found`; a refusal about one view
+  (`app_part_not_found`, `403`) reads the page again. A reload forgets what the tab heard: it
+  may draw a frame from the menu it kept until the new menu answers, and the api signs nothing
+  for it. Calls that do not read the menu (`sent`, `can`, `title`,
   `path`, `notice`, `unsaved`) are answered until the shell learns of it, `sent` with where the
   person's own send stands. A page that makes no call which tells the shell can stay on screen
   until the tab reads its menu again. It can talk to its own backend on Metrics Book's word for

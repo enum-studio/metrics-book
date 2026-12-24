@@ -37,6 +37,8 @@ MODULE_WAREHOUSES = {
     "duckdb_scale_test": ("duckdb",),
     "test_e2e_selection": ("duckdb",),
     "test_navigation_preview": ("duckdb",),
+    # No row of the warehouse stands behind an app's action.
+    "test_app_press": ("duckdb",),
 }
 
 # Main's modules in the order they run, cut in parts so each fits the check
@@ -201,6 +203,9 @@ GROUP_SECONDS = {
     # Planned, not measured: one stack, three rebuilds and four chains at scale
     # 0.01 with stored previews off, and 28 shots of the navigation.
     "test_navigation_preview": 1100,
+    # Planned, not measured: one stack that runs no chain, and six runs of
+    # mb apps try --queued.
+    "test_app_press": 500,
     # Observed: 1,651 s on the test VM at load 20, 12 December 2026, with three
     # chains at scale 0.01, two rollbacks and three golden captures; one capture
     # was cut since. The upgrade runs without its mb check --all.
@@ -248,6 +253,7 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "test_demo_project": ("stack/compose.yml", ()),
     "test_upgrade_from_wheel": ("apps/api/test/compose.yml", ()),
     "test_navigation_preview": (PROJECT_COMPOSE, ()),
+    "test_app_press": (PROJECT_COMPOSE, ()),
     "format_upgrade_duckdb": (PROJECT_COMPOSE, ()),
     # Each case builds on the shared testkit Postgres; no stack of its own.
     "test_own_source": None,

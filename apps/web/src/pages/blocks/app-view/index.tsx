@@ -6,6 +6,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -23,7 +24,15 @@ import { refreshMenu } from "../../../api/stale-menu";
 import { drawableOrigin } from "../../../apps/address";
 import { answeredFor } from "../../../apps/calls";
 import { BridgedIframe, Later, useBridgedFrame } from "../../../apps/frame";
-import { APP_PAUSED, appGate, type Stopped } from "../../../apps/gate";
+import {
+  APP_GONE,
+  APP_PAUSED,
+  appGate,
+  heldStop,
+  holdStopped,
+  useHeldStop,
+  type Stopped,
+} from "../../../apps/gate";
 import { pastArrival } from "../../../reports/calls";
 import { announce } from "../../../shell/announce";
 import { useVacant } from "../../../shell/states";
@@ -122,33 +131,70 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
   const viewing = useQuery({ ...viewingQueryReference, enabled: false }).data;
   // The menu as this tab holds it, and what this view has learnt since.
   const menu = useQuery({ ...shellQuery, enabled: false }).data;
+  const client = useQueryClient();
   const [stopped, setStopped] = useState<Stopped>();
+  const app = props.view.app;
+  const held = useHeldStop(client, app);
+  // What another view of the app heard closes this one too, while it stands.
+  if (held !== undefined && stopped === undefined) setStopped(held.why);
+  const stop = useCallback(
+    (why: Stopped) => {
+      holdStopped(client, app, why);
+      setStopped(why);
+    },
+    [client, app],
+  );
   if (me.data !== undefined && me.data.kind !== "person") return null;
   if (viewing !== undefined && viewing !== null) return null;
   const person = viewing === null ? me.data?.id : undefined;
+  const why = stopped ?? held?.why;
+  const listed = menu?.apps?.find(({ name }) => name === app);
+  // The menu lists an app by the decision that grants its views.
+  const unlisted = menu !== undefined && listed === undefined;
+  const gone = unlisted || why === "gone";
   const paused =
-    stopped === "paused" ||
-    menu?.apps?.find(({ name }) => name === props.view.app)?.paused !==
-      undefined;
-  // Left out, as a view the person may not see is: trying again changes nothing.
-  if (paused || stopped === "gone")
-    return said(
-      paused
-        ? `A view from ${props.view.label} is left out: its app is paused.`
-        : `A view from ${props.view.label} is left out: you can no longer open its app.`,
+    !unlisted && (why === "paused" || listed?.paused !== undefined);
+  // Left out, as a view the person may not see is. Trying again helps where
+  // the menu could not be read, or has been read since and has the app open.
+  if (paused || gone) {
+    const again =
+      held === undefined
+        ? listed !== undefined && listed.paused === undefined
+        : held.unread;
+    return (
+      <>
+        {said(
+          paused
+            ? `A view from ${props.view.label} is left out: its app is paused.`
+            : `A view from ${props.view.label} is left out: you can no longer open its app.`,
+        )}
+        {again && (
+          <button
+            type="button"
+            className="mb-button mt-2"
+            onClick={() => {
+              void refreshMenu(client).then(() => {
+                if (heldStop(client, app) !== undefined) return;
+                const found = client
+                  .getQueryData(shellQuery.queryKey)
+                  ?.apps?.find(({ name }) => name === app);
+                if (found !== undefined) setStopped(undefined);
+              });
+            }}
+          >
+            Try again
+          </button>
+        )}
+      </>
     );
+  }
   return (
     <div className="min-w-0">
       <h3 className="mb-2 font-medium text-ink">
         {props.view.label}{" "}
         <span className="text-meta font-normal text-ink-muted">live</span>
       </h3>
-      <ViewBox
-        key={person ?? ""}
-        person={person}
-        onStop={setStopped}
-        {...props}
-      />
+      <ViewBox key={person ?? ""} person={person} onStop={stop} {...props} />
     </div>
   );
 }
@@ -238,10 +284,15 @@ function ViewBox({
   });
   const refused = granted.error instanceof ApiError ? granted.error : null;
   const stale = refused !== null && [403, 404, 409].includes(refused.status);
-  const pausedNow = refused?.kind === APP_PAUSED;
+  const stoppedNow: Stopped | undefined =
+    refused?.kind === APP_PAUSED
+      ? "paused"
+      : refused?.kind === APP_GONE
+        ? "gone"
+        : undefined;
   useEffect(() => {
-    if (pausedNow) onStop("paused");
-  }, [pausedNow, onStop]);
+    if (stoppedNow !== undefined) onStop(stoppedNow);
+  }, [stoppedNow, onStop]);
   // The page's account of this reader is old: it is read again.
   useEffect(() => {
     if (!stale) return;

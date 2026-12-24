@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import h11
 import pytest
 from app_action_lane_security_test import (
     APP,
@@ -46,6 +47,8 @@ class Backend(ThreadingHTTPServer):
         self.status = 200
         # Bytes the answer's Content-Length promises and never sends.
         self.missing = 0
+        # What is written in place of an answer, before the connection closes.
+        self.cut: bytes | None = None
         self.received: list[tuple[str, dict[str, str], bytes]] = []
 
 
@@ -59,6 +62,9 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         headers = {name.lower(): value for name, value in self.headers.items()}
         self.server.received.append((self.path, headers, body))
+        if self.server.cut is not None:
+            self.wfile.write(self.server.cut)
+            return
         # An app that repeats what it was given.
         said = f"{SECRET} {headers['webhook-signature']}".encode()
         self.send_response(self.server.status)
@@ -202,6 +208,43 @@ def test_a_2xx_cut_off_before_its_length_is_nobody_can_tell(
     # Without the mark, Sent would read the 2xx as a part that was done.
     [call] = record(queue, send_id)["calls"]
     assert call["unclear"] is True
+
+
+# The status is a 2xx and a refusal: neither counts before its headers have ended.
+@pytest.mark.parametrize("status", ["200 OK", "409 Conflict"])
+@pytest.mark.parametrize(
+    "headers",
+    ["", "Content-Type: text/plain\r\n", "Content-Length: 0\r\nContent-Ty"],
+)
+def test_an_answer_cut_off_inside_its_headers_is_nobody_can_tell(
+    root: Path,
+    queue: Connection,
+    backend: Backend,
+    delivery: Delivery,
+    status: str,
+    headers: str,
+) -> None:
+    cut = f"HTTP/1.1 {status}\r\n{headers}".encode()
+    # The deployed sender reads with h11, which has no answer in these bytes.
+    sender = h11.Connection(h11.CLIENT)
+    sender.send(h11.Request(method="POST", target="/", headers=[("Host", "app.test")]))
+    sender.send(h11.EndOfMessage())
+    sender.receive_data(cut)
+    assert sender.next_event() is h11.NEED_DATA
+    sender.receive_data(b"")
+    with pytest.raises(h11.RemoteProtocolError):
+        sender.next_event()
+
+    backend.cut = cut
+    send_id = enqueue(queue, root)
+    [made] = delivery.round().ended
+
+    assert (made["outcome"], made["status"]) == ("unknown", None)
+    assert ended(queue, send_id) == ("failed", "sender_failed")
+    [call] = record(queue, send_id)["calls"]
+    assert (call["status"], call["started"]) == (None, True)
+    assert delivery.round().ended == ()
+    assert len(backend.received) == 1
 
 
 def test_an_app_that_does_not_run_is_said_to_be_not_reached(
