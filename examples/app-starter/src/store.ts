@@ -1,55 +1,111 @@
 import { DatabaseSync } from "node:sqlite";
-import type { OperationStore } from "@metrics-book/app/server";
+import type { OperationAnswer } from "@metrics-book/app/server";
+import { firstOrders } from "./catalog.ts";
+import type { Order } from "./orders.ts";
+
+/** An answer to a call, and what it changes, saved in one transaction with its id. */
+export type Answer = OperationAnswer & { write?: () => void };
 
 /**
- * What this app keeps: which orders were received, and which of Metrics Book's
- * calls it has carried out. Both are in one database, so a call's change and its
- * id are saved together or not at all. `file` is a path, or ":memory:".
+ * What this app keeps: the orders, the names of who used it, and which of
+ * Metrics Book's calls it has carried out. All in one database, so a call's
+ * change and its id are saved together or not at all. `file` is a path, or
+ * ":memory:".
  */
-export function openStore(file: string) {
+export function openStore(file: string, now: () => number) {
   const database = new DatabaseSync(file);
   database.exec(
-    "CREATE TABLE IF NOT EXISTS received (order_id INTEGER PRIMARY KEY, change INTEGER NOT NULL);" +
+    "CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, change INTEGER NOT NULL, doc TEXT NOT NULL);" +
+      "CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT NOT NULL);" +
       "CREATE TABLE IF NOT EXISTS handled (id TEXT PRIMARY KEY, answer TEXT NOT NULL)",
   );
-  const once: OperationStore<void>["once"] = (id, change) => {
+  const transaction = <T>(run: () => T): T => {
     database.exec("BEGIN IMMEDIATE");
     try {
-      const kept = database
-        .prepare("SELECT answer FROM handled WHERE id = ?")
-        .get(id);
-      const answer =
-        kept === undefined
-          ? change()
-          : (JSON.parse(String(kept.answer)) as ReturnType<typeof change>);
-      if (kept === undefined)
-        database
-          .prepare("INSERT INTO handled VALUES (?, ?)")
-          .run(id, JSON.stringify(answer));
+      const result = run();
       database.exec("COMMIT");
-      return answer;
+      return result;
     } catch (error) {
       database.exec("ROLLBACK");
       throw error;
     }
   };
+  const save = (order: Order) => {
+    database
+      .prepare(
+        "INSERT INTO orders SELECT ?, COALESCE(MAX(change), 0) + 1, ? FROM orders WHERE true " +
+          "ON CONFLICT (id) DO UPDATE SET change = excluded.change, doc = excluded.doc",
+      )
+      .run(order.id, JSON.stringify(order));
+  };
+  const read = (row: Record<string, unknown>): Order => ({
+    ...(JSON.parse(String(row.doc)) as Order),
+    change: Number(row.change),
+  });
+  if (database.prepare("SELECT 1 FROM orders LIMIT 1").get() === undefined)
+    transaction(() => firstOrders(now()).forEach(save));
+
+  const kept = (id: string): OperationAnswer | undefined => {
+    const row = database
+      .prepare("SELECT answer FROM handled WHERE id = ?")
+      .get(id);
+    return row && (JSON.parse(String(row.answer)) as OperationAnswer);
+  };
+  /**
+   * The store of `operations`. A change may first ask somebody else, so it gives
+   * back what to write, and that runs here with the id. An answer of 500 or more
+   * says that nobody can tell, and is not kept: the same call may try again.
+   */
+  const once = (
+    id: string,
+    change: () => Answer | Promise<Answer>,
+  ): OperationAnswer | Promise<OperationAnswer> => {
+    const before = kept(id);
+    if (before) return before;
+    const finish = ({ write, ...answer }: Answer) =>
+      transaction(() => {
+        const meanwhile = kept(id);
+        if (meanwhile) return meanwhile;
+        write?.();
+        if ((answer.status ?? 200) < 500)
+          database
+            .prepare("INSERT INTO handled VALUES (?, ?)")
+            .run(id, JSON.stringify(answer));
+        return answer;
+      });
+    const made = change();
+    return made instanceof Promise ? made.then(finish) : finish(made);
+  };
   return {
     once,
-    /** The change number of each received order, by the order's id. */
-    received: (): ReadonlyMap<number, number> =>
-      new Map(
-        database
-          .prepare("SELECT order_id, change FROM received")
-          .all()
-          .map((row) => [Number(row.order_id), Number(row.change)]),
-      ),
-    /** Marks an order as received, with a change number above `above` and every other. */
-    receive(order: number, above: number) {
-      database
+    save,
+    all: (): Order[] =>
+      database.prepare("SELECT change, doc FROM orders").all().map(read),
+    order(id: string): Order | undefined {
+      const row = database
+        .prepare("SELECT change, doc FROM orders WHERE id = ?")
+        .get(id);
+      return row && read(row);
+    },
+    nextId(): string {
+      const row = database
         .prepare(
-          "INSERT INTO received SELECT ?, COALESCE(MAX(change), ?) + 1 FROM received",
+          "SELECT MAX(CAST(SUBSTR(id, 4) AS INTEGER)) AS top FROM orders",
         )
-        .run(order, above);
+        .get();
+      return `PO-${String(Number(row?.top ?? 1000) + 1)}`;
+    },
+    meet(id: string, name: string) {
+      database
+        .prepare("INSERT OR REPLACE INTO people VALUES (?, ?)")
+        .run(id, name);
+    },
+    nameOf(id: string): string | undefined {
+      const row = database
+        .prepare("SELECT name FROM people WHERE id = ?")
+        .get(id);
+      return row && String(row.name);
     },
   };
 }
+export type Store = ReturnType<typeof openStore>;

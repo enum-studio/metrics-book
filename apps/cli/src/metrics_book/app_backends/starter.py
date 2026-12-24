@@ -1,4 +1,4 @@
-"""`mb apps new`: the file that declares an app, the file of its action, and the
+"""`mb apps new`: the file that declares an app, the files of its actions, and the
 starter it can begin as (examples/app-starter), with the app's own name in place of
 the example's."""
 
@@ -31,7 +31,8 @@ from metrics_book.project.app_files import (
 )
 
 DECLARATION = "project/apps/app_starter.yml"
-ACTION = "project/actions/app_starter_receive_order.yml"
+# One action for each operation of the example, by the operation's name.
+OPERATIONS = ("receive_order", "send_order")
 CODEOWNERS = "project/CODEOWNERS"
 EXAMPLE_ORIGIN = "https://app-starter.example.com"
 EXAMPLE_OWNER = "owner@example.com"
@@ -51,7 +52,8 @@ SECRETS = "secrets.yml"
 class NewApp:
     name: str
     declaration: str
-    action: str
+    # The text of each action, by its path in the project.
+    actions: dict[str, str]
     owner_lines: tuple[str, ...]
     starter: dict[str, bytes]
     # As they were given, for the file to be read back against.
@@ -59,13 +61,9 @@ class NewApp:
     owner: str | None = None
 
     @property
-    def action_name(self) -> str:
-        """The action the app's file lists, for its one operation."""
-        return f"{self.name}_receive_order"
-
-    @property
-    def action_path(self) -> str:
-        return f"actions/{self.action_name}.yml"
+    def action_names(self) -> tuple[str, ...]:
+        """The actions the app's file lists, one for each operation."""
+        return tuple(Path(path).stem for path in self.actions)
 
 
 def host_label(name: str) -> str:
@@ -128,8 +126,13 @@ def new_app(name: str, *, origin: str | None, owner: str | None) -> NewApp:
         if not each.startswith("project/")
     }
     lines = tuple(line for line in _source(CODEOWNERS).splitlines() if line)
-    action = named(_source(ACTION))
-    return NewApp(name, declaration, action, lines, starter, origin, owner)
+    actions = {
+        f"actions/{name}_{each}.yml": named(
+            _source(f"project/actions/app_starter_{each}.yml")
+        )
+        for each in OPERATIONS
+    }
+    return NewApp(name, declaration, actions, lines, starter, origin, owner)
 
 
 def feed_secret(name: str) -> str:
@@ -223,16 +226,17 @@ def _check(root: Path, app: NewApp) -> None:
             value=app.name,
             suggestion=f"Change {relative}, or give the new app another name.",
         )
-    action = root / app.action_path
-    if action.exists() or action.is_symlink():
-        raise refuse(
-            codes.APPS_EXISTS,
-            f"{app.action_path} is there already, and is not written over",
-            field="name",
-            value=app.name,
-            suggestion=f"Move {app.action_path} away, or give the new app another "
-            "name.",
-        )
+    for action_path in app.actions:
+        action = root / action_path
+        if action.exists() or action.is_symlink():
+            raise refuse(
+                codes.APPS_EXISTS,
+                f"{action_path} is there already, and is not written over",
+                field="name",
+                value=app.name,
+                suggestion=f"Move {action_path} away, or give the new app another "
+                "name.",
+            )
     try:
         document = parse_yaml(relative, app.declaration)
         validate(relative, document, SCHEMA)
@@ -266,11 +270,13 @@ def _check(root: Path, app: NewApp) -> None:
             each.suggestion,
         )
         for each in app_file_problems(root, (*existing, made), ())
-        # The names it asks for, a secret's and its action's, are written with it.
+        # The names it asks for, a secret's and its actions', are written with it.
         if each.path == path
         and each.severity == "error"
         and each.code != codes.APPS_SECRET_MISSING
-        and (each.code, each.value) != (codes.APPS_UNKNOWN_ACTION, app.action_name)
+        and not (
+            each.code == codes.APPS_UNKNOWN_ACTION and each.value in app.action_names
+        )
     ]
     if refusals:
         raise RefusalError(refusals)
@@ -318,7 +324,7 @@ def write_app(
         _check_folder(root, folder, app.name)
     project = {
         f"{FOLDER}/{app.name}.yml": app.declaration.encode(),
-        app.action_path: app.action.encode(),
+        **{path: text.encode() for path, text in app.actions.items()},
     }
     before = {}
     if (secret := _secrets_with(root, app.name)) is not None:

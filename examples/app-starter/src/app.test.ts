@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { createApp } from "./app.ts";
 import { readConfig } from "./config.ts";
 import { MAX_BODY_BYTES, nodeListener } from "./node.ts";
+import { pretendSupplier } from "./pretend-supplier.ts";
 
 // The app as it runs, at the address the package's test tokens were made for.
 // Its keys are the package's public ones and one made for this run, served the
@@ -28,6 +29,11 @@ let keysAt: string;
 const FEED_TOKEN = "synthetic-feed-token";
 const SIGNING = Buffer.from("synthetic-signing-key-of-32-byte");
 const SIGNING_KEY = `whsec_${SIGNING.toString("base64")}`;
+const SUPPLIER_TOKEN = "synthetic-supplier-token";
+/** The time of the app and its supplier: a test moves it on and never sleeps. */
+let clock = Date.parse("2027-01-04T09:00:00Z");
+const now = () => clock;
+let supplierAt: string;
 beforeAll(async () => {
   const keys = [
     ...vectors.keys.keys,
@@ -43,8 +49,11 @@ beforeAll(async () => {
   });
   keysAt = `${address}/keys`;
 });
-const started = (database?: string) =>
+const started = (database?: string, supplierUrl = supplierAt) =>
   createApp({
+    supplierUrl,
+    supplierToken: SUPPLIER_TOKEN,
+    now,
     stack: vectors.stack,
     origin: vectors.origin,
     keys: keysAt,
@@ -52,8 +61,15 @@ const started = (database?: string) =>
     signingKey: SIGNING_KEY,
     database,
   });
-// A test that marks an order as received changes it for that test alone.
-beforeEach(() => {
+// A test that sends or receives an order changes it for that test alone.
+// A supplier of its own too, since it remembers each key it was given.
+beforeEach(async () => {
+  supplierAt = await listening(
+    nodeListener(
+      pretendSupplier({ token: SUPPLIER_TOKEN, now }),
+      "http://127.0.0.1",
+    ),
+  );
   app = started();
 });
 afterAll(() => {
@@ -98,41 +114,51 @@ const ask = (path: string, token?: string, method = "GET") => {
   if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
   return app(new Request(`${vectors.origin}${path}`, { method, headers }));
 };
-/** A call of the operation, signed as Metrics Book signs it. */
-function call(key: string, id = "send-1", changed: object = {}) {
+/** A call of an operation, signed as Metrics Book signs it. */
+function call(
+  key: string,
+  id = "send-1",
+  changed: object = {},
+  operation = "receive_order",
+  fields: object = {},
+) {
   const body = JSON.stringify({
     contract: vectors.contract,
     stack: vectors.stack,
     origin: vectors.origin,
-    operation: "receive_order",
+    operation,
     permission: "edit_orders",
     id,
     person: { id: "person-1", attributes: {} },
     key,
-    fields: {},
+    fields,
     ...changed,
   });
   const at = String(Math.floor(Date.now() / 1000));
   const signature = createHmac("sha256", SIGNING)
     .update(`${id}.${at}.${body}`)
     .digest("base64");
-  return new Request(
-    `${vectors.origin}/metrics-book/operations/receive_order`,
-    {
-      method: "POST",
-      headers: {
-        "webhook-id": id,
-        "webhook-timestamp": at,
-        "webhook-signature": `v1,${signature}`,
-      },
-      body,
+  return new Request(`${vectors.origin}/metrics-book/operations/${operation}`, {
+    method: "POST",
+    headers: {
+      "webhook-id": id,
+      "webhook-timestamp": at,
+      "webhook-signature": `v1,${signature}`,
     },
-  );
+    body,
+  });
 }
+
+/** The send of the draft of the first start, with the total it has. */
+const sendDraft = (id = "send-1", amount: unknown = 16090) =>
+  call("PO-1052", id, {}, "send_order", { amount });
 
 const ROUTES = [
   ["GET", "/api/orders"],
-  ["POST", "/api/orders/1/received"],
+  ["GET", "/api/orders/PO-1042"],
+  ["GET", "/api/catalog"],
+  ["POST", "/api/orders"],
+  ["PUT", "/api/orders/PO-1052"],
   ["GET", "/api/a-route-nobody-wrote"],
 ] as const;
 
@@ -157,54 +183,166 @@ it("refuses each permission the person lacks, by name", async () => {
   });
 });
 
-/** Whether the app's own screen shows the order as received. */
-async function isReceived(id: number, asked = app) {
+type Seen = {
+  id: string;
+  state: string;
+  total: string;
+  problem: string | null;
+  unsure: boolean;
+  lines: { product: string; units: number }[];
+  events: { what: string; by?: string }[];
+};
+/** An order as the app's own screen gets it. */
+async function seen(id: string, asked = app) {
   const answer = await asked(
-    new Request(`${vectors.origin}/api/orders`, {
+    new Request(`${vectors.origin}/api/orders/${id}`, {
       headers: { Authorization: `Bearer ${holding("see_orders")}` },
     }),
   );
-  const { orders } = (await answer.json()) as {
-    orders: { id: number; received: boolean }[];
-  };
-  return orders.find((order) => order.id === id)?.received;
+  return ((await answer.json()) as { order: Seen }).order;
 }
 
+/** Saves a draft as the page does. */
+const save = (body: object, id?: string, token = holding("edit_orders")) =>
+  app(
+    new Request(`${vectors.origin}/api/orders${id ? `/${id}` : ""}`, {
+      method: id ? "PUT" : "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    }),
+  );
+const DRAFT = {
+  supplier: "nordic_oak",
+  wanted: "2027-02-01",
+  note: "",
+  lines: [{ product: "oak_bench", units: 2 }],
+};
+
 it("receives an order on Metrics Book's signed call, once", async () => {
-  expect(await isReceived(1)).toBe(false);
-  const first = await app(call("1"));
+  expect((await seen("PO-1042")).state).toBe("on_its_way");
+  const first = await app(call("PO-1042"));
   expect(first.status).toBe(200);
-  expect(await isReceived(1)).toBe(true);
+  expect((await seen("PO-1042")).state).toBe("received");
   // The same send again gets the first answer. Another send finds it done.
-  expect(await (await app(call("1"))).json()).toEqual(await first.json());
-  expect((await app(call("1", "send-2"))).status).toBe(409);
-  expect((await app(call("9", "send-3"))).status).toBe(404);
+  expect(await (await app(call("PO-1042"))).json()).toEqual(await first.json());
+  expect((await app(call("PO-1042", "send-2"))).status).toBe(409);
+  expect((await app(call("PO-9999", "send-3"))).status).toBe(404);
+  expect((await app(call("PO-1052", "send-4"))).status).toBe(409);
+});
+
+it("sends a draft to the supplier once, and follows what it says", async () => {
+  const first = await app(sendDraft());
+  expect(first.status).toBe(200);
+  const answer: unknown = await first.json();
+  expect(await (await app(sendDraft())).json()).toEqual(answer);
+  expect((await app(sendDraft("send-2"))).status).toBe(409);
+  expect((await seen("PO-1052")).state).toBe("sent");
+  clock += 10_000;
+  expect((await seen("PO-1052")).state).toBe("confirmed");
+  clock += 30_000;
+  const order = await seen("PO-1052");
+  expect(order.state).toBe("on_its_way");
+  expect(order.events.map(({ what }) => what)).toEqual([
+    "sent",
+    "confirmed",
+    "left",
+  ]);
+});
+
+it("sends nothing where the amount is not the order's total", async () => {
+  for (const amount of [1, "16090.01", undefined, -16090])
+    expect(
+      (await app(sendDraft(`send-${String(amount)}`, amount))).status,
+    ).toBe(409);
+  expect((await seen("PO-1052")).state).toBe("draft");
+});
+
+it("keeps the supplier's words when it refuses, and sends nothing", async () => {
+  const draft = { ...DRAFT, lines: [{ product: "oak_bench", units: 1001 }] };
+  expect((await save(draft, "PO-1052")).status).toBe(200);
+  const answer = await app(sendDraft("send-1", 310310));
+  expect(answer.status).toBe(409);
+  const words = "We cannot deliver more than 1,000 of one product";
+  expect(await answer.json()).toEqual({ message: words });
+  expect(await seen("PO-1052")).toMatchObject({
+    state: "draft",
+    problem: words,
+    unsure: false,
+  });
+});
+
+it("marks nothing as sent when the supplier is out of reach", async () => {
+  const gone = createServer();
+  await new Promise<void>((resolve) => gone.listen(0, "127.0.0.1", resolve));
+  const { port } = gone.address() as AddressInfo;
+  await new Promise((resolve) => gone.close(resolve));
+  app = started(undefined, `http://127.0.0.1:${String(port)}`);
+  expect((await app(sendDraft())).status).toBe(409);
+  expect(await seen("PO-1052")).toMatchObject({
+    state: "draft",
+    unsure: false,
+  });
+});
+
+it("says it cannot tell, locks the order and uses the same key again", async () => {
+  const keys: unknown[] = [];
+  const cut = await listening((request) => {
+    keys.push(request.headers["idempotency-key"]);
+    request.socket.destroy();
+  });
+  app = started(undefined, cut);
+  expect((await app(sendDraft("send-1"))).status).toBe(502);
+  expect(await seen("PO-1052")).toMatchObject({ state: "draft", unsure: true });
+  expect((await save(DRAFT, "PO-1052")).status).toBe(409);
+  // The answer is not kept, so another send asks again, with the first key.
+  expect((await app(sendDraft("send-2"))).status).toBe(502);
+  expect(keys).toEqual(["send-1", "send-1"]);
+});
+
+it("saves a draft as it is written, with the price list's prices", async () => {
+  const made = await save({ ...DRAFT, total: "1" });
+  expect(made.status).toBe(201);
+  const { order } = (await made.json()) as { order: Seen };
+  expect(order).toMatchObject({ state: "draft", total: "620.00" });
+  for (const wrong of [
+    { ...DRAFT, supplier: "nobody" },
+    { ...DRAFT, lines: [{ product: "wool_throw", units: 1 }] },
+    { ...DRAFT, lines: [{ product: "oak_bench", units: 1.5 }] },
+    { ...DRAFT, wanted: "soon" },
+  ])
+    expect((await save(wrong, order.id)).status).toBe(400);
+  expect((await save(DRAFT, "PO-1042")).status).toBe(409);
+  expect((await save(DRAFT, order.id, holding("see_orders"))).status).toBe(403);
 });
 
 it("takes no call that is not signed for this app's operation", async () => {
   const person = holding("see_orders", "edit_orders");
-  const unsigned = await ask(
-    "/metrics-book/operations/receive_order",
-    person,
-    "POST",
-  );
-  expect(unsigned.status).toBe(401);
+  for (const operation of ["receive_order", "send_order"]) {
+    const path = `/metrics-book/operations/${operation}`;
+    expect((await ask(path, person, "POST")).status).toBe(401);
+  }
   const elsewhere = { origin: "https://other.example.com" };
-  expect((await app(call("1", "send-1", elsewhere))).status).toBe(400);
+  expect((await app(call("PO-1042", "send-1", elsewhere))).status).toBe(400);
+  // A call signed for one operation is no call of the other.
+  const other = { operation: "receive_order" };
+  expect(
+    (await app(call("PO-1052", "send-1", other, "send_order"))).status,
+  ).toBe(400);
   const closed = createApp({ stack: vectors.stack, origin: vectors.origin });
-  expect((await closed(call("1"))).status).toBe(401);
-  expect(await isReceived(1)).toBe(false);
+  expect((await closed(call("PO-1042"))).status).toBe(401);
+  expect((await closed(sendDraft())).status).toBe(401);
+  expect((await seen("PO-1042")).state).toBe("on_its_way");
 });
 
 it("remembers what it received after a restart", async () => {
   const folder = mkdtempSync(join(tmpdir(), "app-starter-"));
   try {
     const file = join(folder, "orders.db");
-    const first = await started(file)(call("1"));
+    const first = await started(file)(call("PO-1042"));
     const said: unknown = await first.json();
     const restarted = started(file);
-    expect(await (await restarted(call("1"))).json()).toEqual(said);
-    expect(await isReceived(1, restarted)).toBe(true);
+    expect(await (await restarted(call("PO-1042"))).json()).toEqual(said);
+    expect((await seen("PO-1042", restarted)).state).toBe("received");
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -225,7 +363,7 @@ it("answers a page's live columns to a token for that part alone", async () => {
         ...(method === "POST" && {
           body: JSON.stringify({
             contract: vectors.contract,
-            keys: ["Canvas tote", "Linen apron", "No such product"],
+            keys: ["Oak dining chair", "Oak bench", "No such product"],
           }),
         }),
       }),
@@ -243,12 +381,12 @@ it("answers a page's live columns to a token for that part alone", async () => {
   const answer = await onOrder(part);
   expect(answer.status).toBe(200);
   expect(await answer.json()).toEqual({
-    rows: { "Canvas tote": { units: 240, expected: "2027-01-08" } },
+    rows: { "Oak dining chair": { units: 120, expected: "2027-01-09" } },
   });
 });
 
 it("answers its view to a token for that view alone", async () => {
-  const path = "/view-data/open_orders?product=Canvas%20tote";
+  const path = "/view-data/open_orders?product=Oak%20dining%20chair";
   for (const token of [
     undefined,
     holding("see_orders"),
@@ -259,10 +397,10 @@ it("answers its view to a token for that view alone", async () => {
   const view = signed("part:open_orders", ["see_orders"]);
   expect((await ask("/api/orders", view)).status).toBe(401);
   const { orders } = (await (await ask(path, view)).json()) as {
-    orders: { product: string }[];
+    orders: Seen[];
   };
-  expect(orders.map(({ product }) => product)).toEqual(["Canvas tote"]);
-  expect((await ask("/views/open-orders?product=Canvas%20tote")).status).toBe(
+  expect(orders.map(({ id }) => id)).toEqual(["PO-1042"]);
+  expect((await ask("/views/open-orders?product=Oak%20bench")).status).toBe(
     200,
   );
 });
@@ -281,27 +419,28 @@ it("gives the warehouse its orders with the feed's token, and nobody else", asyn
 
   type Page = { rows: Record<string, unknown>[]; after: string; more: boolean };
   const whole = (await (await ask(path, FEED_TOKEN)).json()) as Page;
-  expect(whole.rows).toHaveLength(3);
-  expect(whole.rows[0]).toEqual({
-    order_id: "1",
-    supplier: "Example Mills",
-    product: "Canvas tote",
-    ordered_units: 240,
-    order_cost_excl_vat_eur: "1200.00",
-    expected_date: "2027-01-08",
+  // Every sent order, and no draft.
+  expect(whole.rows).toHaveLength(6);
+  expect(whole.rows.find((row) => row.order_id === "PO-1042")).toEqual({
+    order_id: "PO-1042",
+    supplier: "Nordic Oak",
+    status: "on_its_way",
+    ordered_units: 120,
+    order_cost_excl_vat_dkk: "37200.00",
+    expected_date: "2027-01-09",
     is_received: false,
   });
   expect(whole.more).toBe(false);
 
   // Then only what changed since.
-  await app(call("1"));
+  await app(call("PO-1042"));
   const since = await ask(`${path}?after=${whole.after}`, FEED_TOKEN);
   const { rows } = (await since.json()) as Page;
-  expect(rows).toMatchObject([{ order_id: "1", is_received: true }]);
+  expect(rows).toMatchObject([{ order_id: "PO-1042", is_received: true }]);
 });
 
 it("serves the page at each path it can show, and at no other", async () => {
-  for (const path of ["/orders", "/orders/17", "/orders/17/lines"])
+  for (const path of ["/orders", "/orders/new", "/orders/PO-1042"])
     expect((await ask(path)).headers.get("content-type")).toMatch(
       /^text\/html/u,
     );
@@ -337,7 +476,7 @@ it("lets its Metrics Book frame the page, and nobody else", async () => {
     `frame-ancestors ${vectors.stack}`,
   );
   const html = await page.text();
-  expect(html).toContain(`href="${vectors.stack}/brand/palette.css"`);
+  expect(html).toContain(`href="${vectors.stack}/brand/app.css"`);
   expect(html).not.toContain("{{");
 });
 
@@ -356,4 +495,18 @@ it("does not start without its two addresses", () => {
   expect(() =>
     readConfig({ METRICS_BOOK_URL: "https://metrics.example.com" }),
   ).toThrow(/APP_ORIGIN/u);
+});
+
+it("sends the supplier's token over https, or on this machine alone", () => {
+  const set = {
+    METRICS_BOOK_URL: "https://metrics.example.com",
+    APP_ORIGIN: "https://app-starter.example.com",
+  };
+  for (const url of ["https://supplier.example.com", "http://127.0.0.1:5175"])
+    expect(readConfig({ ...set, SUPPLIER_URL: url }).supplierUrl).toBe(url);
+  for (const url of [
+    "http://supplier.example.com",
+    "http://localhost.example.com",
+  ])
+    expect(() => readConfig({ ...set, SUPPLIER_URL: url })).toThrow(/https/u);
 });

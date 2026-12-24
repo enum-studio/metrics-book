@@ -1,39 +1,41 @@
+/** The page: what it asks of Metrics Book and of this server, and which screen it draws. */
 import { CallRefused, connect, type Theme } from "@metrics-book/app/browser";
-import type { Order } from "./app.ts";
+import { day, el, type Page } from "./page-dom.ts";
+import { drawDraft, type Catalog } from "./page-draft.ts";
+import { drawList } from "./page-list.ts";
+import { drawOrder } from "./page-order.ts";
+import type { Shown } from "./orders.ts";
 
 const script = document.querySelector<HTMLScriptElement>("script[data-stack]");
 // First, before anything is awaited: Metrics Book waits for this hello.
 const mb = connect({ stack: script?.dataset.stack ?? "" });
 
-const list = document.querySelector<HTMLUListElement>("#orders")!;
+const screen = document.querySelector<HTMLElement>("#screen")!;
 const status = document.querySelector<HTMLParagraphElement>("#status")!;
 const again = document.querySelector<HTMLButtonElement>("#again")!;
-const numbers = document.querySelector<HTMLElement>("#numbers")!;
-const figures = document.querySelector<HTMLDListElement>("#figures")!;
-const note = document.querySelector<HTMLParagraphElement>("#note")!;
 const root = document.documentElement;
-/** The action of the project that calls this app's `receive_order` operation. */
+/** The actions of the project that call this app's two operations. */
 const RECEIVE = "app_starter_receive_order";
+const SEND = "app_starter_send_order";
 /** How often, and how long, the page asks where a send stands. */
-const FOLLOW_MS = 6000;
-const FOLLOW_TIMES = 20;
-/** The read of the project's numbers, as `reads` in the app's file names it. */
-const READ = "sales";
+const FOLLOW_MS = 2000;
+const FOLLOW_TIMES = 60;
+/** How often an open screen asks where its orders are. */
+const WATCH_MS = 5000;
+/**
+ * The read of the project's numbers, as `reads` in the app's file names it. Its
+ * rows are product names, its first metric units on hand and its second the
+ * weeks they last.
+ */
+const READ = "stock";
+const LOW_DAYS = 14;
 /** The permissions in the words of the app's file, which the person can ask for. */
 let labels: Readonly<Record<string, string>> = {};
 
 function showTheme(theme: Theme) {
   root.dataset.theme = theme;
-  root.classList.toggle("dark", theme === "dark");
 }
 mb.on("theme", showTheme);
-// A role can be given or taken while the page is open.
-mb.on("permissions", () => void show());
-
-again.addEventListener("click", () => {
-  status.textContent = "Reading the orders.";
-  void show();
-});
 
 const NO_ANSWER = "The orders are not answering. Try again.";
 
@@ -79,22 +81,71 @@ const words = (error: unknown) =>
     ? error.message
     : NO_ANSWER;
 
-/** A day, as this person writes it. */
-const dated = (day: string) =>
-  new Intl.DateTimeFormat(root.lang, {
-    dateStyle: "medium",
-    timeZone: "UTC",
-  }).format(new Date(day));
+type Stock = { text: string; low: boolean };
+/** By product: asked once for each screen's products. */
+const onHand = new Map<string, Stock | null>();
+let noRead = false;
 
-/** Text only: `textContent` draws what an order holds and never runs it. */
-function element(tag: string, text: string, className = "") {
-  const made = document.createElement(tag);
-  made.textContent = text;
-  made.className = className;
-  return made;
+/**
+ * "12 on hand, lasts 6 days" under each product, with this person's rows and
+ * masks. Without the read in the app's file, or a value, the line stays away.
+ */
+async function stock(within: ParentNode) {
+  const places = [...within.querySelectorAll<HTMLElement>("[data-stock]")];
+  const names = [...new Set(places.map((place) => place.dataset.stock!))];
+  const asked = names.filter((name) => !onHand.has(name));
+  if (asked.length > 0 && !noRead) {
+    try {
+      const answer = await mb.read(READ, {
+        keys: asked,
+        period: "last_30_days",
+      });
+      const key = answer.columns.find((column) => column.kind === "dimension");
+      const [units, weeks] = answer.columns.filter(
+        (column) => column.kind === "metric",
+      );
+      for (const row of answer.rows) {
+        const name = key && row[key.name]?.value;
+        const held = units && row[units.name];
+        if (typeof name !== "string" || held?.value == null) continue;
+        const cover = weeks && row[weeks.name]?.value;
+        const days = cover == null ? undefined : Math.round(Number(cover) * 7);
+        onHand.set(name, {
+          text: `${held.full} on hand${days === undefined ? "" : `, lasts ${String(days)} days`}`,
+          low: days !== undefined && days < LOW_DAYS,
+        });
+      }
+      for (const name of asked) if (!onHand.has(name)) onHand.set(name, null);
+    } catch (error) {
+      // No such read in the file, or none for this person.
+      noRead =
+        error instanceof CallRefused && error.code === "app_read_not_found";
+    }
+  }
+  for (const place of places) {
+    const found = onHand.get(place.dataset.stock!);
+    place.textContent = found?.text ?? "";
+    place.classList.toggle("low", found?.low ?? false);
+  }
 }
 
-/** Where a send ends up, asked every few seconds for two minutes. */
+const page: Page = {
+  mb,
+  ask,
+  go: (path) => {
+    void mb.path(path);
+    void show(path);
+  },
+  say: (text) => {
+    status.textContent = text;
+  },
+  words,
+  stock: (within) => void stock(within),
+  mayEdit: false,
+  lang: () => root.lang || "en",
+};
+
+/** Where a send ends up. */
 async function followed(id: string) {
   for (let asked = 0; asked < FOLLOW_TIMES; asked += 1) {
     await new Promise((resolve) => setTimeout(resolve, FOLLOW_MS));
@@ -106,100 +157,113 @@ async function followed(id: string) {
   return "unknown";
 }
 
-function drawn(order: Order, mayEdit: boolean) {
-  const row = element("li", "", "order");
-  const units = new Intl.NumberFormat(root.lang).format(order.units);
-  const day = dated(order.expected);
-  row.append(
-    element("h2", order.product),
-    element("p", order.supplier),
-    element("p", `${units} units`, "units"),
-    element("p", order.received ? "Received" : `Expected ${day}`),
-  );
-  if (mayEdit && !order.received) {
-    const button = element("button", "Receive order") as HTMLButtonElement;
-    button.type = "button";
-    button.setAttribute("aria-label", `Receive order: ${order.product}`);
-    button.addEventListener("click", () => {
-      button.disabled = true;
-      // Metrics Book shows the person its own dialog, checks their right and
-      // calls this app's server. The page only says which order.
-      mb.action(RECEIVE, { key: String(order.id) })
-        .then((ran) => (ran.id === undefined ? ran.status : followed(ran.id)))
-        .then(async (came) => {
-          // Read again first: the list may be why it failed.
-          await load();
-          if (came === "done") return mb.notice(`${order.product} is received`);
-          button.disabled = false;
-          status.textContent =
-            came === "failed"
-              ? `${order.product} was not received. Sent in Metrics Book says why.`
-              : `It is not known yet whether ${order.product} is received. Look under Sent in Metrics Book before you try again.`;
-        })
-        .catch(async (error: unknown) => {
-          await load();
-          button.disabled = false;
-          // Closing the dialog is the person's own answer.
-          if (!(error instanceof CallRefused && error.code === "cancelled"))
-            status.textContent = words(error);
-        });
-    });
-    row.append(button);
-  }
-  return row;
-}
-
 /**
- * The project's own figures, with this person's rows and masks. The app sends
- * no query: its file names the metrics, and Metrics Book answers them.
+ * Metrics Book shows the person its own dialog, checks their right and calls
+ * this app's server. The page only says which order.
  */
-async function loadNumbers() {
-  try {
-    const answer = await mb.read(READ, { period: "last_30_days" });
-    // A read without `rows` answers one row.
-    const [row] = answer.rows;
-    figures.replaceChildren(
-      ...answer.columns.map(({ name, label }) => {
-        const figure = element("div", "");
-        const value = element("dd", row?.[name]?.short ?? "");
-        value.title = row?.[name]?.full ?? "";
-        figure.append(element("dt", label), value);
-        return figure;
-      }),
-    );
-    const days = answer.period
-      ? [`${dated(answer.period.from)} to ${dated(answer.period.to)}.`]
-      : [];
-    note.textContent = [
-      ...days,
-      ...answer.withheld.map(({ message }) => message),
-    ].join(" ");
-  } catch (error) {
-    // No such read for this person: the screen has the app's own alone.
-    if (error instanceof CallRefused && error.code === "app_read_not_found")
-      return;
-    figures.replaceChildren();
-    note.textContent = words(error);
-  }
-  numbers.hidden = false;
+function act(
+  button: HTMLButtonElement,
+  action: string,
+  order: Shown,
+  fields: Record<string, number> | undefined,
+  said: { done: string; failed: string; unknown: string },
+) {
+  button.disabled = true;
+  const path = `/orders/${order.id}`;
+  mb.action(action, { key: order.id, ...(fields && { fields }) })
+    .then((ran) => (ran.id === undefined ? ran.status : followed(ran.id)))
+    .then(async (came) => {
+      // Read again first: the order may be why it failed.
+      await draw(path);
+      if (came === "done") return mb.notice(said.done);
+      status.textContent = came === "failed" ? said.failed : said.unknown;
+    })
+    .catch(async (error: unknown) => {
+      await draw(path);
+      // Closing the dialog is the person's own answer.
+      if (!(error instanceof CallRefused && error.code === "cancelled"))
+        status.textContent = words(error);
+    });
 }
+const receive = (order: Shown) => (button: HTMLButtonElement) =>
+  act(button, RECEIVE, order, undefined, {
+    done: `${order.id} is received`,
+    failed: `${order.id} was not received. Sent in Metrics Book says why.`,
+    unknown: `It is not known yet whether ${order.id} is received. Look under Sent in Metrics Book before you try again.`,
+  });
+const send = (order: Shown, button: HTMLButtonElement) =>
+  // The amount is what your project can limit, and the server checks it.
+  act(
+    button,
+    SEND,
+    order,
+    { amount: Number(order.total) },
+    {
+      done: `${order.id} is sent to ${order.supplier.name}`,
+      failed: `${order.id} was not sent.`,
+      unknown: `It is not known whether ${order.id} was sent. Look under Sent in Metrics Book.`,
+    },
+  );
 
-async function load() {
+let shown = location.pathname;
+let timer: ReturnType<typeof setTimeout> | undefined;
+/** The draw that counts: a slower one that started before it is dropped. */
+let turn = 0;
+/** What the list or the order on the screen was drawn from. */
+let drawn = "";
+/** Saves the draft on the screen. */
+let leave: (() => Promise<unknown>) | undefined;
+
+const moving = (order: Shown) =>
+  order.state === "sent" || order.state === "confirmed";
+
+/** Draws the screen of a path. `quiet` keeps what stands there until it has new. */
+async function draw(path: string, quiet = false) {
+  shown = path;
+  const mine = ++turn;
+  clearTimeout(timer);
+  await leave?.();
+  leave = undefined;
+  if (mine !== turn) return;
   again.hidden = true;
+  if (!quiet) status.textContent = "";
+  const [, id] = /^\/orders\/(PO-\d+|new)/u.exec(path) ?? [];
   try {
-    // `can` hides the button. The server refuses the click all the same.
-    const [{ orders }, mayEdit] = await Promise.all([
-      ask<{ orders: Order[] }>("/api/orders"),
-      mb.can("edit_orders"),
-    ]);
-    list.replaceChildren(...orders.map((order) => drawn(order, mayEdit)));
-    list.hidden = false;
-    status.textContent = orders.length === 0 ? "No orders yet." : "";
+    page.mayEdit = await mb.can("edit_orders");
+    let watch: boolean;
+    if (id === undefined) {
+      const { orders } = await ask<{ orders: Shown[] }>("/api/orders");
+      if (mine !== turn) return;
+      // Drawn again only when something is new, so the keyboard keeps its place.
+      if (!quiet || drawn !== JSON.stringify(orders))
+        drawList(page, screen, orders);
+      drawn = JSON.stringify(orders);
+      watch = orders.some(moving);
+    } else {
+      const order =
+        id === "new"
+          ? undefined
+          : (await ask<{ order: Shown }>(`/api/orders/${id}`)).order;
+      if (order === undefined || order.state === "draft") {
+        const catalog = await ask<Catalog>("/api/catalog");
+        if (mine !== turn) return;
+        leave = drawDraft(page, screen, catalog, order, send);
+        watch = false;
+      } else {
+        if (mine !== turn) return;
+        if (!quiet || drawn !== JSON.stringify(order))
+          drawOrder(page, screen, order, receive(order));
+        drawn = JSON.stringify(order);
+        watch = moving(order);
+      }
+    }
+    // What a supplier says is new shows while the screen is open.
+    if (watch) timer = setTimeout(() => void draw(path, true), WATCH_MS);
   } catch (error) {
-    // The orders read before stay on the screen, unless the person may no
-    // longer see them.
+    if (mine !== turn) return;
+    // What was read before stays, unless the person may no longer see it.
     if (error instanceof Refusal && error.permission !== undefined)
-      list.hidden = true;
+      screen.replaceChildren();
     else again.hidden = false;
     status.textContent = words(error);
   }
@@ -209,14 +273,37 @@ async function load() {
 const inView = location.pathname.startsWith("/views/");
 
 /** What is still on its way, for the page's product where it names one. */
-async function loadView() {
+async function drawView() {
   again.hidden = true;
   try {
-    const { orders } = await ask<{ orders: Order[] }>(
+    const { orders } = await ask<{ orders: Shown[] }>(
       `/view-data/open_orders${location.search}`,
     );
-    list.replaceChildren(...orders.map((order) => drawn(order, false)));
-    list.hidden = false;
+    screen.replaceChildren(
+      el(
+        "ul",
+        { class: "view", "aria-label": "Orders on their way" },
+        ...orders.map((order) =>
+          el(
+            "li",
+            {},
+            el("b", {}, order.supplier.name),
+            el(
+              "span",
+              { class: "quiet" },
+              `${order.id} \u00b7 ${String(order.units)} units`,
+            ),
+            el(
+              "span",
+              {},
+              order.expected
+                ? `Expected ${day(page.lang(), order.expected)}`
+                : "",
+            ),
+          ),
+        ),
+      ),
+    );
     status.textContent = orders.length === 0 ? "Nothing is on its way." : "";
   } catch (error) {
     again.hidden = false;
@@ -227,15 +314,18 @@ async function loadView() {
   await mb.height(Math.min(800, Math.max(60, drawnHeight)));
 }
 
-/** Each half reads and fails on its own, so one never holds the other back. */
-const show = () => (inView ? loadView() : Promise.all([load(), loadNumbers()]));
+const show = (path: string) => (inView ? drawView() : draw(path));
+again.addEventListener("click", () => void show(shown));
 
 mb.ready.then(
   (opened) => {
     labels = opened.labels;
     showTheme(opened.theme);
     root.lang = opened.language;
-    void show();
+    mb.on("path", (path) => void show(path));
+    // A role can be given or taken while the page is open.
+    mb.on("permissions", () => void show(shown));
+    void show(opened.path.split("?")[0]!);
   },
   (error: unknown) => {
     status.textContent = words(error);

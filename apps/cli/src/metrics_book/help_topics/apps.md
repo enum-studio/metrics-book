@@ -6,8 +6,8 @@ may. An app opens in the web app, in a frame on its own origin. `mb apps show`
 lists each contract below with who may use it.
 
 `mb apps new purchasing --starter ../purchasing` writes the file below and a
-working app beside the project: a server that checks the person, a page with one
-screen and a feed, and tests. Change that into the app you need. Its README says how to run it
+working app beside the project: purchase orders with a server that checks the person,
+two actions, a feed, a pretend supplier and tests. Change that into the app you need. Its README says how to run it
 and where each new route, permission and screen goes. The folder is outside the
 project's own ones, such as `apps/`.
 

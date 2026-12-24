@@ -20,6 +20,7 @@ from metrics_book.cli import app
 from metrics_book.output import codes
 from metrics_book.project import FORMAT, parse_yaml
 from metrics_book.project.app_files import app_file_problems, load_app_files
+from metrics_book.project.domain_uses import aml_blocks
 from metrics_book.secrets.manifest import read_entries
 
 REPOSITORY = Path(__file__).resolve().parents[4]
@@ -55,11 +56,15 @@ def test_the_file_it_writes_passes_the_rules_of_the_check(root: Path) -> None:
 
     assert done["changed"] == [
         "actions/stock_orders_receive_order.yml",
+        "actions/stock_orders_send_order.yml",
         "apps/stock_orders.yml",
         "secrets.yml",
     ]
     [made] = load_app_files(root)
-    assert made.document["actions"] == ["stock_orders_receive_order"]
+    assert made.document["actions"] == [
+        "stock_orders_receive_order",
+        "stock_orders_send_order",
+    ]
     action = parse_yaml(
         "action", (root / "actions/stock_orders_receive_order.yml").read_text()
     )
@@ -68,6 +73,15 @@ def test_the_file_it_writes_passes_the_rules_of_the_check(root: Path) -> None:
         "target": {"app": "stock_orders", "operation": "receive_order"},
     }
     assert action["target"]["operation"] in made.document["operations"]
+    send = parse_yaml(
+        "action", (root / "actions/stock_orders_send_order.yml").read_text()
+    )
+    assert send["target"] == {"app": "stock_orders", "operation": "send_order"}
+    # The order's total is what a project's policy can limit.
+    assert [(each["name"], each["type"]) for each in send["fields"]] == [
+        ("amount", "number")
+    ]
+    assert send["target"]["operation"] in made.document["operations"]
     assert made.document["label"] == "Stock orders"
     assert made.document["origin"] == "https://stock.example.com"
     assert app_file_problems(root, [made], ()) == []
@@ -164,6 +178,7 @@ def test_a_secret_that_is_there_already_is_left_as_it_is(root: Path) -> None:
 
     assert new("stock_orders")["changed"] == [
         "actions/stock_orders_receive_order.yml",
+        "actions/stock_orders_send_order.yml",
         "apps/stock_orders.yml",
     ]
     assert (root / "secrets.yml").read_text() == text
@@ -321,7 +336,8 @@ def test_the_reads_it_offers_hold_in_the_example_project(root: Path) -> None:
 
     [made] = load_app_files(root)
 
-    assert app_file_problems(root, [made], ()) == []
+    blocks = aml_blocks(REPOSITORY / "examples/ecommerce")
+    assert app_file_problems(root, [made], blocks) == []
     [(name, read)] = made.document["reads"].items()
     # The page asks for the read by this name.
     assert f'const READ = "{name}";' in (EXAMPLE / "src/page.ts").read_text()

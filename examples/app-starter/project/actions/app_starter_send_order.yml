@@ -1,0 +1,16 @@
+# Sends a draft order of App starter to its supplier. mb help actions explains
+# every key. It has no roles: who holds the operation's permission may run it, as
+# apps/app_starter.yml names it.
+label: Send order
+target: { app: app_starter, operation: send_order }
+# The order's total is the size of the right: the app refuses another number than
+# the order's own. To limit what one person sends, write a policy with
+# mb access policies new send_order and take the # away from the two lines.
+fields:
+  - name: amount
+    type: number
+    required: true
+    min: 0
+    unit: DKK
+# decide_on: { fields: [amount] }
+# policy: send_order

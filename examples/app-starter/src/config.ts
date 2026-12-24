@@ -17,6 +17,16 @@ export type Config = {
   signingKey?: string;
   /** The file that holds what the app keeps; in memory when a test leaves it out. */
   database?: string;
+  /**
+   * The supplier's API and the token it takes. Without both, no order can be
+   * sent. `npm run dev` points them at the pretend supplier.
+   */
+  supplierUrl?: string;
+  supplierToken?: string;
+  /** How long the app waits for the supplier, when a test is in a hurry. */
+  supplierTimeoutMs?: number;
+  /** The time, when a test says what it is. */
+  now?: () => number;
   /** Where the public keys are, when a test serves its own. */
   keys?: string;
 };
@@ -28,7 +38,18 @@ export function readConfig(environment: NodeJS.ProcessEnv): Config {
       throw new Error(`Set ${name}, such as ${name}=${example}`);
     return value;
   };
+  const supplierUrl = environment.SUPPLIER_URL || undefined;
+  // The token never travels in the clear, except on this machine.
+  if (
+    supplierUrl !== undefined &&
+    !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$))/u.test(
+      supplierUrl,
+    )
+  )
+    throw new Error("SUPPLIER_URL is an https address, or one on this machine");
   return {
+    supplierUrl,
+    supplierToken: environment.SUPPLIER_TOKEN || undefined,
     stack: read("METRICS_BOOK_URL", "https://metrics.example.com"),
     origin: read("APP_ORIGIN", "https://app-starter.example.com"),
     feedToken: environment.METRICS_BOOK_FEED_TOKEN,

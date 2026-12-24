@@ -1,7 +1,7 @@
 # Who may open this app, and what each role can do there. mb help apps explains
 # every key. A line here can give a role a right, so each change is reviewed.
 label: App starter
-description: Follow the orders that are on their way.
+description: Order from your suppliers and follow what is on its way.
 owner: owner@example.com # who answers for the app
 contract: trial-1
 # Where the app runs: https, a host of its own and the default port.
@@ -14,7 +14,7 @@ permissions:
     label: See orders
     roles: [viewer]
   edit_orders:
-    label: Mark orders as received
+    label: Make, send and receive orders
     roles: [admin]
     writes: true # it changes something
 
@@ -27,24 +27,30 @@ operations:
     path: /metrics-book/operations/receive_order
     object: purchase_order
     permission: edit_orders
+  send_order:
+    path: /metrics-book/operations/send_order
+    object: purchase_order
+    permission: edit_orders
 
 # The actions of actions/ the page may ask for, with mb.action.
-actions: [app_starter_receive_order]
+actions: [app_starter_receive_order, app_starter_send_order]
 
 # The entries of the sidebar. Each needs one of the permissions above.
 screens:
   orders:
     { label: Orders, path: /orders, icon: package, permission: see_orders }
 
-# Numbers from your project on the screen, beside the app's own. Take the # away
-# and name metrics your project has: mb help apps says what a read may ask for.
-# Until then the screen shows the orders alone.
+# What is on hand, under each product of an order: "12 on hand, lasts 6 days".
+# Take the # away and name metrics your project has: the first is units on hand,
+# the second the weeks they last, and `rows` holds the product names of your price
+# list. Until then the line is left out. mb help apps says what a read may ask for.
 # reads:
-#   sales:
+#   stock:
 #     permission: see_orders
+#     rows: dim_products_base__variants.product_title
 #     metrics:
-#       - ecommerce_sales.total_gross_sales_excl_vat
-#       - ecommerce_sales.number_of_orders
+#       - ecommerce_inventory.latest_number_of_units_on_hand
+#       - ecommerce_inventory.latest_weeks_of_stock_cover
 
 # Live columns a table of a page shows beside its numbers. The person's browser
 # asks the app for the rows on the screen. Take the # away, set `by` to the
@@ -82,12 +88,14 @@ feeds:
     columns:
       order_id: { type: text, description: The order's number. }
       supplier: { type: text, description: Who the order is placed with. }
-      product: { type: text, description: What was ordered. }
+      status:
+        type: text
+        description: Where the order stands, such as confirmed or received.
       ordered_units: { type: integer, description: Units in the order. }
-      order_cost_excl_vat_eur:
+      order_cost_excl_vat_dkk:
         type: decimal
-        description: What the whole order costs, excl VAT, in EUR.
-        unit: EUR
+        description: What the whole order costs, excl VAT, in DKK.
+        unit: DKK
       expected_date: { type: date, description: The day it should arrive. }
       is_received: { type: bool, description: Whether it has arrived. }
 

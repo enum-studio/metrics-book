@@ -6,58 +6,29 @@ import {
   operations,
   Refused,
 } from "@metrics-book/app/server";
+import { SUPPLIERS } from "./catalog.ts";
 import type { Config } from "./config.ts";
-import { openStore } from "./store.ts";
-
-export type Order = {
-  id: number;
-  supplier: string;
-  product: string;
-  units: number;
-  /** Excl VAT, in EUR. Text, since a number would lose digits. */
-  cost: string;
-  expected: string;
-  received: boolean;
-  /** Grows with every change of any order: what the feed goes on from. */
-  change: number;
-};
-
-/** In memory. What was received since is kept in the store (store.ts). */
-const firstOrders = (): Order[] => [
-  {
-    id: 1,
-    supplier: "Example Mills",
-    product: "Canvas tote",
-    units: 240,
-    cost: "1200.00",
-    expected: "2027-01-08",
-    received: false,
-    change: 1,
-  },
-  {
-    id: 2,
-    supplier: "Sample Ceramics",
-    product: "Stoneware mug",
-    units: 96,
-    cost: "624.00",
-    expected: "2027-01-12",
-    received: false,
-    change: 2,
-  },
-  {
-    id: 3,
-    supplier: "Example Mills",
-    product: "Linen apron",
-    units: 60,
-    cost: "870.50",
-    expected: "2026-12-18",
-    received: true,
-    change: 3,
-  },
-];
+import {
+  draftOf,
+  onOrder,
+  ordersFeed,
+  shown,
+  sorted,
+  today,
+  type Order,
+} from "./orders.ts";
+import { follow, receive, send } from "./send.ts";
+import { openStore, type Answer } from "./store.ts";
+import { supplierClient } from "./supplier.ts";
 
 /** What an action of the project calls, as `operations` in the app's file has it. */
 const RECEIVE = { name: "receive_order", permission: "edit_orders" };
+const SEND = { name: "send_order", permission: "edit_orders" };
+/** How many orders one request asks the supplier about, and how many at a time. */
+const MOST_ASKED = 20;
+const AT_A_TIME = 4;
+/** A status is worth a short wait alone: the list draws without it. */
+const STATUS_MS = 1500;
 
 /**
  * What this server knows, for `mb apps verify` to compare with apps/<name>.yml.
@@ -66,54 +37,11 @@ const RECEIVE = { name: "receive_order", permission: "edit_orders" };
 const MANIFEST = {
   contract: "trial-1",
   permissions: ["see_orders", "edit_orders"],
-  operations: ["receive_order"],
+  operations: ["receive_order", "send_order"],
   feeds: ["orders"],
   // A GET that needs a token: mb apps verify proves that it refuses bad ones.
   protected: "/api/orders",
 };
-
-/** What is still on its way, by product: the columns of `provides.on_order`. */
-function onOrder(orders: readonly Order[], products: readonly string[]) {
-  return Object.fromEntries(
-    products.flatMap((product) => {
-      const coming = orders.filter(
-        (order) => order.product === product && !order.received,
-      );
-      const [expected] = coming.map((order) => order.expected).sort();
-      return expected === undefined
-        ? []
-        : [
-            [
-              product,
-              {
-                units: coming.reduce((sum, order) => sum + order.units, 0),
-                expected,
-              },
-            ],
-          ];
-    }),
-  );
-}
-
-/** The orders as `feeds.orders` declares them, each column in every row. */
-function ordersFeed(orders: readonly Order[], after: number, limit: number) {
-  return orders
-    .filter((order) => order.change > after)
-    .sort((one, other) => one.change - other.change)
-    .slice(0, limit)
-    .map((order) => ({
-      change: order.change,
-      row: {
-        order_id: String(order.id),
-        supplier: order.supplier,
-        product: order.product,
-        ordered_units: order.units,
-        order_cost_excl_vat_eur: order.cost,
-        expected_date: order.expected,
-        is_received: order.received,
-      },
-    }));
-}
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -123,36 +51,54 @@ const asset = (name: string) => new URL(name, import.meta.url);
 export function createApp(config: Config) {
   const { person, part, provides } = metricsBook(config);
   const feedOrders = feed({ token: config.feedToken });
-  const store = openStore(config.database ?? ":memory:");
-  const operation = operations({
+  const now = config.now ?? Date.now;
+  const store = openStore(config.database ?? ":memory:", now);
+  const operation = operations<void, Answer | Promise<Answer>>({
     key: config.signingKey,
     stack: config.stack,
     origin: config.origin,
     store,
   });
-  /** The orders as they are now. */
-  const current = (): Order[] => {
-    const received = store.received();
-    return firstOrders().map((order) => {
-      const change = received.get(order.id);
-      return change === undefined
-        ? order
-        : { ...order, received: true, change };
-    });
-  };
+  const { supplierUrl: url, supplierToken: token } = config;
+  const client = (timeoutMs?: number) =>
+    url && token ? supplierClient({ url, token, timeoutMs }) : undefined;
+  const supplier = client(config.supplierTimeoutMs);
+  const asking = client(config.supplierTimeoutMs ?? STATUS_MS);
+  let pretend: boolean | undefined;
+
+  const view = (order: Order) => shown(order, now());
+  const current = () => sorted(store.all().map(view));
+  /** Asks the supplier where these stand, for those that may still move. */
+  async function refresh(orders: readonly Order[]) {
+    const moving = orders
+      .filter(
+        ({ state, number }) =>
+          number !== undefined && (state === "sent" || state === "confirmed"),
+      )
+      .slice(0, MOST_ASKED);
+    for (let start = 0; asking && start < moving.length; start += AT_A_TIME)
+      await Promise.all(
+        moving.slice(start, start + AT_A_TIME).map(async ({ id, number }) => {
+          const said = await asking.status(number!);
+          // Read again: it may have been received while the supplier answered.
+          const order = store.order(id);
+          if (said && order && follow(order, said)) store.save(order);
+        }),
+      );
+  }
   // Tells people that an order waits, with the key of a service account. Take the
   // // away here and at waiting.done below, import `work` above, and take the #
   // away from `work`, `opens` and `service_account` in the project's file.
   // const key = process.env.METRICS_BOOK_KEY!;
   // const waiting = work({ stack: config.stack, app: "app_starter", key });
-  // for (const { id, product, expected, received } of current())
-  //   if (!received)
+  // for (const { id, supplier, state, expected } of current())
+  //   if (state !== "draft" && state !== "received")
   //     waiting
-  //       .set("order_to_receive", String(id), {
+  //       .set("order_to_receive", id, {
   //         for: { permission: "edit_orders" },
-  //         title: `${product}, order ${String(id)}`,
-  //         open: { name: "order", key: String(id) },
-  //         due: expected,
+  //         title: `${supplier.name}, order ${id}`,
+  //         open: { name: "order", key: id },
+  //         due: expected!,
   //       })
   //       .catch(console.error);
   const { stack } = config;
@@ -162,6 +108,7 @@ export function createApp(config: Config) {
       "default-src 'none'",
       "script-src 'self'",
       "connect-src 'self'",
+      // The page draws with classes alone, so no inline style is let in.
       `style-src 'self' ${stack}`,
       `font-src ${stack}`,
       "base-uri 'none'",
@@ -213,7 +160,7 @@ export function createApp(config: Config) {
     // you set on both sides, which feedOrders checks.
     if (pathname === "/metrics-book/feeds/orders")
       return feedOrders(request, ({ after, limit }) =>
-        ordersFeed(current(), after, limit),
+        ordersFeed(store.all(), now(), after, limit),
       );
 
     // What that view shows. Its token is for the view alone, so `part` checks
@@ -224,31 +171,37 @@ export function createApp(config: Config) {
       const product = new URL(request.url).searchParams.get("product");
       return json({
         orders: current().filter(
-          (order) =>
-            !order.received && (product === null || order.product === product),
+          ({ state, lines }) =>
+            state !== "draft" &&
+            state !== "received" &&
+            (product === null || lines.some(({ name }) => name === product)),
         ),
       });
     }
 
-    // A person confirmed the action in Metrics Book, which calls with its
+    // A person confirmed an action in Metrics Book, which calls with its
     // signature and no token. `operation` checks it, and runs the change once per
     // call, in one transaction with the call's id.
-    if (pathname === "/metrics-book/operations/receive_order")
-      return operation(request, RECEIVE, ({ id, person, key }) => {
-        // The person's right was checked. The order's state is the app's to check.
-        const order = current().find((each) => String(each.id) === key);
-        if (order === undefined)
-          return { status: 404, body: { message: "There is no such order" } };
-        if (order.received)
-          return { status: 409, body: { message: "It is received already" } };
-        store.receive(order.id, Math.max(...current().map((o) => o.change)));
-        // waiting.done("order_to_receive", key).catch(console.error);
+    const run = (change: Parameters<typeof operation>[2], as: typeof SEND) =>
+      operation(request, as, async (call, tx) => {
+        const answer = await change(call, tx);
         // What a person does here is in this app's log, and in Metrics Book's.
         console.log(
-          JSON.stringify({ person: person.id, send: id, received: order.id }),
+          JSON.stringify({
+            person: call.person.id,
+            send: call.id,
+            operation: as.name,
+            order: call.key,
+            status: answer.status ?? 200,
+          }),
         );
-        return { body: { received: order.id } };
+        // waiting.done("order_to_receive", call.key).catch(console.error);
+        return answer;
       });
+    if (pathname === "/metrics-book/operations/receive_order")
+      return run((call) => receive(store, call, now()), RECEIVE);
+    if (pathname === "/metrics-book/operations/send_order")
+      return run((call) => send(store, supplier, call, now), SEND);
 
     // Everything under /api/ is a person's. A new route starts below this line.
     if (!pathname.startsWith("/api/")) return json({ error: "not_found" }, 404);
@@ -256,7 +209,57 @@ export function createApp(config: Config) {
 
     if (asked === "GET /api/orders") {
       need(who, "see_orders");
+      await refresh(store.all());
       return json({ orders: current() });
+    }
+    if (asked === "GET /api/catalog") {
+      need(who, "see_orders");
+      // Asked once, and again only while the supplier has not said.
+      pretend ??= await asking?.pretend();
+      return json({
+        suppliers: SUPPLIERS,
+        pretend: pretend === true,
+        today: today(now()),
+      });
+    }
+    const [, id] = /^\/api\/orders\/(PO-\d{1,12})$/u.exec(pathname) ?? [];
+    if (request.method === "GET" && id !== undefined) {
+      need(who, "see_orders");
+      const found = store.order(id);
+      if (found) await refresh([found]);
+      const order = store.order(id);
+      return order
+        ? json({ order: view(order) })
+        : json({ error: "not_found", message: "There is no such order." }, 404);
+    }
+    // A draft is written by the page as the person works on it. Sending it is an
+    // action.
+    if (
+      asked === "POST /api/orders" ||
+      (request.method === "PUT" && id !== undefined)
+    ) {
+      need(who, "edit_orders");
+      const draft = draftOf(await request.json().catch(() => undefined));
+      if (typeof draft === "string")
+        return json({ error: "invalid", message: draft }, 400);
+      const old = id === undefined ? undefined : store.order(id);
+      if (id !== undefined && old === undefined)
+        return json({ error: "not_found" }, 404);
+      if (old && (old.state !== "draft" || old.attempt !== undefined))
+        return json(
+          { error: "locked", message: "This order can't be changed now." },
+          409,
+        );
+      store.meet(who.id, who.name ?? who.email);
+      const order: Order = {
+        ...draft,
+        id: old?.id ?? store.nextId(),
+        state: "draft",
+        events: [],
+        change: 0,
+      };
+      store.save(order);
+      return json({ order: view(order) }, old ? 200 : 201);
     }
     return json({ error: "not_found" }, 404);
   }

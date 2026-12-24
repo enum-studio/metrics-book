@@ -328,8 +328,8 @@ def new(
             "--starter",
             help=(
                 "Also copy a working app to this new or empty folder outside the "
-                "project's own: a server that checks the person, one screen and its "
-                "tests, in TypeScript."
+                "project's own: an order app with a server that checks the person, a "
+                "pretend supplier and its tests, in TypeScript."
             ),
         ),
     ] = None,
@@ -369,7 +369,7 @@ def new(
         "is merged first: "
         + " and ".join(" ".join(line.split()) for line in made.owner_lines),
         f"Set label, owner, origin and the roles in {FOLDER}/{name}.yml, and what "
-        f"its action says and does in actions/{made.action_name}.yml",
+        "its actions say and do in " + " and ".join(made.actions),
         f"List it in a group of shell.yml: - {{app: {name}}}",
         "Run mb check",
         f"Have a person set {feed_secret(name)} with mb secrets set, and give the app "
@@ -377,7 +377,7 @@ def new(
         f"address; or take feeds out of {FOLDER}/{name}.yml",
         f"Have a person set {signing_secret(name)} with mb secrets set, and give the "
         "app the same value as METRICS_BOOK_SIGNING_KEY: it signs what "
-        f"actions/{made.action_name}.yml sends to the app",
+        "the app's actions send to it",
         f"Deliver what you press on a development stack with mb apps try {name} "
         f"--queued --watch --app {_local_app(name)}: the stack itself never reaches "
         "an app on this machine. "

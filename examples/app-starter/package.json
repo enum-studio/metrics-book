@@ -8,8 +8,9 @@
   },
   "scripts": {
     "build": "esbuild src/page.ts --bundle --format=esm --target=es2024 --outfile=dist/page.js",
-    "dev": "npm run build && node --watch src/server.ts",
+    "dev": "npm run build && node --watch src/dev.ts",
     "start": "node src/server.ts",
+    "supplier": "node --watch src/pretend-supplier.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

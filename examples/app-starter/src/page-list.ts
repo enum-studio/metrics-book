@@ -1,0 +1,104 @@
+/** The orders: open, received or all of them, the late ones first. */
+import { amount, counted, day, el, link, pill, type Page } from "./page-dom.ts";
+import type { Shown } from "./orders.ts";
+
+const TABS = ["Open", "Received", "All"] as const;
+let tab: (typeof TABS)[number] = "Open";
+
+const open = (order: Shown) => order.state !== "received";
+
+export function drawList(page: Page, screen: HTMLElement, orders: Shown[]) {
+  const lang = page.lang();
+  const rows = orders.filter(
+    (order) => tab === "All" || (tab === "Open") === open(order),
+  );
+  const tabs = el(
+    "div",
+    { class: "mb-segmented tabs", role: "group", "aria-label": "Which orders" },
+    ...TABS.map((name) => {
+      const button = el(
+        "button",
+        { type: "button", "aria-pressed": String(name === tab) },
+        name,
+        name === "Open" &&
+          el("span", { class: "count" }, String(orders.filter(open).length)),
+      );
+      button.addEventListener("click", () => {
+        tab = name;
+        drawList(page, screen, orders);
+      });
+      return button;
+    }),
+  );
+  const row = (order: Shown) => {
+    const expected =
+      order.expected === null ? "Not sent" : day(lang, order.expected);
+    return el(
+      "li",
+      {},
+      link(
+        page,
+        `/orders/${order.id}`,
+        "order",
+        el("b", { class: "id" }, order.id),
+        el(
+          "span",
+          { class: "supplier" },
+          order.supplier.name,
+          el(
+            "span",
+            { class: "quiet products" },
+            ` \u00b7 ${counted(order.lines.length, "product")}`,
+          ),
+        ),
+        el("span", { class: "status" }, pill(order)),
+        el(
+          "span",
+          { class: order.expected === null ? "expected quiet" : "expected" },
+          expected,
+        ),
+        el(
+          "span",
+          { class: "money" },
+          `${amount(lang, order.total)} ${order.currency}`,
+        ),
+        // On a phone the number and the day stand together under the supplier.
+        el(
+          "span",
+          { class: "meta quiet" },
+          order.expected === null ? order.id : `${order.id} \u00b7 ${expected}`,
+        ),
+      ),
+    );
+  };
+  const head = el(
+    "div",
+    { class: "columns", "aria-hidden": "true" },
+    ...["Order", "Supplier", "Status", "Expected", "Total excl. VAT"].map(
+      (name) => el("span", {}, name),
+    ),
+  );
+  const add = el(
+    "button",
+    { type: "button", class: "mb-button primary" },
+    "New order",
+  );
+  add.addEventListener("click", () => page.go("/orders/new"));
+  screen.replaceChildren(
+    el(
+      "header",
+      { class: "head" },
+      el("h1", {}, "Orders"),
+      page.mayEdit && add,
+    ),
+    tabs,
+    rows.length === 0
+      ? el("p", { class: "quiet" }, "No orders here.")
+      : el(
+          "div",
+          { class: "sheet list" },
+          head,
+          el("ul", { "aria-label": "Orders" }, ...rows.map(row)),
+        ),
+  );
+}
