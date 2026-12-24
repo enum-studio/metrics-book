@@ -393,9 +393,14 @@ it("keeps a pending export when the window crosses 640 and back", async () => {
   }
 }, 60_000);
 
-it.each([640, 800, 1280])(
+// From 1024 the row holds Save too, ahead of the alert.
+it.each([
+  [640, "Set up alert"],
+  [800, "Set up alert"],
+  [1280, "Save"],
+] as const)(
   "closes the sheet when the window grows to %i",
-  async (width) => {
+  async (width, first) => {
     const page = await open(375);
     try {
       await addButtons(page);
@@ -403,7 +408,7 @@ it.each([640, 800, 1280])(
       await page.setViewportSize({ width, height: 800 });
       await expect.poll(() => page.locator("dialog[open]").count()).toBe(0);
       await settled(page);
-      expect(await focused(page)).toBe("Set up alert");
+      expect(await focused(page)).toBe(first);
     } finally {
       await page.close();
     }

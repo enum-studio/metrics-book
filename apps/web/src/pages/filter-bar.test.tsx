@@ -313,7 +313,7 @@ it("opens on a dimension's default, clears it to a link that stays clear, and re
   // The last of the filters' own controls; the page's actions follow it.
   expect(
     [...bar().querySelectorAll("button")]
-      .filter((each) => each.closest(".filter-actions") === null)
+      .filter((each) => each.closest("[data-strip-end]") === null)
       .at(-1),
   ).toBe(button("Reset filters"));
   await act(async () => {

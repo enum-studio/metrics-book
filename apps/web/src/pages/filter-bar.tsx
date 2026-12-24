@@ -1002,8 +1002,11 @@ function StripEnd({ children }: { children: ReactNode }) {
   useEffect(() => {
     const grown = () => {
       if (onPhone()) return;
-      // The browser has already taken the focus from a button it hid.
-      if (moreHeld.current) focusFirst(end.current);
+      // The browser has already taken the focus from a button it hid; one
+      // that has since gone elsewhere stays there.
+      const held = document.activeElement;
+      if (moreHeld.current && (held === document.body || held === more.current))
+        focusFirst(end.current);
       moreHeld.current = false;
       setOpen(false);
     };
