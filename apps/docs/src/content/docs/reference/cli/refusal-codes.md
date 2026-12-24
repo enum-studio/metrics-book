@@ -44,6 +44,7 @@ and add a line under Changes. Do not delete the row.
 | Code | Status |
 |---|---|
 | `action_not_found` | current |
+| `actions.app_unlisted` | current |
 | `actions.batch_duplicate` | current |
 | `actions.batch_size` | current |
 | `actions.confirm_required` | current |
@@ -108,6 +109,9 @@ and add a line under Changes. Do not delete the row.
 | `apps.live_repeated` | current |
 | `apps.live_sort` | current |
 | `apps.live_no_metric` | current |
+| `apps.try_no_key` | current |
+| `apps.try_not_local` | current |
+| `apps.try_unexpected` | current |
 | `apps.unknown_view` | current |
 | `apps.view_entity` | current |
 | `apps.view_key` | current |
@@ -171,6 +175,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.about_unknown_section` | current |
 | `pages.about_repeated` | current |
 | `pages.about_too_many` | current |
+| `pages.app_action` | current |
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
 | `partial_build_unsupported` | current |
@@ -289,6 +294,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.policy_missing` | current |
 | `actions.policy_placeholder` | current |
 | `actions.read_writes` | current |
+| `actions.secret_undeclared` | current |
 | `actions.test_failed` | current |
 | `actions.test_invalid` | current |
 | `actions.test_missing` | current |
@@ -299,6 +305,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.unit_missing` | current |
 | `actions.unit_unknown` | current |
 | `actions.unknown` | current |
+| `actions.unknown_app` | current |
 | `actions.unknown_connection` | current |
 | `actions.unknown_dimension` | current |
 | `actions.unknown_operation` | current |
@@ -1386,6 +1393,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `actions.unknown_app`, `actions.app_unlisted` and `actions.secret_undeclared`
+  added for an action on an app's operation: the app must be one of the project's, its file
+  must list the action, and `secrets.yml` must name its signing key. `pages.app_action`
+  added: a page block cannot offer an app's action yet. `apps.try_no_key`,
+  `apps.try_not_local` and `apps.try_unexpected` added for `mb apps try`.
 - 2026-12-23: `scenarios.failed`, `scenarios.wrong_reason`, `scenarios.missing`,
   `scenarios.unknown_name` and `scenarios.value_missing` added: `mb check` asks who may run
   a project's actions, from the tests in `tests/actions/` that say `who`. `mb actions test`

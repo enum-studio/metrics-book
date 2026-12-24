@@ -247,6 +247,30 @@ def test_page_references_use_only_selected_write_definitions(
     assert findings(page_project) == []
 
 
+@pytest.mark.parametrize("name", ["table", "custom"])
+def test_a_page_block_offers_no_action_of_an_app(page_project: Path, name: str) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/step_chart.js").write_text(
+        "document.body.textContent = 'Chart';"
+    )
+    (page_project / "actions/approve_order.yml").write_text(
+        "target: {app: purchasing, operation: approve_order}\n"
+    )
+    block = (
+        {"rows": "partners.partner"}
+        if name == "table"
+        else {"script": "step_chart", "datasets": ["sales"]}
+    )
+    write_page(page_project, [{name: {**block, "actions": ["add_note"]}}])
+    assert findings(page_project) == []
+    write_page(page_project, [{name: {**block, "actions": ["approve_order"]}}])
+    (problem,) = findings(page_project)
+    assert (problem.code, problem.value) == ("pages.app_action", "approve_order")
+    assert "cannot offer an app's action yet" in str(problem.rule)
+    assert "mb.action" in str(problem.suggestion)
+    assert "mb actions run" in str(problem.suggestion)
+
+
 def test_a_custom_block_reads_only_record_types_on_an_entity(
     page_project: Path,
 ) -> None:

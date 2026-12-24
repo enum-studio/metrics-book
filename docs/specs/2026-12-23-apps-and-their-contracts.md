@@ -355,7 +355,8 @@ confirm: true
   the
   database refuses it if the person is suspended, or no longer holds a role or an
   assigned value they asked with. The send also names a digest of what git declares of the
-  operation: app, name, path, permission, contract, origin and attributes. When a deployment
+  operation: app, name, path, permission, contract, origin and attributes, and the
+  permission's roles, `writes` and `sensitive`. When a deployment
   has changed one of them, nothing is sent. A send that waits longer than ten minutes expires.
 - **The request is signed** by the Standard Webhooks scheme, which connections
   support today, with `CONNECTION__PURCHASING__SIGNING_KEY`. Each environment has
@@ -367,8 +368,9 @@ confirm: true
 - **A repeat changes nothing.** The SDK takes a store for the ids it has handled and
   writes the id in the same transaction as the change. A repeat gets the first
   answer back. The starter shows it on Postgres.
-- The app's screen, a table row, `mb actions run` and an assistant (D14) all use
-  the same action.
+- The app's screen, `mb actions run` and an assistant (D14) all use the same
+  action. A table row and a page block do not offer one yet: `mb check` refuses a
+  block that lists it.
 
 A deployed backend must be reachable over public `https`: the sender refuses
 private addresses, and that rule stays.

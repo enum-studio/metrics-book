@@ -1379,18 +1379,23 @@ file and grants no read or write operation.
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
   Before it posts, the host asks the person to confirm every hide and every
-  action with `confirm: true`, every action that calls a connection or runs a
-  handler, and any action it holds no declaration for. A delete is asked about
+  action with `confirm: true`, every action whose target is not a record (a
+  connection, a handler or an app), and any action it holds no declaration for. A delete is asked about
   again in the api's own words of what goes, after the api refused the
   unconfirmed send; only that answer adds `confirm`, so a script cannot supply it
-  (the host builds the body from the fields alone). A connection action posts the script's
+  (the host builds the body from the fields alone). A connection or app action posts the script's
   values to an origin outside the project, the one way out of a frame whose
   `connect-src` is closed, so it is always asked about. A page names each
   action's target, and `mb build` marks such an action `confirm` in an app's
   list. The
   dialog is the host's, outside the frame, and shows the action, the record and
   every value from the one parsed body it then posts, each isolated against
-  text direction. Cancel holds the focus and Confirm takes no press for half a
+  text direction, with control, bidi and zero-width characters written as their
+  code points. An app page's dialog also names the app that asks and, for an
+  action of an app's operation, the app it is sent to. After the confirm it asks
+  `/api/v1/me` and sends nothing where another person has signed in since. A
+  refused `mb.action` gives the app a code and one fixed sentence; the api's own
+  sentence, which can name a personal limit, is shown by the shell alone. Cancel holds the focus and Confirm takes no press for half a
   second, so the second click of a double click in the frame confirms nothing.
   A script that has the person click on one spot for longer than that can still
   place the dialog's Confirm under a click; the dialog dims the page and names
@@ -15137,7 +15142,9 @@ sync lane signs and sends it. None of the three trusts the one before it for all
   file in the same build.
 - **After the click.** `action_send_take` refuses a suspended person, a role or an assigned
   value that is gone, another operation digest and a send older than ten minutes. The digest covers the
-  app, the operation, its path, permission, contract, origin and attributes. The child reads the
+  app, the operation, its path, permission, contract, origin and attributes, and the
+  permission's roles (in any order), `writes` and `sensitive`, so narrowing who holds it
+  stops a queued send. The child reads the
   files again and works the digest out itself. An action with a `policy:` also waits for
   the api's fresh answer.
 - **What is signed.** Contract, this stack's address, the app's origin, the operation, its

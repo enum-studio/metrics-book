@@ -76,8 +76,10 @@ def _texts(value: object) -> bool:
 
 
 def app_operation_digest(name: str, app: Mapping[str, Any], operation: str) -> str:
-    """What a queued send is bound to: any change to it in git sends nothing."""
+    """What a queued send is bound to: any change to it in git sends nothing. Who
+    holds the permission is in it, so a narrowed permission stops a queued send."""
     entry = app["operations"][operation]
+    permission = app.get("permissions", {}).get(entry["permission"], {})
     text = json.dumps(
         [
             name,
@@ -87,6 +89,9 @@ def app_operation_digest(name: str, app: Mapping[str, Any], operation: str) -> s
             str(app["contract"]),
             app["origin"],
             list(app.get("attributes", ())),
+            sorted(permission.get("roles", ())),
+            permission.get("writes") is True,
+            permission.get("sensitive") is True,
         ],
         ensure_ascii=False,
         separators=(",", ":"),

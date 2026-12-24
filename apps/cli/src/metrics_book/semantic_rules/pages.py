@@ -382,6 +382,20 @@ def map_datasets(
     return holders
 
 
+def app_actions(home: Path) -> set[str]:
+    """The project's actions on an app's operation, which no page offers yet."""
+    found = set()
+    for path in definition_inputs(home, "actions"):
+        try:
+            action = parse_yaml(path.relative_to(home).as_posix(), path.read_text())
+        except (OSError, UnicodeError, ProjectError):
+            continue  # The actions check refuses a file that cannot be read.
+        target = action.get("target") if isinstance(action, dict) else None
+        if isinstance(target, dict) and "app" in target:
+            found.add(path.stem)
+    return found
+
+
 def check_pages(
     root: Path,
     blocks: Sequence[AmlBlock],
@@ -431,6 +445,7 @@ def check_pages(
         for kind in ("records", "actions", "alerts")
     }
     entity_records = set(entity_record_types(home))
+    for_apps = app_actions(home)
     tree_roots = set()
     edge_parents: dict[str, set[str]] = {"sum": set(), "product": set()}
     # Each sum edge's signed children, the first edge per parent, to prove a
@@ -3468,6 +3483,18 @@ def check_pages(
                                 else f"Add a {operator} edge for {bare} "
                                 "to metric_tree.yml",
                             )
+                        if key == "actions" and value in for_apps:
+                            refuse_at(
+                                document,
+                                location,
+                                codes.PAGES_APP_ACTION,
+                                value,
+                                f"{value} is on an app's operation, and a page "
+                                "cannot offer an app's action yet",
+                                f"Remove {value} from actions: the app's own page "
+                                "calls mb.action, and `mb actions run` works",
+                            )
+                            continue
                         reference(
                             document,
                             location,

@@ -67,6 +67,7 @@ REFUSALS = [
     ("apps new purchasing", 2, NOT_A_PROJECT),
     ("apps feed purchasing", 2, NOT_A_PROJECT),
     ("apps verify purchasing", 2, NOT_A_PROJECT),
+    ("apps try purchasing", 2, NOT_A_PROJECT),
     ("python-packages-lock", 2, NOT_A_PROJECT),
     ("upgrade 9.8.7", 2, NOT_A_PROJECT),
     ("dev up", 2, NOT_A_PROJECT),

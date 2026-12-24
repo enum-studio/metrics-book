@@ -211,6 +211,31 @@ def test_any_change_to_the_operation_is_another_digest(change: dict[str, Any]) -
     )
 
 
+def permitted(**change: Any) -> dict[str, Any]:
+    """The app with its operation's permission changed."""
+    held = {**APP["permissions"]["edit_orders"], **change}
+    return {**APP, "permissions": {**APP["permissions"], "edit_orders": held}}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"roles": []}, {"roles": ["lead"]}, {"writes": False}, {"sensitive": True}],
+)
+def test_who_holds_the_permission_is_in_the_digest(change: dict[str, Any]) -> None:
+    before = app_operation_digest("purchasing", APP, "approve_order")
+    assert app_operation_digest("purchasing", permitted(**change), "approve_order") != (
+        before
+    )
+
+
+def test_the_order_of_the_roles_is_not_in_the_digest() -> None:
+    one, other = (
+        app_operation_digest("purchasing", permitted(roles=roles), "approve_order")
+        for roles in (["buyer", "lead"], ["lead", "buyer"])
+    )
+    assert one == other
+
+
 def test_the_envelope_carries_the_contracts_claims_and_no_address(root: Path) -> None:
     operation = load_app_operation(root, "purchasing", "approve_order", {})
     body = operation.envelope(
