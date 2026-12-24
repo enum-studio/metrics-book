@@ -99,6 +99,7 @@ const deps = {
   assistantChoices: {
     switches: unreachable,
     choices: unreachable,
+    offered: unreachable,
     answer: unreachable,
     change: unreachable,
   },

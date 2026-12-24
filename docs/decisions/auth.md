@@ -319,6 +319,21 @@ one of them, and a client is linked only to `/api/mcp`.
   must prove every sign-out; then the delete and the row need one transaction.
 - **The consent page** shows a client's name capped at 64 characters, without
   control or bidi characters, inside `<bdi>`.
+- **The consent page asks what an assistant may do, app by app.** A client that
+  asked for `apps:use` gets a switch for each app, outside service or `Records`
+  in which the person has a tool: Off, Look, or Look and ask where something asks.
+  It stands as stored, Off at first. The switches are radio buttons, so the page
+  still runs no script. For an assistant that reads metrics, the two lists and the
+  addresses are under "All the details". Who asks, that nobody here runs it, where
+  the answer goes, that it sees people's names and what it may write stay in view.
+  The answer is checked against the person and the files again. One app or level
+  that is not offered, or given twice, refuses it whole. The choices are stored
+  after the provider took the consent and before the client gets its code. Where
+  they cannot be stored, the client gets no code. A consent without `apps:use` ends
+  the choices of an earlier one. A client that the person already allowed the same
+  scopes is not asked again, and keeps its choices: they are in view under Settings,
+  My connected apps. It stops being right when the provider can store its answer and
+  the choices in one transaction.
 
 What does not hold, yet:
 

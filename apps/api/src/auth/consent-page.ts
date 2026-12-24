@@ -1,5 +1,6 @@
 import { html } from "hono/html";
 import { joinedMarks, type Branding } from "../brand/page.js";
+import { APP_FIELD, type OfferedApp } from "../services/assistant-choices.js";
 import { accessPage, CLIENT_ICON, willLists } from "./access-parts.js";
 import { APP_GRANTS, grantTexts } from "./grants.js";
 
@@ -21,6 +22,8 @@ export type ConsentRequest = {
   resources: readonly string[];
   /** The request's signed query, handed back unchanged with the person's answer. */
   oauthQuery: string;
+  /** The apps this person may switch on for the client; absent where it did not ask for `apps:use`. */
+  apps?: readonly OfferedApp[];
 };
 
 /**
@@ -53,11 +56,60 @@ export function displayName(name: string): string {
   return Array.from(plain).slice(0, NAME_LENGTH).join("");
 }
 
+/** What an assistant may write of its own accord, said in view: a fold hides no right to write. */
+const WRITES = {
+  "alerts:write": "add and remove your own alerts",
+  "questions:write": "ask questions here in your name",
+};
+
+const LEVELS = [
+  ["off", "Off"],
+  ["look", "Look"],
+  ["ask", "Look and ask"],
+] as const;
+
+/** One app and its switch: radio buttons, so it works with no script and by keyboard. */
+const appRow = ({ name, label, asks, level }: OfferedApp) =>
+  html`<li>
+    <b>${label}</b>
+    <span class="choice" role="radiogroup" aria-label="${label}"
+      >${LEVELS.filter(([value]) => value !== "ask" || asks).map(
+        ([value, said]) =>
+          html`<label
+            ><input
+              type="radio"
+              name="${APP_FIELD}${name}"
+              value="${value}"
+              ${value === level ? "checked" : ""}
+              autocomplete="off"
+            />${said}</label
+          >`,
+      )}</span
+    >
+  </li>`;
+
+/** What it may do in each app, which the person sets here: Off unless they say otherwise. */
+const yourApps = (apps: readonly OfferedApp[]) =>
+  html`<hr />
+    <section>
+      <h2>Your apps</h2>
+      <p>
+        <b>Look</b> lets it read what you can see in an app.
+        <b>Look and ask</b> also lets it prepare changes. Nothing changes until
+        you approve.
+      </p>
+      <ul class="apps">
+        ${apps.map(appRow)}
+      </ul>
+    </section>`;
+
 /**
  * GET /consent: names the person signed in, the client and what vouches for it,
- * what the client may and may not do, and apart from the rest the host the code
- * goes to, with Allow and Deny. Everything shown comes from the request's signed
- * query and the client's record, never from an unsigned parameter.
+ * what the client may do in each of the person's apps, and apart from the rest the
+ * host the code goes to, with Allow and Deny. An assistant that reads metrics has its
+ * whole list, and the addresses, under All the details; any other client has them in
+ * view. Everything shown comes from the request's signed query, the client's record and
+ * this project's own files, never from an unsigned parameter.
  */
 export function consentPage(request: ConsentRequest, brand: Branding) {
   const { person, client, scopes, resources } = request;
@@ -68,6 +120,41 @@ export function consentPage(request: ConsentRequest, brand: Branding) {
     client.registeredBy === "metadata"
       ? (URL.parse(client.id)?.host ?? client.id)
       : null;
+  const apps = request.apps ?? [];
+  const folded = !declared && scopes.includes("metrics:read");
+  const writes = Object.entries(WRITES).flatMap(([scope, said]) =>
+    scopes.includes(scope) ? [said] : [],
+  );
+  const lists = willLists(grantTexts(APP_GRANTS, scopes));
+  const facts = html`<ul class="meta">
+    <li>
+      <span>
+        ${
+          declared
+            ? html`The people who run ${brand.name} added this app. It acts as
+              you and reads only what you may read.`
+            : host === null
+              ? ""
+              : html`<span class="mono">${host}</span> is checked: it serves
+                  this app's registration. The name is what the app says about
+                  itself.`
+        }
+        Its client ID is <span class="mono">${client.id}</span>.
+      </span>
+    </li>
+    <li>
+      <span>
+        Access is for:
+        <span class="mono">${resources.join(", ")}</span>
+      </span>
+    </li>
+    <li>
+      <span>
+        The full address it redirects to is
+        <span class="mono">${request.redirectUri}</span>
+      </span>
+    </li>
+  </ul>`;
   return accessPage(
     brand,
     `Allow access to ${brand.name}`,
@@ -86,45 +173,48 @@ export function consentPage(request: ConsentRequest, brand: Branding) {
         </h1>
         <p class="quiet">wants to use ${brand.name} as ${person.email}</p>
       </header>
-      <section class="panel">
-        ${willLists(grantTexts(APP_GRANTS, scopes))}
-        <hr />
-        <ul class="meta">
-          <li>
-            <span>
-              ${
-                declared
-                  ? html`The people who run ${brand.name} added this app. It
-                    acts as you and reads only what you may read.`
-                  : host === null
-                    ? "It registered itself and nobody has checked who runs it."
-                    : html`<span class="mono">${host}</span> is checked: it
-                        serves this app's registration. The name is what the app
-                        says about itself.`
-              }
-              Its client ID is <span class="mono">${client.id}</span>.
-            </span>
-          </li>
+      <form method="post" action="/consent">
+        <input type="hidden" name="oauth_query" value="${request.oauthQuery}" />
+        <section class="panel">
+          ${
+            folded
+              ? html`<section>
+                    <h2>Metrics, pages and reports</h2>
+                    <p>
+                      It can read what you can read, and see the names of the
+                      people here.
+                      ${
+                        writes.length === 0
+                          ? ""
+                          : `It can also ${writes.join(" and ")}.`
+                      }
+                    </p>
+                  </section>
+                  ${apps.length === 0 ? "" : yourApps(apps)}`
+              : lists
+          }
+          <hr />
           ${
             declared
               ? ""
-              : html`<li>
-                  <span
-                    >Not owned or operated by ${brand.name} or your
-                    company.</span
-                  >
-                </li>`
+              : html`<p class="meta">
+                  ${
+                    host === null
+                      ? "It registered itself and nobody has checked who runs it."
+                      : ""
+                  }
+                  Not owned or operated by ${brand.name} or your company.
+                </p>`
           }
-          <li>
-            <span>
-              Access is for:
-              <span class="mono">${resources.join(", ")}</span>
-            </span>
-          </li>
-        </ul>
-      </section>
-      <form method="post" action="/consent">
-        <input type="hidden" name="oauth_query" value="${request.oauthQuery}" />
+          ${
+            folded
+              ? html`<details class="meta">
+                  <summary>All the details</summary>
+                  <div class="more">${lists} ${facts}</div>
+                </details>`
+              : facts
+          }
+        </section>
         <button class="primary" name="decision" value="allow">Allow</button>
         <button name="decision" value="deny">Deny</button>
       </form>
@@ -133,13 +223,14 @@ export function consentPage(request: ConsentRequest, brand: Branding) {
         <p class="mono address">
           <strong>${redirectHost(request.redirectUri)}</strong>
         </p>
-        <p class="meta">
-          The full address is
-          <span class="mono">${request.redirectUri}</span>
-        </p>
       </div>
       <p class="meta center">
-        You can end it later under Settings, My connected apps.
+        ${
+          scopes.includes("offline_access")
+            ? "It stays connected for up to 30 days."
+            : ""
+        }
+        You can change or end it under Settings, My connected apps.
       </p>`,
   );
 }

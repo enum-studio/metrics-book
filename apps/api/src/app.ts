@@ -75,7 +75,10 @@ import {
 } from "./rest/admin-people.js";
 import type { AdminPeople } from "./services/admin-people.js";
 import { assistantChoiceRoutes } from "./rest/assistant-choices.js";
-import type { AssistantChoices } from "./services/assistant-choices.js";
+import {
+  type AssistantChoices,
+  readAnswer,
+} from "./services/assistant-choices.js";
 import { opsReadRoutes } from "./ops/read-routes.js";
 import { opsUsageRoutes } from "./rest/ops-usage.js";
 import type { OpsUsage } from "./services/ops-usage.js";
@@ -121,7 +124,11 @@ import { answerFailedPage } from "./auth/access-parts.js";
 import { readConsentRequest } from "./auth/consent.js";
 import { GUEST_PREFIX } from "./auth/app-token.js";
 import { guestAddress, guestOf } from "./auth/guest.js";
-import { CONSENT_PAGE_HEADERS, consentPage } from "./auth/consent-page.js";
+import {
+  CONSENT_PAGE_HEADERS,
+  consentPage,
+  type ConsentRequest,
+} from "./auth/consent-page.js";
 import { describeError } from "./auth/database-errors.js";
 import {
   deviceAnsweredPage,
@@ -129,6 +136,7 @@ import {
   deviceReviewPage,
 } from "./auth/device-page.js";
 import { field, normalizeUserCode, RESTRICTED_SCOPES } from "./auth/oauth.js";
+import { APPS_USE_SCOPE } from "./auth/requested-scope.js";
 import { AUTH_BASE_PATH, servedAuthRoutes } from "./auth/routes.js";
 import { uniformClientRefusal } from "./auth/service-accounts.js";
 import {
@@ -217,7 +225,7 @@ import { recordRoutes } from "./rest/records.js";
 import { appRoutes } from "./rest/apps.js";
 import type { AppReads } from "./services/app-reads.js";
 import type { AppWork } from "./services/app-work.js";
-import type { Apps } from "./services/apps.js";
+import { type Apps, ownBrowserSession } from "./services/apps.js";
 import { reportRoutes } from "./rest/reports.js";
 import { reportPreviewRoutes } from "./rest/report-previews.js";
 import type { createReportPreviews } from "./services/report-previews.js";
@@ -1705,6 +1713,20 @@ export function createApp(
     );
   });
 
+  /** Whether a request may be given apps: one that asks for them, and is no app of this project. */
+  const asksForApps = ({ client, scopes }: ConsentRequest) =>
+    client.registeredBy !== "declared" && scopes.includes(APPS_USE_SCOPE);
+  /** The person whose session the page is for, as every route of the api reads them. */
+  const ownPerson = async (c: Context<AppEnv>, id: string) => {
+    const principal = await authenticate(c, resources.api);
+    if (principal.id === id && ownBrowserSession(principal)) return principal;
+    throw new ServiceError(
+      403,
+      "forbidden",
+      "Only your own signed-in browser session answers a connection request.",
+    );
+  };
+
   // The page a client's authorization request ends at, once a person is signed
   // in. Only the provider's own signed query is believed (consent.ts).
   app.get("/consent", async (c) => {
@@ -1725,7 +1747,20 @@ export function createApp(
         },
         400,
       );
-    return c.html(consentPage(request, shown), 200, consentHeaders);
+    if (deps.assistantChoices === undefined || !asksForApps(request))
+      return c.html(consentPage(request, shown), 200, consentHeaders);
+    const choices = deps.assistantChoices;
+    return answer(c, async () => {
+      const apps = await choices.offered(
+        await ownPerson(c, session.user.id),
+        request.client.id,
+      );
+      return c.html(
+        consentPage({ ...request, apps }, shown),
+        200,
+        consentHeaders,
+      );
+    });
   });
 
   // The person's answer, through the provider's handler so its session check,
@@ -1738,35 +1773,75 @@ export function createApp(
     if (session === null) return c.json({ error: "unauthorized" }, 401);
     const refusal = crossSiteRefusal(c, "A consent can only be given");
     if (refusal !== null) return refusal;
-    const { decision, oauth_query } = await c.req.parseBody();
+    // Every value of a field given twice, so that no second one goes unseen.
+    const form = await c.req.parseBody({ all: true });
+    const { decision, oauth_query } = form;
     if (
       typeof oauth_query !== "string" ||
       (decision !== "allow" && decision !== "deny")
     )
       return c.json({ error: "decision and oauth_query are required" }, 400);
-    const answered = await authHandler(
-      jsonRequest(c, `${AUTH_BASE_PATH}/oauth2/consent`, {
-        accept: decision === "allow",
-        oauth_query,
-      }),
-    );
-    if (answered.status === 503)
-      return c.html(
-        answerFailedPage(shown, decision === "allow"),
-        503,
-        consentHeaders,
+    const accept = async (
+      store?: () => Promise<unknown>,
+    ): Promise<Response> => {
+      const answered = await authHandler(
+        jsonRequest(c, `${AUTH_BASE_PATH}/oauth2/consent`, {
+          accept: decision === "allow",
+          oauth_query,
+        }),
       );
-    const answer: unknown = await answered.clone().json();
-    const url =
-      typeof answer === "object" && answer !== null && "url" in answer
-        ? answer.url
-        : undefined;
-    if (!answered.ok || typeof url !== "string")
-      return refusalFrom(c, answered, "The answer was not accepted.");
-    return new Response(null, {
-      status: 303,
-      headers: { location: url, "cache-control": "no-store" },
-    });
+      if (answered.status === 503)
+        return c.html(
+          answerFailedPage(shown, decision === "allow"),
+          503,
+          consentHeaders,
+        );
+      const answer: unknown = await answered.clone().json();
+      const url =
+        typeof answer === "object" && answer !== null && "url" in answer
+          ? answer.url
+          : undefined;
+      if (!answered.ok || typeof url !== "string")
+        return refusalFrom(c, answered, "The answer was not accepted.");
+      try {
+        await store?.();
+      } catch (error) {
+        if (!(error instanceof ServiceError)) throw error;
+        deps.logger.error("choices for an assistant not stored", {
+          request_id: c.get("requestId"),
+          reason: error.code,
+        });
+        return c.html(answerFailedPage(shown, true), 503, consentHeaders);
+      }
+      return new Response(null, {
+        status: 303,
+        headers: { location: url, "cache-control": "no-store" },
+      });
+    };
+    const choices = deps.assistantChoices;
+    if (decision === "allow" && choices !== undefined)
+      return answer(c, async () => {
+        const request = await readConsentRequest(
+          deps.auth,
+          session.user,
+          oauth_query,
+        );
+        // The provider says why it takes no such query, and gives nothing for it.
+        if (request === null) return accept();
+        const person = await ownPerson(c, session.user.id);
+        const chosen = readAnswer(
+          asksForApps(request)
+            ? await choices.switches(person, request.client.id)
+            : [],
+          form,
+        );
+        // Stored once the provider took the answer, and before the client has its code:
+        // where it cannot be stored the code is never sent.
+        return accept(() =>
+          choices.answer(person, c.get("requestId"), request.client.id, chosen),
+        );
+      });
+    return accept();
   });
 
   // Where a sign-in ends when the project serves no screens (ui.enabled: false).

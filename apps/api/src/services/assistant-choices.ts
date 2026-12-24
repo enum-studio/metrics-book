@@ -22,6 +22,18 @@ import { ServiceError, unavailable } from "./service-error.js";
 /** By app, service or `@records`. One that is not there is Off. */
 export type Choices = ReadonlyMap<string, AssistantLevel>;
 type Grant = { personId: string; clientId: string };
+/** An app a person may switch on for an assistant, and how it is set. */
+export type OfferedApp = Switch & { level: AssistantLevel | "off" };
+
+/** A stored `ask` where nothing asks any more is Look, which is all it still does. */
+export const asOffered = (
+  switches: readonly Switch[],
+  now: Choices,
+): OfferedApp[] =>
+  switches.map((each) => {
+    const level = now.get(each.name) ?? "off";
+    return { ...each, level: level === "ask" && !each.asks ? "look" : level };
+  });
 
 const asLevel = (level: string): AssistantLevel | null =>
   level === "look" || level === "ask" ? level : null;
@@ -87,6 +99,35 @@ export function checkChoice(
     );
 }
 
+/** The name of the field that holds the choice for an app on the consent page. */
+export const APP_FIELD = "app:";
+
+/**
+ * What the person pressed on the consent page, from the posted form, each app and level
+ * checked again: a page can be old, and a form can be anybody's. One field that does not
+ * hold refuses the whole answer.
+ */
+export function readAnswer(
+  switches: readonly Switch[],
+  form: Record<string, unknown>,
+): Choices {
+  const chosen = new Map<string, AssistantLevel>();
+  for (const [field, level] of Object.entries(form)) {
+    if (!field.startsWith(APP_FIELD)) continue;
+    const app = field.slice(APP_FIELD.length);
+    const known = typeof level === "string" ? asLevel(level) : null;
+    if (known === null && level !== "off")
+      throw refusedLevel(
+        String(level).slice(0, 40),
+        "off, look or ask, once for each app",
+        "Start again from the assistant.",
+      );
+    checkChoice(switches, app, known ?? "look");
+    if (known !== null) chosen.set(app, known);
+  }
+  return chosen;
+}
+
 /** The consents behind a grant, newest first, held until the transaction ends. */
 async function held(db: PoolClient, { personId, clientId }: Grant) {
   const { rows } = await db.query<{ id: string; scopes: string[] }>(
@@ -145,14 +186,16 @@ export function createAssistantChoices(deps: {
       await db.query("begin");
       const consents = await held(db, grant);
       const [newest] = consents;
-      // Without the scope the connection may have no choices at all.
-      if (!newest?.scopes.includes(APPS_USE_SCOPE)) throw gone();
+      if (newest === undefined) throw gone();
       const removed = await db.query<{ app: string; level: string }>(
         "delete from assistant_choice where consent_id=any($1) returning app,level",
         [consents.map(({ id }) => id)],
       );
       before = asChoices(removed.rows);
       after = next(before);
+      // Without the scope the connection may have no choices at all.
+      if (after.size > 0 && !newest.scopes.includes(APPS_USE_SCOPE))
+        throw gone();
       if (after.size > 0)
         await db.query(
           `insert into assistant_choice(consent_id,app,level)
@@ -224,6 +267,18 @@ export function createAssistantChoices(deps: {
     choices: (principal: Principal, clientId: string): Promise<Choices> =>
       choicesOf(pool, { personId: principal.id, clientId }),
 
+    /** What the consent page offers: each app this person may switch on, as it stands now. */
+    offered: async (
+      principal: Principal,
+      clientId: string,
+    ): Promise<OfferedApp[]> => {
+      const [switches, now] = await Promise.all([
+        access.switches(assistant(principal, clientId)),
+        choicesOf(pool, { personId: principal.id, clientId }),
+      ]);
+      return asOffered(switches, now);
+    },
+
     /** Stores what the person answered on the consent page, in place of what was there. */
     answer: (
       principal: Principal,
@@ -233,6 +288,8 @@ export function createAssistantChoices(deps: {
     ): Promise<Choices> =>
       guarded(async () => {
         await ownSession(principal, requestId);
+        const now = await choicesOf(pool, { personId: principal.id, clientId });
+        if (now.size === 0 && chosen.size === 0) return chosen;
         return replace(principal, requestId, clientId, () => chosen);
       }),
 

@@ -309,6 +309,7 @@ export const openApiApp = createApp({
   assistantChoices: {
     switches: notCalled,
     choices: notCalled,
+    offered: notCalled,
     answer: notCalled,
     change: notCalled,
   },
@@ -572,6 +573,7 @@ export const contractDependencies = {
   assistantChoices: {
     switches: invalidInput,
     choices: invalidInput,
+    offered: invalidInput,
     answer: invalidInput,
     change: invalidInput,
   },
