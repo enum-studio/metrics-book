@@ -739,17 +739,20 @@ it. Plain conditions side by side, `where(a, b)`, are none. A list over one
 model counts as well where a condition on another comes to it back across a
 join, from many rows to one: in `daily | where(countries.code == 'DK')`, with a
 two-way join from targets to dates, anfra lists the days from any rows that
-connect dates and countries. The query around the metric belongs to its list
-too: anfra lists the pairs of a month and a country together. So such a metric
-says "no effect" only of a query's one filter outside the list, without a
-breakdown or a row rule outside it. A page never says that a filter misses such
-a metric, since its blocks split figures in many ways; it still names a filter
-that only picks days. For a metric that lists nothing, a filter can still pick
-which rows of the breakdown are shown; each number stays the same, so "no
-effect" holds. Not so for a rank, a running total or a share: a function the
-rule does not know may work a number out from the answer's other rows. Beside
-any breakdown, and on a page, such a metric says nothing. A one-to-one join
-carries a filter both ways, whatever direction is written.
+connect dates and countries. The query's other filters and the dataset's row
+rules count as such conditions. A month filter leads back to no list over a
+many-to-one join, so stock metrics still say which other filter misses them. A
+breakdown on a model outside the list belongs to it: anfra lists the pairs of a
+month and a country together, so beside one such a metric never says "no
+effect". A page never says that a filter misses such a metric, since its blocks
+split figures in many ways; it still names a filter that only picks days. For a
+metric that lists nothing, a filter can still pick which rows of the breakdown
+are shown; each number stays the same, so "no effect" holds. Not so for a rank,
+a running total or a share: a function the rule does not know may work a number
+out from the answer's other rows. Beside any breakdown, and on a page, such a
+metric says nothing of a filter. It still says when the one breakdown itself
+does not split it. A one-to-one join carries a filter both ways, whatever
+direction is written.
 
 The rule never sees the query's literal, so it needs no special case for another
 value or an `or`. It executes no SQL, compares no numbers and reads no
