@@ -74,6 +74,7 @@ import { watchPageTiming } from "./page-timing";
 import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
+import { WithLiveSide } from "./blocks/live-side-app";
 import { StartButton, useStartActions } from "./blocks/records/start-actions";
 import { ActionsPart } from "./layout/actions-part";
 import type { BarSlots, DrawnRow, TopParts } from "./layout/page-top";
@@ -704,7 +705,8 @@ export default function PageScreen() {
                       />
                     </ExportHold>
                   </BlockChoicesContext.Provider>
-                  {own.panel}
+                  {/* Outside every block, so it is given the live side here. */}
+                  <WithLiveSide>{own.panel}</WithLiveSide>
                   {resource && !waiting && placed.questionsBelow && (
                     <QuestionsPart
                       guide={page.data.kind === "guide"}

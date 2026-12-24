@@ -110,6 +110,10 @@ of the latest completed chain whose steps all passed. Dates are shown in UTC.
   the port of `bridge.ts`; a new call goes in `calls.ts`, checked against the
   app's declaration, with its refusal in `calls_security_test.ts`. Its token
   never enters the query cache, an address or a log.
+- The renderer's bundle (`pages/preview-entry.tsx`) carries none of that
+  bridge. A block draws its still form there and takes anything live from
+  `pages/blocks/live-side.ts`, which `live-side-app.tsx` fills in on the app's
+  screens; `pages/preview-bundle.test.ts` fails on an import of the bridge.
 - Each screen has its empty, loading, error and refusal states
   (`src/shell/states.tsx`), with a component test for each.
 - A technical name reads as words on screen: `sentence` and `readable` in

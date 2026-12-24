@@ -16,7 +16,6 @@ import { api, ApiError, read } from "../../../api/client";
 import { usePageDefinition } from "../records/data";
 import { appAddress, askPart, LIVE_MS } from "./live-ask";
 import {
-  appOf,
   liveAnswer,
   liveBatches,
   type LivePage,
@@ -26,6 +25,7 @@ import {
   type LiveRow,
   type LiveRows,
 } from "./live-data";
+import { liveLabels, liveLine, liveMissing } from "./live-file";
 
 /** An answer is asked again after this long. */
 const KEPT_MS = 60_000;
@@ -104,12 +104,6 @@ const time = (at: number) =>
     minute: "2-digit",
     hourCycle: "h23",
   });
-
-const line = (key: string, children: ReactNode) => (
-  <p key={key} className="text-meta text-ink-secondary" data-live-note>
-    {children}
-  </p>
-);
 
 /** The page answer, with what it says of its live parts. */
 export function useLivePage() {
@@ -216,25 +210,6 @@ export function LiveSilent({
   );
 }
 
-/** What names an app to this reader, or nothing where the page names none. */
-function labelsOf(page: LivePage | undefined, froms: readonly string[]) {
-  const labelOfApp = (app: string) =>
-    page?.live_left_out?.find((entry) => entry.app === app)?.label ??
-    Object.values(page?.live_parts ?? {}).find((part) => part.app === app)
-      ?.label;
-  return [...new Set(froms.flatMap((each) => labelOfApp(appOf(each)) ?? []))];
-}
-
-/** What a printed page, a picture or a CSV says of the live columns it never holds. */
-export const liveMissing = (
-  page: LivePage | undefined,
-  refs: readonly LiveRef[],
-) =>
-  labelsOf(
-    page,
-    refs.map((ref) => ref.from),
-  ).map((label) => `Live columns from ${label} are not in this file.`);
-
 /** One line for each app whose columns are not here, and why. */
 export function liveNotes({
   page,
@@ -249,8 +224,8 @@ export function liveNotes({
   /** What is given but not asked about, and why. */
   unasked?: { froms: readonly string[]; why: string };
 }): ReactNode[] {
-  const labels = (froms: readonly string[]) => labelsOf(page, froms);
-  if (file) return liveMissing(page, refs).map((said) => line(said, said));
+  const labels = (froms: readonly string[]) => liveLabels(page, froms);
+  if (file) return liveMissing(page, refs).map((said) => liveLine(said, said));
   // The page answer holds no part this person may not have.
   const absent = refs
     .map((ref) => ref.from)
@@ -268,25 +243,25 @@ export function liveNotes({
         (from) => !tagged.includes(from) && !unchecked.includes(from),
       ),
     ).map((label) =>
-      line(
+      liveLine(
         `permission ${label}`,
         `Columns from ${label} are left out: you lack its permission.`,
       ),
     ),
     ...labels(tagged).map((label) =>
-      line(
+      liveLine(
         `tagged ${label}`,
         `Columns from ${label} are left out: what names these rows is tagged.`,
       ),
     ),
     ...labels(unchecked).map((label) =>
-      line(
+      liveLine(
         `unchecked ${label}`,
         `Columns from ${label} are left out: what names these rows could not be checked. Reload the page to try again.`,
       ),
     ),
     ...(unasked === undefined ? [] : labels(unasked.froms)).map((label) =>
-      line(
+      liveLine(
         `unasked ${label}`,
         `Columns from ${label} are left out: ${unasked?.why ?? ""}.`,
       ),

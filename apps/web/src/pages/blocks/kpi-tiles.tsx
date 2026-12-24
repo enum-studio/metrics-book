@@ -58,7 +58,7 @@ import {
 import { AppliesHereContext } from "../applies-here";
 import type { MetricRef } from "../data";
 import { usePageNameOf } from "../value-names";
-import { useLiveTiles } from "./live-tiles";
+import { LiveSideContext } from "./live-side";
 import { sparkRanges, type PageFilters } from "../filters";
 import { Hinted, HintsDrawn } from "../hint";
 import { useMeanings } from "../meanings";
@@ -1025,6 +1025,7 @@ export default function KpiTiles(props: BlockProps) {
       return next;
     });
   }, []);
+  const { useLiveTiles } = useContext(LiveSideContext);
   const live = useLiveTiles(props.inputs.live, props.parameter);
   const block = useId();
   const report = useContext(LeftOutTiles);

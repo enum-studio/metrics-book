@@ -1,5 +1,6 @@
 import { lazy } from "react";
 import Alerts from "./alerts";
+import AppViewStill from "./app-view/still";
 import Areas from "./areas";
 import Bridge from "./bridge";
 import Drivers from "./drivers";
@@ -22,17 +23,16 @@ import Waterfall from "./waterfall";
 import type { Block } from "./types";
 
 const CustomBlock = lazy(() => import("./custom"));
-// An app's frame and bridge load only for a page that holds a view.
-const AppView = lazy(() => import("./app-view"));
 
 /**
  * The one map from a block's name in a page file to the component that draws
  * it. A block this map lacks shows a "not drawn yet" panel, so each later
- * block adds one line here.
+ * block adds one line here. These are the blocks as the renderer draws them: a
+ * view is its still form, and nothing here reaches an app (index.ts).
  */
 export const pageBlocks = (prose: Block): Readonly<Record<string, Block>> => ({
   custom: CustomBlock,
-  app: AppView,
+  app: AppViewStill,
   areas: Areas,
   metrics: Metrics,
   naming: Naming,
