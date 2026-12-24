@@ -136,7 +136,8 @@ COPY examples/app-starter/project/apps/app_starter.yml examples/app-starter/proj
 COPY examples/app-starter/src/app.test.ts examples/app-starter/src/app.ts examples/app-starter/src/catalog.ts \
   examples/app-starter/src/config.ts examples/app-starter/src/dev.ts examples/app-starter/src/index.html \
   examples/app-starter/src/money.ts examples/app-starter/src/node.ts examples/app-starter/src/orders.ts \
-  examples/app-starter/src/page-dom.ts examples/app-starter/src/page-draft.ts examples/app-starter/src/page-list.ts \
+  examples/app-starter/src/page-checked.ts examples/app-starter/src/page-dom.ts \
+  examples/app-starter/src/page-draft.ts examples/app-starter/src/page-list.ts \
   examples/app-starter/src/page-order.ts examples/app-starter/src/page.ts examples/app-starter/src/pretend-supplier.test.ts \
   examples/app-starter/src/pretend-supplier.ts examples/app-starter/src/send.ts examples/app-starter/src/server.ts \
   examples/app-starter/src/store.ts examples/app-starter/src/style.css examples/app-starter/src/supplier.test.ts \

@@ -25,6 +25,7 @@
 !examples/app-starter/src/money.ts
 !examples/app-starter/src/node.ts
 !examples/app-starter/src/orders.ts
+!examples/app-starter/src/page-checked.ts
 !examples/app-starter/src/page-dom.ts
 !examples/app-starter/src/page-draft.ts
 !examples/app-starter/src/page-list.ts

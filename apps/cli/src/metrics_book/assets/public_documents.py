@@ -26,6 +26,7 @@ APP_STARTER_FILES = (
     "src/money.ts",
     "src/node.ts",
     "src/orders.ts",
+    "src/page-checked.ts",
     "src/page-dom.ts",
     "src/page-draft.ts",
     "src/page-list.ts",
