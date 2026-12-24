@@ -163,7 +163,7 @@ it("gets the values when the app answers, and no token or address", async () => 
   expect(handed).not.toContain("purchasing.example.com");
   expect(handed).not.toContain("trial-1");
   // The Live time and Refresh stand under the drawing, and no live cell does.
-  expect(said()).toMatch(/Live \d{2}:\d{2}/u);
+  expect(said()).toMatch(/Purchasing live \d{2}:\d{2}/u);
   expect(document.querySelector("[data-live-cell]")).toBeNull();
 });
 

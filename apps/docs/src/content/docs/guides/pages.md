@@ -680,8 +680,11 @@ A table can show, beside its numbers, facts that only an [app with its own backe
 ```
 
 - The table is read first and stands without the app. The person's browser then asks the app for the keys of the rows shown.
+- The app's columns stand together at the right in one tinted band. Its line names the app and says "live" and when it answered, with Refresh. Two apps are two bands. Below 1024 the line is a strip over the cards and each card holds the values in a tinted part.
+- While the app is asked the cells hold grey bars. "None" stands where the app answered `null`. A row or a column the app leaves out stays empty. An app that does not answer is said once in the band, with Try again, which asks every part of that app again.
+- To restyle these parts, target `[data-mb-live="source"]`, `"band"`, `"cell"` or `"tile"` in `styles.css` (`mb help styles`).
 - A live column has no sort, filter, total or comparison. It is not in a CSV, the Markdown export, `get_page`, a PDF or a scheduled message. A CSV, the Markdown export, `get_page` and a PDF say which app's columns are missing: a table's CSV in the heading of an empty column after its own, the CSV of tiles in a line after them. The exception is the CSV link a drawn table's drawing reads: where that link is the stored result's own file, the file holds no note.
-- Who lacks the app's permission sees the table without it. So do an assistant, an API key, a demo visitor and an admin viewing as someone.
+- Who lacks the app's permission sees the table without it, and the page says once, under the first block that lost something, "What comes from Purchasing is left out here: you don't have access to it." So do an assistant, an API key, a demo visitor and an admin viewing as someone.
 - The table keeps at least one metric column. A table with `draw` takes live columns as any table, and its drawing gets them in its data. A table with a list of `rows` takes none yet, and neither do drawn tiles, a chart or a header.
 
 A `kpi_tiles` block takes one as a tile, after its own metrics, such as `{from: purchasing.ad_spend, column: today}`. A part without `by` is one figure on any page. A part with `by` stands on the entity page of that field and shows the open entity's value. A live tile has no comparison, sparkline, breakdown or link.

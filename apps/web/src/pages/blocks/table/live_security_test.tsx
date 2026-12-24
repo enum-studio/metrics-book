@@ -58,6 +58,7 @@ const answered = (body: unknown, status = 200) =>
 async function show({
   app,
   live = HELD,
+  inputs = INPUTS,
   masked,
   key = "shop.name",
   expires = 0,
@@ -70,6 +71,7 @@ async function show({
 }: {
   app: (url: string | URL | Request, init?: RequestInit) => Promise<Response>;
   live?: object;
+  inputs?: typeof INPUTS;
   masked?: string[];
   /** The column the table's own rows are read by. */
   key?: string;
@@ -89,12 +91,12 @@ async function show({
   const page = {
     ...PAGE,
     ...live,
-    sections: [{ blocks: [{ table: INPUTS }] }],
+    sections: [{ blocks: [{ table: inputs }] }],
   };
   const { client } = await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, page);
     client.setQueryData(
-      tableQuery(INPUTS, FILTERS, null, undefined, "person:viewer").queryKey,
+      tableQuery(inputs, FILTERS, null, undefined, "person:viewer").queryKey,
       {
         rows,
         key,
@@ -137,8 +139,13 @@ it("draws the page's numbers while the app hangs", async () => {
   expect(said()).toContain("A-1");
   expect(said()).toContain("20");
   expect(said()).toContain("On order");
-  expect(said()).toContain("Purchasing · live");
+  expect(said()).toContain("Purchasing loading");
   expect(table()?.querySelector("[data-live-loading]")).not.toBeNull();
+  // The app's name heads its columns, which name themselves and no more.
+  const band = table()?.querySelector('th[scope="colgroup"]');
+  expect(band?.getAttribute("aria-label")).toBe("Purchasing, live");
+  expect(band?.getAttribute("colspan")).toBe("2");
+  expect(said()).not.toContain("· live");
 });
 
 it("asks with a token for that part alone, and never about a missing key", async () => {
@@ -166,7 +173,7 @@ it("asks with a token for that part alone, and never about a missing key", async
   // Text stays text.
   expect(cells()).toContain("<img src=x onerror=alert(1)>");
   expect(table()?.querySelector("img")).toBeNull();
-  expect(said()).toMatch(/Live \d{2}:\d{2}/u);
+  expect(said()).toMatch(/Purchasing live \d{2}:\d{2}/u);
   // Neither the answer nor the token is kept past this tab's memory.
   const [query] = liveQueries(client);
   const keep = query?.meta?.["keep"] as () => boolean;
@@ -191,16 +198,98 @@ it.each([
   expect(said()).not.toContain("three");
 });
 
-it("says so in the first row it asked about, whatever stands first", async () => {
+it("says it once, in the band, and leaves the cells empty", async () => {
+  await show({ app: answered([]) });
+  await vi.waitFor(() => {
+    expect(said()).toContain("Purchasing isn't answering");
+  });
+  expect(table()?.querySelectorAll("[data-live-silent]")).toHaveLength(1);
+  // One thing to hear for the app, and nothing for a cell.
+  expect(table()?.querySelectorAll('[role="status"]')).toHaveLength(1);
+  expect(cells()).toEqual(["", "", "", ""]);
+});
+
+it("says None only where the app answered that there is nothing", async () => {
   await show({
-    app: answered([]),
+    app: answered({ rows: { "A-1": { units: null } } }),
     rows: [
-      { "shop.name": null, sales: 30 },
       { "shop.name": "A-1", sales: 20 },
+      { "shop.name": "B-2", sales: 10 },
     ],
   });
   await vi.waitFor(() => {
+    // Its note was left out of the row, and B-2 of the answer.
+    expect(cells()).toEqual(["None", "", "", ""]);
+  });
+});
+
+it("gives each app a band of its own, its columns standing together", async () => {
+  await show({
+    app: answered({ rows: {} }),
+    live: {
+      live_parts: {
+        "purchasing.on_order": {
+          ...PART,
+          columns: { units: PART.columns.units },
+        },
+        "ads.spend": {
+          ...PART,
+          app: "ads",
+          part: "spend",
+          label: "Ads",
+          columns: { note: { type: "text", label: "Campaign" } },
+        },
+      },
+    },
+    inputs: {
+      ...INPUTS,
+      live: [
+        { from: "purchasing.on_order", column: "units" },
+        { from: "ads.spend", column: "note" },
+      ],
+    },
+  });
+  const bands = [...(table()?.querySelectorAll('th[scope="colgroup"]') ?? [])];
+  expect(bands.map((band) => band.getAttribute("aria-label"))).toEqual([
+    "Purchasing, live",
+    "Ads, live",
+  ]);
+});
+
+it("asks every part of the app again from one Try again", async () => {
+  const app = answered([]);
+  await show({
+    app,
+    live: {
+      live_parts: {
+        "purchasing.on_order": PART,
+        "purchasing.stock": {
+          ...PART,
+          part: "stock",
+          url: `${PART.origin}/metrics-book/provides/stock`,
+          columns: { note: PART.columns.note },
+        },
+      },
+    },
+    inputs: {
+      ...INPUTS,
+      live: [
+        { from: "purchasing.on_order", column: "units" },
+        { from: "purchasing.stock", column: "note" },
+      ],
+    },
+  });
+  await vi.waitFor(() => {
     expect(said()).toContain("Purchasing isn't answering");
+  });
+  expect(sentToApps(app)).toHaveLength(2);
+  act(() => {
+    [...(table()?.querySelectorAll("button") ?? [])]
+      .find((button) => button.textContent === "Try again")
+      ?.click();
+  });
+  await vi.waitFor(() => {
+    expect(sentToApps(app)).toHaveLength(4);
   });
 });
 
@@ -225,7 +314,7 @@ it("says in one line what a missing permission leaves out", async () => {
   expect(token).not.toHaveBeenCalledWith(TOKEN, expect.anything());
   expect(table()?.querySelectorAll("[data-live-note]")).toHaveLength(1);
   expect(said()).toContain(
-    "Columns from Purchasing are left out: you lack its permission.",
+    "What comes from Purchasing is left out here: you don't have access to it.",
   );
   expect(cells()).toEqual([]);
 });
@@ -260,9 +349,9 @@ it("offers no sort by a live column and leaves it out of the CSV", async () => {
     ...document.querySelectorAll('select[aria-label="Sort rows"] option'),
   ].map((option) => option.textContent);
   expect(options.join()).not.toContain("On order");
-  const live = [...(table()?.querySelectorAll("th") ?? [])].filter((head) =>
-    head.textContent.includes("Purchasing"),
-  );
+  const live = [
+    ...(table()?.querySelectorAll('th[data-mb-live="cell"]') ?? []),
+  ];
   expect(live).toHaveLength(2);
   for (const head of live) {
     expect(head.querySelector("button")).toBeNull();
@@ -384,7 +473,7 @@ it("says why a part is left out when its rows are tagged", async () => {
   expect(said()).toContain(
     "Columns from Purchasing are left out: what names these rows is tagged.",
   );
-  expect(said()).not.toContain("lack its permission");
+  expect(said()).not.toContain("have access to it");
 });
 
 it("says so when what names its rows could not be checked", async () => {
@@ -399,7 +488,7 @@ it("says so when what names its rows could not be checked", async () => {
   expect(said()).toContain(
     "Columns from Purchasing are left out: what names these rows could not be checked.",
   );
-  expect(said()).not.toContain("lack its permission");
+  expect(said()).not.toContain("have access to it");
 });
 
 it("keeps no page answer for a reload while a check of it failed", () => {
@@ -424,7 +513,7 @@ it("asks again with the token it holds until it is about to end", async () => {
     expect(cells()).toContain("3");
   });
   const refresh = [...document.querySelectorAll("button")].find(
-    (button) => button.textContent === "Refresh",
+    (button) => button.getAttribute("aria-label") === "Refresh Purchasing",
   );
   act(() => {
     refresh?.click();

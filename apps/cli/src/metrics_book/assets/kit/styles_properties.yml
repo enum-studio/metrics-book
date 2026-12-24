@@ -227,6 +227,7 @@ hooks:
   data-mb-part: [title, tabs, filters, views, freshness, actions, questions, sections]
   data-mb-row: []
   data-mb-column: []
+  data-mb-live: [source, band, cell, tile]
   data-block: blocks
   data-width: widths
 flags: [data-mb-chip, data-mb-chip-name, data-mb-chip-value]

@@ -801,9 +801,18 @@ starts from:
 - **A drawing gets both in one object.** With `draw:`, the live columns stand in the block's
   data beside the metrics, for the rows it was given, up to 200, with the same text, names and
   units, and a mark that says where they came from. A script fetches nothing itself.
-- **The two are never mistaken for each other.** An outside column carries the app's name and
-  "live". It has no metric card, no total and no comparison, since nobody has defined those.
-  To get them, give it back as a feed.
+- **The two are never mistaken for each other.** An app's columns stand together at the right
+  of the table in one tinted band, with a row of its own over their headings: a dot, the
+  app's name, "live" and the time it answered, and Refresh at the far end. Two apps are two
+  bands. A tile has that line where a metric has its comparison, and a view has the app's
+  name beside its title. A live value has no metric card, no total and no comparison, since
+  nobody has defined those. To get them, give it back as a feed.
+- **What the cells say.** While the app is asked they hold grey bars of the value's own
+  width, so nothing moves. "None" stands only where the app answered that there is nothing
+  (a `null`). Where it said nothing of the row, or left the column out of it, the cell is
+  empty. A date is written as words, `29 Dec`, with its year when it is far off.
+- **Parts a project can restyle.** `[data-mb-live]` is `source` (the app's line), `band`,
+  `cell` or `tile` (`mb help styles`).
 - **A view is the app's page in a block,** in the frame of D11 with the bridge of D12. It gets
   the open entity's key, and the page's period and filters when it lists them in `takes`.
   `height` on the block is what it opens at, 120 to 800 and 400 when left out, and the app
@@ -821,8 +830,13 @@ starts from:
   D7: not as a key, in a view's address, in `takes` or in `opens`. Where the api cannot check
   what names a part or a view, it is left out too and the line says so: the page itself
   still comes.
-- **One side failing leaves the other.** "Purchasing isn't answering" stands in its column or
-  block after 10 seconds, with Try again.
+- **One side failing leaves the other.** After 10 seconds "Purchasing isn't answering"
+  stands once in the band, with Try again, and its cells are empty. A tile says "Unknown". A
+  view shrinks to one line with Try again. Try again anywhere asks again for every part of
+  that app on the page that did not answer.
+- **One line for what is left out.** A person without access sees no column, tile or view of
+  the app, and one line under the first block that lost something: "What comes from
+  Purchasing is left out here: you don't have access to it."
 - **Files, Present and assistants.** A PDF, a CSV, a scheduled message and `get_page` hold the
   governed part and say what is missing. A live answer has no place in a file that is read
   next week. Present shows it, since a person is there.
@@ -888,15 +902,15 @@ the audit row names the person and the app. The SDK has it as
 **What the person sees, whichever way it is:**
 
 - **Two times.** Governed numbers say through when, and a live part says when it was asked:
-  "Sales through yesterday", "Live 10:42".
+  "Sales through yesterday", "Purchasing live 10:42".
 - **Numbers first.** The governed part never waits. A live column keeps its width while it
-  loads, so nothing moves.
+  loads, so nothing moves. Screen readers hear the app's line change once, never each cell.
 - **No false tools.** A live column has no sort arrow and no filter. The help and `mb check` say
   to use a feed when an author asks for one.
 - **Asked again** when the person changes a filter or page, presses Refresh, or an action on
   that row ends. An answer is kept for a minute, in that tab alone.
-- **Below 1024** a live column is one more line on the row's card, and a view takes the full
-  width.
+- **Below 1024** a table is one card per row. The app's line and Refresh are a strip over the
+  cards, its values a tinted part at the foot of each card, and a view takes the full width.
 
 `mb help mixing` holds the four questions and the scenarios, so an agent picks the right one
 before it writes anything.

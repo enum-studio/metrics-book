@@ -195,8 +195,12 @@ it("draws the frame of an app, at its height, under its name", async () => {
   expect(frame()?.getAttribute("referrerpolicy")).toBe("strict-origin");
   expect(frame()?.title).toBe("Purchasing");
   expect(box()?.style.height).toBe("300px");
-  expect(block()?.querySelector("h3")?.textContent).toBe("Purchasing live");
+  expect(block()?.querySelector("h3")?.textContent).toBe("Order timeline");
+  const source = () =>
+    block()?.querySelector("[data-mb-live=source]")?.textContent;
+  expect(source()).toBe("Purchasing loading");
   const port = greet();
+  expect(source()).toBe("Purchasing live");
   expect(port.target).toBe(ORIGIN);
   expect(port.message).toEqual({
     type: "mb.port",
@@ -425,16 +429,17 @@ it("waits until the person scrolls near it", async () => {
   await answered(() => near?.());
   await answered(() => undefined);
   expect(frame()).not.toBeNull();
-  expect(said()).not.toContain("Loading Purchasing");
+  expect(said()).not.toContain("Loading Order timeline");
   act(() => {
     vi.advanceTimersByTime(300);
   });
-  expect(said()).toContain("Loading Purchasing");
+  expect(said()).toContain("Loading Order timeline");
   act(() => {
     vi.advanceTimersByTime(SILENT_AFTER_MS);
   });
   expect(said()).toContain("Purchasing isn't answering");
-  expect(box()?.style.height).toBe("300px");
+  // It shrinks to that one line.
+  expect(box()?.style.height).toBe("auto");
   const first = frame();
   await answered(() => {
     block()?.querySelector<HTMLButtonElement>("[role=alert] button")?.click();
@@ -447,7 +452,7 @@ it.each([
   [
     "lacked",
     { live_left_out: [{ app: "purchasing", label: "Purchasing" }] },
-    "A view from Purchasing is left out: you lack its permission.",
+    "What comes from Purchasing is left out here: you don't have access to it.",
   ],
   [
     "tagged",
