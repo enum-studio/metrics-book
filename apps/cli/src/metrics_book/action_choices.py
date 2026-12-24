@@ -69,6 +69,11 @@ def sources(action: str) -> dict[str, Source]:
     return found
 
 
+def _printable(text: str) -> str:
+    """A service's text without the characters that move or colour a terminal."""
+    return "".join(each for each in text if each.isprintable())
+
+
 def _text(cell: object) -> str | None:
     if isinstance(cell, bool):
         return "true" if cell else "false"
@@ -88,7 +93,7 @@ def choices_in(source: Source, answer: Mapping[str, Any]) -> list[dict[str, str]
         if not value or len(value) > LONGEST:
             continue
         label = _text(row.get(source.label)) or value
-        found.setdefault(value, "".join(c for c in label if c.isprintable()))
+        found.setdefault(value, _printable(label))
         if len(found) == MOST:
             break
     return [{"value": value, "label": label} for value, label in found.items()]
@@ -161,6 +166,8 @@ def check_choices(
             f"{name}: not one of the values {source.read} gives you.",
             field=name,
             suggestion=(
-                f"Use one of: {', '.join(near)}." if near else "There are no choices."
+                f"Use one of: {', '.join(map(_printable, near))}."
+                if near
+                else "There are no choices."
             ),
         )

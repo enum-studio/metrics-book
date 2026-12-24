@@ -70,3 +70,19 @@ def test_an_unknown_value_is_refused_with_the_nearest(
     [problem] = refused.value.refusals
     assert problem.suggestion == "Use one of: a1."
     assert problem.value is None
+
+
+def test_what_the_service_gives_moves_no_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "metrics_book.action_choices.sources", lambda _: {"list": SOURCE}
+    )
+    rows = [{"id": "a1\x1b[2J\r\u202e", "title": "Spring"}]
+    client = Client({"status": "done", "result": {"lists": rows}})
+
+    with pytest.raises(RefusalError) as refused:
+        check_choices(client, "add_member", {"list": "a2"}, None)  # type: ignore[arg-type]
+
+    [problem] = refused.value.refusals
+    assert problem.suggestion == "Use one of: a1[2J."
