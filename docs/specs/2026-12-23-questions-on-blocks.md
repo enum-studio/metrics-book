@@ -165,7 +165,7 @@ This text goes in `docs/standards/naming.md` and the project's agent files:
 | A row has a key that is no documentation section for blocks | `pages.about_unknown_section` | refusal, naming the nearest section |
 | Two blocks of the project hold the same question, ignoring case and punctuation | `pages.block_question_repeated` | warning, naming both |
 | Two blocks of a page share a `title` | `pages.block_title_repeated` | warning: tiles may share one today |
-| A section holds several data blocks and one has no `title` | `pages.block_title_missing` | warning |
+| A section holds several data blocks and one has no `title`. Tile blocks that share a dashboard's row are asked for none: a title would start a row of its own. A project may turn this rule off | `pages.block_title_missing` | warning |
 | A key, length or block kind the schema does not allow | the schema's own | refusal |
 
 - **A missing question never refuses** unless the project says so, as for pages.
@@ -233,8 +233,12 @@ not know exists.
 - **The query must not hide a good match.** Pages count only when they hold half of
   the asked words. Blocks are ranked without that rule and cut by `limit`, because
   in the trial the right block often shared one word with the question.
-- **Blocks do not crowd out the rest.** At most 5 come back when the caller names
-  no kinds, and at most 2 from one page. With `kinds=block` only `limit` applies.
+- **A weak block is not an answer.** A block hit says whether it is `strong`: it
+  holds at least half of the asked words, as a page must to be found. The app
+  says there is no strong match above blocks that are not.
+- **Blocks do not crowd out the rest.** At most 5 come back, and at most 2 from
+  one page, unless the caller asks for blocks alone: with `kinds=block` only
+  `limit` applies. The app's search names every kind, so it is capped too.
 - **Limits:** the same 64-word cap as pages, and one statement ranks all blocks.
   Postgres stems their words; the api keeps each text's stems between searches, by
   the exact text, up to 16 MiB, the least recently used first out
@@ -248,6 +252,10 @@ not know exists.
 - **Opening one** goes to `/pages/<path>#block=<place>-<key>`, scrolls to the block
   once the page is laid out. The frame marks it briefly, whatever draws it. With
   reduced motion it jumps. A key the page no longer has opens the page at the top.
+  The page answer carries the keys as `block_keys`, made of the blocks its reader
+  gets. The arrival follows while blocks above still answer, and ends at the
+  reader's first wheel, key, touch or scroll, or after ten seconds. Focus goes to
+  the block, named by its title or its section's.
 - **Behind the page's (?)**, the sheet that shows the page's answers also lists
   its blocks by title with their questions. Blocks get no new icon.
 - **A block's title** looks as the tiles' heading does today, from the kit's heading.
@@ -475,7 +483,7 @@ know.
 | T1 | How big the product is | decided: finding and an assistant, two tracks on one branch |
 | T2, T4, T6, T7, T9 | what to ask of a block, `opens`, keeping questions true, `mb quality`, language | built as recommended, unless the maintainer says otherwise |
 | T5 | other words for a value | built as recommended, on this branch and not on `main` first |
-| T3 | small headings on pages | waits for a picture |
+| T3 | small headings on pages | decided 23 December 2026: titles, chosen block by block |
 | T8 | real questions from people | waits for the maintainer; the trial's questions are used until then |
 | T10 | question lines to the embedding provider | waits for a key and a yes; words only until then |
 
@@ -496,6 +504,16 @@ also shows a heading over it. That is honest, since the reader lands on the word
 searched for, but pages with several blocks in a section get busier. The questions
 themselves stay behind the page's (?). *Recommended:* yes, judged on a picture of
 Operations and returns at 1920 and 375 before the sample shop is changed.
+
+*Decided 23 December 2026, on the pictures:* blocks have titles, and each block's
+author chooses whether it has one. Leaving `title` out is the one way to choose
+none. A project that wants no warning for that turns off
+`pages.block_title_missing` in `conventions.yml`.
+
+*Considered, not done:* putting a title on the line of a chart's buttons. CSS cannot
+tell whether that line has room, so the page would have to measure each drawing in
+the browser, again on every resize, and the title would move up a line when the data
+arrives. That is too much for one saved line.
 
 **T4. A block is often the answer only after one press.** 6 tables in the sample shop have
 row buttons. In the trial, "return rate by brand" and "do new customers spend more per

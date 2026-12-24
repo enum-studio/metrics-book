@@ -106,7 +106,8 @@ anything it reads to any internet host. This includes request data and process
 credentials (`apps/cli/src/metrics_book/secrets/core.yml`): `DATABASE_URL`,
 `AUDIT_DATABASE_URL` (forged audit rows), `AUTH_SECRET`, `GITHUB_REVIEW_TOKEN`,
 `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_SECRET`, `OIDC_CLIENT_SECRET`,
-`VICTORIAMETRICS_PASSWORD`, and the selected `OPENAI_API_KEY` or `GEMINI_API_KEY`.
+`VICTORIAMETRICS_PASSWORD`, the selected `OPENAI_API_KEY` or `GEMINI_API_KEY`,
+and, where Ask AI asks Claude, `ANTHROPIC_API_KEY`.
 `MIGRATOR_DATABASE_URL` permits schema changes during migration startup;
 the server starts without it (`apps/api/Dockerfile`, final `CMD`).
 Under Infisical, api's uid can still read the mounted machine identity after
@@ -13393,6 +13394,11 @@ not know exists.
   and `about` from that cut view only (`services/page-markdown-words.ts`). Where
   a project marks a block documentation section `required`, a reader who sees a
   block with no words can tell that something was cut from it.
+- **A block's key is of the view served.** A key is a hash of what the block
+  names, so a key of the whole block would let a reader test guesses about a
+  hidden metric. A search hit and the page answer's `block_keys` both hash the
+  cut block (`addressKey`), and a reader's key does not change when only the
+  hidden part does.
 - **A press names only what the reader is offered.** A question's `opens:`
   names a table split. It is part of the block's words, so a trimmed block,
   paper, a preview and a script get none. Search and the Markdown say it only
@@ -14402,6 +14408,12 @@ before.
   day and holds the most a call can cost, under one row lock, so calls at the
   same time cannot pass a limit that one call alone could not. A call that
   times out or reports no usage keeps its hold. A missing limit row refuses.
+- A person has one question in flight. The same function refuses a second one
+  while a row of theirs has no outcome and is younger than 30 seconds, so it
+  holds across api processes and restarts, and a process that died blocks its
+  person for no longer than that.
+- `ask_in_search_rate` writes Yes or No on the asker's own settled row and
+  nothing else.
 - What `api_rw` can still do: call reserve and settle with any person and any
   amount. A compromised api can fill the ledger until everyone is refused, or
   settle held calls at 0 and so spend past a limit; it also holds the provider
@@ -14423,6 +14435,14 @@ before.
   `ask_in_search_forget`, which takes rows older than 90 days only, so it cannot
   open a limit. `ask_in_search_reserve` refuses a transaction stricter than read
   committed, which would not see what was held while it waited.
+- The key is the operator's own, and only the api container starts with it:
+  `ANTHROPIC_API_KEY` where Ask AI asks Claude; `OPENAI_API_KEY` or
+  `GEMINI_API_KEY` where it asks those, which `jobs` gets only for search
+  (`also_when` in `core.yml`). It is a named value in the api process, so a
+  compromised api holds it.
+- The model call may wait 20 seconds for its answer. The guarded fetcher takes
+  that deadline from its caller, up to 30 seconds; every other caller keeps 5,
+  and connecting has 5 whoever asks.
 - What is stored: per call the person's id, provider, model, token counts, cost,
   purpose and request id, never the question's text, kept 90 days. A person
   reads only their own total. An administrator reads totals per person, by

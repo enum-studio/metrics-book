@@ -15,7 +15,7 @@ import type { DatasetCatalog } from "./query.js";
 import type { PageHits } from "./search-pages.js";
 import type { SearchAnchor } from "./search-shapes.js";
 import type { WordStems } from "./search-words.js";
-import { blockKey, blockKind, blockLabel } from "./space-blocks.js";
+import { addressKey, blockKind, blockLabel } from "./space-blocks.js";
 
 // Finds the chart or table a page already shows
 // (docs/specs/2026-12-23-questions-on-blocks.md, D4 and D5). All of it comes
@@ -289,7 +289,9 @@ function textOf(
  * English stem, at most 64 of them.
  *
  * `asked_by` is the block's question that shares most with the asked words,
- * counted from 1, where its questions are told apart (`asks`).
+ * counted from 1, where its questions are told apart (`asks`). `strong` is
+ * the rule a page must meet to be found at all: it holds at least half of the
+ * asked words, and both when there are only two.
  */
 const rankSql = (blocks: string) => `with asked as (
   select (tsvector_to_array(to_tsvector('english', $2)))[1:64] as words
@@ -308,11 +310,15 @@ const rankSql = (blocks: string) => `with asked as (
   select word, ln(1 + ((select count(*) from blocks) - count(*) + 0.5) / (count(*) + 0.5)) as value
     from held group by word
 ), ranked as (
-  select n, sum(weight * value) as score from held join rare using (word) group by n
+  select n, sum(weight * value) as score, count(*) as found
+    from held join rare using (word) group by n
 )
-select ranked.n, best.asked_by
+select ranked.n, best.asked_by,
+       ranked.found * 2 >= cardinality(asked.words)
+         and (cardinality(asked.words) <> 2 or ranked.found = 2) as strong
   from ranked
   join blocks using (n)
+  cross join asked
   left join lateral (
     select ask.turn::int as asked_by
       from jsonb_array_elements(blocks.asks) with ordinality as ask(stems, turn)
@@ -369,7 +375,7 @@ function anchorOf(
     .join(", ");
   return {
     kind: "block",
-    id: `block:${page.path}/${place}-${blockKey(block).slice(0, 12)}`,
+    id: `block:${page.path}/${place}-${addressKey(block)}`,
     name: blockLabel(block, page.title, section),
     summary: (press?.text ?? questionsOf(about)[0] ?? measured).slice(
       0,
@@ -419,37 +425,40 @@ export async function searchBlocks(
       ...text.asks,
     ]),
   );
-  const { rows } = await db.query<{ n: number; asked_by: number | null }>(
-    STEMMED_BLOCK_SEARCH_SQL,
-    [
-      JSON.stringify(
-        texts.map(({ n, head, questions, names, page, asks }) => ({
-          n,
-          head: stemmed.get(head),
-          questions: stemmed.get(questions),
-          names: stemmed.get(names),
-          page: stemmed.get(page),
-          asks: asks.map((question) => stemmed.get(question)),
-        })),
-      ),
-      query,
-    ],
-  );
+  const { rows } = await db.query<{
+    n: number;
+    asked_by: number | null;
+    strong: boolean;
+  }>(STEMMED_BLOCK_SEARCH_SQL, [
+    JSON.stringify(
+      texts.map(({ n, head, questions, names, page, asks }) => ({
+        n,
+        head: stemmed.get(head),
+        questions: stemmed.get(questions),
+        names: stemmed.get(names),
+        page: stemmed.get(page),
+        asks: asks.map((question) => stemmed.get(question)),
+      })),
+    ),
+    query,
+  ]);
   const most = capped ? Math.min(limit, BLOCKS_MOST) : limit;
-  const taken: { each: SeenBlock; askedBy: number | null }[] = [];
+  const taken: { each: SeenBlock; askedBy: number | null; strong: boolean }[] =
+    [];
   const perPage = new Map<string, number>();
-  for (const { n, asked_by } of rows) {
+  for (const { n, asked_by, strong } of rows) {
     const each = seen[n];
     if (each === undefined || taken.length === most) continue;
     const from = perPage.get(each.page.path) ?? 0;
     if (capped && from === BLOCKS_PER_PAGE) continue;
     perPage.set(each.page.path, from + 1);
-    taken.push({ each, askedBy: asked_by });
+    taken.push({ each, askedBy: asked_by, strong });
   }
   return {
     truncated: rows.length > taken.length,
-    anchors: taken.map(({ each, askedBy }, index) =>
-      anchorOf(each, words, rank(index + 1), askedBy),
-    ),
+    anchors: taken.map(({ each, askedBy, strong }, index) => ({
+      ...anchorOf(each, words, rank(index + 1), askedBy),
+      strong,
+    })),
   };
 }

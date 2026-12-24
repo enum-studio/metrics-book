@@ -14,6 +14,11 @@ filters:
 sections:
   - blocks:
       - table:
+          title: Earnings by country
+          about:
+            - question: Which countries make money before marketing?
+            - question: Which country has the lowest margin after the cost of goods?
+            - question: Where are returns eating into sales the most?
           rows: fct_orders_base__orders.shipping_country_code
           columns:
             - metric: total_expected_contribution_before_marketing_excl_vat

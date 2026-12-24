@@ -178,20 +178,26 @@
   flex-basis: 100%;
 }
 
-/* Keep a box for the viewport observer and its keyboard loading control.
-   Once the cards mount, the block still owns its data and DOM order. */
+/* Keep a box for the viewport observer and its keyboard loading control, and
+   for a block a link arrived at: without one it has no place to scroll to,
+   outline or focus. Once the cards mount, the block still owns its data and
+   DOM order. */
 .dashboard-metrics > [data-block] {
   flex-basis: 100%;
 }
 
-.dashboard-metrics > [data-block]:not(:focus):has(> .mb-kpi-row),
-.dashboard-metrics > [data-block]:not(:focus) > .mb-kpi-row,
 .dashboard-metrics
-  > [data-block]:not(:focus):has(> .block-titled > .mb-kpi-row),
+  > [data-block]:not(:focus, [data-arrived]):has(> .mb-kpi-row),
+.dashboard-metrics > [data-block]:not(:focus, [data-arrived]) > .mb-kpi-row,
 .dashboard-metrics
-  > [data-block]:not(:focus)
+  > [data-block]:not(:focus, [data-arrived]):has(> .block-titled > .mb-kpi-row),
+.dashboard-metrics
+  > [data-block]:not(:focus, [data-arrived])
   > .block-titled:has(> .mb-kpi-row),
-.dashboard-metrics > [data-block]:not(:focus) > .block-titled > .mb-kpi-row {
+.dashboard-metrics
+  > [data-block]:not(:focus, [data-arrived])
+  > .block-titled
+  > .mb-kpi-row {
   display: contents;
 }
 

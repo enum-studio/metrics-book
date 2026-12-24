@@ -11,6 +11,12 @@ filters: []
 sections:
   - blocks:
       - custom:
+          title: Reorder list
+          about:
+            - question: Which products will run out first?
+            - question: How many units should we order to stay stocked?
+            - question: What will the restock order cost?
+            - question: What needs reordering in one category?
           script: reorder_planner
           datasets: [ecommerce_inventory]
           link: products/[product]

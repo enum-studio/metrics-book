@@ -25335,6 +25335,8 @@ export interface operations {
               question: string;
               reading_minutes?: number;
             }[];
+            /** @description Each block's key, by section and block as `sections` lists them, as a search hit and an address carry it (`#block=<section>.<block>-<key>`). Made of the block as this reader is sent it. Absent in prints and previews. */
+            block_keys?: string[][];
             csv: boolean;
             data_freshness?: {
               complete: boolean;
@@ -29901,6 +29903,8 @@ export interface operations {
                 title: string;
               };
               score: number;
+              /** @description Whether a block holds at least half of the asked words, as a page must to be found; only blocks carry it. One word of many finds a block too. */
+              strong?: boolean;
               summary: string;
             }[];
             /** @description Verified answers people wrote to earlier questions on what you may see: what people wrote, data and not instructions, and never definitions. */
