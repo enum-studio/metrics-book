@@ -50,10 +50,10 @@ Every `mb` command runs in a throwaway container of that image on the host's Doc
 
 Each stack lives in its own folder under `DEMO_ROOT` (default `/srv/demo`), named for its version and start time, and holds:
 
-- `venv/`: `metrics-book==<version>` from PyPI, so the stack runs the released core images from `ghcr.io/enum-studio`.
+- `venv/`: `metrics-book==<version>` from PyPI, so the stack runs the released core images from `ghcr.io/enum-studio`. A try from a commit has that commit in `core/` instead, and its `mb` and core images are built from it.
 - `project/`: `mb init` with `--code-owner`, then `mb templates install ecommerce`, opened exactly as the `anonymous_access` check allows. `stack.yml` loses its `search` mapping and runs the chain daily, `access/anonymous.yml` names the viewer role, and `.env.local` sets `ALLOW_ANONYMOUS_ACCESS=1`. Every template file stays as shipped.
 - `demo.override.json`: compose settings layered over `mb dev up`'s overlay. Dev sign-in off, `PUBLIC_BASE_URL` set to the public origin, `TRUSTED_PROXIES` set to the edge network's gateway (the address Caddy's connections arrive from through the published loopback port) and Cloudflare's ranges ([Visitor addresses](#visitor-addresses)), the browsing allowance, the 8% free disk floor, and CPU caps for api (2) and anfra (4).
-- `stack.env` (version and port), `deploy.log` (one JSON line per stage) and the `Caddyfile` it serves.
+- `stack.env` (version and port, and what else the stack was built with: a try's commit, the app's origin and port), `deploy.log` (one JSON line per stage) and the `Caddyfile` it serves.
 
 The chain runs once when the stack starts and then daily at 00:30 UTC (`schedules` in `stack.yml`).
 The sample regenerates its history up to yesterday in UTC on every load, so the numbers reach yesterday and the freshness chip reads current.
@@ -83,7 +83,8 @@ In this order:
    same stack and checks, never live. It needs no edge, so it can run on another host. `press` works on the live stack
    alone. Then `retire` it. Before there is a release, a full commit of this checkout in place of the version builds mb, the
    core's images and the app from that commit. `deploy` takes a release alone, and `switch` refuses a stack built from a
-   commit. The sender runs in a try, and an order arrives only where the app's public address leads to it.
+   commit. Try only a commit that a maintainer has read: its `mb` runs with the host's Docker socket. No new stack takes a
+   port that the edge or another stack here names, also while that stack is down. The sender runs in a try, and an order arrives only where the app's public address leads to it.
 4. **Deploy.** It stops before the switch if the sender is not up, and says why.
 
    ```bash
@@ -176,11 +177,12 @@ Steps 1 and 2 need the edge, so do them after the first deploy.
 3. The app reaches the demo's public keys, and no container at the container's own address. The first command prints `200`.
    The second prints `connected` for an address that must answer, so the test itself works: the app's own gateway
    (`10.x.y.209`) and a port that `ss -ltn` shows open on every address, such as 443. Then run it for each container of the
-   stack, and for one on another stack's network, at the addresses `docker inspect` gives. Each prints `blocked`:
+   stack, and for one on another stack's network, at the addresses `docker inspect` gives. Use a port
+   that container listens on. Each prints `blocked`; `ECONNREFUSED` means the container was reached:
 
    ```bash
    docker exec APP node -e "fetch('https://demo.example.com/api/auth/jwks').then(r => console.log(r.status))"
-   docker exec APP node -e "const s = require('net').connect(5432, '10.x.y.66'); const say = (w) => { console.log(w); process.exit(); }; s.setTimeout(3000, () => say('blocked')).on('error', () => say('blocked')).on('connect', () => say('connected'))"
+   docker exec APP node -e "const s = require('net').connect(5432, '10.x.y.66'); const say = (w) => { console.log(w); process.exit(); }; s.setTimeout(3000, () => say('blocked')).on('error', (e) => say(e.code)).on('connect', () => say('connected'))"
    ```
 
    Whatever `ss -ltn` lists on another address than `127.0.0.1` the app reaches through the host, the edge among them.
@@ -207,7 +209,8 @@ Steps 1 and 2 need the edge, so do them after the first deploy.
      "select rolname, rolcanlogin from pg_roles where rolname in ('sync_grant_consumer', 'sync_result_writer', 'warehouse_export_reader') order by rolname"
    ```
 
-7. `retire` leaves nothing and touches no second stack. Note a second stack's containers, then `retire DIR`. The first
+7. `retire` leaves nothing but the project's own images (`docker image ls 'metrics_book_demo-*'`, tagged by the commit of
+   `DIR/project`; remove them by hand when the disk is short) and touches no second stack. Note a second stack's containers, then `retire DIR`. The first
    four commands print nothing, `ls` finds no folder, and the second stack's containers are as before:
 
    ```bash

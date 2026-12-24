@@ -11026,7 +11026,10 @@ operator supplies it privately.
 The demo runs as `docs/operations/public-demo.md` describes: `stack/dev/demo.sh`
 starts each release's stack on fresh volumes from the released wheel, with
 only the shipped sample, no paid search and no project secret declarations,
-as the `anonymous_access` check requires. It layers the demo's settings over
+as the `anonymous_access` check requires. `demo.sh try` can also build a stack
+from a commit of the operator's checkout. It never goes live: `deploy` takes a
+release alone, `switch` refuses such a stack, and no new stack takes a port that
+the edge or another stack names, whether or not that stack is up. It layers the demo's settings over
 `mb dev up`'s overlay: `NODE_ENV=production`, the dev sign-in off, the public
 origin, and `TRUSTED_PROXIES` naming only the edge network's gateway, through
 which Caddy's connections reach the api's loopback port, and Cloudflare's

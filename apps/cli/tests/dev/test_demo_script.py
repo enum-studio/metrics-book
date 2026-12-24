@@ -127,7 +127,7 @@ class Demo:
         self.calls.write_text("")
 
     def run(
-        self, *args: str, app: str | None = None
+        self, *args: str, app: str | None = None, port: str | None = None
     ) -> subprocess.CompletedProcess[str]:
         env = {
             **os.environ,
@@ -143,6 +143,8 @@ class Demo:
         env.pop("DEMO_ORIGIN", None)
         if app is not None:
             env["DEMO_APP_ORIGIN"] = app
+        if port is not None:
+            env["DEMO_PORT"] = port
         return subprocess.run(
             ["bash", str(self.scripts / "demo.sh"), *args],
             env=env,
@@ -306,9 +308,12 @@ def test_a_commit_can_be_tried_and_never_goes_live(demo: Demo) -> None:
     assert f"archive --format=tar {commit} --" in calls
     assert "metrics-book==" not in calls and "v0.5.40" not in calls
 
-    switched = demo.run("switch", str(stack))
-    assert switched.returncode == 1
-    assert "never goes live" in switched.stderr
+    kept = (stack / "stack.env").read_text()
+    for line in (f"commit={commit}", "commit="):
+        (stack / "stack.env").write_text(kept.replace(f"commit={commit}", line))
+        switched = demo.run("switch", str(stack))
+        assert switched.returncode == 1
+        assert "never goes live" in switched.stderr
     assert demo.caddyfile.read_text() == "old\n"
     assert not (demo.root / "live").exists()
 
@@ -405,6 +410,39 @@ def test_the_app_starts_only_with_the_key_its_file_holds(
     assert done.stdout == ("keyed\n" if key else "")
     assert (done.returncode == 0) is bool(key)
     assert KEY not in done.stderr
+
+
+@pytest.mark.parametrize("held_by", ["the edge", "its stack"])
+def test_a_try_never_takes_the_ports_of_a_stack_that_is_down(
+    demo: Demo, held_by: str
+) -> None:
+    # The edge would serve whatever listens there. Nothing does: the stack is down.
+    live = demo.deploy(app=APP)
+    old = live.with_name("0.5.39-20200101T000000Z")
+    live.rename(old)
+    (demo.root / "live").write_text(f"{old}\n")
+    assert "reverse_proxy 127.0.0.1:18790" in demo.caddyfile.read_text()
+    if held_by == "the edge":
+        (old / "stack.env").write_text("version=0.5.39\n")
+    else:
+        demo.caddyfile.write_text("old\n")
+
+    done = demo.run("try", "0123456789abcdef0123456789abcdef01234567", app=APP)
+
+    assert done.returncode == 0, done.stderr
+    [tried] = [each for each in demo.root.glob("0.5.40-*")]
+    ports = re.findall(r"port=(\d+)", (tried / "stack.env").read_text())
+    assert ports == ["18792", "18793"]
+
+
+def test_a_port_that_is_held_cannot_be_asked_for(demo: Demo) -> None:
+    demo.deploy()
+
+    done = demo.run("try", "0.5.40", port="18790")
+
+    assert done.returncode == 1
+    assert "set DEMO_PORT to a free one" in done.stderr
+    assert len([each for each in demo.root.iterdir() if each.is_dir()]) == 1
 
 
 def test_the_apps_port_is_picked_when_the_app_starts(demo: Demo) -> None:

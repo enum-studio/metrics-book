@@ -91,11 +91,27 @@ live_dir() {
   [ -f "$root/live" ] && cat "$root/live" || true
 }
 
+# The ports the edge names and those of every stack here, one a line. A stack
+# that is down keeps its ports: the edge would serve whatever took them.
+held_ports() {
+  local file
+  if [ -e "$caddyfile" ]; then
+    [ -r "$caddyfile" ] || die "$caddyfile is unreadable, so the edge's ports are unknown"
+    sed -n 's/^.*reverse_proxy [^ ]*:\([0-9][0-9]*\).*$/\1/p' "$caddyfile"
+  fi
+  for file in "$root"/*/stack.env; do
+    [ -e "$file" ] || continue
+    [ -r "$file" ] || die "$file is unreadable, so its ports are unknown"
+    sed -n -e 's/^port=//p' -e 's/^app_port=//p' "$file"
+  done
+}
+
 free_port() {
-  local port=${1:-${DEMO_PORT:-18790}}
-  while ss -ltnH "( sport = :$port )" | grep -q .; do
+  local port=${1:-${DEMO_PORT:-18790}} held
+  held=$(held_ports)
+  while grep -qx "$port" <<< "$held" || ss -ltnH "( sport = :$port )" | grep -q .; do
     [ $# -gt 0 ] || [ -z "${DEMO_PORT:-}" ] ||
-      die "port $port is taken; set DEMO_PORT to a free one"
+      die "port $port is taken, or a stack here or the edge holds it; set DEMO_PORT to a free one"
     port=$((port + 1))
   done
   echo "$port"
@@ -278,7 +294,8 @@ deploy() {
   port=$(free_port)
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   dir=$root/$version-$stamp
-  mkdir -p "$dir"
+  # Two of one version in one second would share it.
+  mkdir "$dir" || die "$dir is there already; run this again"
   printf 'version=%s\nport=%s\n' "$version" "$port" > "$dir/stack.env"
   package=metrics-book==$version
   if [ -n "$commit" ]; then
@@ -418,7 +435,7 @@ apply() {
 switch_to() {
   local dir port version
   dir=$(stack_dir "$1")
-  [ -z "$(of_stack "$dir" commit)" ] ||
+  ! grep -q '^commit=' "$dir/stack.env" ||
     die "$dir was built from a commit nobody released, so it never goes live"
   check_ranges rollback
   visit "$dir" || die "the stack in $dir failed a visitor check; the live demo is unchanged"
@@ -470,7 +487,7 @@ retire() {
     in_tools -c "cd $dir/project && MB_DEV_PORT=$port $dir/venv/bin/mb dev reset --json"
   fi
   # The core's images of a try from a commit, tagged by the checkout's path.
-  if [ -n "$(of_stack "$dir" commit)" ]; then
+  if grep -q '^commit=' "$dir/stack.env"; then
     local tag each
     tag=mb_$(printf '%s' "$dir/core" | sha256sum | cut -c1-8)
     for each in api jobs; do
