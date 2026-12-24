@@ -37,6 +37,11 @@ export type Events = {
   /** The person moved to another screen of the app from the sidebar, or went back. */
   path: string;
   permissions: readonly string[];
+  /**
+   * The person signs out of Metrics Book, or may no longer open the app. What
+   * `mb.session` keeps ends by itself; end here what else your page holds of them.
+   */
+  ended: true;
 };
 
 export type Token = {
@@ -128,6 +133,10 @@ export type ReadAnswer = {
  * - `unknown_call`, `not_available`: this version of Metrics Book has no such call
  * - `failed`: anything else. Try again
  *
+ * `session` also: `ended` (the person signed out while it started) and
+ * `other_person` (the page was drawn for someone else, and still is after it was
+ * loaded again), and what your own server refuses with, such as `invalid_token`.
+ *
  * `token` and `fetch` also: `app_not_found` (the person may no longer open the
  * app), `unauthorized` (signed out), `unavailable`, `unreachable` and `unknown`.
  *
@@ -194,6 +203,15 @@ export type SentStatus = {
     tag: string;
     mask: string;
   }[];
+};
+
+/** What is known once `mb.session` has started. */
+export type Session = {
+  /**
+   * Whether this browser keeps the app's cookie. Some keep none in a frame: then
+   * the page goes on sending the token, with `mb.fetch`.
+   */
+  held: boolean;
 };
 
 export type MetricsBook = {
@@ -287,6 +305,20 @@ export type MetricsBook = {
    * token cannot follow one.
    */
   fetch(input: string | URL, init?: RequestInit): Promise<Response>;
+  /**
+   * Keeps the person signed in to your server with a cookie, for an app that draws
+   * its pages there. `path` is where your server answers with `session(request)`.
+   * The page trades a new token for the cookie every 45 seconds while it is open
+   * and in use. The cookie ends within two minutes of the last one, and at once
+   * when Metrics Book refuses a token or says that the person signs out.
+   *
+   * `ready` resolves when the cookie holds, or when it is known that this browser
+   * keeps none. Show nothing of the person before it. Where the server drew this
+   * page for nobody or for someone else, the page is loaded again first, once, and
+   * `ready` stays open until then. It rejects with why no session started: call
+   * `session` again to try again.
+   */
+  session(path: string): { readonly ready: Promise<Session> };
 };
 
 /** The shell says "isn't answering" after the same time. */
@@ -294,6 +326,176 @@ const ANSWER_MS = 10_000;
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** A page in use trades a new token this often: twice in the life of the cookie. */
+const RENEW_MS = 45_000;
+/** And this soon after a try that said nothing of the person. */
+const RETRY_MS = 10_000;
+/** What such a try is refused with. Any other refusal ends the session. */
+const FAULTS: ReadonlySet<string> = new Set([
+  "connection_failed",
+  "failed",
+  "internal",
+  "keys_unavailable",
+  "no_answer",
+  "rate_limited",
+  "too_many_calls",
+  "unavailable",
+  "unknown",
+  "unreachable",
+]);
+/** Says to the page loaded next that it was loaded again for its session. */
+const RELOADED = "mb.session.reloaded";
+
+/** Whether this page was loaded again for its session; the next one was not. */
+function wasReloaded(): boolean {
+  try {
+    const found = sessionStorage.getItem(RELOADED) !== null;
+    sessionStorage.removeItem(RELOADED);
+    return found;
+  } catch {
+    // Nothing can be remembered here, so the page could go round for ever.
+    return true;
+  }
+}
+
+/** Whether it says something of the person, and not that the next try may pass. */
+const refusesPerson = (error: unknown) =>
+  error instanceof CallRefused && !FAULTS.has(error.code);
+
+function keepSession(address: URL, token: () => Promise<Token>) {
+  let stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** When the last trade passed, also while the machine slept. */
+  let renewed = -Infinity;
+  let renewing = false;
+  let running = false;
+
+  /** Whose the cookie is, after the call. */
+  const ask = async (init?: RequestInit): Promise<string | null> => {
+    const response = await fetch(address, {
+      signal: stop.signal,
+      ...init,
+      cache: "no-store",
+      redirect: "error",
+    });
+    const answer: unknown = await response.json().catch(() => null);
+    const said = record(answer) ? answer : {};
+    if (
+      response.ok &&
+      (said.person === null || typeof said.person === "string")
+    )
+      return said.person;
+    throw new CallRefused(
+      typeof said.error === "string" ? said.error : "failed",
+      typeof said.message === "string"
+        ? said.message
+        : `${address.pathname} answered ${String(response.status)}, not as session(request) does.`,
+    );
+  };
+  const trade = async (given: Promise<Token>) => {
+    const { signal } = stop;
+    const { token: fresh } = await given;
+    // Nothing is traded once the person signed out, whenever the token was made.
+    signal.throwIfAborted();
+    const person = await ask({
+      method: "POST",
+      headers: { Authorization: `Bearer ${fresh}` },
+      signal,
+    });
+    renewed = Date.now();
+    return person;
+  };
+  /** The cookie goes, also when this page does at the same moment. */
+  const drop = async () => {
+    renewed = -Infinity;
+    clearTimeout(timer);
+    // Where the server does not hear it, the cookie runs out by itself.
+    await ask({ method: "DELETE", keepalive: true, signal: null }).catch(
+      () => undefined,
+    );
+  };
+  const later = (delay: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void renew(), delay);
+  };
+  const renew = async () => {
+    // A page nobody looks at lets its cookie run out, and starts again below.
+    if (
+      renewing ||
+      (document.visibilityState === "hidden" && !document.hasFocus())
+    )
+      return;
+    renewing = true;
+    const { signal } = stop;
+    try {
+      await trade(token());
+      later(RENEW_MS);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (refusesPerson(error)) await drop();
+      else later(RETRY_MS);
+    } finally {
+      renewing = false;
+    }
+  };
+
+  const start = async (): Promise<Session> => {
+    const { signal } = stop;
+    const again = wasReloaded();
+    const given = token();
+    given.catch(() => undefined);
+    // Before the trade: whom the server drew this page for, if for anyone.
+    const drawnFor = await ask({ signal });
+    const person = await trade(given);
+    // The browser may have kept nothing, or somebody else's.
+    const held = (await ask({ signal })) === person;
+    if (!held) await drop();
+    if (drawnFor !== person && (held || drawnFor !== null)) {
+      if (!again) {
+        sessionStorage.setItem(RELOADED, "1");
+        location.reload();
+        return new Promise(() => undefined);
+      }
+      if (drawnFor !== null)
+        throw new CallRefused(
+          "other_person",
+          "This page was drawn for someone else. Open the app again.",
+        );
+    }
+    if (held) {
+      running = true;
+      later(RENEW_MS);
+      document.addEventListener("visibilitychange", () => {
+        if (Date.now() - renewed >= RENEW_MS) void renew();
+      });
+    }
+    return { held };
+  };
+  return {
+    ready: start().catch(async (error: unknown) => {
+      // The cookie of the page before this one goes too.
+      if (refusesPerson(error)) await drop();
+      throw error;
+    }),
+    /** Metrics Book says so before the person's session there ends. */
+    end() {
+      stop.abort(
+        new CallRefused(
+          "ended",
+          "The person signed out of Metrics Book, or may no longer open this app.",
+        ),
+      );
+      stop = new AbortController();
+      void drop();
+      if (!running) return;
+      // Not at once: their session may live a moment longer than this message. If
+      // they stay signed in after all, the cookie is back with the next token.
+      renewed = Date.now();
+      later(RENEW_MS);
+    },
+  };
+}
 
 /** Says hello to the Metrics Book page around this one. Call it once. */
 export function connect({
@@ -316,7 +518,12 @@ export function connect({
   >();
   const listeners: {
     [Name in keyof Events]: Set<(value: Events[Name]) => void>;
-  } = { theme: new Set(), path: new Set(), permissions: new Set() };
+  } = {
+    theme: new Set(),
+    path: new Set(),
+    permissions: new Set(),
+    ended: new Set(),
+  };
   let port: MessagePort | undefined;
   let closed = false;
   let last = 0;
@@ -422,6 +629,8 @@ export function connect({
       asked = undefined;
     }));
 
+  let kept: { readonly ready: Promise<Session> } | undefined;
+
   return {
     ready,
     on(name, listener) {
@@ -480,6 +689,24 @@ export function connect({
       const headers = new Headers(init?.headers);
       headers.set("Authorization", `Bearer ${fresh}`);
       return fetch(url, { ...init, headers, redirect: "error" });
+    },
+    session(path) {
+      if (kept === undefined) {
+        const address = new URL(path, location.href);
+        if (address.origin !== location.origin)
+          throw new CallRefused(
+            "other_origin",
+            `mb.session sends the person's token to ${location.origin} alone, not to ${address.origin}.`,
+          );
+        const { ready, end } = keepSession(address, token);
+        kept = { ready };
+        // Also of one that did not start: the cookie may be there from before.
+        listeners.ended.add(end);
+        ready.catch(() => {
+          kept = undefined;
+        });
+      }
+      return kept;
     },
   };
 }
