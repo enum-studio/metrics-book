@@ -7,6 +7,8 @@
 #
 #   stack/dev/demo.sh deploy VERSION     a new stack from metrics-book==VERSION,
 #                                        checked, then live
+#   stack/dev/demo.sh try VERSION        the same stack and checks, and never
+#                                        live; it needs no edge
 #   stack/dev/demo.sh check [DIR]        the visitor checks again, on the live
 #                                        stack or the stack in DIR
 #   stack/dev/demo.sh apply [DIR]        the demo's compose settings again, then
@@ -64,7 +66,7 @@ die() {
 }
 
 usage() {
-  sed -n '7,23p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '7,25p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -202,8 +204,9 @@ start_app() {
   done
 }
 
+# A new stack of a release, checked. With "try" it stops there.
 deploy() {
-  local version=$1 dir port stamp app_port=''
+  local version=$1 live=${2:-live} dir port stamp app_port=''
   if [ -n "$app_origin" ]; then
     check_app_origin
     say "Setting DEMO_APP_ORIGIN opens the sender on the demo's stack: it can send to the Orders app and to nothing else."
@@ -214,8 +217,10 @@ deploy() {
   }
   [ -n "$(docker image ls --quiet "$tools")" ] ||
     die "the tools image $tools is not on this host; build stack/dev/test.Dockerfile or set DEMO_TOOLS_IMAGE"
-  [ -n "$(docker ps --quiet --filter "name=^${edge}$")" ] || die "the edge container $edge is not running"
-  [ -f "$caddyfile" ] || die "$caddyfile does not exist"
+  if [ "$live" = live ]; then
+    [ -n "$(docker ps --quiet --filter "name=^${edge}$")" ] || die "the edge container $edge is not running"
+    [ -f "$caddyfile" ] || die "$caddyfile does not exist"
+  fi
   check_ranges
   if [ -n "$app_origin" ]; then
     git -C "$here" cat-file -e "v$version:stack/dev/demo_orders.Dockerfile" ||
@@ -246,6 +251,10 @@ deploy() {
   fi
   visit "$dir" ||
     die "the stack in $dir failed a visitor check; the live demo is unchanged. Retire it with: $0 retire $dir"
+  if [ "$live" != live ]; then
+    say "$dir passed its checks and is not live. Remove it with: $0 retire $dir"
+    return
+  fi
   switch "$dir" "$port" "$version"
 }
 
@@ -377,7 +386,12 @@ retire() {
   port=$(sed -n 's/^port=//p' "$dir/stack.env")
   [[ $port =~ ^[0-9]+$ ]] || die "$dir/stack.env names no port"
   app_port=$(of_stack "$dir" app_port)
-  grep -qE "reverse_proxy 127\.0\.0\.1:($port${app_port:+|$app_port})( \{)?\$" "$caddyfile" || status=$?
+  # A host that only tries stacks has neither an edge nor its Caddyfile.
+  if [ -e "$caddyfile" ] || [ -n "$(docker ps --all --quiet --filter "name=^${edge}$")" ]; then
+    grep -qE "reverse_proxy 127\.0\.0\.1:($port${app_port:+|$app_port})( \{)?\$" "$caddyfile" || status=$?
+  else
+    status=1
+  fi
   [ "$status" -eq 1 ] || die "the edge still points at $dir, or $caddyfile is unreadable"
   if [ -n "$app_port" ]; then
     local name
@@ -399,6 +413,10 @@ case "${1:-}" in
   deploy)
     [ $# -eq 2 ] || usage
     deploy "$2"
+    ;;
+  try)
+    [ $# -eq 2 ] || usage
+    deploy "$2" try
     ;;
   check)
     [ $# -le 2 ] || usage

@@ -79,21 +79,24 @@ In this order:
    Where Cloudflare challenges them, let two callers through: the sender's `POST` to
    `/metrics-book/operations/send_order` at the app's host, and the app's reads of the demo's public keys at the demo's host.
 2. **Setting.** Put the app's origin in `DEMO_APP_ORIGIN`, from a checkout of the release with its tag.
-3. **Deploy.** It stops before the switch if the sender is not up, and says why.
+3. **Try.** The first time, and after a change to these scripts, run `stack/dev/demo.sh try 0.5.40` with the setting: the
+   same stack and checks, never live. It needs no edge, so it can run on another host. `press` works on the live stack
+   alone. Then `retire` it.
+4. **Deploy.** It stops before the switch if the sender is not up, and says why.
 
    ```bash
    DEMO_APP_ORIGIN=https://orders.example.com stack/dev/demo.sh deploy 0.5.40
    ```
 
-4. **Check.** Ask the live stack what a visitor gets:
+5. **Check.** Ask the live stack what a visitor gets:
 
    ```bash
    stack/dev/demo.sh check
    ```
 
-5. **Switch.** The deploy has switched the edge to the new stack itself once its checks passed. `switch DIR` is only for
+6. **Switch.** The deploy has switched the edge to the new stack itself once its checks passed. `switch DIR` is only for
    [going back](#roll-back).
-6. **Press.** Send one order as a guest:
+7. **Press.** Send one order as a guest:
 
    ```bash
    stack/dev/demo.sh press
@@ -110,14 +113,11 @@ A deploy with the setting:
 - starts the stack's own monitoring, which the sender asks for before it starts;
 - opens the sender's login, for the role `sync_grant_consumer` alone.
 
-The monitoring is what `mb dev up --with-monitoring` starts, less Alertmanager: VictoriaMetrics (128 MiB), vmalert (48 MiB),
-node_exporter (32 MiB), postgres_exporter (32 MiB) and Gatus (64 MiB), 304 MiB in all, on the stack's internal networks
-and published nowhere. The deploy makes its credentials for this stack as `mb dev up` does, among them an api key of the
+The monitoring is the two services the sender reports to: VictoriaMetrics (128 MiB, half a CPU) and Gatus (64 MiB, half a
+CPU), on the stack's internal networks and published nowhere. VictoriaMetrics keeps 3 days, for the demo shares its server. The deploy makes its credentials for this stack as `mb dev up` does, among them an api key of the
 `monitoring` service account.
 
-**The demo sends no alert to anyone.** Every receiver Alertmanager has needs an address outside the stack, so it is not
-started, and vmalert logs that it cannot reach it. vmalert still judges the rules and keeps the result in the stack's
-VictoriaMetrics. The demo has no sign-in, so its alerts are for whoever looks on the host.
+**The demo sends no alert to anyone.** Alertmanager, vmalert and the exporters are not started, so no rule is judged.
 
 The sender's login is opened by `stack/postgres/init/activate_sender`, after Postgres is told to take that role's
 connections (`MB_DELIVERY_ROLES=consumer`). Its password is in `sender.env` of the stack's folder, mode 0600, and in the

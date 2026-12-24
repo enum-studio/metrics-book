@@ -24,6 +24,8 @@ with open(os.environ["CALLS"], "a") as log:
     log.write("docker " + " ".join(args).replace("\n", " ") + "\n")
 if args[:2] == ["image", "ls"]:
     print("sha256:tools")
+elif args[0] == "ps" and Path(os.environ["STUBS"], "no-edge").exists():
+    print("mb_demo" if any("publish=" in a for a in args) else "", end="")
 elif args[0] == "ps":
     print("mb_demo" if any("publish=" in a for a in args) else "caddy:2")
 elif args[0] == "build":
@@ -215,6 +217,31 @@ def test_a_stack_whose_sender_is_not_up_says_why_and_is_not_switched_to(
     assert "the sender is not up: jobs runs no action worker" in done.stderr
     assert demo.caddyfile.read_text() == "old\n"
     assert not (demo.root / "live").exists()
+
+
+def test_a_try_is_checked_and_never_live(demo: Demo) -> None:
+    # A host with no edge will do.
+    demo.caddyfile.unlink()
+    (demo.stubs / "no-edge").write_text("")
+
+    done = demo.run("try", "0.5.40", app=APP)
+
+    assert done.returncode == 0, done.stderr
+    [stack] = demo.root.iterdir()
+    assert f"{stack} passed its checks and is not live" in done.stderr
+    calls = demo.calls.read_text()
+    assert f"check http://127.0.0.1:18790 0.5.40 http://127.0.0.1:18791 {APP}" in calls
+    assert "docker restart" not in calls and "/new" not in calls
+    assert not demo.caddyfile.exists()
+
+    # An edge whose file is gone may still serve the stack.
+    (demo.stubs / "no-edge").unlink()
+    assert demo.run("retire", str(stack)).returncode == 1
+    assert stack.exists()
+    (demo.stubs / "no-edge").write_text("")
+    gone = demo.run("retire", str(stack))
+    assert gone.returncode == 0, gone.stderr
+    assert not stack.exists()
 
 
 def test_no_key_is_printed_or_logged(demo: Demo) -> None:

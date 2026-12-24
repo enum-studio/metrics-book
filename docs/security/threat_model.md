@@ -16339,8 +16339,8 @@ sign-in. It says that they are a guest, and nothing about a person.
   connection, no notification and one action that sends. No network rule adds to it. The password is
   in `sender.env` (mode 0600, beside the project), in the environment of the jobs container, and in
   that of the script's one run in the Postgres container. The api and the file it reads do not
-  have it. The stack also runs its own monitoring on internal networks, published nowhere, without
-  Alertmanager, so no alert leaves it; the api and jobs hold its VictoriaMetrics password.
+  have it. The stack also runs VictoriaMetrics and Gatus, on internal networks and published nowhere,
+  and nothing that judges or sends an alert; the api and jobs hold its VictoriaMetrics password.
 - **Telling a guest from a person.** The token's `use` is `guest`, so an app that checks the
   contract refuses it until it says `guests: true`, and this api's own reads refuse it always.
   The id begins with `guest:` and the SDK holds the two together. A session, a key or a bearer in

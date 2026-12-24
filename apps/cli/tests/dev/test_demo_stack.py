@@ -182,6 +182,15 @@ def test_the_sender_is_opened_for_jobs_alone_and_only_with_the_app(
         assert "sender.env" not in argvs[0]
         return
     assert services["postgres"] == {"environment": {"MB_DELIVERY_ROLES": "consumer"}}
+    # The core's command, with the demo's history in place of the core's.
+    core = yaml.safe_load((SCRIPT.parents[1] / "compose.yml").read_text())
+    command = core["services"]["victoriametrics"]["command"]
+    assert services["victoriametrics"] == {
+        "command": [
+            "-retentionPeriod=3d" if each.startswith("-retentionPeriod") else each
+            for each in command
+        ]
+    }
     url = services["jobs"]["environment"]["SYNC_GRANT_DATABASE_URL"]
     assert url.startswith("postgres://sync_grant_consumer:${DEMO_SENDER_PASSWORD:?}@")
     assert "SYNC_GRANT_DATABASE_URL" not in services["api"]["environment"]
@@ -251,21 +260,20 @@ def test_monitoring_is_credentialed_and_its_stores_prepared_before_it_starts(
     assert state.read_text() == "restarts_only\n"
 
 
-def test_the_monitors_are_the_monitoring_profile_less_alertmanager() -> None:
+def test_the_monitors_are_small_and_reached_from_nowhere() -> None:
     core = SCRIPT.parents[1] / "compose.yml"
     services = yaml.safe_load(core.read_text())["services"]
-    profile = {
-        name
-        for name, service in services.items()
-        if "restarts_only" in service.get("profiles", [])
-    }
 
-    assert set(script().MONITORS) == profile - {"alertmanager"}
+    # Nothing that judges or sends an alert.
+    assert script().MONITORS == ("victoriametrics", "gatus")
     # Every one of them is on internal networks alone and publishes nothing.
     networks = yaml.safe_load(core.read_text())["networks"]
     for name in script().MONITORS:
         assert "ports" not in services[name]
         assert all(networks[each]["internal"] for each in services[name]["networks"])
+        limits = services[name]["deploy"]["resources"]["limits"]
+        assert int(limits["memory"].removesuffix("m")) <= 128
+        assert float(limits["cpus"]) <= 0.5
 
 
 def test_the_demo_with_the_app_can_send_to_that_app_alone(

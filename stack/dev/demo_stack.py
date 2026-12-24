@@ -36,6 +36,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from metrics_book.assets import ASSETS
 from metrics_book.commands.dev import executor, workspace_here
 from metrics_book.dev.monitoring import (
@@ -67,16 +69,12 @@ APP = "app_starter"
 ACTION = f"{APP}_send_order"
 GUEST_COOKIE = "__Host-mb_guest"
 PRESS_SECONDS = 120
-# With the app, the monitoring a sender asks for before it starts: what
-# mb dev up --with-monitoring starts, less Alertmanager. Every receiver that
-# names needs an address outside the stack, and the demo has none.
-MONITORS = (
-    "victoriametrics",
-    "vmalert",
-    "node_exporter",
-    "postgres_exporter",
-    "gatus",
-)
+# With the app, the monitoring a sender asks for before it starts: where it
+# writes its state, and no more. Nobody is told of the demo's alerts, so nothing
+# judges them, and the exporters stay off.
+MONITORS = ("victoriametrics", "gatus")
+# The demo shares its server, so it keeps less history than the core's 31 days.
+HISTORY = "3d"
 # The password of the sender's login, beside the project. Compose reads it for
 # the jobs service's URL; no service is given the file.
 SENDER_ENV = "sender.env"
@@ -207,6 +205,16 @@ def start_monitoring(project: Path) -> None:
         run([sys.executable, "-I", script, found.strip(), service], project)
 
 
+def short_history() -> list[str]:
+    """The core's own command for VictoriaMetrics, keeping HISTORY."""
+    core = yaml.safe_load((ASSETS / "compose.yml").read_text())
+    command: list[str] = core["services"]["victoriametrics"]["command"]
+    flag = "-retentionPeriod="
+    if sum(each.startswith(flag) for each in command) != 1:
+        raise SystemExit("the core's VictoriaMetrics names no one retentionPeriod")
+    return [flag + HISTORY if each.startswith(flag) else each for each in command]
+
+
 def compose(stack: Stack, project: Path, *arguments: str) -> str:
     return run(list(stack.compose(*arguments).argv), project, stack.environment())
 
@@ -287,8 +295,11 @@ def recreate(project: Path, override: Path, services: list[str]) -> None:
         "@postgres:5432/metrics_book"
     )
     sending = {"SYNC_GRANT_DATABASE_URL": login} if opened else {}
-    roles = (
-        {"postgres": {"environment": {"MB_DELIVERY_ROLES": "consumer"}}}
+    beside: dict[str, Any] = (
+        {
+            "postgres": {"environment": {"MB_DELIVERY_ROLES": "consumer"}},
+            "victoriametrics": {"command": short_history()},
+        }
         if opened
         else {}
     )
@@ -296,7 +307,7 @@ def recreate(project: Path, override: Path, services: list[str]) -> None:
         json.dumps(
             {
                 "services": {
-                    **roles,
+                    **beside,
                     "api": {
                         "deploy": {"resources": {"limits": {"cpus": "2"}}},
                         "environment": {
