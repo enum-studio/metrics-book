@@ -1074,12 +1074,17 @@ file and grants no read or write operation.
   say yes, and an error or a missing half refuses. Who is one is worked out from
   the stored connection (`assistantOf`), so nothing a client says of itself
   lifts the ceiling, and a caller without a connection is one unless the api
-  marked its own question as about somebody who is not calling. `client` names
+  marked its own question as about somebody who is not calling. One marked
+  reader is live: the person whose own browser has an app's page open, read
+  through the app's server (`statedPerson`). A replay of their 60 second token
+  by that app's server is not under the ceiling. `client` names
   an app of `access/apps.yml` or nothing. A question put because of an action
-  names the action and what it does, so a rule on either holds for every target.
+  keeps the thing's own kind and name, and names the action and what it does
+  beside them, so a rule on any of these holds for every target.
   A deny for a named role would do nothing for a person with a second role, so
   `mb check` refuses one. A fired alert tells its value, so an assistant makes
-  and reads no alert on a metric whose value is withheld from it. Denying `ask`
+  and reads no alert on a metric whose value the ceiling takes from it, nor the
+  follow-ups it opened. Denying `ask`
   does not make an assistant read only: questions, personal alerts, metric
   follows, saved views and pins never ask it.
   Columns withheld this way are masked, and the masks are in the key of every

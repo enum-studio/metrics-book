@@ -118,11 +118,14 @@ A rule can read these, and each is always there, empty where it does not apply:
 |---|---|
 | `kind` | `dataset`, `page`, `report`, `policy_tag`, `metric`, `action`, `app`, `app_permission`, `app_service`, `record_type`, `team_alert`, `sync`, `secret`, `ops` or `admin` |
 | `name` | Its name as your project writes it, such as `ecommerce_sales` or `sales/overview` |
+| `action` | The name of the action the question is for, such as `remove_order`. Empty where there is none |
 | `app` | The app it belongs to |
 | `does` | What an action does, such as `read` or `update`. An action on a record leaves it empty until a press |
 | `tags` | A dataset's tags without its labels, and a policy tag's own name |
 | `level` | Always empty for now |
 | `client` | An app from `access/apps.yml`, by name. Empty for every other client, `mb` included |
+
+A rule on one action is written `R.attr.action == "remove_order"`. It holds on every question of that action: who may run it, the app permission it takes, the record it writes and its own policy. `kind` and `name` stay those of the thing asked about, so a rule on the record type or the permission holds also where an action asks. A press this file refuses says that assistants may not do this here.
 
 The person's roles and assigned values are there too, as `P.roles` and `P.attr`. A withheld dataset, page or report answers as one that does not exist. A withheld column is masked, and the answer says so, also in the CSV the assistant makes. Their own page still shows it.
 
@@ -133,7 +136,7 @@ To withhold a metric, tag the columns it is worked out from. A rule on a metric'
 
 It warns about a second `EFFECT_ALLOW`, which narrows nothing. Prove your own rule in `access/tests/assistant_test.yaml`.
 
-An alert an assistant makes is checked when it is made. Its messages go to the person later, with the person's own rights. Whether an alert fires tells its value, so an assistant makes and edits no alert on a metric whose value is withheld from it (`metric_not_found`), and its inbox, lists and counts leave such alerts out whole.
+An alert an assistant makes is checked when it is made. Its messages go to the person later, with the person's own rights. Whether an alert fires tells its value, so an assistant makes and edits no alert on a metric whose value this file takes from it (`metric_not_found`), and its inbox, lists and counts leave such alerts out whole, with the follow-ups they opened. It takes nothing else away: what the person may not see either, their assistant reads as they do, and marking all read leaves what it was not told unread.
 
 `used_directly` changes nothing you can see on a development stack on loopback until a rule denies something, so a working app there proves nothing about it.
 

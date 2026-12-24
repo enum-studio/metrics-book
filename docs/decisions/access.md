@@ -405,19 +405,29 @@ two questions: the one about the thing itself, unchanged, and one of the resourc
   `used_directly`. Service accounts and guests are not. Where the api asks about somebody
   who is not calling, such as for an alert that is due, it marks the question
   (`nobody_calls`). A caller without a connection and without the mark is taken for one.
+  One marked caller is reading as the question is asked: the person whose own browser has an
+  app's page open, read through the app's server (`statedPerson`). That server holds their
+  token for 60 seconds, and a replay of it by the server is not under the ceiling.
 - **A CSV link, an export and a stored result keep it.** A link and an export store the
   connection they were made through. A result is decided again for whoever reads it.
-- **A question put because of an action names it.** Its run, its submit, the app
-  permission behind an operation and the record type it writes are each asked about as
-  `kind: "action"`, with the action's `name`, `app` and `does`. A record's hide is
-  `delete` and a write that may replace is `update`. Only a look at a record's button has
-  `does: ""`. A write to a record type outside any action keeps `kind: "record_type"`.
+- **A question put because of an action names it beside the thing.** Its run, its submit, the
+  app permission behind an operation and the record type it writes each keep the thing's own
+  `kind` and `name`, and carry the action's name as `action`, which is `""` elsewhere. So a
+  rule on a record type or a permission holds where an action asks, and a rule on
+  `R.attr.action` holds on every question of that action. `app` is the thing's own, else the
+  action's. A record's hide is `delete` and a write that may replace is `update`. Only a look
+  at a record's button has `does: ""`. A submit this ceiling alone refuses says that
+  assistants may not do this here, not that the action's policy said no.
 - **A deny says `roles: ["*"]`** and names a role in its condition. Cerbos decides each
   role by itself and takes the first that allows, so `mb check` refuses any other deny.
-- **A withheld value makes no alert.** An assistant creates and edits none on such a
-  metric, and its inbox, lists and counts leave those alerts out whole, since that one
-  fired says what the value is. `GET /me/views` likewise leaves out saved views of a page
-  the ceiling withholds.
+- **A withheld value makes no alert.** An assistant creates and edits none on a metric whose
+  value the ceiling takes from it, and its inbox, lists, counts, `GET /alerts` and the alert
+  test leave those alerts out whole, since that one fired says what the value is. The
+  follow-ups they opened are left out too, and marking read leaves them unread. Only what the
+  ceiling takes is left out: the api asks the same question once more as the person alone, and
+  what they may not see either is told to the assistant as to them. It asks the datasets and
+  the tags first, so where the ceiling takes neither, no metric is compiled.
+  `GET /me/views` likewise leaves out saved views of a page the ceiling withholds.
 - **Denying `ask` does not make an assistant read only.** Questions, personal alerts,
   metric follows, saved views and pins never ask it. That stays in this step.
 - **`look` reads, `ask` changes something.** `LEVELS` in `assistant-ceiling.ts` says which,
