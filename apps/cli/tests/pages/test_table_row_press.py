@@ -161,3 +161,168 @@ def test_the_build_refuses_it_too(project: Path) -> None:
     with pytest.raises(RefusalError) as refusal:
         page_catalog_json(project)
     assert [each.code for each in refusal.value.refusals] == [codes.PAGES_APP_ACTION]
+
+
+FIELDS = [
+    {"name": "text", "type": "text"},
+    {"name": "size", "type": "number"},
+    {"name": "done", "type": "bool"},
+]
+COLUMNS = ["number_of_partners", "partners.country"]
+
+
+def write_fill(root: Path, fill: dict[str, Any], **more: Any) -> None:
+    """A table whose action on the app's operation declares three fields."""
+    write_action(root, "pause_partner")
+    path = root / f"actions/{ACTION}.yml"
+    path.write_text(
+        yaml.safe_dump(yaml.safe_load(path.read_text()) | {"fields": FIELDS})
+    )
+    write_table(root, **{"columns": COLUMNS, "fill": fill, **more})
+
+
+def visits(root: Path) -> None:
+    """A model with many rows to a partner, so one row has many of its values."""
+    model = root / "semantic/models/partners.aml"
+    model.write_text(
+        model.read_text().replace(
+            "Dataset sales { models: [partners] ",
+            "Model visits { dimension visit_id { type: 'text' primary_key: true } "
+            "dimension partner_id { type: 'text' } "
+            "dimension channel { type: 'text' } }\n"
+            "Dataset sales { models: [partners, visits] relationships: "
+            "[relationship(visits.partner_id > partners.partner_id, true)] ",
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("fill", "more"),
+    [
+        ({"text": "partners.country", "size": "number_of_partners"}, {}),
+        # A number may stand in a text field, as the row holds it.
+        ({"text": "number_of_partners"}, {}),
+        ({"size": "sales.number_of_partners"}, {}),
+        ({"text": "partners.country"}, {"segments": {"partners.country": ["DK"]}}),
+    ],
+)
+def test_fields_start_from_plain_columns(
+    project: Path, fill: dict[str, str], more: dict[str, Any]
+) -> None:
+    write_fill(project, {ACTION: fill}, **more)
+    assert refused(project) == []
+
+
+@pytest.mark.parametrize(
+    ("field", "column", "more", "says"),
+    [
+        ("gone", "partners.country", {}, "declares no field gone"),
+        ("done", "partners.country", {}, "done is a bool"),
+        ("text", "partners.joined_date", {}, "is no column of this table"),
+        ("text", ENTITY, {}, "is the row's key"),
+        ("text", ENTITY, {"columns": [ENTITY]}, "is the row's key"),
+        ("size", "partners.country", {}, "is not numeric"),
+        (
+            "size",
+            "number_of_partners.change",
+            {"columns": [{"metric": "number_of_partners", "change": "percent"}]},
+            "is a change column",
+        ),
+        (
+            "text",
+            "partner_note",
+            {"columns": [{"record": "partner_note", "show": "count"}]},
+            "is a record column",
+        ),
+        (
+            "text",
+            "stage",
+            {"columns": [{"from": "purchasing.orders", "column": "stage"}]},
+            "is a live column",
+        ),
+        (
+            "size",
+            "number_of_partners",
+            {
+                "columns": [
+                    "number_of_partners",
+                    {
+                        "metric": "number_of_partners",
+                        "where": {"country": ["DK"]},
+                        "label": "Danish",
+                    },
+                ]
+            },
+            "names more than one column",
+        ),
+        (
+            "size",
+            "number_of_partners",
+            {
+                "columns": [
+                    {
+                        "metric": "number_of_partners",
+                        "where": {"country": ["DK"]},
+                        "label": "Danish",
+                    }
+                ]
+            },
+            "limited by where",
+        ),
+    ],
+)
+def test_a_field_that_cannot_start_from_its_column_is_refused(
+    project: Path, field: str, column: str, more: dict[str, Any], says: str
+) -> None:
+    write_fill(project, {ACTION: {field: column}}, **more)
+    [found] = refused(project)
+    assert found.field == f"sections.0.blocks.0.table.fill.{ACTION}.{field}"
+    assert says in str(found.rule)
+    assert found.suggestion
+
+
+@pytest.mark.parametrize("column", ["number_of_partners", "visits.channel"])
+def test_segments_that_split_a_row_leave_nothing_to_fill(
+    project: Path, column: str
+) -> None:
+    visits(project)
+    write_fill(
+        project,
+        {ACTION: {"text": column}},
+        columns=[column],
+        segments={"visits.channel": ["web"]},
+    )
+    [found] = refused(project)
+    assert "more than one value" in str(found.rule)
+
+
+@pytest.mark.parametrize(
+    ("action", "says"),
+    [
+        ("add_note", "is not an action on an app's operation"),
+        ("close_partner", "do not list"),
+    ],
+)
+def test_fill_names_an_app_action_of_the_table(
+    project: Path, action: str, says: str
+) -> None:
+    listed = [ACTION, "add_note"] if action == "add_note" else [ACTION]
+    write_fill(project, {action: {"text": "partners.country"}}, actions=listed)
+    [found] = refused(project)
+    assert found.field == f"sections.0.blocks.0.table.fill.{action}"
+    assert says in str(found.rule)
+
+
+def test_the_build_keeps_fill_as_written_and_refuses_what_check_does(
+    project: Path,
+) -> None:
+    # A field called `text` is a field's name, not a text the build reads.
+    fill = {ACTION: {"text": "partners.country"}}
+    write_fill(project, fill)
+    catalog = json.loads(page_catalog_json(project))
+    page = next(p for p in catalog["pages"] if p["path"] == "partners/overview")
+    assert page["sections"][0]["blocks"][0]["table"]["fill"] == fill
+    write_fill(project, {ACTION: {"done": "partners.country"}})
+    with pytest.raises(RefusalError) as refusal:
+        page_catalog_json(project)
+    assert [each.code for each in refusal.value.refusals] == [codes.PAGES_APP_ACTION]

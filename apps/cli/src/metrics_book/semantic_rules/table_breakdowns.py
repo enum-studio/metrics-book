@@ -202,6 +202,16 @@ class TableBreakdowns:
             self.sources[key] = reached
         return self.sources[key]
 
+    def one_per_row(self, rows: str, model: str) -> bool:
+        """Whether each row of model `rows` has one value of a field of `model`
+        at most, in every dataset that holds both."""
+        held = [
+            data for data in self.datasets.values() if {rows, model} <= set(data.models)
+        ]
+        return rows == model or (
+            bool(held) and all(rows in self._sources(data, model) for data in held)
+        )
+
     @staticmethod
     def _filtering(
         data: AmlBlock,

@@ -112,6 +112,7 @@ from metrics_book.semantic_rules.live_columns import (
     view_problems,
     written_elsewhere,
 )
+from metrics_book.semantic_rules.row_fill import Columns, fill_problems
 from metrics_book.semantic_rules.rules import (
     PAGE_PREFIX,
     Problem,
@@ -462,6 +463,19 @@ def check_pages(
     }
     entity_records = set(entity_record_types(home))
     for_apps = app_actions(home)
+    fill_columns = Columns(
+        metric_datasets,
+        {
+            (block.name, field.name): field.type
+            for block in blocks
+            if block.kind == "dataset"
+            for field in block.fields
+            if field.kind == "metric"
+        },
+        {name: field.type for name, field in dimension_fields.items()},
+        rows_named,
+        table_breakdowns.one_per_row,
+    )
     tree_roots = set()
     edge_parents: dict[str, set[str]] = {"sum": set(), "product": set()}
     # Each sum edge's signed children, the first edge per parent, to prove a
@@ -3630,7 +3644,7 @@ def check_pages(
                         if key == "actions" and value in for_apps:
                             wrong_place = row_action_problem(
                                 str(value),
-                                for_apps[value],
+                                for_apps[value]["target"],
                                 name,
                                 inputs,
                                 live_apps(home) or {},
@@ -3658,6 +3672,18 @@ def check_pages(
                             "on an entity"
                             if key == "records"
                             else "Names must exist in the project",
+                        )
+                if name == "table":
+                    for place, value, rule, hint in fill_problems(
+                        inputs, for_apps, fill_columns
+                    ):
+                        refuse_at(
+                            document,
+                            (*where, "fill", *place),
+                            codes.PAGES_APP_ACTION,
+                            value,
+                            rule,
+                            hint,
                         )
                 if name == "prose":
                     text = inputs["text"]

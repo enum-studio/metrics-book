@@ -126,8 +126,8 @@ def entity_record_types(home: Path) -> list[str]:
 
 
 def app_actions(home: Path) -> dict[str, Mapping[str, Any]]:
-    """The target of each action on an app's operation. A page's table may offer one
-    (`row_action_problem`), and nothing else of ours does."""
+    """Each action on an app's operation, as its file says it. A page's table may
+    offer one (`row_action_problem`), and nothing else of ours does."""
     found: dict[str, Mapping[str, Any]] = {}
     for path in definition_inputs(home, "actions"):
         try:
@@ -136,7 +136,7 @@ def app_actions(home: Path) -> dict[str, Mapping[str, Any]]:
             continue  # The actions check refuses a file that cannot be read.
         target = action.get("target") if isinstance(action, dict) else None
         if isinstance(target, dict) and "app" in target:
-            found[path.stem] = target
+            found[path.stem] = action
     return found
 
 
