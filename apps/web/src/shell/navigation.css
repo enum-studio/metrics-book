@@ -11,7 +11,10 @@
 .dark:where([data-page-inset="none"]) .filter-bar,
 .dark:where([data-page-inset="none"]) .filter-actions,
 .dark:where([data-page-inset="none"])
-  .page-controls:has(> [data-dashboard-filters]) {
+  .page-controls:has(> [data-dashboard-filters]),
+.dark:where([data-page-inset="none"])
+  :is([data-dashboard-heading], .fill-bar)
+  ~ .page-controls:has(> .page-filters) {
   background-color: var(--mb-page);
 }
 
