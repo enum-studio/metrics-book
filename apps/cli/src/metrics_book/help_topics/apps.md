@@ -716,6 +716,9 @@ never asks (`assistants.never_asked`) and a project without the file
 (`assistants.policies_outdated`: `mb upgrade` adds it). It warns about a second
 `EFFECT_ALLOW`, which narrows nothing (`assistants.allow_without_effect`).
 
+`assistants: look` on a read gives it to a person's assistant as a tool, where the person
+switches the app on for it: `mb help assistants`.
+
 `mb verify` lists which roles gain or lose a permission, what a permission
 covers and unmasks, and each other key of the file that changed, such as
 `origin` or `attributes`: for a pull request with `--permissions-from`, and after

@@ -1,0 +1,69 @@
+# What a person's assistant may do
+
+An assistant is a connector such as Claude or ChatGPT, or `mb`, that a person signed in.
+It never has more than that person. A project gives it tools in git: an action, or a read of
+an app, whose file says so.
+
+```yaml
+# actions/find_order.yml
+label: Find an order
+summary: Find one order at the shop by its number, with its lines and status.
+does: read
+unscoped: Everybody who handles orders may look one up.
+fields:
+  - {name: number, type: text, max: 40, required: true}
+target: {connection: shop, operation: get_order}
+roles: [support]
+assistants: look
+```
+
+```yaml
+# apps/purchasing.yml
+reads:
+  stock:
+    permission: see_orders
+    label: Stock on hand
+    description: Units on hand and sold a day, for each product by its SKU.
+    rows: products.product_sku
+    metrics: [stock_on_hand, average_daily_units_sold]
+    assistants: look
+```
+
+| `assistants` | On | What it gives |
+|---|---|---|
+| left out | anything | no tool |
+| `look` | an action with `does: read`, or a read of an app | a tool that answers at once |
+| `ask` | an action that changes something | listed for people as "asks". It is no tool yet |
+
+`run`, an assistant that changes something without a press, does not exist
+(`assistants.run_not_allowed`).
+
+## The tool
+
+- Its name is `<app>_<name>` for an action on an app's operation and for a read, such as
+  `purchasing_stock`, and the action's own name for any other. At most 64 characters, and
+  none that another tool has (`assistants.name_taken`).
+- An assistant chooses it by `summary` on an action and `description` on a read. Say what it
+  answers and when to use it. None, a few words, or the words of another tool are a warning
+  (`assistants.hard_to_choose`).
+- `look` on an action that sends typed fields to a service is a warning too
+  (`assistants.sends_out`): an assistant can put a value it read here into them.
+- `look` does not fit an action a person confirms, by `confirm: true` or because it sends
+  values of the row under `from_row` (`assistants.level_not_fitting`).
+
+## Four answers, each a no by itself
+
+1. The person: their roles, values, rows and the action's own policy, as for a press.
+2. The file: `assistants:` above.
+3. The company: `access/policies/assistant.yaml` (`mb help apps`). A rule there reads
+   `R.attr.level`, which is what the file says.
+4. The person's choice for this connection: Off, Look, or Look and ask, for each app and each
+   service. Off until they choose, on the page where they connect it or under Settings, My
+   connected apps. Only their own signed-in browser changes it: no connector, `mb`, key or
+   app can.
+
+All four are asked at every call. A tool that one of them holds back is not listed, and a
+call to it is answered as one that does not exist.
+
+An action on a record of ours goes under Records, and one on a service under that service's
+`label`. One that calls two services needs both switched on.

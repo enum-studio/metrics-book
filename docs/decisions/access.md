@@ -430,6 +430,9 @@ two questions: the one about the thing itself, unchanged, and one of the resourc
   `GET /me/views` likewise leaves out saved views of a page the ceiling withholds.
 - **Denying `ask` does not make an assistant read only.** Questions, personal alerts,
   metric follows, saved views and pins never ask it. That stays in this step.
+- **A question carries the level its file gives**, as `level`: `assistants:` of the action,
+  or of the app's read when an assistant calls it as a tool. It is `""` where the file says
+  nothing and for everything that has no such key.
 - **`look` reads, `ask` changes something.** `LEVELS` in `assistant-ceiling.ts` says which,
   by kind and action. A new kind does not compile until it stands there, and an action
   nobody judged is `ask`.

@@ -17,6 +17,7 @@ A test fails when this table and that folder differ.
 | `actions` | What an action does, and what it may call |
 | `apps` | Apps with their own backend |
 | `aql` | Writing AQL for a Metrics Book project |
+| `assistants` | What a person's assistant may do |
 | `brand` | Brand colours: one theme for light and dark |
 | `components` | Design kit components: the thirteen parts every report is built from |
 | `connections` | Connecting an action to an outside service |

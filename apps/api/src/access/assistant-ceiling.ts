@@ -106,9 +106,14 @@ export function ceilingQuestion(
   const name = id.startsWith(`${kind}:`) ? id.slice(kind.length + 1) : id;
   // Two actions may ask one app permission, or write one record type.
   const other =
-    forAction === undefined || (kind === "action" && forAction.name === name)
-      ? ""
-      : `:for:${forAction.name}`;
+    forAction === undefined
+      ? // A read of an app asks for the permission it takes, which is asked by itself too.
+        asking?.level === undefined
+        ? ""
+        : `:level:${asking.level}`
+      : kind === "action" && forAction.name === name
+        ? ""
+        : `:for:${forAction.name}`;
   return {
     resource: {
       kind: "assistant",
@@ -129,8 +134,8 @@ export function ceilingQuestion(
             : (forAction?.app ?? ""),
         does: doesOf(resource),
         tags: tagsOf(resource),
-        // Nothing declares one yet (step M2 of the spec).
-        level: "",
+        // What the action's or the read's own file says, "" where it says nothing.
+        level: asking?.level ?? "",
         client,
       },
     },

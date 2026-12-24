@@ -266,6 +266,24 @@
           "permission": {
             "$ref": "#/$defs/name"
           },
+          "label": {
+            "description": "The read's name in plain words, for the person whose assistant uses it. Left out, its name.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "description": {
+            "description": "What it answers, in one or two sentences. An assistant chooses the tool by it.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "assistants": {
+            "description": "look gives the read to a person's assistant as a tool, where the person switches the app on for it. Left out, no assistant gets it.",
+            "enum": ["look", "ask"],
+            "errorMessage": "assistants is look on a read. No assistant changes anything by itself",
+            "suggestion": "Use assistants: look."
+          },
           "rows": {
             "$ref": "#/$defs/field"
           },

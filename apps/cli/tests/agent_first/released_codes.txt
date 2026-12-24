@@ -216,9 +216,14 @@ asset_conflict
 assistants.allow_without_effect
 assistants.client_unproven
 assistants.deny_by_role
+assistants.hard_to_choose
+assistants.level_not_fitting
 assistants.metric_by_name
+assistants.name_taken
 assistants.never_asked
 assistants.policies_outdated
+assistants.run_not_allowed
+assistants.sends_out
 auth.config
 auth.denied
 auth.expired

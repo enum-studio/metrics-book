@@ -49,6 +49,7 @@ from metrics_book.project.action_policies import (
 )
 from metrics_book.project.action_questions import EVERYONE, for_everyone
 from metrics_book.project.app_operations import app_documents
+from metrics_book.project.assistant_tools import refused_code
 from metrics_book.project.connection_operations import (
     connection_problems,
     operation_reads,
@@ -225,7 +226,12 @@ def schema_findings(folder: str, document: Document) -> list[Problem]:
     for broken in document.schema_problems(SCHEMAS[folder]):
         shape = shapes.get(broken.field)
         if shape is None:
-            found.append(replace(broken, code=f"{folder}.invalid"))
+            found.append(
+                replace(
+                    broken,
+                    code=refused_code(broken.field, broken.value, f"{folder}.invalid"),
+                )
+            )
         elif broken.field not in said:
             # Once, however many settings the method misses.
             said.add(broken.field)

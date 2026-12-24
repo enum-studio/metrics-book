@@ -20,6 +20,9 @@ action on a record has no `does`: each request creates, changes or hides one.
 `mb actions list --json` shows for every action what it does, what it starts from and
 what it may call, worked out where the file leaves it out.
 
+`assistants: look` gives a `read` to a person's assistant as a tool, and `assistants: ask`
+says a change may be asked for (`mb help assistants`).
+
 ```yaml
 # actions/create_product.yml
 label: Create product

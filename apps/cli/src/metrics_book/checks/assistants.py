@@ -8,6 +8,9 @@ role it lists, or is about something the api never asks, looks as if it protects
 something and does not. Whether the policy
 compiles and what it answers is
 `cerbos_compile`'s to say, with the project's own tests.
+
+It also reads the level each action and each read of an app gives an assistant, and the
+tools those make (project/assistant_tools.py).
 """
 
 import argparse
@@ -28,6 +31,7 @@ from metrics_book.checks.tools import words
 from metrics_book.output import codes
 from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.project.apps import FILE as APPS
+from metrics_book.project.assistant_tools import assistant_tools, tool_problems
 from metrics_book.project.policy_reads import (
     POLICIES,
     cel_expressions,
@@ -558,7 +562,7 @@ def assistant_findings(root: Path) -> list[Finding]:
         findings += _metrics_by_name(root, policy)
         findings += _allows_without_effect(policy)
         findings += _clients_unproven(policy, apps)
-    return findings
+    return findings + tool_problems(assistant_tools(root))
 
 
 def main(argv: list[str] | None = None) -> int:
