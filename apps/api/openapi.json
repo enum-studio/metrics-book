@@ -438,7 +438,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "administrators": {
-                    "description": "The display names of those who could make the change.",
+                    "description": "The display names of those who could make the change, at most 20.",
                     "items": {
                       "type": "string"
                     },
@@ -450,9 +450,15 @@
                   },
                   "message": {
                     "type": "string"
+                  },
+                  "unnamed": {
+                    "description": "How many more have no name of their own here, only an address.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
-                "required": ["code", "message", "administrators"],
+                "required": ["code", "message", "administrators", "unnamed"],
                 "type": "object"
               },
               {
@@ -460,6 +466,37 @@
               }
             ],
             "description": "Set when the change would be refused, because it gives you a sensitive permission."
+          },
+          "suspended": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "administrators": {
+                    "description": "The display names of those who were suspended, at most 20.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "unnamed": {
+                    "description": "How many more have no name of their own here, only an address.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": ["message", "administrators", "unnamed"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the change is allowed only because administrators who could have made it were suspended in the last 24 hours. The audit and the owner's notice of a gain the change makes at once say so too."
           },
           "told": {
             "description": "The owners told in their inbox that somebody gained a sensitive permission of their app.",
@@ -500,7 +537,14 @@
             "type": "array"
           }
         },
-        "required": ["people", "complete", "later", "told", "refused"],
+        "required": [
+          "people",
+          "complete",
+          "later",
+          "told",
+          "refused",
+          "suspended"
+        ],
         "type": "object"
       },
       "AccessResult": {
@@ -37495,6 +37539,17 @@
                               },
                               "read_at": {
                                 "type": ["string", "null"]
+                              },
+                              "suspended": {
+                                "items": {
+                                  "type": ["string", "null"]
+                                },
+                                "type": "array"
+                              },
+                              "suspended_count": {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
                               }
                             },
                             "required": [
@@ -37508,6 +37563,8 @@
                               "count",
                               "by",
                               "cause",
+                              "suspended",
+                              "suspended_count",
                               "message",
                               "created_at",
                               "read_at"

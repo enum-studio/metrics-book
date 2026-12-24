@@ -69,7 +69,7 @@ A permission is something a person can do, in words a manager would use.
 - `writes: true` marks a permission that changes something.
 - `sensitive: true` marks one that shows what most colleagues should not see. `mb check` refuses it for `viewer`, the role everyone has.
 
-When somebody gains a sensitive permission, by an assignment, a team's group, a sign-in rule or a deployment, the audit records it and the app's `owner` is told in their inbox. Give `owner` the address of somebody who signs in here, or nobody is told. An administrator cannot give one to themselves while another administrator could: the refusal names who. `--preview` on a change of `mb access` says before it is made what it opens, for whom, and who is told.
+When somebody gains a sensitive permission, by an assignment, a team's group, a sign-in rule or a deployment, the audit records it and the app's `owner` is told in their inbox. Give `owner` the address of somebody who signs in here, or nobody is told. An administrator cannot give one to themselves while another administrator could: the refusal names who. If those others were suspended in the last 24 hours, the change passes, and the audit and the owner's notice name them. `--preview` on a change of `mb access` says before it is made what it opens, for whom, and who is told. On Access, a change that gives a sensitive permission shows this and asks first, and one that would give you one says who can make it. Removing and suspending never ask.
 
 A person who holds none of an app's permissions cannot open it. [Access policies](/docs/guides/access-policies/) decide this in Cerbos, with the policies `app.yaml`, `app_permission.yaml` and `app_service.yaml`.
 
@@ -520,7 +520,15 @@ It delivers only what goes to this app, each send once, and only while the perso
 
 ## Use your project's look
 
-Link `/brand/palette.css` and `/brand/look.css` from your Metrics Book, and use their `--mb-` names, as the starter's `style.css` does. Set `data-theme` on the page's root element to the theme you are told, and the class `dark` when it is dark. When the project changes its colours, the app follows. Its fonts load too: Metrics Book serves them to the origins of declared apps.
+Link one stylesheet from your Metrics Book:
+
+```html
+<link rel="stylesheet" href="https://metrics.example.com/brand/app.css">
+```
+
+It holds the project's colours and tokens as `--mb-` names, its fonts, and the design kit's `.mb-` classes. `mb help components` shows each class and its markup. These names are never renamed or removed inside a contract, so the app keeps its look through upgrades. Link it first, before your own stylesheets, so your CSS wins over it without `!important`. Apart from the root's `color-scheme`, which turns native controls light or dark, it styles nothing that does not carry an `mb-` class. So give your page its colours and font yourself: `background: var(--mb-surface)`, the panel around the frame, `color: var(--mb-ink)` and `font-family: var(--mb-font-text)`.
+
+Set `data-theme` on the page's root element to the theme you are told. Until you do, dark follows the system. When the project changes its colours, the app follows. The fonts load because Metrics Book serves them to the origins of declared apps, and to the `origins` of a frontend in `access/apps.yml`.
 
 The frame is as wide as the space beside the sidebar, about 1010 pixels in a window of 1280. A width in the app's CSS is the frame's and never the window's. Show rows from the width at which they fit, 920 pixels in the starter, and a card for each row below it.
 

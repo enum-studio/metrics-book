@@ -39,7 +39,8 @@ export function OpsState({
   if (empty)
     return (
       <EmptyState title="No data yet">
-        Data appears once the system has run. Check it with mb ops doctor.
+        Data appears once the system has run. If it does not, whoever runs the
+        server can check it.
       </EmptyState>
     );
   return children;

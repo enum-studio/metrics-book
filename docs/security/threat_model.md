@@ -2400,7 +2400,7 @@ file and grants no read or write operation.
 
 - The brand's files are public, because the sign-in page shows them before a
   session: `/brand/<name>` for each name in `apps/api/src/brand/paths.ts`
-  (`brand.json`, `palette.css`, `look.css`, `project.css`, the icons, and the logo and mark as SVG or
+  (`brand.json`, `palette.css`, `look.css`, `app.css`, `project.css`, the icons, and the logo and mark as SVG or
   PNG), each written out in the public-paths list. No folder or prefix is
   public. Project fonts at `/brand/fonts/<name>` are additional exact public
   paths, taken from the checked `font_files` list in baked `brand.json` at
@@ -2419,12 +2419,19 @@ file and grants no read or write operation.
   report frame. It does not admit only that frame: any sandboxed or `data:`
   document on any site has origin `null`, so it gives nothing beyond `*`, and
   the fonts are public. A request whose `Origin` is exactly that of a declared
-  app (`apps/<name>.yml`, at this deployment's origin) is answered with that origin
+  app (`apps/<name>.yml`, at this deployment's origin), or one a frontend of
+  `access/apps.yml` names under `origins`, is answered with that origin
   instead, never with credentials, and `Vary: Origin` is always sent. The gate's public set for fonts is
   built from the same start-time list (`isPublic` takes it), and the route walk
   in `public-paths_security_test.ts` covers a branded app with a font.
   `look.css` contains only generated token values (on `:root`, and a tinted
-  card's dark shadow) and font-face rules.
+  card's dark shadow) and font-face rules. `app.css` is what a declared app
+  links from its own origin (D13): the same checked token values on `:root`,
+  the same font-face rules and the core's static kit, written by `mb build`.
+  It holds no project CSS, no name of a person and no setting, and it loads
+  only the fonts above. It is public like the other brand files, so anyone can
+  read the project's colours and font names there, as from `palette.css` and
+  `brand.json`.
   The build rechecks settings and quoted font families at the CSS writer,
   so project CSS cannot enter this path. `project.css` is the project's own CSS, for
   its pages alone: "The project's stylesheet, 23 December 2026" below. The report frame's font-src adds
@@ -15587,7 +15594,11 @@ themselves while another administrator could (`access-sensitive.ts` and `app-rig
 - **What it trusts.** The api says which roles give the permission, from Cerbos. A taken-over api could
   say nothing, as it could skip Cerbos. It cannot write the audit row, the notice or the tables:
   `access_owner`'s functions do. It can no longer call the change without the rule, since
-  `access_apply_change` is granted to nobody. What the maker of a change holds before and after it is
+  `access_apply_change` is granted to nobody. `access_owner` reads no column of `audit_event`. When an
+  administrator was suspended stands there alone, so `access_admin_suspended_since`, which the
+  migrator owns, answers that one time from the last 24 hours, and null for anyone who is not
+  suspended or would not be admin. Only `access_owner` may call it. Whoever could add rows to the
+  audit still cannot write one that starts with `access_`. What the maker of a change holds before and after it is
   the api's word as well, from Cerbos. The database takes it only for exactly the roles and values it
   finds itself, and refuses every possible gain without it.
 - **What leaves.** Nothing. The owner of the app reads names in their own inbox, never an address. The
@@ -15600,7 +15611,12 @@ themselves while another administrator could (`access-sensitive.ts` and `app-rig
 Residual risks:
 
 - An administrator can suspend the others and then give it to themselves, or be added to a group that
-  a rule names. Both are recorded and told, and neither is refused.
+  a rule names. Both are recorded and told, and neither is refused. For 24 hours after a suspension
+  the audit row, the owner's notice and the preview name the administrators without whose suspension
+  the change would have been refused.
+- They are not named where the change comes later than that, where the others lost `admin` instead, or
+  where the gain waits for a sign-in through another provider. The gain itself is still told, and the
+  suspension or the lost role is in the audit.
 - The owner is told, not asked. An owner without an account is not told, which the change's answer
   and the audit say.
 - With password sign-in an administrator can issue a password link for another administrator, open it

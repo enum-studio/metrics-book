@@ -42,7 +42,9 @@ makes no request. `--preview` asks the deployment, changes nothing and needs no
 sensitive permissions first, and which app owners are told. A change that gives the
 signed-in person a sensitive permission is refused with `access.sensitive_self` while
 another administrator could make it. Tell the person whom it names, and look for no
-way around it. Never retry an uncertain write automatically. Inspect the
+way around it: do not suspend anyone for it. The preview's `suspended` names
+administrators suspended in the last 24 hours without whom it would be refused, and
+the app's owner reads their names. Never retry an uncertain write automatically. Inspect the
 target and audit first. Bootstrap and recover-admin are local VM operator
 commands; agents do not run them on production. `mb access password-link` is
 an access change too: an agent runs it only when a person tells them to, and

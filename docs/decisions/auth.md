@@ -564,7 +564,8 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
   asked.
 - **CORS for an app's own token from its declared origins, without
   credentials.** On `/api/v1/*`, the token endpoint, the revocation endpoint
-  and the authorization server metadata only. On `/api/v1` the answer is
+  and the authorization server metadata only. The brand's font files answer
+  those origins too (`docs/decisions/brand.md`). On `/api/v1` the answer is
   readable cross-origin only when the bearer is a token of an app that
   declares the request's origin. At the token and revocation endpoints,
   which a public client calls with no credential header, the origin check

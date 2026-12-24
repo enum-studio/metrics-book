@@ -3317,7 +3317,7 @@ export const notification = pgTable(
      * the work itself is listed (services/app-work.ts).
      * `access` tells an app's owner that people gained a `sensitive` permission of
      * it: their ids, never an address. It is in the inbox alone, and
-     * access_sensitive_settle alone writes it.
+     * access_sensitive_tell alone writes it.
      */
     kind: text("kind").notNull().default("alert"),
     rule: text("rule").notNull(),
@@ -3389,8 +3389,8 @@ export const notification = pgTable(
       and ${table.questionId} is null and ${table.questionEvent} is null and ${table.questionLabel} is null and ${table.questionRoutedTo} is null
       and cardinality(${table.unmaskedTags})=0)
       or (${table.kind}='access' and ${table.rule} ~ '^access:[a-z][a-z0-9_]{0,62}/[a-z][a-z0-9_]{0,62}$'
-      and ${table.group} ?& array['app','permission','app_label','permission_label','people','count','by','cause']
-      and ${table.group} - array['app','permission','app_label','permission_label','people','count','by','cause']='{}'::jsonb
+      and ${table.group} ?& array['app','permission','app_label','permission_label','people','count','by','cause','suspended','suspended_count']
+      and ${table.group} - array['app','permission','app_label','permission_label','people','count','by','cause','suspended','suspended_count']='{}'::jsonb
       and ${table.severity} is null and ${table.metric} is null and ${table.period} is null
       and ${table.value} is null and ${table.change} is null and not ${table.withheld} and ${table.followUp} is null
       and ${table.catalogSyncId} is null and ${table.semanticSourceDigest} is null and ${table.personalRuleId} is null and ${table.teamRuleId} is null
@@ -3801,7 +3801,7 @@ export const sensitiveRole = pgTable(
  * Who holds a `sensitive` permission now, so that a gain is what was not here before
  * and is told once. Where the role alone does not decide it, `basis` is a digest of the
  * person's roles and values: another one counts as a gain. Only
- * access_sensitive_settle writes it.
+ * access_sensitive_record writes it.
  */
 export const sensitiveHolder = pgTable(
   "sensitive_holder",

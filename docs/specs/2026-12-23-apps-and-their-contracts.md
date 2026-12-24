@@ -23,7 +23,7 @@ which is the file, its checks, policies and catalog, and `mb apps list` and `sho
 ([decisions](../decisions/apps.md)); pausing an app or a connection (D2) in the api, `mb`, Access, the
 sender and the feeds job; and of B2 the token, the frame and the bridge with
 `can`, `title`, `path`, `unsaved`, `notice`, `open` for pages, `records` and `token`. An app
-opens in the web app. Not built of B2: `/brand/app.css` and the table of visits. Of B3:
+opens in the web app. Of B2 also `/brand/app.css` (D13), whose names `packages/kit/promise.yml` lists. Not built of B2: the table of visits. Of B3:
 `@metrics-book/app`, the starter with a server and no database, `mb apps new` and `verify`,
 `mb dev up --app`, and the reads (D7, and asking for a person in D18). Step 9: the feeds job (D8), the
 package's `feed`, the starter's feed and `mb apps feed`. Step 10: the routes for work and
@@ -263,15 +263,30 @@ invitation are caught as a direct assignment is.
   are no such person. Somebody viewing as another person changes no access, so it counts for
   neither. An account whose sign-in provider was taken out of the project still counts until it is
   suspended or loses `admin`.
+- **After a suspension** a change passes that would have been refused had an administrator not been
+  suspended in the last 24 hours, so that nobody who is left alone is locked out. It is not
+  quiet: the audit rows of its gains hold who was suspended, the owner's notice ends "X and Y were
+  suspended shortly before.", with at most 20 display names, and the preview says it beforehand.
+  Only who could otherwise have done it counts, as below. The database reads the time of the
+  suspension from the audit, its only record, through one function that answers nothing else. A rule that
+  waits for a sign-in gives nothing yet: the preview says it, the notice after the sign-in does not.
 - **What it does not stop.** An administrator can suspend the others and then give it to
-  themselves, or join a group at the identity provider that a rule already names. Where a
+  themselves, take `admin` from them first, or join a group at the identity provider that a rule
+  already names. Where a
   project's rules can take a role's permission away, they can also hold everyone back with a
   rule, give themselves and another administrator the role, and revoke the rule: that revoke
   gives to every administrator, so it passes. None of these is silent: all are recorded and
   the owner is told.
 - **Before the change,** `POST /api/v1/admin/access/changes/preview` and `--preview` on the commands of
   `mb access` say who gains and loses which roles, what each person can then do in the apps,
-  sensitive ones first, who is told, and whether it would be refused and who could do it.
+  sensitive ones first, who is told, whether it would be refused and who could do it, and whether
+  only a suspension lets it pass.
+  Access asks it when a change is confirmed. One that gives a sensitive permission is shown
+  and asked about first, and a refused one says who can make it. Removing
+  a rule and suspending never ask. Unticking a role is an edit of its rule, so it is asked about
+  like any other. The question is a second step of the form's own dialog, with the way back to
+  what was typed. Where the preview fails in a project with a sensitive permission, Access says so
+  and changes nothing.
 
 **Pausing.** A person who manages access can pause an app or a connection at once, in
 Access or with `mb` under an `access:write` login, with an audit row. Resuming is the same
@@ -925,7 +940,8 @@ carries the theme, the language and the file's label of each permission, and the
 project that changes its colours changes its apps with it.
 
 `/brand/app.css` and its fonts are public, as `/brand/*` is. The fonts answer
-the origin of a declared app, and of no other site. How the kit and an app's own CSS live
+the origin of a declared app or frontend, so another site's ordinary pages cannot
+load them; the files themselves are public. How the kit and an app's own CSS live
 together, and what is never renamed, is in [the parts
 spec](2026-12-23-parts-and-templates.md) (D6).
 

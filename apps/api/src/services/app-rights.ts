@@ -39,6 +39,8 @@ const standings = z.record(
 export const changeStandings = z.object({
   before: standings,
   after: standings,
+  /** Who of them would count, had they not been suspended in the last 24 hours. */
+  suspended: z.array(z.string()),
 });
 /** What one person holds of the sensitive permissions with exactly this grant. */
 type Answer = Grant & { id: string; held: string[] };
@@ -350,7 +352,7 @@ export function createAppRights({
    */
   const answers = async (
     maker: string,
-    { before, after }: z.infer<typeof changeStandings>,
+    { before, after, suspended }: z.infer<typeof changeStandings>,
   ): Promise<Answer[]> => {
     const of = async (id: string): Promise<Answer[]> => {
       const was = before[id];
@@ -386,6 +388,11 @@ export function createAppRights({
     if (own.every(({ held }) => held.length === any.size)) return own;
     const others = Object.keys(before)
       .filter((id) => id !== maker)
+      // Who can refuse the change comes first.
+      .sort(
+        (one, other) =>
+          Number(suspended.includes(one)) - Number(suspended.includes(other)),
+      )
       .slice(0, ADMINS_MOST);
     return [...own, ...(await inBatches(others, of)).flat()];
   };
