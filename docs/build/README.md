@@ -513,10 +513,10 @@ def load_project(start: Path | None = None) -> Project:
     raises ProjectError naming the file and the problem."""
 ```
 
-`stack.yml`, format 3:
+`stack.yml`, format 5:
 
 ```yaml
-format: 4
+format: 5
 name: acme
 core: 0.1.0
 warehouse:
