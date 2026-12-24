@@ -7,6 +7,7 @@ import sys
 import time
 import tomllib
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -408,3 +409,60 @@ def test_a_picture_that_never_finishes_is_given_up_on() -> None:
 
     [refusal] = given_up.value.refusals
     assert refusal.code == codes.APPS_NOT_ANSWERING
+
+
+def test_a_deadline_swallowed_on_the_way_still_refuses() -> None:
+    # As when the signal arrives while Playwright handles an event: the refusal
+    # is kept or dropped there, and the work goes on as if nothing happened.
+    with (
+        pytest.raises(RefusalError) as given_up,
+        preview._within(1, "http://p.localhost:1"),
+        suppress(Exception),
+    ):
+        time.sleep(5)
+
+    [refusal] = given_up.value.refusals
+    assert refusal.code == codes.APPS_NOT_ANSWERING
+
+
+def test_the_deadlines_exception_is_built_from_one_string() -> None:
+    assert (
+        str(preview._TooLongError("kept for the next call")) == "kept for the next call"
+    )
+
+
+def test_a_value_that_cannot_be_read_is_no_crash() -> None:
+    class Unread(Framed):
+        def evaluate(self, script: str, given: dict[str, Any] | None = None) -> object:
+            raise ValueError("year 275760 is out of range")
+
+    frame: Any = Unread(None, None)
+
+    shell, framed, classes = preview._measure(
+        SimpleNamespace(Error=RuntimeError), frame, "", "hello"
+    )
+
+    assert (shell, framed, classes) == (None, (None,), ())
+
+
+def test_an_apps_facts_are_cut_and_its_own_grounds_are_dropped() -> None:
+    held = preview._held(
+        {
+            "width": 375,
+            "ground_layers": ["#ffffffff"] * 100_000,
+            "texts": [{"ground": {"layers": ["#000000ff"] * 100_000}}] * 100_000,
+        }
+    )
+
+    assert held is not None
+    assert "ground_layers" not in held
+    assert len(held["texts"]) == 1500
+    assert len(held["texts"][0]["ground"]["layers"]) == 100
+
+
+def test_a_page_that_logs_without_end_costs_nothing_after_the_last_line() -> None:
+    heard = preview.Heard()
+    for number in range(60):
+        heard.add(f"line {number}")
+
+    assert len(heard.lines) == 50

@@ -82,6 +82,10 @@ _FONTS: Final = 50
 _CLASS_NAMES: Final = 200
 _FINDINGS: Final = 200
 _FINDING_CHARS: Final = 600
+# The most facts of one kind the measuring script reports, and the most grounds
+# one text can stand on: each text is compared with every ground under it.
+_FACTS: Final = 1500
+_LAYERS: Final = 100
 _CLASS: Final = re.compile(r"mb-[a-z0-9-]{1,60}")
 # The most one picture may take: a page stuck in a loop answers nothing, and no
 # call into it gives up by itself.
@@ -125,16 +129,51 @@ _CLASSES: Final = """
 State = Literal["hello", "silent", "no_frame"]
 
 
+def _unread(api: Any) -> tuple[type[Exception], ...]:
+    """What reading a page's own answer can raise: the page chooses the value, and
+    Playwright reads a date, a number or a deep object in Python."""
+    return (
+        api.Error,
+        LookupError,
+        OverflowError,
+        RecursionError,
+        TypeError,
+        ValueError,
+    )
+
+
 def _shown(text: str, most: int) -> str:
     return "".join(each if each.isprintable() else " " for each in text[:most])
 
 
+class _TooLongError(Exception):
+    """What the deadline raises: one string builds it, as Playwright does again
+    with an error it kept for the next call."""
+
+
 @contextmanager
 def _within(seconds: int, origin: str) -> Iterator[None]:
-    """Gives up on a picture after seconds. Playwright raises a signal's refusal
-    in the call that waits."""
+    """Gives up after seconds. The timer goes on ringing: a signal that arrives
+    while Playwright handles an event is kept for later, and the call that waits
+    would wait for ever."""
+    rang = False
 
     def over(*_: object) -> None:
+        nonlocal rang
+        rang = True
+        raise _TooLongError("the picture took too long")
+
+    earlier = signal.signal(signal.SIGALRM, over)
+    signal.setitimer(signal.ITIMER_REAL, seconds, 0.5)
+    try:
+        yield
+    except Exception:
+        if not rang:
+            raise
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, earlier)
+    if rang:
         raise refuse(
             codes.APPS_NOT_ANSWERING,
             f"the page with the app in it did not finish within {seconds} seconds",
@@ -143,14 +182,6 @@ def _within(seconds: int, origin: str) -> Iterator[None]:
             suggestion="Look for a script in the app's page that never ends, then "
             "run the preview again.",
         )
-
-    earlier = signal.signal(signal.SIGALRM, over)
-    signal.alarm(seconds)
-    try:
-        yield
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, earlier)
 
 
 def install_command() -> str:
@@ -402,6 +433,9 @@ class Heard:
     lines: dict[str, None] = field(default_factory=dict)
 
     def add(self, text: str, url: str = "") -> None:
+        # A page can log without end, and each line costs a search.
+        if len(self.lines) >= _CONSOLE_LINES:
+            return
         # Cut before it is searched: the search is slow on a very long line.
         line = f"{text[:_CUT_FIRST]} ({url[:_CUT_FIRST]})" if url else text[:_CUT_FIRST]
         line = _shown(_TOKEN.sub("[token]", _QUERY.sub(r"\1", line)), _CONSOLE_CHARS)
@@ -464,9 +498,31 @@ def _settle(api: Any, page: "Page", asked: "set[Request]") -> None:
             break
         page.wait_for_timeout(100)
     for frame in page.frames:
-        with suppress(api.Error):
+        with suppress(*_unread(api)):
             frame.evaluate("document.fonts.ready.then(() => true)")
     page.wait_for_timeout(200)
+
+
+def _held(found: object) -> dict[str, Any] | None:
+    """A frame's facts, each list cut to what the measuring script would send. The
+    script runs in the page's own world, which can answer anything, and what is
+    behind a frame is the shell's to say."""
+    if not isinstance(found, dict):
+        return None
+    found.pop("ground_layers", None)
+    for name, value in found.items():
+        if isinstance(value, list):
+            found[name] = value[:_FACTS]
+            for fact in found[name]:
+                if isinstance(fact, dict):
+                    for inner, each in fact.items():
+                        if isinstance(each, list):
+                            fact[inner] = each[:_LAYERS]
+                        elif isinstance(each, dict) and isinstance(
+                            each.get("layers"), list
+                        ):
+                            each["layers"] = each["layers"][:_LAYERS]
+    return found
 
 
 def _measure(
@@ -481,11 +537,9 @@ def _measure(
 
     def facts(frame: "Page | Frame") -> dict[str, Any] | None:
         try:
-            found: Any = frame.evaluate(script, {"op": "measure"})
-        except api.Error:
+            return _held(frame.evaluate(script, {"op": "measure"}))
+        except _unread(api):
             return None
-        # The script runs in the page's own world, which can answer anything.
-        return found if isinstance(found, dict) else None
 
     shell = facts(page)
     element = page.query_selector("iframe.app-frame")
@@ -500,11 +554,11 @@ def _measure(
         found = facts(current)
         if found is not None and current is frame:
             # What the shell paints behind the frame, where the app paints nothing.
-            with suppress(api.Error, KeyError, TypeError):
+            with suppress(*_unread(api)):
                 ground = page.evaluate(script, {"op": "ground", "element": element})
-                found["ground_layers"] = ground["layers"]
+                found["ground_layers"] = ground["layers"][:_LAYERS]
         framed.append(found)
-        with suppress(api.Error):
+        with suppress(*_unread(api)):
             names = current.evaluate(_CLASSES)
             for name in names if isinstance(names, list) else ():
                 if (
@@ -604,12 +658,14 @@ class _Visit:
             except self.api.Error as error:
                 raise _stack_refused(
                     f"show the page at {size_name(width, height)} {mode}: "
-                    f"{str(error).splitlines()[0][:200]}"
+                    f"{_shown(str(error).partition(chr(10))[0], 200)}"
                 ) from None
             shell, app, classes = _measure(self.api, page, self.script, state)
             return Shot(width, height, mode, state, png, shell, app, classes, fonts)
         finally:
-            context.close()
+            # A driver the deadline cut off has closed it already.
+            with suppress(self.api.Error):
+                context.close()
 
 
 @cache
@@ -912,20 +968,24 @@ def preview(
                 finally:
                     os.close(folder)
             finally:
-                browser.close()
+                with suppress(api.Error):
+                    browser.close()
     finally:
         # The session ends with the run.
         for client in {admin, person}:
             with suppress(httpx.HTTPError):
                 client.post("/api/auth/sign-out", json={})
             client.close()
+    # What a page sent is compared here, so it is under a deadline too.
+    with _within(_SHOT_SECONDS, origin):
+        found = findings(shots, colours, str(declared.document["label"]), origin)
     return Preview(
         stack + address,
         stack,
         origin,
         email,
         pictures,
-        findings(shots, colours, str(declared.document["label"]), origin),
+        found,
         list(heard.lines),
         [asdict(each) for each in gate.blocked()],
     )

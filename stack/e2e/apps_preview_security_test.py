@@ -155,6 +155,12 @@ def previewed() -> Iterator[Previewed]:
                 ],
                 cwd=running.root,
             )
+            # A theme of the dev admin's own: only the preview's script can
+            # then give two pictures.
+            chosen = running.signed_in_client("dev@metrics-book.test").put(
+                "/api/v1/me/preferences", json={"theme": "light"}
+            )
+            assert chosen.status_code == 200, chosen.text
             completed = subprocess.run(
                 [str(MB), "apps", "preview", APP, "--json"],
                 cwd=running.root,
