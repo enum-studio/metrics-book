@@ -110,7 +110,7 @@ import { withTableSplit } from "../../filters";
 import { against, Change } from "./change";
 import { dateWords } from "../../../shell/dates";
 import { ActionDrawer } from "../records/action-drawer";
-import { loadedSince, rowFill } from "./row-fill";
+import { rowFill } from "./row-fill";
 import {
   ACTION_WORDS,
   type BlockAction,
@@ -354,10 +354,6 @@ function SplitTable({
     stale === undefined
       ? live
       : { ...live, data: stale.data, isPlaceholderData: true };
-  // When each answer was read: one kept over a newer read has no time of its own.
-  const readTimes = useRef(new WeakMap<object, number>());
-  if (live.data !== undefined && !live.isPlaceholderData)
-    readTimes.current.set(live.data, live.dataUpdatedAt);
   const declared = columnsOf(inputs, filters.comparison !== null).filter(
     (column) => privateViewer !== null || column.kind !== "record",
   );
@@ -610,8 +606,6 @@ function SplitTable({
     appVersion?: string;
     /** What the panel's fields start with from the row, taken at the press. */
     filled: Readonly<Record<string, string>>;
-    /** When the row's numbers were read. */
-    readAt: number | undefined;
   } | null>(null);
   const segments = inputsOf(inputs.segments);
   const mine = (row: TableRow) => {
@@ -1031,15 +1025,19 @@ function SplitTable({
   const rowActions = (row: TableRow) => {
     const said = new Map<string, string>();
     const buttons = actions.flatMap((entry) => {
-      let pressed = text(row[key]);
+      // What leaves for an app or a connection is the value of `rows`, which
+      // `mb check` holds to the entity: the table may read its rows by another
+      // key.
+      const rowsName = text(inputs.rows);
+      const leaves =
+        "app" in entry.target ||
+        (entry.entity !== undefined &&
+          ("connection" in entry.target || "connections" in entry.target));
+      const pressed = leaves ? rowFilterValue(row[rowsName]) : text(row[key]);
       let appVersion: string | undefined;
       if ("app" in entry.target) {
         const press = appPress(entry);
         if (press === null) return [];
-        // The value of `rows`, which `mb check` holds to the operation's entity:
-        // the table may read its rows by another key.
-        const rowsName = text(inputs.rows);
-        pressed = rowFilterValue(row[rowsName]);
         const service =
           entry.services?.[entry.target.app] ?? label(entry.target.app);
         const masked =
@@ -1060,6 +1058,7 @@ function SplitTable({
         }
         appVersion = press.version;
       }
+      if (leaves && pressed === "") return [];
       return [
         <button
           className="mb-button"
@@ -1083,7 +1082,6 @@ function SplitTable({
                           withheld(column) !== undefined,
                       })
                     : {},
-                readAt: readTimes.current.get(answer.data),
               });
           }}
         >
@@ -2879,13 +2877,6 @@ function SplitTable({
               entityKey={action.key}
               appVersion={action.appVersion}
               filled={action.filled}
-              filledAsOf={
-                action.readAt !== undefined &&
-                Object.keys(action.filled).length > 0 &&
-                loadedSince(page?.data_freshness, action.readAt)
-                  ? action.readAt
-                  : undefined
-              }
               close={() => {
                 setAction(null);
               }}

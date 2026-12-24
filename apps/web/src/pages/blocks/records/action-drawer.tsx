@@ -7,8 +7,6 @@ import { pressId } from "../../../api/press-id";
 import { SideSheet } from "../../../shell/side-sheet";
 import { Refused } from "../../../admin/ui";
 import { sentence } from "../../../shell/text";
-import { utcDateTime } from "../../../shell/dates";
-import { loadTime } from "../../freshness";
 import type { Action, RecordEntry } from "./data";
 import {
   ActionResult,
@@ -61,7 +59,6 @@ export function ActionDrawer({
   onSent,
   appVersion,
   filled,
-  filledAsOf,
 }: {
   action: Action;
   /** The row it starts on; null for an action that starts from nothing. */
@@ -76,8 +73,6 @@ export function ActionDrawer({
   appVersion?: string | undefined;
   /** What fields start with from a table's row; the person may change each. */
   filled?: Readonly<Record<string, string>>;
-  /** When the row was read, where data has loaded or been rebuilt since. */
-  filledAsOf?: number | undefined;
 }) {
   const client = useQueryClient();
   const [confirmed, setConfirmed] = useState(false);
@@ -662,17 +657,6 @@ export function ActionDrawer({
           <p>
             Hide this record from the current list? Its history will remain
             available.
-          </p>
-        )}
-        {filledAsOf !== undefined && (
-          <p className="text-meta text-ink-secondary">
-            Filled from the row, as of{" "}
-            <time
-              dateTime={new Date(filledAsOf).toISOString()}
-              title={utcDateTime(new Date(filledAsOf))}
-            >
-              {loadTime(filledAsOf)}
-            </time>
           </p>
         )}
         {!hide &&

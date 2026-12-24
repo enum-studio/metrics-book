@@ -1,5 +1,4 @@
 import type { TableColumn } from "@metrics-book/charts/page-queries";
-import type { Page } from "../../data";
 import type { Action } from "../records/data";
 import { inputsOf } from "../types";
 
@@ -85,15 +84,3 @@ export function rowFill({
     }),
   );
 }
-
-/**
- * Whether the page knows of a data load or a rebuild after `at`, both as
- * instants: a rebuild changes numbers with no new load. `transformed_at` is the
- * oldest build behind the page's metrics, so it says every one was rebuilt.
- */
-export const loadedSince = (freshness: Page["data_freshness"], at: number) =>
-  freshness !== undefined &&
-  [
-    freshness.transformed_at,
-    ...freshness.inputs.map(({ loaded_at }) => loaded_at),
-  ].some((time) => time !== null && Date.parse(time) > at);

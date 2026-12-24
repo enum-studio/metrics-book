@@ -51,32 +51,13 @@ const table = (sales: number, note: string | null) => ({
   ...ANSWER,
   rows: [{ [ENTITY]: "PO-1", sales, "orders.note": note }],
 });
-/** `openAt` sets the clock to noon, so the seeded answer was read then. */
-const fresh = (loadedAt: string) => ({
-  complete: true,
-  transformed_at: null,
-  inputs: [
-    {
-      node_id: "dlt_source:shop.orders",
-      label: "Orders",
-      loaded_at: loadedAt,
-      source_updated_at: null,
-      behind: false,
-    },
-  ],
-});
-const BEFORE = `${TODAY}T10:00:00Z`;
-const AFTER = `${TODAY}T12:30:00Z`;
-
 const show = async ({
   answer = table(1234.5678, "Two pallets"),
   masked,
-  loadedAt,
   action = FILLS,
 }: {
   answer?: ReturnType<typeof table>;
   masked?: string[];
-  loadedAt?: string;
   action?: Action;
 } = {}) => {
   posted.length = 0;
@@ -93,7 +74,6 @@ const show = async ({
     ...PAGE,
     actions: [action],
     sections: [{ blocks: [{ table: TABLE }] }],
-    ...(loadedAt !== undefined && { data_freshness: fresh(loadedAt) }),
   };
   const key = tableQuery(
     TABLE,
@@ -250,42 +230,53 @@ it("keeps what the panel shows over a later read of the table", async () => {
   expect(field("comment").value).toBe("Checked");
 });
 
+// The page cannot know of every load or rebuild, so it dates no row (D5).
+it("says nothing of when the row was read, also after a later load", async () => {
+  const { client, page } = await show();
+  await open();
+  act(() => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...page,
+      data_freshness: {
+        complete: true,
+        transformed_at: `${TODAY}T12:30:00Z`,
+        inputs: [],
+      },
+    });
+  });
+  expect(panel().textContent).not.toContain("as of");
+});
+
+/** A table whose answer is keyed by a record column, not by its rows. */
+const BY_RECORD = {
+  ...table(30, "Two pallets"),
+  key: "order_note.id",
+  rows: [
+    {
+      [ENTITY]: "PO-1",
+      "order_note.id": "note-9",
+      sales: 30,
+      "orders.note": null,
+    },
+  ],
+};
+
 it.each([
-  ["a load after the row was read", AFTER, true],
-  ["a load before it", BEFORE, false],
-  ["a page with no freshness", undefined, false],
-])("says as of when the row was read after %s: %s", async (_, at, said) => {
-  await show({ ...(at !== undefined && { loadedAt: at }) });
-  await open();
-  const text = panel().textContent;
-  if (said) expect(text).toContain("Filled from the row, as of 24 Nov, 12:00");
-  else expect(text).not.toContain("Filled from the row");
-});
-
-it("says so after a rebuild with no new load", async () => {
-  const { client, page } = await show({ loadedAt: BEFORE });
-  act(() => {
-    client.setQueryData(pageQuery(PAGE.path).queryKey, {
-      ...page,
-      data_freshness: { ...fresh(BEFORE), transformed_at: AFTER },
-    });
+  ["an operation", { connection: "crm", operation: "approve_order" }],
+  ["a handler", { connection: "crm", handler: "approve_order" }],
+  [
+    "a handler on two connections",
+    { connections: ["crm", "mail"], handler: "approve_order" },
+  ],
+])("sends the value of rows to a connection by %s", async (_, target) => {
+  await show({
+    answer: BY_RECORD,
+    action: { ...HANDLED, fields: [], target },
   });
   await open();
-  expect(panel().textContent).toContain("Filled from the row, as of");
-});
-
-it("says so once a load lands while the panel is open", async () => {
-  const { client, page } = await show({ loadedAt: BEFORE });
-  await open();
-  expect(panel().textContent).not.toContain("Filled from the row");
-  act(() => {
-    client.setQueryData(pageQuery(PAGE.path).queryKey, {
-      ...page,
-      data_freshness: fresh(AFTER),
-    });
-  });
+  await press(submit());
   await vi.waitFor(() => {
-    expect(panel().textContent).toContain("Filled from the row, as of");
+    expect(posted).toEqual([expect.objectContaining({ entity_key: "PO-1" })]);
   });
 });
 
