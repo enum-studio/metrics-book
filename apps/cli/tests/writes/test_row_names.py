@@ -43,7 +43,9 @@ def warned(root: Path) -> list[tuple[str, str, str]]:
 
 def test_the_entity_page_goes_before_a_table_elsewhere(tmp_path: Path) -> None:
     write(tmp_path, "actions/ship.yml", SHIP)
-    page(tmp_path, "orders", table("orders.title"))
+    # Not pages/orders.yml: the entity page would then be its sub page, which
+    # `mb check` refuses.
+    page(tmp_path, "open", table("orders.title"))
     assert found(tmp_path) == ("orders.title", ())
     page(tmp_path, "orders/[order_id]", {"statement": {"label": "orders.number"}})
     assert found(tmp_path) == ("orders.number", ())

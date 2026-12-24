@@ -256,7 +256,7 @@ return action.done()
 """
 
 
-def tested(root: Path, row: dict[str, Any], **expect: Any) -> ActionTest:
+def try_row(root: Path, row: dict[str, Any], **expect: Any) -> ActionTest:
     case = {
         "name": "a task",
         "row": row,
@@ -277,10 +277,10 @@ def test_a_handlers_test_gives_the_values_as_the_api_would(declared: Path) -> No
         "customer_email": None,
     }
     sent = {"day": "2026-01-31", "may": True, "mail": None}
-    test = tested(declared, row, requests=[{"operation": "create_task", "json": sent}])
+    test = try_row(declared, row, requests=[{"operation": "create_task", "json": sent}])
     assert (test.ended, test.refusals) == ({"result": {}}, ())
     # A number is what every governed read gives: its exact text.
-    test = tested(
+    test = try_row(
         declared,
         {**row, "customer_email": 120.50},
         requests=[{"operation": "create_task", "json": {**sent, "mail": "120.5"}}],
@@ -291,11 +291,15 @@ def test_a_handlers_test_gives_the_values_as_the_api_would(declared: Path) -> No
 def test_a_handlers_test_leaves_no_column_out(declared: Path) -> None:
     sends(declared, CREATED, CONSENT)
     row = {"key": "1001", "customer_created_date": "2026-01-31"}
-    with pytest.raises((ProjectError, RefusalError), match="has_marketing_consent"):
-        tested(declared, row)
+    with pytest.raises(RefusalError) as refused:
+        try_row(declared, row)
+    [refusal] = refused.value.refusals
+    assert refusal.field.endswith(".row.has_marketing_consent")
     row["has_marketing_consent"] = "true"
-    with pytest.raises((ProjectError, RefusalError), match="customer_name"):
-        tested(declared, {**row, "customer_name": "Ida"})
+    with pytest.raises(RefusalError) as refused:
+        try_row(declared, {**row, "customer_name": "Ida"})
+    [refusal] = refused.value.refusals
+    assert refusal.field.endswith(".row.customer_name")
 
 
 def test_a_column_named_key_is_given_like_any_other(declared: Path) -> None:
@@ -303,13 +307,13 @@ def test_a_column_named_key_is_given_like_any_other(declared: Path) -> None:
     body = f'call("crm.create_task", json={{"mail": action.row["{column}"]}})\n{DONE}'
     sends(declared, column, body=body)
     sent = {"operation": "create_task", "json": {"mail": "1001"}}
-    test = tested(declared, {"key": "1001"}, requests=[sent])
+    test = try_row(declared, {"key": "1001"}, requests=[sent])
     assert (test.ended, test.refusals) == ({"result": {}}, ())
 
 
 def test_a_handler_that_asks_for_another_column_is_told(declared: Path) -> None:
     sends(declared, CREATED, body=f'action.row["{CONSENT}"]\n{DONE}')
-    test = tested(declared, {"key": "1001", "customer_created_date": "2026-01-31"})
+    test = try_row(declared, {"key": "1001", "customer_created_date": "2026-01-31"})
     assert test.ended["status"] == "failed"
     assert "from_row" in str(test.ended)
 

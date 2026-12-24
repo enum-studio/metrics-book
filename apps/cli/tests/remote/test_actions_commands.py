@@ -249,6 +249,7 @@ def test_actions_wait_backs_off_and_stops(
     payload: dict[str, object] = {
         "send_id": send_id,
         "status": "pending",
+        "effect": None,
         "reason": None,
         "advice": None,
         "requested_at": "2026-11-25T00:00:00Z",
@@ -266,6 +267,7 @@ def test_actions_wait_backs_off_and_stops(
         payload["status"] = "waiting" if len(delays) == 2 else "pending"
         if terminal is not None and len(delays) == 3:
             payload["status"] = terminal
+            payload["effect"] = "all" if terminal == "done" else "none"
             payload["reason"] = "destination_refused" if terminal == "failed" else None
             payload["advice"] = (
                 "The service refused it." if terminal == "failed" else None
@@ -641,8 +643,7 @@ def test_a_run_shows_what_would_leave_and_sends_it_only_when_confirmed(
     server = Unconfirmed()
     given = ["send_task", "--entity-key", "p1"]
     document = run(monkeypatch, server, *given)
-    details = document["details"]
-    assert isinstance(details, dict) and details["row"] == ROW
+    assert document["row"] == ROW
     refusals = document["refusals"]
     assert isinstance(refusals, list)
     assert refusals[0]["code"] == f"actions.{code}"
