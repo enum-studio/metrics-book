@@ -466,11 +466,14 @@ it.each(FAILURES)(
   async (_what, answer) => {
     const { person, client, access } = await connected();
     const { press } = await asked(person, client, WIDER);
-    consentAnswer = (given) => {
-      expect(given.status).toBe(200);
-      return answer(given);
+    // Asserted below: thrown here, it would be one more failure of the provider.
+    const given: number[] = [];
+    consentAnswer = (real) => {
+      given.push(real.status);
+      return answer(real);
     };
     const answered = await press([["app:purchasing", "look"]]);
+    expect(given).toEqual([200]);
     expect(answered.status).toBe(503);
     expect(answered.headers.get("location")).toBeNull();
     expect(await answered.text()).toContain("The assistant is not connected.");

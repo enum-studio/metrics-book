@@ -1781,8 +1781,8 @@ export function createApp(
     /**
      * `store` keeps what goes with the consent. The provider writes its consent before
      * the last things that can fail, one of them a lookup at the client's own host. So
-     * `end` answers whatever comes back without a code, and a failed store. The refusals
-     * of before that write are passed on: 401, 403, 503 and what is thrown as ours.
+     * `end` answers whatever comes back without a code, and a failed store. Of the refusals
+     * before that write, 401, 403, 503 and what is thrown as ours are passed on.
      */
     const accept = async (after?: {
       store: () => Promise<boolean>;
