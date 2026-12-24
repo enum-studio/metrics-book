@@ -49,6 +49,12 @@ These are the required keys, with `description` as the one optional line.
   Where only a suspension in the last 24 hours lets it pass, the audit and the
   owner's notice name who was suspended.
   `--preview` on `mb access assignments create` and its like says it all before.
+  `guests: true` is for a public demo alone: a visitor without a sign-in gets the
+  permission too, as a guest whose id lasts a day, where a Cerbos policy of the
+  version `guest` allows it. `mb check` refuses it in a project without
+  `access/anonymous.yml` (`apps.guests_closed`). A guest gets no read, record, work,
+  view, live column or operation, and the app has to say that it takes guests:
+  `metricsBook({ stack, origin, guests: true })`.
 - **Origin.** `https`, one exact public host name, with no port, path or user
   name. Two apps never share one, nor an app and a frontend in `access/apps.yml`.
 - **Name.** The file's name. It may not be `goals` or `records`, or the name of a

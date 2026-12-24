@@ -269,6 +269,7 @@ const tags = [
   "0170_action_send_waits",
   "0171_app_visit",
   "0172_action_send_continue",
+  "0173_guest_visit",
 ];
 // Numbers another branch holds, so a later one keeps its own until that branch
 // is merged. Take a number out when its migration arrives: the check of each

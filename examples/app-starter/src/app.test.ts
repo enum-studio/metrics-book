@@ -1,13 +1,14 @@
 import { createHmac, generateKeyPairSync, sign } from "node:crypto";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vectors from "@metrics-book/app/vectors.json" with { type: "json" };
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { createApp } from "./app.ts";
-import { readConfig } from "./config.ts";
+import { type Config, demoSettings, readConfig } from "./config.ts";
 import { MAX_BODY_BYTES, nodeListener } from "./node.ts";
 import { pretendSupplier } from "./pretend-supplier.ts";
 
@@ -49,7 +50,11 @@ beforeAll(async () => {
   });
   keysAt = `${address}/keys`;
 });
-const started = (database?: string, supplierUrl = supplierAt) =>
+const started = (
+  database?: string,
+  supplierUrl = supplierAt,
+  more: Partial<Config> = {},
+) =>
   createApp({
     supplierUrl,
     supplierToken: SUPPLIER_TOKEN,
@@ -60,6 +65,7 @@ const started = (database?: string, supplierUrl = supplierAt) =>
     feedToken: FEED_TOKEN,
     signingKey: SIGNING_KEY,
     database,
+    ...more,
   });
 // A test that sends or receives an order changes it for that test alone.
 // A supplier of its own too, since it remembers each key it was given.
@@ -85,7 +91,7 @@ function holding(...permissions: string[]) {
 }
 
 /** A good token for one use: the app's screen, or `part:<name>` on a page. */
-function signed(use: string, permissions: string[]) {
+function signed(use: string, permissions: string[], changed: object = {}) {
   const now = Math.floor(Date.now() / 1000);
   const text = [
     { alg: "EdDSA", typ: "mb-app+jwt", kid: "made-for-this-run" },
@@ -104,6 +110,7 @@ function signed(use: string, permissions: string[]) {
       iat: now,
       exp: now + 60,
       jti: "token-1",
+      ...changed,
     },
   ]
     .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
@@ -718,6 +725,35 @@ it("hands the app a request's body, up to its limit", async () => {
   const refused = await send("PUT", new Uint8Array(MAX_BODY_BYTES + 1));
   expect(refused.status).toBe(413);
   expect(await refused.json()).toMatchObject({ error: "too_large" });
+  // Without a length up front it is counted as it comes, and a server that is
+  // open to everyone takes less.
+  const short = await listening(
+    nodeListener(
+      async (request) => new Response(await request.text()),
+      vectors.origin,
+      4,
+    ),
+  );
+  const streamed = (text: string) =>
+    fetch(short, {
+      method: "POST",
+      body: new Blob([text]).stream(),
+      duplex: "half",
+    } as RequestInit);
+  expect(await (await streamed("four")).text()).toBe("four");
+  expect((await streamed("fives")).status).toBe(413);
+});
+
+it("turns a stranger away before the body has come", async () => {
+  const address = await listening(nodeListener(app, vectors.origin));
+  const socket = connect(Number(new URL(address).port), "127.0.0.1");
+  // A megabyte is said to follow, and one byte does.
+  socket.write(
+    `POST /api/orders HTTP/1.1\r\nHost: x\r\nContent-Length: ${String(MAX_BODY_BYTES)}\r\n\r\n{`,
+  );
+  const [answer] = (await once(socket, "data")) as [Buffer];
+  expect(answer.toString()).toMatch(/^HTTP\/1\.1 401 /u);
+  socket.destroy();
 });
 
 it("lets its Metrics Book frame the page, and nobody else", async () => {
@@ -760,4 +796,354 @@ it("sends the supplier's token over https, or on this machine alone", () => {
     "http://localhost.example.com",
   ])
     expect(() => readConfig({ ...set, SUPPLIER_URL: url })).toThrow(/https/u);
+});
+
+// The guests of an open demo: visitors nobody signed in (guests.ts).
+const guest = (id: string, permissions = ["see_orders", "edit_orders"]) =>
+  signed("guest", permissions, {
+    sub: `guest:${id}`,
+    email: "",
+    name: "Guest",
+  });
+const [ONE, OTHER] = [
+  "3f0e6f43-1f3f-4a57-9d2c-0d7a3c1d5b11",
+  "8c2f4a86-6f55-4c1e-8c0e-5a1f2f7f3c22",
+];
+const FULL = "You have 3 drafts. Delete one first.";
+const BUSY = "The demo is busy. Try again in a moment.";
+type Listed = {
+  orders: (Seen & { read_only?: true })[];
+  guest?: { pretend: boolean; full?: string };
+};
+const listed = async (token: string) =>
+  (await (await ask("/api/orders", token)).json()) as Listed;
+const drafted = async (token: string) => {
+  const answer = await change("POST", "/api/orders", DRAFT, token);
+  expect(answer.status).toBe(201);
+  return ((await answer.json()) as { order: Seen }).order;
+};
+const open = () => {
+  app = started(undefined, supplierAt, { guests: true });
+};
+
+it("lets no guest in without the setting", async () => {
+  for (const [method, path] of ROUTES)
+    expect((await ask(path, guest(ONE), method)).status).toBe(401);
+});
+
+it("keeps a guest's order from everybody else, on every route and in both operations", async () => {
+  open();
+  const { id, version } = await drafted(guest(ONE));
+  expect((await listed(guest(ONE))).orders.map((each) => each.id)).toContain(
+    id,
+  );
+  for (const token of [guest(OTHER), holding("see_orders", "edit_orders")]) {
+    expect((await listed(token)).orders.map((each) => each.id)).not.toContain(
+      id,
+    );
+    for (const [method, path, body] of [
+      ["GET", `/api/orders/${id}`],
+      ["PUT", `/api/orders/${id}`, { ...DRAFT, version }],
+      ["DELETE", `/api/orders/${id}?version=${String(version)}`],
+      ["POST", `/api/orders/${id}/checked`, { has: false, version }],
+    ] as const)
+      expect((await change(method, path, body, token)).status, method).toBe(
+        404,
+      );
+  }
+  const fields = {
+    supplier: "Nordic Knit",
+    products: "2 Aske Merino Vest",
+    wanted_by: "2027-02-01",
+    amount: 190,
+  };
+  for (const [at, operation] of ["send_order", "receive_order"].entries())
+    for (const person of [`guest:${OTHER}`, "person-1", "guest:", "guest"])
+      expect(
+        (
+          await app(
+            call(
+              id,
+              `other-${String(at)}-${person}`,
+              { person: { id: person, attributes: {} } },
+              operation,
+              fields,
+            ),
+          )
+        ).status,
+        `${operation} ${person}`,
+      ).toBe(404);
+  // Nothing of it leaves for a page or the warehouse either.
+  const feed = await app(
+    new Request(`${vectors.origin}/metrics-book/feeds/orders`, {
+      headers: { Authorization: `Bearer ${FEED_TOKEN}` },
+    }),
+  );
+  expect(await feed.text()).not.toContain(id);
+  // It is the guest's own to change and to delete.
+  const saved = await change(
+    "PUT",
+    `/api/orders/${id}`,
+    { ...DRAFT, version, lines: [{ product: "aske_vest", units: 5 }] },
+    guest(ONE),
+  );
+  const { order } = (await saved.json()) as { order: Seen };
+  expect(order).toMatchObject({ id, total: "475.00", state: "draft" });
+  const gone = await change(
+    "DELETE",
+    `/api/orders/${id}?version=${String(order.version)}`,
+    undefined,
+    guest(ONE),
+  );
+  expect(gone.status).toBe(200);
+  expect((await ask(`/api/orders/${id}`, guest(ONE))).status).toBe(404);
+});
+
+it("shows a guest the first orders to look at, whatever your people did", async () => {
+  open();
+  const first = (await listed(guest(ONE))).orders;
+  expect(first).toHaveLength(6);
+  expect(first.every((order) => order.read_only === true)).toBe(true);
+  // No draft is among them: the only drafts a guest sees are their own.
+  expect(first.some(({ state }) => state === "draft")).toBe(false);
+  expect((await ask("/api/orders/PO-1052", guest(ONE))).status).toBe(404);
+  // A person works on orders of these numbers, and types a note.
+  expect((await save({ ...DRAFT, note: "Call Robin" }, "PO-1052")).status).toBe(
+    200,
+  );
+  expect((await app(call("PO-1042"))).status).toBe(200);
+  await save(DRAFT);
+  expect((await listed(guest(ONE))).orders).toEqual(first);
+  const one = await ask("/api/orders/PO-1042", guest(ONE));
+  const { order } = (await one.json()) as { order: Seen };
+  expect(order).toEqual(first.find(({ id }) => id === "PO-1042"));
+  for (const [method, path, body] of [
+    ["PUT", "/api/orders/PO-1042", { ...DRAFT, version: order.version }],
+    ["DELETE", `/api/orders/PO-1042?version=${String(order.version)}`],
+  ] as const)
+    expect((await change(method, path, body, guest(ONE))).status).toBe(409);
+  for (const operation of ["send_order", "receive_order"])
+    expect(
+      (
+        await app(
+          call(
+            "PO-1042",
+            `sample-${operation}`,
+            { person: { id: `guest:${ONE}`, attributes: {} } },
+            operation,
+            CONFIRMED,
+          ),
+        )
+      ).status,
+    ).toBe(404);
+  // Your people still share their orders, and are never told of guests.
+  const team = await listed(holding("see_orders"));
+  expect(team).not.toHaveProperty("guest");
+  expect(team.orders.some((each) => "read_only" in each)).toBe(false);
+});
+
+it("gives a guest three drafts, and says which way out there is", async () => {
+  open();
+  const drafts = [];
+  for (let at = 0; at < 3; at += 1) drafts.push(await drafted(guest(ONE)));
+  expect((await listed(guest(ONE))).guest).toEqual({
+    pretend: true,
+    full: FULL,
+  });
+  const refused = await change("POST", "/api/orders", DRAFT, guest(ONE));
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toEqual({ error: "too_many", message: FULL });
+  // Another guest still can, and this one again after a draft is gone.
+  await drafted(guest(OTHER));
+  const [{ id, version } = { id: "", version: 0 }] = drafts;
+  await change(
+    "DELETE",
+    `/api/orders/${id}?version=${String(version)}`,
+    undefined,
+    guest(ONE),
+  );
+  await drafted(guest(ONE));
+});
+
+it("keeps 6,000 orders of guests in all, and then drops the one left alone the longest", async () => {
+  open();
+  /** Drafts of others, three each. One minute takes 600, so the minutes go by. */
+  let made = 0;
+  const others = async (count: number) => {
+    for (const last = made + count; made < last; made += 1) {
+      if (made % 500 === 0) clock += 60_000;
+      await drafted(guest(`filler-${String(Math.floor(made / 3))}`));
+    }
+  };
+  const mine = await drafted(guest(ONE));
+  const kept = await drafted(guest(ONE));
+  const there = async ({ id }: { id: string }) =>
+    (await ask(`/api/orders/${id}`, guest(ONE))).status;
+  await others(3000);
+  // A change is a sign of life.
+  const saved = await change(
+    "PUT",
+    `/api/orders/${kept.id}`,
+    { ...DRAFT, version: kept.version },
+    guest(ONE),
+  );
+  expect(saved.status).toBe(200);
+  await others(2998);
+  expect([await there(mine), await there(kept)]).toEqual([200, 200]);
+  await others(1);
+  expect([await there(mine), await there(kept)]).toEqual([404, 200]);
+  // Nobody is refused, and your people's own orders are not touched.
+  await drafted(guest(OTHER));
+  expect((await save(DRAFT)).status).toBe(201);
+  expect((await ask("/api/orders/PO-1052", holding("see_orders"))).status).toBe(
+    200,
+  );
+}, 30_000);
+
+it("takes 30 changes a minute of one guest, and 600 of all of them", async () => {
+  open();
+  clock = Math.ceil(clock / 60_000) * 60_000;
+  /** Drafts an order, or saves it again: `count` changes that are made. */
+  const latest = new Map<string, Seen>();
+  const changes = async (id: string, count: number) => {
+    const answers = [];
+    for (let at = 0; at < count; at += 1) {
+      const before = latest.get(id);
+      const answer = await change(
+        before ? "PUT" : "POST",
+        before ? `/api/orders/${before.id}` : "/api/orders",
+        { ...DRAFT, version: before?.version },
+        guest(id),
+      );
+      answers.push(answer.status);
+      if (answer.ok)
+        latest.set(id, ((await answer.json()) as { order: Seen }).order);
+    }
+    return answers;
+  };
+  const operation = async (key: string, id: string) =>
+    (
+      await app(
+        call(
+          key,
+          `limit-${key}-${id}`,
+          { person: { id: `guest:${id}`, attributes: {} } },
+          "receive_order",
+        ),
+      )
+    ).status;
+  await changes(ONE, 1);
+  const { id, version } = latest.get(ONE)!;
+  /** Changes that are refused for what they ask. */
+  const refusals = async () => {
+    for (const [method, path, body, status] of [
+      ["DELETE", "/api/orders/PO-9999", undefined, 404],
+      ["PUT", "/api/orders/PO-9999", DRAFT, 404],
+      ["POST", `/api/orders/${id}/checked`, { has: true }, 404],
+      ["DELETE", "/api/orders/PO-1042?version=1", undefined, 409],
+      ["PUT", `/api/orders/${id}`, { ...DRAFT, version: version - 1 }, 409],
+      ["POST", "/api/orders", { ...DRAFT, note: "Watches" }, 400],
+      ["POST", "/api/nothing", {}, 404],
+    ] as const)
+      expect(
+        (await change(method, path, body, guest(ONE))).status,
+        `${method} ${path}`,
+      ).toBe(status);
+    expect(await operation("PO-9999", ONE)).toBe(404);
+  };
+  // Far more than the minute has, and none of them counts.
+  for (let at = 0; at < 100; at += 1) await refusals();
+  expect(new Set(await changes(ONE, 29))).toEqual(new Set([200]));
+  // Far over their own, which takes nothing from the others.
+  expect(new Set(await changes(ONE, 700))).toEqual(new Set([429]));
+  expect(await operation(id, ONE)).toBe(429);
+  const refused = await change(
+    "DELETE",
+    `/api/orders/${id}?version=${String(latest.get(ONE)!.version)}`,
+    undefined,
+    guest(ONE),
+  );
+  expect(refused.status).toBe(429);
+  expect(await refused.json()).toEqual({ error: "busy", message: BUSY });
+  expect(refused.headers.get("retry-after")).toBe("60");
+  for (let at = 0; at < 19; at += 1)
+    expect(await changes(`filler-${String(at)}`, 30)).not.toContain(429);
+  // The 601st change of the minute, by somebody new.
+  expect(await changes(OTHER, 1)).toEqual([429]);
+  // Looking is no change, and people are not held to it.
+  expect((await ask("/api/orders", guest(ONE))).status).toBe(200);
+  expect((await save(DRAFT)).status).toBe(201);
+  clock += 60_000;
+  expect(await changes(OTHER, 1)).toEqual([201]);
+  expect(await changes(ONE, 1)).toEqual([200]);
+});
+
+it("ends a guest's orders after a day, or when the server starts again", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "app-starter-")), "orders.db");
+  const start = () => started(file, supplierAt, { guests: true });
+  app = start();
+  const { id, version } = await drafted(guest(ONE));
+  clock += 24 * 60 * 60_000 - 1;
+  // A save does not make it last longer.
+  await change("PUT", `/api/orders/${id}`, { ...DRAFT, version }, guest(ONE));
+  expect((await ask(`/api/orders/${id}`, guest(ONE))).status).toBe(200);
+  clock += 1;
+  expect((await ask(`/api/orders/${id}`, guest(ONE))).status).toBe(404);
+  const next = await drafted(guest(ONE));
+  // Its number is not one that was used.
+  expect(next.id).not.toBe(id);
+  app = start();
+  expect((await ask(`/api/orders/${next.id}`, guest(ONE))).status).toBe(404);
+});
+
+it("takes no text a guest typed", async () => {
+  open();
+  const said = await change(
+    "POST",
+    "/api/orders",
+    { ...DRAFT, note: "Buy cheap watches" },
+    guest(ONE),
+  );
+  expect(said.status).toBe(400);
+  const { id } = await drafted(guest(ONE));
+  // What it does not know, it does not keep.
+  const { version } = (
+    (await (await ask(`/api/orders/${id}`, guest(ONE))).json()) as {
+      order: Seen;
+    }
+  ).order;
+  const answer = await change(
+    "PUT",
+    `/api/orders/${id}`,
+    {
+      ...DRAFT,
+      version,
+      number: "Watches",
+      problem: "Watches",
+      lines: [{ product: "aske_vest", units: 1, name: "Watches" }],
+    },
+    guest(ONE),
+  );
+  expect(answer.status).toBe(200);
+  expect(await answer.text()).not.toContain("Watches");
+});
+
+it("runs a demo with the pretend supplier alone, and keeps nothing on disk", () => {
+  const settings = {
+    METRICS_BOOK_URL: vectors.stack,
+    APP_ORIGIN: vectors.origin,
+    SUPPLIER_TOKEN: "synthetic",
+    DATABASE_FILE: "orders.db",
+  };
+  expect(demoSettings(settings)).toMatchObject({
+    guests: true,
+    database: ":memory:",
+    supplierUrl: undefined,
+    supplierToken: undefined,
+  });
+  for (const SUPPLIER_URL of ["https://supplier.example.com", ""])
+    expect(() => demoSettings({ ...settings, SUPPLIER_URL })).toThrow(
+      "Take SUPPLIER_URL away",
+    );
+  expect(readConfig(settings).guests).toBeUndefined();
 });

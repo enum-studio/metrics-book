@@ -16,6 +16,7 @@ import {
   readAppMessagesPerDayTotal,
   readAppOpenWork,
   readAppReadsPerMinute,
+  readAppGuestTokensPerMinute,
   readAppTokensPerMinute,
   readAppWorkPerMinute,
   readRecordReadsPerMinute,
@@ -110,6 +111,19 @@ describe("loadConfig", () => {
       expect(() =>
         readAppTokensPerMinute({ MB_APP_TOKENS_PER_MINUTE: value }),
       ).toThrow("MB_APP_TOKENS_PER_MINUTE must be an integer from 10 to 1200");
+  });
+
+  it("reads how many tokens all guests of a demo may ask for, within bounds", () => {
+    expect(readAppGuestTokensPerMinute({})).toBe(600);
+    expect(
+      readAppGuestTokensPerMinute({ MB_APP_GUEST_TOKENS_PER_MINUTE: "60" }),
+    ).toBe(60);
+    for (const value of ["", "0", "59", "-60", "60.5", "6001"])
+      expect(() =>
+        readAppGuestTokensPerMinute({ MB_APP_GUEST_TOKENS_PER_MINUTE: value }),
+      ).toThrow(
+        "MB_APP_GUEST_TOKENS_PER_MINUTE must be an integer from 60 to 6000",
+      );
   });
 
   it("reads how many record reads a person's browser may make, within bounds", () => {
@@ -318,6 +332,7 @@ describe("loadConfig", () => {
       },
       alertPreviewMultiple: 8,
       appTokensPerMinute: 120,
+      appGuestTokensPerMinute: 600,
       recordReadsPerMinute: 600,
       appReadsPerMinute: 30,
       appServerReadsPerMinute: 1200,

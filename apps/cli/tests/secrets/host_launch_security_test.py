@@ -738,6 +738,7 @@ PROJECT_PROBES = sorted(
             "DBT_ENGINE_WARN_ERROR",
             "MB_ALERT_PREVIEW_QUERY_MULTIPLE",
             "MB_APP_TOKENS_PER_MINUTE",
+            "MB_APP_GUEST_TOKENS_PER_MINUTE",
             "MB_RECORD_READS_PER_MINUTE",
             "MB_APP_READS_PER_MINUTE",
             "MB_APP_READ_KEYS",

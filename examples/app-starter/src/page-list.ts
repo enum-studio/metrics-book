@@ -1,5 +1,14 @@
 /** The orders: open, received or all of them, the late ones first. */
-import { amount, counted, day, el, link, pill, type Page } from "./page-dom.ts";
+import {
+  amount,
+  counted,
+  day,
+  el,
+  link,
+  pill,
+  PRETEND,
+  type Page,
+} from "./page-dom.ts";
 import type { Shown } from "./orders.ts";
 
 const TABS = ["Open", "Received", "All"] as const;
@@ -7,7 +16,15 @@ let tab: (typeof TABS)[number] = "Open";
 
 const open = (order: Shown) => order.state !== "received";
 
-export function drawList(page: Page, screen: HTMLElement, orders: Shown[]) {
+/** For a guest of an open demo: whether the supplier is pretend, and why no order can be started. */
+export type Guest = { pretend: boolean; full?: string };
+
+export function drawList(
+  page: Page,
+  screen: HTMLElement,
+  orders: Shown[],
+  guest?: Guest,
+) {
   const lang = page.lang();
   const rows = orders.filter(
     (order) => tab === "All" || (tab === "Open") === open(order),
@@ -25,7 +42,7 @@ export function drawList(page: Page, screen: HTMLElement, orders: Shown[]) {
       );
       button.addEventListener("click", () => {
         tab = name;
-        drawList(page, screen, orders);
+        drawList(page, screen, orders, guest);
       });
       return button;
     }),
@@ -95,15 +112,15 @@ export function drawList(page: Page, screen: HTMLElement, orders: Shown[]) {
     { type: "button", class: "mb-button primary" },
     "New order",
   );
-  add.addEventListener("click", () => page.go("/orders/new"));
+  add.addEventListener("click", () => {
+    if (guest?.full) page.say(guest.full);
+    else page.go("/orders/new");
+  });
   screen.replaceChildren(
-    el(
-      "header",
-      { class: "head" },
-      el("h1", {}, "Orders"),
-      page.mayEdit && add,
-    ),
-    tabs,
+    // Metrics Book writes the app's name over the app, so nobody sees it twice.
+    el("h1", { class: "unseen" }, "Orders"),
+    guest?.pretend ? el("p", { class: "quiet pretend" }, PRETEND) : "",
+    el("div", { class: "head" }, tabs, page.mayEdit && add),
     rows.length === 0
       ? el("p", { class: "quiet" }, "No orders here.")
       : el(

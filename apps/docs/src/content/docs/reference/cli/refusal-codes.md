@@ -73,6 +73,7 @@ and add a line under Changes. Do not delete the row.
 | `apps.feed_type_changed` | current |
 | `apps.feed_untagged_personal` | current |
 | `apps.frame_ancestors` | current |
+| `apps.guests_closed` | current |
 | `apps.invalid` | current |
 | `apps.manifest_differs` | current |
 | `apps.manifest_invalid` | current |
@@ -2081,3 +2082,6 @@ Metric reading metadata refuses these forms:
 | areas.metric_domain | Give each listed metric this area's domain tag. |
 - 2026-12-23: `actions.write_reads` added: an action that creates, updates or deletes
   and uses no operation that writes.
+- 2026-12-24: `apps.guests_closed` added. `mb check` and `mb build` refuse
+  `guests: true` on a permission of an app in a project without
+  `access/anonymous.yml`: it would open the permission to anyone.

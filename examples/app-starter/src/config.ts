@@ -25,6 +25,11 @@ export type Config = {
   supplierToken?: string;
   /** How long the app waits for the supplier, when a test is in a hurry. */
   supplierTimeoutMs?: number;
+  /**
+   * Lets the guests of an open demo in, where a permission in apps/<name>.yml says
+   * `guests: true` (guests.ts). Left out, only people get in.
+   */
+  guests?: boolean;
   /** The time, when a test says what it is. */
   now?: () => number;
   /** Where the public keys are, when a test serves its own. */
@@ -55,5 +60,22 @@ export function readConfig(environment: NodeJS.ProcessEnv): Config {
     feedToken: environment.METRICS_BOOK_FEED_TOKEN,
     signingKey: environment.METRICS_BOOK_SIGNING_KEY,
     database: environment.DATABASE_FILE || "orders.db",
+  };
+}
+
+/**
+ * The settings of an open demo, where anybody at all may draft orders. It keeps
+ * nothing after a restart, and has no supplier but the one demo.ts gives it.
+ */
+export function demoSettings(environment: NodeJS.ProcessEnv): Config {
+  if (environment.SUPPLIER_URL !== undefined)
+    throw new Error(
+      "Take SUPPLIER_URL away: a demo that is open to everyone orders from the pretend supplier alone",
+    );
+  return {
+    ...readConfig(environment),
+    supplierToken: undefined,
+    database: ":memory:",
+    guests: true,
   };
 }

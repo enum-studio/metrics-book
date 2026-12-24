@@ -242,6 +242,8 @@ PROJECT_RESERVED_NAMES = (
     "MB_ALERT_PREVIEW_QUERY_MULTIPLE",
     # How many tokens a person's apps may ask for in a minute, set the same way.
     "MB_APP_TOKENS_PER_MINUTE",
+    # The same for all guests of an open demo together.
+    "MB_APP_GUEST_TOKENS_PER_MINUTE",
     # How many record reads a person's own browser may make in a minute, likewise.
     "MB_RECORD_READS_PER_MINUTE",
     # What an app's declared reads may take, likewise: calls, keys and rows.

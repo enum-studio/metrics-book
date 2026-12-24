@@ -343,6 +343,36 @@ it("never draws an app while viewing as someone, nor for a visitor", async () =>
   expect(heading()).toBe("You can't open this app");
 });
 
+it("draws an app for a visitor of an open demo where the menu says as a guest, and only there", async () => {
+  const visitor = (shown: Partial<ShellApp>) => (client: QueryClient) => {
+    client.setQueryData(shellQuery.queryKey, shellWith(shown));
+    client.setQueryData(
+      meQuery.queryKey,
+      (me) => me && { ...me, id: "anonymous", kind: "anonymous" as const },
+    );
+  };
+  await openAt("/apps/purchasing/orders", visitor({}));
+  expect(frame()).toBeNull();
+  close();
+  await openAt(
+    "/apps/purchasing/orders",
+    visitor({ guest: true, labels: { see_orders: "See orders" } }),
+  );
+  expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/orders`);
+  // The api names the visitor as itself, so the guest's token is asked for them.
+  const asked = vi.spyOn(api, "POST").mockResolvedValue({
+    data: { token: "t", expires_at: 1, permissions: ["see_orders"] },
+    response: new Response(),
+  });
+  await greet().ask("token");
+  expect(asked).toHaveBeenCalledWith(
+    "/api/v1/apps/{name}/token",
+    expect.objectContaining({
+      body: expect.objectContaining({ person: "anonymous" }) as unknown,
+    }),
+  );
+});
+
 it("waits until it is known that the browser views as nobody", async () => {
   await openAt("/apps/purchasing/orders", (client) => {
     withApp(client);

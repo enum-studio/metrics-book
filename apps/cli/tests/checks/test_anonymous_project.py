@@ -4,7 +4,9 @@ import pytest
 import yaml
 
 from metrics_book.checks.access import check_root
+from metrics_book.checks.apps import app_file_findings
 from metrics_book.checks.registry import checks_for, invocations
+from metrics_book.demo_app import APP, FILES, WHOLE, add_demo_app
 from metrics_book.dev.images import CoreImages, project_build_commands
 from metrics_book.dev.workspace import locate
 from metrics_book.init import MODEL_READMES
@@ -186,3 +188,78 @@ def test_the_public_demo_recipe_passes_and_keeps_init_readmes_exact(
         if f["code"] == "anonymous_not_sample_project"
     }
     assert refused == {relative: "changed" for relative in MODEL_READMES}
+
+
+def refused_files(root: Path) -> set[object]:
+    return {
+        f["field"]
+        for f in check_root(root)
+        if f["code"] in {"anonymous_needs_sample_data", "anonymous_not_sample_project"}
+    }
+
+
+def test_the_demo_may_hold_its_one_app_byte_for_byte(sample_project: Path) -> None:
+    before = (sample_project / "shell.yml").read_text()
+    add_demo_app(sample_project)
+
+    assert check_root(sample_project) == []
+    assert [
+        f["code"] for f in app_file_findings(sample_project) if "severity" not in f
+    ] == []
+    # The entry goes with the app: neither stands alone.
+    shell = (sample_project / "shell.yml").read_text()
+    (sample_project / "shell.yml").write_text(before)
+    assert "shell.yml" in refused_files(sample_project)
+    (sample_project / "shell.yml").write_text(shell)
+    app = sample_project / f"apps/{APP}.yml"
+    kept = app.read_text()
+    app.unlink()
+    assert "shell.yml" in refused_files(sample_project)
+    app.write_text(kept)
+    assert check_root(sample_project) == []
+
+    # The policies' own tests reach no Cerbos, so they are not compared.
+    for relative in FILES[:3]:
+        path = sample_project / relative
+        text = path.read_text()
+        path.write_text(text + "# Changed.\n")
+        assert relative in refused_files(sample_project)
+        path.write_text(text)
+
+
+@pytest.mark.parametrize("kept", range(1, 2 ** len(WHOLE) - 1))
+def test_the_demo_holds_its_app_whole_or_not_at_all(
+    sample_project: Path, kept: int
+) -> None:
+    before = (sample_project / "shell.yml").read_text()
+    add_demo_app(sample_project)
+    gone = [each for at, each in enumerate(WHOLE) if not kept >> at & 1]
+    for relative in gone:
+        (sample_project / relative).unlink()
+    # Its sidebar entry goes with its file, which is a finding of its own.
+    if f"apps/{APP}.yml" in gone:
+        (sample_project / "shell.yml").write_text(before)
+
+    assert {(f["field"], f["value"]) for f in check_root(sample_project)} == {
+        (relative, "missing") for relative in gone
+    }
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "apps/payroll.yml",
+        "actions/app_starter_send_order.yml",
+        "access/policies/action_guest.yaml",
+        "access/policies/dataset_guest.yaml",
+    ],
+)
+def test_the_demo_holds_no_other_app_action_or_guest_policy(
+    sample_project: Path, relative: str
+) -> None:
+    add_demo_app(sample_project)
+    path = sample_project / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text((sample_project / f"apps/{APP}.yml").read_text())
+
+    assert relative in refused_files(sample_project)

@@ -66,7 +66,8 @@ accepts is checked and not run.
 - **Only the web app's own shell names an app.** The catalog keeps the entries out of
   the shell's pages and their places beside, so a search, an export and an assistant
   still read pages alone. `GET /api/v1/shell` puts them back for a person's own browser
-  session, and only the apps and screens they may open.
+  session, and only the apps and screens they may open. On an open demo it puts back those
+  that take guests for a visitor.
 - **Opening needs a permission held, not `open` alone.** A project can narrow
   `app_permission` with a rule of its own. Someone left with none sees no app.
 - **`APP_ORIGINS` replaces an app's origin where the catalog is loaded.** Everything after
@@ -359,6 +360,35 @@ The list is no check, and a checkout without the two commits says it did not com
 
 Stops being right when a read-only account may ask the deployment which roles hold a
 permission, or a policy starts to decide what no file in `apps/` says.
+
+## Guests of an open demo
+
+How a visitor gets an id is in [auth](auth.md#give-a-visitor-of-the-demo-an-id-of-their-own-in-an-app).
+What it means for an app:
+
+- **The app has to say it takes guests,** with `metricsBook({ guests: true })`. `person` refuses
+  one otherwise. Code that keeps a row for `who.id`, or shares rows among everyone it lets in,
+  would do it for a stranger without knowing.
+- **`person.guest` is the one new field,** and it is absent for people. The id begins with
+  `guest:`, which no person's does, and the two are held to go together.
+- **The shell gives a guest a small app:** its open screens, and no read, record, action, link,
+  work, part or view. The api leaves them out of the menu's answer and refuses them besides, and
+  `guest: true` on the app is what lets the web app draw it for a visitor.
+- **The starter keeps guests' orders apart,** in memory (`src/guests.ts`) and never in the database
+  of the team's. So no list, column, feed or operation can mix them, and a restart ends them.
+  A guest sees the sent orders of the first start, made anew for each answer, and not what
+  people did with them.
+- **A full store drops the order left alone the longest** and refuses nobody. With a refusal, one
+  stranger could fill it in minutes and close the demo for a day.
+- **The image is the demo's and not the starter's.** `stack/dev/demo_orders.Dockerfile` builds
+  it, since everybody who copies the starter would get its files.
+- **A guest types no text.** The note is refused, so nobody can leave words for another reader
+  or in a log.
+- **An open demo has the pretend supplier alone.** `src/demo.ts` starts it in the same process and
+  refuses a `SUPPLIER_URL`, so no setting can turn a stranger's order into a real one.
+
+Stops being right when a guest may send an order: the starter then needs a limit for each
+guest's sent orders, and the shell an action that is open to guests.
 
 ## Left for a later step
 

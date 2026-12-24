@@ -658,7 +658,10 @@ export function createAuthenticate(
       getCookie(c, sessionCookieName(auth)) !== undefined
     )
       return viaSession(c, resource);
-    if (auth.anonymous !== null && anonymousMayReach(c.req.method, c.req.path))
+    if (
+      auth.anonymous !== null &&
+      anonymousMayReach(c.req.method, c.req.path, auth.guestApps)
+    )
       return anonymousPrincipal(auth.anonymous, resource.via);
     if (resource.sessionCookie) return viaSession(c, resource);
     throw refuse(401, resource);

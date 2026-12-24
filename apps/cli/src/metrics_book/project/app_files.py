@@ -47,6 +47,7 @@ from metrics_book.semantic_rules.tagged_fields import TaggedFields
 
 FOLDER: Final = "apps"
 HANDLERS: Final = "handlers"
+ANONYMOUS: Final = "access/anonymous.yml"
 SCHEMA: Final = "app"
 NAME: Final = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 CONTRACTS: Final = ("trial-1",)
@@ -185,6 +186,7 @@ def app_file_problems(
         found += _origin_problems(app, origins, frontends)
         found += _account_problems(app, project.accounts, accounts)
         found += _permission_problems(app, project.roles)
+        found += _guest_problems(root, app)
         found += _policy_problems(root, app)
         found += _reference_problems(app, project)
         found += _link_problems(app, apps)
@@ -524,6 +526,24 @@ def _permission_problems(
                 f"{permission}",
                 f"Give {permission} a role, or use a permission that has one",
                 "warning",
+            )
+
+
+def _guest_problems(root: Path, app: AppFile) -> Iterator[AppFileProblem]:
+    """`guests: true` opens a permission to anyone who finds the address, so it stands
+    only in a project that anonymous access holds to the shipped sample."""
+    if (root / ANONYMOUS).is_file():
+        return
+    for name, entry in app.document["permissions"].items():
+        if entry.get("guests") is True:
+            yield AppFileProblem(
+                app.path,
+                ("permissions", name, "guests"),
+                codes.APPS_GUESTS_CLOSED,
+                "true",
+                f"guests: true gives {name} to visitors without a sign-in, which only "
+                f"the public demo has: this project has no {ANONYMOUS}",
+                "Remove guests: true, and name the roles that hold it under roles",
             )
 
 

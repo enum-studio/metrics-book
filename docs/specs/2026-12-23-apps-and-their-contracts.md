@@ -378,7 +378,11 @@ decides through Cerbos and signs:
   assistant, a visitor on an open demo and an administrator viewing as someone
   else get no token. The last three are refused on every `/api/v1/apps/` route; the
   app's own service account has the read, work and people routes alone. While viewing as someone the
-  frame is not loaded at all, since it would open that person's private data.
+  frame is not loaded at all, since it would open that person's private data. The one
+  exception is an open demo with an app whose permission says `guests: true`: a visitor
+  gets a statement of a guest, with `use` as `guest`, an id for a day and no email. An app
+  refuses it unless it says that it takes guests
+  (`docs/decisions/auth.md`, "Give a visitor of the demo an id of their own in an app").
 - **No cookies needed.** Safari blocks and Firefox isolates another site's
   cookies in a frame, so the contract does not rest on them.
 - **An existing app may trade the token for its own session.** The cookie of the app's own

@@ -58,7 +58,9 @@ const tooMany = (message: string) => new CallRefused("too_many_calls", message);
  */
 export const answeredFor = (person: string) => (answer: Response) => {
   const reader = answer.headers.get(ANSWERED_FOR_HEADER);
-  if (reader === null ? answer.ok : !reader.startsWith(`person:${person}:`))
+  // The one reader who is no person: an open demo's visitor, whatever guest they are.
+  const kind = person === "anonymous" ? "anonymous" : "person";
+  if (reader === null ? answer.ok : !reader.startsWith(`${kind}:${person}:`))
     throw new CallRefused(
       "app_changed",
       "Someone else is signed in now. The page is loaded again.",

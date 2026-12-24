@@ -396,6 +396,10 @@ their apps: default 120, from 10 to 1200. The operator owns it. Set it on the ap
 service in your Compose override and recreate the api; a value outside the bounds
 refuses startup. A request over it is refused with `rate_limited` and `Retry-After`.
 
+On an open demo with an app that takes guests, all guests share one count:
+`MB_APP_GUEST_TOKENS_PER_MINUTE`, default 600, from 60 to 6000. Set it the same way. A
+request over it is refused with `demo_busy` and `Retry-After`.
+
 ## Record read allowance
 
 A page reads records once for each chart that shows notes, and an app reads them with

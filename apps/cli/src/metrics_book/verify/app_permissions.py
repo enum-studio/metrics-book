@@ -282,7 +282,7 @@ def _change(
     was: dict[str, object] = {}
     if before["label"] != after["label"]:
         was["label"] = before["label"]
-    for mark in ("writes", "sensitive"):
+    for mark in ("writes", "sensitive", "guests"):
         if (before.get(mark) is True) != (after.get(mark) is True):
             was[mark] = before.get(mark) is True
     old, new = _covered(earlier, permission), _covered(later, permission)
@@ -354,6 +354,12 @@ def _change_line(row: Mapping[str, Any]) -> str:
         said.append(
             "now marked sensitive" if row["sensitive"] else "no longer marked sensitive"
         )
+    if "guests" in was:
+        said.append(
+            "now open to visitors of the demo without a sign-in"
+            if row["guests"]
+            else "no longer open to visitors of the demo"
+        )
     holders = ", ".join(row["holders"]) or "nobody"
     return (
         f"  {row['label']} {_where(row)}, held by {holders}: "
@@ -398,6 +404,7 @@ def _where(row: Mapping[str, Any]) -> str:
     marks = [row["app_label"]]
     marks += ["sensitive"] if row["sensitive"] else []
     marks += ["changes something"] if row["writes"] else []
+    marks += ["open to visitors of the demo"] if row["guests"] else []
     return f"({', '.join(marks)})"
 
 
@@ -417,6 +424,7 @@ def _row(
         "label": entry["label"],
         "writes": entry.get("writes") is True,
         "sensitive": entry.get("sensitive") is True,
+        "guests": entry.get("guests") is True,
         "policy": entry.get("policy"),
         "holders": sorted(holders),
     }

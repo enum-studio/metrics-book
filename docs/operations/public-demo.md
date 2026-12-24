@@ -63,6 +63,24 @@ The demo sets that floor to 8% (`MB_DEMO_MIN_FREE_DISK_PERCENT`), not the defaul
 When visitors see "Demo temporarily busy", check `df`, and let `stack/dev/test-vm.sh clean` free test objects.
 `DEMO_ROOT/live` names the folder the edge serves.
 
+## The Orders app
+
+The sample may hold one app that a visitor opens as a guest and drafts orders in
+([why](../decisions/auth.md#give-a-visitor-of-the-demo-an-id-of-their-own-in-an-app)).
+`stack/dev/demo.sh` does not start it yet, so the live demo has none. It needs:
+
+- `add_demo_app` of `metrics_book.demo_app` on the project, after the sample is installed.
+- The image of `stack/dev/demo_orders.Dockerfile`, on an origin of its own over `https`, with
+  `METRICS_BOOK_URL` and `APP_ORIGIN`. It needs no secret and no volume. Run it with a read-only
+  file system, no capabilities, a memory limit of 256 MiB and one copy: its orders are in its
+  memory. It takes 50 connections, 16 KiB a request and five seconds to send one.
+- `APP_ORIGINS` on the api with that origin.
+
+All guests share 600 tokens a minute, `MB_APP_GUEST_TOKENS_PER_MINUTE` on the api.
+Before the live demo gets the app, the edge must pass on each visitor's own address
+([Harden the edge](#harden-the-edge)). Until then all visitors behind one Cloudflare location
+share one allowance, and one of them can use it up.
+
 ## Deploy a release
 
 After a release's wheel is on PyPI, deploy it from a checkout of that release:

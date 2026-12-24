@@ -1,0 +1,130 @@
+name: AppGuests
+description: A visitor of the demo holds two permissions of one app as a guest, and nobody else does.
+principals:
+  visitor:
+    id: anonymous
+    roles: [viewer]
+    attr: { principal_kind: anonymous }
+  person:
+    id: person
+    roles: [viewer, admin]
+    attr: { principal_kind: person }
+  service:
+    id: service
+    roles: [viewer]
+    attr: { principal_kind: service_account }
+  without_kind:
+    id: without_kind
+    roles: [viewer]
+resources:
+  orders_app:
+    kind: app
+    id: app_starter
+    policyVersion: guest
+    attr: { app: app_starter, roles: [viewer, admin], guests: true }
+  orders_app_closed:
+    kind: app
+    id: app_starter.closed
+    policyVersion: guest
+    attr: { app: app_starter, roles: [viewer, admin] }
+  other_app:
+    kind: app
+    id: payroll
+    policyVersion: guest
+    attr: { app: payroll, roles: [viewer], guests: true }
+  # Without the version this is the question of a person, which the shipped policy decides.
+  orders_app_for_people:
+    kind: app
+    id: app_starter.people
+    attr: { app: app_starter, roles: [viewer, admin], guests: true }
+  see_orders:
+    kind: app_permission
+    id: app_starter.see_orders
+    policyVersion: guest
+    attr:
+      {
+        app: app_starter,
+        permission: see_orders,
+        roles: [viewer],
+        guests: true,
+      }
+  edit_orders:
+    kind: app_permission
+    id: app_starter.edit_orders
+    policyVersion: guest
+    attr:
+      {
+        app: app_starter,
+        permission: edit_orders,
+        roles: [admin],
+        guests: true,
+      }
+  edit_orders_closed:
+    kind: app_permission
+    id: app_starter.edit_orders_closed
+    policyVersion: guest
+    attr: { app: app_starter, permission: edit_orders, roles: [admin] }
+  receive_orders:
+    kind: app_permission
+    id: app_starter.receive_orders
+    policyVersion: guest
+    attr:
+      {
+        app: app_starter,
+        permission: receive_orders,
+        roles: [admin],
+        guests: true,
+      }
+tests:
+  - name: opens the app for the visitor alone
+    input:
+      principals: [visitor, person, service, without_kind]
+      resources:
+        [orders_app, orders_app_closed, other_app, orders_app_for_people]
+      actions: [open]
+    expected:
+      - principal: visitor
+        resource: orders_app
+        actions: { open: EFFECT_ALLOW }
+      - principal: visitor
+        resource: orders_app_closed
+        actions: { open: EFFECT_DENY }
+      - principal: visitor
+        resource: other_app
+        actions: { open: EFFECT_DENY }
+      - principal: visitor
+        resource: orders_app_for_people
+        actions: { open: EFFECT_DENY }
+      - principal: person
+        resource: orders_app
+        actions: { open: EFFECT_DENY }
+      - principal: person
+        resource: orders_app_for_people
+        actions: { open: EFFECT_ALLOW }
+      - principal: service
+        resource: orders_app
+        actions: { open: EFFECT_DENY }
+      - principal: without_kind
+        resource: orders_app
+        actions: { open: EFFECT_DENY }
+  - name: gives the visitor the two permissions that take guests
+    input:
+      principals: [visitor, person, service, without_kind]
+      resources: [see_orders, edit_orders, edit_orders_closed, receive_orders]
+      actions: [hold]
+    expected:
+      - principal: visitor
+        resource: see_orders
+        actions: { hold: EFFECT_ALLOW }
+      - principal: visitor
+        resource: edit_orders
+        actions: { hold: EFFECT_ALLOW }
+      - principal: visitor
+        resource: edit_orders_closed
+        actions: { hold: EFFECT_DENY }
+      - principal: visitor
+        resource: receive_orders
+        actions: { hold: EFFECT_DENY }
+      - principals: [person, service, without_kind]
+        resources: [see_orders, edit_orders, edit_orders_closed, receive_orders]
+        actions: { hold: EFFECT_DENY }

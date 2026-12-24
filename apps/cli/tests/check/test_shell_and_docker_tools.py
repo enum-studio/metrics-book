@@ -94,6 +94,20 @@ def test_each_check_reads_only_the_changed_files_it_owns() -> None:
     assert all(len(found) == 1 for found in reading.values())
 
 
+def test_no_tool_is_given_a_file_that_was_deleted(repository: Repository) -> None:
+    repository.write(DOCKERFILE, "FROM scratch\n")
+    kept, gone = Path(DOCKERFILE), Path("examples/Dockerfile")
+    [hadolint] = [
+        check
+        for check in checks_for([kept, gone], all=False)
+        if check.name == "hadolint"
+    ]
+    [found] = invocations(hadolint, [kept, gone])
+    assert found.argv[-1] == DOCKERFILE
+    assert str(gone) not in found.argv
+    assert invocations(hadolint, [gone]) == []
+
+
 @pytest.fixture
 def format_cli(docker_engine: None) -> CliRunner:
     return CliRunner()

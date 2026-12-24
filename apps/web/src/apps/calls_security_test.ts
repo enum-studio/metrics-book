@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api/client";
 import { CallRefused } from "./bridge";
-import { appCalls, MAX_NOTICE, MAX_TITLE, plainText } from "./calls";
+import {
+  answeredFor,
+  appCalls,
+  MAX_NOTICE,
+  MAX_TITLE,
+  plainText,
+} from "./calls";
 import type { ShellApp } from "./contract";
 import { tokenCall } from "./token";
 import type { Save } from "../reports/calls";
@@ -1059,4 +1065,21 @@ it("says in the person's words that a column of the row is hidden, and tells the
   expect(`${error?.message ?? ""} ${JSON.stringify(error)}`).not.toMatch(
     /unit_cost|purchase price/iu,
   );
+});
+
+it("takes an answer for the reader on the screen alone, a demo's visitor included", () => {
+  const from = (reader?: string) =>
+    new Response(null, {
+      ...(reader !== undefined && { headers: { "x-answered-for": reader } }),
+    });
+  const visitor = answeredFor("anonymous");
+  visitor(from("anonymous:anonymous:v1"));
+  for (const other of ["person:anonymous:v1", "person:p-1:v1", undefined])
+    expect(() => {
+      visitor(from(other));
+    }).toThrow("Someone else is signed in now");
+  // A person whose session is over reads on as the visitor, and is not them.
+  expect(() => {
+    answeredFor("p-1")(from("anonymous:anonymous:v1"));
+  }).toThrow("Someone else is signed in now");
 });

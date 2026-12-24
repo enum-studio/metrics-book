@@ -3811,6 +3811,13 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["api_rw"],
   ],
   [
+    "app_visit_record_guest",
+    ["uuid", "text[]", "uuid", "text", "uuid", "text[]"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
     "app_work_end",
     ["text", "text", "text"],
     true,

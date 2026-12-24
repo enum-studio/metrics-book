@@ -153,7 +153,13 @@ import { createQuestions } from "./services/questions.js";
 import { createPageExports } from "./services/page-exports.js";
 import { createPageMarkdown } from "./services/page-markdown.js";
 import { deployedApps } from "./access/app-origins.js";
-import { appTokenLimiter, createApps, servedApps } from "./services/apps.js";
+import {
+  appTokenLimiter,
+  createApps,
+  guestAppsOf,
+  guestTokenLimiter,
+  servedApps,
+} from "./services/apps.js";
 import { createAppHolders } from "./services/app-holders.js";
 import {
   appPeopleLimiter,
@@ -776,6 +782,7 @@ const auth = createAuth({
   baseUrl: config.publicBaseUrl,
   secret: config.authSecret,
   anonymous: config.anonymous,
+  guestApps: guestAppsOf(servedApps(pages)),
   anonymousDiskPath: config.anonymousDiskPath,
   anonymousReadBudget: config.anonymousReadBudget,
   devSignIn: config.devSignIn,
@@ -1033,6 +1040,9 @@ const app = createApp({
       pool: limiterPool,
       sign: (body) => auth.api.signAppToken({ body }),
       limiter: appTokenLimiter(limiterPool, config.appTokensPerMinute),
+      ...(config.anonymous !== null && {
+        guests: guestTokenLimiter(limiterPool, config.appGuestTokensPerMinute),
+      }),
     }),
     appReads: createAppReads({
       days: dataDays,

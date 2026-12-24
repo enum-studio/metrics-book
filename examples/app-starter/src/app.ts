@@ -6,8 +6,9 @@ import {
   operations,
   Refused,
 } from "@metrics-book/app/server";
-import { SUPPLIERS } from "./catalog.ts";
+import { firstOrders, SUPPLIERS } from "./catalog.ts";
 import type { Config } from "./config.ts";
+import { BUSY, isGuest, openGuests } from "./guests.ts";
 import {
   draftOf,
   onOrder,
@@ -16,9 +17,10 @@ import {
   sorted,
   today,
   type Order,
+  type Shown,
 } from "./orders.ts";
 import { CHANGED, checked, follow, receive, send } from "./send.ts";
-import { openStore, type Answer } from "./store.ts";
+import { openStore, type Answer, type Orders } from "./store.ts";
 import { supplierClient } from "./supplier.ts";
 
 /** What an action of the project calls, as `operations` in the app's file has it. */
@@ -54,7 +56,10 @@ export function createApp(config: Config) {
   const { person, part, provides } = metricsBook(config);
   const feedOrders = feed({ token: config.feedToken });
   const now = config.now ?? Date.now;
+  /** What your people share. No guest's order is in it. */
   const store = openStore(config.database ?? ":memory:", now);
+  const guests = openGuests(now);
+  const ordersOf = (id: string) => (isGuest(id) ? guests.of(id) : store);
   const operation = operations<void, Answer | Promise<Answer>>({
     key: config.signingKey,
     stack: config.stack,
@@ -67,14 +72,25 @@ export function createApp(config: Config) {
   const supplier = client(config.supplierTimeoutMs);
   const asking = client(config.supplierTimeoutMs ?? STATUS_MS);
   let pretend: boolean | undefined;
+  /** Asked once, and again only while the supplier has not said. */
+  const isPretend = async () => (pretend ??= await asking?.pretend()) === true;
 
   const view = (order: Order) => shown(order, now());
   const current = () => sorted(store.all().map(view));
-  /** When each order was last asked about, as a count: the oldest goes first. */
-  const askedAt = new Map<string, number>();
+  /**
+   * The sent orders of the first start, for every guest to look at. Nobody changes
+   * these, and what your people did since is not in them.
+   */
+  const samples = () =>
+    firstOrders(now())
+      .filter(({ state }) => state !== "draft")
+      .map((order): Shown => ({ ...view(order), read_only: true }));
   let count = 0;
-  /** Asks the supplier where these stand, for those that may still move. */
-  async function refresh(orders: readonly Order[]) {
+  /**
+   * Asks the supplier where these stand, for those that may still move. Those that
+   * were not asked about for the longest go first.
+   */
+  async function refresh(from: Orders, orders: readonly Order[]) {
     const moving = orders
       .filter(
         ({ state, number }) =>
@@ -82,28 +98,28 @@ export function createApp(config: Config) {
       )
       .sort(
         (one, other) =>
-          (askedAt.get(one.id) ?? 0) - (askedAt.get(other.id) ?? 0),
+          (from.asked.get(one.id) ?? 0) - (from.asked.get(other.id) ?? 0),
       )
       .slice(0, MOST_ASKED);
-    for (const { id } of moving) askedAt.set(id, ++count);
+    for (const { id } of moving) from.asked.set(id, ++count);
     for (let start = 0; asking && start < moving.length; start += AT_A_TIME)
       await Promise.all(
         moving.slice(start, start + AT_A_TIME).map(async ({ id, number }) => {
           const said = await asking.status(number!);
           // Read again: it may have been received while the supplier answered.
-          const order = store.order(id);
-          if (said && order && follow(order, said)) store.save(order);
+          const order = from.order(id);
+          if (said && order && follow(order, said)) from.save(order);
         }),
       );
   }
-  let refreshing = false;
-  /** The same for all orders, without anybody waiting: one round at a time. */
-  function refreshLater() {
-    if (refreshing) return;
-    refreshing = true;
-    void refresh(store.all())
+  const refreshing = new Set<string>();
+  /** The same for all of a reader's orders, without anybody waiting: one round at a time. */
+  function refreshLater(from: Orders, whose: string) {
+    if (refreshing.has(whose)) return;
+    refreshing.add(whose);
+    void refresh(from, from.all())
       .catch(console.error)
-      .finally(() => (refreshing = false));
+      .finally(() => refreshing.delete(whose));
   }
   // Tells people that an order waits, with the key of a service account. Take the
   // // away here and at waiting.done below, import `work` above, and take the #
@@ -203,7 +219,13 @@ export function createApp(config: Config) {
     // call, in one transaction with the call's id.
     const run = (change: Parameters<typeof operation>[2], as: typeof SEND) =>
       operation(request, as, async (call, tx) => {
-        const answer = await change(call, tx);
+        const { id } = call.person;
+        // An order that is not this person's is not there, and asking for it is
+        // no change.
+        const answer =
+          isGuest(id) && ordersOf(id).order(call.key) && !guests.mayChange(id)
+            ? { status: 429, body: { message: BUSY } }
+            : await change(call, tx);
         // What a person does here is in this app's log, and in Metrics Book's.
         console.log(
           JSON.stringify({
@@ -218,27 +240,49 @@ export function createApp(config: Config) {
         return answer;
       });
     if (pathname === "/metrics-book/operations/receive_order")
-      return run((call) => receive(store, call, now()), RECEIVE);
+      return run(
+        (call) => receive(ordersOf(call.person.id), call, now()),
+        RECEIVE,
+      );
     if (pathname === "/metrics-book/operations/send_order")
-      return run((call) => send(store, supplier, call, now), SEND);
+      return run(
+        (call) => send(ordersOf(call.person.id), supplier, call, now),
+        SEND,
+      );
 
     // Everything under /api/ is a person's. A new route starts below this line.
     if (!pathname.startsWith("/api/")) return json({ error: "not_found" }, 404);
     const who = await person(request);
+    // Your people share their orders. Each guest of an open demo has their own.
+    const orders = ordersOf(who.id);
+    /** Asked right before a change is made: what is refused counts for nobody. */
+    const tooMany = () =>
+      who.guest && !guests.mayChange(who.id)
+        ? Response.json(
+            { error: "busy", message: BUSY },
+            {
+              status: 429,
+              headers: { "Cache-Control": "no-store", "Retry-After": "60" },
+            },
+          )
+        : undefined;
 
     if (asked === "GET /api/orders") {
       need(who, "see_orders");
       // The list does not wait for the supplier: the page asks again.
-      refreshLater();
-      return json({ orders: current() });
+      refreshLater(orders, who.guest ? who.id : "");
+      if (!who.guest) return json({ orders: current() });
+      return json({
+        orders: sorted([...samples(), ...orders.all().map(view)]),
+        guest: { pretend: await isPretend(), full: guests.full(who.id) },
+      });
     }
     if (asked === "GET /api/catalog") {
       need(who, "see_orders");
-      // Asked once, and again only while the supplier has not said.
-      pretend ??= await asking?.pretend();
       return json({
         suppliers: SUPPLIERS,
-        pretend: pretend === true,
+        pretend: await isPretend(),
+        guest: who.guest === true,
         today: today(now()),
       });
     }
@@ -251,16 +295,23 @@ export function createApp(config: Config) {
         { error: "locked", message: "This order can't be changed now." },
         409,
       );
+    const sample =
+      who.guest && id !== undefined
+        ? samples().find((each) => each.id === id)
+        : undefined;
     if (request.method === "GET" && id !== undefined && !check) {
       need(who, "see_orders");
-      const found = store.order(id);
-      if (found) await refresh([found]);
-      const order = store.order(id);
+      if (sample) return json({ order: sample });
+      const found = orders.order(id);
+      if (found) await refresh(orders, [found]);
+      const order = orders.order(id);
       return order ? json({ order: view(order) }) : missing();
     }
     // What the person found out from the supplier, where nobody could tell.
     if (request.method === "POST" && id !== undefined && check) {
       need(who, "edit_orders");
+      // It takes a number the person types, and a guest types nothing.
+      if (who.guest) return missing();
       const said: unknown = await request.json().catch(() => undefined);
       const by = who.name ?? who.email;
       const refused = checked(store, id, said, by, now());
@@ -276,13 +327,16 @@ export function createApp(config: Config) {
     }
     if (request.method === "DELETE" && id !== undefined && !check) {
       need(who, "edit_orders");
-      const old = store.order(id);
+      if (sample) return locked();
+      const old = orders.order(id);
       if (!old) return missing();
       if (old.state !== "draft" || old.attempt !== undefined) return locked();
       // Only what the person saw is deleted.
       const version = new URL(request.url).searchParams.get("version");
       if (version !== String(old.change)) return json(CHANGED, 409);
-      store.remove(id);
+      const busy = tooMany();
+      if (busy) return busy;
+      orders.remove(id);
       return json({ deleted: id });
     }
     // A draft is written by the page as the person works on it. Sending it is an
@@ -296,7 +350,13 @@ export function createApp(config: Config) {
       const draft = draftOf(sent, today(now()));
       if (typeof draft === "string")
         return json({ error: "invalid", message: draft }, 400);
-      const old = id === undefined ? undefined : store.order(id);
+      if (who.guest && draft.note !== "")
+        return json(
+          { error: "invalid", message: "A guest's order has no note." },
+          400,
+        );
+      if (sample) return locked();
+      const old = id === undefined ? undefined : orders.order(id);
       if (id !== undefined && old === undefined) return missing();
       if (old && (old.state !== "draft" || old.attempt !== undefined))
         return locked();
@@ -304,24 +364,25 @@ export function createApp(config: Config) {
       if (old && (sent as { version?: unknown }).version !== old.change)
         return json(CHANGED, 409);
       const drafts = () => store.all().filter(({ state }) => state === "draft");
-      if (!old && drafts().length >= MAX_DRAFTS)
-        return json(
-          {
-            error: "too_many",
-            message: `There are ${String(MAX_DRAFTS)} drafts. Delete one first.`,
-          },
-          409,
-        );
-      store.meet(who.id, who.name ?? who.email);
+      const full = who.guest
+        ? guests.full(who.id)
+        : drafts().length >= MAX_DRAFTS
+          ? `There are ${String(MAX_DRAFTS)} drafts. Delete one first.`
+          : undefined;
+      if (!old && full !== undefined)
+        return json({ error: "too_many", message: full }, 409);
+      const busy = tooMany();
+      if (busy) return busy;
+      if (!who.guest) store.meet(who.id, who.name ?? who.email);
       const order: Order = {
         ...draft,
-        id: old?.id ?? store.nextId(),
+        id: old?.id ?? orders.nextId(),
         state: "draft",
         events: old?.events ?? [],
         change: 0,
       };
-      store.save(order);
-      return json({ order: view(store.order(order.id)!) }, old ? 200 : 201);
+      orders.save(order);
+      return json({ order: view(orders.order(order.id)!) }, old ? 200 : 201);
     }
     return json({ error: "not_found" }, 404);
   }

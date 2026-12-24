@@ -198,10 +198,11 @@ export default function AppPage() {
         </Sheet>
       );
   }
-  const app =
-    account.kind === "person"
-      ? shell.data.apps?.find(({ name }) => name === opened.name)
-      : undefined;
+  // A visitor of an open demo opens an app only where the menu says as a guest.
+  const app = shell.data.apps?.find(
+    ({ name, guest }) =>
+      name === opened.name && (account.kind === "person" || guest === true),
+  );
   if (app === undefined)
     return (
       // The same words for an app that does not exist, so nobody learns which do.

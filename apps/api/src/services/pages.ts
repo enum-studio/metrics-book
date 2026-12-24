@@ -75,7 +75,13 @@ import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
 import { readableValueNames } from "./value-names.js";
 import { ServiceError } from "./service-error.js";
-import { openApps, servedApps, shellApp, shellAppEntry } from "./apps.js";
+import {
+  appsOnScreen,
+  openApps,
+  servedApps,
+  shellApp,
+  shellAppEntry,
+} from "./apps.js";
 import { pausedNames } from "./pauses.js";
 import { liveColumns, type LiveColumns } from "./live-columns.js";
 import { heldActions, heldFill, heldOpens } from "./part-keys.js";
@@ -1135,7 +1141,7 @@ export function createPageService({
         // A project without apps asks nothing more here.
         const [decisions, opened, sends] = await Promise.all([
           decide(principal, listed),
-          openApps(
+          appsOnScreen(
             authorizer,
             principal,
             options.apps === true ? servedApps(pages) : [],

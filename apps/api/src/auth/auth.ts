@@ -52,6 +52,7 @@ import {
   oauthResources,
 } from "./oauth.js";
 import { appToken } from "./app-token.js";
+import { guestKey } from "./guest.js";
 import { appRevocation } from "./app-revocation.js";
 import { approvalAudit } from "./approval-audit.js";
 import { afterSessionDelete } from "./session-audit.js";
@@ -61,6 +62,8 @@ export type AuthDeps = {
   authorizer: Authorizer;
   adminActions?: () => readonly string[];
   anonymous?: AnonymousAccess | null;
+  /** The apps an anonymous visitor may open as a guest (services/apps.ts, guestAppsOf). */
+  guestApps?: ReadonlySet<string>;
   anonymousDiskPath?: string;
   anonymousReadBudget?: Pick<
     typeof ANONYMOUS_LIMITS,
@@ -439,6 +442,9 @@ export function createAuth(deps: AuthDeps) {
     password: deps.providers.password === true,
     anonymous: deps.anonymous ?? null,
     anonymousLimits,
+    // None where anonymous access is off, whatever the apps' files say.
+    guestApps: (deps.anonymous && deps.guestApps) || new Set<string>(),
+    guestKey: guestKey(deps.secret),
     logger: deps.logger,
     access: deps.access,
     baseUrl: deps.baseUrl,

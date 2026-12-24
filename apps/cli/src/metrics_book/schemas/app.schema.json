@@ -84,6 +84,10 @@
             "type": "boolean",
             "description": "Whether it shows what most colleagues should not see."
           },
+          "guests": {
+            "type": "boolean",
+            "description": "Whether a visitor without a sign-in holds it too, each as a guest with an id of their own. For the public demo: it needs access/anonymous.yml and the guest policies of the demo's sample. It never opens a read, work, a feed, a view, a live column or an action."
+          },
           "policy": {
             "description": "The permission's own Cerbos policy, access/policies/actions/<policy>.yaml, asked submit on top of the roles. It can only narrow who holds the permission. The app's backend decides for each object, such as whether this buyer may approve this order.",
             "type": "string",

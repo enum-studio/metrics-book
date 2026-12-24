@@ -37,7 +37,11 @@ export function startCerbosPolicy(
   extraRules: Partial<Record<PolicyFile, string>>,
   replaced: Partial<
     Record<
-      "secret_readers.yaml" | "actions.yaml" | `actions/${string}.yaml`,
+      | "secret_readers.yaml"
+      | "actions.yaml"
+      | "app_guest.yaml"
+      | "app_permission_guest.yaml"
+      | `actions/${string}.yaml`,
       string
     >
   > = {},

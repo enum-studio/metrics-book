@@ -339,6 +339,18 @@ describe("navObject", () => {
     });
   });
 
+  it("gives a demo visitor the entries of an app that takes guests alone", () => {
+    const shell: Shell = {
+      ...SHELL,
+      apps: SHELL.apps?.map((app) => ({ ...app, guest: true as const })),
+    };
+    const entry = "app:purchasing/orders";
+    expect(ids({ person: "anonymous", team: "supply" })).not.toContain(entry);
+    expect(ids({ person: "anonymous", team: "supply", shell })).toContain(
+      entry,
+    );
+  });
+
   it("gives no app entry or count to a demo visitor or a view as someone", () => {
     const counts = {
       "app:purchasing/orders": count(3, "orders to approve"),

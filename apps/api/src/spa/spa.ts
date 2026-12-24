@@ -30,6 +30,13 @@ import {
 } from "./page-inline.js";
 import { ANSWERED_FOR_HEADER } from "../access/reader-shape.js";
 
+/**
+ * How long the apps an open demo's visitors may open are kept in memory, since they
+ * are the same for each of them. A failure is kept as long: with a Cerbos that hangs,
+ * the pages wait for one question in that time and not each for its own.
+ */
+export const VISITOR_FRAMES_MS = 10_000;
+
 /** How long a person's page HTML waits for the definition it carries. */
 export const INLINE_WAIT_MS = 2_000;
 
@@ -400,10 +407,12 @@ export function spaRoutes(
 ): Hono {
   const routes = new Hono();
   /**
-   * What a person's page may frame. Without an answer it frames no app, and
-   * the page opens all the same: nothing else on it rests on an app.
+   * What a page may frame, or undefined without an answer. It then frames no app,
+   * and opens all the same: nothing else on it rests on an app.
    */
-  const frameOrigins = async (c: Context): Promise<readonly string[]> => {
+  const frameOrigins = async (
+    c: Context,
+  ): Promise<readonly string[] | undefined> => {
     if (frames === undefined) return [];
     try {
       return await frames(c);
@@ -411,8 +420,22 @@ export function spaRoutes(
       logger.warn(
         "The apps a person may open could not be decided; their page frames none",
       );
-      return [];
+      return undefined;
     }
+  };
+  let visitors:
+    | { origins: Promise<readonly string[] | undefined>; until: number }
+    | undefined;
+  /** The same for an open demo's visitors, asked by one of their pages at a time. */
+  const visitorOrigins = (c: Context) => {
+    if (visitors === undefined || Date.now() >= visitors.until) {
+      const asked = { origins: frameOrigins(c), until: Infinity };
+      visitors = asked;
+      void asked.origins.then(() => {
+        asked.until = Date.now() + VISITOR_FRAMES_MS;
+      });
+    }
+    return visitors.origins;
   };
   /**
    * The definition of the page a person opens, as the API answers the app's
@@ -473,7 +496,7 @@ export function spaRoutes(
     if (inEndedStaticLookup()) return { ended: true };
     if (
       auth.anonymous !== null &&
-      anonymousMayReach(c.req.method, c.req.path) &&
+      anonymousMayReach(c.req.method, c.req.path, auth.guestApps) &&
       c.req.header("authorization") === undefined &&
       getCookie(c, sessionCookieName(auth)) === undefined
     )
@@ -511,13 +534,23 @@ export function spaRoutes(
       // open sign-in and consent in a window it waits for.
       c.header("Cross-Origin-Opener-Policy", "same-origin");
       // Only a person's document is marked: an anonymous visitor's answers
-      // hold no one's secret, and their HTML is shared and kept. For the same
-      // reason only a person's names the apps they may open, and it is
-      // answered no-store below.
+      // hold no one's secret, and their HTML is shared and kept. So it names
+      // the apps that every visitor may open, the same for each of them, and a
+      // person's, answered no-store below, the apps that person may open.
       let index: Uint8Array<ArrayBuffer>;
-      if ("anonymous" in refused || "ended" in refused)
+      /** Whether a cache may give this page to the next visitor. */
+      let shared = "anonymous" in refused;
+      if ("anonymous" in refused || "ended" in refused) {
         index = indexWithTheme(spa.index, undefined, modes);
-      else {
+        // The apps every visitor may open as a guest. No guest's id is in it.
+        const origins =
+          "anonymous" in refused && auth.guestApps.size > 0
+            ? await visitorOrigins(c)
+            : [];
+        if (origins === undefined) shared = false;
+        else if (origins.length > 0)
+          c.header("Content-Security-Policy", shellPolicy(origins));
+      } else {
         const [own, origins] = await Promise.all([
           personIndex(
             spa.index,
@@ -529,7 +562,7 @@ export function spaRoutes(
           frameOrigins(c),
         ]);
         index = markOpenedHere(own, c.req.header("sec-fetch-site"));
-        if (origins.length > 0)
+        if (origins !== undefined && origins.length > 0)
           c.header("Content-Security-Policy", shellPolicy(origins));
       }
       // Only a person's session on a GET of a page: an anonymous visitor's
@@ -553,8 +586,8 @@ export function spaRoutes(
         "Content-Type": "text/html; charset=utf-8",
         // Never kept, so Back after a sign-out on a shared computer cannot
         // show the last person's page. It names the build's hashed assets too.
-        "Cache-Control":
-          "anonymous" in refused ? "public, max-age=60" : "no-store",
+        // Nor is a visitor's that lacks its apps because nobody could decide.
+        "Cache-Control": shared ? "public, max-age=60" : "no-store",
       });
     });
   routes.get(`/${ASSETS}/:name`, async (c) => {

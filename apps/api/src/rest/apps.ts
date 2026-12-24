@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { answer, credentialRefusal } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { guestOf, newGuest } from "../auth/guest.js";
 import {
   APP_PERSON_HEADER,
   appReadAnswer,
@@ -28,7 +29,7 @@ import {
   validate,
 } from "./validation.js";
 
-// Who may call it (ownBrowserSession in services/apps.ts decides): a person's own browser session, never one viewing as someone.
+// Who may call it (ownBrowserSession in services/apps.ts decides): a person's own browser session, never one viewing as someone. On an open demo also a guest, for an app that takes them.
 callers("session", "create_app_token");
 // A person's own browser session, or the app's service account (services/app-reads.ts decides).
 callers("session_or_service_account", "read_app_data");
@@ -85,8 +86,17 @@ export function appRoutes(
   /** Absent, the work and people routes are not served. */
   work: AppWork | undefined,
   crossSite: (c: Context) => Response | null,
+  /** The apps an anonymous visitor may open, and what signs their own id (auth/guest.ts). */
+  guests: { guestApps: ReadonlySet<string>; guestKey: Buffer },
 ) {
   const routes = new Hono<RestEnv>();
+  /**
+   * Whether this is an open demo's visitor at an app that takes guests. The gate
+   * let nobody else without a credential come this far, and this does not rest on it.
+   */
+  const visiting = (c: Context<RestEnv>) =>
+    c.get("principal").kind === "anonymous" &&
+    guests.guestApps.has(c.req.param("name") ?? "");
   if (work !== undefined)
     workRoutes(routes, authenticate, resource, work, crossSite);
   routes.post(
@@ -94,14 +104,18 @@ export function appRoutes(
     async (c, next) => {
       const principal = await authenticate(c, resource);
       c.set("principal", principal);
-      return credentialRefusal(c, principal) ?? crossSite(c) ?? next();
+      return (
+        (visiting(c) ? null : credentialRefusal(c, principal)) ??
+        crossSite(c) ??
+        next()
+      );
     },
     describe(
       "create_app_token",
       {
         summary: "Get a token for an app on the screen",
         description:
-          "For the web app's own shell. Signs who the person is and which of the app's permissions they hold, for 60 seconds and for the app's origin alone; this API takes no such token. An app the person may not open answers like one that does not exist. With part it signs for one live part or view of a page: use is part:<name>, only that one's permission is named, an unknown part answers 404 and a permission the person lacks 403. 409 app_changed means the person or the origin is no longer the one sent: read the shell again.",
+          "For the web app's own shell. Signs who the person is and which of the app's permissions they hold, for 60 seconds and for the app's origin alone; this API takes no such token. An app the person may not open answers like one that does not exist. With part it signs for one live part or view of a page: use is part:<name>, only that one's permission is named, an unknown part answers 404 and a permission the person lacks 403. 409 app_changed means the person or the origin is no longer the one sent: read the shell again. On an open demo a visitor without a sign-in gets one too, for an app with a permission marked guests: true: use is guest, sub is guest:<id>, an id that lasts a day in a cookie of this route alone, and part is refused.",
       },
       tokenAnswer,
     ),
@@ -112,18 +126,26 @@ export function appRoutes(
     ),
     validate("json", tokenInput),
     (c) =>
-      answer(c, async () =>
-        c.json(
-          await apps.token(
-            c.get("principal"),
-            c.get("requestId"),
-            c.req.valid("param").name,
-            c.req.valid("json"),
-          ),
-          200,
-          { "cache-control": "no-store" },
-        ),
-      ),
+      answer(c, async () => {
+        const held = visiting(c)
+          ? guestOf(guests.guestKey, c.req.header("cookie"))
+          : undefined;
+        const made =
+          visiting(c) && held === undefined
+            ? newGuest(guests.guestKey)
+            : undefined;
+        const signed = await apps.token(
+          c.get("principal"),
+          c.get("requestId"),
+          c.req.valid("param").name,
+          c.req.valid("json"),
+          held ?? made?.id,
+        );
+        return c.json(signed, 200, {
+          "cache-control": "no-store",
+          ...(made !== undefined && { "set-cookie": made.cookie }),
+        });
+      }),
   );
   if (reads === undefined) return routes;
   routes.post(

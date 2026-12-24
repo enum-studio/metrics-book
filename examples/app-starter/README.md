@@ -25,8 +25,9 @@ Nobody signs in here, and the app keeps no session and no cookie. The keys that 
 | `src/store.ts` | The orders and the calls carried out, in one SQLite database |
 | `src/page.ts`, `src/page-*.ts` | The screens: what they ask of Metrics Book and of this server |
 | `src/index.html`, `src/style.css` | The page and its look, on your project's `brand/app.css` |
-| `src/server.ts`, `src/dev.ts`, `src/config.ts` | Node's server, the start for your machine, and the settings |
-| `src/node.ts` | Node's request handed to the app, and `MAX_BODY_BYTES`, the longest body it may have |
+| `src/server.ts`, `src/dev.ts`, `src/config.ts` | The start on a server, the start for your machine, and the settings |
+| `src/node.ts` | Node's server, its request handed to the app, and `MAX_BODY_BYTES`, the longest body it may have. A body is read once the app asks for it, so check the token first |
+| `src/guests.ts`, `src/demo.ts` | The guests of an open demo, and the start for one |
 | `src/*.test.ts` | Every wrong token and missing permission refused, both operations closed to all but a signed call and run once, the supplier refusing, silent and asked twice, and an order nobody can tell of |
 
 ## The pretend supplier
@@ -61,6 +62,20 @@ Check which statuses your supplier uses for what before you keep these two lists
 A locked order says **Not certain**. Soon after the first try, send it again: the same key orders once. A supplier remembers a key for a limited time, often a day or so, and after that the same key orders a second time. Ask your supplier how long theirs is, and put it in the words on the screen. The pretend supplier remembers a key until it restarts or has taken 500 newer orders.
 
 When the time is up, or sending does not get through, ask the supplier. Under **I checked with the supplier**, a person with `edit_orders` chooses **It has the order**, with the supplier's order number, which marks it sent, or **It does not have it**, which unlocks the draft. Both are written on the order with the person's name. An answer from a screen that is older than the last send is refused: it says nothing of that send.
+
+## Guests of an open demo
+
+The public demo of Metrics Book has no sign-in. There a visitor opens this app as a guest and drafts orders that nobody else sees. An app for your own people has no guests: `npm run dev` and `npm start` refuse them, and `mb check` refuses `guests: true` in your project. Take `src/guests.ts`, `src/demo.ts` and their lines in `src/app.ts` away, or leave them.
+
+`person` gives a guest as a person with `guest: true`, no address and an id that lasts a day. From there:
+
+- **Each guest has their own orders.** `ordersOf(who.id)` in `src/app.ts` gives a guest theirs and your people the shared ones. Another guest's order answers 404 in every route and both operations.
+- **They are kept in memory,** for a day at most, and no longer than the server runs.
+- **The sent orders of the first start are there to look at.** Nobody changes them, and a guest does not see what your people did.
+- **A guest types no text.** The note is not on their screen, and the server refuses one.
+- **There are limits.** Three drafts a guest and 6,000 orders in all, 30 changes a minute a guest and 600 in all. Over the 6,000 the order left alone the longest goes, and nobody is refused. Only a change that is made counts. The limits are at the top of `src/guests.ts`.
+
+`node src/demo.ts` starts the app for an open demo, with `METRICS_BOOK_URL` and `APP_ORIGIN`. It runs the pretend supplier in the same process and does not start where `SUPPLIER_URL` is set, so nobody can order anything real. It takes 50 connections, 16 KiB a request and five seconds to send one.
 
 ## Get the package
 
@@ -167,6 +182,8 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 **Store data.** Use any database, and keep the handled calls in the same one as your data. Keep `who.id` as the person's key, since an address and a name can change.
 
 **Move to Postgres.** SQLite in one file needs nothing installed and serves one server well. Move to Postgres when the app runs on more than one server or in several copies, when its host keeps no disk between deploys, when writes often wait for each other, or when you need backups to a point in time. Take the orders and the handled calls over together, so a repeated call still changes nothing.
+
+**Leave the app's name out.** Metrics Book writes it over the app, so its first page needs no title. The list keeps one for screen readers alone.
 
 **Work on phones.** The page is as wide as its frame, not as the window: beside the sidebar a window of 1280 pixels leaves about 1010. A CSS width such as `min-width: 920px` means the frame's. Below 860 each order is a card with the total and the button at the bottom, and from there on it is a row, since that is where the columns fit. Keep that when you add a column, move the 860 when the row needs more, and look at the screen in windows of 1920, 1280, 768 and 375.
 

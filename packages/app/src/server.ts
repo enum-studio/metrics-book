@@ -78,6 +78,11 @@ export type Person = {
   attributes: Readonly<Record<string, readonly string[]>>;
   /** One id for this opening of the app, for the app's own log. */
   visit: string;
+  /**
+   * Set for a visitor of an open demo, who has no sign-in and no address. Their id
+   * lasts a day. Only an app that said `guests: true` ever gets one.
+   */
+  guest?: true;
 };
 
 /** One cell of a part: null, or a value of the column's declared type. */
@@ -127,6 +132,8 @@ type WithHeaders = {
 };
 
 const TOKEN_TYPE = "mb-app+jwt";
+/** What a guest's token is for, and what their id begins with. No person's does. */
+const GUEST = "guest";
 /** The token each person came with, to ask for their numbers with it. */
 const tokens = new WeakMap<Person, string>();
 /** The clocks of two servers differ. A token outlives itself by this and no more. */
@@ -284,6 +291,7 @@ export function metricsBook({
   stack,
   origin,
   keys = `${stack}/api/auth/jwks`,
+  guests = false,
 }: {
   /** Your Metrics Book: `https://metrics.example.com`. */
   stack: string;
@@ -291,6 +299,12 @@ export function metricsBook({
   origin: string;
   /** Where the public keys are, when a test serves its own. */
   keys?: string;
+  /**
+   * Also takes the visitors of an open demo, where a permission of the app says
+   * `guests: true`. Without it `person` refuses them, since code that keeps
+   * something for a person has to know that this is none: look at `person.guest`.
+   */
+  guests?: boolean;
 }): {
   person: (request: WithHeaders) => Promise<Person>;
   /** Who is looking at a page that shows a part: its token alone, `part:<name>`. */
@@ -324,8 +338,8 @@ export function metricsBook({
         ? Promise.reject(quiet)
         : fetch(url, options),
   });
-  /** The person of a token for exactly this use, and when it was made. */
-  const verify = async (token: string, use: string) => {
+  /** The person of a token for exactly one of these uses, and when it was made. */
+  const verify = async (token: string, ...uses: string[]) => {
     const { payload, protectedHeader } = await jwtVerify(token, keySet, {
       algorithms: ["EdDSA"],
       issuer,
@@ -362,10 +376,16 @@ export function metricsBook({
       throw invalid("it names no key");
     // One audience, written as a string: a token for two apps is no app's.
     if (payload.aud !== audience) throw invalid("it is for another app");
-    if (payload.use !== use) throw invalid(`its "use" is not ${use}`);
+    if (typeof payload.use !== "string" || !uses.includes(payload.use))
+      throw invalid(`its "use" is not ${uses.join(" or ")}`);
     if (payload.contract !== CONTRACT)
       throw invalid(`its contract is not ${CONTRACT}`);
-    return { who: readPerson(payload), token, made: payload.iat };
+    const who = readPerson(payload);
+    const guest = payload.use === GUEST;
+    if (who.id.startsWith(`${GUEST}:`) !== guest)
+      throw invalid("a guest's id and its use go together");
+    if (guest) who.guest = true;
+    return { who, token, made: payload.iat };
   };
   const part = async (request: WithHeaders, name: string) =>
     (await verify(bearer(request), `part:${name}`)).who;
@@ -420,7 +440,11 @@ export function metricsBook({
       let found;
       // The token of the call always wins, also over a cookie that is newer.
       if (held === undefined || header(request, "authorization") !== undefined)
-        found = await verify(bearer(request), "app");
+        found = await verify(
+          bearer(request),
+          "app",
+          ...(guests ? [GUEST] : []),
+        );
       else {
         ownPage(request);
         found = await visitor(held);

@@ -90,6 +90,8 @@ export function openStore(file: string, now: () => number) {
     },
     /** Orders whose send is with the supplier right now, in this process. */
     sending: new Set<string>(),
+    /** When the supplier was last asked about each order, as a count. */
+    asked: new Map<string, number>(),
     /** A number no order has had, also one that was deleted. */
     nextId(): string {
       const row = database
@@ -125,3 +127,15 @@ export function openStore(file: string, now: () => number) {
   };
 }
 export type Store = ReturnType<typeof openStore>;
+/** The orders of one reader: those your people share, or a guest's own. */
+export type Orders = Pick<
+  Store,
+  | "all"
+  | "order"
+  | "save"
+  | "nextId"
+  | "remove"
+  | "nameOf"
+  | "sending"
+  | "asked"
+>;

@@ -2,7 +2,7 @@
 import { CallRefused, connect, type Theme } from "@metrics-book/app/browser";
 import { day, el, type Page } from "./page-dom.ts";
 import { drawDraft, type Catalog } from "./page-draft.ts";
-import { drawList } from "./page-list.ts";
+import { drawList, type Guest } from "./page-list.ts";
 import { drawOrder } from "./page-order.ts";
 import { sendFields, type Shown } from "./orders.ts";
 
@@ -38,6 +38,7 @@ function showTheme(theme: Theme) {
 mb.on("theme", showTheme);
 
 const NO_ANSWER = "The orders are not answering. Try again.";
+const ENDED = "That draft is gone. Start a new order.";
 
 /** The server's refusal, as one sentence for the person. */
 class Refusal extends Error {
@@ -158,6 +159,15 @@ const page: Page = {
       if (text) status.textContent = text;
     });
   },
+  missing: (error) => error instanceof Refusal && error.code === "not_found",
+  ended: (id) => {
+    if (!["/orders", "/orders/new", `/orders/${id}`].includes(shown))
+      return void mb.notice(ENDED);
+    void mb.path("/orders");
+    void draw("/orders").then(() => {
+      status.textContent = ENDED;
+    });
+  },
 };
 
 /** Where a send ends up. */
@@ -240,8 +250,9 @@ let drawn = "";
 /** Saves the draft on the screen. */
 let leave: (() => Promise<unknown>) | undefined;
 
+/** A sample never moves, so nobody asks after it again and again. */
 const moving = (order: Shown) =>
-  order.state === "sent" || order.state === "confirmed";
+  !order.read_only && (order.state === "sent" || order.state === "confirmed");
 
 /** Draws the screen of a path. `quiet` keeps what stands there until it has new. */
 async function draw(path: string, quiet = false) {
@@ -259,11 +270,13 @@ async function draw(path: string, quiet = false) {
     page.mayEdit = await mb.can("edit_orders");
     let watch: boolean;
     if (id === undefined) {
-      const { orders } = await ask<{ orders: Shown[] }>("/api/orders");
+      const { orders, guest } = await ask<{ orders: Shown[]; guest?: Guest }>(
+        "/api/orders",
+      );
       if (mine !== turn) return;
       // Drawn again only when something is new, so the keyboard keeps its place.
       if (!quiet || drawn !== JSON.stringify(orders))
-        drawList(page, screen, orders);
+        drawList(page, screen, orders, guest);
       drawn = JSON.stringify(orders);
       watch = orders.some(moving);
     } else {
@@ -274,8 +287,18 @@ async function draw(path: string, quiet = false) {
       read = order;
       if (order === undefined || order.state === "draft") {
         const catalog = await ask<Catalog>("/api/catalog");
+        // A guest sends only where the action is open to guests too.
+        const sends =
+          !catalog.guest ||
+          (await mb.actions()).some(({ name }) => name === SEND);
         if (mine !== turn) return;
-        leave = drawDraft(page, screen, catalog, order, send);
+        leave = drawDraft(
+          page,
+          screen,
+          catalog,
+          order,
+          sends ? send : undefined,
+        );
         watch = false;
       } else {
         if (mine !== turn) return;
