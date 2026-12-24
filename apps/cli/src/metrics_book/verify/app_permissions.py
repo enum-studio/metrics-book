@@ -125,7 +125,8 @@ def permission_lines(report: Mapping[str, Any]) -> list[str]:
         for row in report["gains"]
     ]
     lines += [
-        f"  {row['role']} loses: {row['label']} {_where(row)} {_key(row)}"
+        f"  {row['role']} loses: {row['label']} {_where(row)}{_narrowed(row)} "
+        f"{_key(row)}"
         for row in report["losses"]
     ]
     lines += [_change_line(row) for row in report["changed"]]
@@ -172,7 +173,7 @@ def _compare(old: Apps, new: Apps, broken: Collection[str]) -> dict[str, object]
         if name in broken:
             if later is not None:
                 holds += [
-                    _given(later, permission, role, set(later.holders(permission)))
+                    _given(None, later, permission, role)
                     for permission in sorted(later.document["permissions"])
                     for role in sorted(later.holders(permission))
                 ]
@@ -193,7 +194,8 @@ def _compare(old: Apps, new: Apps, broken: Collection[str]) -> dict[str, object]
             )
             if later is not None:
                 gains += [
-                    _given(later, permission, role, now) for role in sorted(now - was)
+                    _given(earlier, later, permission, role)
+                    for role in sorted(now - was)
                 ]
             if earlier is not None:
                 losses += [
@@ -243,12 +245,31 @@ def _app_changes(
     ]
 
 
-def _coverage(app: AppFile, permission: str) -> list[dict[str, object]]:
-    """The entries that name a permission, and what each unmasks."""
+def _coverage(
+    earlier: AppFile | None, later: AppFile, permission: str
+) -> list[dict[str, object]]:
+    """The entries that name a permission, what each unmasks, and which of its
+    other keys read differently in the earlier file, whichever permission it
+    named there: a move or a rename must not hide what else changed."""
+    before = _entries(earlier) if earlier else {}
     return [
-        {"entry": entry, "unmask": sorted(declared.get("unmask", ()))}
-        for entry, declared in sorted(_covered(app, permission).items())
+        {
+            "entry": entry,
+            "unmask": sorted(declared.get("unmask", ())),
+            "changed": [
+                key
+                for key in _differing(before.get(entry, declared), declared)
+                if key not in ("permission", "unmask")
+            ],
+        }
+        for entry, declared in sorted(_covered(later, permission).items())
     ]
+
+
+def _differing(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
+    return sorted(
+        key for key in before.keys() | after.keys() if before.get(key) != after.get(key)
+    )
 
 
 def _change(
@@ -265,16 +286,16 @@ def _change(
         if (before.get(mark) is True) != (after.get(mark) is True):
             was[mark] = before.get(mark) is True
     old, new = _covered(earlier, permission), _covered(later, permission)
-    more = [each for each in _coverage(later, permission) if each["entry"] not in old]
+    more = [
+        each
+        for each in _coverage(earlier, later, permission)
+        if each["entry"] not in old
+    ]
     less = sorted(old.keys() - new.keys())
     differently = [
         {
             "entry": entry,
-            "keys": sorted(
-                key
-                for key in old[entry].keys() | new[entry].keys()
-                if old[entry].get(key) != new[entry].get(key)
-            ),
+            "keys": _differing(old[entry], new[entry]),
             "unmask_before": sorted(old[entry].get("unmask", ())),
             "unmask": sorted(new[entry].get("unmask", ())),
         }
@@ -291,12 +312,19 @@ def _change(
     }
 
 
-def _covered(app: AppFile, permission: str) -> dict[str, Mapping[str, Any]]:
-    """Every entry of an app's file that names the permission."""
+def _entries(app: AppFile) -> dict[str, Mapping[str, Any]]:
+    """Every entry of an app's file that names a permission."""
     return {
         f"{section}.{name}": entry
         for section in WITH_PERMISSION
         for name, entry in app.document.get(section, {}).items()
+    }
+
+
+def _covered(app: AppFile, permission: str) -> dict[str, Mapping[str, Any]]:
+    return {
+        name: entry
+        for name, entry in _entries(app).items()
         if entry["permission"] == permission
     }
 
@@ -334,8 +362,12 @@ def _change_line(row: Mapping[str, Any]) -> str:
 
 
 def _entry(covered: Mapping[str, Any]) -> str:
-    unmask = ", ".join(covered["unmask"])
-    return f"{covered['entry']}, unmasking {unmask}" if unmask else covered["entry"]
+    said = str(covered["entry"])
+    if covered["unmask"]:
+        said += f", unmasking {', '.join(covered['unmask'])}"
+    if covered["changed"]:
+        said += f", which changed its {', '.join(covered['changed'])}"
+    return said
 
 
 def _covers(row: Mapping[str, Any]) -> str:
@@ -391,13 +423,13 @@ def _row(
 
 
 def _given(
-    app: AppFile, permission: str, role: str, holders: set[str]
+    earlier: AppFile | None, later: AppFile, permission: str, role: str
 ) -> dict[str, object]:
     """A role's row for what it has now, with what the permission covers: a new,
     harmlessly named one may take over what another covered."""
     return {
-        **_row(app, permission, role, holders),
-        "covers": _coverage(app, permission),
+        **_row(later, permission, role, set(later.holders(permission))),
+        "covers": _coverage(earlier, later, permission),
     }
 
 

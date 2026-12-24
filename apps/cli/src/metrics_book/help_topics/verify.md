@@ -105,8 +105,10 @@ where the baseline and `--sha` are one commit. The rows are:
 
 - `gains`, `losses` and `holds`: `role`, `app`, `app_label`, `permission`,
   `label`, `writes`, `sensitive`, `policy` and the `holders` at `--sha`. `gains`
-  and `holds` also carry `covers`, each with its `entry` and `unmask`. `holds` is
-  what an app gives now where its earlier file did not read.
+  and `holds` also carry `covers`, each with its `entry`, its `unmask` and
+  `changed`, the other keys that read differently in the earlier file, also
+  where the entry named another permission there. `holds` is what an app gives
+  now where its earlier file did not read.
 - `changed`: a permission that stays and reads differently, with `was`,
   `covers_more`, `covers_less` and `covers_differently`.
 - `policy_changed`: a permission's `policy:`, `before` and `after`.

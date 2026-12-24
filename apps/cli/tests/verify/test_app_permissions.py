@@ -528,7 +528,9 @@ def test_an_operation_moved_to_a_new_permission_says_what_that_one_covers(
 
     report: dict[str, Any] = permission_changes(before, project.commit())
 
-    covered = [{"entry": "operations.cancel_order", "unmask": ["personal"]}]
+    covered = [
+        {"entry": "operations.cancel_order", "unmask": ["personal"], "changed": []}
+    ]
     assert _rows(report, "gains") == [("finance_lead", "tidy_orders")]
     assert report["gains"][0]["covers"] == covered
     assert _rows(report, "losses") == (
@@ -553,3 +555,46 @@ def test_a_role_added_to_a_permission_says_what_it_covers(project: Project) -> N
         "something): covers operations.cancel_order, unmasking personal "
         "[purchasing.edit_orders]"
     ) in permission_lines(report)
+
+
+@pytest.mark.parametrize("renamed", [True, False], ids=["renamed", "moved"])
+def test_a_move_does_not_hide_what_else_changed_in_the_entry(
+    project: Project, renamed: bool
+) -> None:
+    cancel = CANCEL.format(permission="edit_orders", unmask="")
+    project.app(SEE, EDIT, more=cancel)
+    before = project.commit()
+    to = "tidy_orders" if renamed else "see_orders"
+    moved = CANCEL.format(permission=to, unmask="")
+    kept = EDIT.replace("edit_orders", to) if renamed else EDIT
+    project.app(SEE, kept, more=moved.replace("/cancel", "/pay"))
+
+    report: dict[str, Any] = permission_changes(before, project.commit())
+
+    rows = report["gains"][0]["covers"] if renamed else None
+    changed = next((row for row in report["changed"] if row["permission"] == to), None)
+    covers = rows or (changed and changed["covers_more"])
+    assert covers == [
+        {"entry": "operations.cancel_order", "unmask": [], "changed": ["path"]}
+    ]
+    assert any(
+        "covers operations.cancel_order, which changed its path [" in line
+        for line in permission_lines(report)
+    )
+
+
+def test_a_lost_permission_says_which_policy_narrowed_it(project: Project) -> None:
+    project.app(SEE, APPROVE)
+    before = project.commit()
+    project.app(
+        SEE,
+        APPROVE.replace("approve", "sign", 1).replace(", policy: own_desk", ""),
+    )
+
+    lines = permission_lines(permission_changes(before, project.commit()))
+
+    assert any(
+        " loses: " in line and "as the policy own_desk narrows it" in line
+        for line in lines
+    )
+    assert any(" gains: " in line and "narrows it" not in line for line in lines)
