@@ -737,6 +737,14 @@
     vertical-align: middle;
   }
 
+  /* Over the columns under no band: the ground of the headings below it. */
+  .table thead .data-bands > td {
+    background: var(
+      --mb-table-head,
+      color-mix(in srgb, var(--mb-sunken) 65%, var(--mb-surface))
+    );
+  }
+
   /* No width of its own, so what it says moves no column. */
   .data-band {
     width: 0;
