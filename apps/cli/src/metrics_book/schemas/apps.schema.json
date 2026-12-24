@@ -36,6 +36,10 @@
             "minItems": 1,
             "errorMessage": "scopes lists at least metrics:read, like [metrics:read]",
             "items": { "type": "string", "minLength": 1 }
+          },
+          "used_directly": {
+            "description": "Optional: true says that a person uses this frontend themselves, as they use the web app. Without it the frontend counts as an assistant that acts for them, and access/policies/assistant.yaml may give it less than the person has. Set it only for an app that shows its answers to the person and hands them to no agent.",
+            "type": "boolean"
           }
         }
       }

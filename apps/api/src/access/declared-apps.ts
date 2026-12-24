@@ -6,7 +6,19 @@ export type AppDeclaration = {
   redirect_uris: string[];
   origins?: string[];
   scopes: string[];
+  /** A person uses it themselves, so it is no assistant (assistantOf in action-question.ts). */
+  used_directly?: boolean;
 };
+
+/** The declared apps that a person uses directly, by name. */
+export const directApps = (
+  apps: ReadonlyMap<string, AppDeclaration>,
+): ReadonlySet<string> =>
+  new Set(
+    [...apps.values()].flatMap(({ name, used_directly }) =>
+      used_directly === true ? [name] : [],
+    ),
+  );
 
 export const APPS = "access/apps.yml";
 /**

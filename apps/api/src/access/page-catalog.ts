@@ -1940,6 +1940,8 @@ export const actionResource = (action: CatalogAction): AccessResource => ({
           ? "records"
           : "connection",
   },
+  // A write to a record says what it does only with the request itself.
+  ...(!("records" in action.target) && { does: action.does ?? "update" }),
 });
 
 /**

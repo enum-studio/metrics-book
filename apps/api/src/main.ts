@@ -153,6 +153,7 @@ import { createQuestions } from "./services/questions.js";
 import { createPageExports } from "./services/page-exports.js";
 import { createPageMarkdown } from "./services/page-markdown.js";
 import { deployedApps } from "./access/app-origins.js";
+import { directApps } from "./access/declared-apps.js";
 import {
   appTokenLimiter,
   createApps,
@@ -378,6 +379,7 @@ const authorizer = timeMethods(
       config.projectRoot,
       pages.actions.map(({ policy }) => policy),
     ),
+    directApps: directApps(config.access.apps),
   }),
   "cerbos",
   ["authorize", "hasAdminPermission", "decide"],

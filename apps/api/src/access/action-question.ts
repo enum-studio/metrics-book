@@ -1,3 +1,4 @@
+import { appOfClient } from "../auth/client-ids.js";
 import type { AttributeValue, Decision, Question } from "./authorize.js";
 import { actionResource, type CatalogAction } from "./page-catalog.js";
 import type { Principal } from "./principal.js";
@@ -21,6 +22,52 @@ export function doorOf(
     ? "cli"
     : "api";
 }
+
+/** What of a principal says which sign-in a request came with. */
+export type Caller = Pick<
+  Principal,
+  "kind" | "via" | "client_id" | "connection"
+>;
+
+/** Something a person has given a sign-in to, which acts for them. */
+export type Assistant = {
+  /** The app of access/apps.yml behind it, or "": every other client chose its own name. */
+  client: string;
+};
+
+/**
+ * The assistant a request comes from, or null for a caller who is none. Only a
+ * person's own browser session is the person alone, an administrator viewing as
+ * somebody included. Any other sign-in of a person is one they have given away: a
+ * connector, `mb`, another OAuth client, a key of their own, and an app of
+ * access/apps.yml unless `direct` names it, since its file says that a person uses
+ * it directly. A service account, a visitor and a channel are nobody's assistant.
+ *
+ * It reads the connection the credential was checked against, which a CSV link, an
+ * export and a sync keep and hand back later. Two kinds of caller have none. A send
+ * that is asked about again keeps its door and its client, and is judged by them. And
+ * the api asks about people who are not calling, such as whom to tell or what a role
+ * gives: they come by no door that a client uses, or by `api` with no client named.
+ */
+export function assistantOf(
+  caller: Caller,
+  direct: ReadonlySet<string>,
+): Assistant | null {
+  if (caller.kind !== "person") return null;
+  const { connection, client_id, via } = caller;
+  if (connection?.kind === "session") return null;
+  if (connection === undefined && notCalling(via, client_id)) return null;
+  const app = appOfClient(
+    (connection?.kind === "oauth" ? connection.id : client_id) ?? "",
+  );
+  if (app !== null && direct.has(app)) return null;
+  return { client: app ?? "" };
+}
+const notCalling = (via: Principal["via"], client: string | null): boolean =>
+  via === "browser" ||
+  via === "alert_check" ||
+  via === "alert_test" ||
+  (via === "api" && client === null);
 
 /** Who asks, beyond what every other question says of them. */
 export type Asker = {
@@ -167,7 +214,8 @@ export function submitQuestion(
       },
     },
     resource: {
-      ...resource,
+      kind: resource.kind,
+      id: resource.id,
       policyVersion: policy,
       attr: {
         ...resource.attr,

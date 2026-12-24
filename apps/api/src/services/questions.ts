@@ -772,7 +772,6 @@ export function createQuestions(deps: {
   async function audience(
     db: Pick<pg.Pool, "query">,
     principal: Principal,
-    requestId: string,
     row: Pick<QuestionRow, "resource_kind" | "resource_key" | "node_dataset">,
     candidates: (string | null)[],
   ): Promise<string[]> {
@@ -803,7 +802,8 @@ export function createQuestions(deps: {
               roles: parsed.data.roles,
               attributes: parsed.data.attributes,
               via: "api",
-              client_id: requestId,
+              // Nobody is calling: a client here would make it their assistant's.
+              client_id: null,
             });
             return allowed ? id : null;
           }),
@@ -922,7 +922,6 @@ export function createQuestions(deps: {
         const recipients = await audience(
           pool,
           principal,
-          requestId,
           {
             resource_kind: input.resource_kind,
             resource_key: input.resource_key,
@@ -1176,13 +1175,10 @@ export function createQuestions(deps: {
           const view = await seen(principal);
           // Cerbos decides who hears of it before the question's row is locked.
           const before = await load(pool, view, id);
-          const recipients = await audience(
-            pool,
-            principal,
-            requestId,
-            before,
-            [before.asked_by, ...(await assignees(pool, before))],
-          );
+          const recipients = await audience(pool, principal, before, [
+            before.asked_by,
+            ...(await assignees(pool, before)),
+          ]);
           return transaction(async (db) => {
             const question = await load(db, view, id, true);
             const { rows } = await db.query<{ id: string }>(
@@ -1310,7 +1306,7 @@ export function createQuestions(deps: {
           const recipients =
             earlier === undefined
               ? []
-              : await audience(pool, principal, requestId, earlier.question, [
+              : await audience(pool, principal, earlier.question, [
                   earlier.question.asked_by,
                   earlier.answer.author,
                 ]);

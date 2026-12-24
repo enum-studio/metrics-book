@@ -1,5 +1,7 @@
 import { type PlanExpressionOperand, PlanKind } from "@cerbos/core";
 import { HTTP } from "@cerbos/http";
+import { type Assistant, assistantOf, type Caller } from "./action-question.js";
+import { type CeilingQuestion, ceilingQuestion } from "./assistant-ceiling.js";
 import {
   type DecisionMemo,
   createSharedDecisions,
@@ -41,6 +43,11 @@ export type AccessResource = {
   /** The version of the policy that decides; Cerbos takes `default` without one. */
   policyVersion?: string;
   attr: Record<string, AttributeValue>;
+  /**
+   * What an action does, where its attributes do not say. Only the question about an
+   * assistant carries it (assistant-ceiling.ts): it is never sent with the thing itself.
+   */
+  does?: string;
 };
 
 /**
@@ -55,6 +62,11 @@ export type Question = {
   };
   resource: AccessResource;
   action: string;
+  /**
+   * Who asks, which decides whether it is asked about an assistant too. Never sent.
+   * A question that does not say is an assistant's, unless its `via` is the browser.
+   */
+  asked_by?: Caller;
 };
 
 /** Cerbos could not decide: unreachable, erroring, or an answer that does not name the action. */
@@ -141,6 +153,16 @@ const closedTo = (
   resource.attr.roles === EVERYONE &&
   kind !== "person";
 
+/**
+ * What a question without a caller is taken for. Only the browser is a person alone,
+ * so a door that is missing or another one is an assistant's, whose client nobody knows.
+ */
+const unnamedCaller = ({
+  principal_kind,
+  via,
+}: Record<string, AttributeValue>): Assistant | null =>
+  principal_kind !== "person" || via === "browser" ? null : { client: "" };
+
 /** One decision and the values its activated rules output for the action. */
 export type Decision = {
   allowed: boolean;
@@ -169,11 +191,13 @@ type CerbosCheck = {
     roles: string[];
     attr: Record<string, AttributeValue>;
   };
-  resources: {
-    resource: AccessResource;
-    actions: string[];
-  }[];
+  resources: Sent[];
 };
+/** A resource as it leaves: a thing itself, or the ceiling of its question. */
+type SentResource =
+  | Omit<AccessResource, "does">
+  | (CeilingQuestion["resource"] & { policyVersion?: undefined });
+type Sent = { resource: SentResource; actions: string[] };
 
 /** The principal as every check sends it to Cerbos. */
 export function cerbosPrincipal(
@@ -195,9 +219,9 @@ export function cerbosPrincipal(
  * Labels organize and never decide access: no label: tag reaches Cerbos,
  * whichever service built the resource.
  */
-function cerbosResource(
+export function cerbosResource(
   resource: AccessResource,
-): CerbosCheck["resources"][number]["resource"] {
+): Omit<AccessResource, "does"> {
   return structuredClone({
     kind: resource.kind,
     id: resource.id,
@@ -208,18 +232,38 @@ function cerbosResource(
   });
 }
 
-/** One check of resources, each with its actions, as Cerbos receives it. */
-function cerbosCheck(
-  principal: Principal,
-  asked: { resource: AccessResource; actions: readonly string[] }[],
-): CerbosCheck {
-  return {
-    principal: cerbosPrincipal(principal),
-    resources: asked.map(({ resource, actions }) => ({
-      resource: cerbosResource(resource),
-      actions: [...actions],
-    })),
-  };
+/**
+ * The second question of a plan. What the action does is left out where the question
+ * leaves it out, as of a write to a record that nobody has sent yet.
+ */
+function ceilingPlan(
+  assistant: Assistant,
+  principal: CerbosCheck["principal"],
+  { resource, action }: Question,
+) {
+  const { resource: ceiling, actions } = cerbosCeiling(
+    assistant,
+    resource,
+    action,
+  );
+  const attr = Object.fromEntries(
+    Object.entries(ceiling.attr).filter(
+      ([name, value]) => name !== "does" || value !== "",
+    ),
+  );
+  return { principal, resource: { kind: ceiling.kind, attr }, actions };
+}
+
+/** The second question about one action of a resource, copied as a resource is. */
+function cerbosCeiling(
+  assistant: Assistant,
+  resource: AccessResource,
+  action: string,
+) {
+  const { resource: ceiling, action: level } = structuredClone(
+    ceilingQuestion(assistant, resource, action),
+  );
+  return { resource: ceiling, actions: [level] };
 }
 
 export type AuthorizerOptions = {
@@ -235,6 +279,8 @@ export type AuthorizerOptions = {
    * Without a name: whether the files every action shares do.
    */
   readsMore?: (policy?: string) => boolean;
+  /** The apps of access/apps.yml that a person uses directly, so none is an assistant. */
+  directApps?: ReadonlySet<string>;
 };
 
 export function createAuthorizer(
@@ -245,6 +291,7 @@ export function createAuthorizer(
   const shared = createSharedDecisions(
     options.sharedMaxAgeMs ?? SHARED_MAX_AGE_MS,
   );
+  const directApps = options.directApps ?? new Set<string>();
   let active = 0;
   let syncActive = false;
   const waiting = new Set<() => void>();
@@ -330,6 +377,33 @@ export function createAuthorizer(
     });
   }
   /**
+   * check for any number of resources, in the order asked: Cerbos takes
+   * CHECK_MAX_RESOURCES at once, and an assistant asks two questions for one. The sync
+   * lane has one slot, so there one check follows the other within its deadline.
+   */
+  async function checkAll(request: CerbosCheck, syncSignal?: AbortSignal) {
+    const batches: Sent[][] = [];
+    for (let at = 0; at < request.resources.length; at += CHECK_MAX_RESOURCES)
+      batches.push(request.resources.slice(at, at + CHECK_MAX_RESOURCES));
+    const send = (resources: Sent[]) =>
+      check({ ...request, resources }, syncSignal);
+    if (syncSignal === undefined)
+      return (await Promise.all(batches.map(send))).flat();
+    const results = [];
+    for (const batch of batches) results.push(...(await send(batch)));
+    return results;
+  }
+  /** Whether Cerbos allowed the action. An answer that does not name it decides nothing. */
+  function allowedBy(
+    result: Awaited<ReturnType<typeof check>>[number] | undefined,
+    action: string | undefined,
+  ): boolean {
+    const allowed =
+      action === undefined ? undefined : result?.isAllowed(action);
+    if (allowed === undefined) throw new AuthorizerUnavailable();
+    return allowed;
+  }
+  /**
    * The questions a request asked in this turn of the event loop and has not
    * sent yet, by the principal that asked them. They go to Cerbos together
    * once the turn ends, so asks a request starts at once (a page read's
@@ -337,7 +411,7 @@ export function createAuthorizer(
    */
   const unsent = new WeakMap<DecisionMemo, Map<string, Unsent>>();
   type Asked = {
-    resource: CerbosCheck["resources"][number]["resource"];
+    resource: SentResource;
     /** Each action asked, with where its answer goes. */
     actions: Map<
       string,
@@ -432,66 +506,78 @@ export function createAuthorizer(
     // what Cerbos decided. The principal is written once, as a prefix.
     const sent = cerbosPrincipal(principal);
     const prefix = JSON.stringify(sent);
+    /** The answer to one question: kept, or asked with the others of this turn. */
+    const once = (resource: SentResource, action: string) => {
+      const asked = JSON.stringify([
+        resource.kind,
+        resource.id,
+        resource.policyVersion ?? null,
+        resource.attr,
+      ]);
+      const key = `${prefix}\0${asked}\0${JSON.stringify(action)}`;
+      const kept = memo.get(key);
+      if (kept !== undefined && now - kept.at < MAX_AGE_MS) return kept.allowed;
+      // An answer an earlier request got for this exact question, while
+      // it is fresh. It keeps the age it had when it was asked.
+      const earlier = shared.get(key, now);
+      if (earlier !== undefined) {
+        const answer = {
+          at: earlier.at,
+          allowed: Promise.resolve(earlier.allowed),
+        };
+        memo.set(key, answer);
+        return answer.allowed;
+      }
+      let asking = unsent.get(memo);
+      if (asking === undefined) {
+        asking = new Map();
+        unsent.set(memo, asking);
+        setImmediate(send, memo);
+      }
+      let mine = asking.get(prefix);
+      if (mine === undefined) {
+        mine = { principal: sent, resources: new Map() };
+        asking.set(prefix, mine);
+      }
+      let entry = mine.resources.get(asked);
+      if (entry === undefined) {
+        entry = { resource, actions: new Map() };
+        mine.resources.set(asked, entry);
+      }
+      const target = entry;
+      const allowed = new Promise<boolean>((resolve, reject) => {
+        target.actions.set(action, { resolve, reject });
+      });
+      const generation = shared.generation;
+      const answer = { at: now, allowed };
+      memo.set(key, answer);
+      // A failed check is not an answer: the next question asks again.
+      // An answer is offered to later requests as of when it was asked.
+      allowed.then(
+        (decision) => {
+          shared.keep(key, decision, now, performance.now(), generation);
+        },
+        () => {
+          if (memo.get(key) === answer) memo.delete(key);
+        },
+      );
+      return allowed;
+    };
+    const assistant = assistantOf(principal, directApps);
     const decided = await Promise.all(
       resources.map((original) => {
         const resource = cerbosResource(original);
-        const asked = JSON.stringify([
-          resource.kind,
-          resource.id,
-          resource.policyVersion ?? null,
-          resource.attr,
-        ]);
         return Promise.all(
-          actionsFor(original).map((action) => {
-            const key = `${prefix}\0${asked}\0${JSON.stringify(action)}`;
-            const kept = memo.get(key);
-            if (kept !== undefined && now - kept.at < MAX_AGE_MS)
-              return kept.allowed;
-            // An answer an earlier request got for this exact question, while
-            // it is fresh. It keeps the age it had when it was asked.
-            const earlier = shared.get(key, now);
-            if (earlier !== undefined) {
-              const answer = {
-                at: earlier.at,
-                allowed: Promise.resolve(earlier.allowed),
-              };
-              memo.set(key, answer);
-              return answer.allowed;
+          actionsFor(original).map(async (action) => {
+            const halves = [once(resource, action)];
+            if (assistant !== null) {
+              // Kept under its own exact question, so what the person was told
+              // never stands for what their assistant is.
+              const ceiling = cerbosCeiling(assistant, original, action);
+              for (const level of ceiling.actions)
+                halves.push(once(ceiling.resource, level));
             }
-            let asking = unsent.get(memo);
-            if (asking === undefined) {
-              asking = new Map();
-              unsent.set(memo, asking);
-              setImmediate(send, memo);
-            }
-            let mine = asking.get(prefix);
-            if (mine === undefined) {
-              mine = { principal: sent, resources: new Map() };
-              asking.set(prefix, mine);
-            }
-            let entry = mine.resources.get(asked);
-            if (entry === undefined) {
-              entry = { resource, actions: new Map() };
-              mine.resources.set(asked, entry);
-            }
-            const target = entry;
-            const allowed = new Promise<boolean>((resolve, reject) => {
-              target.actions.set(action, { resolve, reject });
-            });
-            const generation = shared.generation;
-            const answer = { at: now, allowed };
-            memo.set(key, answer);
-            // A failed check is not an answer: the next question asks again.
-            // An answer is offered to later requests as of when it was asked.
-            allowed.then(
-              (decision) => {
-                shared.keep(key, decision, now, performance.now(), generation);
-              },
-              () => {
-                if (memo.get(key) === answer) memo.delete(key);
-              },
-            );
-            return allowed;
+            return (await Promise.all(halves)).every((each) => each);
           }),
         );
       }),
@@ -499,23 +585,34 @@ export function createAuthorizer(
     return decided.map((decisions) => decisions.some((each) => each));
   }
   /** One question asked of Cerbos now, with what its rules output. */
-  async function decided({
-    principal,
-    resource,
-    action,
-  }: Question): Promise<Decision> {
+  async function decided(
+    { principal, resource, action }: Question,
+    assistant: Assistant | null,
+  ): Promise<Decision> {
     // No policy can allow a principal without a role, and Cerbos refuses one.
     if (
       principal.roles.length === 0 ||
       closedTo(principal.attr.principal_kind, resource)
     )
       return { allowed: false, outputs: [] };
-    const [result] = await check({
+    const ceiling =
+      assistant === null ? [] : [cerbosCeiling(assistant, resource, action)];
+    const [result, ...below] = await check({
       principal: structuredClone(principal),
-      resources: [{ resource: cerbosResource(resource), actions: [action] }],
+      resources: [
+        { resource: cerbosResource(resource), actions: [action] },
+        ...ceiling,
+      ],
     });
-    const allowed = result?.isAllowed(action);
-    if (allowed === undefined) throw new AuthorizerUnavailable();
+    const allowed = allowedBy(result, action);
+    // The rules that allowed the thing say nothing of why an assistant may not.
+    if (
+      !ceiling
+        .map(({ actions }, index) => allowedBy(below[index], actions[0]))
+        .every((each) => each) &&
+      allowed
+    )
+      return { allowed: false, outputs: [] };
     // An output whose expression failed says nothing about the allow.
     const outputs = (result?.outputs ?? []).filter(
       (each) => each.action === action && each.error === undefined,
@@ -549,11 +646,35 @@ export function createAuthorizer(
     }
     return plan;
   }
+  /** Whose question it is, for one that was put together elsewhere. */
+  const askedBy = ({ asked_by, principal }: Question): Assistant | null =>
+    asked_by === undefined
+      ? unnamedCaller(principal.attr)
+      : assistantOf(asked_by, directApps);
   const authorizer: Authorizer = {
     sharedReadsMore: options.readsMore?.() === true,
     async hasAdminPermission(principal, actions) {
       if (!principal.roles.length) return false;
-      const plans = await Promise.all(
+      const assistant = assistantOf(principal, directApps);
+      const ceilings =
+        assistant === null
+          ? null
+          : actions.map((action) =>
+              // Which admin resource it is about is open here, so it names none.
+              cerbosCeiling(
+                assistant,
+                { kind: "admin", id: "", attr: {} },
+                action,
+              ),
+            );
+      const below =
+        ceilings === null
+          ? null
+          : checkAll({
+              principal: cerbosPrincipal(principal),
+              resources: ceilings,
+            });
+      const planning = Promise.all(
         actions.map((action) =>
           planned({
             principal: {
@@ -569,13 +690,26 @@ export function createAuthorizer(
           }),
         ),
       );
+      const [plans, results] = await Promise.all([planning, below]);
+      // Every half is read before one is taken, so a missing answer refuses.
+      const under = ceilings?.map(({ actions: [level] }, index) =>
+        allowedBy(results?.[index], level),
+      );
       // Conditional resource grants also make the person an admin target.
-      return plans.some((plan) => plan.kind !== PlanKind.ALWAYS_DENIED);
+      return plans.some(
+        (plan, index) =>
+          plan.kind !== PlanKind.ALWAYS_DENIED &&
+          (under === undefined || under[index] === true),
+      );
     },
     decide: (principal, action, resource) =>
-      decided({ principal: cerbosPrincipal(principal), resource, action }),
-    ask: decided,
-    async plan({ principal, resource, action }) {
+      decided(
+        { principal: cerbosPrincipal(principal), resource, action },
+        assistantOf(principal, directApps),
+      ),
+    ask: (question) => decided(question, askedBy(question)),
+    async plan(question) {
+      const { principal, resource, action } = question;
       // As in `ask`: no policy can allow a principal without a role.
       if (
         principal.roles.length === 0 ||
@@ -583,15 +717,27 @@ export function createAuthorizer(
       )
         return { kind: "denied" };
       const { kind, policyVersion, attr } = cerbosResource(resource);
-      const plan = await planned({
-        principal: structuredClone(principal),
-        resource: {
-          kind,
-          attr,
-          ...(policyVersion !== undefined && { policyVersion }),
-        },
-        actions: [action],
-      });
+      const assistant = askedBy(question);
+      const [plan, ceiling] = await Promise.all([
+        planned({
+          principal: structuredClone(principal),
+          resource: {
+            kind,
+            attr,
+            ...(policyVersion !== undefined && { policyVersion }),
+          },
+          actions: [action],
+        }),
+        assistant === null
+          ? null
+          : planned(
+              ceilingPlan(assistant, structuredClone(principal), question),
+            ),
+      ]);
+      // A ceiling that would hang on what is still open is a no: joining two
+      // conditions would show a limit that neither policy states.
+      if (ceiling !== null && ceiling.kind !== PlanKind.ALWAYS_ALLOWED)
+        return { kind: "denied" };
       const beyond =
         kind === "action" &&
         policyVersion !== undefined &&
@@ -647,26 +793,47 @@ export function createAuthorizer(
       const memo = syncSignal ? undefined : decisionMemo();
       if (memo !== undefined)
         return remembered(memo, principal, resources, actionsFor);
-      const results = await check(
-        cerbosCheck(
-          principal,
-          resources.map((resource) => ({
-            resource,
-            actions: actionsFor(resource),
-          })),
-        ),
+      const assistant = assistantOf(principal, directApps);
+      const request = {
+        principal: cerbosPrincipal(principal),
+        resources: resources.map((resource): Sent => ({
+          resource: cerbosResource(resource),
+          actions: [...actionsFor(resource)],
+        })),
+      };
+      if (assistant === null) {
+        const results = await check(request, syncSignal);
+        return resources.map((resource, index) =>
+          actionsFor(resource)
+            .map((name) => allowedBy(results[index], name))
+            .some((decision) => decision),
+        );
+      }
+      const ceilings = resources.map((resource) =>
+        actionsFor(resource).map((name) => ({
+          name,
+          asked: cerbosCeiling(assistant, resource, name),
+        })),
+      );
+      const results = await checkAll(
+        {
+          ...request,
+          resources: [
+            ...request.resources,
+            ...ceilings.flat().map(({ asked }) => asked),
+          ],
+        },
         syncSignal,
       );
-      return resources.map((resource, index) => {
-        const result = results[index];
-        if (result === undefined) throw new AuthorizerUnavailable();
-        const decisions = actionsFor(resource).map((name) =>
-          result.isAllowed(name),
-        );
-        if (decisions.some((decision) => decision === undefined))
-          throw new AuthorizerUnavailable();
-        return decisions.some((decision) => decision === true);
-      });
+      let next = resources.length;
+      return ceilings.map((each, index) =>
+        each
+          .map(({ name, asked }) => {
+            const below = allowedBy(results[next++], asked.actions[0]);
+            return allowedBy(results[index], name) && below;
+          })
+          .some((decision) => decision),
+      );
     },
   };
   return authorizer;

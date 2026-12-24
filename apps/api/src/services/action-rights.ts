@@ -369,6 +369,8 @@ const DOOR_VIA = {
   cli: "cli",
   api: "api",
 } as const satisfies Record<Door, Principal["via"]>;
+/** The client a request by the door names, where the door alone does not say one. */
+const DOOR_CLIENT: Partial<Record<Door, string>> = { api: "another" };
 const asPerson = (
   who: Omit<Who, "email">,
   door: Door = "browser",
@@ -378,7 +380,7 @@ const asPerson = (
   roles: [...who.roles],
   attributes: { ...who.attributes },
   via: DOOR_VIA[door],
-  client_id: null,
+  client_id: DOOR_CLIENT[door] ?? null,
 });
 
 export function createActionRights(deps: {

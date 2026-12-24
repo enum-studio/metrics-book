@@ -348,7 +348,7 @@ export async function questionOf(
   totals: Readonly<Record<string, number>> = {},
 ): Promise<Question> {
   const via = doorOf(principal);
-  return submitQuestion(
+  const question = submitQuestion(
     action,
     policy,
     // An action without a kind updates the row it starts from.
@@ -361,6 +361,7 @@ export async function questionOf(
     row,
     totals,
   );
+  return { ...question, asked_by: principal };
 }
 
 /**
