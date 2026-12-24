@@ -991,6 +991,28 @@ describe("what the row is called", () => {
     expect(await digests()).toEqual([null]);
   });
 
+  it("says what the key is by its column's label, and by nothing where it has none", async () => {
+    const buyer = await person();
+    const bare = await rowOf(await shown(buyer, called.name));
+    expect(bare.name).not.toHaveProperty("key_label");
+    const label = (text: string | null) =>
+      migrator.query("update catalog_node set label=$1 where id=$2", [
+        text,
+        "dimension:products.sku",
+      ]);
+    await label("SKU");
+    try {
+      const said = await rowOf(await shown(buyer, called.name));
+      expect(said.name).toEqual({ ...bare.name, key_label: "SKU" });
+      // The row is the same row, so what was confirmed of it still holds.
+      expect(said.digest).toBe(bare.digest);
+      const dry = await press(buyer, called.name, { query: "?dry_run=true" });
+      expect((await rowOf(dry)).name).toEqual(said.name);
+    } finally {
+      await label(null);
+    }
+  });
+
   it("is asked for where the action asks to confirm, and only there", async () => {
     const buyer = await person();
     const refused = await press(buyer, called.name);

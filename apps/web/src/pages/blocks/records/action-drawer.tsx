@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { dateTimeFormat } from "@metrics-book/charts";
+import { dateTimeFormat, DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, api, type LeavingRow, read } from "../../../api/client";
 import {
@@ -8,6 +8,7 @@ import {
 } from "../../../api/account-reference";
 import { pressId } from "../../../api/press-id";
 import { ReadForAnother } from "../../../api/reader";
+import { brandQuery } from "../../../shell/brand";
 import { SideSheet } from "../../../shell/side-sheet";
 import { Refused } from "../../../admin/ui";
 import { sentence } from "../../../shell/text";
@@ -32,7 +33,7 @@ import {
   under,
   windowWords,
 } from "./action-limits";
-import { type Leaving, LeavingValues } from "./leaving-row";
+import { inFormat, type Leaving, LeavingValues } from "./leaving-row";
 import { calledBy, RowName } from "./row-name";
 import { spelled } from "../../../reports/unseen";
 import {
@@ -72,6 +73,7 @@ export function ActionDrawer({
   onSent,
   appVersion,
   filled,
+  filledFormats,
 }: {
   action: Action;
   /** The row it starts on; null for an action that starts from nothing. */
@@ -86,7 +88,14 @@ export function ActionDrawer({
   appVersion?: string | undefined;
   /** What fields start with from a table's row; the person may change each. */
   filled?: Readonly<Record<string, string>>;
+  /** The number formats of the columns filled from, by field, where one declares it. */
+  filledFormats?: Readonly<Record<string, string>>;
 }) {
+  const brand =
+    useQuery({
+      ...brandQuery,
+      enabled: Object.keys(filledFormats ?? {}).length > 0,
+    }).data ?? DEFAULT_NUMBER_BRAND;
   const client = useQueryClient();
   const [confirmed, setConfirmed] = useState(false);
   // One press until a send is known to have done nothing: saving again after a
@@ -351,7 +360,8 @@ export function ActionDrawer({
           ? "You may not see this row, or it is not in our data yet, so nothing can be sent."
           : undefined;
   const rowName = readByAnother ? undefined : heldRow?.name;
-  // Where the row has a name, the title holds it alone and the key stands below.
+  // Where the row has a name, the title holds it alone and the key stands below, after
+  // what its column calls it.
   const keyBelow =
     entityKey !== null && calledBy(rowName, entityKey) !== undefined
       ? entityKey
@@ -481,7 +491,8 @@ export function ActionDrawer({
   };
   /**
    * What a filled field started from and what stands in it now, where the two
-   * differ. Numbers are compared as numbers and written whole.
+   * differ. Numbers are compared as numbers and written whole: as the table writes
+   * the column they came from, where its format rounds nothing of them.
    */
   const changeOf = (field: Action["fields"][number]) => {
     const { name, type } = field;
@@ -495,11 +506,14 @@ export function ActionDrawer({
     const now = (number ? typed[name] : edited[name]) ?? held;
     if (number ? now !== "" && Number(now) === Number(start) : now === held)
       return null;
+    const format = filledFormats?.[name];
     const said = (text: string) =>
       text === ""
         ? "empty"
         : number
-          ? figure(Number(text), unitOf(name))
+          ? format === undefined
+            ? figure(Number(text), unitOf(name))
+            : inFormat(text, format, brand)
           : type === "choice"
             ? sentence(text)
             : text;
@@ -673,7 +687,12 @@ export function ActionDrawer({
           </h2>
           {(keyBelow !== undefined || services !== "") && (
             <p className="text-meta break-words text-ink-secondary">
-              {keyBelow !== undefined && <bdi>{spelled(keyBelow)}</bdi>}
+              {keyBelow !== undefined && (
+                <>
+                  {rowName?.key_label ?? "Number"}{" "}
+                  <bdi>{spelled(keyBelow)}</bdi>
+                </>
+              )}
               {keyBelow !== undefined && services !== "" && " · "}
               {services !== "" && `Goes to ${services}`}
             </p>

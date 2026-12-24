@@ -409,6 +409,44 @@ it("asks once for a delete, and confirms it only with that yes", async () => {
   expect(sent()).toMatchObject([{ confirm: "token", row_digest: "one" }]);
 });
 
+it("asks once for a delete without a key, and confirms it only with that yes", async () => {
+  wire.says = { deletes: true };
+  const body = { fields: { note: "All old ones" } };
+  await expect(
+    listing(async (save) => {
+      expect((await save.look?.())?.deletes).toEqual({ confirm: "token" });
+      return false;
+    }, body),
+  ).rejects.toThrow("did not confirm");
+  // A dry run asked for the confirmation, and nothing was sent.
+  expect(wire.dry).toEqual([body]);
+  expect(wire.sent).toEqual([]);
+  wire.answers.push(pending);
+  await listing(drawn, body);
+  expect(asked).toHaveLength(1);
+  expect(sent()).toMatchObject([{ confirm: "token", fields: body.fields }]);
+  expect(sent()[0]).not.toHaveProperty("entity_key");
+  expect(sent()[0]).not.toHaveProperty("row_digest");
+});
+
+it("repeats a lost delete without a key as the press that was confirmed", async () => {
+  wire.says = { deletes: true };
+  const body = { fields: { note: "Lost on the way" } };
+  wire.answers.push(new ApiError(502, "unknown", "No answer."));
+  await expect(listing(drawn, body)).rejects.toThrow(MAYBE_GONE);
+  const [first] = sent();
+  wire.answers.push(pending);
+  let looked: object | undefined;
+  await listing(async (save) => {
+    const seen = await save.look?.();
+    looked = seen;
+    return seen === undefined || { seen };
+  }, body);
+  expect(looked).toMatchObject({ again: true, deletes: {} });
+  expect(asked).toHaveLength(1);
+  expect(sent()).toEqual([first]);
+});
+
 it("never confirms a delete with a dialog that did not say so", async () => {
   wire.says = { deletes: true };
   wire.answers.push(

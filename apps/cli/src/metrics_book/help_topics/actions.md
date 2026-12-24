@@ -84,7 +84,9 @@ its `unmask` says: a filled value is kept with the send and in backups for good,
 under `from_row` is deleted when the send ends. List the column there instead.
 An action that sends one operation, writes a record or starts from
 nothing has no `fill`. Where the person changes a filled value, the panel says under that
-field what it started from and what stands there now, such as `100 to 120`.
+field what it started from and what stands there now, such as `100 to 120`. A column with a
+number format is written as the table writes it, and by its digits where the format would
+round it.
 
 An app's page asks for one that starts from nothing with `mb.action(name, {fields})`, and
 for any other with the `key` of its row. An action meant for the API and `mb` alone keeps
@@ -99,7 +101,9 @@ product`, and put the rest in `summary:`.
 Whoever confirms an action reads what it is for: the row's name first and its key beside it,
 such as `For Purchase order 7 (7)`. The panel, our dialog for an app's page, an HTML report or
 a `custom` block, and the page Sent all say it. The panel's title holds the name alone, with
-the key on the line below. An action on an app's operation has it where the
+the key on the line below, after what the key is: the `label:` of the key's own column in the
+semantic model, as in `SKU LT-9482`, and `Number 1040` only where that column has no label.
+`row.name.key_label` gives that label. An action on an app's operation has it where the
 operation names an `entity`. There is no key for it: the name is the `label:` of the entity's
 page, as `entity_label` in `mb page list --json` gives it, else the one `label:` that the tables
 with `rows: <the entity>` have. `mb check` warns where no block has one (`actions.row_unnamed`)

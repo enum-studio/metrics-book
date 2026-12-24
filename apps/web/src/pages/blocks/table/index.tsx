@@ -111,7 +111,7 @@ import { withTableSplit } from "../../filters";
 import { against, Change } from "./change";
 import { dateWords } from "../../../shell/dates";
 import { ActionDrawer } from "../records/action-drawer";
-import { rowFill } from "./row-fill";
+import { fillFormats, rowFill } from "./row-fill";
 import {
   ACTION_WORDS,
   type BlockAction,
@@ -607,6 +607,7 @@ function SplitTable({
     appVersion?: string;
     /** What the panel's fields start with from the row, taken at the press. */
     filled: Readonly<Record<string, string>>;
+    filledFormats: Readonly<Record<string, string>>;
   } | null>(null);
   const segments = inputsOf(inputs.segments);
   const mine = (row: TableRow) => {
@@ -1092,6 +1093,12 @@ function SplitTable({
                           withheld(column) !== undefined,
                       })
                     : {},
+                filledFormats: fillFormats({
+                  fill: inputs["fill"],
+                  action: entry,
+                  columns: declared,
+                  formats: answer.data.formats,
+                }),
               });
           }}
         >
@@ -2894,6 +2901,7 @@ function SplitTable({
               entityKey={action.key}
               appVersion={action.appVersion}
               filled={action.filled}
+              filledFormats={action.filledFormats}
               close={() => {
                 setAction(null);
               }}
