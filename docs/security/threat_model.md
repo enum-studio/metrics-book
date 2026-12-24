@@ -13787,14 +13787,17 @@ how they are traded for a token (below). One function,
 `ConnectionOperation.request`, builds them inside the action child from the
 declaration it re-read, and the child receives only that connection's names.
 A secret URL gives only its path and query: scheme, host and port must be the
-declared origin, so a changed secret cannot move the request. Declared header
+origin in use, the file's or the operator's `CONNECTION_ORIGINS`, so a changed
+secret cannot move the request. Declared header
 names that steer transport (`Host`, `Content-Length`, `Cookie`, `Proxy-*` and
 the rest) and control characters are refused by `mb check` and again at
 binding, as are headers that override the method or path. Public `headers` with
 the name of a credential are refused, though a secret under another name there
 is not detected. `DELETE` sends no body. A connection with `auth` or `headers` is
-bound by a digest of them, the origin, method and path, which `mb build` puts
-in the page catalog and the child recomputes; neither holds a secret value.
+bound by a digest of them, the file's origin, method and path, which `mb build`
+puts in the page catalog and the child recomputes; neither holds a secret value.
+Where `CONNECTION_ORIGINS` is set, what a send is bound to covers the origins in
+use too.
 A secret URL or a query key is a bearer credential in a request line, so the
 destination's logs hold it. `mb check` warns about the second.
 
@@ -15725,10 +15728,14 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   their own, as whoever can set the sender's environment already holds them. It takes https
   on a public host alone, and the sender refuses a private address whatever it says. The
   sender reads it itself (`project/connection_origins.py`): no queued row, api answer or
-  handler names an origin, and `SyncSender` admits one for each operation. A value it cannot
-  read sends nothing, so a staging stack with a mistake in it never reaches production. A
-  send's digest stays over the file. A token address on the connection's own host moves with
-  it, and no origin is moved onto a token address that an allowed operation could then call.
+  handler names an origin, and `SyncSender` admits one for each operation. Once set it names
+  every connection, and a value that cannot be read sends nothing. A queued send of an
+  action is bound to the origins in use for its connections, so an api and a sender that
+  hold different values, or a value changed since the press, send nothing. A token address
+  on the connection's own host moves with it, and the api refuses to start where an origin
+  lands on a token address that an allowed operation could then call. A token address on
+  another host stays, and a signed token keeps its audience: a deployment that holds
+  another's secrets can hand that one an accepted assertion, so each needs its own.
 
 Residual risks:
 
