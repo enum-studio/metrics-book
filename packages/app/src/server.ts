@@ -15,6 +15,12 @@
  * answers a part under `provides`, which a page of the project asks for from
  * the person's browser.
  *
+ *   const { session } = metricsBook({ stack, origin });
+ *   if (path === "/metrics-book/session") return session(request);
+ *
+ * lets `mb.session` in the page keep the person signed in with a cookie, for an
+ * app that draws its pages on its server. `person` then takes that too.
+ *
  *   const figures = numbers({ stack, app: "purchasing", key });
  *   await figures.for(who).read("stock", { keys: ["A-1"] }); // the person's
  *
@@ -57,7 +63,10 @@ export type {
 /** The contract this package speaks, as `contract` in apps/<name>.yml names it. */
 const CONTRACT = "trial-1";
 
-/** The person in front of the app, as Metrics Book signed it a minute ago or less. */
+/**
+ * The person in front of the app, as Metrics Book signed it a minute ago or less,
+ * or two where the page keeps a session (`mb.session`).
+ */
 export type Person = {
   /** Stable: store this one. An email address and a name can change. */
   id: string;
@@ -113,6 +122,8 @@ export class Refused extends Error {
 type WithHeaders = {
   headers:
     Headers | Readonly<Record<string, string | readonly string[] | undefined>>;
+  /** Without it a request that comes with the cookie counts as a change. */
+  method?: string | undefined;
 };
 
 const TOKEN_TYPE = "mb-app+jwt";
@@ -120,6 +131,14 @@ const TOKEN_TYPE = "mb-app+jwt";
 const tokens = new WeakMap<Person, string>();
 /** The clocks of two servers differ. A token outlives itself by this and no more. */
 const LEEWAY_SECONDS = 30;
+
+/** Holds the page's newest token. No page of another host can set a name of `__Host-`. */
+const COOKIE = "__Host-mb_app";
+/**
+ * As the cookie a token is good for this long after it was made, and the leeway:
+ * two minutes, which is how long a right that was taken away can still work.
+ */
+const COOKIE_SECONDS = 90;
 
 /** After a read of the keys that failed, no other for this long. */
 const QUIET_MS = 5_000;
@@ -149,19 +168,36 @@ const invalid = (reason: string, cause?: unknown) =>
     cause,
   );
 
-function bearer({ headers }: WithHeaders): string {
+function header({ headers }: WithHeaders, name: string): string | undefined {
   const value =
     headers instanceof Headers
-      ? headers.get("authorization")
-      : headers.authorization;
-  const token =
-    typeof value === "string"
-      ? /^Bearer ([\w-]+\.[\w-]+\.[\w-]*)$/iu.exec(value)?.[1]
-      : undefined;
+      ? (headers.get(name) ?? undefined)
+      : headers[name];
+  return typeof value === "object" ? value.join(", ") : value;
+}
+
+function bearer(request: WithHeaders): string {
+  const token = /^Bearer ([\w-]+\.[\w-]+\.[\w-]*)$/iu.exec(
+    header(request, "authorization") ?? "",
+  )?.[1];
   if (token === undefined)
     throw invalid("send it as Authorization: Bearer <token>");
   return token;
 }
+
+/** The token the browser holds for this app, if any. */
+function cookie(request: WithHeaders): string | undefined {
+  const [held, second] = (header(request, "cookie") ?? "")
+    .split(";")
+    .map((each) => each.trim())
+    .filter((each) => each.startsWith(`${COOKIE}=`));
+  if (second !== undefined) throw invalid("it came in two cookies");
+  return held?.slice(COOKIE.length + 1);
+}
+
+/** The cookie as it is set, and with no token and 0 seconds as it is dropped. */
+const setCookie = (token: string, seconds: number) =>
+  `${COOKIE}=${token}; Path=/; Max-Age=${String(seconds)}; HttpOnly; Secure; SameSite=None; Partitioned`;
 
 const texts = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((each) => typeof each === "string");
@@ -260,6 +296,11 @@ export function metricsBook({
     name: string,
     answer: (ask: PartAsk) => PartRows | Promise<PartRows>,
   ) => Promise<Response>;
+  /**
+   * Answers a whole request at the one path `mb.session` of the page is given: it
+   * trades a new token for the cookie, says whose the cookie is, and drops it.
+   */
+  session: (request: Request) => Promise<Response>;
 } {
   const issuer = exactOrigin("stack", stack);
   const audience = exactOrigin("origin", origin);
@@ -277,14 +318,17 @@ export function metricsBook({
         ? Promise.reject(quiet)
         : fetch(url, options),
   });
-  /** The person of a token for exactly this use. */
-  const verify = async (request: WithHeaders, use: string) => {
-    const token = bearer(request);
+  /** The person of a token for exactly this use, and when it was made. */
+  const verify = async (
+    token: string,
+    use: string,
+    clockTolerance = LEEWAY_SECONDS,
+  ) => {
     const { payload, protectedHeader } = await jwtVerify(token, keySet, {
       algorithms: ["EdDSA"],
       issuer,
       audience,
-      clockTolerance: LEEWAY_SECONDS,
+      clockTolerance,
       requiredClaims: ["iat", "exp", "jti"],
     }).catch((cause: unknown) => {
       // An error of the token has a code of its own. The plain one is the
@@ -319,10 +363,40 @@ export function metricsBook({
     if (payload.use !== use) throw invalid(`its "use" is not ${use}`);
     if (payload.contract !== CONTRACT)
       throw invalid(`its contract is not ${CONTRACT}`);
-    return { who: readPerson(payload), token };
+    return { who: readPerson(payload), token, made: payload.iat };
   };
   const part = async (request: WithHeaders, name: string) =>
-    (await verify(request, `part:${name}`)).who;
+    (await verify(bearer(request), `part:${name}`)).who;
+  /** Seconds since a token was made, by this server's clock. */
+  const age = (made: number | undefined) => {
+    if (typeof made !== "number") throw invalid('no "iat" claim');
+    return Math.floor(Date.now() / 1000) - made;
+  };
+  /** The person of the cookie: a token like any other, counted from when it was made. */
+  const visitor = async (held: string) => {
+    const most = COOKIE_SECONDS + LEEWAY_SECONDS;
+    // Its own `exp` is a minute after it was made, so it is let past that far.
+    const found = await verify(held, "app", most - 60);
+    const seconds = age(found.made);
+    if (seconds >= most || seconds < -LEEWAY_SECONDS)
+      throw invalid("the cookie was not renewed in time");
+    return found;
+  };
+  /**
+   * The browser sends the cookie for a page of another host too, so the Origin
+   * says which page asks. A read may come without one, as a link does. An upgrade
+   * is a GET that can go on to change something, so it counts as a change.
+   */
+  const ownPage = (request: WithHeaders) => {
+    const from = header(request, "origin");
+    const reads =
+      (request.method === "GET" || request.method === "HEAD") &&
+      header(request, "upgrade") === undefined;
+    if (from === undefined ? !reads : from !== audience)
+      throw invalid(
+        `with the cookie a change is taken from a page of ${audience} alone, by its Origin`,
+      );
+  };
   // The page's browser asks from Metrics Book's origin and no other, with no
   // cookie: no Access-Control-Allow-Credentials, ever.
   const shared = {
@@ -337,9 +411,73 @@ export function metricsBook({
     );
   return {
     async person(request) {
-      const { who, token } = await verify(request, "app");
-      tokens.set(who, token);
-      return who;
+      const held = cookie(request);
+      let found;
+      // The token of the call always wins, also over a cookie that is newer.
+      if (held === undefined || header(request, "authorization") !== undefined)
+        found = await verify(bearer(request), "app");
+      else {
+        ownPage(request);
+        found = await visitor(held);
+      }
+      if (held !== undefined && held !== found.token) {
+        // A cookie that is over is nobody's. One of somebody else says that two
+        // people are mixed up in this request, so it is neither's.
+        const other = await visitor(held).catch((error: unknown) => {
+          if (error instanceof Refused && error.status === 401)
+            return undefined;
+          throw error;
+        });
+        if (other !== undefined && other.who.id !== found.who.id)
+          throw invalid("the cookie is of another person");
+      }
+      tokens.set(found.who, found.token);
+      return found.who;
+    },
+    async session(request) {
+      const said = (id: string | null, cookies?: string) =>
+        Response.json(
+          { person: id },
+          {
+            headers: {
+              "Cache-Control": "no-store",
+              ...(cookies !== undefined && { "Set-Cookie": cookies }),
+            },
+          },
+        );
+      try {
+        ownPage(request);
+        switch (request.method) {
+          case "GET": {
+            const held = cookie(request);
+            return said(
+              held === undefined ? null : (await visitor(held)).who.id,
+            );
+          }
+          case "POST": {
+            // The token of this call alone: the cookie it replaces may be another's.
+            const { who, token, made } = await verify(bearer(request), "app");
+            const left = COOKIE_SECONDS + LEEWAY_SECONDS - age(made);
+            return said(
+              who.id,
+              setCookie(token, Math.min(COOKIE_SECONDS, left)),
+            );
+          }
+          case "DELETE":
+            return said(null, setCookie("", 0));
+          default:
+            return Response.json(
+              { error: "invalid_request", message: "Use GET, POST or DELETE." },
+              { status: 405, headers: { "Cache-Control": "no-store" } },
+            );
+        }
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        // Whoever the cookie is no longer good for is nobody here.
+        return request.method === "GET" && error.status === 401
+          ? said(null)
+          : error.response();
+      }
     },
     part,
     async provides(request, name, answer) {
@@ -462,7 +600,9 @@ export type Reader = {
  * The reads apps/<app>.yml declares, asked by the app's server. `for(person)`
  * answers with that person's rows and masks: use it for anything done for them.
  * `read` alone answers as the app's service account, for work no person waits
- * for. A person's numbers can be asked while their token lives, a minute.
+ * for. A person's numbers can be asked while their token lives, a minute: one who
+ * came with the cookie of `mb.session` may be past that, and is then refused as
+ * `app_token_refused`. Ask for numbers in a call of `mb.fetch`.
  */
 export function numbers({
   stack,
@@ -495,7 +635,20 @@ export function numbers({
         );
       return {
         async read(name, what) {
-          const answer = await ask(token, name, what);
+          const answer = await ask(token, name, what).catch(
+            (error: unknown) => {
+              if (
+                !(error instanceof ReadRefused) ||
+                error.code !== "app_token_refused"
+              )
+                throw error;
+              throw new ReadRefused(
+                error.status,
+                error.code,
+                "Metrics Book reads a person's numbers with a token of the last minute, and this one is older. The cookie of mb.session often is. Let the page ask with mb.fetch, which sends a new token, and read at once.",
+              );
+            },
+          );
           // Never another's numbers for this person.
           if (answer.for.kind !== "person" || answer.for.id !== person.id)
             throw new ReadRefused(

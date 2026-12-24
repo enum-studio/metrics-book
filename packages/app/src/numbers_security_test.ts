@@ -120,6 +120,21 @@ it("says why a read was refused, without the key or the token", async () => {
   expect(String((error as Error).stack)).not.toContain(token);
 });
 
+it("says what to do where the person's token is too old to read with, as a cookie's often is", async () => {
+  const who = await person();
+  answer = {
+    status: 403,
+    body: { error: "app_token_refused", message: "That is not a live token." },
+  };
+  const error: unknown = await figures()
+    .for(who)
+    .read("stock")
+    .catch((cause: unknown) => cause);
+  expect(error).toBeInstanceOf(ReadRefused);
+  expect(error).toMatchObject({ status: 403, code: "app_token_refused" });
+  expect((error as Error).message).toContain("mb.fetch");
+});
+
 it("follows no redirect with its key", async () => {
   answer = { status: 307, body: {}, location: `${stack}/elsewhere` };
   await expect(figures().read("stock")).rejects.toThrow();

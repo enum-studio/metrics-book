@@ -380,15 +380,40 @@ decides through Cerbos and signs:
   frame is not loaded at all, since it would open that person's private data.
 - **No cookies needed.** Safari blocks and Firefox isolates another site's
   cookies in a frame, so the contract does not rest on them.
-- **An existing app may trade the token for its own session.** Each fresh token
-  replaces that session's permissions and attributes, and the session ends when none
-  has arrived for 5 minutes. What a person may do inside the frame comes from the
-  token alone, never from rights the app kept from before. The SDK does this. For such
-  an app, taking a role away takes up to those 5 minutes.
+- **An existing app may trade the token for its own session.** The cookie of the app's own
+  host is the newest token itself: `__Host-`, `HttpOnly`, `Secure`, `SameSite=None` and
+  `Partitioned`. Each trade replaces it, so what a person may do comes from the newest token
+  alone, never from rights the app kept from before. The session ends when none has arrived for
+  2 minutes, which is how long taking a role away can take in such an app. The SDK does this,
+  with no secret and no store in the app, no route of ours and nothing new signed.
+  - **The page trades a new token every 45 seconds** while it is open and somebody looks at it
+    or uses it. The cookie is taken for 90 seconds after its token was made, plus the leeway of
+    30, by the app server's clock. The browser drops it 90 seconds after the trade at the latest.
+  - **We sign one only while the person's session is live,** they are not suspended and they hold
+    `open`. The first refusal makes the page drop the cookie. A fault, such as the api not
+    answering, does not, and changes nothing of the 2 minutes.
+  - **Signing out tells the open apps first,** in every tab, and so does an app that is paused or
+    taken away before its frame goes. The session then ends at once.
+  - **What Metrics Book answers a server still takes a token of the last minute alone,** 65 seconds
+    at most. A backend asks for a person's numbers in a call that brought a new token.
+  - **A change by cookie is taken with the app's own `Origin` alone,** since a page of a sibling
+    host can make a browser send the cookie. Everything but GET and HEAD is a change, an upgrade to a
+    web socket too, and one without an `Origin` is refused.
+  - **A cookie is taken only where the token would be:** the same audience, stack and `use: app`.
+    The token of a part never becomes one. A token in the header always wins, and a request with the
+    two of different people is refused.
+  - **Some browsers keep no cookie in a frame.** The page finds out by asking its server, and then
+    goes on sending the token.
+  - **Someone else may sign in while the last person's cookie lives.** The page compares whom its
+    server drew it for with whom the shell's token names, and is loaded again once where they
+    differ, before it shows anything. A page drawn for nobody is loaded again the same way, since
+    its server knows the person only from then on.
 
 The api writes one `audit_event` when a person opens an app and another when their
 permissions change during the visit. The table `app_visit` holds the visit and a
-digest of its permissions for a day, so it is not one row a minute.
+digest of its permissions for a day, so it is not one row a minute. A part or a view of an
+app counts as an opening of its own. The visit and its audit row are written in one
+transaction before the token is signed, and nothing is signed when that fails.
 
 ### D4. The app's backend enforces, and we make that easy to get right
 
@@ -1185,7 +1210,8 @@ It needs a security review for each phase, and a section in
 |---|---|
 | An app's page tries to act as the person here | another host, no session cookie, a token our api refuses, and every action asked in the shell's dialog |
 | A token leaks | 60 seconds, one audience, one purpose |
-| An app is taken over | it can do what its people may do in that app, read its listed reads and records as whoever has it open, within limits, and set work. It cannot run an unlisted action, read unlisted data or open an unlisted page. Removing its file ends all of that at the next deploy, and a session it made for itself within 5 minutes if it uses the SDK |
+| An app is taken over | it can do what its people may do in that app, read its listed reads and records as whoever has it open, within limits, and set work. It cannot run an unlisted action, read unlisted data or open an unlisted page. Removing its file ends all of that at the next deploy, and a session it made for itself within 2 minutes if it uses the SDK |
+| A page of a sibling host acts with an app's own session | a change by cookie needs the app's own `Origin`, and a missing one is refused |
 | A sibling subdomain plants a cookie | browsers treat `purchasing.example.com` and `metrics.example.com` as one site, so `SameSite` does not help. The exact `Origin` check stays, and the session cookie's prefix goes from `__Secure-` to `__Host-`, which no other host can set. Everyone signs in again once. Plain `http` on localhost keeps its name |
 | An app imitates our sign-in or our dialog | no full screen, no moving the window, the app's name always in view, and sign-in never happens in a frame |
 | A forged, moved or repeated operation | a signature over the operation, the audience, the body, the id and the time, and a store of handled ids |
@@ -1250,7 +1276,7 @@ actions lane changes lane isolation, which always gets one (`AGENTS.md`, rule 3)
    again, at 1920, 1280, 768 and 375, in light and dark.
 3. A project's page shows a metric and a live column from an app in one table, and a view of
    the app under it. With the app stopped, the metrics are all there.
-4. Taking a role away ends what it gave in the app within 90 seconds, or within 5
+4. Taking a role away ends what it gave in the app within 90 seconds, or within 2
    minutes in an app with a session of its own. A click after it is refused, and a
    send still waiting is stopped.
 5. An agent that reads only `mb help apps` and the starter adds a screen, a

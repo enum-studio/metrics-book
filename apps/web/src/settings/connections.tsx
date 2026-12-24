@@ -6,6 +6,7 @@ import {
 import { LogOut } from "lucide-react";
 import { api, read } from "../api/client";
 import { forgetKept } from "../api/kept-answers";
+import { tellSigningOut } from "../apps/signing-out";
 import { clearShared } from "../pages/shared-filters";
 import { ErrorState } from "../shell/states";
 import { ConfirmButton, Page } from "../admin/ui";
@@ -17,6 +18,12 @@ export function finishSignOut(client: QueryClient, navigate: () => void) {
   clearShared();
   forgetKept();
   navigate();
+}
+
+/** The apps that are open hear of it first, so what they keep of the person goes too. */
+export function signOutEverywhere() {
+  tellSigningOut();
+  return read(api.POST("/api/v1/me/sign-out-everywhere"));
 }
 
 export function SignOutAll({
@@ -59,7 +66,7 @@ export function SignOutAll({
 export default function Connections() {
   const client = useQueryClient();
   const signOut = useMutation({
-    mutationFn: () => read(api.POST("/api/v1/me/sign-out-everywhere")),
+    mutationFn: signOutEverywhere,
     onSuccess: () => {
       finishSignOut(client, () => {
         window.location.assign("/sign-in");

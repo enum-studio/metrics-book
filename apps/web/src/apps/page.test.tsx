@@ -11,6 +11,7 @@ import { viewingQuery } from "../shell/viewing";
 import { CONTRACT } from "./bridge";
 import type { ShellApp } from "./contract";
 import { AppFrame, SILENT_AFTER_MS } from "./frame";
+import { tellSigningOut } from "./signing-out";
 
 useDialogs();
 
@@ -761,6 +762,18 @@ it("takes the frame away and answers nothing more when a token is refused for th
   expect(first?.isConnected).toBe(false);
   await app.send("can", "see_orders");
   expect(app.heard.filter((each) => "id" in each)).toHaveLength(1);
+  // The last thing it hears, so that a session of its own ends as well.
+  expect(app.heard.at(-1)).toEqual({ event: "ended", value: true });
+});
+
+it("tells the open app that the person signs out, from any tab, and keeps its frame", async () => {
+  await openAt("/apps/purchasing/orders", withApp);
+  const app = greet();
+  await change(tellSigningOut);
+  await shows(() => {
+    expect(app.heard).toEqual([{ event: "ended", value: true }]);
+  });
+  expect(frame()).not.toBeNull();
 });
 
 it.each([

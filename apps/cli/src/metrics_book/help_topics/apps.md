@@ -480,10 +480,28 @@ const answer = await mb.fetch("/api/orders"); // with a fresh token, own origin 
 ```
 
 `labels` has the file's words for each permission: say `labels[name]` to a person the
-server refuses, not the name. `mb.on("theme" | "path" | "permissions", listener)` says what changes later. The page
-must say hello before its `load` event ends, and `connect` does. Without the package
-it posts `{type: "mb.hello", contract: "trial-1"}` to its parent window and gets one
+server refuses, not the name. `mb.on("theme" | "path" | "permissions", listener)` says what changes later, and `mb.on("ended", listener)` that the person signs out or may no longer
+open the app. The page must say hello before its `load` event ends, and
+`connect` does. Without the package it posts `{type: "mb.hello", contract: "trial-1"}` to its parent window and gets one
 port back.
+
+An app whose server draws its pages, or that has a sign-in of its own today, may keep the
+person signed in with a cookie. The page of any other app sends its token with `mb.fetch`
+and needs none:
+
+```ts
+const { person, session } = metricsBook({ stack, origin });
+if (path === "/metrics-book/session") return session(request); // on the server
+const { held } = await mb.session("/metrics-book/session").ready; // in the page
+```
+
+`person` then takes the token or the cookie, with nothing else changed. The page trades a
+new token every 45 seconds while it is in use, and the session is over within two minutes of
+the last one: at once when the person signs out, and at the next trade when they lose the
+app. Show nothing before `ready`, since the page may be drawn for nobody or for the last
+person and is then loaded again once. `held` is false where the browser keeps no cookie in a
+frame: use `mb.fetch` there. A change by cookie needs the app's own `Origin`, so change
+nothing on a GET. A person's numbers need a call of `mb.fetch`, which brings a new token.
 
 Three more things the app needs:
 
@@ -512,7 +530,8 @@ A server in another language checks the token itself: EdDSA alone, the header ty
 Book, `aud` the app's origin, `use` `app` (`part:<name>` alone for a part under
 `provides` or a view), `contract` `trial-1`, and `exp` with at most
 30 seconds of leeway. `@metrics-book/app/vectors.json` has tokens to accept and to
-refuse, to test that with. The guide at
+refuse, to test that with, and under `cookies` the requests of an app with a session. The
+guide at
 [Apps with their own backend](https://metricsbook.io/docs/guides/apps-with-a-backend/)
 has the check in Python.
 

@@ -318,6 +318,20 @@ const ask = (
     }),
   });
 
+/** What the audit says of one visit: the database writes it with the visit, not `audit`. */
+const visited = async (id: string) =>
+  (
+    await pool.query<{ action: string; principal_id: string; reason: string }>(
+      `select action,principal_kind,principal_id,via,roles,session_id is not null as session,
+         resource_kind,resource_id,decision,status,reason
+       from audit_event where reason like '%'||$1||'%' order by id`,
+      [id],
+    )
+  ).rows.map(({ reason, ...row }) => ({
+    ...row,
+    reason: JSON.parse(reason) as unknown,
+  }));
+
 /** A token of the issuer with these claims and this header type. */
 const signedAs = async (typ: string, payload: Record<string, unknown>) =>
   signJWT({ context: await built.auth.$context } as GenericEndpointContext, {
@@ -332,8 +346,9 @@ const publishedKeys = async () =>
 describe("the token an app gets", () => {
   it("states the person, what they hold and the values the file asks for, for one minute and one origin", async () => {
     events.length = 0;
+    const visit = randomUUID();
     const before = Math.floor(Date.now() / 1000);
-    const response = await ask(buyer);
+    const response = await ask(buyer, { visit });
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const answer = (await response.json()) as {
@@ -376,22 +391,27 @@ describe("the token an app gets", () => {
     expect(jti).toMatch(/^[0-9a-f-]{36}$/u);
     expect(email).toContain("@");
     expect(typeof name).toBe("string");
-    // One row for the token, and it says for which visit and what was held.
-    expect(events).toEqual([
-      expect.objectContaining({
+    const next = (await (await ask(buyer, { visit })).json()) as {
+      token: string;
+    };
+    expect(decodeJwt(next.token).jti).not.toBe(jti);
+    // One row for the two tokens, and it says for which visit and what was held.
+    expect(await visited(visit)).toEqual([
+      {
         action: "open_app",
-        resource: { kind: "app", id: "purchasing" },
+        principal_kind: "person",
+        principal_id: buyer.id,
+        via: "browser",
+        roles: ["buyer"],
+        session: true,
+        resource_kind: "app",
+        resource_id: "purchasing",
         decision: "allow",
         status: "ok",
-        reason: JSON.stringify({
-          visit,
-          permissions: ["edit_orders", "see_orders"],
-        }),
-      }),
+        reason: { visit, permissions: ["edit_orders", "see_orders"] },
+      },
     ]);
-    expect(events[0]?.principal.id).toBe(buyer.id);
-    const next = (await (await ask(buyer)).json()) as { token: string };
-    expect(decodeJwt(next.token).jti).not.toBe(jti);
+    expect(events).toEqual([]);
   });
 
   it.each([
@@ -749,12 +769,162 @@ describe("who gets none", () => {
     } finally {
       down = false;
     }
+    // The row of an opening is the database's own, and of a refusal the audit log's.
+    let signed = 0;
     const unrecorded = withApps(apps, {
-      audit: { record: () => Promise.reject(new Error("no audit")) },
+      pool: {
+        connect: pool.connect.bind(pool),
+        query: ((text: string, values: unknown[]) =>
+          text.includes("app_visit_record")
+            ? Promise.reject(new Error("no audit"))
+            : pool.query(text, values)) as typeof pool.query,
+      },
+      sign: () => {
+        signed += 1;
+        return Promise.reject(new Error("signed unrecorded"));
+      },
     });
     const response = await ask(buyer, {}, unrecorded.app);
     expect(response.status).toBe(503);
     expect(await response.text()).not.toContain("eyJ");
+    expect(signed).toBe(0);
+    const silent = withApps(apps, {
+      audit: { record: () => Promise.reject(new Error("no audit")) },
+    });
+    const refused = await ask(outsider, {}, silent.app);
+    expect(refused.status).toBe(503);
+  });
+
+  it("writes one row when a person opens an app and one when what they hold changes, whatever the number of tokens", async () => {
+    const visit = randomUUID();
+    const grants = { edit: true };
+    // The rule of a role changed, not the person: the next token is decided anew.
+    const target = withApps(apps, {
+      authorizer: {
+        ...counting,
+        authorize: async (principal, action, resources, options) =>
+          (await counting.authorize(principal, action, resources, options)).map(
+            (allowed, at) =>
+              allowed &&
+              (grants.edit || resources[at]?.id !== "purchasing.edit_orders"),
+          ),
+      },
+    });
+    const open = async () => {
+      expect((await ask(buyer, { visit }, target.app)).status).toBe(200);
+    };
+    // Two at the same moment are one opening.
+    await Promise.all([open(), open()]);
+    await open();
+    grants.edit = false;
+    await open();
+    await open();
+    grants.edit = true;
+    await open();
+    const row = (action: string, permissions: string[]) => ({
+      action,
+      principal_id: buyer.id,
+      decision: "allow",
+      reason: { visit, permissions },
+    });
+    const both = ["edit_orders", "see_orders"];
+    expect(await visited(visit)).toMatchObject([
+      row("open_app", both),
+      row("app_permissions_changed", ["see_orders"]),
+      row("app_permissions_changed", both),
+    ]);
+  });
+
+  it("keeps a visit to its person, and opens again a day after the last token", async () => {
+    const visit = randomUUID();
+    const other = await personOf(await signIn(built, ["buyer"]));
+    // The same id from another browser is that person's own opening.
+    for (const person of [buyer, other, buyer])
+      expect((await ask(person, { visit })).status).toBe(200);
+    expect(
+      (await visited(visit)).map(({ principal_id }) => principal_id),
+    ).toEqual([buyer.id, other.id]);
+
+    await migrator.query(
+      "update app_visit set seen_at=now()-interval '25 hours' where id=$1",
+      [visit],
+    );
+    expect((await ask(buyer, { visit })).status).toBe(200);
+    expect(
+      (await visited(visit)).map(({ action, principal_id }) => [
+        action,
+        principal_id,
+      ]),
+    ).toEqual([
+      ["open_app", buyer.id],
+      ["open_app", other.id],
+      ["open_app", buyer.id],
+    ]);
+    // What is over is gone, and what is left names no permission.
+    const { rows } = await migrator.query(
+      "select person_id,octet_length(permissions_digest) as digest from app_visit where id=$1",
+      [visit],
+    );
+    expect(rows).toEqual([{ person_id: buyer.id, digest: 32 }]);
+  });
+
+  it("keeps no visit whose audit row could not be written, and no row without its visit", async () => {
+    const record = (visit: string, request: string | null, app: string) =>
+      pool.query("select app_visit_record($1,$2,$3,$4,$5,$6,$7,$8,$9)", [
+        buyer.id,
+        ["buyer"],
+        null,
+        null,
+        request,
+        app,
+        visit,
+        "",
+        ["see_orders"],
+      ]);
+    const [unaudited, unkept] = [randomUUID(), randomUUID()];
+    await expect(record(unaudited, null, "purchasing")).rejects.toMatchObject({
+      code: "23502",
+    });
+    await expect(
+      record(unkept, randomUUID(), "Not a name"),
+    ).rejects.toMatchObject({ constraint: "app_visit_app_check" });
+    const { rows } = await migrator.query(
+      "select 1 from app_visit where id=any($1)",
+      [[unaudited, unkept]],
+    );
+    expect(rows).toEqual([]);
+    expect(await visited(unaudited)).toEqual([]);
+    expect(await visited(unkept)).toEqual([]);
+  });
+
+  it("is refused at the next ask once the person is suspended, signed out elsewhere or holds nothing there", async () => {
+    const [suspended, out, moved] = [
+      await personOf(await signIn(built, ["buyer"])),
+      await personOf(await signIn(built, ["buyer"])),
+      await personOf(await signIn(built, ["buyer"])),
+    ];
+    for (const person of [suspended, out, moved])
+      expect((await ask(person)).status).toBe(200);
+    await migrator.query('update "user" set banned=true where id=$1', [
+      suspended.id,
+    ]);
+    await migrator.query("delete from session where user_id=$1", [out.id]);
+    for (const [person, status] of [
+      [suspended, 403],
+      [out, 401],
+    ] as const) {
+      const refused = await ask(person);
+      expect(refused.status).toBe(status);
+      expect(await refused.text()).not.toContain("eyJ");
+    }
+    const closed = withApps(apps, {
+      authorizer: {
+        ...counting,
+        authorize: (_principal, _action, resources) =>
+          Promise.resolve(resources.map(({ kind }) => kind !== "app")),
+      },
+    });
+    expect((await ask(moved, {}, closed.app)).status).toBe(404);
   });
 
   it("asks Cerbos, whose policy a project narrows, and not the file's roles alone", async () => {
@@ -1251,8 +1421,8 @@ describe("the token for one live part", () => {
     ask(buyer, { part, name }, live.app);
 
   it("names that part alone, with its permission alone, and is audited with it", async () => {
-    events.length = 0;
-    const response = await forPart("on_order");
+    const visit = randomUUID();
+    const response = await ask(buyer, { part: "on_order", visit }, live.app);
     expect(response.status).toBe(200);
     const answer = (await response.json()) as {
       token: string;
@@ -1270,16 +1440,12 @@ describe("the token for one live part", () => {
     });
     expect(claims).not.toHaveProperty("part");
     expect(decodeProtectedHeader(answer.token).typ).toBe("mb-app+jwt");
-    expect(events).toEqual([
-      expect.objectContaining({
+    expect(await visited(visit)).toMatchObject([
+      {
         action: "open_app",
         decision: "allow",
-        reason: JSON.stringify({
-          visit,
-          part: "on_order",
-          permissions: ["see_orders"],
-        }),
-      }),
+        reason: { visit, part: "on_order", permissions: ["see_orders"] },
+      },
     ]);
   });
 
@@ -1837,9 +2003,9 @@ describe("a view of an app on a page", () => {
   });
 
   it("signs for the one view, with its permission alone, and audits it", async () => {
-    events.length = 0;
+    const visit = randomUUID();
     const target = framing();
-    const response = await ask(buyer, { part: "timeline" }, target.app);
+    const response = await ask(buyer, { part: "timeline", visit }, target.app);
     expect(response.status).toBe(200);
     const answer = (await response.json()) as {
       token: string;
@@ -1852,15 +2018,12 @@ describe("a view of an app on a page", () => {
       aud: purchasing.origin,
       sub: buyer.id,
     });
-    expect(events).toEqual([
-      expect.objectContaining({
+    expect(await visited(visit)).toMatchObject([
+      {
+        action: "open_app",
         decision: "allow",
-        reason: JSON.stringify({
-          visit,
-          part: "timeline",
-          permissions: ["see_orders"],
-        }),
-      }),
+        reason: { visit, part: "timeline", permissions: ["see_orders"] },
+      },
     ]);
     const keys = await publishedKeys();
     const verify = appTokenVerifier(new URL(BASE), () => Promise.resolve(keys));

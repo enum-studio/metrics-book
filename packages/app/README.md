@@ -33,9 +33,43 @@ A refusal is JSON with one shape: `{"error", "message", "permission"}`, the last
 
 | `error` | Status | When |
 | --- | --- | --- |
-| `invalid_token` | 401 | No token, or one that is wrong or old |
+| `invalid_token` | 401 | No token, or one that is wrong or old. With a session also a change that names another `Origin` or none |
 | `missing_permission` | 403 | The person does not hold `permission` |
 | `keys_unavailable` | 503 | The public keys of Metrics Book cannot be read. Nobody is let in, and the keys are asked for again after 5 seconds |
+
+### Keep the person signed in
+
+A page sends its token with every call of `mb.fetch`, and that is enough for most apps. Use a session only for an app that draws its pages on its server, or that has a sign-in of its own today: a link, a form, a picture and a download cannot carry a token. An app whose page asks for everything with `mb.fetch` needs none, and there a right that is taken away ends sooner, within 90 seconds instead of two minutes.
+
+Answer one path on the server:
+
+```ts
+const { person, session } = metricsBook({ stack, origin });
+
+if (new URL(request.url).pathname === "/metrics-book/session")
+  return session(request);
+
+const who = await person(request); // the token, or the cookie: nothing else changes
+```
+
+And start it in the page, before it shows anything:
+
+```ts
+const mb = connect({ stack: "https://metrics.example.com" });
+const { held } = await mb.session("/metrics-book/session").ready;
+document.body.hidden = false; // the server sends <body hidden>
+```
+
+The cookie `__Host-mb_app` is the newest token itself, so you keep no secret and no store. The page trades a new one every 45 seconds while it is open and in use. The person's permissions are always those of the newest token. The session ends within two minutes of the last one. It ends at once when the person signs out of Metrics Book, and at the next trade when they lose the app, are suspended or signed out elsewhere.
+
+- **Show nothing before `ready`.** The first page of a visit is drawn for nobody, so it is loaded again once when the cookie holds. A page drawn for the person who used this browser a minute ago is loaded again too. Send your pages with `Cache-Control: no-store`, so none is kept for the next person.
+- **`held` is false where the browser keeps no cookie in a frame.** Then go on with `mb.fetch`, which always sends the token.
+- **Anything but GET and HEAD needs the page's own `Origin`** when it comes with the cookie. Browsers send it with `fetch` and with forms. A page with `Referrer-Policy: no-referrer` sends `null` with a form, which is refused. Pass the whole request to `person`: with its headers alone it counts as a change.
+- **Change nothing on a GET.** A page of another host of your domain can make the browser send one with the cookie.
+- **Numbers need a new token.** `numbers.for(who)` reads with a token of the last minute, and the cookie's is often older: `ReadRefused` with `app_token_refused`. Ask for numbers in a call of `mb.fetch`.
+- **A view on a page has no session.** Its token is for that one view: use `mb.fetch` there.
+
+A token in the header always wins over the cookie. A request that brings the two of different people is refused.
 
 ### Columns on a page of the project
 
@@ -219,7 +253,8 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.action(name, {key, fields})` | Runs a listed action on one object, on the person's own press. Without `key` for one that starts from nothing |
 | `mb.sent(id)` | Where the send stands that `mb.action` answered, and what it gave back |
 | `mb.token()` | The token itself, for a call `mb.fetch` cannot make |
-| `mb.on(name, listener)` | Later changes of `theme`, `path` and `permissions`. Returns the function that stops it |
+| `mb.session(path)` | Keeps the person signed in with a cookie, for an app that draws its pages on its server ([above](#keep-the-person-signed-in)). `ready` says whether this browser keeps it |
+| `mb.on(name, listener)` | Later changes of `theme`, `path` and `permissions`, and `ended` when the person signs out or may no longer open the app. Returns the function that stops it |
 
 `labels` has each permission in the words of the app's file. A server's refusal names the permission as `edit_orders`: show the person `labels[body.permission]`, which they can ask an administrator for.
 
@@ -232,6 +267,7 @@ A refused call throws `CallRefused` with a `message` and a stable `code`:
 | `forbidden` | Not declared in the app's file, a wrong argument, or no press of the person's where one is needed |
 | `too_many_calls`, `rate_limited` | Too many calls at once, or tokens in this minute |
 | `app_changed` | Someone else signed in, or the app moved. Metrics Book loads the page again |
+| `ended`, `other_person` | For `session`: the person signed out while it started, or the page is still drawn for someone else after it was loaded again |
 | `app_not_found`, `unauthorized` | For a token: the person may no longer open the app, or is signed out |
 | `unauthenticated`, `query_failed` | For records: the person is signed out, or the read was refused |
 | `app_read_not_found`, `invalid_body`, `forbidden`, `rate_limited`, `unavailable` | For `read`: the file names no such read or the person lacks its permission, or the API's own refusal with its message |
@@ -278,7 +314,7 @@ await mb.height(Math.ceil(document.body.getBoundingClientRect().height));
 
 ## In another language
 
-`@metrics-book/app/vectors.json` holds public keys and tokens: some to accept and many to refuse, such as an expired one, one for another app and one with `alg: none`. Run your own check against it. Each token is its three `parts` joined with a dot. The guide shows the whole check in Python.
+`@metrics-book/app/vectors.json` holds public keys and tokens: some to accept and many to refuse, such as an expired one, one for another app and one with `alg: none`. Run your own check against it. Each token is its three `parts` joined with a dot. `cookies` is for an app that keeps a session: each is one request, with the clock it is judged by. The guide shows the whole check in Python.
 
 ## In the Metrics Book repository
 

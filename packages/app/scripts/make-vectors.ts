@@ -140,9 +140,77 @@ const vectors = [
   refused("an email address that is no text", { claims: { email: 7 } }),
 ];
 
+// The same tokens as the cookie of an app with a session of its own. There the
+// age counts, so each says what the clock of the check has to say.
+const made = claims.iat;
+const minute = { exp: made + 60 };
+type Sent = {
+  /** Seconds since the token was made. */
+  age?: number;
+  method?: string;
+  origin?: string | null;
+  claims?: Record<string, unknown>;
+  /** The person of a token in the Authorization header beside the cookie. */
+  beside?: string;
+};
+const cookie = (
+  name: string,
+  valid: boolean,
+  { age = 0, method = "GET", origin: from = null, claims: more, beside }: Sent,
+) => ({
+  name,
+  valid,
+  now: made + age,
+  method,
+  origin: from,
+  cookie: parts({ claims: { ...minute, ...more } }),
+  ...(beside !== undefined && {
+    authorization: parts({ claims: { ...minute, sub: beside } }),
+  }),
+});
+const cookies = [
+  cookie("a read, just made", true, {}),
+  cookie("a read, 119 seconds old", true, { age: 119 }),
+  cookie("a read, 120 seconds old", false, { age: 120 }),
+  cookie("120 seconds old, and says it lives until 2100", false, {
+    age: 120,
+    claims: { exp: claims.exp },
+  }),
+  cookie("made 31 seconds from now", false, { age: -31 }),
+  cookie("a change from the app's own page", true, { method: "POST", origin }),
+  cookie("a change that names no Origin", false, { method: "POST" }),
+  cookie("a change from a sibling host", false, {
+    method: "POST",
+    origin: "https://other.example.com",
+  }),
+  cookie("a change from Metrics Book's own page", false, {
+    method: "DELETE",
+    origin: stack,
+  }),
+  cookie("a change from an opaque origin", false, {
+    method: "PUT",
+    origin: "null",
+  }),
+  cookie("a read by a page of a sibling host", false, {
+    origin: "https://other.example.com",
+  }),
+  cookie("the token of a part", false, { claims: { use: "part:on_order" } }),
+  cookie("made for another app", false, {
+    claims: { aud: "https://other.example.com" },
+  }),
+  cookie("from another issuer", false, {
+    claims: { iss: "https://metrics.example.org" },
+  }),
+  cookie("beside a token of the same person", true, {
+    method: "POST",
+    beside: claims.sub,
+  }),
+  cookie("beside a token of another person", false, { beside: "person-2" }),
+];
+
 const file = {
   about:
-    "Tokens to run a check against, in any language. Test data: the keys were made for this file and thrown away, and no Metrics Book uses them. A token is its three parts joined with a dot. Serve or load keys, check each token for this stack and origin, and accept exactly those marked valid.",
+    "Tokens to run a check against, in any language. Test data: the keys were made for this file and thrown away, and no Metrics Book uses them. A token is its three parts joined with a dot. Serve or load keys, check each token for this stack and origin, and accept exactly those marked valid. cookies is for an app that keeps a session: each is one request with the token in the cookie __Host-mb_app. Set the clock to now, and take the request exactly where it is marked valid.",
   contract,
   stack,
   origin,
@@ -152,6 +220,7 @@ const file = {
     ],
   },
   vectors,
+  cookies,
 };
 writeFileSync(
   fileURLToPath(new URL("../vectors.json", import.meta.url)),

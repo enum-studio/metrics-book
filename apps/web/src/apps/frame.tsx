@@ -14,6 +14,7 @@ import { answeredFor, appCalls, type AppSend } from "./calls";
 import type { ShellApp } from "./contract";
 import { appGate, type Stopped } from "./gate";
 import { framesBlocked, reloadOnce } from "./policy";
+import { onSigningOut } from "./signing-out";
 import { tokenCall, type TokenFailure } from "./token";
 
 /** A page that is quick to answer never flashes a loading line. */
@@ -222,6 +223,14 @@ export function useBridgedFrame(
     };
   }, [app, wire]);
 
+  useEffect(
+    () =>
+      onSigningOut(() => {
+        bridge.current?.send("ended", true);
+      }),
+    [],
+  );
+
   useEffect(() => {
     if (phase !== "waiting") return;
     const timer = setTimeout(() => {
@@ -315,6 +324,8 @@ export function AppFrame({
     // Paused or gone: nothing more is answered, the frame goes and the menu is
     // read again, which says why.
     const gate = appGate(app.name, answeredFor(person), (why) => {
+      // Said over the port before it closes, for what the app keeps by itself.
+      send("ended", true);
       channel.bridge.current?.close();
       tell().onStopped(why);
     });

@@ -137,6 +137,8 @@ def run(context: JobContext) -> None:
                         "--exclude-table-data=action_send_row",
                         # What a handler keeps between two runs goes with it too.
                         "--exclude-table-data=action_send_wait",
+                        # An opening of an app is over long before a restore.
+                        "--exclude-table-data=app_visit",
                         "--exclude-table-data=compiled_sql",
                         "--exclude-table-data=kept_answer",
                         "--exclude-table-data=secret_report",
