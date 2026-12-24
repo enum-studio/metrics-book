@@ -40,8 +40,9 @@ PREVIEW_SECONDS = 600
 # A font any browser reads, for the family whose second source loads.
 FONT = CORE_ROOT / "examples/ecommerce/brand/fonts/figtree-400.woff2"
 # How long a browser is watched, and the switch both watched runs add: with
-# Chromium's local network checks on, gathering on our test container did not end
-# with the WebRTC switches either, so the two runs could not be told apart.
+# Chromium's local network checks on, gathering on our test container had not ended
+# after 3 s with the WebRTC switches either, so the two runs could not be told
+# apart. It takes the place of Playwright's own --disable-features list, in both.
 WATCHED_SECONDS = 10
 NO_LOCAL_CHECKS = (
     "--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebRTC"

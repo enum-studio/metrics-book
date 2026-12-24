@@ -15424,8 +15424,9 @@ nothing. The preview job and its sealed browser take no part and gain no network
   test container Chromium sends no WebRTC packet either way, most likely because it may
   not open the netlink socket it lists networks with, so there the proof is that the
   browser has nothing to gather with our switches. That they hold a packet back is shown
-  only where the run without them sends one; the test says which proof a host gave.
-  Both runs have Chromium's local network checks off, so what is proven is the switches.
+  only where the run without them sends one; the test warns where gathering alone is
+  the proof. Both runs have Chromium's local network checks off, so what is proven is
+  the switches. The preview itself leaves those checks on.
 - **The session.** It signs in through the dev sign-in, which only a development stack
   has, as the dev admin, or with `--role` as a dev person whom an assignment already gives
   that role. It reads the assignments as the dev admin and changes none. The session
