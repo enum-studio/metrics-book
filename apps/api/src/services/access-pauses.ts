@@ -220,7 +220,8 @@ export function createPauses(
    * role is asked about as themselves with that role alone, and again with all
    * their roles, since a policy may refuse one of the others. So a role is listed
    * where somebody has the permission through it now, and counted where everyone
-   * who holds it does. A role nobody holds is asked about for a person without
+   * who holds it does. A permission that needs two roles together, and a listed role
+   * with holders past the bound, show without a count. A role nobody holds is asked about for a person without
    * attributes. What this can miss is in docs/decisions/apps.md.
    */
   const readRights = async () => {
@@ -272,19 +273,51 @@ export function createPauses(
     const answers = await inBatches(rows, async ({ role, id, access }) => {
       const person = { id, ...grantShape.parse(access) };
       const alone = await heldBy({ ...person, roles: [role] });
-      if (person.roles.length === 1) return { role, has: [...alone] };
-      const together = whole.get(id) ?? heldBy(person);
-      whole.set(id, together);
-      const all = await together;
-      return { role, has: [...alone].filter((each) => all.has(each)) };
+      let all = alone;
+      if (person.roles.length > 1) {
+        const together = whole.get(id) ?? heldBy(person);
+        whole.set(id, together);
+        all = await together;
+      }
+      return { id, role, roles: person.roles.length, alone, all };
     });
     const people = new Map(rows.map((row) => [row.role, row.people]));
     /** By role, how many of those asked about have each permission through it. */
     const found = new Map<string, Map<string, number>>();
-    for (const { role, has } of answers) {
+    const seen = new Map<string, number>();
+    const byPerson = new Map<string, typeof answers>();
+    for (const answer of answers) {
+      const { id, role, alone, all } = answer;
       const counts = found.get(role) ?? new Map<string, number>();
-      for (const each of has) counts.set(each, (counts.get(each) ?? 0) + 1);
+      for (const each of alone)
+        if (all.has(each)) counts.set(each, (counts.get(each) ?? 0) + 1);
       found.set(role, counts);
+      seen.set(role, (seen.get(role) ?? 0) + 1);
+      byPerson.set(id, [...(byPerson.get(id) ?? []), answer]);
+    }
+    const named = new Map<string, readonly string[]>(
+      apps.flatMap(({ name, permissions }) =>
+        Object.entries(permissions).map(
+          ([permission, { roles }]) =>
+            [`${name}.${permission}`, roles] as const,
+        ),
+      ),
+    );
+    /** By role, what somebody has only with their roles together. */
+    const jointly = new Map<string, Set<string>>();
+    for (const mine of byPerson.values()) {
+      const [first] = mine;
+      // Judged only where every role of theirs was asked about: else one of
+      // the others may give it alone.
+      if (first === undefined || mine.length < first.roles) continue;
+      for (const key of first.all) {
+        if (mine.some(({ alone }) => alone.has(key))) continue;
+        const listed = mine.filter(({ role }) =>
+          named.get(key)?.includes(role),
+        );
+        for (const { role } of listed.length > 0 ? listed : mine)
+          jointly.set(role, (jointly.get(role) ?? new Set()).add(key));
+      }
     }
     await inBatches(
       asked.filter((role) => !people.has(role)),
@@ -309,13 +342,21 @@ export function createPauses(
               writes: writes === true,
               sensitive: sensitive === true,
               roles: asked.flatMap((role) => {
-                const have = found.get(role)?.get(`${name}.${permission}`);
-                if (have === undefined) return [];
+                const key = `${name}.${permission}`;
+                const have = found.get(role)?.get(key);
+                const holders = people.get(role) ?? 0;
+                // Nobody asked about has it through this role, yet somebody may:
+                // with another role of theirs, or past the bound.
+                const unsure =
+                  jointly.get(role)?.has(key) === true ||
+                  (named.get(key)?.includes(role) === true &&
+                    (seen.get(role) ?? 0) < holders);
+                if (have === undefined && !unsure) return [];
                 return [
                   {
                     role,
                     label: headings.get(role) ?? sentence(role),
-                    people: have === (people.get(role) ?? 0) ? have : null,
+                    people: have === holders ? have : null,
                   },
                 ];
               }),

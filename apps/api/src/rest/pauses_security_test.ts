@@ -571,9 +571,15 @@ describe("what people can do in an app whose project has rules of its own", () =
   let policy: ReturnType<typeof startCerbosPolicy>;
   let decides: typeof authorizer;
   // Roles of these tests alone, so nobody signed in above holds one.
-  const [REFUSED, SPLIT, SHUT, FREE] = ["refused", "split", "shut", "free"].map(
-    own,
-  ) as [string, string, string, string];
+  const [REFUSED, SPLIT, SHUT, FREE, HALF, MATE, PAST] = [
+    "refused",
+    "split",
+    "shut",
+    "free",
+    "half",
+    "mate",
+    "past",
+  ].map(own) as [string, string, string, string, string, string, string];
   const app = (permissions: Record<string, string[]>): ProjectApp => ({
     ...purchasing,
     permissions: Object.fromEntries(
@@ -597,6 +603,13 @@ describe("what people can do in an app whose project has rules of its own", () =
         // Whoever holds this role too is refused, whatever else they hold.
         rule("hold", "DENY", "*", `"${CLERK}" in P.roles`),
         rule("hold", "ALLOW", AUDITOR, 'R.attr.permission == "extra"'),
+        rule("hold", "DENY", HALF, `!("${MATE}" in P.roles)`),
+        rule(
+          "hold",
+          "DENY",
+          PAST,
+          'has(P.attr.desk) && "north" in P.attr.desk',
+        ),
       ].join(""),
       "app.yaml": [
         rule("open", "DENY", SHUT, "true"),
@@ -665,6 +678,24 @@ describe("what people can do in an app whose project has rules of its own", () =
     });
     // The shipped policies allow it to nobody.
     expect(await readBy(authorizer, extra)).toMatchObject({ extra: [] });
+  });
+
+  it("keeps a permission that needs two roles together, without a count", async () => {
+    const joint = app({ see: [HALF] });
+    await signIn(built, [HALF, MATE]);
+    expect(await readBy(decides, joint)).toEqual({ see: [[HALF, null]] });
+  });
+
+  it("keeps a listed role whose holders were not all asked about", async () => {
+    await signIn(built, [PAST], { desk: ["north"] });
+    await signIn(built, [PAST], { desk: ["north"] });
+    const past = app({ see: [PAST] });
+    const roles = () => Promise.resolve([]);
+    expect(await readBy(decides, past, { most: 1, roles })).toEqual({
+      see: [[PAST, null]],
+    });
+    // Once everyone is asked, nobody has it.
+    expect(await readBy(decides, past, { roles })).toEqual({ see: [] });
   });
 
   it("asks about no more people than its bound, and then gives no count", async () => {
