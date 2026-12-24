@@ -331,9 +331,9 @@ def run_handler(
         # Only a handler that ended itself can say how a written thing stands. Where
         # it wrote nothing, or every write was refused, there is nothing to look for.
         if wrote:
-            return HandlerEnding(
-                "unknown", cause, "sender_failed", calls=tuple(calls), **more
-            )
+            # One look too many keeps its reason: that it wrote is kept with the send.
+            said: Reason = "wait_over" if reason == "wait_over" else "sender_failed"
+            return HandlerEnding("unknown", cause, said, calls=tuple(calls), **more)
         return HandlerEnding(
             "failed",
             cause,
@@ -531,8 +531,10 @@ def _asked_again(
     if (
         declared.waits is None
         or type(after) is not int
-        or not declared.waits.pause_seconds <= after <= declared.waits.total_seconds
+        or not declared.waits.pause_seconds <= after < declared.waits.total_seconds
         or not isinstance(state, dict)
+        # Empty is how a handler knows its first run, so it would start over.
+        or not state
     ):
         return None
     try:

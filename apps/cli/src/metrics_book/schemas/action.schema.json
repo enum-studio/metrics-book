@@ -394,13 +394,13 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["pause_seconds", "wakes"],
-      "suggestion": "waits: {pause_seconds: 30, wakes: 20}",
+      "suggestion": "waits: {pause_seconds: 10, wakes: 20}",
       "properties": {
         "pause_seconds": {
-          "description": "The shortest wait the handler may ask for.",
+          "description": "The shortest wait the handler may ask for, below total_seconds.",
           "type": "integer",
           "minimum": 5,
-          "maximum": 3600
+          "maximum": 3599
         },
         "wakes": {
           "description": "How often it is run again, at most.",
@@ -411,7 +411,7 @@
         "total_seconds": {
           "description": "From the start of the first run: no run begins later than this. One hour at most.",
           "type": "integer",
-          "minimum": 5,
+          "minimum": 6,
           "maximum": 3600,
           "default": 600
         }

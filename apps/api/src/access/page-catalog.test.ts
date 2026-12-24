@@ -428,6 +428,8 @@ it("serves every kind of action, with what it does and may call", () => {
         { wakes: 61 },
         { total_seconds: 3601 },
         { pause_seconds: 700, total_seconds: 600 },
+        { pause_seconds: 600, total_seconds: 600 },
+        { pause_seconds: 3600 },
       ].map((other) => ({
         ...base,
         ...leaves,

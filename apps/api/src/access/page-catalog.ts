@@ -1447,9 +1447,9 @@ export const declaredAction = action.extend({
   /** How its handler may be run again later: read by the sender, not here. */
   waits: z
     .strictObject({
-      pause_seconds: z.number().int().min(5).max(3600),
+      pause_seconds: z.number().int().min(5).max(3599),
       wakes: z.number().int().min(1).max(60),
-      total_seconds: z.number().int().min(5).max(3600),
+      total_seconds: z.number().int().min(6).max(3600),
     })
     .optional(),
   /** What a queued run of the handler is bound to, in place of the operation's. */
@@ -1605,7 +1605,7 @@ const catalog = z
         .refine(
           ({ waits, target }) =>
             waits === undefined ||
-            ("handler" in target && waits.pause_seconds <= waits.total_seconds),
+            ("handler" in target && waits.pause_seconds < waits.total_seconds),
           "waits is what a handler may ask for, and one pause fits its time",
         )
         .refine(({ decide_on, fields }) => {

@@ -117,13 +117,14 @@ class Action:
         """End this run and be run again in `after` seconds, with `action.state`."""
         if self._waits is None:
             raise HandlerError(
-                "The action's file allows no wait. Add waits: {pause_seconds: 30, "
+                "The action's file allows no wait. Add waits: {pause_seconds: 10, "
                 "wakes: 20} to it"
             )
         least, most = self._waits["pause_seconds"], self._waits["total_seconds"]
-        if type(after) is not int or not least <= after <= most:
+        if type(after) is not int or not least <= after < most:
             raise HandlerError(
-                f"action.again waits a whole number of seconds from {least} to {most}, "
+                f"action.again waits a whole number of seconds from {least} to "
+                f"{most - 1}, "
                 f"as waits in the action's file says, and not {after!r}"
             )
         try:

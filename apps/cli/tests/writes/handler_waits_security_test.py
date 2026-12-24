@@ -31,8 +31,9 @@ def test_a_first_run_has_no_state_and_every_run_the_same_chain() -> None:
     ("waits", "given", "said"),
     [
         (None, {"after": 5, "state": {"job": 1}}, "allows no wait. Add waits"),
-        (WAITS, {"after": 4, "state": {"job": 1}}, "from 5 to 600"),
-        (WAITS, {"after": 601, "state": {"job": 1}}, "from 5 to 600"),
+        (WAITS, {"after": 4, "state": {"job": 1}}, "from 5 to 599"),
+        (WAITS, {"after": 600, "state": {"job": 1}}, "from 5 to 599"),
+        (WAITS, {"after": 601, "state": {"job": 1}}, "from 5 to 599"),
         (WAITS, {"after": 5.5, "state": {"job": 1}}, "whole number"),
         (WAITS, {"after": True, "state": {"job": 1}}, "whole number"),
         # The next run would take itself for the first and write once more.
@@ -61,6 +62,8 @@ def test_a_wait_the_file_does_not_allow_is_refused_in_words(
         {**WAITS, "wakes": 61},
         {**WAITS, "wakes": 0},
         {**WAITS, "total_seconds": 3601},
+        {**WAITS, "pause_seconds": 3600},
+        {**WAITS, "total_seconds": 5},
         {**WAITS, "state": 1},
     ],
 )
@@ -117,6 +120,12 @@ def test_the_shortest_wait_fits_in_the_whole_time(declared: Path) -> None:
     [problem] = found(declared)
     assert (problem.code, str(problem.value)) == ("actions.invalid", "700")
     assert problem.suggestion == "total_seconds: 1400"
+    # As long as the whole time is never woken either.
+    handler_action(
+        declared, "return action.done()", waits={"pause_seconds": 600, "wakes": 1}
+    )
+    [problem] = found(declared)
+    assert problem.suggestion == "total_seconds: 1200"
 
 
 def test_a_change_of_the_waits_binds_a_queued_send_anew(declared: Path) -> None:

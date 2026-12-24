@@ -505,8 +505,10 @@ waits until the api has asked again with the person's roles, their assigned valu
 row as they are by then. A limit that was lowered since the press ends it too, and a raised
 one does not. If it is no longer allowed, the send fails as `access_changed`.
 When nobody can say, because the warehouse or Cerbos does not answer, it is asked again
-until the send is ten minutes old (`grant_expired`). Every send ends so, with `policy` or
-without, when it is still waiting ten minutes after the press.
+until the send is ten minutes old (`grant_expired`). A send that has not run yet ends so, with
+`policy` or without, when it is still waiting ten minutes after the press. One whose handler
+waits (`action.again`) is asked again before every run, until its `total_seconds` are over
+(`wait_over`).
 While the app or a connection of the action is paused, a press is refused (`actions.paused`)
 and a send that waited ends as `paused`, with nothing sent: `mb help connections` and
 `mb help apps`.
@@ -978,6 +980,7 @@ def run(action, call):
         made = call("create_label", json={"order": action.entity_key})
         if not made.ok:
             return action.fail("The carrier did not take the order.")
+        action.step("Wait for the label")
         return action.again(after=10, state={"job": made.json["id"]})
 
     action.step("Wait for the label")
@@ -987,11 +990,14 @@ def run(action, call):
     return action.again(after=30, state=action.state)
 ```
 
+Name the step it waits in before you call `again`, and name it first in the next run: a step
+named last before `again` and first in the next run goes on, and counts once.
+
 | `waits` | What it is | Bounds |
 |---|---|---|
-| `pause_seconds` | the shortest wait `after` may ask for | 5 to 3600 |
+| `pause_seconds` | the shortest wait `after` may ask for | 5 to 3599, below `total_seconds` |
 | `wakes` | how often the handler is run again, at most | 1 to 60 |
-| `total_seconds` | from the start of the first run: no run begins later. Left out, 600 | up to 3600 |
+| `total_seconds` | from the start of the first run: no run begins later. Left out, 600. `after` is below it | 6 to 3600 |
 
 - **Nothing is held while it waits**, neither a process nor its place among the sends. It also
   survives a restart. When its time comes it queues like any other send, so it is woken at
@@ -1019,7 +1025,7 @@ A send that waits can end without another run, and the person reads why:
 |---|---|
 | `connection_changed` | "The action changed while it waited.": a deployment changed its file, its handler or its connection |
 | `paused` | "Shop was paused." |
-| `access_changed` | "You no longer have access.", also where the action's policy says no to the row as it is now |
+| `access_changed` | "It is no longer allowed.": the person lost access, or the action's policy says no to the row as it is now |
 | `wait_over` | "It was not ready in the time the action gives it." |
 
 Over it stands "Only part of it was done" where an earlier run wrote something, and "Nothing was
@@ -1071,8 +1077,8 @@ counts as a call that may have written.
 | `request_bytes` | 32768 | 1048576 |
 
 One send or handler runs at a time, for everyone, so keep a handler short. A send behind
-it stays pending, and the person sees "Sending". A send still waiting ten minutes after the
-press ends as `grant_expired`: the person reads "Nothing was done" and "Nothing was sent: it
+it stays pending, and the person sees "Sending". A send that has not run yet and is still
+waiting ten minutes after the press ends as `grant_expired`: the person reads "Nothing was done" and "Nothing was sent: it
 waited too long for the sender.", what it held of a total is given back, and they may press
 again. The default `timeout_seconds` of 600 is those same ten minutes, so set it as low as
 the work allows. A sync does not wait for a handler, nor a handler for a sync, so both may
@@ -1128,6 +1134,8 @@ a clock of its own. `responses` are those of the first run, and `wakes` has one 
   expect:
     requests: [{operation: create_label, json: {order: "1042"}}]
     waits: [10, 30]
+    # Each run names its steps again, so the step it waits in is listed at each.
+    steps: [Ask for the label, Wait for the label, Wait for the label, Wait for the label]
     result: {tracking: T-1}
 - name: the carrier is paused while it waits
   entity_key: "1042"
@@ -1144,8 +1152,9 @@ a clock of its own. `responses` are those of the first run, and `wakes` has one 
 - A test names every wake the handler comes to, and none more. `waits` under `expect` holds the
   seconds of each `action.again`. Left out, the test asks nothing of them. The answer of
   `mb actions test` lists them as `waits`.
-- `mb check` also gives every call of every run a lost answer, an error and nonsense, as it does
-  for a handler that never waits.
+- `mb check` also makes faults: a lost answer, an error and nonsense. In a test of up to 5 wakes
+  every call of every run gets them, as for a handler that never waits. In a longer one only the
+  first and the last call of each operation do.
 
 `responses` are in the order the handler calls. `requests` may leave out a call that only
 reads, and names every one that writes. `entity_key` and `person: {id, email, roles}`

@@ -1077,13 +1077,13 @@ def check_writes(
                 f"timeout_seconds: {limits.call_seconds + 5}",
             )
         waits = ActionWaits.of(d.document)
-        if waits is not None and waits.pause_seconds > waits.total_seconds:
+        if waits is not None and waits.pause_seconds >= waits.total_seconds:
             refuse(
                 d,
                 "invalid",
                 "waits.pause_seconds",
                 waits.pause_seconds,
-                f"The shortest wait fits in total_seconds, which is "
+                f"The shortest wait is below total_seconds, which is "
                 f"{waits.total_seconds}"
                 + ("" if "total_seconds" in d.document["waits"] else " unless given"),
                 f"total_seconds: {min(3600, waits.pause_seconds * 2)}",
@@ -1116,7 +1116,13 @@ def check_writes(
             action_connections(d.document),
             action_uses(d.document),
             action_steps(d.document),
-            None if waits is None else (waits.pause_seconds, waits.total_seconds),
+            # Where the two do not fit, which is refused above, the fix stands.
+            None
+            if waits is None
+            else (
+                waits.pause_seconds,
+                max(waits.total_seconds, waits.pause_seconds + 1),
+            ),
         ):
             found.append(
                 Problem(

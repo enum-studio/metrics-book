@@ -220,12 +220,14 @@ def handler_problems(
                     line,
                     "action.again",
                     "A handler is run again only where its action's file allows it",
-                    "Add waits: {pause_seconds: 30, wakes: 20} to the action's file: "
+                    "Add waits: {pause_seconds: 10, wakes: 20} to the action's file: "
                     "the shortest wait, and how often at most.",
                 )
             )
             continue
-        least, most = pauses
+        least, total = pauses
+        # A wait as long as the whole time is never woken.
+        most = total - 1
         found += [
             HandlerProblem(
                 "handler_wait_undeclared",

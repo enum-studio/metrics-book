@@ -55,6 +55,8 @@ from metrics_book.secrets.redact import written_redactor
 PEOPLE = "tests/people.yml"
 # Every answer is there at once, so a handler that takes this long hangs.
 TEST_SECONDS = 20
+# With more wakes than this, only the first and last call of an operation get faults.
+_ALL_CALLS_WAKES = 5
 # What a test may say happened while the action waited, as the person is told of it.
 _MEANWHILE = {
     "access_lost": "The person no longer has access",
@@ -646,7 +648,17 @@ def _unwritten(
         ("an error from", Reply(500, json.dumps({"error": MADE_UP_SECRET}))),
         ("nonsense from", Reply(200, f"<p>{MADE_UP_SECRET}</p>")),
     )
-    for number, call in enumerate(calls):
+    tried = list(enumerate(calls))
+    if len(case.get("wakes", ())) > _ALL_CALLS_WAKES:
+        # Each fault is every run again, so in a long wait not every call gets one.
+        first: dict[str, int] = {}
+        last: dict[str, int] = {}
+        for number, call in tried:
+            first.setdefault(call.name, number)
+            last[call.name] = number
+        picked = {*first.values(), *last.values()}
+        tried = [each for each in tried if each[0] in picked]
+    for number, call in tried:
         # A call that only reads may be lost, and nothing was written.
         writes = not (call.operation.reads or declared.reads_only)
         for what, reply in ((lost,) if writes else ()) + wrong:

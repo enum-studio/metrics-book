@@ -297,7 +297,7 @@ LOOKS = ASKS_ON.format(operation="find", path="")
 @pytest.mark.parametrize(
     ("body", "ends", "wrote"),
     [
-        (WRITES, ("failed", "sender_failed"), True),
+        (WRITES, ("failed", "wait_over"), True),
         (LOOKS, ("failed", "wait_over"), False),
     ],
 )
@@ -408,7 +408,7 @@ def test_a_stack_that_was_down_wakes_late_and_ends_after_the_whole_time(
     late, over, waits = (queued(connection, root) for _ in range(3))
     for send_id in (late, over):
         assert run(connection, root, send_id)
-    woken(connection, late, 590)
+    woken(connection, late, 500)
     assert run(connection, root, late)
     # The time its action gives the whole of it has passed.
     later(connection, over, 601)
@@ -633,6 +633,7 @@ def test_only_the_sender_keeps_and_reads_a_state_and_it_is_small_json(
     for at, wrong in (
         (1, 4),
         (1, None),
+        (1, 600),
         (2, 3601),
         (2, 4),
         (3, 0),
@@ -647,6 +648,15 @@ def test_only_the_sender_keeps_and_reads_a_state_and_it_is_small_json(
         with pytest.raises(psycopg.errors.IntegrityError):
             connection.execute(wait, given)
     assert stands(connection, send_id) == ("sending", None, 0)
+    # Too late for even a first wait: what the run may have written counts all the same.
+    started = "update action_send set started_at=clock_timestamp()-%s::interval"
+    connection.execute(started, ("1 hour",))
+    assert connection.execute(wait, (*good[:5], True, good[6])).fetchone() == (None,)
+    assert one(
+        connection, "select status,waits,wrote from action_send where id=%s", send_id
+    ) == ("sending", 0, True)
+    connection.execute(started, ("1 second",))
+    connection.execute("update action_send set wrote=false")
     connection.execute(wait, good)
     assert stands(connection, send_id) == ("waiting", None, 1)
     # Nothing outside its own table holds a word of it.
@@ -686,12 +696,14 @@ def test_the_state_is_in_no_log_line(
 @pytest.mark.parametrize(
     "said",
     [
-        {"after": 4, "state": {}},
-        {"after": True, "state": {}},
-        {"after": 601, "state": {}},
+        {"after": 4, "state": {"job": 1}},
+        {"after": True, "state": {"job": 1}},
+        {"after": 600, "state": {"job": 1}},
+        {"after": 601, "state": {"job": 1}},
+        {"after": 5, "state": {}},
         {"after": 5, "state": []},
         {"after": 5, "state": {"x": "y" * 8192}},
-        {"after": 5, "state": {}, "send_id": "another"},
+        {"after": 5, "state": {"job": 1}, "send_id": "another"},
         {"after": 5},
     ],
 )
