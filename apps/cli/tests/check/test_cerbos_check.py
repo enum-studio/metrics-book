@@ -13,6 +13,7 @@ import testkit
 import yaml
 from testkit.cerbos import Cerbos
 
+from metrics_book import demo_app
 from metrics_book.checks.cerbos import CERBOS_CONFIG, main
 from metrics_book.checks.changes import all_files
 from metrics_book.checks.registry import checks_for, invocations
@@ -48,6 +49,22 @@ def test_policies_that_compile_and_pass_their_tests_pass_with_no_output(
     project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert check(capsys, DATASET_POLICY, "access/assignments.yml") == (0, "")
+
+
+def test_the_guest_policies_of_the_demo_pass_their_own_suite(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files = [relative for relative in demo_app.FILES if relative.startswith("access/")]
+    for relative in files:
+        (project / relative).write_bytes(demo_app.demo_app_files()[relative])
+    assert check(capsys, *files) == (0, "")
+
+    # The suite says who holds nothing: opened to a person, it fails.
+    policy = project / "access/policies/app_permission_guest.yaml"
+    replace(policy, 'principal_kind == "anonymous"', 'principal_kind != ""')
+    code, said = check(capsys, *files)
+    assert code == 4
+    assert "AppGuests" in said
 
 
 def test_shipped_policy_and_example_do_not_name_export_or_exporter() -> None:
