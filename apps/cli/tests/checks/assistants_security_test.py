@@ -131,6 +131,8 @@ def test_a_name_kept_in_a_variable_is_read(sample_project: Path) -> None:
         deny('R.attr.kind == "dataset" && R.attr.name == "ecommerce_sales"'),
         deny('R.attr.name == "ecommerce_sales"'),
         deny('R.attr.app == "payroll"', "look, ask"),
+        deny('R.attr.action == "remove_order"', "look, ask"),
+        deny('R.attr.kind == "record_type" && R.attr.name == "budget"', "ask"),
         # Who owns a metric is a change to it, and no number.
         deny(NAMED.format("total_net_sales_excl_vat"), "ask"),
         "    - {actions: [ask], effect: EFFECT_DENY, roles: ['*'], condition: "
