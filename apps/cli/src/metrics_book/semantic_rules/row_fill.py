@@ -216,6 +216,10 @@ def fill_problems(
     return found
 
 
+def _live(ref: str) -> str:
+    return f"{ref} is a live column, which an app answers, not the row"
+
+
 def _field_problem(
     action: str,
     definition: Mapping[str, Any],
@@ -260,6 +264,9 @@ def _field_problem(
             return (f"{ref} is a change column, which no field starts from", another)
         if in_full(ref) == in_full(rows):
             return (f"{ref} is the row's key, which the action sends already", drop)
+        # The check has moved the table's live columns out of `columns` by now.
+        if any(entry.get("column") == ref for entry in inputs.get("live") or ()):
+            return (_live(ref), another)
         return (f"{ref} is no column of this table", another)
     if len(matches) > 1:
         return (f"{ref} names more than one column of this table", another)
@@ -267,7 +274,7 @@ def _field_problem(
     if shape == "record":
         return (f"{ref} is a record column, which holds records, not a value", another)
     if shape == "live":
-        return (f"{ref} is a live column, which an app answers, not the row", another)
+        return (_live(ref), another)
     if "where" in entry:
         return (f"{ref} is limited by where, so it is no plain column", another)
     if shape == "dimension" and in_full(name) == in_full(rows):
