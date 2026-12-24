@@ -6,13 +6,10 @@ import { ChoicesField } from "./choices-field";
 import type { Action } from "./data";
 import { isWord } from "./action-limits";
 import { isLongText, LongText, ShortText } from "./long-text";
-import { PickList } from "./pick-list";
+import { LIST_FROM, PickList } from "./pick-list";
 import { RowField } from "./row-field";
 
 type Field = Action["fields"][number];
-
-/** More choices than this are searched in a list instead of opened in a select. */
-const LIST_FROM = 7;
 
 /** A field's current value for its input: text, a number when numbers count, else empty. */
 export function textOf(value: unknown, numbers: boolean): string {
@@ -25,12 +22,17 @@ export function textOf(value: unknown, numbers: boolean): string {
 export function fieldValues(
   fields: readonly Field[],
   data: FormData,
-): Record<string, string | number | boolean> {
-  const values: Record<string, string | number | boolean> = {};
+): Record<string, string | number | boolean | string[]> {
+  const values: Record<string, string | number | boolean | string[]> = {};
   for (const field of fields) {
     const value = data.get(field.name);
     if (field.type === "bool") values[field.name] = data.has(field.name);
-    else if (typeof value === "string" && value !== "")
+    else if (field.type === "list") {
+      const chosen = data
+        .getAll(field.name)
+        .filter((each) => typeof each === "string");
+      if (chosen.length > 0) values[field.name] = chosen;
+    } else if (typeof value === "string" && value !== "")
       values[field.name] =
         field.type === "number"
           ? Number(value)
@@ -108,6 +110,21 @@ export function ActionField({
       >
         {refused}
       </ChoicesField>
+    );
+  if (field.type === "list")
+    return (
+      <PickList
+        name={field.name}
+        legend={legend}
+        multiple={{ min: field.min ?? 0, max: field.max }}
+        required={field.required}
+        picks={(field.options ?? []).map((value) => ({
+          value,
+          label: sentence(value),
+        }))}
+      >
+        {refused}
+      </PickList>
     );
   if (field.type === "choice" && (field.options?.length ?? 0) > LIST_FROM)
     return (

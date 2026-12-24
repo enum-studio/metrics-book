@@ -15,6 +15,9 @@ function saidValue(
   if (typeof value === "number") return figure(value, unit);
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (value === "") return "(empty)";
+  // Several choices are written as one text, with commas.
+  if (Array.isArray(value) && value.every((each) => typeof each === "string"))
+    return spelled(value.map((each) => sentence(each)).join(", "), true);
   if (typeof value !== "string") return spelled(JSON.stringify(value), true);
   // Marks that draw nothing or turn the text around are written out.
   return spelled(type === "choice" ? sentence(value) : value, true);

@@ -875,6 +875,8 @@ export function ActionDrawer({
               // Whether anything stands under the field to describe it.
               const noted =
                 !unanswered &&
+                // Where nothing may be sent, the api's sentence stands alone.
+                refused === undefined &&
                 (limitsUnread ||
                   tightest(limit) !== undefined ||
                   (alone && known?.more_rules === true));

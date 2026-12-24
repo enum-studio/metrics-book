@@ -124,6 +124,11 @@ export function ChoicesField({
       name={field.name}
       legend={legend}
       required={field.required}
+      multiple={
+        field.type === "list"
+          ? { min: field.min ?? 0, max: field.max }
+          : undefined
+      }
       picks={choices.data ?? []}
       status={
         choices.isFetching ? (

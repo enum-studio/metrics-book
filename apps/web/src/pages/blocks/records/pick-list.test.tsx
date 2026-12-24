@@ -47,3 +47,59 @@ it("draws the most it shows, and keeps the picked one through a search", () => {
 
   expect(new FormData(host).get("warehouse")).toBe("id-57");
 });
+
+const boxes = () => [
+  ...host.querySelectorAll<HTMLInputElement>("input[type=checkbox]"),
+];
+
+it("ticks several of a short list with no search, up to the most it takes", () => {
+  act(() => {
+    root.render(
+      <PickList
+        name="days"
+        legend="Days"
+        picks={picks.slice(0, 3)}
+        required
+        multiple={{ min: 1, max: 2 }}
+      />,
+    );
+  });
+  expect(host.querySelector("input[type=search]")).toBeNull();
+  expect(boxes().map((box) => box.required)).toEqual([true, true, true]);
+
+  act(() => {
+    boxes()[2]?.click();
+  });
+  act(() => {
+    boxes()[0]?.click();
+  });
+
+  expect(new FormData(host).getAll("days")).toEqual(["id-0", "id-2"]);
+  expect(boxes().map((box) => box.disabled)).toEqual([false, true, false]);
+  expect(boxes().some((box) => box.required)).toBe(false);
+  expect(host.textContent).toContain("Pick up to 2.");
+});
+
+it("keeps what is ticked of a long list through a search", () => {
+  act(() => {
+    root.render(
+      <PickList
+        name="days"
+        legend="Days"
+        picks={picks}
+        multiple={{ min: 0 }}
+      />,
+    );
+  });
+  search("Warehouse 57");
+  act(() => {
+    boxes()[0]?.click();
+  });
+  search("Warehouse 3");
+  act(() => {
+    boxes()[1]?.click();
+  });
+  search("Warehouse 9");
+
+  expect(new FormData(host).getAll("days")).toEqual(["id-57", "id-3"]);
+});

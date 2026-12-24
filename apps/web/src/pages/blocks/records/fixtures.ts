@@ -1,7 +1,7 @@
 import type { Action } from "./data";
 type Field = Action["fields"][number];
-/** Fields a record type can hold too: a record type has no row field. */
-type Recorded = Field & { type: Exclude<Field["type"], "row"> };
+/** Fields a record type can hold too: it has no row and no list field. */
+type Recorded = Field & { type: Exclude<Field["type"], "row" | "list"> };
 export const ACTION: Action & { fields: Recorded[] } = {
   roles: ["viewer"],
   name: "add_note",
