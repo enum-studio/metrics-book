@@ -15180,9 +15180,11 @@ proxy, and refuses a `PUBLIC_BASE_URL` that is not on this machine. The person i
 (`mb-apps-try`). Neither the key nor a signature is in its output, also where the app's
 answer repeats one. Whoever can read `.env.local` can sign for that local app without it.
 
-A development stack (a loopback `PUBLIC_BASE_URL`) with no `SYNC_GRANT_DATABASE_URL`, no
-sync and no notification starts its jobs worker with no sender, so nothing an action sends
-leaves it. Every other stack is held to the sender's startup checks.
+A development stack with no `SYNC_GRANT_DATABASE_URL`, no sync and no notification starts
+its jobs worker with no sender, so nothing an action sends leaves it. It is one only with
+both a loopback `PUBLIC_BASE_URL` and `MB_DEV_STACK=1`, which the dev overlay of `mb dev up`
+alone sets: a deployed stack may have a loopback address, behind a tunnel. Every other
+stack is held to the sender's startup checks.
 
 Proof: `services/app-actions_security_test.ts`, `access/page-catalog.test.ts`,
 `app_action_security_test.py` and `test_apps_try_security.py` (CLI),

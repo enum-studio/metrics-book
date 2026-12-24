@@ -37,11 +37,14 @@ def sync_worker_command(project: Project) -> list[str] | None:
         return None
     # `mb dev up` makes no login for the sender, so an action that sends would
     # keep the whole worker from starting. Without the login nothing can be sent,
-    # so a development stack with only such actions starts with no sender.
+    # so a development stack with only such actions starts with no sender. A
+    # deployed stack may have a loopback address too, behind a tunnel, so the
+    # mark of the dev overlay is asked for as well.
     if (
         actions
         and not project.syncs
         and not notifications
+        and os.environ.get("MB_DEV_STACK") == "1"
         and development_stack(os.environ.get("PUBLIC_BASE_URL", ""))
         and not os.environ.get("SYNC_GRANT_DATABASE_URL")
     ):

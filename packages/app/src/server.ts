@@ -731,6 +731,9 @@ export function work({
 const MAX_OPERATION_BYTES = 32 * 1024;
 /** How far the time a call was signed may be from this server's. */
 const SIGNED_SECONDS = 5 * 60;
+// Metrics Book sends one; a few leave room to change a key. Each is hashed, so a
+// header of thousands is refused unread.
+const MAX_SIGNATURES = 5;
 
 /** One action a person confirmed in Metrics Book, as it is signed for the app. */
 export type OperationCall = {
@@ -868,6 +871,7 @@ export function operations<
       secret === undefined ||
       !id ||
       !signatures ||
+      signatures.split(" ", MAX_SIGNATURES + 1).length > MAX_SIGNATURES ||
       at === null ||
       !/^\d{1,12}$/u.test(at) ||
       Math.abs(Date.now() / 1000 - Number(at)) > SIGNED_SECONDS

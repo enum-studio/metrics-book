@@ -165,6 +165,34 @@ it("takes one good signature among several", async () => {
   expect(answer.status).toBe(200);
 });
 
+it("reads at most five signatures, and hashes nothing of a header with more", async () => {
+  const { store, received } = sqlite();
+  const at = now();
+  const body = JSON.stringify(envelope());
+  const good = sign(`${ID}.${String(at)}.${body}`);
+  const send = (count: number) =>
+    app(store, KEY)(
+      signed({
+        at,
+        body,
+        signature: [...Array<string>(count - 1).fill("v1,AAAA"), good].join(
+          " ",
+        ),
+      }),
+      OPERATION,
+      receive,
+    );
+  const hashed = vi.spyOn(crypto.subtle, "sign");
+  const digested = vi.spyOn(crypto.subtle, "digest");
+  expect((await send(6)).status).toBe(401);
+  expect(hashed).not.toHaveBeenCalled();
+  expect(digested).not.toHaveBeenCalled();
+  expect(received()).toBe(0);
+  hashed.mockRestore();
+  digested.mockRestore();
+  expect((await send(5)).status).toBe(200);
+});
+
 it("refuses a forged, moved in time or unsigned call, and changes nothing", async () => {
   const { store, received } = sqlite();
   const forged = Buffer.from("another-synthetic-key").toString("base64");
