@@ -363,7 +363,7 @@ it("names the source a schedule loads, unless it loads every one", async () => {
     );
   await open([nightly, midday]);
   let status = text('main section[aria-label="Status"]');
-  expect(status).toContain("Next load of Rates today 14:00, in 1 h");
+  expect(status).toContain("Next load of Rates 14:00, in 60 min");
   expect(status).toContain("Every day at 13:00 UTC, Rates only");
   expect(status).not.toContain("Every day at 05:00 UTC, ");
   close();
