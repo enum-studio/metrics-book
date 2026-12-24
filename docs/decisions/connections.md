@@ -5,9 +5,11 @@ job later, or fetch a file for a row.
 
 **Built:** credentials and signing in for a token (below), `GET`, `DELETE` and
 `{entity_key}` in a path, what an action does, handlers with several connections, and
-results, through the API, the sender and `mb` (below). **Not built:** `again` and
-`action.state`; files; saved records; and the screens that start an action from nothing or
-show its result. Without a handler an action sends one fixed JSON body, and gets back
+results, through the API, the sender and `mb` (below), and the screens that start an
+action from nothing and show its result. **Not built:** `again` and `action.state`; files;
+and saved records. Each key and handler call of the specs that is not built says "not
+built yet" with what to use today, so nobody takes it for a typing mistake
+(`metrics_book.project.not_built`, `handlers/child.py`). Without a handler an action sends one fixed JSON body, and gets back
 whether it was accepted and the one table its `result` declares.
 
 **The connection says what may be called. A handler says how.** A handler is a
@@ -98,6 +100,12 @@ file, checked and written to the page catalog, and the sender holds an action to
   its row, and often looks things up by other keys.
 - **A result is refused whole** when a column is not declared, a value has another type or
   there are more than 1,000 rows, or the answer is over the sender's 64 KiB. A cut list would read as the full one.
+- **An action has a button, or `mb check` says so** (`actions.no_button`, a warning). The
+  places are read from the files as written: an `actions:` list in a page or a report, a
+  records block, an app's file, and the screens' own buttons.
+  An action for the API and `mb` alone keeps the warning. No key turns it off, since a key
+  would be one more thing to keep true. This stops being right when projects hold so many
+  such actions that nobody reads the warnings.
 - **No row is `entity_key: null`,** in the pending row, in the digest and in the body the
   service gets. The sender refuses a create that names a row and an update that names
   none.
@@ -179,8 +187,9 @@ that row.
 
 The person who asked gets them with the send's status, over the API and in
 `mb actions status`. A column with a policy tag is masked or left out as in a read,
-decided when it is asked for. Not built: showing them in the table's drawer and
-giving them to an HTML app (`mb.sent(send_id)`).
+decided when it is asked for. The action's panel and the page Sent show them. The page of
+an app reads those of its own listed actions with `mb.sent(send_id)`, with every tagged
+column masked, since it is another origin.
 
 ## One press sends once
 
@@ -445,7 +454,11 @@ not asked for again.
 
 **A refresh token that changes at each use is refused.** Keeping the new one needs
 a place that stores a credential, which is a later step of
-[the spec](../specs/2026-12-23-what-an-action-can-do.md) (S4).
+[the spec](../specs/2026-12-23-what-an-action-can-do.md) (S4). So the connection says
+which kind it has, `changes: false` or `changes: true`, with no default: a file that
+leaves it out or says `true` is refused by `mb check`, the build and the sender before
+the token is used. Finding out at the first run would spend the token. The sender still
+refuses an answer with another token, for a file that was wrong.
 
 **The JWT is put together here and signed by `cryptography`,** already a direct
 dependency. A JWT library would be a second one for two algorithms.
@@ -574,7 +587,7 @@ steps, continuing after a failure and the row's own columns.
 
 1. Credentials, handlers, the sender and action tests. Built.
 2. Results, files and saved records. Results are built.
-3. The screens and `mb.sent`.
+3. The screens and `mb.sent`. Built.
 4. An actions lane of their own, so a person waiting for a label is not queued
    behind a sync.
 

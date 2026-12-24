@@ -95,6 +95,17 @@
       "errorMessage": "a class is a name, or a list of names, like summary-panel",
       "examples": ["summary-panel"]
     },
+    "actions": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Actions of the page itself, by the name of their file in actions/. They stand with the page's own buttons, the first that is no lookup filled, and on a phone under More actions. Only an action that starts from nothing fits: does: create, or does: read without entity. One that starts on a row belongs under actions of a table. A person sees those they may run.",
+      "examples": [["create_product"]]
+    },
     "header": {
       "type": "object",
       "additionalProperties": false,
@@ -1070,7 +1081,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "description": "Actions a reader may run here, by the name of their file in actions/. One that starts on a row stands on every row. One that starts from nothing (does: create, or does: read without entity) stands above the table at the right, the first that is no lookup filled."
         },
         "csv": {
           "type": "boolean",
@@ -1238,6 +1250,17 @@
         },
         "history": {
           "type": "boolean"
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Actions that start from nothing (does: create, or does: read without entity), by the name of their file in actions/. They stand above the records at the right, the first that is no lookup filled. The actions that write this record type are offered without being listed. With draw, the script calls them with mb.action.",
+          "examples": [["create_product"]]
         },
         "exports": {
           "$ref": "#/properties/exports"

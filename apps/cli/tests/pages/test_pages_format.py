@@ -278,6 +278,65 @@ def test_a_page_block_offers_no_action_that_only_an_apps_page_takes(
         assert "names no entity" in str(problem.rule)
 
 
+CREATE = """
+label: Create partner
+does: create
+fields: [{name: title, type: text, max: 200}]
+target: {connection: shop, operation: create_partner}
+unscoped: Anyone with the role may add one.
+roles: [admin]
+"""
+
+
+def test_a_page_and_a_records_block_offer_only_actions_that_start_from_nothing(
+    page_project: Path,
+) -> None:
+    (page_project / "actions/create_partner.yml").write_text(CREATE)
+    (page_project / "actions/look_up.yml").write_text(
+        CREATE.replace("does: create", "does: read")
+    )
+    (page_project / "actions/look_at_partner.yml").write_text(
+        CREATE.replace("does: create", "does: read\nentity: partners.partner")
+    )
+    page = page_project / "pages/partners/overview.yml"
+
+    def offered(on_page: list[str], in_block: list[str]) -> list[Problem]:
+        write_page(
+            page_project, [{"records": {"type": "partner_note", "actions": in_block}}]
+        )
+        page.write_text(f"actions: [{', '.join(on_page)}]\n{page.read_text()}")
+        return findings(page_project)
+
+    own = ["create_partner", "look_up"]
+    assert offered(own, own) == []
+    wrong = offered(["look_at_partner", "add_note"], ["look_at_partner", "add_note"])
+    assert [(each.code, each.value) for each in wrong] == [
+        ("pages.action_needs_row", "look_at_partner"),
+        ("pages.action_needs_row", "add_note"),
+    ] * 2
+    assert "under actions of a table whose rows are partners.partner" in str(
+        wrong[0].suggestion
+    )
+    # The block offers the actions on its own record type without being told.
+    assert wrong[3].suggestion == "Remove add_note: the block offers it already"
+    (unknown,) = offered(["create_partnr"], own)
+    assert (unknown.code, unknown.suggestion) == (
+        "pages.unknown_action",
+        "create_partner",
+    )
+
+
+def test_an_action_of_an_app_is_no_page_action(page_project: Path) -> None:
+    (page_project / "actions/approve_order.yml").write_text(
+        "target: {app: purchasing, operation: approve_order}\n"
+    )
+    write_page(page_project, [{"records": {"type": "partner_note"}}])
+    page = page_project / "pages/partners/overview.yml"
+    page.write_text(f"actions: [approve_order]\n{page.read_text()}")
+    (problem,) = findings(page_project)
+    assert (problem.code, problem.value) == ("pages.app_action", "approve_order")
+
+
 def test_a_custom_block_reads_only_record_types_on_an_entity(
     page_project: Path,
 ) -> None:

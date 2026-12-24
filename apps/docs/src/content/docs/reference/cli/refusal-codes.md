@@ -191,6 +191,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.about_unknown_section` | current |
 | `pages.about_repeated` | current |
 | `pages.about_too_many` | current |
+| `pages.action_needs_row` | current |
 | `pages.app_action` | current |
 | `pages.app_open` | current |
 | `partial_build_mart_unserved` | current |
@@ -317,6 +318,8 @@ and add a line under Changes. Do not delete the row.
 | `actions.assistant_door` | current |
 | `actions.batch_unlimited` | current |
 | `actions.cerbos_unavailable` | current |
+| `actions.label_long` | current |
+| `actions.no_button` | current |
 | `actions.decide_on_missing` | current |
 | `actions.decide_on_unused` | current |
 | `actions.delete_unconfirmed` | current |
@@ -1442,6 +1445,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `pages.action_needs_row` added: an action that starts on a row cannot stand
+  under a page's own `actions`, or above the records of a `records` block.
 - 2026-12-24: `actions.key_held` added: the key of a governed row may not leave for an app,
   since its column has a policy tag that the operation does not unmask or that the person
   sees masked. `pages.app_action` now refuses an action on an app's operation only where the
@@ -1505,6 +1510,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   could not be asked. `access.policy_exists` and `access.policy_name` added for
   `mb access policies new`. `actions.refused` and `actions.outside_within` are also a no
   of `mb actions can`.
+- 2026-12-24: `actions.label_long` added, a warning: an action's `label` is over 28
+  characters, and its button cuts it.
+- 2026-12-24: `actions.no_button` added, a warning: no screen has a button for an action.
+  A connection with `auth: refresh_token` must now say `changes: false`
+  (`connections.auth_incomplete`, `connections.auth_invalid`).
 - 2026-12-23: `actions.assistant_door` added, a warning: an action's policy tells an
   assistant apart, and no assistant comes through that door yet.
 - 2026-12-23: `actions.policy_placeholder` added, a warning: a rule still has the sentence

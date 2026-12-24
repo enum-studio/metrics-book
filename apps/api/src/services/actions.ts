@@ -6,6 +6,7 @@ import type {
   CatalogAction,
   PageCatalog,
   CatalogRecordType,
+  ProjectApp,
 } from "../access/page-catalog.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
@@ -60,6 +61,8 @@ import { outOfBounds } from "./action-words.js";
 import { editDistance, recordRefusal } from "./record-refusal.js";
 
 export type ActionDeps = {
+  /** The project's apps, for what the page of one may follow. */
+  apps?: readonly ProjectApp[];
   actions: CatalogAction[];
   connections?: PageCatalog["connections"];
   recordTypes: readonly CatalogRecordType[];
@@ -404,6 +407,7 @@ function confirmRequired(
 export function createActionService({
   actions,
   connections = [],
+  apps = [],
   recordTypes,
   pool,
   logger,
@@ -1556,6 +1560,7 @@ export function createActionService({
     status: createActionStatus({
       actions,
       connections,
+      apps,
       pool,
       logger,
       authorizer,

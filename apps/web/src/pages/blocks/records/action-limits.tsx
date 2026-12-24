@@ -14,7 +14,7 @@ export type FieldLimit = Limits["fields"][number];
  */
 export const limitsQuery = (
   action: string,
-  entityKey: string,
+  entityKey: string | null,
   viewer: SignedInPageViewer,
   turn: string,
 ) =>
@@ -23,7 +23,11 @@ export const limitsQuery = (
     queryFn: ({ signal }) =>
       read(
         api.GET("/api/v1/actions/{name}", {
-          params: { path: { name: action }, query: { entity_key: entityKey } },
+          params: {
+            path: { name: action },
+            // One that starts from nothing has no row to name.
+            query: entityKey === null ? {} : { entity_key: entityKey },
+          },
           signal,
         }),
       ),

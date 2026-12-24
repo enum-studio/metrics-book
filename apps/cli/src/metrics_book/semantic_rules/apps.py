@@ -21,6 +21,7 @@ from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.output import codes
 from metrics_book.project import ProjectError, parse_yaml
+from metrics_book.project.action_kinds import starts_from_nothing
 from metrics_book.project.inputs import definition_inputs
 from metrics_book.project.pages import page_parameter
 from metrics_book.semantic_roots import APPS_FOLDER, META_FILE, REPORT_SUFFIX
@@ -125,19 +126,36 @@ def entity_record_types(home: Path) -> list[str]:
     return sorted(found)
 
 
-def app_actions(home: Path) -> dict[str, Mapping[str, Any]]:
-    """The target of each action on an app's operation. A page's table may offer one
-    (`row_action_problem`), and nothing else of ours does."""
-    found: dict[str, Mapping[str, Any]] = {}
+def _action_files(home: Path) -> dict[str, dict[str, Any]]:
+    found: dict[str, dict[str, Any]] = {}
     for path in definition_inputs(home, "actions"):
         try:
             action = parse_yaml(path.relative_to(home).as_posix(), path.read_text())
         except (OSError, UnicodeError, ProjectError):
             continue  # The actions check refuses a file that cannot be read.
-        target = action.get("target") if isinstance(action, dict) else None
-        if isinstance(target, dict) and "app" in target:
-            found[path.stem] = target
+        if isinstance(action, dict):
+            found[path.stem] = action
     return found
+
+
+def app_actions(home: Path) -> dict[str, Mapping[str, Any]]:
+    """The target of each action on an app's operation. A page's table may offer one
+    (`row_action_problem`), and nothing else of ours does."""
+    return {
+        name: target
+        for name, action in _action_files(home).items()
+        if isinstance(target := action.get("target"), dict) and "app" in target
+    }
+
+
+def row_actions(home: Path) -> dict[str, dict[str, Any]]:
+    """The actions that start on a row, by name, each with its file. A page has no
+    row to give one, and neither has the place above a table or a records block."""
+    return {
+        name: action
+        for name, action in _action_files(home).items()
+        if not starts_from_nothing(action)
+    }
 
 
 def declarable(home: Path) -> Declarable:

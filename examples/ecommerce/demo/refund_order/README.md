@@ -21,7 +21,8 @@ refuse a refund past what was paid.
 They lie here and not in the project's own folders, because one action that sends turns
 on the sending lane: every deployment then needs its login and this secret, or its jobs
 container does not start. To use them, copy each to the same path in a project, add the
-secret to its `secrets.yml`, then:
+secret to its `secrets.yml`, list `refund_order` under the `actions:` of a table of
+orders, such as `pages/operations/orders.yml`, so that it has a button, then:
 
 ```bash
 mb connections test shop

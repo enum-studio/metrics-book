@@ -273,7 +273,8 @@ it("asks the app again when a send from the page ends", async () => {
     expect(cells()).toContain("3");
   });
   const before = sentToApps(app).length;
-  client.setQueryData(actionSendQuery("send").queryKey, {
+  // Under the name of the person who is signed in where a test opens a page.
+  client.setQueryData(actionSendQuery("send", "person:viewer").queryKey, {
     send_id: "send",
     status: "done",
     effect: "all",

@@ -143,7 +143,8 @@ live columns in a page's table and live figures in its tiles for `provides`, and
 views as blocks (`mb help mixing`); and `mb.can`, `mb.title`, `mb.path`,
 `mb.unsaved` and `mb.notice`; and `feeds`, from the app to a dataset. The app's server can
 set `work`, which the web app lists and counts, and read its people. An action can call the
-app's `operations`, the page may ask for the listed `actions` with `mb.action`, and a table's
+app's `operations`, the page may ask for the listed `actions` with `mb.action`, without a key
+for one that starts from nothing, and a table's
 row can offer one (below) or open an entry of `opens` (`open:` on the table). A person can pause
 the app ("Stop it at once" below).
 

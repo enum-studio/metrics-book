@@ -1,0 +1,24 @@
+/* In a block's menu a download is a row like the others, and says what it does
+   in the words it has for a screen reader. */
+.block-menu .icon-button[data-download] {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  /* Its icon is a pixel smaller than the other rows'. */
+  gap: calc(var(--space-2) + 3px);
+  inline-size: 100%;
+  block-size: auto;
+  min-block-size: calc(var(--space-6) * 2);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-control);
+  color: var(--mb-ink);
+}
+
+.block-menu .icon-button[data-download] > svg {
+  color: var(--mb-ink-muted);
+}
+
+.block-menu .icon-button[data-download]::after {
+  content: attr(aria-label);
+  font-size: var(--type-body);
+}

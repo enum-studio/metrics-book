@@ -125,6 +125,8 @@ const shellProjectApp = z.object({
     z.object({
       name: z.string(),
       label: z.string(),
+      /** Present where it starts from no object, so it takes no key. */
+      starts_from: z.literal("nothing").optional(),
       to: z.string().optional(),
     }),
   ),
@@ -434,6 +436,12 @@ const pageAnswer = z.object({
     })
     .optional(),
   actions: z.array(offeredAction).optional(),
+  /**
+   * The names in `actions` that the page's file lists as its own, in its order:
+   * those the person may run, each starting from nothing. Left out when there are
+   * none, and in a print and a preview.
+   */
+  page_actions: z.array(z.string()).optional(),
   record_types: z
     .array(
       z.object(recordType.shape).pick({

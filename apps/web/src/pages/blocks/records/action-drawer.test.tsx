@@ -117,6 +117,30 @@ it("does not let the press that asked to delete also confirm it", async () => {
   expect(sent[1]?.press_id).toBe(sent[0]?.press_id);
 });
 
+it("keeps the press of a write whose answer was lost, also after its values changed", async () => {
+  answering(
+    [502, { error: "unknown", message: "No answer." }],
+    [409, { error: "actions.press_reused", message: "Used." }],
+  );
+  show();
+  await press();
+  await until(() => {
+    expect(document.body.textContent).toContain("It may have been sent.");
+  });
+  const note = document.querySelector<HTMLInputElement>("[name=note]");
+  act(() => {
+    if (note === null) throw new Error("No field");
+    note.value = "Other";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press();
+  await until(() => {
+    expect(sent).toHaveLength(2);
+  });
+  // Another press could do it a second time.
+  expect(sent[1]?.press_id).toBe(sent[0]?.press_id);
+});
+
 it("still says it may have been sent after a later try is refused", async () => {
   answering(
     [502, { error: "unknown", message: "No answer." }],

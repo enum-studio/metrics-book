@@ -184,18 +184,21 @@ function SentPanel({ sent, close }: { sent: Sent; close: () => void }) {
     <SideSheet
       label={sent.label}
       heading={
-        <h2 className="text-heading font-semibold break-words text-ink">
+        <h2 className="pl-1 text-heading font-semibold break-words text-ink">
           {sent.label}
           {sent.on?.visible === true && ` · ${sent.on.label}`}
         </h2>
       }
       opener={null}
       onClose={close}
-      width="sm:max-w-md"
+      // A table that came back gets the room it has in the panel of its action.
+      width="sm:max-w-md lg:has-[[data-result-table]]:max-w-3xl"
       footer={
-        <button type="button" className="mb-button w-full" onClick={close}>
-          Close
-        </button>
+        <div className="w-full px-1">
+          <button type="button" className="mb-button w-full" onClick={close}>
+            Close
+          </button>
+        </div>
       }
     >
       <ActionSendStatus
@@ -204,7 +207,7 @@ function SentPanel({ sent, close }: { sent: Sent; close: () => void }) {
         done={sent.when_done?.title}
         confirms={sent.when_done?.confirmed}
         rows={[
-          ["Asked", moment(sent)],
+          ["When", moment(sent)],
           ...(sent.who ? [["Who", whose(sent.who)] as const] : []),
         ]}
       />

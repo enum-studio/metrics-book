@@ -48,6 +48,29 @@ result:
 roles: [buyer]
 ```
 
+## Where the button stands
+
+A person presses only what a screen offers. `mb check` warns about an action that no
+screen offers (`actions.no_button`) and gives the line to add.
+
+| The action | What gives it a button |
+|---|---|
+| starts from nothing: `does: create`, or `read` without `entity` | `actions: [name]` at the top of a page, or under a records block or a table block, whose header shows it; a custom block's, an HTML report's or an app file's `actions:` |
+| starts from a row of its `entity` | `actions: [name]` under a table block of those rows; a custom block's, an HTML report's or an app file's `actions:` |
+| writes a record (`target: {records: <type>}`) | a records block, `- records: {type: <type>}`, or a table block's `actions:` |
+| writes an `annotation` | a trend chart of a metric the type attaches to, with `date: point` or `range` |
+| `set_budget`, on `budget` records | the Budget tab of a metric's page |
+| explains a follow-up (`target.explanation`) | the Inbox, for the follow-ups of an alert's `follow_up.records` |
+| sends to an app's operation | `actions: [name]` in the app's file |
+
+An app's page asks for one that starts from nothing with `mb.action(name, {fields})`, and
+for any other with the `key` of its row. An action meant for the API and `mb` alone keeps
+the warning: nothing is wrong with it, and no key turns the warning off.
+
+A button has room for 28 characters. A longer `label` is cut with dots on the page, and
+`mb check` warns (`actions.label_long`). Say what the button does, such as `Create
+product`, and put the rest in `summary:`.
+
 ## The line above the button
 
 `summary:` is optional: fixed words a person reads above the button before they press,
@@ -819,6 +842,12 @@ that call alone. After `action.done`, a refusal you did not name makes the run:
 process or secret. It imports only modules that compute, such as `json`, `datetime`, `re`,
 `decimal` and `hashlib` (`actions.handler_import` lists them). Secrets and tokens are taken
 out of every answer before the handler reads it. It prints nothing: a `print` fails it.
+
+**Not built yet.** `action.again`, `action.state`, `action.chain_id`,
+`action.fail(..., resume=True)`, `action.save` and `.file` on an answer say so in the
+handler's test and at a run, with what to do instead. `mb check` says the same of the
+keys `steps`, `reads`, `saves` and `rows`, a field's `current` and `options_from`, the
+field types `list` and `row` and a result of type `file`.
 
 **Another row is not reached by its key.** `{entity_key}` in a path takes only the key of
 the action's own row. What goes into other path fields, the query and the body is the

@@ -63,6 +63,11 @@ export type Placement = {
   /** The questions stand under the sections, else they open in a sheet. */
   questionsBelow: boolean;
   settings: Settings;
+  /**
+   * The one button whose box also holds the page's own actions, where no row has
+   * the whole group. Undefined where one has: they stand in it.
+   */
+  own: Member | undefined;
   /** The buttons `actions` draws: those no row places by their own name. */
   grouped: ReadonlySet<Member>;
   /** The body's columns, in the file's order; none for one unnamed column. */
@@ -161,6 +166,18 @@ export function placement(
     filtersFirst: filters < title,
     questionsBelow: below.includes("questions"),
     settings,
+    own: rowOf(rows, "actions")
+      ? undefined
+      : rows
+          .flatMap(partsOf)
+          .filter(isMember)
+          // Save's box takes no room where the top bar has it.
+          .toSorted(
+            (left, right) =>
+              Number(left === "actions.save") -
+              Number(right === "actions.save"),
+          )
+          .at(0),
     grouped: new Set(MEMBERS.filter((member) => !rowOf(rows, member))),
     columns: body.columns,
     stack: body.stack,

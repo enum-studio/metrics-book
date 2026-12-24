@@ -69,7 +69,14 @@ export const sentQuery = z.strictObject({
 });
 
 const sentLine = sendAnswer
-  .omit({ result: true, masked: true, run: true })
+  .omit({
+    result: true,
+    masked: true,
+    result_shape: true,
+    answer: true,
+    does: true,
+    run: true,
+  })
   .extend({
     action: z.string(),
     /** The action's name for a person; its plain name where it is gone. */

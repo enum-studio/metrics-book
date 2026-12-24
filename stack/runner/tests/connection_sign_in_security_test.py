@@ -307,6 +307,7 @@ def refreshing(root: Path) -> tuple[Path, dict[str, str]]:
         "client_id": ID,
         "client_secret": SECRET,
         "refresh_token": REFRESH,
+        "changes": False,
     }
     names = [ID, SECRET, REFRESH]
     secrets = {**CREDENTIALS, REFRESH: "synthetic-refresh"}

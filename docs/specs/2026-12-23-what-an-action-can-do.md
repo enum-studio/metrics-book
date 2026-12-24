@@ -26,14 +26,16 @@ Status: written for the maintainer's review. Nothing here is built, apart from w
 calls built. Of A1 and A2 the action file, handlers with several connections, the checks,
 the catalog, the sender and the api's half are built, so every kind of action and every
 handler runs, over the API and `mb`
-([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
-that start an action from nothing or show what came back (A3). What was sent has a list, each
+([Calling outside APIs from an action](../decisions/connections.md)). The screens that start
+a create or a read and show what came back are built. Not built of A3: `current`, `list`,
+`row` and `options_from`. A key of this spec that is not built is refused as "not built yet",
+with what to use today. What was sent has a list, each
 person's own and everyone's for an administrator, on the page Sent, over the API and in
 `mb actions sent`. Of A5, `decide_on`, `policy`,
 `submit`, the release before sending, the decision log turned off, numbers as assigned
 values, `totals` for each unit, `roles: everyone`, `mb access policies new`, `mb actions can`, units and the filter
-shown (R6), with what is left of a total, over the API and `mb actions show` are built; the filter on the screens and in an assistant's
-tool is not. `mb actions can` asks `run`, `within` and `submit`, and says
+shown (R6), with what is left of a total, over the API, `mb actions show` and in the row drawer are built; in an assistant's
+tool it is not. `mb actions can` asks `run`, `within` and `submit`, and says
 in its answer that it does not ask who may query the dataset or see the row. It never prints
 a limit.
 
@@ -393,7 +395,7 @@ policy limits, is `actions.unlimited`: a warning, and a refusal when an assistan
 | `query` | a key that must stand in the address | built |
 | `client_credentials` | an id and secret traded for a short token: Shopify, Microsoft, most business systems | built |
 | `jwt` | a token signed with a private key, sent as it is or traded for one: a Google service account, a GitHub App | built |
-| `refresh_token` | an account somebody allowed once in a browser: accounting, mail, calendars, ad platforms | built where the refresh token stays the same; the rest is S4 |
+| `refresh_token` | an account somebody allowed once in a browser: accounting, mail, calendars, ad platforms | built where the refresh token stays the same, which the connection says with `changes: false`; the rest is S4 |
 | `client_certificate` | banks and public authorities. A script cannot do this, since the certificate is part of the connection itself | when a service needs it |
 | `script` | anything else, such as a session from a name and password, or a request signed for AWS | new, S2 |
 
@@ -532,6 +534,8 @@ signature was refused, or the call was. An agent can act on each.
 
 | Code | When | Kind |
 |---|---|---|
+| `actions.no_button` | no screen has a button for an action | warned, with the line to add |
+| `actions.label_long` | an action's `label` is over 28 characters, so its button cuts it | warned |
 | `actions.delete_unconfirmed` | a `delete` with `confirm: false` | refused. No `mb upgrade` step: `mb check` refused it before, under `actions.confirm_required` |
 | `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
 | `actions.invalid` | a field with `within` that is not `required: true`, since leaving it out would get past the limit | refused. The api refuses a press without the field too, as `actions.field_required` |

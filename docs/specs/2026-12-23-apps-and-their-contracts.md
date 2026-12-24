@@ -907,7 +907,7 @@ vocabulary:
 
 | Call | What it does | In an HTML app today |
 |---|---|---|
-| `mb.action`, `mb.actions`, `mb.sent` | run a listed action, list those allowed, follow one this app started | yes, except `mb.sent`, which D6 brings |
+| `mb.action`, `mb.actions`, `mb.sent` | run a listed action, list those allowed, follow one this app started and read what it gave back | yes, except `mb.sent`, which D6 brings |
 | `mb.records`, `mb.recordList` | read the listed record types | yes |
 | `mb.open` | open a listed page, or another app's `opens` entry, by name and key | pages |
 | `mb.format`, `mb.change`, `mb.metricName` | the words, colours and card of a metric in one of its reads | in a drawn block |
@@ -922,6 +922,11 @@ The shell checks each call against the app's file. An action, record type or pag
 that is not listed is refused.
 
 - `mb.open` and `mb.action` need the person's recent press.
+- `mb.action` takes the key of an object, and none for a listed action that starts from
+  nothing. A key where there is no use for one, or none where one is needed, is refused
+  with what to do.
+- `mb.sent` answers only while the person may open the app and it is not paused. The api
+  decides both at each ask.
 - **Every action from an app asks in the shell's own dialog,** `confirm` or not. An
   HTML app's script is reviewed in the project's git. An app's page is not, and may
   change any day, so the person reads the values before they are sent. The dialog

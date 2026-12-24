@@ -111,7 +111,7 @@ if (await mb.can("edit_orders")) drawButton();
 
 The server refuses a permission by its name, `edit_orders`. `labels` holds the words of your file for it, "Create and change purchase orders", so the page can say what to ask an administrator for.
 
-Planned, and not in the package yet: running an action and listing records from the app's page. The table at the top of this guide says what works.
+Planned, and not in the package yet: listing records by a filter from the app's page. The list at the top of this guide says what works.
 
 One person's apps may ask for 120 tokens a minute, and their browser may read records 600 times a minute. The operator can change both, with [`MB_APP_TOKENS_PER_MINUTE`](/docs/deploy/vm/#app-token-allowance) and [`MB_RECORD_READS_PER_MINUTE`](/docs/deploy/vm/#record-read-allowance).
 
@@ -159,6 +159,26 @@ const stock = await figures.for(who).read("stock", { keys: ["A-1"] });
 The answer is the person's. Both are needed: the key alone answers with the service account's own numbers, for work no person waits for, and the token alone is refused. Ask again on the server for any number it acts on, since a browser can change what a page sends.
 
 A person may make 30 reads of one app a minute, and a read answers at most 1000 rows for at most 200 keys. A read of two datasets runs two queries and counts twice. Every query of a read also counts against the person's query rate. The app's server sends at most 1200 calls a minute, for all people together, and one person's loop stops at their own limit first. The operator can [change the limits](/docs/deploy/vm/#app-read-allowance).
+
+## Act from the app's page
+
+List actions of the project under `actions` in the app's file, and the page may ask for one when a person presses a button:
+
+```js
+// On one object, by its key:
+await mb.action("receive_order", { key: "PO-1042" });
+// Starts from nothing (does: create, or does: read without entity), so no key:
+const { id } = await mb.action("create_product", {
+  fields: { title: "Linen trousers" },
+});
+const { status, result, masked } = await mb.sent(id);
+```
+
+Metrics Book shows the person the values in its own dialog, and sends nothing before they confirm. A key with an action that starts from nothing, or none with any other, is refused with what to do.
+
+`mb.sent` says where the send stands and what it gave back, for 24 hours. While the app is paused, or once the person may no longer open it, it answers nothing.
+
+In an app's frame every column with a policy tag arrives masked, also for a person who sees it in Metrics Book: the page is another origin. `masked` names those columns. Only a read under `reads` may leave a tag to the person's own right, with `unmask`.
 
 ## Put live columns on a page
 
