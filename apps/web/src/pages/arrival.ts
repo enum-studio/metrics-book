@@ -92,6 +92,8 @@ function arrive(place: string, onArrive: () => void): () => void {
     const block = find();
     if (block === null) return;
     onArrive();
+    // Before it is measured: a block of key numbers has a box only once marked.
+    mark(block);
     const aim = () =>
       block.getBoundingClientRect().top + window.scrollY - HEAD_ROOM;
     const lowest = () =>
@@ -101,7 +103,6 @@ function arrive(place: string, onArrive: () => void): () => void {
     let left = Math.max(0, Math.min(aimed, lowest()));
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: left, behavior: still ? "instant" : "smooth" });
-    mark(block);
 
     const follow = () => {
       clearTimeout(quiet);
