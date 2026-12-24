@@ -21,10 +21,13 @@ import {
 } from "./action-answer";
 import {
   lastFinished,
+  looksAgain,
   MARKS,
   NamedSteps,
   StepLine,
   type Steps,
+  underWay,
+  type Wait,
 } from "./action-steps";
 
 type Send =
@@ -70,6 +73,31 @@ function askAgainIn(
   // Longer where a 429 names it.
   return Math.max(wait, queryRetryDelay(0, state.error));
 }
+/**
+ * Often while it runs. While its handler waits nothing changes before the time it
+ * looks again, so it is asked after seldom, and at once when that time comes.
+ */
+const WAITING_MS = 15_000;
+const untilItWakes = (send: Send | undefined) =>
+  send?.status === "waiting" && send.wakes_at !== undefined
+    ? Math.min(Math.max(Date.parse(send.wakes_at) - Date.now(), 0), WAITING_MS)
+    : 0;
+
+/**
+ * Who lost access while a send waited is told nothing of it by its own address any
+ * more. Their list still says how it ended, and names nothing they may not see.
+ */
+async function endedInList(id: string, person: string | undefined) {
+  const answer = await api.GET("/api/v1/action-sends", {
+    params: { query: {} },
+  });
+  const { sends } = await read(Promise.resolve(answer));
+  if (answer.response.headers.has(ANSWERED_FOR_HEADER))
+    readFor(answer.response, person);
+  const line = sends.find(({ send_id }) => send_id === id);
+  return line && !underWay(line) ? (line satisfies Send) : undefined;
+}
+
 /** One send, or an error where it was read for anyone but `person`. */
 async function sendFor(id: string, person: string | undefined) {
   const answer = await api.GET("/api/v1/actions/sends/{id}", {
@@ -94,15 +122,28 @@ async function sendFor(id: string, person: string | undefined) {
 export const actionSendQuery = (id: string, person?: string) =>
   queryOptions({
     queryKey: ["pages", "action_sends", id, person ?? null],
-    queryFn: () => sendFor(id, person),
+    queryFn: async ({ client, queryKey }): Promise<Send> => {
+      try {
+        return await sendFor(id, person);
+      } catch (error) {
+        const last = client.getQueryData<Send>(queryKey);
+        if (!(error instanceof ApiError && error.status === 404 && last?.waits))
+          throw error;
+        const line = await endedInList(id, person).catch(() => undefined);
+        if (line === undefined) throw error;
+        return line;
+      }
+    },
     retry: false,
     gcTime: 0,
     meta: { keep: () => false },
     refetchInterval: (query) =>
       !gaveUp(query.state.error) &&
-      (query.state.data === undefined ||
-        ["pending", "sending"].includes(query.state.data.status))
-        ? askAgainIn(query, query.state)
+      (query.state.data === undefined || underWay(query.state.data))
+        ? Math.max(
+            askAgainIn(query, query.state),
+            untilItWakes(query.state.data),
+          )
         : false,
   });
 export type { ResultRow } from "./action-answer";
@@ -162,6 +203,7 @@ export function ActionResult({
   title,
   said,
   named = [],
+  waits = false,
   steps = [],
   rows = [],
 }: {
@@ -170,6 +212,8 @@ export function ActionResult({
   said: readonly string[];
   /** The steps that the action's file names, as far as the run came. */
   named?: Steps["steps"];
+  /** Its handler ended a run and looks again later. */
+  waits?: boolean;
   steps?: readonly ResultStep[];
   rows?: readonly ResultRow[];
 }) {
@@ -190,7 +234,7 @@ export function ActionResult({
           </p>
         ))}
       </div>
-      <NamedSteps steps={named} />
+      <NamedSteps steps={named} waits={waits} />
       {steps.length > 0 && (
         <section className="flex flex-col gap-2">
           {named.length > 0 && (
@@ -222,7 +266,8 @@ export function ActionResult({
 }
 
 /** What the words of a result are made from: a send's status, or its line in a list. */
-type Told = Pick<Send, "status" | "effect" | "advice" | "local"> &
+type Told = Pick<Send, "effect" | "advice" | "local"> &
+  Wait &
   Steps & {
     message?: string | null | undefined;
     /** The action's own `done` line, the heading where all of it was done. */
@@ -231,9 +276,7 @@ type Told = Pick<Send, "status" | "effect" | "advice" | "local"> &
 const told = (send: Send): Told => ({ ...send, message: send.run?.message });
 
 const ended = <T extends Pick<Send, "status">>(send: T | undefined) =>
-  send !== undefined && !["pending", "sending"].includes(send.status)
-    ? send
-    : undefined;
+  send !== undefined && !underWay(send) ? send : undefined;
 
 /**
  * Where a send stands, by the api's own word on what it did; its calls and its
@@ -259,6 +302,9 @@ const TITLES: Record<ResultState, string> = {
   part: "Only part of it was done",
   unknown: "We cannot tell if it went through",
 };
+
+/** One whose handler has waited has long been sent: it is worked on, by itself. */
+const RUNNING = "Running";
 
 const LOOK_FIRST = "Look at it before you do it again.";
 /** For an app under development, which the server itself cannot reach. */
@@ -296,9 +342,14 @@ export function resultWords(send: Told) {
     title:
       state === "done" && send.effect === "all"
         ? (send.done ?? TITLES.done)
-        : TITLES[state],
-    // A send that waits says it in the heading alone.
-    said: state === "waiting" ? [] : saidOf(send, state),
+        : state === "waiting" && send.waits
+          ? RUNNING
+          : TITLES[state],
+    // One under way says it in the heading, and when it looks again.
+    said:
+      state === "waiting"
+        ? [looksAgain(send)].filter((each) => each !== undefined)
+        : saidOf(send, state),
   };
 }
 
@@ -409,7 +460,7 @@ export function ActionSendStatus({
     return <p role="alert">Someone else is signed in now. Reload the page.</p>;
   const said =
     state === "waiting"
-      ? ["You can close this, it carries on."]
+      ? [...(words?.said ?? []), "You can close this, it carries on."]
       : words === undefined || state !== words.state
         ? [...(send.error ? [send.error.message] : []), LOOK_FIRST]
         : state === "done" &&
@@ -464,6 +515,7 @@ export function ActionSendStatus({
         state={state}
         title={title}
         named={stands ? shown?.steps : []}
+        waits={shown?.status === "waiting"}
         steps={over ? stepsOf(over) : []}
         rows={[...(gave ? answerRows(gave) : []), ...rows]}
         said={[

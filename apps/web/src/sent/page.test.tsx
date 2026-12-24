@@ -162,11 +162,20 @@ it("says of each send which step it is on, or the last that finished", async () 
           { name: "Add the pictures", state: "stopped", finished: 0 },
         ],
       }),
+      // Past on purpose, so no clock is in the words.
+      sent("c", {
+        status: "waiting",
+        effect: null,
+        waits: 1,
+        wakes_at: "2026-01-01T00:00:00Z",
+        steps: [{ name: "Wait for the label", state: "running", finished: 0 }],
+      }),
     ]),
   );
   expect(cells().map((row) => row[3])).toEqual([
     "SendingNow: Add the pictures",
     `Only part of it was done${LOOK}The last step that finished: Create the product`,
+    "RunningLooks again in a momentNow: Wait for the label",
   ]);
 });
 
@@ -482,6 +491,7 @@ it("asks again while a send waits, seldom, and not for several pages", () => {
     every({ state: { data: { pages }, error } });
   expect(after(null, page("sending"))).toBe(15_000);
   expect(after(null, page("pending"))).toBe(15_000);
+  expect(after(null, page("waiting"))).toBe(15_000);
   expect(after(null, page("done"))).toBe(false);
   // Asking again would read each page, and each takes a query of the allowance.
   expect(after(null, page("sending"), page("done"))).toBe(false);

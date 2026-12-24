@@ -4,8 +4,8 @@ import {
   QueryObserver,
 } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
-import { ApiError } from "../../../api/client";
+import { expect, it, vi } from "vitest";
+import { api, ApiError } from "../../../api/client";
 import { ActionSendStatus, actionSendQuery, sendState } from "./action-send";
 
 const LOOK =
@@ -265,6 +265,72 @@ it("polls only while pending or sending", () => {
       status === "pending" || status === "sending" ? 1000 : false,
     );
     client.clear();
+  }
+});
+
+it("asks after one that waits seldom, and at once when it looks again", () => {
+  const interval = actionSendQuery("send").refetchInterval;
+  if (typeof interval !== "function") throw new Error("missing polling policy");
+  vi.useFakeTimers({ now: new Date("2026-12-24T14:00:00Z") });
+  try {
+    for (const [wakes_at, every] of [
+      ["2026-12-24T14:10:00Z", 15_000],
+      ["2026-12-24T14:00:05Z", 5000],
+      ["2026-12-24T13:59:00Z", 1000],
+    ] as const) {
+      const client = new QueryClient();
+      const options = actionSendQuery("send");
+      client.setQueryData(options.queryKey, {
+        status: "waiting",
+        wakes_at,
+      } as never);
+      expect(
+        interval(new QueryObserver(client, options).getCurrentQuery()),
+      ).toBe(every);
+      client.clear();
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("reads how one ended from the list where its own address tells nothing any more", async () => {
+  const get = vi.spyOn(api, "GET");
+  const line = {
+    send_id: "send",
+    status: "unknown",
+    effect: "part",
+    advice: "You no longer have access.",
+  };
+  const asked = async (last: object, sends: object[]) => {
+    get.mockReset();
+    get.mockRejectedValueOnce(refusal(404)).mockResolvedValue({
+      data: { sends, next_cursor: null },
+      response: new Response(),
+    } as never);
+    const client = new QueryClient();
+    const options = actionSendQuery("send");
+    client.setQueryData(options.queryKey, last as never);
+    const read = await client
+      .query({ ...options, staleTime: 0 })
+      .catch((error: unknown) => error);
+    client.clear();
+    return read;
+  };
+  try {
+    const waited = { status: "waiting", waits: 1 };
+    expect(await asked(waited, [line])).toEqual(line);
+    // Not there, still under way, or never one that waited: nobody can tell.
+    expect(await asked(waited, [])).toMatchObject({ status: 404 });
+    expect(await asked(waited, [{ ...line, status: "pending" }])).toMatchObject(
+      { status: 404 },
+    );
+    expect(await asked({ status: "sending" }, [line])).toMatchObject({
+      status: 404,
+    });
+    expect(get).toHaveBeenCalledTimes(1);
+  } finally {
+    get.mockRestore();
   }
 });
 

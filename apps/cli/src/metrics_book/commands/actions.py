@@ -827,8 +827,12 @@ def status(
 ) -> None:
     """Read a connection action's status as its requester or an admin.
 
-    Wait polls pending or sending writes for up to 60 seconds. It never retries
-    the write. A final pending answer means the write is still queued or sending.
+    Wait polls pending, sending or waiting writes for up to 60 seconds. It never
+    retries the write. A final pending answer means the write is still queued or
+    sending. `waiting` means its handler looks again at `wakes_at`, by itself: ask
+    after that time, and do not send it again. `waits` counts how often it has. One
+    that ends while it waits says why in `reason` and `advice`: `connection_changed`,
+    `paused`, `access_changed` or `wait_over`.
     `unknown` means it may have gone through: check the service before doing it
     again. `effect` says what was done at the service: `none`, `part`, `all` or
     `unknown`. After `part` a repeat does the done part twice. Who sent it is also
@@ -849,7 +853,7 @@ def status(
         if (
             not wait
             or not isinstance(data, dict)
-            or data.get("status") not in {"pending", "sending"}
+            or data.get("status") not in {"pending", "sending", "waiting"}
         ):
             break
         remaining = deadline - monotonic()
@@ -895,7 +899,8 @@ def sent(
     stands alone, also after the row has arrived.
     `when_done` holds the action's `done` line, for a send whose `effect` is
     `all`. `steps` and `last_finished` say where a handler's run is or ended, in the
-    words of the action's file. `message` is the handler's own sentence, for 24
+    words of the action's file, and `wakes_at` when one that is `waiting` looks again.
+    `message` is the handler's own sentence, for 24
     hours and only on your own sends. `opens` says whether `mb actions status`
     answers you for that send. What was typed is in no list.
 
