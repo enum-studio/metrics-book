@@ -850,6 +850,20 @@ describe("the app's page", () => {
     // It says nothing of the person, so what they hold stays.
     expect(sent).toEqual([]);
     delete shell.refuses;
+
+    // Of a page drawn for nobody, whose server is gone by now: said in words.
+    const late = await load("");
+    answering = () => Promise.reject(new TypeError("Failed to fetch"));
+    const gone = refusal(late.start());
+    for (const wait of [1_000, 2_000, 4_000, 8_000]) {
+      await settle();
+      await vi.advanceTimersByTimeAsync(wait);
+    }
+    expect(await gone).toMatchObject({
+      code: "unreachable",
+      message: "This app's server could not be reached. Try again.",
+    });
+    answering = (asking) => app.session(asking);
     await expect(start()).resolves.toEqual({ held: true });
   });
 

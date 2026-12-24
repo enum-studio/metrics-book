@@ -430,6 +430,13 @@ function keepSession(
       ...init,
       cache: "no-store",
       redirect: "error",
+    }).catch(() => {
+      init.signal?.throwIfAborted();
+      // The browser's own words for it say nothing to the person who reads them.
+      throw new CallRefused(
+        "unreachable",
+        "This app's server could not be reached. Try again.",
+      );
     });
     const answer: unknown = await response.json().catch(() => null);
     const said = record(answer) ? answer : {};
