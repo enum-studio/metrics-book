@@ -341,14 +341,20 @@ it.each([
         attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
       },
     });
+    // The database writes a record only for a sign-in that is live.
+    await signIn(built, ["account_manager", "viewer"]);
+    const { rows } = await migrator.query<{ id: string; user_id: string }>(
+      "select id,user_id from session order by created_at desc limit 1",
+    );
+    const session = rows[0]?.id ?? "";
     const person: Principal = {
       kind: "person",
-      id: "somebody",
+      id: rows[0]?.user_id ?? "",
       roles: ["account_manager", "viewer"],
       attributes: {},
       via: "browser",
       client_id: null,
-      connection: { kind: "session", id: "s-1" },
+      connection: { kind: "session", id: session },
     };
     const assistant: Principal = {
       ...person,
@@ -357,7 +363,7 @@ it.each([
       connection: {
         kind: "oauth",
         id: "mb-cli",
-        sessionId: "s-1",
+        sessionId: session,
         issuedAt: 0,
         expiresAt: 4_102_444_800,
       },
