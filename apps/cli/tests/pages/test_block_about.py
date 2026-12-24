@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from metrics_book.block_about import compiled_sections, data_blocks
 from metrics_book.cli import app
+from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.render import render
 from metrics_book.output.refusal import RefusalError
@@ -349,6 +350,28 @@ def test_titles_are_told_apart_and_asked_for_where_a_section_holds_several(
     assert found(page_project) == [("pages.block_title_repeated", "warning")]
 
 
+def test_tiles_that_share_a_row_need_no_title_of_their_own(
+    page_project: Path,
+) -> None:
+    """A title would start a row of its own, so the section's title names them."""
+    rows = [tiles(about=[ASKS]), tiles(about=[{"question": "How many?"}])]
+    section = {"title": "Partners", "blocks": rows}
+    write(page_project, [section])
+    assert findings(page_project) == []
+    section["blocks"] = [*rows, table(about=[{"question": "Where?"}])]
+    write(page_project, [section])
+    [problem] = findings(page_project)
+    assert problem.value == ['table "Partners" at sections[0].blocks[2]']
+    # A title of its own starts a row, so each row is then named.
+    section["blocks"] = [
+        rows[0],
+        tiles(title="Again", about=rows[1]["kpi_tiles"]["about"]),
+    ]
+    write(page_project, [section])
+    [problem] = findings(page_project)
+    assert problem.value == ['kpi_tiles "Partners" at sections[0].blocks[0]']
+
+
 def test_a_project_without_the_keys_only_warns_and_keeps_its_catalog(
     page_project: Path,
 ) -> None:
@@ -563,3 +586,36 @@ def test_no_project_section_takes_the_name_opens(page_project: Path) -> None:
     template(page_project, sections=[{"name": "Opens"}])
     with pytest.raises(RefusalError):
         load_conventions(page_project)
+
+
+def test_a_project_or_one_page_may_write_no_titles(page_project: Path) -> None:
+    """A title is the author's choice; the warning is a rule that can be off."""
+    pair = [
+        tiles(about=[ASKS]),
+        table(about=[{"question": "Where?"}]),
+    ]
+    write(page_project, [{"title": "Partners", "blocks": pair}])
+
+    def checked(conventions: str) -> list[str]:
+        (page_project / "conventions.yml").write_text(f"format: 1\n{conventions}")
+        loaded = load_conventions(page_project)
+        assert loaded is not None
+        semantic = page_project / "semantic"
+        return [
+            p.code
+            for p in check_block_about(
+                semantic,
+                read_repo(semantic),
+                conventions=loaded.conventions,
+                exceptions=Exceptions(loaded.exceptions),
+            )
+        ]
+
+    assert checked("") == ["pages.block_title_missing"]
+    assert checked("off: [pages.block_title_missing]\n") == []
+    waived = (
+        "exceptions:\n- rule: pages.block_title_missing\n"
+        "  path: pages/{}.yml\n  reason: Titles would repeat the section\n"
+    )
+    assert checked(waived.format("partners/overview")) == []
+    assert checked(waived.format("partners/other")) == ["pages.block_title_missing"]

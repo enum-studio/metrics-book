@@ -1269,7 +1269,7 @@
                 "values": {
                   "items": {
                     "maxLength": 200,
-                    "minLength": 1,
+                    "pattern": "^\\P{Cc}+$",
                     "type": "string"
                   },
                   "maxItems": 20,
@@ -48472,6 +48472,16 @@
                         },
                         "required": ["name", "label", "question"],
                         "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "block_keys": {
+                      "description": "Each block's key, by section and block as `sections` lists them, as a search hit and an address carry it (`#block=<section>.<block>-<key>`). Made of the block as this reader is sent it. Absent in prints and previews.",
+                      "items": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
                       },
                       "type": "array"
                     },

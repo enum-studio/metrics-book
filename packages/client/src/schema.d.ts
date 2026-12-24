@@ -25882,6 +25882,8 @@ export interface operations {
               question: string;
               reading_minutes?: number;
             }[];
+            /** @description Each block's key, by section and block as `sections` lists them, as a search hit and an address carry it (`#block=<section>.<block>-<key>`). Made of the block as this reader is sent it. Absent in prints and previews. */
+            block_keys?: string[][];
             csv: boolean;
             data_freshness?: {
               complete: boolean;

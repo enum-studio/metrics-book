@@ -64,6 +64,7 @@ import {
   wholeFigures,
   withoutApplies,
 } from "./page-figures.js";
+import { addressKey } from "./space-blocks.js";
 import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
 import { readableValueNames } from "./value-names.js";
@@ -171,6 +172,8 @@ export type PageAnswer = Omit<
   | "header"
 > & {
   header?: ReaderHeader;
+  /** Each block's key, by section and block: an address and a hit carry it. */
+  block_keys?: string[][];
   family: PageFamily | null;
   actions: PageCatalog["actions"];
   record_types: Pick<
@@ -1757,6 +1760,12 @@ export function createPageService({
                     readableOrders(block, descriptors),
                   ),
                 })),
+            ...(!principal.page_export &&
+              !principal.observePreviewCatalog && {
+                block_keys: projected.map(({ blocks }) =>
+                  blocks.map(addressKey),
+                ),
+              }),
             parameter:
               entity === null || value === null ? null : { ...entity, value },
           };
