@@ -128,7 +128,7 @@ it.each([1280, 375])(
   async (width) => {
     await searching(
       width,
-      "which orders have not been shipped",
+      "which orders were not shipped last year",
       async (page, asked) => {
         await check(ask(page)).toBeVisible();
         await check(panel(page)).toContainText("No figures do.");
@@ -137,7 +137,7 @@ it.each([1280, 375])(
         await ask(page).click();
         await check(panel(page)).toContainText("Already on a page · Orders");
         await check(panel(page).locator("[data-read-as]")).toContainText(
-          "Number of orders",
+          /Number of orders.*last year/,
         );
         await check(
           panel(page).locator("table, [role=table], .data-card").first(),
@@ -146,7 +146,7 @@ it.each([1280, 375])(
         await panel(page)
           .getByRole("link", { name: /^Open on / })
           .click();
-        await check(page).toHaveURL(/#block=/);
+        await check(page).toHaveURL(/period=last_year.*#block=/);
       },
     );
   },
@@ -156,14 +156,14 @@ it.each([1280, 375])(
 it.each([1280, 375])(
   "draws a new block from governed names, says how it was read and takes a rating, at %i",
   async (width) => {
-    await searching(width, "orders by channel last month", async (page) => {
+    await searching(width, "orders by channel last year", async (page) => {
       await ask(page).click();
       await check(panel(page)).toContainText(
         "Made for this question. Nobody has reviewed it.",
       );
       const read = panel(page).locator("[data-read-as]");
       await check(read).toContainText(
-        "Number of orders, by Channel, last month",
+        "Number of orders, by Channel, last year",
       );
       await check(panel(page)).toContainText("Organic Search");
       await check(

@@ -38,7 +38,7 @@ describe("splitsOf", () => {
         fields,
       ),
     ).toEqual([
-      { field: "orders.country", label: "Country" },
+      { field: "orders.country", label: "Country", breakdown: "country" },
       { field: "sales.channel", label: "Sales channel" },
     ]);
   });
