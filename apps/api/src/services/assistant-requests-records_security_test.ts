@@ -467,10 +467,10 @@ describe("what the page says of a record", () => {
       me(),
       randomUUID(),
       targets.name,
-      fixture.item("300", "02"),
+      fixture.item("300", "11"),
       false,
     );
-    const id = await ask(targets, fixture.item("350", "02"));
+    const id = await ask(targets, fixture.item("350", "11"));
     const now = await view(id);
     expect(now.shown?.periods).toMatchObject([
       { change: "set", old: "300", new: "350" },
