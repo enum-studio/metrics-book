@@ -262,9 +262,11 @@ const toPerson =
 
 /**
  * The app's `mb.open` of another app's entry (D12), as its file lists it under
- * `links`. The other app is judged by the menu as it stands at the press: the
- * person holds the entry's permission and neither app is stopped. The rules of
- * a press are a page link's (`pageOpener`).
+ * `links`. What the shell is sent holds the links to apps the person may open,
+ * so a link not listed and one to an app they may not open get one answer. The
+ * other app is judged by the menu as it stands at the press: the person holds
+ * the entry's permission and neither app is stopped. The rules of a press are a
+ * page link's (`pageOpener`).
  */
 function linkOpener(
   links: ShellApp["app_links"],
@@ -273,7 +275,7 @@ function linkOpener(
   onOpen: (address: string) => void,
 ) {
   let opening = false;
-  return async (request: Record<string, unknown>) => {
+  return async (request: Record<string, unknown>, signal: AbortSignal) => {
     const { key, app: name, opens } = request;
     if (
       Object.keys(request).length !== 3 ||
@@ -282,7 +284,7 @@ function linkOpener(
       !links?.some((link) => link.app === name && link.opens === opens)
     )
       throw forbidden(
-        "This app's file lists no such link: add {app, opens} under links",
+        "This app has no such link for you: its file does not list {app, opens} under links, or you cannot open that app",
       );
     const text = typeof key === "number" ? String(key) : key;
     if (text !== null && (typeof text !== "string" || !KEY.test(text)))
@@ -326,7 +328,8 @@ function linkOpener(
             ? "This entry opens at one record: pass its key"
             : "This entry takes no key: pass null",
         );
-      onOpen(address);
+      // Not for a frame or a document that has gone since the press.
+      if (!signal.aborted) onOpen(address);
     } finally {
       opening = false;
     }
@@ -406,11 +409,16 @@ export function appCalls({
    */
   mayInterrupt?: () => boolean;
 }): Readonly<Record<string, Call>> {
+  // The channel a press came over. The opener calls back before it first
+  // waits, so this is read as that call's own.
+  let pressedOn: AbortSignal | undefined;
   const openPage = pageOpener(
     undefined,
     async (page) => {
+      const from = pressedOn;
       await gate.check(standing);
-      onOpen(page);
+      // Not for a frame or a document that has gone since the press.
+      if (from?.aborted !== true) onOpen(page);
     },
     app.pages,
     "app",
@@ -496,13 +504,15 @@ export function appCalls({
         `You can't do this in ${app.label}. Ask an administrator for: ${app.labels[name] ?? name}.`,
       );
     },
-    open(request) {
-      if (record(request) && "app" in request) return openLinked(request);
+    open(request, signal) {
+      if (record(request) && "app" in request)
+        return openLinked(request, signal);
       // A listed page that is no entity's has no key: `mb.open(null, "stock")`.
       const plain =
         record(request) &&
         typeof request.page === "string" &&
         entityPagePath(request.page, "") === request.page;
+      pressedOn = signal;
       return openPage(plain ? { key: "-", page: request.page } : request);
     },
     async records(request, signal) {

@@ -176,7 +176,7 @@ links:
 await mb.open("S-204", { app: "suppliers", opens: "supplier" });
 ```
 
-The key fills `{key}` in the entry's path, as one part of the address. An entry whose path has no `{key}` takes `null`. Metrics Book opens it only on the person's own press, for someone who holds the entry's permission in the other app, and while neither app is paused. A refusal says which of these it was. `mb check` refuses a link to an app or an entry that is not there (`apps.unknown_app`, `apps.unknown_open`).
+The key fills `{key}` in the entry's path, as one part of the address. An entry whose path has no `{key}` takes `null`. Metrics Book opens it only on the person's own press, for someone who holds the entry's permission in the other app, and while neither app is paused. A refusal says which of these it was, except that a link to an app the person cannot open is refused as one the file does not list: the screen is not told of that app. `mb check` refuses a link to an app or an entry that is not there (`apps.unknown_app`, `apps.unknown_open`).
 
 ## Act from the app's page
 

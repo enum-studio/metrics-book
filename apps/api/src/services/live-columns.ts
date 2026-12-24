@@ -7,7 +7,7 @@ import {
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { Logger } from "../log.js";
-import { type OpenedApp, openApps } from "./apps.js";
+import { type OpenedApp, openableLinks, openApps } from "./apps.js";
 import type { ReadPool } from "./catalog.js";
 import { keysMayLeave, viewMayLeave } from "./part-keys.js";
 
@@ -91,7 +91,9 @@ function viewOf(
   name: string,
   declared: NonNullable<ProjectApp["views"]>[string],
   linked: ReadonlySet<string>,
+  openable: ReadonlyMap<string, OpenedApp>,
 ): LiveView {
+  const others = openableLinks(app, openable);
   return {
     app: app.name,
     view: name,
@@ -107,7 +109,7 @@ function viewOf(
     ...(app.links !== undefined && {
       links: linksOf(app).pages.filter((path) => linked.has(path)),
     }),
-    ...(linksOf(app).apps.length > 0 && { app_links: linksOf(app).apps }),
+    ...(others.length > 0 && { app_links: others }),
   };
 }
 
@@ -153,10 +155,17 @@ export async function liveColumns(
     return app === undefined ? [] : [{ from, app, view }];
   });
   if (refs.length === 0 && viewRefs.length === 0) return {};
+  // A view is told of the apps it links to that this person may open.
+  const linkedApps = viewRefs.flatMap(({ app }) =>
+    linksOf(app).apps.flatMap((link) => byName.get(link.app) ?? []),
+  );
   const opened = new Map(
     (
       await openApps(authorizer, principal, [
-        ...new Set([...refs, ...viewRefs].map(({ app }) => app)),
+        ...new Set([
+          ...[...refs, ...viewRefs].map(({ app }) => app),
+          ...linkedApps,
+        ]),
       ])
     ).map((each) => [each.app.name, each]),
   );
@@ -250,7 +259,7 @@ export async function liveColumns(
   const views = Object.fromEntries(
     granted.map(({ from, opened: each, view, declared }) => [
       from,
-      viewOf(each, view, declared, linked),
+      viewOf(each, view, declared, linked, opened),
     ]),
   );
   return {

@@ -15087,8 +15087,17 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   permission, and the other app's backend still checks its own token. The key is the only thing
   that crosses: at most 512 characters with no control sign, encoded into the entry's `{key}` so
   it cannot leave the path. A caller can put into it anything its page holds, so a link listed in
-  review lets data of one app reach the other. A refusal tells the calling app whether the
-  person holds that entry's permission (`apps/web/src/apps/calls_security_test.ts`).
+  review lets data of one app reach the other. The shell's answer and a view's (`app_links`) hold
+  only the links to apps the person may open, so the browser is told of no other app. A link
+  left out answers as one the file does not list, and an `open` whose frame has gone does
+  nothing (`apps/api/src/rest/apps_security_test.ts`,
+  `apps/web/src/apps/calls_security_test.ts`).
+- **What a refused `open` still tells.** The calling app knows its own file, so for a link it
+  lists, "no such link for you" says the person may not open that app, and it learns this with
+  no press. A refusal asking for a press says they may. With a press it also learns whether
+  that app is paused, whether it has been taken from them since the page was drawn, whether it
+  still has the entry, and whether they hold the entry's permission, by that permission's
+  label. A view learns the same as the app's own screen, once the person's focus is in it.
 - **`mb apps verify`** calls an app from the machine of who runs it, with nothing secret
   (`docs/security/agents.md`, rule 4). What the app answers chooses no address: `protected`
   is a plain path on the same origin. All its answers together have one minute, none is

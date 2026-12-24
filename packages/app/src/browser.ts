@@ -237,10 +237,10 @@ export type MetricsBook = {
    * none. A page is its path, written exactly as the file has it. Another app's
    * entry under `opens` is `{ app, opens }`. Only on the person's own press.
    *
-   * Another app refuses with `app_not_found` (the person holds none of its
-   * permissions, or it is stopped), `apps.paused`, or `forbidden` (they lack
-   * the entry's permission, the link is not listed, or the key does not fit).
-   * This page stays open.
+   * Another app refuses with `forbidden` (the link is not listed, the person
+   * cannot open that app or lacks the entry's permission, or the key does not
+   * fit), `apps.paused`, or `app_not_found` (stopped or taken from them since
+   * this page was drawn). This page stays open.
    */
   open(
     key: string | number | null,

@@ -1801,6 +1801,20 @@ describe("a view of an app on a page", () => {
     expect(await liveColumns(read(), person, [], viewSections)).toEqual({});
   });
 
+  it("names a view only the linked apps this person may open", async () => {
+    const link = { app: "payroll", opens: "pay" };
+    const linking = viewApps.map((app) =>
+      app.name === "purchasing" ? { ...app, links: [link] } : app,
+    );
+    const view = async (roles: string[]) =>
+      (await liveColumns(read(), { ...person, roles }, linking, viewSections))
+        .live_views?.["purchasing.timeline"];
+    expect(await view(["buyer"])).not.toHaveProperty("app_links");
+    expect(await view(["buyer", "payroll"])).toHaveProperty("app_links", [
+      link,
+    ]);
+  });
+
   it("is in the page's answer with the links that person may open", async () => {
     const shown = withApps(viewApps, { filters: viewFilters }, DEFAULT_UI, [
       { ...page("products/overview", "everyone"), sections: viewSections },
@@ -2025,6 +2039,39 @@ it("holds a press to the version that the person's own menu shows", async () => 
   expect(await now({ ...person, via: "cli" })).toBeUndefined();
   expect(await now(person, "payroll")).toBeUndefined();
   expect(await now(person, "nowhere")).toBeUndefined();
+});
+
+it("names the menu only the linked apps it may open, and holds a press to that", async () => {
+  const link = { app: "payroll", opens: "pay" };
+  const service = createPageService({
+    pages: { ...catalog, apps: [{ ...purchasing, links: [link] }, payroll] },
+    pool,
+    authorizer: counting,
+    catalog: { names: () => [], attributes: () => Promise.resolve(null) },
+    catalogService: {} as unknown as Parameters<
+      typeof createPageService
+    >[0]["catalogService"],
+    audit,
+  });
+  for (const [roles, sent] of [
+    [["buyer"], undefined],
+    [["buyer", "payroll"], [link]],
+  ] as const) {
+    const who: Principal = {
+      kind: "person",
+      id: buyer.id,
+      roles: [...roles],
+      attributes: {},
+      via: "browser",
+      client_id: null,
+      connection: { kind: "session", id: "s1" },
+    };
+    const shown = (await service.getWebShell(who)).apps?.find(
+      ({ name }) => name === "purchasing",
+    );
+    expect(shown?.app_links).toEqual(sent);
+    expect(await service.appVersion(who, "purchasing")).toBe(shown?.version);
+  }
 });
 
 describe("a paused app", () => {

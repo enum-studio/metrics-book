@@ -642,7 +642,10 @@ it("tells the shell the app an action is sent to, so its dialog can name it", ()
 
 it("names the other apps' entries an app may open apart from its pages", () => {
   const link = { app: "suppliers", opens: "supplier" };
-  const shown = (links?: (string | typeof link)[]) =>
+  const shown = (
+    links?: (string | typeof link)[],
+    openable = new Set(["purchasing", "suppliers"]),
+  ) =>
     shellApp(
       {
         app: {
@@ -662,12 +665,20 @@ it("names the other apps' entries an app may open apart from its pages", () => {
       new Map(),
       new Map(),
       [],
+      openable,
     );
   expect(shown(["products/overview", "finance/margins", link])).toMatchObject({
     pages: ["products/overview"],
     app_links: [link],
   });
   expect(shown()).not.toHaveProperty("app_links");
+  // An app the person may not open is not named, and gaining it ends the frame.
+  expect(shown([link], new Set(["purchasing"]))).not.toHaveProperty(
+    "app_links",
+  );
+  expect(shown([link], new Set(["purchasing"])).version).not.toBe(
+    shown([link]).version,
+  );
   // A link added or taken away makes a drawn menu old.
   expect(shown([link]).version).not.toBe(shown([]).version);
 });

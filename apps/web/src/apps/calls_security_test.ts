@@ -232,6 +232,20 @@ it.each([
   expect(onOpenApp).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["another app's entry", LINK],
+  ["a page", { key: "A-1", page: "products/[product]" }],
+])("opens nothing for a frame that has gone: %s", async (_, request) => {
+  const { made, gate, onOpen, onOpenApp } = calls();
+  gate.check.mockResolvedValue([SUPPLIERS]);
+  const closed = new AbortController();
+  closed.abort();
+  await made.open?.(request, closed.signal);
+  expect(gate.check).toHaveBeenCalled();
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(onOpenApp).not.toHaveBeenCalled();
+});
+
 it("opens no other app once its own is paused", async () => {
   const { run, gate, onOpenApp } = calls();
   gate.check.mockRejectedValueOnce(new CallRefused("apps.paused", "Closed."));

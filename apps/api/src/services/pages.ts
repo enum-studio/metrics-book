@@ -1051,10 +1051,19 @@ export function createPageService({
       pool,
       opened.map(({ app }) => app.name),
     );
+    const openable = new Set(opened.map(({ app }) => app.name));
     return {
       held,
       apps: opened.map((each) =>
-        shellApp(each, principal, linked, runnable, held, pages.actions),
+        shellApp(
+          each,
+          principal,
+          linked,
+          runnable,
+          held,
+          pages.actions,
+          openable,
+        ),
       ),
     };
   }
@@ -1065,15 +1074,23 @@ export function createPageService({
     name: string,
   ): Promise<string | undefined> {
     try {
+      const served = servedApps(pages);
+      const mine = served.find((app) => app.name === name);
+      // The menu's version names the linked apps the person may open, so they
+      // are asked about here too.
+      const asked = new Set([
+        name,
+        ...(mine === undefined ? [] : linksOf(mine).apps.map(({ app }) => app)),
+      ]);
       const { apps } = await shownApps(
         principal,
         await openApps(
           authorizer,
           principal,
-          servedApps(pages).filter((app) => app.name === name),
+          served.filter((app) => asked.has(app.name)),
         ),
       );
-      return apps[0]?.version;
+      return apps.find((app) => app.name === name)?.version;
     } catch (cause) {
       throw cause instanceof ServiceError ? cause : unavailable(cause);
     }
