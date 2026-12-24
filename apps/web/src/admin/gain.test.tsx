@@ -22,6 +22,18 @@ import {
 } from "./access-forms";
 import { peopleQuery } from "./data";
 
+// A full address: outside a browser a relative one builds no request. What
+// withApps does not answer fails, as a server out of reach does.
+vi.mock("../api/client", async (importOriginal) => {
+  const actual: typeof import("../api/client") = await importOriginal();
+  return {
+    ...actual,
+    api: actual.createApi({
+      baseUrl: "http://api.test",
+      fetch: () => Promise.reject(new TypeError("Out of reach.")),
+    }),
+  };
+});
 vi.mock("./access", async (importOriginal) => {
   const actual: typeof import("./access") = await importOriginal();
   return { ...actual, changeAccess: vi.fn(), previewAccess: vi.fn() };
@@ -564,11 +576,13 @@ const DOWN = () => new ApiError(503, "unavailable", "Try again later.");
 
 /** Answers the read of what the project's apps hold while `run` runs. */
 async function withApps(sensitive: boolean, run: () => Promise<void>) {
+  let read = 0;
   const answer = {
     onRequest({ request }: { request: Request }) {
-      return new URL(request.url).pathname === "/api/v1/admin/access/pauses"
-        ? Response.json(pauses(sensitive))
-        : undefined;
+      if (new URL(request.url).pathname !== "/api/v1/admin/access/pauses")
+        return undefined;
+      read += 1;
+      return Response.json(pauses(sensitive));
     },
   };
   api.use(answer);
@@ -577,6 +591,8 @@ async function withApps(sensitive: boolean, run: () => Promise<void>) {
   } finally {
     api.eject(answer);
   }
+  // Without it "nothing was changed" would also follow from a lost request.
+  expect(read).toBe(1);
 }
 
 it.each([

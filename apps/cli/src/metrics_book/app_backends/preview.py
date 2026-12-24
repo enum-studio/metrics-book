@@ -33,6 +33,7 @@ from metrics_book.app_backends.try_operation import local_address
 from metrics_book.assets import ASSETS
 from metrics_book.dev.process import Executor
 from metrics_book.dev.workspace import SOURCE_ROOTS, Workspace, is_trusted_core
+from metrics_book.kit.css import sheet_declarations
 from metrics_book.kit.render import (
     PROJECT,
     SIZES,
@@ -45,6 +46,8 @@ from metrics_book.kit.render import (
 )
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
+from metrics_book.palettes import Palette
+from metrics_book.palettes.reports import FUNCTION, HEX, NAMED, VARIABLE, nearest_role
 from metrics_book.palettes.resolve import resolve_project
 from metrics_book.project import parse_yaml
 from metrics_book.project.app_files import AppFile
@@ -90,6 +93,8 @@ _CLASS: Final = re.compile(r"mb-[a-z0-9-]{1,60}")
 # The most one picture may take: a page stuck in a loop answers nothing, and no
 # call into it gives up by itself.
 _SHOT_SECONDS: Final = 120
+# And the most closing the browser may take, which waits on the same driver.
+_CLOSE_SECONDS: Final = 30
 _QUERY: Final = re.compile(r"((?:https?|wss?)://[^\s?#'\"]+)[?#][^\s'\")]*")
 _TOKEN: Final = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]*")
 # The mode of a shot, over whatever the dev person had chosen: the shell's own
@@ -120,6 +125,47 @@ addEventListener("message", (event) => {
     window.__mbPreviewGreeted = true;
 });
 """
+# A face is failed only when no source of it loaded: the browser tries the next
+# one by itself, and refuses a file that is no font.
+_FAILED_FACES: Final = """
+() => [...document.fonts].filter((face) => face.status === "error")
+  .map((face) => face.family).slice(0, 50)
+"""
+# The page's own rules and style attributes. A sheet of another site, app.css
+# among them, cannot be read and is not the app's typing.
+_OWN_CSS: Final = """
+() => {
+  const texts = [];
+  let left = 200000;
+  const take = (text) => {
+    if (left <= 0) return;
+    const cut = text.slice(0, left);
+    texts.push(cut);
+    left -= cut.length + 1;
+  };
+  for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
+    let rules;
+    try { rules = sheet.cssRules; } catch { continue; }
+    for (const rule of rules) take(rule.cssText);
+  }
+  for (const element of [...document.querySelectorAll("[style]")].slice(0, 500))
+    take(`[style] { ${element.getAttribute("style")} }`);
+  return texts.join("\\n");
+}
+"""
+_CSS_CHARS: Final = 200_000
+_VALUE_CHARS: Final = 500
+_TYPED: Final = 100
+# The most the hints may take: they refuse nothing, so they end no run.
+_HINT_SECONDS: Final = 20
+_URL: Final = re.compile(r"url\([^)]*\)")
+_RGB: Final = re.compile(
+    r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([\d.]+)\s*)?\)"
+)
+# Where a colour's name is a colour and not, say, a grid area's.
+_COLOURED: Final = re.compile(
+    r"color|^(?:background|border|outline|box-shadow|text-shadow|fill|stroke|--)"
+)
 _CLASSES: Final = """
 () => [...new Set([...document.querySelectorAll("[class]")].flatMap((element) =>
   [...element.classList].filter((name) => /^mb-[a-z0-9-]{1,60}$/.test(name))
@@ -422,8 +468,12 @@ class Shot:
     shell: Mapping[str, object] | None
     app: tuple[Mapping[str, object] | None, ...]
     classes: tuple[str, ...]
-    # The fonts the app's frame asked for and did not get, each with why.
+    # The files of fonts the app's frame asked for and did not get, each with why.
     fonts: Mapping[str, str] = field(default_factory=dict)
+    # The font families no source of which the app's frame could load.
+    faces: tuple[str, ...] = ()
+    # The CSS the app's own frames draw with.
+    css: str = ""
 
 
 @dataclass
@@ -466,6 +516,19 @@ def _launch(api: Any, playwright: "Playwright", proxy_port: int) -> "Browser":
         if "Executable doesn't exist" in said:
             raise _not_installed("its Chromium is not downloaded") from None
         raise _not_installed(f"its Chromium did not start: {said[:300]}") from None
+
+
+def _closed(api: Any, playwright: Any, browser: "Browser | None", origin: str) -> None:
+    """Closes the browser and its driver under a limit of their own: each waits on
+    the driver, which the app's page may have broken."""
+    with _within(_CLOSE_SECONDS, origin):
+        try:
+            if browser is not None:
+                with suppress(api.Error):
+                    browser.close()
+        finally:
+            if playwright is not None:
+                playwright.stop()
 
 
 def _wait_for_app(api: Any, page: "Page") -> State:
@@ -525,15 +588,21 @@ def _held(found: object) -> dict[str, Any] | None:
     return found
 
 
-def _measure(
-    api: Any, page: "Page", script: str, state: State
-) -> tuple[
-    Mapping[str, object] | None,
-    tuple[Mapping[str, object] | None, ...],
-    tuple[str, ...],
-]:
-    """The measuring script's facts of the shell and of the app's frames, None where
-    it could not run, and the app's mb- classes."""
+@dataclass(frozen=True)
+class _Read:
+    """What the frames of one shot answered."""
+
+    # The measuring script's facts of the shell and of the app's frames, None where
+    # it could not run.
+    shell: Mapping[str, object] | None
+    app: tuple[Mapping[str, object] | None, ...] = ()
+    classes: tuple[str, ...] = ()
+    faces: tuple[str, ...] = ()
+    css: str = ""
+
+
+def _measure(api: Any, page: "Page", script: str, state: State) -> _Read:
+    """Asks the shell and the app's frames what they drew."""
 
     def facts(frame: "Page | Frame") -> dict[str, Any] | None:
         try:
@@ -545,9 +614,11 @@ def _measure(
     element = page.query_selector("iframe.app-frame")
     frame = None if element is None else element.content_frame()
     if state != "hello" or element is None or frame is None:
-        return shell, (), ()
+        return _Read(shell)
     framed: list[Mapping[str, object] | None] = []
     classes: dict[str, None] = {}
+    faces: dict[str, None] = {}
+    css = ""
     pending = [frame]
     while pending:
         current = pending.pop(0)
@@ -567,8 +638,20 @@ def _measure(
                     and _CLASS.fullmatch(name)
                 ):
                     classes[name] = None
+        with suppress(*_unread(api)):
+            failed = current.evaluate(_FAILED_FACES)
+            for family in failed[:_FONTS] if isinstance(failed, list) else ():
+                if len(faces) < _FONTS and isinstance(family, str):
+                    faces[_shown(family[:_URL_CHARS].strip("\"'"), 100)] = None
+        with suppress(*_unread(api)):
+            own = current.evaluate(_OWN_CSS)
+            if isinstance(own, str) and len(css) < _CSS_CHARS:
+                # A page can put half a character into its CSS, which nothing
+                # after this can encode.
+                cut = own[: _CSS_CHARS - len(css)]
+                css += cut.encode("utf-8", "replace").decode() + "\n"
         pending += current.child_frames
-    return shell, tuple(framed), tuple(classes)
+    return _Read(shell, tuple(framed), tuple(classes), tuple(faces), css)
 
 
 @dataclass(frozen=True)
@@ -660,8 +743,20 @@ class _Visit:
                     f"show the page at {size_name(width, height)} {mode}: "
                     f"{_shown(str(error).partition(chr(10))[0], 200)}"
                 ) from None
-            shell, app, classes = _measure(self.api, page, self.script, state)
-            return Shot(width, height, mode, state, png, shell, app, classes, fonts)
+            read = _measure(self.api, page, self.script, state)
+            return Shot(
+                width,
+                height,
+                mode,
+                state,
+                png,
+                read.shell,
+                read.app,
+                read.classes,
+                fonts,
+                read.faces,
+                read.css,
+            )
         finally:
             # A driver the deadline cut off has closed it already.
             with suppress(self.api.Error):
@@ -768,23 +863,32 @@ def findings(
                 ),
                 "no_frame",
             )
-        for font, why in shot.fonts.items():
+        lost = ", ".join(
+            f"{file} ({why})" for file, why in list(shot.fonts.items())[:3]
+        )
+        for family in shot.faces:
             add(
                 Measurement(
                     codes.APPS_PREVIEW_FONT_MISSING,
                     size,
                     shot.mode,
                     "font",
-                    font,
-                    f"A font did not load in the app's frame ({why}), so the "
-                    "browser drew another one without saying.",
+                    family,
+                    f"The font {family} did not load in the app's frame, so the "
+                    "browser drew another one without saying. "
+                    + (
+                        f"Font files that failed in this frame: {lost}. "
+                        if lost
+                        else ""
+                    )
+                    + "A file that is no font the browser reads counts too.",
                     "Let the page's Content-Security-Policy load fonts from where "
-                    "this one is. The project's fonts answer the origin the stack "
-                    f"was started with, {origin}.",
+                    "they are. The project's fonts answer the origin the stack was "
+                    f"started with, {origin}.",
                     PROJECT,
                 ),
                 "font",
-                font,
+                family,
             )
         promised = promised_classes()
         for name in shot.classes:
@@ -811,6 +915,51 @@ def findings(
     if len(told) > _FINDINGS:
         told = sorted(told, key=lambda each: each["severity"] != "error")[:_FINDINGS]
     return told
+
+
+def typed_colours(shots: Sequence[Shot], palette: Palette) -> list[dict[str, object]]:
+    """Each colour the app's CSS holds by hand, with the token nearest it: a hint,
+    since the look of an app is its maker's. It will not follow the project's."""
+    found: dict[tuple[str, str, str], dict[str, object]] = {}
+    for css in dict.fromkeys(shot.css for shot in shots):
+        for each in sheet_declarations(css[:_CSS_CHARS]):
+            # A token's fallback is what a token is for, and a function that holds
+            # a token is no colour typed by hand. Cut first: the patterns are slow
+            # on a long value.
+            value = _URL.sub("", each.value[:_VALUE_CHARS])
+            value = VARIABLE.sub("\x00", value)
+            colours = [
+                match.group()
+                for pattern in (HEX, FUNCTION)
+                for match in pattern.finditer(value)
+                if "\x00" not in match.group()
+            ]
+            if _COLOURED.search(each.property):
+                colours += NAMED.findall(value.lower())
+            for written_as in colours:
+                colour = written_as
+                opaque = True
+                if rgb := _RGB.fullmatch(written_as):
+                    red, green, blue = (
+                        min(int(part), 255) for part in rgb.groups()[:3]
+                    )
+                    alpha = rgb.group(4)
+                    if alpha is not None and alpha.strip("0.") == "":
+                        continue
+                    opaque = alpha is None or alpha.strip("0.") == "1"
+                    colour = f"#{red:02x}{green:02x}{blue:02x}"
+                selector = _shown(each.selector, 200)
+                name = _shown(each.property, 60)
+                if len(found) < _TYPED:
+                    found[(selector, name, colour)] = {
+                        "selector": selector,
+                        "property": name,
+                        "value": _shown(colour, 100),
+                        "token": nearest_role(palette, colour)
+                        if palette and opaque
+                        else None,
+                    }
+    return list(found.values())
 
 
 def refusals(found: Sequence[Mapping[str, object]]) -> tuple[Refusal, ...]:
@@ -891,9 +1040,39 @@ class Preview:
     findings: list[dict[str, object]]
     console_errors: list[str]
     blocked: list[dict[str, object]]
+    # Hints only: they refuse nothing.
+    # None where they could not be read.
+    typed_colours: list[dict[str, object]] | None
 
     def details(self) -> dict[str, object]:
         return asdict(self)
+
+
+def _broke_off(origin: str, error: Exception) -> RefusalError:
+    """The page chooses what reaches the driver, and a driver it has broken fails
+    wherever it is called next, the closing included. Never the message, which can
+    hold the page's own text."""
+    return refuse(
+        codes.APPS_NOT_ANSWERING,
+        "the browser run broke off while it showed the app's page "
+        f"({type(error).__name__})",
+        field="app",
+        value=origin,
+        suggestion="Run it again. If it breaks off again, look in the app's page "
+        "for a script that floods the console or returns very deep values.",
+    )
+
+
+def _hints(
+    shots: Sequence[Shot], palette: Palette, origin: str
+) -> list[dict[str, object]] | None:
+    """The colours typed by hand, or None where the app's CSS could not be read in
+    time: a hint ends no run."""
+    try:
+        with _within(_HINT_SECONDS, origin):
+            return typed_colours(shots, palette)
+    except Exception:
+        return None
 
 
 def preview(
@@ -930,9 +1109,11 @@ def preview(
             for cookie in person.cookies.jar
         ]
         try:
-            with Proxy(gate) as proxy, api.sync_playwright() as playwright:
-                browser = _launch(api, playwright, proxy.port)
+            with Proxy(gate) as proxy:
+                playwright, browser = None, None
                 try:
+                    playwright = api.sync_playwright().start()
+                    browser = _launch(api, playwright, proxy.port)
                     visit = _Visit(
                         api,
                         browser,
@@ -971,24 +1152,11 @@ def preview(
                     finally:
                         os.close(folder)
                 finally:
-                    with suppress(api.Error):
-                        browser.close()
+                    _closed(api, playwright, browser, origin)
         except RefusalError:
             raise
         except Exception as error:
-            # The page chooses what reaches the driver, and a driver it has broken
-            # fails wherever it is called next, the closing included. Never the
-            # message, which can hold the page's own text.
-            raise refuse(
-                codes.APPS_NOT_ANSWERING,
-                "the browser run broke off while it showed the app's page "
-                f"({type(error).__name__})",
-                field="app",
-                value=origin,
-                suggestion="Run it again. If it breaks off again, look in the app's "
-                "page for a script that floods the console or returns very deep "
-                "values.",
-            ) from None
+            raise _broke_off(origin, error) from None
     finally:
         # The session ends with the run.
         for client in {admin, person}:
@@ -996,8 +1164,14 @@ def preview(
                 client.post("/api/auth/sign-out", json={})
             client.close()
     # What a page sent is compared here, so it is under a deadline too.
-    with _within(_SHOT_SECONDS, origin):
-        found = findings(shots, colours, str(declared.document["label"]), origin)
+    try:
+        with _within(_SHOT_SECONDS, origin):
+            found = findings(shots, colours, str(declared.document["label"]), origin)
+    except RefusalError:
+        raise
+    except Exception as error:
+        raise _broke_off(origin, error) from None
+    typed = _hints(shots, palette, origin)
     return Preview(
         stack + address,
         stack,
@@ -1007,6 +1181,7 @@ def preview(
         found,
         list(heard.lines),
         [asdict(each) for each in gate.blocked()],
+        typed,
     )
 
 
@@ -1026,6 +1201,15 @@ def text(made: Preview) -> str:
         lines += [
             f"  {each['scheme']} {each['host']}:{each['port']}{each['path']}"
             for each in made.blocked
+        ]
+    if made.typed_colours is None:
+        lines.append("The app's CSS could not be read for colours typed by hand.")
+    elif made.typed_colours:
+        lines.append("Colours typed by hand, which will not follow the project's:")
+        lines += [
+            f"  {each['selector']} {each['property']}: {each['value']}"
+            + (f" (nearest {each['token']})" if each["token"] else "")
+            for each in made.typed_colours
         ]
     if made.console_errors:
         lines.append("Console errors:")
