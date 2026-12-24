@@ -1937,6 +1937,7 @@ FIXTURES = {
 OWN_MODULES = (
     "test_demo_project",
     "test_upgrade_from_wheel",
+    "test_navigation_preview",
 )
 # Tests that start a stack of their own, each one its own xdist unit.
 OWN_STACKS = (
