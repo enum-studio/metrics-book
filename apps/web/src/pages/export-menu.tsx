@@ -1,11 +1,22 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ChevronDown,
   FileText,
   Presentation,
   MonitorPlay,
   FileDown,
+  X,
 } from "lucide-react";
 import { api, read } from "../api/client";
 import { Popover } from "../shell/popover";
@@ -56,13 +67,15 @@ function Download({
   file,
   path,
   format,
+  downloaded,
 }: {
   file: Blob;
   path: string;
   format: DownloadFormat;
+  /** The file already saved: a link drawn again does not save it twice. */
+  downloaded: RefObject<Blob | undefined>;
 }) {
   const link = useRef<HTMLAnchorElement>(null);
-  const downloaded = useRef<Blob | undefined>(undefined);
   useEffect(() => {
     const anchor = link.current;
     if (!anchor) return;
@@ -75,7 +88,7 @@ function Download({
     return () => {
       URL.revokeObjectURL(url);
     };
-  }, [file]);
+  }, [file, downloaded]);
   return (
     <a
       ref={link}
@@ -87,38 +100,30 @@ function Download({
   );
 }
 
-type ExportMenuProps = {
+type Asked = {
   signedIn: boolean;
   page: Page;
   filters: FilterSearch;
   theme: Theme;
-  present: () => void;
 };
+type ExportMenuProps = Asked & { present: () => void };
 
-export function ExportMenu(props: ExportMenuProps) {
+/** The export asked for: its file or refusal, held until what it was made of changes. */
+function useExportJob({ signedIn, page, filters, theme }: Asked) {
   const context = JSON.stringify([
-    props.signedIn,
-    props.page.path,
-    props.page.parameter?.value,
-    props.theme,
-    Object.entries(props.filters).sort(([a], [b]) => a.localeCompare(b)),
+    signedIn,
+    page.path,
+    page.parameter?.value,
+    theme,
+    Object.entries(filters).sort(([a], [b]) => a.localeCompare(b)),
   ]);
-  return <ContextExportMenu key={context} {...props} />;
-}
-
-function ContextExportMenu({
-  signedIn,
-  page,
-  filters,
-  theme,
-  present,
-}: ExportMenuProps) {
-  const [format, setFormat] = useState<DownloadFormat>("markdown");
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const choicesId = useId();
   const request = useMutation({
-    mutationFn: async (chosen: DownloadFormat) => {
+    mutationFn: async ({
+      chosen,
+    }: {
+      chosen: DownloadFormat;
+      context: string;
+    }) => {
       const answer = await api.POST("/api/v1/pages/{path}/export", {
         params: { path: { path: page.path } },
         body: {
@@ -137,10 +142,21 @@ function ContextExportMenu({
       );
     },
   });
-  const id = request.data?.kind === "pending" ? request.data.id : undefined;
+  const mine = request.variables?.context === context;
+  // What was asked of a page that has since changed is dropped for good.
+  const stale = request.variables !== undefined && !mine;
+  const { reset, mutate } = request;
+  useLayoutEffect(() => {
+    if (stale) reset();
+  }, [stale, reset]);
+  const id =
+    mine && request.data?.kind === "pending" ? request.data.id : undefined;
   const poll = useQuery<ExportResult>({
     queryKey: ["pages", "export", id],
     enabled: id !== undefined,
+    // An export is one file: a new version of the data or a return to the tab
+    // never asks for it again, so it is never saved twice.
+    staleTime: "static",
     retry: false,
     refetchInterval: (query) =>
       query.state.error === null && query.state.data?.kind !== "file"
@@ -159,17 +175,139 @@ function ContextExportMenu({
       );
     },
   });
+  const downloaded = useRef<Blob | undefined>(undefined);
+  const result = !mine
+    ? undefined
+    : id === undefined
+      ? request.data
+      : poll.data;
+  const error = mine ? (request.error ?? poll.error) : null;
+  return {
+    context,
+    format: request.variables?.chosen ?? "markdown",
+    asked: request.submittedAt,
+    result,
+    error,
+    pending:
+      mine &&
+      (request.isPending ||
+        (id !== undefined && result?.kind !== "file" && error === null)),
+    start: (chosen: DownloadFormat) => {
+      mutate({ chosen, context });
+    },
+    /** Takes a refusal or a ready file off the screen. */
+    dismiss: reset,
+    downloaded,
+  };
+}
+
+const HeldExport = createContext<ReturnType<typeof useExportJob> | null>(null);
+
+/**
+ * Holds the page's export above where its layout draws the menu: a width that
+ * moves the menu mounts it again, and the wait, the file or the refusal stays.
+ */
+export function ExportHold({
+  children,
+  ...asked
+}: Asked & { children: ReactNode }) {
+  return (
+    <HeldExport.Provider value={useExportJob(asked)}>
+      {children}
+    </HeldExport.Provider>
+  );
+}
+
+export function ExportMenu(props: ExportMenuProps) {
+  const job = useContext(HeldExport);
+  // Drawn with nothing above it, it holds its own.
+  if (job === null)
+    return (
+      <ExportHold {...props}>
+        <ExportMenu {...props} />
+      </ExportHold>
+    );
+  return <ContextExportMenu key={job.context} {...props} job={job} />;
+}
+
+/** A refusal or a ready file, with the button that takes it away. */
+function Notice({
+  kind,
+  dismiss,
+  children,
+}: {
+  kind: "refused" | "ready";
+  dismiss: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-1" data-export-notice={kind}>
+      {children}
+      <button
+        type="button"
+        className="icon-button"
+        aria-label={kind === "refused" ? "Dismiss error" : "Dismiss download"}
+        onClick={dismiss}
+      >
+        <X size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function ContextExportMenu({
+  signedIn,
+  page,
+  present,
+  job,
+}: ExportMenuProps & { job: ReturnType<typeof useExportJob> }) {
+  const [open, setOpen] = useState(false);
+  /** The menu's button, or the one button of a single format. */
+  const trigger = useRef<HTMLButtonElement>(null);
+  const choicesId = useId();
+  const { format, result, error, pending } = job;
+
+  // After a dismissal the focus goes to the export's own button, which a
+  // single format draws again only once its file's link has gone.
+  const dismissed = useRef(false);
+  useLayoutEffect(() => {
+    if (!dismissed.current || error !== null || result !== undefined) return;
+    dismissed.current = false;
+    const button = trigger.current;
+    button?.focus({ preventScroll: true });
+    // A phone's folded strip hides it: its one button stands for it.
+    if (document.activeElement !== button)
+      button
+        ?.closest("[data-strip-end]")
+        ?.querySelector<HTMLElement>("[data-strip-more]")
+        ?.focus({ preventScroll: true });
+  });
+  const dismiss = () => {
+    dismissed.current = true;
+    job.dismiss();
+  };
+  const refusal = error !== null && (
+    <Notice kind="refused" dismiss={dismiss}>
+      <Refused error={error} />
+    </Notice>
+  );
+  const file = result?.kind === "file" && (
+    <Notice kind="ready" dismiss={dismiss}>
+      <Download
+        key={job.asked}
+        file={result.file}
+        path={page.path}
+        format={format}
+        downloaded={job.downloaded}
+      />
+    </Notice>
+  );
   const formats = page.exports.filter(
     (chosen): chosen is PageFormat =>
       chosen !== "png" &&
       (signedIn || chosen === "markdown" || chosen === "present"),
   );
   if (!formats.length) return null;
-  const result = id === undefined ? request.data : poll.data;
-  const error = request.error ?? poll.error;
-  const pending =
-    request.isPending ||
-    (id !== undefined && result?.kind !== "file" && error === null);
   // One format needs no menu: the button names what it does, and gives way to
   // the file's own link once that is ready.
   const [only] = formats;
@@ -179,25 +317,18 @@ function ContextExportMenu({
         className="relative flex flex-wrap items-center gap-2"
         data-export-menu
       >
-        {result?.kind === "file" ? (
-          <Download
-            key={request.submittedAt}
-            file={result.file}
-            path={page.path}
-            format={format}
-          />
-        ) : (
+        {file || (
           <button
             type="button"
             className="mb-button"
+            ref={trigger}
             disabled={pending}
             onClick={() => {
               if (only === "present") {
                 present();
                 return;
               }
-              setFormat(only);
-              request.mutate(only);
+              job.start(only);
             }}
           >
             <FileDown
@@ -211,7 +342,7 @@ function ContextExportMenu({
           </button>
         )}
         {pending && <p role="status">Preparing {LABELS[format]}…</p>}
-        <Refused error={error} />
+        {refusal}
       </div>
     );
   return (
@@ -266,8 +397,7 @@ function ContextExportMenu({
                     present();
                     return;
                   }
-                  setFormat(chosen);
-                  request.mutate(chosen);
+                  job.start(chosen);
                 }}
               >
                 <Icon size={16} aria-hidden="true" />
@@ -278,15 +408,8 @@ function ContextExportMenu({
         </div>
       </Popover>
       {pending && <p role="status">Preparing {LABELS[format]}…</p>}
-      <Refused error={error} />
-      {result?.kind === "file" && (
-        <Download
-          key={request.submittedAt}
-          file={result.file}
-          path={page.path}
-          format={format}
-        />
-      )}
+      {refusal}
+      {file}
     </div>
   );
 }

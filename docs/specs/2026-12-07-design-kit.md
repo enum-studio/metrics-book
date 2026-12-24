@@ -518,9 +518,13 @@ The `kit_preview` job uses the renderer that shoots reports and pages
 matches a deployed one at 1280. It differs from the stored previews in three
 ways. It takes one of the four sizes above, a fixed list. It runs a
 measuring script of the core's after the page settles. It writes its PNGs
-and measurements to the project's `.metrics_book/state/kit-preview/`, not to
-Postgres. Stored previews stay one 1280 by 800 image per mode, with their
-check unchanged, so a deployment's build chain costs no more.
+and measurements to a volume of the dev stack, not to Postgres, and `mb`
+copies them into the project's `.metrics_book/state/kit-preview/`. The job
+writes no folder of the host: Docker on Linux makes a missing bind mount
+source root's, which the job's uid cannot write, and the job's own 0600
+files would not be the host user's to read. Stored previews stay one 1280
+by 800 image per mode, with their check unchanged, so a deployment's build
+chain costs no more.
 
 A text node's colour is matched back to the role whose value it is, so a
 refusal names a role and never a hex. `mb kit preview` starts nothing

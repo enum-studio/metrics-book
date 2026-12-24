@@ -1020,6 +1020,27 @@ def _invalid_run_status(result: dict[str, object]) -> RefusalError:
     )
 
 
+def jobs_copier(
+    workspace: Workspace, executor: Executor
+) -> Callable[[str, Path], None]:
+    """Copies one path of the local stack's jobs container to this host, with
+    docker compose cp: a link arrives as a link, never followed, and what
+    arrives is the caller's own file. Raises DevError when it cannot."""
+    docker = local_docker_environment(workspace.project.root, executor)
+    started = existing_stack(workspace, executor)
+    environment = {**started.environment(), **docker}
+
+    def copy(source: str, destination: Path) -> None:
+        executor.capture(
+            started.compose("cp", f"jobs:{source}", str(destination)),
+            started.root,
+            environment,
+            timeout=60,
+        )
+
+    return copy
+
+
 def existing_stack(workspace: Workspace, executor: Executor) -> Stack:
     """The stack of the project's current commit, for commands that build nothing.
 

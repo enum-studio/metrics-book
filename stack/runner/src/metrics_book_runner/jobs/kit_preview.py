@@ -10,9 +10,10 @@ local shot matches a deployed one at 1280 by 800. The differences:
 - after the shot the render child runs the core's measuring script, read from
   this image (metrics_book_runner/kit_measure.js), never from the project or
   the request, and at 1280 a second pass with the type tokens doubled;
-- the PNGs and measurements.json go to the project's
-  .metrics_book/state/kit-preview/<target>/, which only the dev overlay
-  mounts, and never to Postgres. Outside the dev stack the job refuses.
+- the PNGs and measurements.json go to <target>/ in a volume only the dev
+  overlay mounts, which `mb` copies into the project's
+  .metrics_book/state/kit-preview/, and never to Postgres. Outside the dev
+  stack the job refuses.
 
 The render child is untrusted, as in report_previews: the worker checks each
 PNG's size, reads its facts as data and decides the findings itself
@@ -120,7 +121,7 @@ REFUSALS = frozenset(
 
 
 def output_directory(environ: Mapping[str, str]) -> Path:
-    """The project's kit-preview folder, which only the dev overlay mounts.
+    """The kit-preview folder, a volume only the dev overlay mounts.
 
     The dev overlay sets KIT_PREVIEW_URI, the env secrets provider and a
     localhost PUBLIC_BASE_URL together; a deployment sets none of the three.
@@ -388,8 +389,7 @@ def private(folder: int) -> None:
 def opened_folder(base: Path, name: str) -> int:
     """The target's folder under base, emptied of earlier shots, as a dir fd.
 
-    Both folders are kept to their owner, mode 0700, where the platform allows:
-    a Linux bind mount keeps the mode, Docker Desktop's file sharing ignores it
+    Both folders are kept to their owner, mode 0700
     (docs/security/threat_model.md, the kit render).
     """
     if "/" in name or name in {"", ".", ".."}:

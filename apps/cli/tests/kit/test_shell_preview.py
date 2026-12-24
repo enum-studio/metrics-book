@@ -407,13 +407,18 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def stand_in(root: Path, asked: list[Any], owner: str) -> Any:
+    # The jobs container's volume (conftest.jobs_volume).
+    volume = root.parent / "jobs-volume"
+
     def run_job(
         workspace: object, executor: object, pipeline: str, **options: Any
     ) -> dict[str, object]:
         asked.append((pipeline, options.get("arguments")))
         if pipeline == "kit_preview":
-            folder = root / ".metrics_book/state/kit-preview/nav"
+            folder = volume / "nav"
             folder.mkdir(parents=True, exist_ok=True)
+            for prefix in ("", "many-", "none-"):
+                (folder / f"{prefix}375x812-light.png").write_bytes(b"a picture")
             finding = {
                 "code": "nav.falls_back",
                 "size": "375x812",

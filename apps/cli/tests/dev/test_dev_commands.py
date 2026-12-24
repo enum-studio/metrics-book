@@ -480,6 +480,25 @@ def test_run_dry_run_reports_the_chain_without_requesting_it(
     assert not any("request" in call.argv for call in executor.calls)
 
 
+def test_the_jobs_copier_copies_out_of_the_jobs_container_with_compose_cp(
+    in_acme: Path, executor: FakeExecutor, tmp_path: Path
+) -> None:
+    from metrics_book.dev import stack
+
+    copy = stack.jobs_copier(locate(in_acme, None), executor)
+    copy("/data/kit-preview/nav/measurements.json", tmp_path / "out")
+
+    (call,) = [call for call in executor.calls if "cp" in call.argv]
+    assert call.argv[:2] == ("docker", "compose")
+    # No --follow-link and no --archive: a link stays a link, and the file is
+    # the caller's own.
+    assert call.argv[-3:] == (
+        "cp",
+        "jobs:/data/kit-preview/nav/measurements.json",
+        str(tmp_path / "out"),
+    )
+
+
 def test_a_failed_run_carries_its_steps_code_and_a_wait_can_reattach(
     in_acme: Path, executor: FakeExecutor
 ) -> None:
