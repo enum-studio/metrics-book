@@ -264,7 +264,7 @@ def test_within_and_a_number_without_a_min_are_asked(example: Path) -> None:
     def widen(action: Any) -> None:
         amount = action["fields"][0]
         del amount["min"]
-        country = {"name": "country", "type": "text", "required": True}
+        country = {"name": "country", "type": "text", "max": 2, "required": True}
         action["fields"].append({**country, "within": "markets"})
 
     change(example, f"actions/{ACTION}.yml", widen)
@@ -410,7 +410,7 @@ def test_a_press_the_route_refuses_before_it_decides_is_no_refused_test(
 
 def test_a_number_where_a_within_reads_a_list_is_said(example: Path) -> None:
     def narrow(action: Any) -> None:
-        country = {"name": "country", "type": "text", "required": True}
+        country = {"name": "country", "type": "text", "max": 2, "required": True}
         action["fields"].append({**country, "within": "markets"})
 
     change(example, f"actions/{ACTION}.yml", narrow)
