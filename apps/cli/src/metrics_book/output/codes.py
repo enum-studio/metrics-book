@@ -320,10 +320,13 @@ OPS_CONFIRMATION_REQUIRED: Final = "ops.confirmation_required"
 OPS_WRITE_REQUIRED: Final = "ops.write_required"
 EXPORT_UNSEALED_GENERATION: Final = "export_unsealed_generation"
 ROLLBACK_BEFORE_UPGRADE: Final = "rollback_before_upgrade"
-ROLLBACK_REFUSALS: Final = (
+BENCHMARK_WAREHOUSE_BILLS: Final = "benchmark_warehouse_bills"
+# What a worker refuses with a reason of its own, which the api passes on.
+OPS_JOB_REFUSALS: Final = (
     EXPORT_UNSEALED_GENERATION,
     ROLLBACK_BEFORE_UPGRADE,
     "policy_tags.rollback_unrecorded",
+    BENCHMARK_WAREHOUSE_BILLS,
 )
 
 # Project ownership is declared at init.

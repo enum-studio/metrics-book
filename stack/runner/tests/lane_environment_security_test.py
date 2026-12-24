@@ -314,7 +314,7 @@ def test_build_admits_only_configured_warehouse_credentials(
     project = load_project(lane_project(tmp_path / "project"))
     credentials = {
         "DESTINATION__DUCKDB__CREDENTIALS__TOKEN",
-        "DESTINATION__POSTGRES__CREDENTIALS__PASSWORD",
+        "DESTINATION__SNOWFLAKE__CREDENTIALS__PASSWORD",
     }
     manifest = project.root / "secrets.yml"
     entries = yaml.safe_load(manifest.read_text())
@@ -332,6 +332,7 @@ def test_build_admits_only_configured_warehouse_credentials(
     expected = {
         "duckdb": {"DESTINATION__DUCKDB__CREDENTIALS__TOKEN"},
         "bigquery": {"WAREHOUSE_BIGQUERY_CREDENTIALS_JSON"},
+        # dlt gets the core's key, so a name of the project's own reaches no build.
         "snowflake": {"WAREHOUSE_SNOWFLAKE_PRIVATE_KEY"},
     }
     environment = lane_environment("build", project, dict.fromkeys(names, "synthetic"))

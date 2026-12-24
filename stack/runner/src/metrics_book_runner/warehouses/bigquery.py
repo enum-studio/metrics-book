@@ -13,10 +13,11 @@ import json
 import logging
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
-from threading import Lock
+from threading import Event, Lock
 from time import monotonic, sleep
 from types import MappingProxyType
 from typing import Any, Literal, Protocol
@@ -24,6 +25,8 @@ from uuid import uuid4
 
 import dlt
 from dlt.common.destination import Destination, TLoaderFileFormat
+from dlt.common.schema.typing import TColumnSchema
+from dlt.destinations.impl.bigquery.factory import BigQueryTypeMapper
 from google.api_core.client_options import ClientOptions
 from google.api_core.exceptions import (
     BadRequest,
@@ -97,11 +100,14 @@ MAX_QUERY_BYTES = 2**63 - 1
 DEFAULT_JOB_TIMEOUT_SECONDS = 600
 DEFAULT_COPY_BYTES = 50 * 1024**3
 COPY_POLL_SECONDS = 1.0
+COPY_CANCEL_SECONDS = 5.0
 # What one reading of the marts' partitions may bill, and reserves of the day's
 # allowance. BigQuery billed 10 MiB for 29 marts together.
 PARTITION_READING_BYTES = 100 * 1024**2
 INSTALLATION_LABEL = "mb_installation"
 STAGING_LAYOUT = "%s_staging"
+# The digits a NUMERIC has before and after the point.
+NUMERIC_WHOLE, NUMERIC_SCALE = 29, 9
 SETTINGS = frozenset(
     {
         "project",
@@ -146,7 +152,12 @@ class BigQueryDriver(Protocol):
     def view_kinds(self, dataset: str) -> dict[str, str]: ...
     def table(self, dataset: str, name: str) -> bigquery.Table | None: ...
     def copy_table(
-        self, name: str, source: str, destination: str, location: str
+        self,
+        name: str,
+        source: str,
+        destination: str,
+        location: str,
+        stopped: Callable[[], bool] = ...,
     ) -> None: ...
     def table_created_at(self, dataset: str, name: str) -> datetime | None: ...
     def query(
@@ -301,9 +312,15 @@ class GoogleBigQueryDriver:
         return found if found.table_type == "TABLE" else None
 
     def copy_table(
-        self, name: str, source: str, destination: str, location: str
+        self,
+        name: str,
+        source: str,
+        destination: str,
+        location: str,
+        stopped: Callable[[], bool] = lambda: False,
     ) -> None:
-        """Copies one table between datasets with one copy job, and waits for it."""
+        """Copies one table between datasets with one copy job, and waits for it, or
+        cancels it once `stopped` says so."""
         job_id = f"mb_copy_{uuid4().hex}"
         config = bigquery.CopyJobConfig(
             operation_type=bigquery.OperationType.COPY,
@@ -334,6 +351,11 @@ class GoogleBigQueryDriver:
                 raise
             job = taken
         while not job.done(timeout=self.job_timeout_seconds, retry=self.retry):
+            if stopped():
+                # What stopped the run is the error to show, not a cancel that failed.
+                with suppress(Exception):
+                    job.cancel(timeout=COPY_CANCEL_SECONDS, retry=None)
+                return
             if monotonic() >= deadline:
                 job.cancel(timeout=self.job_timeout_seconds, retry=self.retry)
                 raise WarehouseRefusal(
@@ -508,6 +530,18 @@ def driver_from_env(
     )
 
 
+class DecimalTypes(BigQueryTypeMapper):
+    """dlt asks for NUMERIC(38, 2), which BigQuery refuses: a NUMERIC has at most 29
+    digits before the point, whatever its scale. This asks for those, as dlt's own
+    NUMERIC(38, 9) does, and a larger number then fails the load."""
+
+    def to_db_decimal_type(self, column: TColumnSchema) -> str:
+        precision, scale = column.get("precision"), column.get("scale")
+        if precision and scale and scale <= NUMERIC_SCALE and precision <= 38:
+            column = {**column, "precision": min(precision, NUMERIC_WHOLE + scale)}
+        return super().to_db_decimal_type(column)
+
+
 class BigQueryWarehouse(PruningWarehouse):
     type = sql_dialect = "bigquery"
     provider_errors = (GoogleAPIError, GoogleAuthError)
@@ -578,6 +612,7 @@ class BigQueryWarehouse(PruningWarehouse):
             credentials=credentials,
             location=self.location,
             staging_dataset_name_layout=STAGING_LAYOUT,
+            type_mapper=DecimalTypes,
         )
 
     def dlt_read_destination(self) -> Destination[Any, Any]:
@@ -844,16 +879,34 @@ class BigQueryWarehouse(PruningWarehouse):
         left_out: Mapping[str, bool] = MappingProxyType({}),
     ) -> None:
         """Copies each model's table from the served run's dataset into this run's,
-        over what a stopped try left there. A copy and not a clone: BigQuery ends a
-        chain of clones at three."""
+        over what a stopped try left there, as many at a time as dbt has threads. A
+        copy and not a clone: BigQuery ends a chain of clones at three. After a failure
+        or a stop no further copy starts, and those that run are cancelled."""
         if not models:
             return
         self.refuse_missing_served_marts(served_run, models, left_out)
         driver = self._driver()
         dataset = self._refuse_foreign_run(driver)
-        for model in sorted(set(models)):
-            self.confirm_prune_locks()
-            driver.copy_table(model, run_schema(served_run), dataset, self.location)
+        source, confirming, failed = run_schema(served_run), Lock(), Event()
+
+        def copy(model: str) -> None:
+            if failed.is_set():
+                return
+            try:
+                with confirming:
+                    self.confirm_prune_locks()
+                driver.copy_table(model, source, dataset, self.location, failed.is_set)
+            except BaseException:
+                failed.set()
+                raise
+
+        with ThreadPoolExecutor(self.threads) as pool:
+            try:
+                for _ in pool.map(copy, sorted(set(models))):
+                    pass
+            except BaseException:
+                failed.set()
+                raise
 
     def source_marts(self, names: Collection[str]) -> tuple[SourceTable, ...]:
         """Each mart this run built, by name, from its table's metadata."""
@@ -1123,8 +1176,8 @@ def benchmark_refusal() -> WarehouseRefusal:
         "benchmark_warehouse_bills",
         field="warehouse.type",
         value="bigquery",
-        rule="bench builds the sample on a warehouse that bills each query "
-        "and has no isolated target",
+        rule="A benchmark builds the sample in a place of its own, and this warehouse "
+        "bills each query and has none.",
         suggestion="Run mb ops bench on a duckdb copy of this project.",
     )
 

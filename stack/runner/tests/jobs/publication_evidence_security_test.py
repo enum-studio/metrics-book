@@ -43,20 +43,22 @@ def test_invalid_detail_marts_refuse_before_flip(runs: Runs) -> None:
     assert current.warehouse.current_run() == first.run_id
 
 
-def test_a_publish_of_another_run_does_not_count_as_its_jobs_own(runs: Runs) -> None:
+def test_reconcile_does_not_count_as_its_jobs_own_publish(runs: Runs) -> None:
+    """No job writes this step any more. A database of an earlier version holds it."""
     context = runs.start("transform")
     transform.run(context)
-    other = str(uuid.uuid4())
+    marker = str(uuid.uuid4())
     context.record_step(
-        "publish",
+        "reconcile_publish",
         "publish",
         started_at=datetime.now(UTC),
         wall_ms=0,
         status="passed",
         detail={
-            "run_id": other,
+            "run_id": marker,
             "marts": ["fct_orders"],
             "empty": False,
+            "reconciled": True,
         },
     )
     context.connection.execute(
@@ -71,7 +73,7 @@ def test_a_publish_of_another_run_does_not_count_as_its_jobs_own(runs: Runs) -> 
         "own publish refused",
         release_locks=False,
     )
-    # The run has a passed build and catalog but only another run's publication.
+    # The run has a passed build and catalog but only a reconcile publication.
     with pytest.raises(artifacts.ArtifactError, match="successful recorded run"):
         artifacts.read_run_manifest(context, context.run_id, published=True)
     prune = runs.start("noop")

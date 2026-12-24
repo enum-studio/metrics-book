@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import duckdb
 import pyarrow as pa
@@ -47,7 +47,11 @@ from metrics_book_runner.baseline import CUT_OFF_BUILDS, UNKNOWN_BUILD
 from metrics_book_runner.catalog import dbt as catalog_dbt
 from metrics_book_runner.context import JobContext, secret_values
 from metrics_book_runner.jobs import publish, transform
-from metrics_book_runner.warehouses import WarehouseChildMonitor, marts_copy
+from metrics_book_runner.warehouses import (
+    WarehouseChildMonitor,
+    load_warehouse,
+    marts_copy,
+)
 from metrics_book_runner.warehouses.bigquery import (
     OWNER_VARIABLE,
     BigQueryDriver,
@@ -55,6 +59,7 @@ from metrics_book_runner.warehouses.bigquery import (
     TableInfo,
 )
 from metrics_book_runner.warehouses.cloud_build import SAME_COMMIT, CloudBuildWarehouse
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.run_schemas import run_schema
 
 __all__ = ["Shop", "run_schema"]
@@ -110,6 +115,30 @@ from cloud_build_dbt import stand_in_dbt
 
 stand_in_dbt(Path({cloud!r}), sys.argv[1:])
 """
+
+
+def api_type(kind: Any) -> dict[str, str]:
+    """A column's type as BigQuery's API writes it, from the Arrow file's."""
+    if pa.types.is_list(kind):
+        return {**api_type(kind.value_type), "mode": "REPEATED"}
+    if pa.types.is_decimal(kind):
+        if (kind.precision, kind.scale) == (38, 9):
+            return {"type": "NUMERIC"}
+        sizes = {"precision": str(kind.precision), "scale": str(kind.scale)}
+        return {"type": "NUMERIC", **sizes}
+    names = {
+        pa.int64(): "INTEGER",
+        pa.float64(): "FLOAT",
+        pa.bool_(): "BOOLEAN",
+        pa.string(): "STRING",
+        pa.binary(): "BYTES",
+        pa.date32(): "DATE",
+        pa.time64("us"): "TIME",
+        pa.timestamp("us"): "DATETIME",
+        pa.timestamp("us", "UTC"): "TIMESTAMP",
+        pa.json_(): "JSON",
+    }
+    return {"type": names[kind]}
 
 
 class LocalCloud:
@@ -204,19 +233,12 @@ class LocalCloud:
         if name not in self.table_names(dataset):
             return None
         held = read_table(self.folder / dataset / f"{name}.arrow")
-        kinds = {
-            pa.int64(): "INTEGER",
-            pa.string(): "STRING",
-            pa.date32(): "DATE",
-            pa.timestamp("us"): "DATETIME",
-            pa.timestamp("us", "UTC"): "TIMESTAMP",
-        }
         partitioned: dict[str, Any] = {}
         if marks := self.partitioned(dataset, name):
             partitioned = {
                 "timePartitioning": {
                     "type": marks["grain"].upper(),
-                    "field": "visited_at",
+                    "field": marks["field"],
                 },
                 "requirePartitionFilter": marks["filter"],
                 "lastModifiedTime": str(marks["written"] // 1000),
@@ -234,7 +256,7 @@ class LocalCloud:
                 **partitioned,
                 "schema": {
                     "fields": [
-                        {"name": field.name, "type": kinds[field.type]}
+                        {"name": field.name, **api_type(field.type)}
                         for field in held.schema
                     ]
                 },
@@ -243,7 +265,7 @@ class LocalCloud:
         return found
 
     def copy_table(
-        self, name: str, source: str, destination: str, location: str
+        self, name: str, source: str, destination: str, location: str, stopped: Any
     ) -> None:
         self.copied.append((source, name))
         if marks := self.partitioned(source, name):
@@ -284,7 +306,7 @@ class LocalCloud:
         for name in names.values:
             if marks := self.partitioned(asked[1], name):
                 table = read_table(self.folder / asked[1] / f"{name}.arrow")
-                days = table.column("visited_at").to_pylist()
+                days = table.column(marks["field"]).to_pylist()
                 counted = Counter(partition_id(day, marks["grain"]) for day in days)
                 found += [
                     (
@@ -338,6 +360,13 @@ class Ledger:
         self.shas: dict[str, str] = {}
         self.daily_limit: int | None = None
         self.reserved: list[int] = []
+        # With a limit in the policy each dlt and dbt child is monitored: the one that
+        # runs now, the jobs it submitted, and the bytes of those that ended.
+        self.policy_limit: int | None = None
+        self.child: tuple[UUID, datetime, int] | None = None
+        self.submissions: list[tuple[str, str, str, str | None]] = []
+        self.observed: list[int] = []
+        self.installation = INSTALLATION
         self.answer: list[Any] = []
 
     @contextmanager
@@ -367,7 +396,7 @@ class Ledger:
 
     def _answer(self, sql: str, parameters: Any) -> list[Any]:
         if sql.startswith("insert into run_step"):
-            run_id, name, kind, *_, status, detail, _log = parameters
+            run_id, name, kind, _, wall_ms, *_, status, detail, _log = parameters
             held = detail if isinstance(detail, dict) else getattr(detail, "obj", None)
             self.steps.append(
                 {
@@ -376,6 +405,7 @@ class Ledger:
                     "name": name,
                     "kind": kind,
                     "status": status,
+                    "wall_ms": wall_ms,
                     "detail": json.loads(json.dumps(held or {}, default=str)),
                 }
             )
@@ -444,21 +474,22 @@ class Ledger:
             return [(detail["run_id"],) for _, _, detail in self.served()]
         if "public.warehouse_resource_reserve" in sql:
             self.reserved.append(parameters[1])
-            spent = self.daily_limit is not None and (
-                sum(self.reserved) > self.daily_limit
-            )
-            return [(not spent,)]
+            limit = self.daily_limit if self.policy_limit is None else self.policy_limit
+            spent = sum(self.reserved) + sum(self.observed)
+            return [(limit is None or spent <= limit,)]
         if sql == "select 1 from run where id = %s":
             return [(1,)] if parameters[0] in self.shas else []
         if "public.installation" in sql:
-            return [(INSTALLATION,)]
+            return [(self.installation,)]
+        if "public.warehouse_resource_p" in sql or "clock_timestamp" in sql:
+            return self._monitored(sql, parameters)
+        if sql.startswith("select type, version from record_publish_change"):
+            return []
         if "pg_locks" in sql:
             return [(True,)]
         if "sync_generation_leased" in sql:
             return [(False,)]
         unanswered = (
-            "public.warehouse_resource_pipeline_pending",
-            "public.warehouse_resource_policy",
             "publish_intent",
             "alert_check_enqueue",
             # What artifacts.retain keeps beside the published runs' bundles.
@@ -467,6 +498,34 @@ class Ledger:
         )
         assert any(known in sql for known in unanswered), sql
         return []
+
+    def _monitored(self, sql: str, parameters: Any) -> list[Any]:
+        """The daily limit and the one child that is followed under it, as migration
+        0078's functions keep them."""
+        spent = sum(self.reserved) + sum(self.observed)
+        if "warehouse_resource_policy" in sql:
+            return [] if self.policy_limit is None else [(self.policy_limit,)]
+        if "clock_timestamp" in sql:
+            return [(datetime.now(UTC),)]
+        if "pipeline_pending" in sql:
+            return [] if self.child is None else [self.child]
+        limit = self.policy_limit or 0
+        if "pipeline_start" in sql:
+            self.child = (parameters[1], datetime.now(UTC), 0)
+            self.submissions = []
+            return [(spent < limit,)]
+        if "pipeline_submissions" in sql:
+            return self.submissions
+        if "pipeline_submission(" in sql:
+            self.submissions.append(tuple(parameters[2:]))
+            return [(True,)]
+        assert "pipeline_observe" in sql and self.child is not None, sql
+        _, invocation, units, complete = parameters
+        self.child = None if complete else (invocation, self.child[1], units)
+        if complete:
+            self.observed.append(units)
+            spent += units
+        return [(spent + (0 if complete else units) < limit,)]
 
     def fetchone(self) -> Any:
         return self.answer[0] if self.answer else None
@@ -478,7 +537,108 @@ class Ledger:
         return iter(self.answer)
 
 
-class Shop:
+class Server:
+    """One stack's runner, app database and volumes, for as many runs as a test makes.
+    Its paths come from the environment, as the runner's do."""
+
+    project: Project
+    warehouse: Any
+    ledger: Any
+    git_sha = GIT_SHA
+    context_class: type[JobContext] = JobContext
+
+    def fresh(self) -> Any:
+        """The warehouse as a new run of the worker loads it."""
+        return load_warehouse(self.project.stack.warehouse)
+
+    @property
+    def serving(self) -> DuckdbWarehouse:
+        """The DuckDB that serves: a cloud build's other half, or the warehouse."""
+        half: DuckdbWarehouse = getattr(self.warehouse, "serve", self.warehouse)
+        return half
+
+    def context(self, **arguments: object) -> JobContext:
+        self.warehouse = self.fresh()
+        run_id = str(uuid4())
+        if isinstance(self.ledger, Ledger):
+            self.ledger.shas[run_id] = self.git_sha
+        return self.context_class(
+            connection=self.ledger,
+            run_id=run_id,
+            project=self.project,
+            warehouse=self.warehouse,
+            git_sha=self.git_sha,
+            args=arguments,
+            secret_values=secret_values(self.project, os.environ),
+        )
+
+    def build(self, **arguments: object) -> JobContext:
+        """One run up to publish, which a failure stops."""
+        context = self.context(**arguments)
+        transform.run(context)
+        return context
+
+    def run(self, **arguments: object) -> str:
+        context = self.build(**arguments)
+        self.publish(context)
+        return context.run_id
+
+    def publish(self, context: JobContext) -> None:
+        # Publish refuses full_refresh on its own: the chain hands it none.
+        context.args = {}
+        publish.run(context)
+
+    def failed(self, error: type[Exception], **arguments: object) -> JobContext:
+        """One run whose transform fails."""
+        context = self.context(**arguments)
+        with pytest.raises(error) as raised:
+            transform.run(context)
+        self.error = raised.value
+        return context
+
+    def roll_back(self) -> str:
+        context = self.context()
+        served = self.warehouse.current_run()
+        target = context.warehouse.rollback()
+        assert target != served
+        context.record_step(
+            "rollback",
+            "rollback",
+            started_at=datetime.now(UTC),
+            wall_ms=0,
+            status="passed",
+            detail={"run_id": target},
+        )
+        return target
+
+    def step(self, context: JobContext, name: str) -> dict[str, Any]:
+        found = self.ledger.of(context.run_id, name)
+        assert found is not None, name
+        return dict(found)
+
+    def step_names(self, context: JobContext) -> list[str]:
+        return [
+            step["name"]
+            for step in self.ledger.steps
+            if step["run_id"] == context.run_id
+        ]
+
+    def served_marts(self) -> dict[str, list[tuple[Any, ...]]]:
+        """Every served mart, row by row."""
+        run = self.warehouse.current_run()
+        assert run is not None
+        with duckdb.connect(
+            str(served_path(self.serving)), read_only=True
+        ) as connection:
+            return {
+                mart: sorted(
+                    connection.sql(f"select * from marts.{mart}").fetchall(), key=repr
+                )
+                for mart in self.serving.served_marts(run)
+            }
+
+
+class Shop(Server):
     """The project, its cloud and its server, for as many runs as a test makes."""
 
     def __init__(
@@ -561,72 +721,6 @@ class Shop:
         """The warehouse as a new run of the worker loads it."""
         return LocalCloudBuild(self.project.stack.warehouse, self.cloud)
 
-    def context(self, **arguments: object) -> JobContext:
-        self.warehouse = self.fresh()
-        run_id = str(uuid4())
-        if isinstance(self.ledger, Ledger):
-            self.ledger.shas[run_id] = self.git_sha
-        return JobContext(
-            connection=self.ledger,
-            run_id=run_id,
-            project=self.project,
-            warehouse=self.warehouse,
-            git_sha=self.git_sha,
-            args=arguments,
-            secret_values=secret_values(self.project, os.environ),
-        )
-
-    def build(self, **arguments: object) -> JobContext:
-        """One run up to publish, which a failure stops."""
-        context = self.context(**arguments)
-        transform.run(context)
-        return context
-
-    def run(self, **arguments: object) -> str:
-        context = self.build(**arguments)
-        self.publish(context)
-        return context.run_id
-
-    def publish(self, context: JobContext) -> None:
-        # Publish refuses full_refresh on its own: the chain hands it none.
-        context.args = {}
-        publish.run(context)
-
-    def failed(self, error: type[Exception], **arguments: object) -> JobContext:
-        """One run whose transform fails."""
-        context = self.context(**arguments)
-        with pytest.raises(error) as raised:
-            transform.run(context)
-        self.error = raised.value
-        return context
-
-    def roll_back(self) -> str:
-        context = self.context()
-        served = self.warehouse.current_run()
-        target = context.warehouse.rollback()
-        assert target != served
-        context.record_step(
-            "rollback",
-            "rollback",
-            started_at=datetime.now(UTC),
-            wall_ms=0,
-            status="passed",
-            detail={"run_id": target},
-        )
-        return target
-
-    def step(self, context: JobContext, name: str) -> dict[str, Any]:
-        found = self.ledger.of(context.run_id, name)
-        assert found is not None, name
-        return dict(found)
-
-    def step_names(self, context: JobContext) -> list[str]:
-        return [
-            step["name"]
-            for step in self.ledger.steps
-            if step["run_id"] == context.run_id
-        ]
-
     def served_visits(self) -> list[tuple[Any, ...]]:
         """The served mart of visits, row by row, with its times in UTC."""
         with duckdb.connect(
@@ -646,20 +740,6 @@ class Shop:
     def visits_read(self, context: JobContext) -> dict[str, Any]:
         """What the run's copy step says that it read of the mart of visits."""
         return dict(self.step(context, "marts_copy")["detail"]["marts"]["fct_visits"])
-
-    def served_marts(self) -> dict[str, list[tuple[Any, ...]]]:
-        """Every served mart, row by row."""
-        run = self.warehouse.current_run()
-        assert run is not None
-        with duckdb.connect(
-            str(served_path(self.warehouse.serve)), read_only=True
-        ) as connection:
-            return {
-                mart: sorted(
-                    connection.sql(f"select * from marts.{mart}").fetchall(), key=repr
-                )
-                for mart in self.warehouse.serve.served_marts(run)
-            }
 
     def cloud_marts(self, run_id: str) -> dict[str, list[tuple[Any, ...]]]:
         """Every mart in the run's own dataset, row by row."""

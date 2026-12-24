@@ -89,6 +89,7 @@ auth.storage
 auth.timeout
 auth.write_uncertain
 bad_document
+benchmark_warehouse_bills
 blocks.draw_unsupported
 blocks.integrity_missing
 blocks.invalid_encoding

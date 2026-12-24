@@ -827,7 +827,7 @@ def skipped_views(
     if "exclude" in chosen:
         ways.append("leave them out of exclude")
     suggestion = (
-        f"Build these views in the same run: {', and '.join(ways)}."
+        f"Build these in the same run: {', and '.join(ways)}."
         if whole is None
         else f"Build everything once: {whole}"
     )

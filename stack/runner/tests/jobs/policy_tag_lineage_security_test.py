@@ -566,3 +566,49 @@ def test_a_table_a_failed_selection_wrote_may_hold_any_tag(
         chain(chained, select="stg_orders")
     assert "pii" in flagged(runs, chain(chained, select="fct_orders"))[ORDER_ID]
     assert flagged(runs, chain(chained, select="stg_orders+")) == {}
+
+
+# Another branch once its own table is there, which only the SQL that ran shows.
+LOOKS_FOR_ITSELF = """\
+select {{ day }}
+{% if adapter.get_relation(this.database, this.schema, this.identifier) is none %}
+order_id
+{% else %}
+cast(null as varchar)
+{% endif %} as contact
+from {{ ref("stg_orders") }}
+"""
+BY_YEAR = """\
+{{ config(materialized="incremental", incremental_strategy="microbatch",
+    event_time="day", begin="2026-01-01", batch_size="year") }}
+"""
+DAY = "date '2026-12-21' as day,"
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+@pytest.mark.parametrize("why", ["a microbatch model beside it", "a selection", "own"])
+def test_a_mart_is_judged_on_the_sql_that_ran_though_dbt_compiles_again(
+    chained: Project, runs: Runs, why: str
+) -> None:
+    declare(chained, CLEAR)
+    marts = chained.root / "transform/models/marts"
+    chosen = {"select": "fct_first stg_orders"} if why == "a selection" else {}
+    looks = LOOKS_FOR_ITSELF.replace("{{ day }}", DAY)
+    if why == "own":
+        # dbt keeps none of the SQL it ran for it, so the check locks what it may hold.
+        (marts / "fct_first.sql").write_text(BY_YEAR + looks)
+    else:
+        (marts / "fct_first.sql").write_text(
+            '{{ config(materialized="table") }}\n' + looks
+        )
+    if why == "a microbatch model beside it":
+        (marts / "fct_by_year.sql").write_text(
+            BY_YEAR + f"select {DAY} 1 as one from {{{{ ref('stg_orders') }}}}"
+        )
+    # No served run has this mart, so its first build finds no table.
+    flags = flagged(runs, chain(chained, **chosen))
+    # An undeclared column of SQL nobody has takes every tag there is.
+    every = ["health", "pii", "salary"]
+    expected = every if why == "own" else ["pii"]
+    assert flags["dbt_column:fct_first.contact"] == expected
+    assert not any(id.startswith("dbt_column:fct_by_year.") for id in flags)

@@ -1485,6 +1485,82 @@ def test_docs_generate_leaves_out_the_evaluator_mb_check_runs(tmp_path: Path) ->
     assert argv[argv.index("--exclude") + 1] == "package:dbt_project_evaluator"
 
 
+@pytest.mark.parametrize(
+    ("strategy", "compiled", "anew"),
+    [
+        ("microbatch", {}, True),
+        ("microbatch", {"compiled_code": "select 1"}, False),
+        # Any other model without its SQL is a fault, which read_dbt refuses.
+        ("merge", {}, False),
+    ],
+)
+def test_the_sql_dbt_leaves_out_of_a_microbatch_model_is_compiled_anew(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    strategy: str,
+    compiled: dict[str, str],
+    anew: bool,
+) -> None:
+    run_id = "00000000-0000-0000-0000-000000000001"
+    model = {
+        "resource_type": "model",
+        "config": {"materialized": "incremental", "incremental_strategy": strategy},
+        **compiled,
+    }
+    manifest = {
+        "metadata": {"adapter_type": "fake"},
+        "nodes": {
+            "test.one": {"resource_type": "test"},
+            "model.fct": model,
+            "model.beside": {
+                "resource_type": "model",
+                "config": {"materialized": "incremental"},
+                "compiled_code": "select email as contact",
+            },
+        },
+    }
+    monkeypatch.setattr(
+        "metrics_book_runner.catalog.dbt.read_run_manifest", lambda *_, **__: manifest
+    )
+    steps: list[Sequence[str]] = []
+
+    def docs(name: str, kind: str, argv: Sequence[str], env: object) -> None:
+        steps.append(argv)
+        if "--no-compile" not in argv:
+            nodes = {
+                id: {**node, "compiled_code": "compiled anew"}
+                for id, node in manifest["nodes"].items()
+            }
+            (tmp_path / "out/manifest.json").write_text(json.dumps({"nodes": nodes}))
+
+    whole_build = SimpleNamespace(fetchone=lambda: (GIT_SHA, False))
+    context = SimpleNamespace(
+        project=SimpleNamespace(root=tmp_path),
+        run_id=run_id,
+        git_sha=GIT_SHA,
+        connection=SimpleNamespace(execute=lambda *_: whole_build),
+        warehouse=SimpleNamespace(
+            dbt_catalog_environment=lambda **_: {"MB_RUN_ID": run_id},
+            dbt_target=lambda: {"type": "fake"},
+            dbt_catalog_target=lambda scratch: {"type": "fake"},
+            refuse_unsafe_build_file=lambda: None,
+        ),
+        run_step=docs,
+    )
+
+    generate_artifacts(cast(JobContext, context), tmp_path / "out")
+
+    [argv] = steps
+    assert ("--no-compile" not in argv) is anew
+    described = json.loads((tmp_path / "out/manifest.json").read_text())["nodes"]
+    # Only the SQL the build left out is new. Every other model keeps what ran: the
+    # policy tag check reads it, and compiled again it may take another branch.
+    assert described["model.beside"]["compiled_code"] == "select email as contact"
+    assert (described["model.fct"].get("compiled_code") == "compiled anew") is anew
+    # And says so, for the policy tag check cannot know that it is what ran.
+    assert described["model.fct"].get("sql_left_out", False) is anew
+
+
 GENERIC_ORDER_TESTS = """
 models:
   - name: fct_orders

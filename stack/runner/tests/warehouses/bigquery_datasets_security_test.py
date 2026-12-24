@@ -4,6 +4,9 @@ the installation's id and its whole access list say that this stack made it."""
 import json
 import uuid
 from collections.abc import Callable
+from concurrent.futures import Future
+from threading import Barrier
+from time import sleep
 from typing import Any
 
 import pytest
@@ -80,6 +83,11 @@ def add_run(warehouse: RecordedWarehouse, run_id: str, *tables: str) -> str:
     for table in tables:
         warehouse.cloud.add_table(dataset, table)
     return dataset
+
+
+def copied_table(job: dict[str, Any]) -> str:
+    name: str = job["configuration"]["copy"]["destinationTable"]["tableId"]
+    return name
 
 
 def test_every_dataset_is_made_for_the_owner_alone_with_the_installation_id(
@@ -243,7 +251,8 @@ def test_each_served_mart_is_copied_with_one_job_and_again_after_a_stop(
     target = add_run(warehouse, RUN)
     warehouse.cloud.polls_until_done = 2
     warehouse.copy_served_marts(SERVED, {"fct_b", "fct_a"})
-    jobs = warehouse.cloud.sent("POST", "/jobs")
+    # They run side by side, in any order.
+    jobs = sorted(warehouse.cloud.sent("POST", "/jobs"), key=copied_table)
     assert [job["configuration"] for job in jobs] == [
         {
             "copy": {
@@ -285,13 +294,64 @@ def test_a_lost_answer_waits_for_the_job_that_was_taken(
 def test_a_failed_copy_raises_and_is_not_submitted_again(
     warehouse: RecordedWarehouse,
 ) -> None:
-    add_run(warehouse, SERVED, "fct_a", "fct_b")
+    names = [f"fct_{number:02}" for number in range(3 * warehouse.threads)]
+    add_run(warehouse, SERVED, *names)
     add_run(warehouse, RUN)
     # A reason the client's own retry of a query would take up again.
     warehouse.cloud.job_error = {"reason": "backendError", "message": "copy broke"}
     with pytest.raises(GoogleAPICallError, match="copy broke"):
-        warehouse.copy_served_marts(SERVED, ["fct_a", "fct_b"])
-    assert len(warehouse.cloud.sent("POST", "/jobs")) == 1
+        warehouse.copy_served_marts(SERVED, names)
+    sent = [copied_table(job) for job in warehouse.cloud.sent("POST", "/jobs")]
+    # No more than ran side by side when the first one failed, and each once.
+    assert len(sent) == len(set(sent)) <= warehouse.threads
+
+
+def test_copies_run_side_by_side_and_each_confirms_the_locks(
+    warehouse: RecordedWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = [f"fct_{number:02}" for number in range(2 * warehouse.threads)]
+    add_run(warehouse, SERVED, *names)
+    add_run(warehouse, RUN)
+    together = Barrier(warehouse.threads, timeout=10)
+    copied: list[str] = []
+
+    def copy_table(name: str, *_: Any) -> None:
+        together.wait()
+        copied.append(name)
+        # The locks are lost while the first copies run, so no other one starts.
+        warehouse.app.locked = False
+
+    monkeypatch.setattr(warehouse.driver, "copy_table", copy_table)
+    with pytest.raises(WarehouseError, match=r"^prune_locks$"):
+        warehouse.copy_served_marts(SERVED, names)
+    assert sorted(copied) == names[: warehouse.threads]
+
+
+def test_a_stop_cancels_the_copies_that_run(
+    warehouse: RecordedWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Stopped(KeyboardInterrupt):
+        pass
+
+    names = [f"fct_{number:02}" for number in range(2 * warehouse.threads)]
+    add_run(warehouse, SERVED, *names)
+    add_run(warehouse, RUN)
+    warehouse.cloud.polls_until_done = 10_000
+    monkeypatch.setattr(bigquery, "COPY_POLL_SECONDS", 0.01)
+    # The deadline of a copy, which cancels it too, is out of reach.
+    monkeypatch.setattr(bigquery, "monotonic", lambda: 0.0)
+
+    def stop_once_all_run(*_: Any) -> None:
+        while len(warehouse.cloud.sent("POST", "/jobs")) < warehouse.threads:
+            sleep(0.01)
+        raise Stopped
+
+    # Where a signal lands: the main thread waits for the first copy.
+    monkeypatch.setattr(Future, "result", stop_once_all_run)
+    with pytest.raises(Stopped):
+        warehouse.copy_served_marts(SERVED, names)
+    assert len(warehouse.cloud.sent("POST", "/jobs")) == warehouse.threads
+    assert len(warehouse.cloud.sent("POST", "/cancel")) == warehouse.threads
 
 
 def test_a_copy_past_its_deadline_is_cancelled(

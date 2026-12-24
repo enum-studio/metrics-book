@@ -2,12 +2,36 @@
 
 DuckDB serves every project. Postgres is the app database, not a warehouse.
 With `bigquery`, dlt loads and dbt builds in BigQuery, and each run's finished marts are copied to DuckDB on the server, which publishes, serves and rolls back.
-It is early access: no run has passed against a real account.
+It is early access. The whole stack passed on a real account on 24 December 2026 ("The whole stack on BigQuery" below), on a small shop and not on a server.
 `snowflake` is planned as a place to build, and `mb check` refuses it with `warehouse.build_not_ready`.
 The design, and why serving from a cloud warehouse or from Postgres was removed on 23 December 2026, is in `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`.
 One way of serving means one set of answers, one security boundary for anfra and no bill per question.
 A support claim for a warehouse still needs a recorded real-account run.
 Revisit this if a project needs pages over data that one server cannot hold.
+
+## The whole stack on BigQuery
+
+This is the evidence for a support claim. The claim, with the heading the site's tests
+look for, comes with the change of the guides and the site (the spec's phase 6).
+
+Date: 2026-12-24
+Commit: 0c08bdb9
+
+`stack/e2e_real/test_real_account.py` on a disposable project, in Docker on a laptop, with the
+e-commerce example at scale 0.1.
+
+```json
+{
+  "result": "passed",
+  "steps": {
+    "first_chain": {"seconds": 437.1, "billed_bytes": 6547308544},
+    "golden_questions": {"asked": 120, "right": 120, "to_the_last_decimal": 110, "billed_bytes": 0},
+    "second_chain": {"seconds": 358.9, "billed_bytes": 6566182912},
+    "rollback": {"seconds": 6.5, "billed_bytes": 0},
+    "prune": {"seconds": 4.9, "billed_bytes": 0}
+  }
+}
+```
 
 ## Keep cloud adapters in optional jobs images
 
@@ -117,15 +141,15 @@ Measure with `explain (analyze)` and `jit` on and off.
 
 ## What remains unproven
 
-No run has passed against a real account. Stand-ins, hand-written artifacts and offline compilation cannot close these.
+Both tests of `stack/e2e_real` passed on a real BigQuery account. What they showed is in `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`, under "What the real account showed". Stand-ins, hand-written artifacts and offline compilation cannot close these.
 
 - That the contract forms run on a real warehouse, and that contract type names match what each warehouse reports.
 - The real `catalog.json` of each dbt adapter. The fixture is hand-written from dbt's documented shape.
-- BigQuery: real login, dlt load, dbt build, IAM on run datasets, server deadlines and a real `maximum_bytes_billed` refusal.
-- BigQuery: how soon `INFORMATION_SCHEMA.PARTITIONS` shows a write, and that a copy's query reads only the partitions its parameters name.
+- BigQuery: the stack on a Linux server, a mart of many gigabytes, and server deadlines.
+- BigQuery: how soon `INFORMATION_SCHEMA.PARTITIONS` shows a write on a busy day. Google promises nothing.
 - Snowflake: key-pair login, dlt's stage load, dbt build, session parameters, stage hostnames, SHOW output, objects in other databases and `DROP SCHEMA ... RESTRICT`.
 
-Only a maintainer runs the real-account harness because it requires a real account and spends money.
+Only a maintainer runs the real-account tests, because they need a real account and spend money (`docs/agents/checking.md`).
 After a passing run, the reviewer records a section headed `Real account run: <name>` at level two.
 It must contain `Date: YYYY-MM-DD`, `Commit: <git sha>` and a fenced JSON object with `result: "passed"` from the run.
 The status guard requires that evidence separately for each warehouse before accepting a support claim.

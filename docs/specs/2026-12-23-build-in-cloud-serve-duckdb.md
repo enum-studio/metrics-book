@@ -39,7 +39,7 @@ other tools to read; Databricks and Redshift.
 
 - `warehouses/bigquery.py` builds each run's marts in a dataset of its own,
   `marts__<run>`, with labels, ownership checks and retention. A fake client and
-  an emulator cover it. **No part has run against a real account.**
+  an emulator cover it. **No part had run against a real account** when this was written.
 - A new dataset per run means dbt finds no earlier table there. Every
   `incremental` mart is therefore built in full on every run, and
   `refuse_partial_build` refuses to build part of a project.
@@ -762,15 +762,59 @@ Prices and quotas are from Google's pages, read the same day.
 
 ## What only a real account can prove
 
-- Login, dlt load, dbt build and the copy, from end to end.
 - D7's price, on a bill, and its speed from a server.
-- dbt's own `merge`, `insert_overwrite` and `microbatch` in D5's comparison. The trial ran
-  the statements they send, not dbt.
-- Whether the table's time goes past its partitions' after dbt's `grants`, after
-  `copy_partitions: true` and after partitions expire. The mart would be read in full.
-- What reading the partitions of many marts bills, against its limit of 100 MiB.
-- That a build of part of the project finds its copied marts, and what the copies of a
-  full set of marts take in time.
+- The stack on a Linux server. It has run in Docker on a laptop.
+- What reading the partitions of very many marts bills, against its limit of 100 MiB. For
+  seven marts it billed 10 MiB a reading, the least BigQuery bills.
+
+## What the real account showed
+
+`stack/e2e_real/test_build_and_copy.py` passed on 23 December 2026, with the e-commerce
+example at scale 0.02 and nine marts of the test's own. It took
+49 minutes and billed 17 GiB in all. After each run every served mart was
+compared with the run's dataset, value by value, and each time all were equal. Figures are of
+two passing runs, before and after the change of the copies.
+
+- **Whole runs.** 520 dbt nodes took 3 minutes, against 9 seconds on DuckDB: BigQuery starts a
+  job for each. Such a run billed 5.4 GiB, nearly all of it the least of 10 MiB for each
+  query. Copying 38 marts, 63 MB, took 50 seconds and billed 411 MiB.
+- **Against a build on DuckDB.** 29 of the 38 marts were equal in every value. In the other
+  nine an amount differed by at most 0.0004, for the reason above.
+- **Changed partitions.** dbt's own `merge`, `insert_overwrite`, also with
+  `copy_partitions: true`, `microbatch` and a mart that deletes a day itself were each read by their
+  changed partitions, and so was a mart whose old partitions had expired. A night with
+  nothing new read 87 of the 6,859 bytes of a merged mart.
+- **dbt's `grants` make a mart be read in full on every run**, as `persist_docs` does: they
+  move the table's time past its partitions'.
+- **Part of the project.** The other marts were found by the models that read them. Copying
+  37 or 38 of them one at a time took 64 to 85 seconds, of a run whose build took 5 to 10. They are
+  now copied as many at a time as dbt has threads: 23 to 30 seconds with four.
+- **A lost answer.** One run of seven ended in its first load: BigQuery left one question about a
+  running job unanswered, and the job monitor took that for a failure. It now asks again, for up
+  to 30 seconds. At least 3,800 questions afterwards were all answered.
+- **The whole stack.** `stack/e2e_real/test_real_account.py` passed on 24 December 2026, in
+  Docker on a laptop, with the example at scale 0.1. A chain took 6 to 8 minutes and billed
+  6.1 GiB. anfra, which has no route to Google and no key, gave the recorded answer to all
+  120 golden questions, and BigQuery billed nothing for them. 110 answers were equal to the last
+  decimal. In the other ten an amount differed by less than a millionth of itself. A second chain
+  with other data changed the answers, and a rollback brought the first ones back in 7 seconds.
+- A failed test, a rollback, the refusal of a dataset somebody was let into, BigQuery's own
+  refusal over `maximum_bytes_billed` and pruning did what D3, D8 and D9 say. A materialized
+  view whose base view dbt replaced had the right rows after both runs.
+
+BigQuery also said what unusual work is billed, asked on its own on 24 December. A failed query
+has no billed number and costs nothing. A cancelled query, one past its deadline, and a
+script that failed or was cancelled after a billed step each have their number at once.
+
+The first test last ran with the side by side copies, but before the test's marts declared
+their types and before the fixes of 24 December. The second passed twice, the last time on
+commit `0c08bdb9`.
+
+The two tests also found faults that no stand-in had, each fixed with a test. Under a daily
+warehouse limit the first load could not settle, because BigQuery gives a query that failed
+no billed bytes. And dlt asked for `NUMERIC(38, 2)`, which BigQuery does not have.
+The catalog refused every project with a `microbatch` model, on `duckdb` too. `mb ops bench`
+was refused without its reason.
 
 The tests' emulator, `bigquery-emulator`, documents the Storage Read API for Python
 clients. Whether version 0.8.1 also has copy jobs and `INFORMATION_SCHEMA.PARTITIONS`
@@ -789,9 +833,12 @@ Each phase is reviewed on the feature branch before the next one starts.
    copies, publishes, answers through anfra and rolls back.
 3. **Incremental copies**, D5.
 4. **Building part of a project**, D10. Built on 23 December 2026.
-5. **The real account.** `stack/e2e_real` is rewritten for this setup. A maintainer runs
-   it. It needs a disposable BigQuery project with billing on, a service account with
-   D11's roles, and a budget. What it disproves is fixed before the merge.
+5. **The real account.** `stack/e2e_real` is rewritten for this setup, on 23 December
+   2026. `test_build_and_copy.py` needs no Docker and carries the detail;
+   `test_real_account.py` runs the whole stack. Both passed by 24 December 2026.
+   A maintainer runs both, or asks an agent to (`docs/agents/checking.md`). They need a
+   disposable BigQuery project with billing on, a service account with D11's roles, and a
+   budget. What they disprove is fixed before the merge.
 6. **Guides, docs and sites**, D14. The reference pages are written in the phase that
    changes what they describe; the new guide, the cost page and the site come here, with
    phase 5's figures.
@@ -868,6 +915,25 @@ On real Postgres, a real DuckLake and real dbt where dbt runs:
 - Retention keeps what D9 says, runs when chains keep failing, and never drops another
   installation's dataset.
 - Security tests for each point above.
+
+On a real BigQuery account, run by a maintainer:
+
+- Every mart of the shop template, and one mart for each kind of incremental build, equals
+  the same project built on `duckdb`, by value. An amount that differs only because
+  BigQuery keeps nine decimals and DuckDB four is named in the evidence with its gap.
+- After each of the runs that follow (changed rows, no change, part of the project,
+  `state:modified+`, after a failed test, after a rollback), every served mart equals the
+  run's own dataset, by value.
+- A failed test and a left-out view of a mart change nothing that is served. A query over
+  the byte cap and a dataset with another reader are refused. Prune drops the datasets of
+  runs that are gone and no other.
+- Written down and not asserted: which marts were read by partitions and why the others
+  were not, what each step billed and took, and what a materialized view answers after the
+  view under it was replaced.
+- Through compose, the golden questions are answered without a billed byte, and neither a
+  cloud variable nor a network with a way out reaches anfra.
+
+The same steps run without an account on a stand-in, in `stack/e2e_real/test_stand_in.py`.
 
 ## When this stops being right
 
