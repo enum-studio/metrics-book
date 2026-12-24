@@ -84,8 +84,8 @@ In this order:
    alone. Then `retire` it. Before there is a release, a full commit of this checkout in place of the version builds mb, the
    core's images and the app from that commit. `deploy` takes a release alone, and `switch` refuses a stack built from a
    commit. Try only a commit that a maintainer has read: its `mb` runs with the host's Docker socket. No new stack takes a
-   port that the edge's file or another stack in `DEMO_ROOT` names, also while that stack is down, and none is built when
-   one of those files cannot be read. `switch` wants the stack's own containers on its ports. The sender runs in a try, and an order arrives only where the app's public address leads to it.
+   port that the edge's file or another stack in `DEMO_ROOT` names, also while that stack is down, and the run
+   stops when one of those files cannot be read. `switch` wants the stack's own containers on its ports. The sender runs in a try, and an order arrives only where the app's public address leads to it.
 4. **Deploy.** It stops before the switch if the sender is not up, and says why.
 
    ```bash

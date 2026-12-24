@@ -480,6 +480,28 @@ def test_no_stack_is_built_when_a_port_may_be_held_unseen(
     assert sorted(demo.root.iterdir()) == before
 
 
+def test_no_stack_is_built_beside_an_edge_whose_file_is_out_of_reach(
+    demo: Demo,
+) -> None:
+    demo.caddyfile.unlink()
+
+    done = demo.run("try", "0.5.40")
+
+    assert done.returncode == 1
+    assert "missing or out of reach" in done.stderr
+    assert not list(demo.root.iterdir())
+
+
+def test_a_port_nobody_can_ask_about_is_not_taken_for_free(demo: Demo) -> None:
+    (demo.stubs / "ss").write_text("#!/bin/sh\nexit 1\n")
+
+    done = demo.run("try", "0.5.40")
+
+    assert done.returncode == 1
+    assert "ss does not say who listens" in done.stderr
+    assert not list(demo.root.iterdir())
+
+
 def test_a_switch_wants_the_stacks_own_containers_on_its_ports(demo: Demo) -> None:
     stack = demo.deploy(app=APP)
     (stack / "project").mkdir(exist_ok=True)

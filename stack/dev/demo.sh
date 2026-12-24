@@ -96,14 +96,19 @@ live_dir() {
 # edge would serve whatever took them.
 held_ports() {
   local file folder text
-  folder=$(dirname "$caddyfile")
-  if [ -d "$folder" ] && [ ! -x "$folder" ]; then
-    die "$folder cannot be entered, so the edge's ports are unknown"
-  fi
   if [ -e "$caddyfile" ]; then
     text=$(cat "$caddyfile") || die "$caddyfile is unreadable, so the edge's ports are unknown"
     grep -oE ':[0-9]+' <<< "$text" | tr -d : || true
+  else
+    file=$(docker ps --all --quiet --filter "name=^${edge}$") || die "docker does not answer"
+    [ -z "$file" ] ||
+      die "$caddyfile of the container $edge is missing or out of reach, so the edge's ports are unknown"
   fi
+  [ -r "$root" ] || die "$root cannot be listed, so its stacks' ports are unknown"
+  for folder in "$root"/*/; do
+    [ ! -d "$folder" ] || [ -x "$folder" ] ||
+      die "$folder cannot be entered, so its ports are unknown"
+  done
   for file in "$root"/*/stack.env; do
     [ -e "$file" ] || continue
     text=$(cat "$file") || die "$file is unreadable, so its ports are unknown"
@@ -112,10 +117,13 @@ held_ports() {
 }
 
 free_port() {
-  local port=${1:-${DEMO_PORT:-18790}} held
+  local port=${1:-${DEMO_PORT:-18790}} held listens
   # Outside POSIX mode set -e ends at a command substitution.
   held=$(held_ports) || exit 1
-  while grep -qx "$port" <<< "$held" || ss -ltnH "( sport = :$port )" | grep -q .; do
+  while
+    listens=$(ss -ltnH "( sport = :$port )") || die "ss does not say who listens on port $port"
+    grep -qx "$port" <<< "$held" || [ -n "$listens" ]
+  do
     [ $# -gt 0 ] || [ -z "${DEMO_PORT:-}" ] ||
       die "port $port is taken, or a stack here or the edge holds it; set DEMO_PORT to a free one"
     port=$((port + 1))
@@ -452,10 +460,11 @@ answers_itself() {
 }
 
 switch_to() {
-  local dir port version
+  local dir port version status=0
   dir=$(stack_dir "$1")
-  ! grep -q '^commit=' "$dir/stack.env" ||
-    die "$dir was built from a commit nobody released, so it never goes live"
+  grep -q '^commit=' "$dir/stack.env" || status=$?
+  [ "$status" -eq 1 ] ||
+    die "$dir was built from a commit nobody released, so it never goes live, or its stack.env is unreadable"
   check_ranges rollback
   answers_itself "$dir" ||
     die "$dir is not up on its own ports; the live demo is unchanged"
