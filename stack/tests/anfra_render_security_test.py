@@ -11,7 +11,7 @@ from anfra_render_support import run_process_group
 from docker_test_support import record_resource
 
 from metrics_book.project.warehouse_traits import warehouse_traits
-from metrics_book.secrets.manifest import CORE_MANIFEST, read_entries
+from metrics_book.secrets.manifest import read_entries
 
 ROOT = Path(__file__).resolve().parents[2]
 TEST_PATH = "/opt/homebrew/opt/coreutils/libexec/gnubin:" + os.defpath
@@ -74,9 +74,10 @@ def test_default_credentials_are_removed(renderer: Path) -> None:
 
 def warehouse_names() -> list[str]:
     """Every name a warehouse has: its secrets and what it sets for its dbt step."""
+    core = ROOT / "apps/cli/src/metrics_book/secrets/core.yml"
     names = [
         secret.name
-        for secret in read_entries(CORE_MANIFEST, core=True)
+        for secret in read_entries(core, core=True)
         if any(setting == "warehouse.type" for setting, _ in secret.only_when)
     ]
     for traits in warehouse_traits().values():

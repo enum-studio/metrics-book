@@ -285,7 +285,7 @@ def assert_bounded_subprocesses(source: str, *, allow_calls: bool = True) -> Non
         },
         # Both read the core's own yml files; neither starts a process.
         "metrics_book.project.warehouse_traits": {"warehouse_traits"},
-        "metrics_book.secrets.manifest": {"CORE_MANIFEST", "read_entries"},
+        "metrics_book.secrets.manifest": {"read_entries"},
     }
     reviewed_attributes = {
         "subprocess": names
