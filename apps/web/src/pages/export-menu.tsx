@@ -154,6 +154,9 @@ function useExportJob({ signedIn, page, filters, theme }: Asked) {
   const poll = useQuery<ExportResult>({
     queryKey: ["pages", "export", id],
     enabled: id !== undefined,
+    // An export is one file: a new version of the data or a return to the tab
+    // never asks for it again, so it is never saved twice.
+    staleTime: "static",
     retry: false,
     refetchInterval: (query) =>
       query.state.error === null && query.state.data?.kind !== "file"

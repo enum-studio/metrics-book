@@ -402,3 +402,34 @@ it("keeps the wait and saves the file once when a layout moves the menu", async 
   );
   expect(save).toHaveBeenCalledOnce();
 });
+
+it("asks for a finished export once, however stale the answers turn", async () => {
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", (request: Request) => {
+    requests.push(request.method);
+    return Promise.resolve(
+      request.method === "POST"
+        ? Response.json(
+            { export_id: "job", status: "pending" },
+            { status: 202 },
+          )
+        : new Response("the PDF"),
+    );
+  });
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:once");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  const save = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => undefined);
+  show(original);
+  click("Export");
+  click("PDF");
+  await settled(() => {
+    expect(document.querySelector("a[download]")).not.toBeNull();
+  });
+  await act(async () => {
+    await client?.invalidateQueries();
+  });
+  expect(requests).toEqual(["POST", "GET"]);
+  expect(save).toHaveBeenCalledOnce();
+});

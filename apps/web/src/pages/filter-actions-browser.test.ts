@@ -528,7 +528,11 @@ it.each(
 )(
   "keeps a $state export apart from Save's notice at $width, until dismissed",
   async ({ width, state, role, text, exporting }) => {
-    const page = await open(width, { exporting });
+    // On a phone two buttons may fold, so the alert goes and Export stands.
+    const page = await open(width, {
+      exporting,
+      ...(width === 375 && { hide: ALERT }),
+    });
     try {
       await choosePdf(page);
       const said = page.getByRole(role).filter({ hasText: text });
@@ -625,7 +629,7 @@ it.each(["Export", "Set up alert"])(
       const button = page.getByRole("button", { name, exact: true });
       await button.click();
       await page.setViewportSize({ width: 800, height: 800 });
-      // The width is held while the menu is in use.
+      // The buttons move at once, and the open menu goes with where they stood.
       await page.keyboard.press("Escape");
       await page.locator(BESIDE_TITLE).waitFor();
       expect(await page.locator("dialog[open], [role=dialog]").count()).toBe(0);
