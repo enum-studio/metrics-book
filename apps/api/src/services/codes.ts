@@ -308,6 +308,7 @@ export const SERVICE_CODES = [
   "access.stale_revision",
   "access.last_admin",
   "access.self_suspend",
+  "access.sensitive_self",
   "access.password_sign_in_off",
   "access.password_no_assignment",
   "access.password_other_provider",

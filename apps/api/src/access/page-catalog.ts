@@ -1142,6 +1142,12 @@ export const projectApp = z
         roles: z.array(name),
         writes: z.boolean().optional(),
         sensitive: z.boolean().optional(),
+        /** Its own policy, asked `submit` on top of the roles (services/apps.ts). */
+        policy: z
+          .string()
+          .regex(/^[a-z][a-z0-9_]{0,62}$/u)
+          .refine((value) => value !== "default")
+          .optional(),
       }),
     ),
     attributes: z.array(name).optional(),
@@ -1381,6 +1387,8 @@ export const declaredAction = action.extend({
       label: name,
       roles: z.array(name),
       sensitive: z.boolean(),
+      /** The permission's own policy, asked on top of its roles. */
+      policy: z.string().optional(),
       /** What a queued send is bound to: any change of it in git sends nothing. */
       digest: z.string().regex(/^[a-f0-9]{64}$/u),
     }),
@@ -1569,6 +1577,7 @@ const catalog = z
         app?.label !== target.label ||
         permission?.writes !== true ||
         (permission.sensitive === true) !== target.sensitive ||
+        permission.policy !== target.policy ||
         permission.roles.join("\0") !== target.roles.join("\0")
       )
         context.addIssue({

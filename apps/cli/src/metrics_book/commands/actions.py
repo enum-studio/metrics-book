@@ -273,8 +273,9 @@ def can(
 
     Asks the pinned Cerbos what the api asks, from the project's files: `run` of
     the policy all actions share, then `submit` of the action's own policy. For an
-    action on an app it asks `hold` on the operation's permission, not `run`. No
-    stack runs, nothing is sent and nothing is written. Exits 0 for yes and 1 for no.
+    action on an app it asks `hold` on the operation's permission, not `run`, and
+    then `submit` of the permission's own policy where it has one. No stack runs,
+    nothing is sent and nothing is written. Exits 0 for yes and 1 for no.
 
     A value the policy reads and you left out is named (actions.value_missing), and
     `allowed` is null, whatever Cerbos said without it. So is a required field. Say

@@ -768,6 +768,29 @@ describe("who gets none", () => {
   });
 });
 
+describe("a permission with a policy of its own", () => {
+  // The shipped policies hold no such file, as after one was deleted.
+  const narrowed: ProjectApp = {
+    ...purchasing,
+    permissions: {
+      ...purchasing.permissions,
+      see_orders: {
+        label: "See purchase orders",
+        roles: ["buyer"],
+        policy: "not_there",
+      },
+    },
+  };
+
+  it("is in no token and shows no screen while its file is missing", async () => {
+    const target = withApps([narrowed]);
+    const answer = await body(await ask(buyer, {}, target.app));
+    expect(answer.permissions).toEqual(["edit_orders"]);
+    const { apps: shown } = (await shell(buyer.cookie, target.app)).answer;
+    expect(shown).toBeUndefined();
+  });
+});
+
 type ShellAnswer = {
   groups: { name: string; pages: Record<string, unknown>[] }[];
   apps?: Record<string, unknown>[];

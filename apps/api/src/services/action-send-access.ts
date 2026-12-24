@@ -3,7 +3,7 @@
  * was sent (action-sent.ts): one rule, so a line never says more than its status.
  */
 import type { Pool } from "pg";
-import { onlyForPeople, runResource, RUNS } from "../access/action-runs.js";
+import { onlyForPeople, runResources, runsOf } from "../access/action-runs.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
 import { assignedTexts, type Principal } from "../access/principal.js";
@@ -110,7 +110,7 @@ export function createSendAccess({
     )
       return CHANGED;
     if (onlyForPeople(principal, action)) return REFUSED;
-    const resources: AccessResource[] = [runResource(action)];
+    const resources: AccessResource[] = runResources(action);
     for (const dataset of datasets) {
       const attr = await catalog.attributes(dataset);
       if (attr === null) return CHANGED;
@@ -118,7 +118,7 @@ export function createSendAccess({
     }
     const allowed = await authorizer.authorize(
       principal,
-      { ...RUNS, dataset: ["query"] },
+      { ...runsOf(action), dataset: ["query"] },
       resources,
     );
     return allowed.length === resources.length && allowed.every(Boolean)

@@ -82,7 +82,18 @@ const PAUSED_ASK_MS = 60_000;
  * Where a paused app would stand. Nothing tells a tab of a pause that ended, so
  * the menu is read again when this shows and each minute while it stands.
  */
-function Paused({ label, by, at }: { label: string; by: string; at: string }) {
+function Paused({
+  label,
+  by,
+  at,
+  wasOpen,
+}: {
+  label: string;
+  by: string;
+  at: string;
+  /** The app stood here when it was paused, and its frame went with it. */
+  wasOpen: boolean;
+}) {
   useQuery({
     ...shellQuery,
     refetchOnMount: "always",
@@ -99,6 +110,12 @@ function Paused({ label, by, at }: { label: string; by: string; at: string }) {
           </time>
           . You can open it again when it is resumed.
         </p>
+        {wasOpen && (
+          // The app's page could still send to its own server, so it is not left.
+          <p role="alert">
+            You had it open. What you had not saved in it is lost.
+          </p>
+        )}
       </div>
     </Sheet>
   );
@@ -120,6 +137,8 @@ export default function AppPage() {
   // Every answer says whom it was read for. Another person's means this browser
   // has changed hands, so the frame goes before the menu has been read again.
   const [reader, setReader] = useState<string>();
+  /** The app that last stood open here, and for whom. */
+  const [stood, setStood] = useState<string>();
   const owner = me.data && ownerOf(me.data);
   useEffect(() => {
     let last = owner;
@@ -185,9 +204,12 @@ export default function AppPage() {
         <code>{opened.name}</code>.
       </Message>
     );
+  const here = `${account.id}\n${app.name}`;
   // No frame, so nothing of the app loads and no token is asked for.
   if (app.paused !== undefined)
-    return <Paused label={app.label} {...app.paused} />;
+    return (
+      <Paused label={app.label} {...app.paused} wasOpen={stood === here} />
+    );
   if (!drawableOrigin(app.origin, window.location))
     return (
       <Message title={`${app.label} can't be opened safely`}>
@@ -196,9 +218,10 @@ export default function AppPage() {
         <code>origin</code>.
       </Message>
     );
+  if (stood !== here) setStood(here);
   return (
     <OpenApp
-      key={`${account.id}\n${app.name}`}
+      key={here}
       app={app}
       person={account.id}
       address={opened.address}

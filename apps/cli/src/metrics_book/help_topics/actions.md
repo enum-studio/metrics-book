@@ -728,8 +728,8 @@ of an app in `apps/` (`mb help apps`, "A write that matters").
 - The app's file lists the action when it has an `actions:` list (`actions.app_unlisted`).
 - A page block and an HTML app do not offer one yet: `mb check` refuses it in their `actions:`
   (`pages.app_action`).
-- `mb actions can` asks `hold` on the permission in place of `run`, and says
-  `decided_by: permission`.
+- `mb actions can` asks `hold` on the permission in place of `run`, then the permission's
+  own `policy:` where it has one, and says `decided_by: permission`.
 - A test in `tests/actions/` gives `row: {key: PO-1042}` and no columns.
 
 ## Several calls: a handler

@@ -55,6 +55,7 @@ from metrics_book.project.action_questions import (
     Value,
     decimal,
     for_everyone,
+    permission_question,
     run_question,
     runs_by_permission,
     safe_number,
@@ -348,8 +349,13 @@ def answer(
     policy = action.get("policy")
     path = root / FOLDER / f"{policy}.yaml"
     if policy is not None:
-        _check_policy(root, action, path)
+        _check_policy(root, policy, path)
     questions = [run_question(action, asker)]
+    narrowed = permission_question(action, asker)
+    if narrowed is not None:
+        own = narrowed["resource"]["policyVersion"]
+        _check_policy(root, own, root / FOLDER / f"{own}.yaml")
+        questions.append(narrowed)
     if policy is not None:
         totals = _totals(action, does, typed, before)
         questions.append(submit_question(action, does, asker, typed, row, totals))
@@ -359,6 +365,13 @@ def answer(
     if runs_by_permission(action) and not (allowed and asker.kind == "person"):
         no = _not_held(action["target"], asker)
         return Answer(False, "permission", refusals=(no,), questions=asked)
+    if narrowed is not None:
+        unsaid = _unheard(root, root / FOLDER / f"{own}.yaml", asker, {}, {}, {})
+        if unsaid:
+            return _missing(unsaid, [], "permission", own, asked)
+        if not answers[1][0]:
+            no = _narrowed_away(action["target"], asker)
+            return Answer(False, "permission", own, refusals=(no,), questions=asked)
     if for_everyone(action) and not (allowed and asker.kind == "person"):
         return Answer(False, "roles", refusals=(_no_person(asker),), questions=asked)
     if not allowed:
@@ -397,9 +410,9 @@ def answer(
     ]
     if missing:
         return _missing(missing, required, "policy", policy, asked)
-    allowed, outputs = answers[1]
+    allowed, outputs = answers[-1]
     rules = _rules(path, outputs, allowed=allowed)
-    heard = asked[1]["resource"]["attr"]["row"]
+    heard = asked[-1]["resource"]["attr"]["row"]
     if allowed and (unsaid := sorted(unit_columns(action) - heard.keys())):
         refusal = Refusal(
             codes.ACTIONS_REFUSED,
@@ -424,15 +437,15 @@ def answer(
     return Answer(False, "policy", policy, rules, says, (), (refusal,), asked)
 
 
-def _check_policy(root: Path, action: Mapping[str, Any], path: Path) -> None:
+def _check_policy(root: Path, policy: str, path: Path) -> None:
     file = path.relative_to(root).as_posix()
     if not path.is_file():
         raise refuse(
             codes.ACTIONS_POLICY_MISSING,
             f"policy: names {FOLDER}/<policy>.yaml",
             field="policy",
-            value=action["policy"],
-            suggestion=f"Write {file} with mb access policies new {action['policy']}.",
+            value=policy,
+            suggestion=f"Write {file} with mb access policies new {policy}.",
         )
     if faults := read_action_policy(root, path).faults:
         raise RefusalError(
@@ -573,6 +586,20 @@ def _not_held(target: Mapping[str, Any], asker: Asker) -> Refusal:
     )
 
 
+def _narrowed_away(target: Mapping[str, Any], asker: Asker) -> Refusal:
+    """A role gives them the permission, and its own policy does not."""
+    app, permission, policy = target["app"], target["permission"], target["policy"]
+    return Refusal(
+        codes.ACTIONS_REFUSED,
+        "--role",
+        ", ".join(asker.roles),
+        f"The operation asks for the permission {permission} of apps/{app}.yml, and "
+        f"its policy {FOLDER}/{policy}.yaml does not let this person hold it",
+        "Ask with other assigned values, or change the rule in "
+        f"{FOLDER}/{policy}.yaml with its tests.",
+    )
+
+
 def _unheard(
     root: Path,
     path: Path,
@@ -628,8 +655,14 @@ def _rules(
     return tuple(found)
 
 
+def _names(questions: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Each question by its place: two may ask the same action, as `submit` of an
+    action's own policy and of its permission's."""
+    return [f"question{place}" for place in range(1, len(questions) + 1)]
+
+
 def _suite(questions: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    named = {each["action"]: each for each in questions}
+    named = dict(zip(_names(questions), questions, strict=True))
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
         "name": "Question",
@@ -643,13 +676,17 @@ def _suite(questions: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 "input": {
                     "principals": [name],
                     "resources": [name],
-                    "actions": [name],
+                    "actions": [each["action"]],
                 },
                 "expected": [
-                    {"principal": name, "resource": name, "actions": {name: effect}}
+                    {
+                        "principal": name,
+                        "resource": name,
+                        "actions": {each["action"]: effect},
+                    }
                 ],
             }
-            for name in named
+            for name, each in named.items()
             for effect in (ALLOW, DENY)
         ],
     }
@@ -704,19 +741,19 @@ def _read_answers(
 ) -> list[tuple[bool, list[dict[str, Any]]]]:
     found: dict[str, tuple[bool, list[dict[str, Any]]]] = {}
     errors = [str(s["error"]) for s in report.get("suites", []) if s.get("error")]
-    for _, _, _, _, action in report_actions({"suites": [], **report}):
+    for _, _, _, resource, action in report_actions({"suites": [], **report}):
         details = action["details"]
         if "error" in details:
             errors.append(str(details["error"]))
         if details["result"] == PASSED:
             success = details["success"]
-            found[action["name"]] = (
+            found[resource["name"]] = (
                 success["effect"] == ALLOW,
                 success.get("outputs", []),
             )
     if errors or len(found) != len(questions):
         raise _unavailable("cerbos gave no answer: " + ("; ".join(errors) or "none"))
-    return [found[each["action"]] for each in questions]
+    return [found[name] for name in _names(questions)]
 
 
 def _unavailable(said: str) -> RefusalError:

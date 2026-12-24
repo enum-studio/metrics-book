@@ -239,7 +239,7 @@ function AskPause({
         <span className="flex flex-wrap items-baseline gap-x-1.5">
           <span className="font-medium text-ink">Why</span>
           <span id={hint} className="text-ink-secondary">
-            Optional, only administrators see it
+            Optional, only people who can read Access or the audit log see it
           </span>
         </span>
         <input

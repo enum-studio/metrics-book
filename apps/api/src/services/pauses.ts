@@ -39,7 +39,7 @@ const byWhom = (principal: Principal, { by }: Held) => {
 
 /**
  * Which of these names are paused now, and by whom. It reads no address and no
- * reason: those are for who manages access. A database that cannot say answers 503.
+ * reason: those are for who reads Access or the audit log. A database that cannot say answers 503.
  */
 export async function pausedNames(
   pool: Pick<Pool, "query">,

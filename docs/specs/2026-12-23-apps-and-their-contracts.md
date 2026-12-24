@@ -209,11 +209,10 @@ without knowing its roles.
   is not exempt, as with actions: a list that should include admins names
   `admin`.
 - **A private area stays private by default, not by force.** An administrator does
-  not see pay because they are one. They can give themselves the role. Whenever anyone gains a `sensitive`
+  not see pay because they are one. Whenever anyone gains a `sensitive`
   permission, the change is recorded and the app's owner is told. Giving one to
-  yourself is refused while another administrator could do it. The database decides
-  that on what the person can do before and after the change, so a team, a sign-in rule
-  or an edited role is caught as a direct assignment is.
+  yourself is refused while another administrator could do it ("A sensitive permission",
+  below).
 - **A screen needs a permission,** and so does each `opens` entry. A person who
   holds none of an app's permissions does not see it: it is absent from the
   navigation, not greyed out, and its address answers like an unknown one.
@@ -221,9 +220,58 @@ without knowing its roles.
   **`sensitive: true`** one that shows what most colleagues should not see.
   Access shows both words, and the change preview names them first.
 - **A finer rule is a Cerbos policy of the project's own,** named with `policy:`
-  ([what an action can do](2026-12-23-what-an-action-can-do.md), R2).
+  ([what an action can do](2026-12-23-what-an-action-can-do.md), R2). It lies with the
+  actions' policies, `access/policies/actions/<name>.yaml`, and is asked `submit` after
+  `hold`. Both must say yes, so it only narrows the roles. It hears the person, their
+  assigned values and the permission: `app`, `permission`, `roles`, `writes` and
+  `sensitive`. No field, row, email or door. A missing file or a missing value refuses.
 - **Teams and single people** need nothing new. Roles already come from teams,
   sign-in rules and direct assignments, and Access shows where each came from.
+
+**A sensitive permission.** The database decides, in the transaction of the change, on what
+each person can do before and after it. So a team's group, a sign-in rule, an edited rule and an
+invitation are caught as a direct assignment is.
+
+- **What the database goes by.** It cannot ask Cerbos, so the api tells it which roles give each
+  sensitive permission: at start, and again with every access change but a suspension and a revoke,
+  before the change is made. Every role under the permission's `roles:` is one of them.
+  That reading is the one Access shows, with the roles of the change and the values of every live
+  rule asked as well. A role that gives the permission to some of its holders, or only with another
+  role, counts as giving it, and any other change of such a person's roles or values counts as a
+  gain. So the owner can hear of somebody whom a rule still refuses, which is better than not
+  hearing of somebody it allows ([what it can miss](../decisions/apps.md)).
+- **What a gain is.** The person did not have it at the last change, and has it now. Each gain has
+  one audit row, `access_sensitive_gain`, with the person, the permission, the roles, the cause and
+  who was told. The cause is an access change, a sign-in, or a deployed file or policy. Taking it
+  away and giving it again is a new gain, and so is ending a suspension.
+- **Who is told.** The person whose account has the address under `owner`, with one inbox notice
+  for each permission and change, however many people gained it. It names up to 20 people by display
+  name, and who made the change. It goes to the inbox alone: no email and no Slack message.
+  Where nobody with that address can sign in, nobody is told: the audit row says so, the
+  change answers with a warning, and the preview says it before.
+- **Giving it to yourself** is refused with `access.sensitive_self`, which names who could do it.
+  It is what a change gives the person who makes it, in the browser or with `mb` under
+  `access:write`. A rule for one's own address or domain through another sign-in provider is
+  refused too, since it is one sign-in away. Here Cerbos decides: the api asks what the person really
+  holds before and after the change, and the database refuses what is new. So who holds one
+  may change, narrow and revoke the rule it comes from. A change that only takes away passes also
+  where every other administrator would gain one by it as well, since nobody else could then make it.
+- **Another administrator could do it** means another person who, before the change, holds `admin`
+  through a live assignment, is not suspended, and has an account, which only a sign-in makes. One
+  who signs in with a password must have one set. Whether they are signed in now does not matter,
+  and neither does the way they would do it. An open invitation, a service account and a local claim
+  are no such person. Somebody viewing as another person changes no access, so it counts for
+  neither. An account whose sign-in provider was taken out of the project still counts until it is
+  suspended or loses `admin`.
+- **What it does not stop.** An administrator can suspend the others and then give it to
+  themselves, or join a group at the identity provider that a rule already names. Where a
+  project's rules can take a role's permission away, they can also hold everyone back with a
+  rule, give themselves and another administrator the role, and revoke the rule: that revoke
+  gives to every administrator, so it passes. None of these is silent: all are recorded and
+  the owner is told.
+- **Before the change,** `POST /api/v1/admin/access/changes/preview` and `--preview` on the commands of
+  `mb access` say who gains and loses which roles, what each person can then do in the apps,
+  sensitive ones first, who is told, and whether it would be refused and who could do it.
 
 **Pausing.** A person who manages access can pause an app or a connection at once, in
 Access or with `mb` under an `access:write` login, with an audit row. Resuming is the same
@@ -234,7 +282,7 @@ restore keeps the pauses of the backup; one made later has to be made again. Git
 still says what exists: pausing changes no definition.
 
 A pause takes an optional reason: one line of plain text, at most 200 characters, which the
-table refuses otherwise. It is in the audit row, and only those who manage access read it.
+table refuses otherwise. It is in the audit row, and only those who can read Access or the audit log see it.
 They also read who paused it, by name and address, how many sends still pending a pause ends
 as not sent, and for a connection the host its file points at and the actions that go through
 it. Access shows this on a tab Apps, where the project has an app or a connection: who owns
@@ -378,7 +426,8 @@ confirm: true
 - **The permission is the operation's own,** named in the app's file. The action has no
   `roles:`, so a second action cannot open the same operation to more people. Cerbos is
   asked `app_permission: hold` where it is asked `run` for another action, in every place
-  that decides or lists one, so a policy that lets everyone `run` opens none. `decide_on` with
+  that decides or lists one, so a policy that lets everyone `run` opens none. The
+  permission's own `policy:` is asked there too. `decide_on` with
   typed fields and a `policy:` then work as for any action, so "approve up to 1,000" is a
   rule here too.
 - **Only a person runs one.** The api refuses a service account in code, a dry run too,
@@ -388,7 +437,7 @@ confirm: true
   database refuses it if the person is suspended, or no longer holds a role or an
   assigned value they asked with. The send also names a digest of what git declares of the
   operation: app, name, path, permission, contract, origin and attributes, and the
-  permission's roles, `writes` and `sensitive`. When a deployment
+  permission's roles, `writes`, `sensitive` and `policy`. When a deployment
   has changed one of them, nothing is sent. A send that waits longer than ten minutes expires.
 - **The request is signed** by the Standard Webhooks scheme, which connections
   support today, with `CONNECTION__PURCHASING__SIGNING_KEY`. Each environment has
@@ -896,6 +945,9 @@ refusal has a code, the value, the rule and a suggestion.
 | `apps.name_taken` | a connection, pipeline, frontend or core screen has the name, compared as secrets are named | refused |
 | `apps.unknown_permission`, `apps.unknown_action`, `apps.unknown_record_type`, `apps.unknown_page` | a name the project lacks | refused, with the nearest |
 | `apps.unknown_role` | a role no person, team, page or policy uses, close to one that is | warned, with the nearest |
+| `apps.unknown_policy` | a permission's `policy:` names no file in `access/policies/actions/` | refused, with a likely typo's name |
+| `apps.policy_invalid` | that file is not a policy of `submit`, or reads what Cerbos is not told of a permission | refused |
+| `apps.policy_untested` | no test in `access/tests` allows it, or none refuses a person | refused |
 | `apps.permission_unheld` | no role holds a permission | warned |
 | `apps.screen_unreachable` | nobody who may open the app can see a screen | warned |
 | `apps.sensitive_for_everyone` | a `sensitive` permission is held by the role everyone has | refused |

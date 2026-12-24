@@ -92,6 +92,66 @@ def apply_change(
     return result
 
 
+def preview_change(change: JsonObject, *, url: str | None) -> Result:
+    """What the deployment says the change would open. It changes nothing."""
+    validate_request("preview_access_change", body=change)
+    reply = remote_client(url).call("preview_access_change", body=change)
+    return remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
+    )
+
+
+def _opens(rows: list[JsonObject]) -> list[str]:
+    """One line for each permission, in the api's order: sensitive ones first."""
+    lines = []
+    for row in rows:
+        marks = [word for word in ("sensitive", "writes") if row[word]]
+        lines.append(
+            f"  opens {row['app_label']}: {row['label']}"
+            f"{f' ({", ".join(marks)})' if marks else ''}"
+        )
+    return lines
+
+
+def preview_text(data: JsonObject) -> str:
+    """The refusal if there is one, each person, a later sign-in, and who is told."""
+    lines = []
+    refused = data["refused"]
+    if isinstance(refused, dict):
+        lines.append(f"Refused ({refused['code']}): {refused['message']}")
+    for person in _rows(data, "people"):
+        name = person["name"]
+        who = person["email"] if name is None else f"{name} <{person['email']}>"
+        if person["id"] is None:
+            who = f"{who}, once they sign in"
+        roles = [
+            f"{sign}{role['role']}"
+            for sign, key in (("+", "roles_added"), ("-", "roles_removed"))
+            for role in _rows(person, key)
+        ]
+        lines.append(f"{who}: {', '.join(roles) or 'same roles'}")
+        lines += _opens(_rows(person, "opens")) or ["  opens nothing more in the apps"]
+    if not lines:
+        lines.append("Nobody's roles or values change now.")
+    if data["complete"] is False:
+        lines.append("More people change than are listed.")
+    if data["later"] is not None:
+        lines.append("Whoever signs in later and matches the rule:")
+        lines += _opens(_rows(data, "later")) or ["  opens nothing in the apps"]
+    for told in _rows(data, "told"):
+        owner = told["owner"]
+        assert isinstance(owner, dict)
+        who = owner["name"] or owner["email"]
+        when = "" if told["now"] else " once somebody signs in with it"
+        lines.append(
+            f"{who} owns {told['app_label']} and is told{when}."
+            if told["has_account"]
+            else f"{who} owns {told['app_label']} and has no account here, "
+            "so nobody is told. The audit records it."
+        )
+    return "\n".join(lines)
+
+
 def read_access(
     collection: str,
     *,

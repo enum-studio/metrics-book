@@ -201,6 +201,7 @@ def test_a_coded_unavailable_refusal_shows_its_field_rule_and_suggestion(
         ("access.stale_revision", 409),
         ("access.target_unavailable", 404),
         ("access.self_suspend", 409),
+        ("access.sensitive_self", 409),
     ],
 )
 def test_access_refusal_codes_pass_through_from_the_api(

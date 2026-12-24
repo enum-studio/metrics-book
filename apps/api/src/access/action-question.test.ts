@@ -6,7 +6,7 @@ import {
   refusalSentence,
   submitQuestion,
 } from "./action-question.js";
-import { runResource } from "./action-runs.js";
+import { runResources, runsOf } from "./action-runs.js";
 import { cerbosPrincipal } from "./authorize.js";
 import type { CatalogAction } from "./page-catalog.js";
 import type { Principal } from "./principal.js";
@@ -204,14 +204,21 @@ const shared = JSON.parse(
   row: Record<string, string>;
   totals?: Record<string, number>;
   run: unknown;
+  /** The question of the permission's own policy, where it has one. */
+  narrowed?: unknown;
   submit: unknown;
 }[];
 it.each(shared)("asks what mb actions can asks: $name", (each) => {
-  expect({
-    principal: cerbosPrincipal(each.principal),
-    resource: runResource(each.action),
-    action: "app" in each.action.target ? "hold" : "run",
-  }).toEqual(each.run);
+  expect(
+    runResources(each.action).map((resource) => ({
+      principal: cerbosPrincipal(each.principal),
+      resource,
+      action: runsOf(each.action)[resource.kind]?.join(),
+    })),
+  ).toEqual([
+    each.run,
+    ...(each.narrowed === undefined ? [] : [each.narrowed]),
+  ]);
   expect(
     submitQuestion(
       each.action,

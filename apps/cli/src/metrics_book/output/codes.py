@@ -447,6 +447,7 @@ ACCESS_STALE_REVISION: Final = "access.stale_revision"
 ACCESS_ASSIGNMENT_EXISTS: Final = "access.assignment_exists"
 ACCESS_LAST_ADMIN: Final = "access.last_admin"
 ACCESS_SELF_SUSPEND: Final = "access.self_suspend"
+ACCESS_SENSITIVE_SELF: Final = "access.sensitive_self"
 ACCESS_INVITATION_EXPIRED: Final = "access.invitation_expired"
 ACCESS_TARGET_UNAVAILABLE: Final = "access.target_unavailable"
 ACCESS_PAUSE_NOT_FOUND: Final = "access.pause_not_found"
@@ -465,6 +466,7 @@ ACCESS_CODES: Final = (
     ACCESS_ASSIGNMENT_EXISTS,
     ACCESS_LAST_ADMIN,
     ACCESS_SELF_SUSPEND,
+    ACCESS_SENSITIVE_SELF,
     ACCESS_INVITATION_EXPIRED,
     ACCESS_TARGET_UNAVAILABLE,
     ACCESS_PAUSE_NOT_FOUND,
@@ -1188,6 +1190,8 @@ APPS_OWNER_MISSING: Final = "apps.owner_missing"
 APPS_OWNER_UNREVIEWED: Final = "apps.owner_unreviewed"
 APPS_PERMISSION_UNHELD: Final = "apps.permission_unheld"
 APPS_POLICIES_OUTDATED: Final = "apps.policies_outdated"
+APPS_POLICY_INVALID: Final = "apps.policy_invalid"
+APPS_POLICY_UNTESTED: Final = "apps.policy_untested"
 APPS_SCREEN_UNREACHABLE: Final = "apps.screen_unreachable"
 APPS_SECRET_MISSING: Final = "apps.secret_missing"
 APPS_SENSITIVE_FOR_EVERYONE: Final = "apps.sensitive_for_everyone"
@@ -1206,6 +1210,7 @@ APPS_UNKNOWN_DIMENSION: Final = "apps.unknown_dimension"
 APPS_UNKNOWN_METRIC: Final = "apps.unknown_metric"
 APPS_UNKNOWN_PAGE: Final = "apps.unknown_page"
 APPS_UNKNOWN_PERMISSION: Final = "apps.unknown_permission"
+APPS_UNKNOWN_POLICY: Final = "apps.unknown_policy"
 APPS_UNKNOWN_POLICY_TAG: Final = "apps.unknown_policy_tag"
 APPS_UNKNOWN_RECORD_TYPE: Final = "apps.unknown_record_type"
 APPS_UNKNOWN_ROLE: Final = "apps.unknown_role"
