@@ -1,6 +1,9 @@
-/** Marks that turn the direction of the text around them, or draw nothing. */
+/**
+ * Marks that turn the direction of the text around them, or draw nothing. An
+ * emoji's own joiner and style mark are part of what it draws, so they are none.
+ */
 export const UNSEEN =
-  /[\p{Cc}\p{Default_Ignorable_Code_Point}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]+/gu;
+  /(?:(?!(?<=\p{Extended_Pictographic}\ufe0f?\p{Emoji_Modifier}?)\u200d(?=\p{Extended_Pictographic}))(?!(?<=\p{Extended_Pictographic})\ufe0f)[\p{Cc}\p{Default_Ignorable_Code_Point}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069])+/gu;
 
 /** A character as its code point, such as <U+202E>. */
 const named = (one: string) =>

@@ -602,3 +602,16 @@ it("stops the app when a read is refused for its pause, and for nothing else", a
   );
   expect(paused.gate.stop).toHaveBeenCalledWith("paused");
 });
+
+it("leaves an emoji whole, and writes out its marks anywhere else", () => {
+  for (const emoji of [
+    "\u{1F469}\u200d\u{1F4BB}",
+    "\u{1F469}\u{1F3FD}\u200d\u{1F4BB}",
+    "\u2764\ufe0f",
+    "\u{1F3F3}\ufe0f\u200d\u{1F308}",
+  ])
+    expect(spelled(emoji)).toBe(emoji);
+  expect(spelled("a\u200db")).toBe("a<U+200D>b");
+  expect(spelled("a\ufe0f")).toBe("a<U+FE0F>");
+  expect(spelled("\u{1F469}\u200db")).toBe("\u{1F469}<U+200D>b");
+});
