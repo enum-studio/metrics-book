@@ -27,23 +27,9 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 
 [Upgrading to format 5](/docs/guides/upgrading/#upgrading-to-format-5) has each step, and what a person deletes afterwards.
 
-**Before you upgrade: the numbers of a running period change**
-
-- A change on a period that is still running now compares complete days only. The number itself still includes today so far. A few hours of today used to be compared with a whole day a year ago, so every change looked worse than it was. An example: on the morning of 10 May a shop reads Month to date. It shows 646 orders for 1 to 10 May, as before. It compared them with 720 for 1 to 10 May last year, down 10.3%. Only 6 of the 646 came from the 10th, so it now compares the 640 of 1 to 9 May with the 650 of 1 to 9 May last year, down 1.5%, and says "to 9 May" beside the change. Tell your readers before you deploy.
-- Today, a month, quarter or year on its first day, and a week on its first day hold no complete day yet. They show the day so far and no change.
-- A day is complete once every source behind a number was read after that day ended. A load at noon does not complete today. Where one source is behind, the changes that read it stop at an earlier day and say which, or say that there is no complete day to compare.
-- Look for sources that would hold their changes back. A file that never changes again needs `frozen` in its `pipeline.yml`. A resource that looks at a file, finds it unchanged and knows that it is still current must yield an empty page (`yield []`); one that yields nothing at all counts as not read. [A load that brings nothing](https://github.com/enum-studio/metrics-book/blob/main/docs/standards/pipelines.md) has the cases.
-- Set `time_zone` under `brand` in `stack.yml` if your days do not end at midnight UTC: `mb brand locale en-GB --time-zone Europe/Copenhagen`. With markets in several time zones, name the one whose day ends last.
-- A drawing script that works out a change itself must set the comparison against `whole` where it is there: a tile's, a statement's and a map's data carry it beside `value` and `comparison` while the shown number holds an unfinished day. `whole ?? value` is right in both cases. `filters.whole` holds its days. A script that reads the clock keeps its own days; use `filters.through` for the last complete day and `filters.days.today` for the project's date.
-
 **Added**
 
 - A `bigquery` project builds in BigQuery and is served from DuckDB. [Build in BigQuery](/docs/guides/cloud-warehouse/) sets it up. A mart that is `incremental` and partitioned by a date or time column is copied by the partitions that changed, and every other mart whole: see [What a run copies](/docs/deploy/warehouses/#what-a-run-copies). `warehouse.settings.max_copy_bytes_per_run` caps the copy. A chain with `select` or `exclude` builds part of the project there too: see [Build part of a project](/docs/deploy/warehouses/#build-part-of-a-project).
-- An entry of `schedules` in `stack.yml` can name its `sources`, such as `job: load` with `sources: [shopify]`. The load then reads these sources and no other, so one source can load each hour while the chain loads all of them at night. A job of the project's own gets the list as `ctx.args["sources"]`. `mb check` refuses a name that is no package in `pipelines/` (`schedule_source_unknown`), and `sources` on any other core job (`schedule_sources_job`). By hand: `mbr run load --args '{"sources": ["shopify"]}'`.
-- `time_zone` under `brand` in `stack.yml` says when the project's days end. The default is UTC. `mb brand locale --time-zone` sets it, and `mb check` refuses a name that is no IANA time zone (`time_zone_unknown`).
-- The API's page and shell answers, `get_page` and the last line of a page read carry `days`: the project's date, the last complete day, and the last complete day of each metric whose source is behind.
-- A dimension filter in `shell.yml` may say `pick: one`: a reader picks one value at a time, and none still means all. A read, an export or a `get_page` call with several values is refused with `pages.filter_takes_one`. A link or saved view with several shows the choice instead of the page. `mb check` refuses it beside `needed: several`.
-- A pipeline's setting in `secrets.yml` can list its `plain_values`, such as `[full, recent]`. Jobs treated each declared value as a secret, so a value that is part of a model's name stopped the build. Only a value equal to a listed one is left alone; any other, such as a key put there by mistake, stays a secret. For `SOURCES__` names, and never together with `hint` or `generate`.
 
 **Changed**
 
@@ -55,6 +41,48 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 - `mb sizing --json` no longer has `warehouse`. The sizes are the same for every project.
 - These refusal codes are gone with what raised them: `build.target_requires_env`, `build.target_requires_postgres`, `dialect_golden_compile`, `image_build_holds_credential`, `sync_warehouse_unsupported`, `warehouse_type_invalid`, and the API's `warehouse_resources.unbounded` and `warehouse_resources.unsupported`.
 - A daily limit under Warehouse resources stops loads, builds and profiling. It no longer stops questions, because DuckDB answers them on your server and the cloud warehouse bills nothing.
+
+**Fixed**
+
+- A first load into BigQuery under a daily warehouse limit failed with `warehouse_pipeline_monitor_unavailable`. dlt asks for its own tables before it makes them, and the job monitor waited for the billed bytes of that failed query, which BigQuery never gives.
+- A project with a `microbatch` model failed its chain at the catalog, after publishing, on every warehouse. dbt leaves such a model's compiled SQL out of what a build writes, so dbt now compiles those models again.
+- After a build of part of a project, the policy tag check read SQL that dbt compiled after the build. A model that looks up its own table could show another branch there than the one that ran, and a tagged column could go unlocked. The check now reads the SQL that ran. dbt does not keep that SQL for a `microbatch` model, so each column of one whose SQL holds Jinja other than `ref`, `source` and `config` now needs the tags of what the model reads, or a `declassify`.
+- `mb ops bench` on a `bigquery` project now says why it is refused, and what to run instead. It said only that the job failed.
+- One unanswered question about a running BigQuery job no longer stops a load or a build under a daily warehouse limit. The monitor asks again for up to 30 seconds, and the log names the kind of error.
+- A `number` field of a record, and any source column such as `decimal(38, 2)`, could not be loaded into BigQuery, which takes at most 29 digits before the point. The column now has that many, and a larger number fails the load.
+
+## 0.5.38 (2026-12-24)
+
+Project format 4. To upgrade: `mb upgrade 0.5.38`.
+
+There is a database migration, which the api applies when it starts.
+
+**Before you upgrade: the numbers of a running period change**
+
+- A change on a period that is still running now compares complete days only. The number itself still includes today so far. A few hours of today used to be compared with a whole day a year ago, so every change looked worse than it was. An example: on the morning of 10 May a shop reads Month to date. It shows 646 orders for 1 to 10 May, as before. It compared them with 720 for 1 to 10 May last year, down 10.3%. Only 6 of the 646 came from the 10th, so it now compares the 640 of 1 to 9 May with the 650 of 1 to 9 May last year, down 1.5%, and says "to 9 May" beside the change. Tell your readers before you deploy.
+- Today, a month, quarter or year on its first day, and a week on its first day hold no complete day yet. They show the day so far and no change.
+- A day is complete once every source behind a number was read after that day ended. A load at noon does not complete today. Where one source is behind, the changes that read it stop at an earlier day and say which, or say that there is no complete day to compare.
+- Look for sources that would hold their changes back. A file that never changes again needs `frozen` in its `pipeline.yml`. A resource that looks at a file, finds it unchanged and knows that it is still current must yield an empty page (`yield []`); one that yields nothing at all counts as not read. [A load that brings nothing](https://github.com/enum-studio/metrics-book/blob/main/docs/standards/pipelines.md) has the cases.
+- Set `time_zone` under `brand` in `stack.yml` if your days do not end at midnight UTC: `mb brand locale en-GB --time-zone Europe/Copenhagen`. With markets in several time zones, name the one whose day ends last.
+- A drawing script that works out a change itself must set the comparison against `whole` where it is there: a tile's, a statement's and a map's data carry it beside `value` and `comparison` while the shown number holds an unfinished day. `whole ?? value` is right in both cases. `filters.whole` holds its days. A script that reads the clock keeps its own days; use `filters.through` for the last complete day and `filters.days.today` for the project's date.
+
+**To upgrade**
+
+1. Run `mb upgrade 0.5.38` and commit the result. It also writes the two new topic files for agents.
+2. Set `time_zone` if your days do not end at midnight UTC, and look for sources that would hold their changes back. Both are described above.
+3. Run `mb check` with this version, then deploy.
+4. Ask again for sends to a connection that were waiting while the api restarted. They stop as `access_changed`.
+
+**Added**
+
+- An entry of `schedules` in `stack.yml` can name its `sources`, such as `job: load` with `sources: [shopify]`. The load then reads these sources and no other, so one source can load each hour while the chain loads all of them at night. A job of the project's own gets the list as `ctx.args["sources"]`. `mb check` refuses a name that is no package in `pipelines/` (`schedule_source_unknown`), and `sources` on any other core job (`schedule_sources_job`). By hand: `mbr run load --args '{"sources": ["shopify"]}'`.
+- `time_zone` under `brand` in `stack.yml` says when the project's days end. The default is UTC. `mb brand locale --time-zone` sets it, and `mb check` refuses a name that is no IANA time zone (`time_zone_unknown`).
+- The API's page and shell answers, `get_page` and the last line of a page read carry `days`: the project's date, the last complete day, and the last complete day of each metric whose source is behind.
+- A dimension filter in `shell.yml` may say `pick: one`: a reader picks one value at a time, and none still means all. A read, an export or a `get_page` call with several values is refused with `pages.filter_takes_one`. A link or saved view with several shows the choice instead of the page. `mb check` refuses it beside `needed: several`.
+- A pipeline's setting in `secrets.yml` can list its `plain_values`, such as `[full, recent]`. Jobs treated each declared value as a secret, so a value that is part of a model's name stopped the build. Only a value equal to a listed one is left alone; any other, such as a key put there by mistake, stays a secret. For `SOURCES__` names, and never together with `hint` or `generate`.
+
+**Changed**
+
 - Tiles, tables, statements, waterfalls, maps, exports, previews and `get_page` compare the same complete days. Tiles and statements read them in the query they already sent; a table that shows changes, a map, and a number under a row rule send one more query for each query of their comparison. On a running period the CSV file of tiles, a statement or a waterfall has the value over the complete days in `complete_days` and their last day in `complete_to`; tiles drawn by a script leave the day out where a source of theirs is behind. That of a trend that compares and of a table with changes has `complete_to` alone. The queries over the complete days do not count toward a page's 40, so no page is refused for the period a reader picks or for a source that is behind; a page read may hold 120 with them. A trend draws today as its unfinished last point, and the comparison line stops at the last complete day. Home, a metric's page, Goals and guides show complete days only. There were four rules before: today, yesterday, the last date in the data, and today in the reader's own browser.
 - A number on Home says which day it ends on, such as "Last 90 days to 22 Dec, vs last year". Home shows complete days only, so its number can differ from the same metric on a page, which holds today so far.
 - A trend's table shows no change for a step that is not over.
@@ -66,6 +94,10 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 - A page filtered to one value, such as one team, needs less memory and time where its metrics are several joins away from the filtered field. A wide table could run out of memory with a filter and pass without one. The numbers stay the same. It covers filters on text fields, for readers without a row rule. With several values picked at once, nothing changes.
 - Two of the topic files that `mb upgrade` writes for agents were too long to be read whole. Page tiles now have their own, `.metrics_book/agents/page-tiles.md`, and so do the sidebar and the home, `sidebar-and-home.md`. The text is the same, and the table in `AGENTS.md` names both.
 
+**Known fault, not new in this version**
+
+- A metric that the chosen field cannot split, such as ad spend by order, repeats its total in every row. Asked for together with two or more metrics that the field does split, that total can be empty in a few rows, and a metric worked out from it, such as a variance from plan, is then wrong there. Metrics that the field splits stay right, and so do metrics asked for one at a time. **Until it is fixed:** ask for a metric that the field cannot split in a query of its own.
+
 **Security**
 
 - A job's log and errors no longer show the password of a `scheme://user:password@host` URL that a program prints without the URL. Only the whole URL was hidden. The password is hidden as it is written in the URL and with its percent codes decoded. One under 12 characters with only lowercase letters, digits and underscores is still hidden only inside its URL, since a model's name could contain it: use a longer one. A build now stops with `artifact bundle contains a secret value` if its models, SQL or descriptions contain the password: change the password then.
@@ -75,12 +107,6 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 
 **Fixed**
 
-- A first load into BigQuery under a daily warehouse limit failed with `warehouse_pipeline_monitor_unavailable`. dlt asks for its own tables before it makes them, and the job monitor waited for the billed bytes of that failed query, which BigQuery never gives.
-- A project with a `microbatch` model failed its chain at the catalog, after publishing, on every warehouse. dbt leaves such a model's compiled SQL out of what a build writes, so dbt now compiles those models again.
-- After a build of part of a project, the policy tag check read SQL that dbt compiled after the build. A model that looks up its own table could show another branch there than the one that ran, and a tagged column could go unlocked. The check now reads the SQL that ran. dbt does not keep that SQL for a `microbatch` model, so each column of one whose SQL holds Jinja other than `ref`, `source` and `config` now needs the tags of what the model reads, or a `declassify`.
-- `mb ops bench` on a `bigquery` project now says why it is refused, and what to run instead. It said only that the job failed.
-- One unanswered question about a running BigQuery job no longer stops a load or a build under a daily warehouse limit. The monitor asks again for up to 30 seconds, and the log names the kind of error.
-- A `number` field of a record, and any source column such as `decimal(38, 2)`, could not be loaded into BigQuery, which takes at most 29 digits before the point. The column now has that many, and a larger number fails the load.
 - Two metrics that count the same thing, such as days or shops, by different joins no longer spoil
   each other's number. Asked for in one query under a filter, the second one was worked out from
   the first one's days or shops, and could be too low or empty without a warning. A Page now reads

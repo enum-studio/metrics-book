@@ -151,16 +151,26 @@ it("keeps a change inside its tile at every width, broken only between its parts
         lines: new Set(
           parts.map((part) => Math.round(part.getBoundingClientRect().top)),
         ).size,
-        // One box a part: no part is broken over two lines.
-        whole: parts.every((part) => part.getClientRects().length === 1),
+        // The parts broken over two lines, by what they say.
+        broken: parts
+          .filter(
+            (part) =>
+              new Set(
+                [...part.getClientRects()].map((box) => Math.round(box.top)),
+              ).size !== 1,
+          )
+          .map(
+            (part) =>
+              `${part.textContent} ${JSON.stringify([...part.getClientRects()])}`,
+          ),
       };
     }, width);
-  expect(await at(600)).toMatchObject({ lines: 1, whole: true });
+  expect(await at(600)).toMatchObject({ lines: 1, broken: [] });
   // Wider than the 12rem where a tile's value steps down.
   for (const width of [240, 226, 210]) {
     const shown = await at(width);
     expect(shown.past).toBeLessThanOrEqual(0.5);
-    expect(shown.whole).toBe(true);
+    expect(shown.broken).toEqual([]);
   }
   expect((await at(226)).lines).toBeGreaterThan(1);
 }, 30_000);
