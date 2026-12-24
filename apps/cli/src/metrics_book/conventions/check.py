@@ -11,7 +11,11 @@ from metrics_book.conventions.nested import find_nested
 from metrics_book.conventions.render import render
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
-from metrics_book.project.codeowners import parse_ownership
+from metrics_book.project.codeowners import (
+    codeowners_files,
+    move_first,
+    parse_ownership,
+)
 from metrics_book.project.slack_channels import alert_channels
 from metrics_book.secrets.stored import PLACEHOLDER_OWNERS
 
@@ -97,14 +101,37 @@ def owner_warnings(root: Path) -> list[dict[str, object]]:
                     field=".github/CODEOWNERS",
                     value=target,
                     rule=rule,
-                    suggestion=f"Add '{target} @owner' to .github/CODEOWNERS.",
+                    suggestion=f"{move_first(root)}Add '{target} @owner' to "
+                    ".github/CODEOWNERS.",
                     file=".github/CODEOWNERS",
                     line=0,
                     what=f"No review owner for {target}.",
                     severity="warning",
                 )
             )
-    return findings
+    return findings + shadowed_warnings(root)
+
+
+def shadowed_warnings(root: Path) -> list[dict[str, object]]:
+    """A warning when the project has more than one CODEOWNERS file."""
+    files = codeowners_files(root)
+    if len(files) < 2:
+        return []
+    read, others = files[0], " and ".join(files[1:])
+    return [
+        dict(
+            code=codes.CODEOWNERS_SHADOWED,
+            field=read,
+            value=others,
+            rule="GitHub reads one CODEOWNERS file, so a project keeps one.",
+            suggestion=f"Ask a person to move the lines that still count into {read} "
+            f"and to remove {others}.",
+            file=read,
+            line=0,
+            what=f"GitHub reads {read}, so no owner named in {others} is asked.",
+            severity="warning",
+        )
+    ]
 
 
 def observe(

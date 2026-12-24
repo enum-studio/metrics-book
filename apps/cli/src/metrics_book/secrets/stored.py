@@ -5,7 +5,7 @@ from pathlib import Path
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.project import Project
-from metrics_book.project.codeowners import parse_ownership
+from metrics_book.project.codeowners import move_first, parse_ownership
 from metrics_book.secrets import SecretsError, load_manifest, provider_for
 from metrics_book.secrets.manifest import (
     CONTAINERS,
@@ -91,8 +91,8 @@ def check_review_owner(root: Path) -> None:
             "The project's .github/CODEOWNERS must be a readable regular file "
             "with supported ownership rules.",
             field=".github/CODEOWNERS",
-            suggestion="Restore .github/CODEOWNERS with /secrets/, /secrets.yml "
-            "and /.github/CODEOWNERS owned by your operator.",
+            suggestion=f"{move_first(root)}Restore .github/CODEOWNERS with "
+            "/secrets/, /secrets.yml and /.github/CODEOWNERS owned by your operator.",
         ) from error
     ownership = parse_ownership(content, ".github/CODEOWNERS")
     if any(PLACEHOLDER_OWNERS.intersection(rule.owners) for rule in ownership.rules):
@@ -117,7 +117,7 @@ def check_review_owner(root: Path) -> None:
                     ".github/CODEOWNERS",
                     rule,
                     f"The project must own {rule}, including later overrides.",
-                    f"Add '{rule} {operator}' as the last line of "
+                    f"{move_first(root)}Add '{rule} {operator}' as the last line of "
                     ".github/CODEOWNERS. Use your operator's real GitHub handle or "
                     "team, as in mb init --code-owner <your-github-handle>, "
                     "and require code owner review on main.",

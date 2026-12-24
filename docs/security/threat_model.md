@@ -9797,7 +9797,15 @@ like an option cannot end a check early or point a tool at a planted config
 `apps/`, `handlers/`, `actions/`, `connections/`, `layouts/`, `shell/` and
 `styles.css` that the project holds (a folder with only `.gitkeep` holds nothing) and
 nobody owns the owner of the `/access/`
-rule, or else of the `/.github/CODEOWNERS` rule. It never writes a placeholder, and
+rule, or else of the rule for the CODEOWNERS file itself. It writes in the file
+GitHub reads, the first of `.github/CODEOWNERS`, `CODEOWNERS` and
+`docs/CODEOWNERS`, and starts `.github/CODEOWNERS` only for a project with none,
+since a new one would silence the owners in the others. A project with more than
+one is told by `mb upgrade` and warned by `mb check` (`codeowners.shadowed`);
+neither removes a line or a file
+(`upgrade/test_upgrade_codeowners.py`). The secrets review owner is still read
+from `.github/CODEOWNERS` only (`secrets/stored.py`), so a project without that
+file is refused. It never writes a placeholder, and
 writes nothing when it knows neither. The lines go above every rule and the last
 match wins, so no file loses its reviewer
 (`upgrade/test_upgrade_command.py::test_upgrade_puts_missing_owners_above_every_rule`,

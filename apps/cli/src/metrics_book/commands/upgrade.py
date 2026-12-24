@@ -119,6 +119,7 @@ def run_upgrade(
         "migrated": list(outcome.migrated),
         "policies_added": list(outcome.policies),
         "policies_missing": list(outcome.policies_missing),
+        "codeowners_files": list(outcome.codeowners),
         "undo": undo,
     }
     try:
@@ -226,6 +227,11 @@ def command(
     closed. A shallow clone gets nothing either, since its history cannot tell: run
     the upgrade in a full one. policies_missing lists the two when the project is
     left without any: mb access policies sync adds them.
+    A project with no CODEOWNERS gets .github/CODEOWNERS. One with a file there,
+    in its root or in docs/ keeps it, and missing owners of folders it holds go
+    into the one GitHub reads, the first of those three. codeowners_files lists
+    them, that one first, when there is more than one: GitHub reads no other, so
+    a person merges them.
     Never commits. A dry run shows the diff and changelog and runs no check.
     Files are staged before installation. SIGINT and SIGTERM during installation
     are deferred through cleanup. The upgrade stays installed and stops before
@@ -281,6 +287,15 @@ def command(
             "\nThis project has no policy for the Secrets section, so nobody can open "
             "it, admins included, and the upgrade added none. To let admins in, read "
             "mb access policies sync --dry-run, then run mb access policies sync."
+        )
+    if files := result.details.get("codeowners_files"):
+        assert isinstance(files, list)
+        others = " and ".join(files[1:])
+        text += (
+            f"\nCODEOWNERS is in {' and '.join(files)}. GitHub reads {files[0]} only, "
+            f"so no owner named in {others} is asked. Upgrade deleted and moved "
+            f"nothing: a person moves the lines that still count into {files[0]} and "
+            f"removes {others}."
         )
     text += (
         str(result.details["diff"])

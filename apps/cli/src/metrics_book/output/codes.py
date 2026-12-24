@@ -811,6 +811,7 @@ CODEOWNERS_UNSAFE: Final = "codeowners.unsafe"
 CODEOWNERS_SIZE: Final = "codeowners.size"
 CODEOWNERS_MISSING: Final = "codeowners.missing"
 CODEOWNERS_COVERAGE: Final = "codeowners.coverage"
+CODEOWNERS_SHADOWED: Final = "codeowners.shadowed"
 CODEOWNERS_PARSE: Final = (
     CODEOWNERS_ENCODING,
     CODEOWNERS_SYNTAX,

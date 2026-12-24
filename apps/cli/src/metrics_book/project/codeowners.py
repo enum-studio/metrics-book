@@ -70,6 +70,28 @@ def _error(
     )
 
 
+def codeowners_files(root: Path) -> tuple[str, ...]:
+    """The CODEOWNERS files of the working tree, links included, in the order
+    GitHub reads them: it reads the first and none of the others."""
+    return tuple(
+        each
+        for each in CODEOWNERS_PATHS
+        if (root / each).is_file() or (root / each).is_symlink()
+    )
+
+
+def move_first(root: Path) -> str:
+    """What a check that reads .github/CODEOWNERS only says first to a project
+    that keeps the file elsewhere, so no second one is started that hides it."""
+    found = codeowners_files(root)
+    if not found or found[0] == CODEOWNERS_PATHS[0]:
+        return ""
+    return (
+        f"Move {found[0]} to {CODEOWNERS_PATHS[0]} first: this check reads only that "
+        f"file, and a second one would hide {found[0]} from GitHub. "
+    )
+
+
 @dataclass(frozen=True)
 class OwnershipRule:
     pattern: str

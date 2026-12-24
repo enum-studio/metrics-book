@@ -570,6 +570,7 @@ and add a line under Changes. Do not delete the row.
 | `codeowners.owner` | current |
 | `codeowners.path` | current |
 | `codeowners.pattern` | current |
+| `codeowners.shadowed` | current |
 | `codeowners.size` | current |
 | `codeowners.syntax` | current |
 | `codeowners.unsafe` | current |
@@ -1446,6 +1447,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `codeowners.shadowed` added, a warning: the project has CODEOWNERS files in
+  more than one of `.github/`, its root and `docs/`, and GitHub reads only the first.
 - 2026-12-24: `pages.record_key` added, a warning: a table lists a record action with an
   `entity` where the table's key is not the primary key of the entity's model.
 - 2026-12-24: `pages.app_action` also refuses a table that lists an action on a connection with

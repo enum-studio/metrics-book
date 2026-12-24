@@ -33,8 +33,11 @@ accepts is checked and not run.
   `handlers/` are treated so (`owners_when_present` in `definition-paths.json`).
 - **`mb upgrade` writes owners above a project's rules, and only for what it holds.** The
   last match wins in `CODEOWNERS`, so a line added below could take a file from its
-  reviewer. The owner is that of the `/access/` rule, else of the `/.github/CODEOWNERS`
-  rule, and never a placeholder. With neither, nothing is written. A folder the project
+  reviewer. It writes in the file GitHub reads, the first of `.github/CODEOWNERS`,
+  `CODEOWNERS` and `docs/CODEOWNERS`, and starts one only for a project with none: a new
+  `.github/CODEOWNERS` would silence the owners in the others. A project with more than
+  one is told, and a person merges them. The owner is that of the `/access/` rule, else
+  of the rule for that file, and never a placeholder. With neither, nothing is written. A folder the project
   lacks, or one with only the `.gitkeep` that `mb init` made, gets no line, so upgrading
   asks no new activation of a project with syncs for folders it does not use.
   `mb check` reports a missing owner of `apps/`, `handlers/` and `shell/` only. Stops
