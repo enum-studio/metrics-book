@@ -16,7 +16,7 @@ import { brandQuery } from "../shell/brand";
 import { DataRow, DataTable } from "../shell/data-table";
 import { EmptyState, ErrorState, Loading, RefusalState } from "../shell/states";
 import { meQuery } from "../shell/theme";
-import { aiSpendingQuery } from "./ai-spending-data";
+import { aiSpendingQuery, money } from "./ai-spending-data";
 import "./warehouse-resources.css";
 import "./ai-spending.css";
 
@@ -48,16 +48,6 @@ export function typedAmount(amount: number): string {
     .replace(/0+$/u, "");
   const whole = String(Math.floor(amount / 1_000_000));
   return fraction === "" ? whole : `${whole}.${fraction}`;
-}
-
-export function money(amount: number, locale: string): string {
-  const dollars = new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: "USD",
-  });
-  return amount > 0 && amount < 10_000
-    ? `under ${dollars.format(0.01)}`
-    : dollars.format(amount / 1_000_000);
 }
 
 /** When a day or a month starts again, in the reader's own time. */

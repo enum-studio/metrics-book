@@ -1047,6 +1047,7 @@ const app = createApp({
       authorizer,
       audit,
       baseUrl: config.publicBaseUrl,
+      provider: askKey === null ? null : askSettings.provider,
     }),
     ask: createAsk({
       pool,

@@ -3119,12 +3119,29 @@ export interface components {
         heading: string;
         lines: string[];
       } | null;
-      /** @description A new block as a page file declares one. */
+      /** @description A new block as the built catalog holds one. */
       block?: {
         [key: string]: unknown;
       };
       choice?: string | null;
       compare?: ("prior_period" | "prior_year" | "none") | null;
+      /** @description The days a new block's figures end on, as a page has them. */
+      days?: {
+        /** @description The last complete day of each metric here with a source that is behind, by dataset.metric. */
+        late?: {
+          [key: string]: string;
+        };
+        /**
+         * Format: date
+         * @description The last complete day. A change ends on it, on both sides; the number itself runs to today.
+         */
+        through: string;
+        /**
+         * Format: date
+         * @description The day it is in the project's time zone, brand.time_zone.
+         */
+        today: string;
+      };
       filters?: {
         field: string;
         label: string;
@@ -3158,6 +3175,8 @@ export interface components {
         | "unreadable"
         | "unavailable";
       page?: string;
+      /** @description A new block as YAML for a page file. Absent where a page file cannot say it. */
+      page_block?: string;
       period?:
         | (
             | "today"
@@ -3174,6 +3193,11 @@ export interface components {
           )
         | null;
       place?: string;
+      /** @description What a found or a made answer shows, by label: its metrics and what splits them. */
+      read_as?: {
+        by: string[];
+        metrics: string[];
+      };
       /** Format: date-time */
       resets_at?: string;
       /** @description A new block by names: what the read route is sent. */
@@ -3307,6 +3331,8 @@ export interface components {
     AskUse: {
       /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
       limit_micro_usd: number | null;
+      /** @description Who your question would go to. Null where none can be asked: no policy lets you, or the project holds no key. */
+      provider: ("anthropic" | "openai" | "gemini") | null;
       questions: number;
       /**
        * Format: date-time

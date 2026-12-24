@@ -6,6 +6,8 @@ import type { AuditLog } from "../audit/audit-log.js";
 import { LIMITS_WRITE_SCOPE } from "../auth/scopes.js";
 import { requireOAuthGrant } from "../services/admin-action.js";
 import { ServiceError, unavailable } from "../services/query.js";
+import { allowedToAsk } from "./allowed.js";
+import { ASK_PROVIDERS, type AskSettings } from "./settings.js";
 
 // The limits of AI spend and what has been spent against them (decision 10).
 // The database holds the limits, refuses an amount outside the bounds and
@@ -34,7 +36,15 @@ const projectLine = line.extend({
 });
 
 export const askOwnUseShape = line
-  .extend({ questions: z.int().nonnegative() })
+  .extend({
+    questions: z.int().nonnegative(),
+    provider: z
+      .enum(ASK_PROVIDERS)
+      .nullable()
+      .describe(
+        "Who your question would go to. Null where none can be asked: no policy lets you, or the project holds no key.",
+      ),
+  })
   .meta({ id: "AskUse" });
 
 export const askLimitsShape = z
@@ -168,6 +178,8 @@ type Dependencies = {
   authorizer: Authorizer;
   audit: AuditLog;
   baseUrl: URL;
+  /** Who a question goes to; null where the project holds no key. */
+  provider: AskSettings["provider"] | null;
 };
 
 export function createAskLimits({
@@ -175,6 +187,7 @@ export function createAskLimits({
   authorizer,
   audit,
   baseUrl,
+  provider,
 }: Dependencies) {
   const resource = { kind: "admin" as const, id: "ask_in_search" };
   const record = (
@@ -426,12 +439,14 @@ export function createAskLimits({
         ]);
         if (used === undefined || own === undefined)
           throw new Error("No ask_in_search use read");
+        const asks = await allowedToAsk(authorizer, principal);
         await record(principal, requestId, "get_ask_use", "allow");
         return askOwnUseShape.parse({
           limit_micro_usd: amount(own.micro_usd),
           spent_micro_usd: Number(used.spent),
           questions: used.questions,
           resets_at: used.resets.toISOString(),
+          provider: asks ? provider : null,
         });
       } catch (error) {
         throw error instanceof ServiceError ? error : unavailable(error);

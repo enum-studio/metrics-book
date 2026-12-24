@@ -4,8 +4,13 @@ import type { Authorizer } from "../access/authorize.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
+import { allowedToAsk, ASK_RESOURCE as resource } from "./allowed.js";
 import { createWindowCounter } from "../http/window-counter.js";
-import { clockDays, type DataDaysReader } from "../services/clock-days.js";
+import {
+  clockDays,
+  dataDays as dataDaysShape,
+  type DataDaysReader,
+} from "../services/clock-days.js";
 import type { Logger } from "../log.js";
 import type {
   createPageRead,
@@ -17,8 +22,9 @@ import { unavailable } from "../services/query.js";
 import { notFound, ServiceError } from "../services/service-error.js";
 import { blockOf, type Answer, type Project, resolve } from "./build.js";
 import { createAskLedger, type AskLedger } from "./ledger.js";
-import { type AskList, LIST_MOST, metricKey } from "./list.js";
+import { type AskList, LIST_MOST, type ListMetric, metricKey } from "./list.js";
 import { narrowList } from "./narrow.js";
+import { pageBlock } from "./page-block.js";
 import {
   askPrice,
   costMicroUsd,
@@ -139,7 +145,25 @@ export const askAnswerShape = z
     block: z
       .record(z.string(), z.unknown())
       .optional()
-      .describe("A new block as a page file declares one."),
+      .describe("A new block as the built catalog holds one."),
+    page_block: z
+      .string()
+      .optional()
+      .describe(
+        "A new block as YAML for a page file. Absent where a page file cannot say it.",
+      ),
+    days: dataDaysShape
+      .optional()
+      .describe("The days a new block's figures end on, as a page has them."),
+    read_as: z
+      .object({
+        metrics: z.array(z.string()),
+        by: z.array(z.string()),
+      })
+      .optional()
+      .describe(
+        "What a found or a made answer shows, by label: its metrics and what splits them.",
+      ),
     period: z.enum(PERIODS).nullable().optional(),
     compare: z.enum(COMPARES).nullable().optional(),
     values: z
@@ -216,12 +240,27 @@ function valueFields(reply: Reply, list: AskList, question: string): string[] {
 }
 
 /** What the person gets of an answer: names and the app's own sentences. */
-function shown(answer: Answer): Omit<AskAnswer, "id"> {
+function shown(
+  answer: Answer,
+  metrics: ReadonlyMap<string, ListMetric>,
+  drawn: readonly string[],
+): Omit<AskAnswer, "id"> {
   const banner = bannerOf(answer);
   const { open } = answer;
   if (answer.outcome === "none") return { outcome: "none", banner, open };
-  const { period, compare, values } = answer;
-  const read = { period, compare, values, banner, open };
+  const { by, period, compare, values } = answer;
+  const read = {
+    // A figure withheld from this person is not on their list, so not named.
+    read_as: {
+      metrics: drawn.flatMap((key) => metrics.get(key)?.label ?? []),
+      by,
+    },
+    period,
+    compare,
+    values,
+    banner,
+    open,
+  };
   if (answer.outcome === "found") {
     const { page, place, key, choice, opens, filters } = answer;
     return {
@@ -236,14 +275,17 @@ function shown(answer: Answer): Omit<AskAnswer, "id"> {
     };
   }
   const { selection, block } = answer;
+  const yaml = pageBlock(block, selection, metrics);
   return {
     outcome: "made",
     selection,
     block,
+    ...(yaml !== null && { page_block: yaml }),
     ...read,
   };
 }
 
+type Made = Extract<Answer, { outcome: "made" }>;
 type ReadPages = Parameters<typeof createPageRead>[0]["pages"];
 
 export type AskDependencies = {
@@ -267,11 +309,19 @@ export type AskDependencies = {
 export function createAsk(deps: AskDependencies) {
   const { pool, authorizer, audit, logger, pages, view, settings } = deps;
   const dataDays = deps.days ?? clockDays(deps.now);
+  /**
+   * As a page does for its own blocks: the days follow the sources these
+   * metrics are read from. Every metric is on the reader's own list.
+   */
+  const daysOf = ({ block, selection }: Pick<Made, "block" | "selection">) =>
+    dataDays.read({
+      datasets: new Set(pageDatasets([{ blocks: [block] }])),
+      named: selection.metrics,
+    });
   const ledger = deps.ledger ?? createAskLedger(pool);
   const price = askPrice(settings);
   const now = deps.now ?? (() => new Date());
   const asked = createWindowCounter(10_000);
-  const resource = { kind: "ask_in_search", id: "ask_in_search" } as const;
 
   const record = (
     principal: Principal,
@@ -295,28 +345,17 @@ export function createAsk(deps: AskDependencies) {
         throw unavailable(cause);
       });
 
-  /**
-   * A person's own browser session that a policy lets use Ask AI, or a
-   * refusal. An admin viewing as someone else, the export renderer and every
-   * token are refused before anything is read.
-   */
+  /** `allowedToAsk`, or a refusal before anything is read. */
   async function mayAsk(
     principal: Principal,
     requestId: string,
     action: string,
   ) {
-    let allowed =
-      principal.kind === "person" &&
-      principal.via === "browser" &&
-      principal.impersonation === undefined &&
-      principal.page_export === undefined;
-    if (allowed)
-      allowed = await authorizer
-        .authorize(principal, "use", [{ ...resource, attr: {} }])
-        .then(([answer]) => answer === true)
-        .catch((cause: unknown) => {
-          throw unavailable(cause);
-        });
+    const allowed = await allowedToAsk(authorizer, principal).catch(
+      (cause: unknown) => {
+        throw unavailable(cause);
+      },
+    );
     if (allowed) return;
     await record(principal, requestId, action, "deny", "forbidden");
     throw new ServiceError(
@@ -496,12 +535,34 @@ export function createAsk(deps: AskDependencies) {
         });
       });
     await record(principal, requestId, "ask", "allow", outcome);
-    return answer === null
-      ? {
-          outcome: outcome as
-            "refused" | "cut_off" | "unreadable" | "unavailable",
-        }
-      : { id: held.useId, ...shown(answer) };
+    if (answer === null)
+      return {
+        outcome: outcome as
+          "refused" | "cut_off" | "unreadable" | "unavailable",
+      };
+    const found = answer;
+    const drawn =
+      found.outcome === "found"
+        ? (blocks.find(
+            ({ page, place }) =>
+              page.path === found.page && place === found.place,
+          )?.metrics ?? [])
+        : found.outcome === "made"
+          ? found.selection.metrics
+          : [];
+    const own = new Map(seen.metrics.map((each) => [metricKey(each), each]));
+    // The answer is paid for: without its days the app takes the shell's.
+    const days =
+      found.outcome === "made"
+        ? await daysOf(found)
+            .then((each) => dataDaysShape.parse(each))
+            .catch(() => undefined)
+        : undefined;
+    return {
+      id: held.useId,
+      ...shown(found, own, drawn),
+      ...(days && { days }),
+    };
   }
 
   /**
@@ -595,13 +656,7 @@ export function createAsk(deps: AskDependencies) {
         input[each.name] = compare;
     }
     for (const { own, values } of narrowing) input[own.name] = values;
-    // As a page does for its own blocks: the days follow the sources these
-    // metrics are read from.
-    const days = await dataDays.read({
-      datasets: new Set(pageDatasets([{ blocks: [built.block] }])),
-      // Every one is a metric this reader named from their own list.
-      named: built.selection.metrics,
-    });
+    const days = await daysOf(built);
     const reader = deps.pageRead({
       getPage: () =>
         Promise.resolve({

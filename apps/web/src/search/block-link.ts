@@ -10,6 +10,9 @@ export type BlockTarget = {
   opens?: { split: string; key: string };
   /** Page filters to set, by the field each reads. */
   filters?: readonly { field: string; values: readonly string[] }[];
+  /** What the page's own period and comparison are set to, where it has them. */
+  period?: string | null;
+  compare?: string | null;
 };
 
 const HIT = /^block:(.+)\/(\d+\.\d+)-([0-9a-f]{12})$/u;
@@ -27,7 +30,7 @@ export function blockTarget(hit: {
 
 /** The link to it. `definitions` are the shell's filters, for `filters`. */
 export function blockLink(
-  { path, place, key, opens, filters = [] }: BlockTarget,
+  { path, place, key, opens, filters = [], period, compare }: BlockTarget,
   definitions: readonly {
     name: string;
     kind: string;
@@ -40,6 +43,11 @@ export function blockLink(
       (each) => each.kind === "dimension" && each.dimension === field,
     );
     if (filter !== undefined) search[filter.name] = [...values];
+  }
+  for (const { name, kind } of definitions) {
+    const value =
+      kind === "period" ? period : kind === "compare" ? compare : null;
+    if (value) search[name] = value;
   }
   // Where the reader's own press on the split would put it.
   if (opens !== undefined) search[opens.key] = opens.split;

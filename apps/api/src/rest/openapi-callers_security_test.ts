@@ -73,6 +73,7 @@ const extra = {
     authorizer,
     audit,
     baseUrl: new URL(BASE),
+    provider: "anthropic",
   }),
   // The claim is which credentials get through, so the policy allows here and
   // no key is held: a question that passes is answered without a call.

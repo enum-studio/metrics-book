@@ -48,6 +48,8 @@ export type Selection = {
 };
 
 type Read = {
+  /** What the answer splits by, by label: what the person asked to see it by. */
+  by: string[];
   period: Reply["period"];
   compare: Reply["compare"];
   values: Typed[];
@@ -335,12 +337,10 @@ export function resolve(
         .filter(({ field }) => hidden.has(field))
         .map(({ splitLabel }) => splitLabel),
     );
-    const splitBy = [
-      ...block.splitBy.filter(
-        (label) => label === inView?.splitLabel || !away.has(label),
-      ),
-      ...(choice ? [inView?.label ?? ""] : []),
-    ];
+    const by = block.splitBy.filter(
+      (label) => label === inView?.splitLabel || !away.has(label),
+    );
+    const splitBy = [...by, ...(choice ? [inView?.label ?? ""] : [])];
     for (const each of typed) {
       const field = fieldOf(each.field, own);
       const value =
@@ -375,6 +375,7 @@ export function resolve(
       place: block.place,
       key: block.key,
       choice: choice?.field ?? null,
+      by,
       ...(opens && { opens }),
       filters,
       ...read,
@@ -455,6 +456,9 @@ export function resolve(
   return {
     outcome: "made",
     ...built,
+    by: [make.rows, make.columns].flatMap((ref) =>
+      ref === null ? [] : [refs.fields.get(ref) ?? ""],
+    ),
     ...read,
     values,
     gaps: [

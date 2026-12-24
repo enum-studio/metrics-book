@@ -18,6 +18,7 @@ import { treeQuery } from "../api/catalog";
 import { KindLink, type LinkKind } from "../shell/ui";
 import type { SearchState } from "../url-state";
 import { ShortText } from "../catalog/short-text";
+import { AskPanel } from "./ask/panel";
 import { blockLink, blockTarget } from "./block-link";
 
 type Answer =
@@ -370,6 +371,7 @@ export default function SearchPage() {
           }}
         />
       </label>
+      <AskPanel question={q.trim()} />
       <nav aria-label="Result type" className="tabs mt-3">
         {[{ type: undefined, label: "All" }, ...TYPES].map((item) => (
           <Link

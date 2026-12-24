@@ -678,7 +678,7 @@
           },
           "block": {
             "additionalProperties": {},
-            "description": "A new block as a page file declares one.",
+            "description": "A new block as the built catalog holds one.",
             "propertyNames": {
               "type": "string"
             },
@@ -697,6 +697,38 @@
                 "type": "null"
               }
             ]
+          },
+          "days": {
+            "additionalProperties": false,
+            "description": "The days a new block's figures end on, as a page has them.",
+            "properties": {
+              "late": {
+                "additionalProperties": {
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                  "type": "string"
+                },
+                "description": "The last complete day of each metric here with a source that is behind, by dataset.metric.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "through": {
+                "description": "The last complete day. A change ends on it, on both sides; the number itself runs to today.",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                "type": "string"
+              },
+              "today": {
+                "description": "The day it is in the project's time zone, brand.time_zone.",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                "type": "string"
+              }
+            },
+            "required": ["today", "through"],
+            "type": "object"
           },
           "filters": {
             "items": {
@@ -771,6 +803,10 @@
           "page": {
             "type": "string"
           },
+          "page_block": {
+            "description": "A new block as YAML for a page file. Absent where a page file cannot say it.",
+            "type": "string"
+          },
           "period": {
             "anyOf": [
               {
@@ -796,6 +832,26 @@
           },
           "place": {
             "type": "string"
+          },
+          "read_as": {
+            "additionalProperties": false,
+            "description": "What a found or a made answer shows, by label: its metrics and what splits them.",
+            "properties": {
+              "by": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "metrics": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["metrics", "by"],
+            "type": "object"
           },
           "resets_at": {
             "format": "date-time",
@@ -1329,6 +1385,18 @@
             ],
             "description": "Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit."
           },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": ["anthropic", "openai", "gemini"],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who your question would go to. Null where none can be asked: no policy lets you, or the project holds no key."
+          },
           "questions": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -1351,7 +1419,8 @@
           "limit_micro_usd",
           "spent_micro_usd",
           "resets_at",
-          "questions"
+          "questions",
+          "provider"
         ],
         "type": "object"
       },

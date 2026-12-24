@@ -325,6 +325,12 @@ The routes are under `/api/v1/ask-in-search`: `POST .../ask` (the question),
 person who asked), `GET .../use` (one's own month) and `GET` and `PUT
 .../limits` (decision 10).
 
+An answer with a block also says what the panel needs to be honest about it: the
+labels behind "read as" (`read_as`), and for a new block the days its figures end
+on (`days`), so the browser and the read never disagree on the last complete day,
+and its YAML (`page_block`). `GET .../use` names the provider a question would go
+to, or null where this person has nobody to ask; the panel draws nothing then.
+
 So both kinds of block are decided by Cerbos per query, narrowed by row rules,
 masked and written to `audit_event` (rules 4 and 5). No AQL or SQL comes from the
 model. A person can send the read route a selection by hand. It gives them nothing
@@ -347,7 +353,10 @@ A new block has no export, no file, no rows behind a number, no alert and no sav
 
 *Recommended:* A and C. A found block can be kept as ever. A new block has
 **Copy as page block**, which gives the YAML to hand to whoever maintains the
-pages, or to their agent. Nothing is stored. Build B only if people keep asking
+pages, or to their agent. A page file limits a figure by a breakdown's name, so
+the button is left out where a metric offers no breakdown for the value asked, and
+for a pivot that is narrowed, which only a page's filter does. A title over the 32
+characters a page file takes is left out of the YAML. Nothing is stored. Build B only if people keep asking
 the same question and no page gets it.
 
 ### 9. The provider, the model and the key

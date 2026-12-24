@@ -84,6 +84,7 @@ beforeAll(async () => {
     authorizer: createAuthorizer(cerbosUrl()),
     audit: createAuditLog(auditPool, pool),
     baseUrl: new URL("http://localhost:3000"),
+    provider: "anthropic",
   });
 });
 

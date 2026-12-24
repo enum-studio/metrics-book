@@ -15,7 +15,16 @@ export type ListMetric = {
   alsoCalled: readonly string[];
   definition: string;
   /** The `model.field`s it may be split or filtered by, as splitsOf gives them. */
-  splits: readonly { field: string; label: string }[];
+  splits: readonly Split[];
+};
+
+export type Split = {
+  field: string;
+  label: string;
+  /** The name a page file limits this metric by, where it offers one. */
+  breakdown?: string;
+  /** The type of the field's values, as the semantic layer names it. */
+  type?: string;
 };
 
 export type ListBlock = {
@@ -66,6 +75,7 @@ export type FieldNode = {
   hidden: boolean;
   /** Its policy tags. A tagged field is never a split. */
   tags: readonly string[];
+  type?: string | undefined;
 };
 
 const READ_IT_BY = /\*\*Read it by:\*\*[ \t]*(.*)/u;
@@ -84,8 +94,9 @@ export function splitsOf(
     breakdowns?: Readonly<Record<string, string>> | undefined;
   },
   fields: ReadonlyMap<string, FieldNode>,
-): { field: string; label: string }[] {
-  const breakdowns = Object.values(metric.breakdowns ?? {});
+): Split[] {
+  const offered = Object.entries(metric.breakdowns ?? {});
+  const breakdowns = offered.map(([, field]) => field);
   const named = (READ_IT_BY.exec(metric.description)?.[1] ?? "")
     .split(",")
     .map((each) => each.trim().replaceAll("`", ""))
@@ -106,7 +117,7 @@ export function splitsOf(
             ))
     );
   };
-  const splits = new Map<string, { field: string; label: string }>();
+  const splits = new Map<string, Split>();
   for (const name of [...breakdowns, ...named]) {
     const field = resolve(name);
     if (field === undefined || field === metric.date) continue;
@@ -114,7 +125,16 @@ export function splitsOf(
     if (node === undefined || node.hidden || node.tags.length > 0) continue;
     // One field a label: a reader could not tell two apart.
     const key = node.label.toLowerCase();
-    if (!splits.has(key)) splits.set(key, { field, label: node.label });
+    if (splits.has(key)) continue;
+    const breakdown = offered.find(
+      ([, each]) => (resolve(each) ?? each) === field,
+    )?.[0];
+    splits.set(key, {
+      field,
+      label: node.label,
+      ...(breakdown !== undefined && { breakdown }),
+      ...(node.type !== undefined && { type: node.type }),
+    });
   }
   return [...splits.values()];
 }

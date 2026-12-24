@@ -406,6 +406,7 @@ resourcePolicy:
         authorizer,
         audit,
         baseUrl: new URL(BASE),
+        provider: "anthropic",
       }),
       ask: createAsk({
         pool: api,
@@ -586,6 +587,17 @@ describe("who may ask", () => {
       "select count(*)::int as n from audit_event where action='ask' and decision='deny'",
     );
     expect(rows[0]?.n).toBeGreaterThan(0);
+    const provider = async (sent: string) =>
+      z.looseObject({ provider: z.string().nullable() }).parse(
+        await (
+          await from(claude.app, `${API}/ask-in-search/use`, {
+            headers: { cookie: sent },
+          })
+        ).json(),
+      ).provider;
+    // The app draws the button for whoever has somebody to ask.
+    expect(await provider(cookie)).toBeNull();
+    expect(await provider(await signIn(claude, ["viewer"]))).toBe("anthropic");
   });
 
   it.each<[string, Partial<Principal>]>([

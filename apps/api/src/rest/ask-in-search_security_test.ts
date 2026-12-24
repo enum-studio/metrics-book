@@ -40,6 +40,7 @@ const on = build([account], {}, undefined, {
     authorizer,
     audit,
     baseUrl: new URL(BASE),
+    provider: "anthropic",
   }),
 });
 /** A project that does not turn Ask AI in search on. */
