@@ -326,6 +326,18 @@ beforeAll(async () => {
        select 'dimension:products.'||c,'model:products','column','contains'
        from unnest(array['sku','title','price']) c on conflict do nothing`,
   );
+  // Which column each is read from. Without it a dimension counts as reading any
+  // column of its model, so a tag on one of them would hold them all.
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,datasets,attrs)
+       select 'dbt_column:products.'||c,'dbt_column','mart',c,array['sales'],'{}'
+       from unnest(array['sku','title','price']) c on conflict do nothing`,
+  );
+  await migrator.query(
+    `insert into catalog_edge(child_id,parent_id,level,edge_type)
+       select 'dimension:products.'||c,'dbt_column:products.'||c,'column','reads'
+       from unnest(array['sku','title','price']) c on conflict do nothing`,
+  );
   await migrator.query(
     "update catalog_node set label='Product title' where id=$1",
     [`dimension:${TITLE}`],
@@ -355,7 +367,7 @@ afterAll(async () => {
     "delete from catalog_edge where parent_id='model:products'",
   );
   await migrator.query(
-    "delete from catalog_node where id='model:products' or id like 'dimension:products.%'",
+    "delete from catalog_node where id='model:products' or id like 'dimension:products.%' or id like 'dbt_column:products.%'",
   );
   policy.close();
   await Promise.all([auditPool.end(), database.stop()]);
@@ -918,7 +930,7 @@ describe("the values", () => {
     await take(await confirmed(buyer));
     await confirmed(buyer);
     await migrator.query(
-      "update action_send set started_at=now()-interval '1 hour' where status='sending'",
+      "update action_send set requested_at=now()-interval '2 hours',started_at=now()-interval '1 hour' where status='sending'",
     );
     // Deployed without the action, so what waits for it ends too.
     const deployed = "c".repeat(64);
@@ -941,7 +953,7 @@ describe("the values", () => {
   it("are deleted when a sender died in the middle", async () => {
     await take(await confirmed(await person()));
     await migrator.query(
-      "update action_send set started_at=now()-interval '1 hour'",
+      "update action_send set requested_at=now()-interval '2 hours',started_at=now()-interval '1 hour'",
     );
     await database.consumer.query("select public.action_send_recover()");
     const { rows } = await migrator.query("select reason from action_send");

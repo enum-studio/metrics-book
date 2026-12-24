@@ -37,6 +37,7 @@ import type { Principal } from "../access/principal.js";
 import { createApp } from "../app.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createLogger } from "../log.js";
+import { rowDigestKey } from "./action-row-shown.js";
 import { createActionService } from "./actions.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
 import { createRecordStore } from "./record-store.js";
@@ -202,6 +203,8 @@ const app = () =>
       logger,
       authorizer,
       audit: createAuditLog(auditPool, pool),
+      // One deployment has one key, however many apps a test makes.
+      digestKey: rowDigestKey("a secret of these tests"),
       actions,
       connections,
       recordTypes: [],
