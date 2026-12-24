@@ -918,8 +918,8 @@ counts as a call that may have written.
 | `call_seconds` | 15 | 120 |
 | `request_bytes` | 32768 | 1048576 |
 
-Syncs and other sends wait while a handler runs, so keep it short. An answer is at most
-1 MiB, also in a test, where `json:` is measured as `mb` writes it: a service may write the
+Other sends wait while a handler runs, so keep it short. A sync does not wait for it, nor
+it for a sync, so both may reach the same service at once. An answer is at most 1 MiB, also in a test, where `json:` is measured as `mb` writes it: a service may write the
 same answer longer or shorter, so give `text:` where the exact bytes matter. Longer work
 belongs in a job.
 

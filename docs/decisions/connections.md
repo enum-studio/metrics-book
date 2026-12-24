@@ -114,7 +114,7 @@ file, checked and written to the page catalog, and the sender holds an action to
 
 23 December 2026. `mb help actions` is the reference. What follows is why.
 
-- **A process of its own, as uid 1004.** The worker starts it beside the sender with an
+- **A process of its own, as uid 1004.** The action worker starts it beside the sender with an
   empty environment and one pipe to the sender. It loads the modules a handler may use,
   gives up every right and only then gets the source, as text. So it needs no file, and
   has none.
@@ -158,7 +158,36 @@ file, checked and written to the page catalog, and the sender holds an action to
 
 This stops being right when a handler needs a library: that library would have to be loaded
 before the filter, and reviewed as part of the wall. It also stops when runs get long: one
-lane serves syncs, sends and handlers in turn, so a long run holds the others up.
+lane serves sends and handlers in turn, so a long run holds the other sends up.
+
+## A lane of their own for actions
+
+24 December 2026. A send no longer waits for a sync.
+
+- **A process, not a thread or a container.** `mbr action-worker` runs beside
+  `mbr sync-worker` in `jobs`, with an advisory lock of its own. A lane is cleaned up by
+  ending every process of its users, which a thread could not have apart. A second
+  container would need its own secrets, limits and place in every deployment.
+- **Its own users.** The sender is uid 1005 and the handler uid 1004. The sync child stays
+  uid 1003. No user is in two lanes, so ending one lane's processes cannot reach another's.
+- **It holds what a send needs:** the login that takes a send, the connections' secrets,
+  where this stack and its apps are, and the login of the metrics store. It has no login to
+  the jobs' tables: it waits for sends on the login that takes them. The sync lane holds no
+  connection's secret any more. A sync's destination and a notification have names of their
+  own, so neither ever used one.
+- **One sends at a time.** A worker ends the send of a child it lost. Two workers could end
+  the send the other is making.
+- **Notifications stay with the syncs.** Nobody waits for one in front of a screen.
+- **A sync and a send may now run at once, also to the same service.** Before, one lane kept
+  them apart. Neither waits for the other, so a service may see a row written by both in
+  either order, and its rate limit is shared. Each send is still bound to its own grant.
+- **The sender has no directory.** It keeps nothing, so it needs none, and it looks for the
+  settings of its libraries in places that no user of the container can write.
+- **A stopped lane has its own alert,** `metrics_book_action_lane_stopped`, which the sync
+  lane's reports cannot clear.
+
+**Reconsider when** sends wait for each other: more than one worker needs a send to name the
+worker that has it, so that no other ends it.
 
 ## What a handler gets
 
@@ -360,7 +389,7 @@ roles and values of that moment, and releases the send for 30 seconds or ends it
 - **A send that waits holds up no other for long.** The sender takes the oldest it may take,
   and asks for at most five releases at a time, since one lane sends and a release is short.
   A turn gives the api three seconds to answer for an older send before a younger one
-  leaves. Without that, an older send would lose each release to a long handler or sync.
+  leaves. Without that, an older send would lose each release to a long handler.
   Where the api takes longer than that, the younger send still leaves first, and under a
   steady queue of slow handlers the older one can run out its grant unsent.
 - **Every other action** keeps the check in the database: not suspended, and still every role
@@ -589,7 +618,7 @@ steps, continuing after a failure and the row's own columns.
 2. Results, files and saved records. Results are built.
 3. The screens and `mb.sent`. Built.
 4. An actions lane of their own, so a person waiting for a label is not queued
-   behind a sync.
+   behind a sync. Built.
 
 ## Stops being right when
 

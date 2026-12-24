@@ -359,14 +359,14 @@ while time.monotonic()<deadline:
             if b'metrics_book_runner.action_lane' not in arguments:
                 continue
             # setpriv carries the child's arguments as the worker's uid 1001
-            # until it switches to 1003 and executes Python; judge the child.
+            # until it switches to 1005 and executes Python; judge the child.
             if arguments[0]==b'/usr/bin/setpriv':
                 continue
             status=(process/'status').read_text()
         except (FileNotFoundError, ProcessLookupError):
             continue
         identity=next(line for line in status.splitlines() if line.startswith('Uid:'))
-        assert identity.split()[1:]==['1003']*4, identity
+        assert identity.split()[1:]==['1005']*4, identity
         print(process.name)
         raise SystemExit(0)
     time.sleep(0.02)
@@ -374,7 +374,7 @@ raise AssertionError('Isolated action child did not start')
 """,
             )
         )
-        assert_private_child(stack, pid)
+        assert_private_child(stack, pid, lane=(1004, 1005))
         deadline = time.monotonic() + 3
         while (
             not recipient(stack, "action_events.json") and time.monotonic() < deadline
@@ -418,10 +418,11 @@ raise AssertionError('Isolated action child did not start')
         ready = False
         while time.monotonic() < deadline:
             (observed,) = stack.sql(
-                "jobs_rw",
+                # Its own login: another one is not shown what a session runs.
+                "sync_grant_consumer",
                 "metrics_book",
                 "select exists(select from pg_stat_activity "
-                "where application_name='metrics_book_sync_worker' "
+                "where application_name='metrics_book_action_worker' "
                 "and backend_start>%s::timestamptz and state='idle' "
                 "and query='select pg_advisory_unlock_all()') as ready",
                 (before_restart["at"],),
@@ -430,7 +431,7 @@ raise AssertionError('Isolated action child did not start')
             if ready:
                 break
             time.sleep(0.5)
-        assert ready, "Restarted sync dispatcher did not complete an iteration"
+        assert ready, "Restarted action dispatcher did not complete an iteration"
         assert len(recipient(stack, "action_events.json")) == 1
         assert admin.get(f"/api/v1/actions/sends/{send_id}").json()["status"] == "done"
     except Exception as failure:
@@ -818,7 +819,7 @@ def test_crash_preserves_renderer_publish_and_replay(
             assert lease == {"leased": False}
             lanes = lane_pids(stack)
             assert peer in lanes["1002"] and len(lanes["1003"]) == 1, lanes
-            assert_private_child(stack, lanes["1003"][0])
+            assert_private_child(stack, lanes["1003"][0], lane=(1003,))
             lane_pids(stack, "kill")
             failed = wait_sync(stack, request)
             assert failed["status"] == "failed", failed

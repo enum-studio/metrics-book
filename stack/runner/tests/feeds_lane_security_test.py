@@ -122,5 +122,5 @@ def test_the_feeds_worker_gets_the_apps_credentials_and_no_other_source(
         TOKEN_NAME,
         "MB_LANE",
     }
-    for lane in ("sync", "observer", "scheduler"):
+    for lane in ("sync", "actions", "observer", "scheduler"):
         assert TOKEN_NAME not in lane_environment(lane, project, source)

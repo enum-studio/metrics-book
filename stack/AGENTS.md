@@ -138,9 +138,11 @@ URI from the environment (`MARTS_URI`, `ANFRA_URL`, `CERBOS_URL`,
   and SETPCAP, then enters uid 1001 with every capability set empty.
   Preview rendering retains uid/gid 1002; core sync children reserve 1003:1003
   with no groups/capabilities, checked non-dumpability and private 0700 dlt state.
+  An action's sender is 1005:1005 with the same checks and no state, its handler
+  1004:1004; both belong to the action lane alone.
   Lane cleanup uses only unprivileged uid-scoped reapers, including the build
   lane's renderer reaper. Never broadcast as uid 1001 or restart the shared
-  container for one lane's failure. Keep locks until quiescence and the peer alive.
+  container for one lane's failure. Keep locks until quiescence and the peers alive.
   `restore` runs as `1001:1000` with no capabilities, reads them read-only and
   takes no project code.
 - `read_only: true`, with tmpfs where a process writes. `postgres` is the

@@ -10,6 +10,7 @@ from metrics_book_runner.records import RUN_LOCK, Connection
 BUILD_LOCK = "metrics_book.build"
 SYNC_LOCK = "metrics_book.sync_lane"
 FEEDS_LOCK = "metrics_book.feeds_lane"
+ACTION_LOCK = "metrics_book.action_lane"
 POLL_SECONDS = 0.25
 # pg_locks shows a one-key lock's bigint split across classid and objid with
 # objsubid 1, and a two-key lock's keys as classid and objid with objsubid 2.
@@ -92,6 +93,12 @@ def holds_run_locks(
 
 def take_sync_lock(connection: Connection, max_wait_seconds: float = 0) -> bool:
     return _take_lock(connection, SYNC_LOCK, max_wait_seconds)
+
+
+def take_action_lock(connection: Connection) -> bool:
+    """One worker sends actions at a time. It never waits for a sync, nor a sync for
+    it."""
+    return _take_lock(connection, ACTION_LOCK, 0)
 
 
 def take_feeds_lock(connection: Connection, max_wait_seconds: float) -> bool:

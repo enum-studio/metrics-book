@@ -6,7 +6,9 @@ import signal
 import sys
 
 from metrics_book_runner.descendants import (
+    ACTION_UID,
     HANDLER_UID,
+    SYNC_UID,
     pid_namespace_is_own,
     process_status,
 )
@@ -25,7 +27,7 @@ def main() -> None:
         platform.system() != "Linux"
         or len(sys.argv) != 2
         or sys.argv[1] != str(uid)
-        or uid not in (1000, 1002, 1003, HANDLER_UID)
+        or uid not in (1000, 1002, SYNC_UID, HANDLER_UID, ACTION_UID)
         or os.getgid() != uid
         or os.getgroups()
         or set(status[b"Uid"].split()) != {str(uid).encode()}

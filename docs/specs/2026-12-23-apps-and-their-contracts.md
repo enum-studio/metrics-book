@@ -1179,7 +1179,8 @@ Two tracks run side by side. Each step's bridge calls are the ones it can prove.
 | **11** | 7, 10 | Assistants: steps M1 to M3 of [their spec](2026-12-23-what-an-assistant-may-do.md) | `apps/api/src/mcp`, `access/`, `mb assistants` | in that spec |
 | **12** | all of round 2 | One existing app moved in, the three flows of the acceptance, the docs | a project | the acceptance below |
 
-Every step except A3 and B3 gets a security review.
+Every step except B3 gets a security review. The screens of A3 alone would need none, but its
+actions lane changes lane isolation, which always gets one (`AGENTS.md`, rule 3).
 
 ## Acceptance
 

@@ -119,7 +119,7 @@ button stands" in `mb help actions`.
 The secret may hold line breaks: `mb secrets set NAME < key.pem`. With `key_field` it is
 a JSON file, such as a Google service account, and `issuer`, `subject` and `key_id`
 may each name a field of it, but not the key's own. A key or its file is at most
-8 KiB, like any secret, and all the secrets the sending lane holds share 16 KiB.
+8 KiB, like any secret, and all the secrets of the project's connections share 16 KiB.
 
 ```yaml
 # connections/sheets.yml

@@ -37,7 +37,7 @@ def test_a_development_stack_without_the_login_starts_no_sender(
     monkeypatch.setenv("MB_DEV_STACK", "1")
     monkeypatch.setenv("PUBLIC_BASE_URL", LOCAL)
 
-    assert sync_startup.sync_worker_command(project) is None
+    assert sync_startup.delivery_commands(project) == []
 
 
 @pytest.mark.parametrize(
@@ -65,4 +65,4 @@ def test_every_other_stack_is_still_checked(
     project.stack.notifications = notifications
 
     with pytest.raises(SyncRefusedError):
-        sync_startup.sync_worker_command(project)
+        sync_startup.delivery_commands(project)

@@ -509,6 +509,8 @@ def api_startup_categories(output: str) -> list[str]:
         "sync_definition_changed": ("sync.definition_changed",),
         "sync_unavailable": ("sync.unavailable",),
         "sync_lane_busy": ("sync_lane_not_quiescent",),
+        "action_worker_stopped": ("action_worker_stopped",),
+        "action_lane_busy": ("action_lane_not_quiescent",),
         "action_child_failed": ("action_send_failed",),
         "action_child_timeout": ("action_send_timeout",),
         "action_environment_refused": (
@@ -1043,6 +1045,7 @@ try {
             return migrated
         variable = {
             ("jobs_rw", "metrics_book"): "DATABASE_URL",
+            ("sync_grant_consumer", "metrics_book"): "SYNC_GRANT_DATABASE_URL",
             ("warehouse", "warehouse"): "WAREHOUSE_DATABASE_URL",
             ("warehouse_reader", "warehouse"): "WAREHOUSE_READER_DATABASE_URL",
         }[user, database]

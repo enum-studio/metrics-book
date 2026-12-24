@@ -16,13 +16,14 @@ from lane_environment_support import FIRST, SECOND, lane_project
 from metrics_book.output.codes import SYNC_DELIVERY_REFUSALS
 from metrics_book.project import load_project
 from metrics_book_runner.cli import startup_refusal, stop_other_processes, supervise
-from metrics_book_runner.descendants import LaneCleanup
+from metrics_book_runner.descendants import Lane, LaneCleanup
 from metrics_book_runner.identity import sync_credentials
 from metrics_book_runner.lane_environment import lane_environment
 from metrics_book_runner.sync_preview import SyncRefusedError
-from metrics_book_runner.sync_startup import sync_worker_command
+from metrics_book_runner.sync_startup import delivery_commands
 
 pytestmark = pytest.mark.usefixtures("registered_sync_adapter")
+LANES: list[tuple[Lane, str]] = [("sync", "sync-worker"), ("actions", "action-worker")]
 
 
 @pytest.mark.parametrize("value", ["x" * 9000, "é" * 1500], ids=["ascii", "escaped"])
@@ -46,7 +47,7 @@ def test_startup_refuses_the_complete_encoded_worker_payload(
     with monkeypatch.context() as patched:
         patched.setattr(os, "environ", source)
         with pytest.raises(SyncRefusedError) as raised:
-            sync_worker_command(project)
+            delivery_commands(project)
     expected = {
         "stage": "sync_startup_refused",
         "code": "sync.credentials_too_large",
@@ -186,8 +187,12 @@ def test_failed_sync_launch_keeps_build_and_scheduler_alive(
     assert "lane_restart_refused" not in diagnostics
 
 
-def test_sync_restart_refusal_stays_parked(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("lane,command", LANES)
+def test_a_lanes_restart_refusal_stays_parked(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    lane: Lane,
+    command: str,
 ) -> None:
     from metrics_book_runner import cli
 
@@ -220,17 +225,17 @@ def test_sync_restart_refusal_stays_parked(
             patched.setattr(cli, "start_with_credentials", launch)
             # This tests the restart decision after cleanup, not Linux isolation.
             patched.setattr(
-                cli, "stop_other_processes", lambda **_: LaneCleanup("sync", True, ())
+                cli, "stop_other_processes", lambda **_: LaneCleanup(lane, True, ())
             )
             patched.setattr(cli.time, "monotonic", advance_clock)
             status = supervise(
-                [[sys.executable, "-I", "-c", "raise SystemExit(5)", "sync-worker"]]
+                [[sys.executable, "-I", "-c", "raise SystemExit(5)", command]]
             )
     finally:
         for sig, handler in handlers.items():
             signal.signal(sig, handler)
     assert status == 143 and launches == 2 and ticks >= 8
     diagnostics = capsys.readouterr().err
-    assert diagnostics.count("sync_lane_launch_refused (ValueError)") == 1
-    assert "sync_lane_stopped" in diagnostics
+    assert diagnostics.count(f"{lane}_lane_launch_refused (ValueError)") == 1
+    assert f"{lane}_lane_stopped" in diagnostics
     assert "lane_restart_refused" not in diagnostics and "synthetic" not in diagnostics
