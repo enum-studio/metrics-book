@@ -1400,8 +1400,8 @@ file and grants no read or write operation.
   activation receive the same refusal, even after the first call finishes.
   Before it posts, the host asks the person to confirm every hide and every
   action with `confirm: true`, every action whose target is not a record (a
-  connection, a handler or an app), and any action it holds no declaration for. For a delete the
-  shell gets `confirm` from its own dry run before that one dialog, and sends it
+  connection, a handler or an app), and any action it holds no declaration for. For a delete, on a
+  row or on none, the shell gets `confirm` from its own dry run before that one dialog, and sends it
   only after a yes to a dialog that said it deletes. It asks a second time, in the
   api's own words of what goes, only where nothing had said so, or the
   confirmation it held no longer matches, and the api refused the send. A script cannot supply `confirm` (the host builds the body from the

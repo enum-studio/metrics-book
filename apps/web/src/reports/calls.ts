@@ -328,22 +328,29 @@ export function pastArrival(): () => boolean {
   return () => !arriving || performance.now() >= until;
 }
 
+/** A save that changes no record there is: it is on a row, or starts from nothing. */
+type FreshBody = Exclude<ActionBody, { record_id: unknown }>;
+
 /**
- * What the api says of a save on a row before anybody is asked: whether they may do it,
- * the row as this person sees it, and for a delete the confirmation of its values, which
- * only a dry run of the save gives. Nothing is sent by either.
+ * What the api says of a save before anybody is asked: whether they may do it, the row
+ * it is on, if any, as this person sees it, and for a delete the confirmation of its
+ * values, which only a dry run of the save gives. Nothing is sent by either.
  */
 async function lookAt(
   name: string,
-  body: ActionBody & { entity_key: string },
+  body: FreshBody,
   signal: AbortSignal,
   /** A repeat: only the save itself can say what became of the first try. */
   again: boolean,
 ): Promise<Look> {
   const params = { path: { name } };
+  const key = "entity_key" in body ? body.entity_key : undefined;
   const { allowed, text, row, fields, deletes } = await read(
     api.GET("/api/v1/actions/{name}", {
-      params: { ...params, query: { entity_key: body.entity_key } },
+      params: {
+        ...params,
+        query: key === undefined ? {} : { entity_key: key },
+      },
       signal,
     }),
   );
@@ -351,7 +358,11 @@ async function lookAt(
     fields.map((field) => [field.name, field.unit]),
   );
   if (!allowed && !again)
-    return { units, refused: text || "You cannot do this on this row." };
+    return {
+      units,
+      refused:
+        text || `You cannot do this${key === undefined ? "" : " on this row"}.`,
+    };
   if (deletes !== true || again)
     return { units, row, ...(deletes && { deletes: {} }) };
   const dry = await read(
@@ -447,9 +458,9 @@ export async function runAction(
     let looking: Promise<Look> | undefined;
     // A row they may not see is refused here, before the person is asked anything.
     // What is refused of a repeat says nothing of the first try, so the save asks.
-    const look = (keyed: ActionBody & { entity_key: string }) =>
+    const look = (fresh: FreshBody) =>
       (looking ??= told(
-        lookAt(name, keyed, signal, again).catch((error: unknown): Look => {
+        lookAt(name, fresh, signal, again).catch((error: unknown): Look => {
           if (again && !signal.aborted) return {};
           // Nothing of this row may leave: the person reads why, and not the script.
           if (error instanceof ApiError && rowStays(error)) {
@@ -462,16 +473,14 @@ export async function runAction(
         about = found.row;
         return { ...found, ...(again && { again }) };
       }));
-    const { entity_key } = "entity_key" in body ? body : {};
     const yes =
       confirm &&
       (await confirm(
         {
           name,
           body,
-          ...(entity_key !== undefined && {
-            look: () => look({ ...body, entity_key }),
-          }),
+          // Also without a key: only the api can say that this one deletes.
+          ...(!("record_id" in body) && { look: () => look(body) }),
         },
         signal,
       ));

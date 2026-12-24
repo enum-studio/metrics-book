@@ -10,6 +10,11 @@ const shownName = z.object({
   /** The name is masked for them. */
   hidden: z.boolean(),
   /**
+   * What the semantic model calls the key's own column, to say what the key is, such as
+   * "SKU". The column's label and never a value. Beside a name, where the column has one.
+   */
+  key_label: z.string().optional(),
+  /**
    * No row has this key in our data yet, so nothing is known of its name: `text` is
    * null and `hidden` false. Absent for a row that is there. It is never said where
    * the row could be there and not be theirs to see.
