@@ -142,6 +142,10 @@ html:has([data-picture-frame]) {
   [data-pdf] :is(.mb-section-title, .section-hinted) {
     break-after: avoid;
   }
+  /* So does a block's own title, which stands above its table. */
+  [data-pdf] .block-titled > :is([data-block-title], .title-hinted) {
+    break-after: avoid;
+  }
   [data-pdf] .report-section-blocks {
     break-before: avoid;
   }
