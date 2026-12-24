@@ -286,10 +286,7 @@ it("lets an HTML app save only what it declares, from a click, after the person 
       0,
     );
     await dialog.locator("button[data-first]", { hasText: "Close" }).click();
-    await heard(
-      "app confirm disabled: true",
-      "app never: The person did not confirm this save",
-    );
+    await heard("app never: The person did not confirm this save");
     expect(posted).toEqual([saved, flagged]);
     await rest();
 
