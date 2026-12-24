@@ -100,6 +100,12 @@ def declarations(text: str, *, script_sheets: bool = True) -> list[Declaration]:
     return sorted(found, key=lambda declaration: declaration.line)
 
 
+def sheet_declarations(css: str) -> list[Declaration]:
+    """Every declaration of a stylesheet that is no file of a project: no block of
+    `mb fmt` is skipped and no script is read."""
+    return _rules(css, 0, len(css))
+
+
 def line_of(text: str, offset: int) -> int:
     """The line, from 1, that offset sits on."""
     return text.count("\n", 0, offset) + 1

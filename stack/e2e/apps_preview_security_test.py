@@ -22,7 +22,8 @@ import pytest
 from e2e_support import CORE_ROOT, MB, local, run, running_stack
 from playwright.sync_api import sync_playwright
 
-from metrics_book.app_backends.preview import browser_args
+from metrics_book.app_backends.preview import browser_args, target
+from metrics_book.app_backends.preview_proxy import Gate, Proxy
 
 APP = "purchasing"
 # Eight shots, and Chromium's start.
@@ -35,7 +36,10 @@ STUN = """
     iceServers: [{ urls: "stun:STUNHOST:STUNPORT" }],
   });
   peer.createDataChannel("probe");
-  peer.createOffer().then((offer) => peer.setLocalDescription(offer));
+  peer
+    .createOffer()
+    .then((offer) => peer.setLocalDescription(offer))
+    .then(() => (document.title = "tried"));
 """
 PAGE = """<!doctype html>
 <html lang="en">
@@ -177,28 +181,62 @@ def reached(heard: socket.socket) -> bool:
     return True
 
 
-def sends_by_webrtc(arguments: list[str]) -> bool:
-    """Whether a browser started with these switches sends a page's packet."""
-    with listener() as heard, sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True, args=arguments)
+class Tried(ThreadingHTTPServer):
+    """A page on loopback that does one thing: try WebRTC. A page with an origin of
+    its own, since a browser may refuse a blank one the local network."""
+
+    def __init__(self, heard: socket.socket) -> None:
+        super().__init__(("127.0.0.1", 0), Trying)
+        stun = STUN.replace("STUNHOST", own_address())
+        stun = stun.replace("STUNPORT", str(heard.getsockname()[1]))
+        self.page = f"<!doctype html><script>{stun}</script>".encode()
+
+
+class Trying(BaseHTTPRequestHandler):
+    server: Tried
+
+    def log_message(self, *_: object) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(self.server.page)))
+        self.end_headers()
+        self.wfile.write(self.server.page)
+
+
+def sends_by_webrtc(*, locked: bool) -> bool:
+    """Whether a page's packet leaves the browser, started as the preview starts it
+    or with no switch at all."""
+    with listener() as heard:
+        server = Tried(heard)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        origin = f"http://127.0.0.1:{server.server_address[1]}"
         try:
-            page = browser.new_page()
-            stun = STUN.replace("STUNHOST", own_address())
-            stun = stun.replace("STUNPORT", str(heard.getsockname()[1]))
-            page.set_content(f"<script>{stun}</script>")
-            page.wait_for_timeout(5000)
+            with Proxy(Gate([target(origin)])) as proxy, sync_playwright() as driver:
+                arguments = browser_args(proxy.port) if locked else []
+                browser = driver.chromium.launch(headless=True, args=arguments)
+                try:
+                    page = browser.new_page()
+                    page.goto(origin)
+                    # The page did try: else no packet would prove nothing.
+                    page.wait_for_function("document.title === 'tried'")
+                    page.wait_for_timeout(5000)
+                finally:
+                    browser.close()
         finally:
-            browser.close()
+            server.shutdown()
+            server.server_close()
         return reached(heard)
 
 
 def test_the_switches_shut_webrtc_which_is_open_without_them() -> None:
-    assert sends_by_webrtc([]), (
+    assert sends_by_webrtc(locked=False), (
         "this browser sends no packet even with no switch, so nothing here shows "
         "that the switches shut anything"
     )
-    # Port 9: the proxy is not needed to say what leaves by UDP.
-    assert not sends_by_webrtc(browser_args(9))
+    assert not sends_by_webrtc(locked=True)
 
 
 def prepare(root: Path) -> None:

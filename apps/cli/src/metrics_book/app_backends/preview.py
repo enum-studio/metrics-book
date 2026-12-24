@@ -33,7 +33,7 @@ from metrics_book.app_backends.try_operation import local_address
 from metrics_book.assets import ASSETS
 from metrics_book.dev.process import Executor
 from metrics_book.dev.workspace import SOURCE_ROOTS, Workspace, is_trusted_core
-from metrics_book.kit.css import declarations
+from metrics_book.kit.css import sheet_declarations
 from metrics_book.kit.render import (
     PROJECT,
     SIZES,
@@ -156,6 +156,9 @@ _OWN_CSS: Final = """
 _CSS_CHARS: Final = 200_000
 _VALUE_CHARS: Final = 500
 _TYPED: Final = 100
+# The most the hints may take: they refuse nothing, so they end no run.
+_HINT_SECONDS: Final = 20
+_URL: Final = re.compile(r"url\([^)]*\)")
 _RGB: Final = re.compile(
     r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([\d.]+)\s*)?\)"
 )
@@ -643,7 +646,10 @@ def _measure(api: Any, page: "Page", script: str, state: State) -> _Read:
         with suppress(*_unread(api)):
             own = current.evaluate(_OWN_CSS)
             if isinstance(own, str) and len(css) < _CSS_CHARS:
-                css += own[: _CSS_CHARS - len(css)] + "\n"
+                # A page can put half a character into its CSS, which nothing
+                # after this can encode.
+                cut = own[: _CSS_CHARS - len(css)]
+                css += cut.encode("utf-8", "replace").decode() + "\n"
         pending += current.child_frames
     return _Read(shell, tuple(framed), tuple(classes), tuple(faces), css)
 
@@ -871,10 +877,11 @@ def findings(
                     f"The font {family} did not load in the app's frame, so the "
                     "browser drew another one without saying. "
                     + (
-                        f"Asked for and not got: {lost}."
+                        f"Font files that failed in this frame: {lost}. "
                         if lost
-                        else "A file it was given is no font the browser reads."
-                    ),
+                        else ""
+                    )
+                    + "A file that is no font the browser reads counts too.",
                     "Let the page's Content-Security-Policy load fonts from where "
                     "they are. The project's fonts answer the origin the stack was "
                     f"started with, {origin}.",
@@ -915,15 +922,17 @@ def typed_colours(shots: Sequence[Shot], palette: Palette) -> list[dict[str, obj
     since the look of an app is its maker's. It will not follow the project's."""
     found: dict[tuple[str, str, str], dict[str, object]] = {}
     for css in dict.fromkeys(shot.css for shot in shots):
-        style = f"<style>{css[:_CSS_CHARS].replace('</', '<')}</style>"
-        for each in declarations(style, script_sheets=False):
-            # A token's fallback is what a token is for. Cut first: the patterns
-            # are slow on a long value.
-            value = VARIABLE.sub("", each.value[:_VALUE_CHARS])
+        for each in sheet_declarations(css[:_CSS_CHARS]):
+            # A token's fallback is what a token is for, and a function that holds
+            # a token is no colour typed by hand. Cut first: the patterns are slow
+            # on a long value.
+            value = _URL.sub("", each.value[:_VALUE_CHARS])
+            value = VARIABLE.sub("\x00", value)
             colours = [
                 match.group()
                 for pattern in (HEX, FUNCTION)
                 for match in pattern.finditer(value)
+                if "\x00" not in match.group()
             ]
             if _COLOURED.search(each.property):
                 colours += NAMED.findall(value.lower())
@@ -1032,10 +1041,38 @@ class Preview:
     console_errors: list[str]
     blocked: list[dict[str, object]]
     # Hints only: they refuse nothing.
-    typed_colours: list[dict[str, object]]
+    # None where they could not be read.
+    typed_colours: list[dict[str, object]] | None
 
     def details(self) -> dict[str, object]:
         return asdict(self)
+
+
+def _broke_off(origin: str, error: Exception) -> RefusalError:
+    """The page chooses what reaches the driver, and a driver it has broken fails
+    wherever it is called next, the closing included. Never the message, which can
+    hold the page's own text."""
+    return refuse(
+        codes.APPS_NOT_ANSWERING,
+        "the browser run broke off while it showed the app's page "
+        f"({type(error).__name__})",
+        field="app",
+        value=origin,
+        suggestion="Run it again. If it breaks off again, look in the app's page "
+        "for a script that floods the console or returns very deep values.",
+    )
+
+
+def _hints(
+    shots: Sequence[Shot], palette: Palette, origin: str
+) -> list[dict[str, object]] | None:
+    """The colours typed by hand, or None where the app's CSS could not be read in
+    time: a hint ends no run."""
+    try:
+        with _within(_HINT_SECONDS, origin):
+            return typed_colours(shots, palette)
+    except Exception:
+        return None
 
 
 def preview(
@@ -1119,19 +1156,7 @@ def preview(
         except RefusalError:
             raise
         except Exception as error:
-            # The page chooses what reaches the driver, and a driver it has broken
-            # fails wherever it is called next, the closing included. Never the
-            # message, which can hold the page's own text.
-            raise refuse(
-                codes.APPS_NOT_ANSWERING,
-                "the browser run broke off while it showed the app's page "
-                f"({type(error).__name__})",
-                field="app",
-                value=origin,
-                suggestion="Run it again. If it breaks off again, look in the app's "
-                "page for a script that floods the console or returns very deep "
-                "values.",
-            ) from None
+            raise _broke_off(origin, error) from None
     finally:
         # The session ends with the run.
         for client in {admin, person}:
@@ -1139,9 +1164,14 @@ def preview(
                 client.post("/api/auth/sign-out", json={})
             client.close()
     # What a page sent is compared here, so it is under a deadline too.
-    with _within(_SHOT_SECONDS, origin):
-        found = findings(shots, colours, str(declared.document["label"]), origin)
-        typed = typed_colours(shots, palette)
+    try:
+        with _within(_SHOT_SECONDS, origin):
+            found = findings(shots, colours, str(declared.document["label"]), origin)
+    except RefusalError:
+        raise
+    except Exception as error:
+        raise _broke_off(origin, error) from None
+    typed = _hints(shots, palette, origin)
     return Preview(
         stack + address,
         stack,
@@ -1172,7 +1202,9 @@ def text(made: Preview) -> str:
             f"  {each['scheme']} {each['host']}:{each['port']}{each['path']}"
             for each in made.blocked
         ]
-    if made.typed_colours:
+    if made.typed_colours is None:
+        lines.append("The app's CSS could not be read for colours typed by hand.")
+    elif made.typed_colours:
         lines.append("Colours typed by hand, which will not follow the project's:")
         lines += [
             f"  {each['selector']} {each['property']}: {each['value']}"

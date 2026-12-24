@@ -132,5 +132,15 @@ def test_colours_typed_by_hand_are_listed_with_the_nearest_token() -> None:
     assert found[2]["token"] is None
 
 
+def test_a_token_inside_a_function_or_an_address_is_no_typed_colour() -> None:
+    css = """
+    .a { color: rgb(var(--x)); background: hsl(var(--h), 1%, 2%) }
+    .b { color: var(--mb-ink, rgb(1, 2, 3)); mask: url(#abc) }
+    .c { background: url(red.png) }
+    """
+
+    assert preview.typed_colours([shot(css=css)], preview_palette()) == []
+
+
 def preview_palette() -> Palette:
     return resolve_project(Path(__file__).parents[4] / "examples/ecommerce")[1]

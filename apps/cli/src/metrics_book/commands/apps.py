@@ -937,9 +937,10 @@ def preview_command(
 
     findings says what mb page preview says of a page: content wider than the
     screen or the app's frame, and contrast. Also an app that does not answer, a
-    font its page did not get, and a class starting mb- that /brand/app.css does
-    not promise, which is a warning. typed_colours lists colours the app's CSS holds
-    by hand, with the nearest token: a hint, which refuses nothing.
+    font family its page could load from no source, and a class starting mb- that
+    /brand/app.css does not promise, which is a warning. typed_colours lists
+    colours the app's CSS holds by hand, with the nearest token: a hint, which
+    refuses nothing.
     The app's and the frame's errors exit 1; the shell's own are information.
 
     It needs Playwright and its Chromium; without them it refuses with the command

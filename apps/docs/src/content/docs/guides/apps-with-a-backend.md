@@ -554,7 +554,7 @@ It opens `/apps/purchasing` at 1920x1080, 1280x800, 768x1024 and 375x812, light 
 
 What is wrong in your app exits 1. What the shell itself shows is information. `console_errors` lists what the pages logged.
 
-`typed_colours` lists each colour your app's own CSS holds by hand, with the nearest `--mb-` token. These are hints and refuse nothing: the app's look is yours. A colour typed by hand will not follow the project's colours or its dark mode. A token's fallback, `var(--mb-ink, #111111)`, is not listed. Sizes are not listed.
+`typed_colours` lists each colour your app's own CSS holds by hand, with the nearest `--mb-` token. These are hints and refuse nothing: the app's look is yours. A colour typed by hand will not follow the project's colours or its dark mode. A token's fallback, `var(--mb-ink, #111111)`, is not listed. Sizes are not listed. The list is `null` where the CSS could not be read in time.
 
 The browser is a Chromium on your machine, started for the run, with nothing of your own browser's profile. It reaches the development stack and your app and nothing else. A font, script or image from anywhere else is missing from the pictures and listed under `blocked`, as scheme, host, port and path. It works on the running `mb dev up` stack of this checkout alone, and only with an app on this machine under a name that is not the stack's own, such as `purchasing.localhost`.
 

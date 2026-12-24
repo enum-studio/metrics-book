@@ -535,6 +535,7 @@ and dark, or in the one theme the project offers. Read the PNGs it lists and:
   app exits 1.
 - `typed_colours`: each colour the app's own CSS holds by hand, with the nearest token.
   Hints only: they refuse nothing, but such a colour does not follow the project's.
+  `null` where the CSS could not be read in time.
 - `blocked`: its browser reaches the stack and the app alone, and lists what else was
   asked for. `console_errors` lists what the pages logged.
 

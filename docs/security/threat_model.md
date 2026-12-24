@@ -15322,8 +15322,9 @@ nothing. The preview job and its sealed browser take no part and gain no network
   letters, and every text is cut and holds no control character, in lists with a most.
   A picture that does not finish within two minutes ends the run, and so does closing
   the browser after thirty seconds. The app's own CSS is read for colours typed by hand:
-  cut to a length, each value cut before it is searched, and the list to a most. A
-  stylesheet of another site, `app.css` among them, cannot be read by the page.
+  cut to a length, each value cut before it is searched, and the list to a most, under a
+  limit of its own that ends no run. A stylesheet of another site, `app.css` among them,
+  cannot be read by the page.
 - **What it writes.** PNGs under `.metrics_book/state/app-preview/<app>/`, files `0600` in
   folders `0700`, following no link. They show what the dev person may see on the
   development stack. The output lists what was blocked as scheme, host, port and path,

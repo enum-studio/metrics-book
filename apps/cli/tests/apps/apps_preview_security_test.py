@@ -504,3 +504,37 @@ def test_closing_a_browser_that_never_answers_is_given_up_on(
     assert refusal.code == codes.APPS_NOT_ANSWERING
     # The driver is stopped even so.
     assert stopped == [True]
+
+
+def test_css_that_no_encoder_takes_is_read_without_a_crash() -> None:
+    # A block that looks like the one mb fmt writes, with half a character in it.
+    marker = "      /* kit start: written by mb fmt */"
+    frame: Any = Styled(
+        f"[style] {{ \n{marker}\n\ud800 color: #123456\n      /* kit end */\n }}"
+    )
+
+    read = preview._measure(SimpleNamespace(Error=RuntimeError), frame, "", "hello")
+    shot = preview.Shot(375, 812, "light", "hello", b"", None, (), (), css=read.css)
+
+    assert preview.typed_colours([shot], {}) is not None
+    assert "\ud800" not in read.css
+
+
+def test_hints_that_take_too_long_end_no_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(preview, "_HINT_SECONDS", 1)
+    monkeypatch.setattr(preview, "typed_colours", lambda *_: time.sleep(5))
+
+    assert preview._hints([], {}, "http://p.localhost:1") is None
+
+
+class Styled(Framed):
+    """An app's frame whose CSS is what the test says."""
+
+    def __init__(self, css: str) -> None:
+        super().__init__(None, [])
+        self.css = css
+
+    def evaluate(self, script: str, given: dict[str, Any] | None = None) -> object:
+        if script == preview._OWN_CSS:
+            return self.css
+        return super().evaluate(script, given)
