@@ -41,7 +41,6 @@
   "site_pages": [0.45648198487619235, 1],
   "sqlfluff_lint": [0.8985801217038539, 1],
   "sqlfmt": [2.3559139784946237, 1],
-  "stack_tests: gateways": [3.282633194239361, 4],
   "stack_tests: images": [2.8213399059330246, 4],
   "stack_tests: packages": [3.09, 4],
   "staging_contracts": [0.8898746513425413, 1],

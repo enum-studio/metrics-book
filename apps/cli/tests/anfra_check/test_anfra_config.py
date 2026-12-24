@@ -53,12 +53,15 @@ def test_invalid_repo_config_is_a_finding(tmp_path: Path, config: str) -> None:
 
 
 def test_a_golden_query_calls_for_the_anfra_check(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # DuckDB serves every project, so the check is told no dialect.
     path = write_root(tmp_path) / "golden_queries/sales.yml"
     path.parent.mkdir(exist_ok=True)
     path.write_text("[]\n")
+    # Which checks apply is read from a whole project file.
+    stack = (repo_root / "examples/ecommerce/stack.yml").read_text()
+    (tmp_path / "stack.yml").write_text(stack)
     monkeypatch.chdir(tmp_path)
 
     (planned,) = [
