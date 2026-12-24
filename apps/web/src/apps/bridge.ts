@@ -59,8 +59,11 @@ export function bucket(burst: number, perSecond: number) {
 
 /** A screen of buttons asks `can` often; a loop asks far more often than this. */
 const CALLS = { burst: 300, perSecond: 60 };
-/** A page says hello once as it loads. */
-const HELLOS = { burst: 10, perSecond: 0.2 };
+/**
+ * A page says hello once as it loads, and an app that draws its pages on its
+ * server loads one at each press. As many as an app may ask for tokens.
+ */
+const HELLOS = { burst: 10, perSecond: 1 };
 /** Calls that wait for an answer at the same time. */
 const MOST_WAITING = 50;
 /** Calls refused as too many before the shell stops listening. */

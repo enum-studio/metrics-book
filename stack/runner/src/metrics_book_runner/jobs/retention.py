@@ -78,6 +78,23 @@ def run(context: JobContext) -> None:
             status=callers_status,
             rows=callers,
         )
+    visits_started_at, visits_start = datetime.now(UTC), time.monotonic()
+    visits_status, visits = "failed", None
+    try:
+        with context.connection.transaction():
+            gone = context.connection.execute("select app_visit_prune()").fetchone()
+            assert gone is not None
+            visits = int(gone[0])
+        visits_status = "passed"
+    finally:
+        context.record_step(
+            "app_visit_retention",
+            "ops",
+            started_at=visits_started_at,
+            wall_ms=round((time.monotonic() - visits_start) * 1000),
+            status=visits_status,
+            rows=visits,
+        )
     record_result(
         context,
         [
@@ -88,6 +105,7 @@ def run(context: JobContext) -> None:
                     "deleted": deleted,
                     "sign_in_addresses_hashed": anonymized,
                     "sync_callers_deleted": callers,
+                    "app_visits_deleted": visits,
                     "plans_cleared": plans,
                     "plan_batch_limit": 1000,
                     "plans_remaining": remaining[0],

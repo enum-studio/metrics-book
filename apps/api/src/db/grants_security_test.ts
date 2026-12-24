@@ -3668,6 +3668,7 @@ const PAGE_DELIVERY_FUNCTIONS = [
     "pg_catalog, pg_temp",
     ["api_rw"],
   ],
+  ["app_visit_prune", [], true, "pg_catalog, pg_temp", ["jobs_rw"]],
   [
     "app_visit_record",
     [
