@@ -256,7 +256,7 @@ await figures.read("stock"); // the service account's own numbers, at night
 The page writes and explains a metric of its reads as a drawn block does:
 
 ```ts
-await mb.format("stock_on_hand", 1234);        // the text
+await mb.format(1234, "stock_on_hand");        // the text
 await mb.change("stock_on_hand", 1234, 1100);  // { change, text, arrow, tone, flat }
 await mb.metricName(element, "stock_on_hand"); // our card, drawn over the page
 ```

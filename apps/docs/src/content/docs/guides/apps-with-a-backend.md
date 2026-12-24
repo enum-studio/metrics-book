@@ -149,12 +149,12 @@ A date stays `YYYY-MM-DD`, and the app words it. A read over two datasets whose 
 A read's cells come written. For a figure your page works out, and for the names on your screen, ask Metrics Book, so they read as they do on a page:
 
 ```ts
-const text = await mb.format("stock_on_hand", 1234);
+const text = await mb.format(1234, "stock_on_hand");
 const moved = await mb.change("stock_on_hand", 1234, 1100); // text, arrow, tone
 await mb.metricName(document.querySelector("#on-hand-title")!, "stock_on_hand");
 ```
 
-The metric is one of the app's reads, named as in the file, or `dataset.metric` where two datasets share the name. `mb.change` takes the number and the one it is compared with. A rate changes in points, and `"number"` as a fourth argument gives the difference. `tone` is `better`, `worse` or `neither`, by which way is good for the metric. Draw the text yourself. Ask for a handful at a time, never one for each cell of a table.
+`mb.format(value, name, true)` writes a large number short, as a tile does. The metric is one of the app's reads, named as in the file, or `dataset.metric` where two datasets share the name. `mb.change` takes the number and the one it is compared with. A rate changes in points, and `"number"` as a fourth argument gives the difference. `tone` is `better`, `worse` or `neither`, by which way is good for the metric. Draw the text yourself. Ask for a handful at a time, never one for each cell of a table.
 
 `mb.metricName` makes the element the metric's name. Pointing at it or reaching it with the keyboard shows what the metric means. A press keeps the card open with the way to the metric's page. Metrics Book draws the card over your page, and your page is told nothing of it. Name a `span`, a link or a button, not a heading or a table cell.
 

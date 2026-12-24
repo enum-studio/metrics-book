@@ -310,7 +310,7 @@ it("sends each call the shell answers in the words of the contract", async () =>
     format: { value: "1,234" },
     change: { value: null },
   });
-  await expect(mb.format("units", 1234)).resolves.toBe("1,234");
+  await expect(mb.format(1234, "units")).resolves.toBe("1,234");
   // Neither number to compare: the shell's null is a drawn block's undefined.
   await expect(mb.change("units", 1, null)).resolves.toBeUndefined();
   await mb.title("Order 17");

@@ -13,7 +13,8 @@ type ShellAnswer =
 export type ShellApp = NonNullable<ShellAnswer["apps"]>[number];
 export type ShellAppScreen = ShellApp["screens"][number];
 /** A metric of one of the app's reads, as this person may see it. */
-export type ShellAppMetric = ShellApp["metrics"][number];
+export type ShellAppMetric =
+  operations["read_app_metrics"]["responses"][200]["content"]["application/json"]["metrics"][number];
 /** An app's screen among a shell group's pages. `screen` null opens the first. */
 export type ShellAppEntry = Extract<
   ShellAnswer["groups"][number]["pages"][number],

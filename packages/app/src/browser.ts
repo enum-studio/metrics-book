@@ -305,14 +305,14 @@ export type MetricsBook = {
   read(name: string, ask?: ReadAsk): Promise<ReadAnswer>;
   /**
    * A number of a metric in one of the app's reads, as a table writes it; with
-   * `short`, a large one as a tile does (`1.2m`). A read's cells are written
+   * `short` (`true` or `{short: true}`), a large one as a tile does (`1.2m`). A read's cells are written
    * already: this is for a figure your page works out, a handful at a time.
    * The metric is its name, or `dataset.metric` where two datasets share one.
    */
   format(
-    name: string,
     value: number | string | null,
-    short?: boolean,
+    name: string,
+    short?: boolean | { short?: boolean },
   ): Promise<string>;
   /**
    * The change from `base` to `value` as a table writes it, with its tone.
@@ -1040,7 +1040,7 @@ export function connect({
     },
     read: (name, ask) =>
       call("read", { read: name, ...ask }) as Promise<ReadAnswer>,
-    format: (name, value, short) =>
+    format: (value, name, short) =>
       call("format", { name, value, short }) as Promise<string>,
     change: async (name, value, base, as) =>
       ((await call("change", { name, value, base, as })) ?? undefined) as

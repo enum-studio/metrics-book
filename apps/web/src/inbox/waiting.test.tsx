@@ -20,7 +20,6 @@ const app = (name: string, label: string): ShellApp => ({
   labels: {},
   actions: [],
   reads: [],
-  metrics: [],
   records: [],
   pages: [],
   opens: {},

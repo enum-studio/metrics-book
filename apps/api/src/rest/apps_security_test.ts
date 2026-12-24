@@ -1055,8 +1055,6 @@ describe("the shell", () => {
         ],
         records: ["product_note"],
         reads: [],
-        // No read of a metric, and so none, with no query made.
-        metrics: [],
         // Not the one kept from them, nor one that is not there.
         pages: ["products/overview"],
         opens: { order: { path: "/orders/{key}", permission: "see_orders" } },

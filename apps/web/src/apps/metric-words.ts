@@ -1,7 +1,8 @@
 /*
- * The app's `mb.format`, `mb.change` and `mb.metricName` (D12). The api's menu
- * names the metrics of the app's reads that this person may see, and a name
- * outside that list gets one answer whether the metric exists or not. The text,
+ * The app's `mb.format`, `mb.change` and `mb.metricName` (D12). The api names
+ * the metrics of the app's reads that this person may see, asked once a frame
+ * at the first of the three calls, and a name outside that list gets one answer
+ * whether the metric exists or not. The text,
  * the tone and the card are made by a drawn block's own functions. The app is
  * told the text and the tone, and nothing of the card: not its words, not its
  * size.
@@ -12,6 +13,7 @@ import {
   formatterOf,
   type NumberBrand,
 } from "@metrics-book/charts";
+import { api, ApiError, read as answered } from "../api/client";
 import {
   changeOf,
   resolveMetricKey,
@@ -21,7 +23,7 @@ import { forbidden } from "../reports/host";
 import type { Meaning, NameBox } from "../shell/explained";
 import { bucket, CallRefused, type Call } from "./bridge";
 import type { ShellApp, ShellAppMetric } from "./contract";
-import { APP_PAUSED, type Gate } from "./gate";
+import { APP_GONE, APP_PAUSED, type Gate } from "./gate";
 
 /** Our card, where the app's page says one of its names stands. */
 export type AppName = {
@@ -31,8 +33,8 @@ export type AppName = {
   state: "pointed" | "kept";
 };
 
-/** How long the menu's last word on the app and its metrics is taken. */
-export const METRICS_ASK_MS = 10_000;
+/** How long the api's word on the app's metrics is kept in a frame. */
+export const METRICS_KEPT_MS = 600_000;
 
 const NOT_YOURS =
   "This app has no such metric for you: none of its reads lists it, or you cannot see it";
@@ -70,14 +72,17 @@ function heldBox(
 export function metricWords({
   app,
   gate,
+  judge,
   brand = () => Promise.resolve(DEFAULT_NUMBER_BRAND),
   arrived,
   mayInterrupt,
   frameSize,
   onName,
 }: {
-  app: Pick<ShellApp, "name" | "metrics">;
+  app: Pick<ShellApp, "name" | "reads">;
   gate: Gate;
+  /** Refuses an answer read for someone else, by throwing. */
+  judge: (answer: Response) => void;
   /** The project's locale and currency. */
   brand?: () => Promise<NumberBrand>;
   /** Whether the click that opened the app has lapsed. */
@@ -89,29 +94,61 @@ export function metricWords({
   /** Opens or closes the one card. False where none may stand now. */
   onName: (shown: AppName | null) => boolean;
 }): Readonly<Record<"format" | "change" | "metricName", Call>> {
-  // The menu is read before the shell words a figure, so a paused app and a
-  // metric taken from the person stop being answered. One read serves the calls
-  // of the next seconds: a screen asks for many figures at once.
-  let read: Promise<readonly ShellAppMetric[]> | undefined;
-  let readAt = -Infinity;
+  const ask = async (): Promise<readonly ShellAppMetric[]> => {
+    try {
+      const answer = await answered(
+        // No call's own signal: the one answer serves them all.
+        api
+          .GET("/api/v1/apps/{name}/metrics", {
+            params: { path: { name: app.name } },
+          })
+          .then((said) => {
+            judge(said.response);
+            return said;
+          }),
+      );
+      return answer.metrics;
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.kind === APP_PAUSED) gate.stop("paused");
+      if (error.kind === APP_GONE) gate.stop("gone");
+      throw new CallRefused(error.kind, error.message);
+    }
+  };
+  // Calls made at once share one read of the menu and one request.
+  let checking: ReturnType<Gate["check"]> | undefined;
+  let kept:
+    | {
+        reads: string;
+        at: number;
+        metrics: Promise<readonly ShellAppMetric[]>;
+      }
+    | undefined;
   const metrics = async () => {
     if (gate.signal.aborted)
       throw new CallRefused(APP_PAUSED, "This app is closed.");
-    // Nothing to ask of: the menu gave this app no metric.
-    if (app.metrics.length === 0) return [];
-    if (read === undefined || performance.now() - readAt >= METRICS_ASK_MS) {
-      readAt = performance.now();
-      const asked = gate
-        .check(new AbortController().signal)
-        .then(
-          (apps) => apps.find(({ name }) => name === app.name)?.metrics ?? [],
-        );
-      asked.catch(() => {
-        if (read === asked) read = undefined;
+    // Nothing to ask of: the person holds no read of this app.
+    if (app.reads.length === 0) return [];
+    // As before every other answer: a paused app and one taken from the person
+    // are refused here.
+    checking ??= gate.check(new AbortController().signal).finally(() => {
+      checking = undefined;
+    });
+    const held = (await checking).find(({ name }) => name === app.name)?.reads;
+    if (held === undefined || held.length === 0) return [];
+    // A read given or taken since is asked about again.
+    const reads = JSON.stringify(held);
+    if (
+      kept?.reads !== reads ||
+      performance.now() - kept.at >= METRICS_KEPT_MS
+    ) {
+      const asked = { reads, at: performance.now(), metrics: ask() };
+      asked.metrics.catch(() => {
+        if (kept === asked) kept = undefined;
       });
-      read = asked;
+      kept = asked;
     }
-    return read;
+    return kept.metrics;
   };
   /** The metric a name means, by the one rule a drawn block has. */
   const metric = async (name: unknown) => {
@@ -145,10 +182,12 @@ export function metricWords({
         throw forbidden("Pass a metric's name and a number or null");
       const { format } = await metric(request.name);
       const own = await brand();
+      const { short } = request;
       return formatterOf({ value: formatSpec(format, own) }, own)(
         request.value,
         "value",
-        request.short === true,
+        // As a drawn block takes it: `true` or `{short: true}`.
+        short === true || (record(short) && short.short === true),
       );
     },
     async change(request) {

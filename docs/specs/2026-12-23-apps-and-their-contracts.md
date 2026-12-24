@@ -1056,10 +1056,13 @@ vocabulary:
 The shell checks each call against the app's file. An action, record type or page
 that is not listed is refused.
 
-**A metric's words.** The menu the shell reads names, for each app, the metrics of the
-reads the person holds that they may see, as a drawn block is told of them: name, label,
-format, unit, which way is good and the card's sentence. A metric the person may not see
-is not there, and nothing says so. `mb.format(name, value)` answers the text, and
+**A metric's words.** `GET /api/v1/apps/{name}/metrics` names the metrics of the reads the
+person holds that they may see, as a drawn block is told of them: name, label,
+format, unit, which way is good and the card's sentence. It answers a person's own
+browser session alone, and refuses an app as the reads route does. The shell asks it at
+the page's first of these calls and keeps the answer for the frame's visit, at most 10
+minutes. It reads the menu before each answer, so a pause stops them at once. A metric the person may not see
+is not there, and nothing says so. `mb.format(value, name)` answers the text, and
 `mb.change(name, value, base)` the text and the tone, by a drawn block's own functions. A
 name outside the list gets one refusal, whether the metric exists or not.
 `mb.metricName(element, name)` marks the element in the app's page. The page reports

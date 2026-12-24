@@ -91,3 +91,22 @@ export const appReadAnswer = z.object({
   freshness: pageDataFreshness.nullable(),
 });
 export type AppReadAnswer = z.infer<typeof appReadAnswer>;
+
+/** The metrics of an app's reads, as the web app words them for its page. */
+export const appMetricsAnswer = z.object({
+  metrics: z.array(
+    z.object({
+      dataset: z.string(),
+      name: z.string(),
+      label: z.string(),
+      short_name: z.string().optional(),
+      /** The sentence our card shows. */
+      text: z.string(),
+      format: z.string().nullable(),
+      unit: z.string().nullable(),
+      /** Which way is good: `higher_is_better`, `lower_is_better` or nothing said. */
+      direction: z.string().nullable(),
+    }),
+  ),
+});
+export type AppMetricsAnswer = z.infer<typeof appMetricsAnswer>;

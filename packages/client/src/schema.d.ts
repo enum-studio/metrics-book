@@ -726,6 +726,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/apps/{name}/metrics": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the words of the metrics of an app's reads
+     * @description For the web app's own shell, for mb.format, mb.change and mb.metricName in the app's page. The metrics of the reads of the app's file that the person holds: name, label, number format, unit, which way is good and the card's sentence. A metric the person may not see is left out, and nothing says so. A person's own browser session alone: an app they may not open answers like one that does not exist, and a paused one answers apps.paused.
+     */
+    get: operations["read_app_metrics"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/apps/{name}/people": {
     parameters: {
       query?: never;
@@ -11151,6 +11171,131 @@ export interface operations {
       };
       /** @description The request conflicts with current state. */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  read_app_metrics: {
+    parameters: {
+      query?: never;
+      header?: {
+        "metrics-book-person"?: string;
+      };
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            metrics: {
+              dataset: string;
+              direction: string | null;
+              format: string | null;
+              label: string;
+              name: string;
+              short_name?: string;
+              text: string;
+              unit: string | null;
+            }[];
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -33142,16 +33287,6 @@ export interface operations {
               labels: {
                 [key: string]: string;
               };
-              metrics: {
-                dataset: string;
-                direction: string | null;
-                format: string | null;
-                label: string;
-                name: string;
-                short_name?: string;
-                text: string;
-                unit: string | null;
-              }[];
               name: string;
               opens: {
                 [key: string]: {

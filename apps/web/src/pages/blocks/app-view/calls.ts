@@ -89,7 +89,6 @@ export function viewCalls({
       pages: [...(view.links ?? [])],
       app_links: view.app_links,
       reads: [],
-      metrics: [],
       records: [],
       actions: [],
     },

@@ -950,6 +950,7 @@ describe("every other door", () => {
     const json = { origin: BASE, "content-type": "application/json", cookie };
     for (const [method, path] of [
       ["POST", "/api/v1/apps/app_starter/reads/stock"],
+      ["GET", "/api/v1/apps/app_starter/metrics"],
       ["PUT", "/api/v1/apps/app_starter/work/order_to_receive/PO-1"],
       ["DELETE", "/api/v1/apps/app_starter/work/order_to_receive/PO-1"],
       ["GET", "/api/v1/apps/app_starter/people?permission=see_orders"],

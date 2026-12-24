@@ -283,13 +283,15 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     assert rows_operations <= operations
     # An app's own callers, never mb: a person's browser asks for the token that
     # says who they are to the app, and the app's page or server asks a read its
-    # file declares, with the app's own account or the person's session. A login
+    # file declares, with the app's own account or the person's session, which also
+    # asks for the words of those reads' metrics. A login
     # of the CLI is neither. The app's own account sets and ends work and reads
     # the app's people, and a person's browser reads what waits for them. Each
     # answers one JSON shape.
     app_operations = {
         "create_app_token",
         "read_app_data",
+        "read_app_metrics",
         "set_app_work",
         "end_app_work",
         "list_app_people",

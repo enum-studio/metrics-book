@@ -15517,12 +15517,16 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **The app's page.** The package says hello to one exact origin and takes a port only from
   that origin and its parent window, so another site that frames the app gets nothing. It
   sends the token to the page's own origin alone and follows no redirect with it.
-- **A metric's words at the app's word.** The menu names, per app, only the metrics of the
-  reads the person holds that the catalog tells a drawn block of
+- **A metric's words at the app's word.** `GET /api/v1/apps/{name}/metrics` answers a
+  person's own browser session alone, never a guest, a service account or a token, refuses
+  an app as the reads route does and counts against the person's read calls. It names only
+  the metrics of the reads the person holds that the catalog tells a drawn block of
   (`CatalogService.drawnMetrics`): row ruled datasets and masked metrics are left out, and
   nothing says so. `mb.format`, `mb.change` and `mb.metricName` answer for those alone, with
-  one refusal for any other name. They read the menu again at most every 10 seconds, so a
-  pause or a right taken away stops them within that. The app gets the text and the tone,
+  one refusal for any other name. The shell reads the menu before each answer, calls made
+  at once sharing one read, so a pause or a right taken away stops them at once. It keeps the
+  route's answer for one frame, at most 10 minutes, and asks again when the person's reads
+  change. A change to what they may see of a metric alone reaches an open frame within that. The app gets the text and the tone,
   never the card's words or size. Its page sends a name, a state and four numbers: the shell
   holds the box within the frame, draws one card with the catalog's words, and takes no word
   from the app. A page of the app can open the words card without a press, over its own frame

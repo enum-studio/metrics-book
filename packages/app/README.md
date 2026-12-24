@@ -266,7 +266,7 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.open(key, page)` | Opens a page listed under `links`, on the person's own press. `null` for a page without a key |
 | `mb.open(key, { app, opens })` | Opens another app's entry under `opens` that `links` lists, for a person who holds the entry's permission there. Refused while either app is paused |
 | `mb.read(name, ask)` | A read listed under `reads`, with this person's rows and masks. `ask` takes `keys`, `filters` and `period` |
-| `mb.format(name, value, short)` | A number of a metric in one of the app's reads, written as on a page |
+| `mb.format(value, name, short)` | A number of a metric in one of the app's reads, written as on a page |
 | `mb.change(name, value, base, as)` | The change from `base` as a table writes it: `text`, `arrow` and `tone`. `undefined` where either number is missing or `base` is zero |
 | `mb.metricName(element, name)` | Makes the element the metric's name: Metrics Book draws its card over your page. `false` where the name is no metric you may show |
 | `mb.records(type, keys)` | Reads a record type listed under `records` |

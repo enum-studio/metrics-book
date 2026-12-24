@@ -408,7 +408,6 @@ export function appCalls({
     | "reads"
     | "records"
     | "actions"
-    | "metrics"
   >;
   /** The id of the person on the screen. */
   person: string;
@@ -662,6 +661,7 @@ export function appCalls({
     ...metricWords({
       app,
       gate,
+      judge: mine,
       brand,
       arrived,
       mayInterrupt,
