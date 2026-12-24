@@ -500,6 +500,12 @@ export const auditEvent = pgTable(
       "audit_event_open_prefetch_check",
       sql`${table.action} <> 'open_prefetch' or ${table.prefetchId} is not null`,
     ),
+    // A guest's visit of an app, and what they held in it, once (app_visit_record_guest).
+    uniqueIndex("audit_event_guest_visit_uidx")
+      .on(table.principalId, table.resourceId, table.reason)
+      .where(
+        sql`${table.principalKind} = 'anonymous' and ${table.action} = 'open_app' and ${table.decision} = 'allow'`,
+      ),
     // The admin audit read pages newest first by (at, id).
     index("audit_event_at_id_idx").on(table.at, table.id),
     check(

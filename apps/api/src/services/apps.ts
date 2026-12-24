@@ -10,11 +10,16 @@ import {
 } from "../access/page-catalog.js";
 import { assignedTexts, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
-import type { AppStatement, AppToken } from "../auth/app-token.js";
+import {
+  type AppStatement,
+  type AppToken,
+  GUEST_PREFIX,
+} from "../auth/app-token.js";
 import { invalidName } from "./audit-name.js";
 import { type Held, refusePausedApp } from "./pauses.js";
 import { keysMayLeave, viewMayLeave } from "./part-keys.js";
 import {
+  APP_GUEST_TOKEN_LIMIT,
   APP_TOKEN_LIMIT,
   createRateLimiter,
   type RateLimiter,
@@ -39,6 +44,19 @@ export function ownBrowserSession(principal: Principal): boolean {
     principal.observePreviewCatalog === undefined
   );
 }
+
+/**
+ * Whether the caller is a visitor of an open demo at the web app: the one shared
+ * principal without a credential, who may open the apps that take guests. An
+ * assistant without a sign-in is the same principal by another door, and is not.
+ */
+const isVisitor = (principal: Principal): boolean =>
+  principal.kind === "anonymous" &&
+  principal.id === "anonymous" &&
+  principal.via !== "mcp" &&
+  principal.page_export === undefined &&
+  principal.alert_test === undefined &&
+  principal.observePreviewCatalog === undefined;
 
 /**
  * Whether the caller is a service account with a credential of its own at
@@ -101,6 +119,33 @@ export const appsReading = (
     ),
   );
 
+/** The version of the Cerbos policies that decide for a guest. Only the demo's sample ships any. */
+const GUEST_POLICY = "guest";
+
+/**
+ * The app as a guest gets it: its name, its screens and the permissions with
+ * `guests: true`. Nothing else of the file is in it, so its reads, records, work,
+ * feeds, views, live columns, links and actions are not there to be opened, asked
+ * for or named.
+ */
+function forGuests(app: ProjectApp): ProjectApp[] {
+  const permissions = Object.fromEntries(
+    Object.entries(app.permissions).filter(([, { guests }]) => guests === true),
+  );
+  if (Object.keys(permissions).length === 0) return [];
+  const { name, label, owner, contract, origin } = app;
+  const screens = Object.fromEntries(
+    Object.entries(app.screens).filter(([, { permission }]) =>
+      Object.hasOwn(permissions, permission),
+    ),
+  );
+  return [{ name, label, owner, contract, origin, permissions, screens }];
+}
+
+/** The names of the apps that take guests, for the gate (access/anonymous.ts). */
+export const guestAppsOf = (apps: readonly ProjectApp[]): ReadonlySet<string> =>
+  new Set(apps.flatMap(forGuests).map(({ name }) => name));
+
 /** An app a person may open, and the names of its permissions they hold. */
 export type OpenedApp = { app: ProjectApp; held: string[] };
 
@@ -111,19 +156,29 @@ const permissionsOf = ({ permissions }: ProjectApp) =>
  * What Cerbos is asked about one app: opening it, then each permission by name,
  * and the permission's own policy where it has one (access/action-runs.ts).
  */
-function resourcesOf(app: ProjectApp): AccessResource[] {
+function resourcesOf(app: ProjectApp, asGuest: boolean): AccessResource[] {
   const permissions = permissionsOf(app);
+  // Without a file of that version Cerbos denies, so a project opens no app to
+  // guests by the word in its app's file alone.
+  const guest = (resource: AccessResource): AccessResource =>
+    asGuest && resource.kind !== "action"
+      ? {
+          ...resource,
+          policyVersion: GUEST_POLICY,
+          attr: { ...resource.attr, guests: true },
+        }
+      : resource;
   return [
-    {
+    guest({
       kind: "app",
       id: app.name,
       attr: {
         app: app.name,
         roles: [...new Set(permissions.flatMap(([, { roles }]) => roles))],
       },
-    },
+    }),
     ...permissions.flatMap(([permission, declared]) =>
-      permissionResources(app.name, permission, declared),
+      permissionResources(app.name, permission, declared).map(guest),
     ),
   ];
 }
@@ -142,6 +197,21 @@ export async function openApps(
 }
 
 /**
+ * The apps the web app shows this caller: a person those they may open, and an
+ * open demo's visitor those that take guests, each as a guest gets it. The shell,
+ * the page's policy and the token all ask here, so none shows what another refuses.
+ */
+export async function appsOnScreen(
+  authorizer: Authorizer,
+  principal: Principal,
+  apps: readonly ProjectApp[],
+): Promise<OpenedApp[]> {
+  return isVisitor(principal)
+    ? decideApps(authorizer, principal, apps.flatMap(forGuests), true)
+    : openApps(authorizer, principal, apps);
+}
+
+/**
  * Which of these apps the person may open: Cerbos allows `open` on the app and
  * `hold` on one of its permissions at least. A permission with a policy of its
  * own is held only where that allows `submit` too, so it narrows the roles and
@@ -153,9 +223,11 @@ export async function decideApps(
   authorizer: Authorizer,
   principal: Principal,
   apps: readonly ProjectApp[],
+  /** Asked of the guest policies. Only appsOnScreen says so. */
+  asGuest = false,
 ): Promise<OpenedApp[]> {
   if (apps.length === 0) return [];
-  const all = apps.flatMap(resourcesOf);
+  const all = apps.flatMap((app) => resourcesOf(app, asGuest));
   const batches: AccessResource[][] = [];
   for (let start = 0; start < all.length; start += CHUNK)
     batches.push(all.slice(start, start + CHUNK));
@@ -314,6 +386,7 @@ export function shellApp(
       .slice(0, 16),
     screens: screensOf(opened),
     permissions,
+    ...(isVisitor(principal) && { guest: true as const }),
     ...(paused !== undefined && { paused }),
     labels: Object.fromEntries(
       Object.entries(app.permissions).map(([name, { label }]) => [name, label]),
@@ -416,6 +489,11 @@ export type AppsDeps = {
   sign: (statement: AppStatement) => Promise<AppToken>;
   /** Counts the tokens a person asks for (appTokenLimiter). */
   limiter: Pick<RateLimiter, "take">;
+  /**
+   * Counts the tokens of all guests together (guestTokenLimiter). Absent, no
+   * guest gets one.
+   */
+  guests?: Pick<RateLimiter, "take">;
 };
 
 /** The limiter of the token route; `perMinute` is MB_APP_TOKENS_PER_MINUTE. */
@@ -423,6 +501,22 @@ export const appTokenLimiter = (
   pool: Pool,
   perMinute: number = APP_TOKEN_LIMIT.default,
 ) => createRateLimiter(pool, { limit: perMinute, windowSeconds: 60 });
+
+/**
+ * The limiter of the guests' tokens, in the database: one count for all of them,
+ * so neither a dropped cookie nor many addresses start a new one. `perMinute` is
+ * MB_APP_GUEST_TOKENS_PER_MINUTE. An address is held to the demo's own allowances
+ * besides (http/anonymous-limits.ts).
+ */
+export const guestTokenLimiter = (
+  pool: Pool,
+  perMinute: number = APP_GUEST_TOKEN_LIMIT.default,
+) =>
+  createRateLimiter(
+    pool,
+    { limit: perMinute, windowSeconds: 60 },
+    { countsAnonymous: true },
+  );
 
 /**
  * The apps with a backend of their own: the signed statement one gets of the
@@ -436,6 +530,7 @@ export function createApps({
   pool,
   sign,
   limiter,
+  guests,
   filters = [],
 }: AppsDeps) {
   const byName = new Map(apps.map((app) => [app.name, app]));
@@ -469,13 +564,45 @@ export function createApps({
       });
 
   /**
+   * The same for a guest, who has no `user` row and no session: one audit row for
+   * each visit and what is held in it, which goes with the rest of the anonymous
+   * history a day later (prune_anonymous_history).
+   */
+  const recordGuest = (
+    principal: Principal,
+    guest: string,
+    requestId: string,
+    app: ProjectApp,
+    { visit }: Shown,
+    held: readonly string[],
+  ) =>
+    pool
+      .query("select app_visit_record_guest($1,$2,$3,$4,$5,$6)", [
+        guest,
+        principal.roles,
+        requestId,
+        app.name,
+        visit,
+        held,
+      ])
+      .catch((cause: unknown) => {
+        throw unavailable(cause);
+      });
+
+  /**
    * One token of the person's own allowance, whatever name they ask for. It is
    * counted under a name of its own in the ordinary bucket, so it spends none
    * of their queries. Only a window's first refusal is recorded: a page in a
    * loop would fill the log.
    */
-  async function admit(principal: Principal, requestId: string, name: string) {
-    const taken = await limiter.take(
+  async function admit(
+    principal: Principal,
+    requestId: string,
+    name: string,
+    counter: Pick<RateLimiter, "take">,
+  ) {
+    // Every guest is the one shared principal here, so they share one count.
+    const taken = await counter.take(
       { ...principal, id: `app_token:${principal.id}` },
       true,
     );
@@ -490,6 +617,13 @@ export function createApps({
         status: "rate_limited",
         reason: "rate_limited",
       });
+    if (counter === guests)
+      throw new ServiceError(
+        429,
+        "demo_busy",
+        "The demo is busy. Try again in a moment.",
+        taken.retryAfter,
+      );
     throw new ServiceError(
       429,
       "rate_limited",
@@ -503,8 +637,9 @@ export function createApps({
     requestId: string,
     name: string,
     shown: Shown,
+    guest: string | undefined,
   ) {
-    if (!ownBrowserSession(principal))
+    if (guest === undefined && !ownBrowserSession(principal))
       throw new ServiceError(
         403,
         "forbidden",
@@ -515,7 +650,7 @@ export function createApps({
     if (shown.person !== principal.id) throw changed("person");
     // Every app is decided whatever the name, so one that is hidden from the
     // person costs what one that does not exist does.
-    const opened = (await openApps(authorizer, principal, apps)).find(
+    const opened = (await appsOnScreen(authorizer, principal, apps)).find(
       (each) => each.app.name === name,
     );
     if (opened === undefined) throw notFound("app_not_found");
@@ -560,6 +695,30 @@ export function createApps({
             "List the tag under the part's unmask in apps/<name>.yml, or match the part on a column without it.",
         },
       );
+    const signing = (
+      who: Pick<AppStatement, "sub" | "email" | "name" | "guest">,
+    ) =>
+      sign({
+        aud: app.origin,
+        contract: app.contract,
+        ...who,
+        permissions,
+        attributes: attributesFor(app, principal),
+        visit: shown.visit,
+        ...(shown.part !== undefined && { part: shown.part }),
+      }).catch((cause: unknown) => {
+        throw unavailable(cause);
+      });
+    if (guest !== undefined) {
+      await recordGuest(principal, guest, requestId, app, shown, permissions);
+      const signed = await signing({
+        sub: `${GUEST_PREFIX}${guest}`,
+        email: "",
+        name: "Guest",
+        guest: true,
+      });
+      return { ...signed, permissions };
+    }
     const { rows } = await pool
       .query<{ email: string; name: string }>(
         'select email, name from "user" where id = $1',
@@ -571,18 +730,10 @@ export function createApps({
     const [person] = rows;
     if (person === undefined) throw unavailable();
     await recordVisit(principal, requestId, app, shown, permissions);
-    const signed = await sign({
-      aud: app.origin,
-      contract: app.contract,
+    const signed = await signing({
       sub: principal.id,
       email: person.email,
       name: person.name,
-      permissions,
-      attributes: attributesFor(app, principal),
-      visit: shown.visit,
-      ...(shown.part !== undefined && { part: shown.part }),
-    }).catch((cause: unknown) => {
-      throw unavailable(cause);
     });
     return { ...signed, permissions };
   }
@@ -594,7 +745,16 @@ export function createApps({
       requestId: string,
       name: string,
       shown: Shown,
+      /**
+       * The id of an open demo's visitor (auth/guest.ts), for the shared anonymous
+       * principal alone. A person is never one, whatever cookie came with them.
+       */
+      guest?: string,
     ) {
+      const visiting =
+        guest !== undefined && guests !== undefined && isVisitor(principal)
+          ? guest
+          : undefined;
       // A name the project does not declare could be anything (audit-name.ts).
       const recorded = byName.has(name) ? name : invalidName(name);
       const app = byName.get(name);
@@ -605,9 +765,11 @@ export function createApps({
             ? shown.part
             : invalidName(shown.part);
       try {
-        if (ownBrowserSession(principal))
-          await admit(principal, requestId, recorded);
-        return await issue(principal, requestId, name, shown).catch(
+        if (visiting !== undefined && guests !== undefined)
+          await admit(principal, requestId, recorded, guests);
+        else if (ownBrowserSession(principal))
+          await admit(principal, requestId, recorded, limiter);
+        return await issue(principal, requestId, name, shown, visiting).catch(
           async (cause: unknown) => {
             const refused =
               cause instanceof ServiceError ? cause : unavailable(cause);
@@ -630,9 +792,9 @@ export function createApps({
         throw cause instanceof ServiceError ? cause : unavailable(cause);
       }
     },
-    /** The origins this person's page may frame, and no other's. */
+    /** The origins this caller's page may frame, and no other's. */
     frameOrigins: async (principal: Principal): Promise<string[]> =>
-      (await openApps(authorizer, principal, apps)).map(
+      (await appsOnScreen(authorizer, principal, apps)).map(
         ({ app }) => app.origin,
       ),
     /** Every origin a page of this stack could name (http/security-headers.ts). */

@@ -72,6 +72,16 @@ export const PREFETCH_BELOW = 120;
  */
 export const APP_TOKEN_LIMIT = { default: 120, min: 10, max: 1200 } as const;
 /**
+ * Tokens all guests of an open demo may ask for in a minute, together
+ * (services/apps.ts). One who opens an app and writes an order asks for about ten.
+ * The operator sets it with MB_APP_GUEST_TOKENS_PER_MINUTE.
+ */
+export const APP_GUEST_TOKEN_LIMIT = {
+  default: 600,
+  min: 60,
+  max: 6000,
+} as const;
+/**
  * Record reads a person's own browser may make in a minute (services/records.ts,
  * createRecordAdmission): the screens' notes and tables and what the apps in
  * front of the person read with mb.records, all together. A page reads once for
@@ -307,8 +317,18 @@ export function createRateLimiter(
     warmUncounted?: boolean;
     /** MB_ALERT_PREVIEW_QUERY_MULTIPLE: the preview allowance in query limits. */
     alertPreviewMultiple?: number;
+    /**
+     * Counts an anonymous caller also where the demo's own admission has let the
+     * request in: that one counts by address and in memory.
+     */
+    countsAnonymous?: boolean;
   } = {},
 ): RateLimiter {
+  /** Whether the demo's admission counted this caller already. */
+  const admitted = (principal: Principal) =>
+    principal.kind === "anonymous" &&
+    options.countsAnonymous !== true &&
+    hasAnonymousAdmission();
   const alertPreview = alertPreviewLimit(
     configured,
     options.alertPreviewMultiple,
@@ -436,8 +456,7 @@ export function createRateLimiter(
     async reserve(principal, bucket, cost) {
       if (!Number.isSafeInteger(cost) || cost < 1)
         throw new Error("a reservation takes a whole number of tokens");
-      if (principal.kind === "anonymous" && hasAnonymousAdmission())
-        return { allowed: true };
+      if (admitted(principal)) return { allowed: true };
       const limits = limitsFor(principal, bucket);
       const { rows } = await pool.query<{ count: number }>(RESERVE, [
         principal.kind,
@@ -468,8 +487,7 @@ export function createRateLimiter(
       };
     },
     async peek(principal, bucket = "query", purpose) {
-      if (principal.kind === "anonymous" && hasAnonymousAdmission())
-        return { allowed: true };
+      if (admitted(principal)) return { allowed: true };
       if (options.warmUncounted === true && warmQuery(principal, bucket))
         return { allowed: true };
       const limits = limitsFor(principal, bucket, purpose);
@@ -488,8 +506,7 @@ export function createRateLimiter(
       bucketOrFirstRefusal: RateBucket | boolean = "query",
       purpose?: "dataset_query" | "prefetch",
     ) {
-      if (principal.kind === "anonymous" && hasAnonymousAdmission())
-        return { allowed: true };
+      if (admitted(principal)) return { allowed: true };
       const bucket =
         typeof bucketOrFirstRefusal === "string"
           ? bucketOrFirstRefusal

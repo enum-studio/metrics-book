@@ -15,8 +15,10 @@ export const APP_TOKEN_SECONDS = 60;
  * the type takes no access token.
  */
 export const APP_TOKEN_TYPE = "mb-app+jwt";
+/** What a guest's id starts with, in a token and in the audit. A person's id never does. */
+export const GUEST_PREFIX = "guest:";
 
-const statement = z.strictObject({
+const stated = z.strictObject({
   /** The app's origin, the one audience. */
   aud: z.string().min(1),
   contract: z.string().min(1),
@@ -31,7 +33,20 @@ const statement = z.strictObject({
    * neither this API's reads nor the app's person() check takes.
    */
   part: z.string().min(1).optional(),
+  /**
+   * A guest of an open demo, who is no person here. The token's `use` is then
+   * `guest`: this API's reads refuse it, and so does every app whose server was
+   * not told to take guests, one built before there were any included.
+   */
+  guest: z.literal(true).optional(),
 });
+const statement = stated.refine(
+  ({ guest, part, sub, email }) =>
+    guest === undefined
+      ? !sub.startsWith(GUEST_PREFIX)
+      : part === undefined && email === "" && sub.startsWith(GUEST_PREFIX),
+  "A guest has an id of their own kind, no address and no part, and nobody else has such an id",
+);
 export type AppStatement = z.infer<typeof statement>;
 export type AppToken = { token: string; expires_at: number };
 
@@ -50,13 +65,18 @@ export function appToken(baseUrl: URL) {
         async (ctx): Promise<AppToken> => {
           const iat = Math.floor(Date.now() / 1000);
           const exp = iat + APP_TOKEN_SECONDS;
-          const { part, ...claims } = ctx.body;
+          const { part, guest, ...claims } = ctx.body;
           const token = await signJWT(ctx, {
             header: { typ: APP_TOKEN_TYPE },
             payload: {
               ...claims,
               iss: baseUrl.origin,
-              use: part === undefined ? "app" : `part:${part}`,
+              use:
+                guest === true
+                  ? "guest"
+                  : part === undefined
+                    ? "app"
+                    : `part:${part}`,
               iat,
               exp,
               jti: randomUUID(),

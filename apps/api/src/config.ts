@@ -8,6 +8,7 @@ import {
   APP_OPEN_WORK_LIMIT,
   APP_READ_LIMIT,
   APP_READ_ROW_LIMIT,
+  APP_GUEST_TOKEN_LIMIT,
   APP_TOKEN_LIMIT,
   APP_WORK_LIMIT,
   RECORD_READ_LIMIT,
@@ -45,6 +46,8 @@ export type Config = {
   alertPreviewMultiple: number;
   /** MB_APP_TOKENS_PER_MINUTE: the tokens a person's apps may ask for in a minute. */
   appTokensPerMinute: number;
+  /** MB_APP_GUEST_TOKENS_PER_MINUTE: the tokens all guests of an open demo may ask for in a minute. */
+  appGuestTokensPerMinute: number;
   /** MB_RECORD_READS_PER_MINUTE: the record reads a person's browser may make in a minute. */
   recordReadsPerMinute: number;
   /** MB_APP_READS_PER_MINUTE: the queries one app's reads may run for one person in a minute. */
@@ -123,6 +126,7 @@ export function loadConfig(
     anonymousReadBudget: readAnonymousReadBudget(environment),
     alertPreviewMultiple: readAlertPreviewMultiple(environment),
     appTokensPerMinute: readAppTokensPerMinute(environment),
+    appGuestTokensPerMinute: readAppGuestTokensPerMinute(environment),
     recordReadsPerMinute: readRecordReadsPerMinute(environment),
     appReadsPerMinute: readAppReadsPerMinute(environment),
     appServerReadsPerMinute: readAppServerReadsPerMinute(environment),
@@ -614,6 +618,13 @@ function readPerMinute(
 /** How many tokens a person's apps may ask for in a minute. */
 export const readAppTokensPerMinute = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_TOKENS_PER_MINUTE", APP_TOKEN_LIMIT);
+/** How many tokens all guests of an open demo may ask for in a minute. */
+export const readAppGuestTokensPerMinute = (environment: Environment) =>
+  readPerMinute(
+    environment,
+    "MB_APP_GUEST_TOKENS_PER_MINUTE",
+    APP_GUEST_TOKEN_LIMIT,
+  );
 /** How many record reads a person's own browser may make in a minute. */
 export const readRecordReadsPerMinute = (environment: Environment) =>
   readPerMinute(environment, "MB_RECORD_READS_PER_MINUTE", RECORD_READ_LIMIT);

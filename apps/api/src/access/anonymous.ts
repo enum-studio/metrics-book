@@ -67,7 +67,27 @@ export function isMetricRowsRequest(method: string, path: string): boolean {
   return method === "POST" && /^\/api\/v1\/metrics\/[^/]+\/rows$/u.test(path);
 }
 
-export function anonymousMayReach(method: string, path: string): boolean {
+/** An app's screens, and the token its page asks for. The gate judges the decoded path. */
+const APP_SCREEN = /^\/apps\/([a-z][a-z0-9_]{0,62})(?:\/.*)?$/u;
+const APP_TOKEN = /^\/api\/v1\/apps\/([a-z][a-z0-9_]{0,62})\/token$/u;
+
+/** The app whose screen or token this request is for, as a guest may ask for them. */
+function guestApp(method: string, path: string): string | undefined {
+  if (["GET", "HEAD"].includes(method)) return APP_SCREEN.exec(path)?.[1];
+  return method === "POST" ? APP_TOKEN.exec(path)?.[1] : undefined;
+}
+
+/**
+ * `guestApps` are the apps whose file has a permission with `guests: true`. Every
+ * other app answers a visitor as it did before there were guests.
+ */
+export function anonymousMayReach(
+  method: string,
+  path: string,
+  guestApps?: ReadonlySet<string>,
+): boolean {
+  const app = guestApp(method, path);
+  if (app !== undefined) return guestApps?.has(app) === true;
   if (path === "/api/mcp") return ["GET", "POST", "DELETE"].includes(method);
   if (path === "/api/v1/query") return method === "POST";
   if (isPageExportRequest(method, path)) return true;

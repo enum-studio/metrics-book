@@ -473,7 +473,7 @@ export function spaRoutes(
     if (inEndedStaticLookup()) return { ended: true };
     if (
       auth.anonymous !== null &&
-      anonymousMayReach(c.req.method, c.req.path) &&
+      anonymousMayReach(c.req.method, c.req.path, auth.guestApps) &&
       c.req.header("authorization") === undefined &&
       getCookie(c, sessionCookieName(auth)) === undefined
     )
@@ -511,13 +511,20 @@ export function spaRoutes(
       // open sign-in and consent in a window it waits for.
       c.header("Cross-Origin-Opener-Policy", "same-origin");
       // Only a person's document is marked: an anonymous visitor's answers
-      // hold no one's secret, and their HTML is shared and kept. For the same
-      // reason only a person's names the apps they may open, and it is
-      // answered no-store below.
+      // hold no one's secret, and their HTML is shared and kept. So it names
+      // the apps that every visitor may open, the same for each of them, and a
+      // person's, answered no-store below, the apps that person may open.
       let index: Uint8Array<ArrayBuffer>;
-      if ("anonymous" in refused || "ended" in refused)
+      if ("anonymous" in refused || "ended" in refused) {
         index = indexWithTheme(spa.index, undefined, modes);
-      else {
+        // The apps every visitor may open as a guest. No guest's id is in it.
+        const origins =
+          "anonymous" in refused && auth.guestApps.size > 0
+            ? await frameOrigins(c)
+            : [];
+        if (origins.length > 0)
+          c.header("Content-Security-Policy", shellPolicy(origins));
+      } else {
         const [own, origins] = await Promise.all([
           personIndex(
             spa.index,

@@ -1150,6 +1150,8 @@ export const projectApp = z
         roles: z.array(name),
         writes: z.boolean().optional(),
         sensitive: z.boolean().optional(),
+        /** An open demo's visitors may hold it too, as guests (services/apps.ts). */
+        guests: z.boolean().optional(),
         /** Its own policy, asked `submit` on top of the roles (services/apps.ts). */
         policy: z
           .string()

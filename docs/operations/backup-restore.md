@@ -676,6 +676,9 @@ take the action's roles away until then, or lower the limit in its policy.
 What a waiting action kept for its next look (`action_send_wait`) is in no backup, so none is
 woken after a restore: the sender ends one it finds as `sender_failed`.
 
+Taking migration 0172 down closes the apps to an open demo's guests. The audit rows of their visits
+stay until the nightly cleanup of anonymous history.
+
 Taking migration 0170 down drops the visits of apps (`app_visit`). The older api writes one audit
 row for each token again. The audit rows stay.
 

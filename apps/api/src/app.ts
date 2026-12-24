@@ -694,7 +694,10 @@ export function createApp(
               ? "assets"
               : "requests",
           );
-          if (!hasCredential && anonymousMayReach(c.req.method, c.req.path))
+          if (
+            !hasCredential &&
+            anonymousMayReach(c.req.method, c.req.path, deps.auth.guestApps)
+          )
             c.set("principal", anonymousPrincipal(anonymous, "api"));
         }
         await next();
@@ -788,7 +791,8 @@ export function createApp(
       new Map([[MCP_PATH, challenge(resources.mcp)]]),
       isScreen,
       (method, path) =>
-        deps.auth.anonymous !== null && anonymousMayReach(method, path),
+        deps.auth.anonymous !== null &&
+        anonymousMayReach(method, path, deps.auth.guestApps),
       publicFontPaths(brand),
     ),
   );
@@ -1141,6 +1145,7 @@ export function createApp(
         deps.appReads,
         deps.appWork,
         crossSite,
+        deps.auth,
       ),
     );
   if (deps.goals !== undefined)

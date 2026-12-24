@@ -112,6 +112,8 @@ const shellProjectApp = z.object({
   ),
   /** The permissions the person holds, by name. */
   permissions: z.array(z.string()),
+  /** On an open demo: the reader is a visitor, who opens it as a guest. */
+  guest: z.literal(true).optional(),
   /** Only while a person has paused it: it gives nobody a token. */
   paused: shellPaused,
   /** The reads of the app's file whose permission the person holds, by name. */
