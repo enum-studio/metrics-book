@@ -1,9 +1,9 @@
 """The kit_preview job's boundary (design kit, Security).
 
 It runs only in the dev stack, takes only the four sizes, runs only the
-core's measuring script from the image, writes only under the project's
-.metrics_book/state/kit-preview/, and redacts console messages as engine
-errors are redacted. It renders with the stored previews' confined browser.
+core's measuring script from the image, writes only in its kit-preview
+folder, and redacts console messages as engine errors are redacted. It
+renders with the stored previews' confined browser.
 """
 
 import ast

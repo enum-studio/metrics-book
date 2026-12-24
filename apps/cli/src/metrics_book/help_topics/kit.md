@@ -47,10 +47,12 @@ Say which layers you ran when you report the work.
    `kit.preview.no_stack`; run `mb dev up --json` first. It runs the build
    chain as `mb dev run chain --wait` does, then shoots the page or report
    at 1920x1080, 1280x800, 768x1024 and 375x812 in each mode `brand.modes`
-   offers, as the stored previews do (`--size` picks fewer). It writes the
-   PNGs and `measurements.json` under
-   `.metrics_book/state/kit-preview/<kind>-<target>/`, and lists each PNG
-   with its size and mode. Each finding names the size, mode and CSS
+   offers, as the stored previews do (`--size` picks fewer). The job writes
+   the PNGs and `measurements.json` to a volume of the dev stack, and the
+   command copies them into
+   `.metrics_book/state/kit-preview/<kind>-<target>/` and lists each PNG
+   with its size and mode. A folder there that it cannot write refuses
+   `kit.preview.failed` with the command that removes it. Each finding names the size, mode and CSS
    selector in `field`, and its `owner`:
 
    - `project`: what the project's files draw. A report, a custom block's

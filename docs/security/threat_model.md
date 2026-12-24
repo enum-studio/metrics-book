@@ -7884,19 +7884,28 @@ guard in Phase 7.
   with the same confined render child, identity, account and audience role
   as stored previews, in the dev stack only. It refuses unless the dev
   overlay's `KIT_PREVIEW_URI`, the `env` secrets provider and a localhost
-  `PUBLIC_BASE_URL` are all present, and its only output is the project's
-  `.metrics_book/state/kit-preview/<kind>-<target>/`, a bind mount only that
-  overlay adds: a folder name holds no separator or dot segment, the folder
-  and files open without following links, each file is created new
-  (`O_EXCL`) so a planted link or hard link is refused rather than
-  truncated, and nothing goes to Postgres. The job sets both folders to mode
-  0700 when its uid owns them. A Linux bind mount keeps that mode; Docker
-  Desktop's file sharing ignores owners and modes, so on a Mac or Windows
-  host every uid in the jobs container can write the folder. It holds only a
-  local dev stack's PNGs and measurements, the render child writes nothing
-  there, and `mb kit preview` refuses a link anywhere under
-  `.metrics_book/state/kit-preview` (`kit.preview.symlink`) and reads
-  `measurements.json` without following one, as data. The sizes are a fixed
+  `PUBLIC_BASE_URL` are all present, and its only output is
+  `<kind>-<target>/` in `dev_kit_preview`, a named volume only that overlay
+  adds, mounted at `/data/kit-preview` in the jobs container alone and
+  seeded from the image as uid 1001, mode 0700: a folder name holds no
+  separator or dot segment, the folder and files open without following
+  links, each file is created new (`O_EXCL`) so a planted link or hard link
+  is refused rather than truncated, and nothing goes to Postgres. No
+  container mounts the project's `.metrics_book/state/kit-preview/` or
+  writes it. The render child writes nothing in the volume.
+  **What `mb` takes out of it** is untrusted. After the job, `mb` copies with
+  `docker compose cp`, one file at a time and no link followed:
+  `measurements.json`, then the PNGs it lists whose names match the job's
+  own pattern, at most 24. Each arrives in a folder of the command's own and
+  is moved into place only if it is a regular file within its limit (16 MiB
+  for the measurements, 5 MiB for a PNG); the limit is read after the copy,
+  so it bounds what is kept, not what Docker writes first. A link is refused
+  (`kit.preview.symlink`), as is one anywhere under
+  `.metrics_book/state/kit-preview`, and `measurements.json` is read without
+  following one, as data. `mb` removes the target's earlier shots before the
+  job runs, keeps the folders 0700 and the files 0600, and refuses a folder
+  it cannot write (`kit.preview.failed`), such as one a dev stack of an
+  earlier version left owned by root. The sizes are a fixed
   list of four, refused otherwise by the job and by its PNG check. The
   database holds a requested job's arguments (`ops_job_args_valid`,
   migration 0115): the `manual` trigger, only `target` and `sizes`, the
