@@ -603,6 +603,10 @@ describe("where a guest's send stands", () => {
     const id = await queued(await press(app, a));
     const waits = await status(app, id, a.cookie);
     expect(waits.headers.get("cache-control")).toBe("no-store");
+    // The page was drawn for the shared visitor, and takes an answer for nobody else.
+    expect(waits.headers.get("x-answered-for")).toMatch(
+      /^anonymous:anonymous:/u,
+    );
     expect(await waits.json()).toMatchObject({
       send_id: id,
       status: "pending",
