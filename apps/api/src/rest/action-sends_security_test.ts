@@ -23,6 +23,7 @@ import { createApp } from "../app.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { type CatalogAction, projectApp } from "../access/page-catalog.js";
 import { createAuditLog } from "../audit/audit-log.js";
+import { invalidName } from "../services/audit-name.js";
 import { createActionService } from "../services/actions.js";
 import { maskingKey } from "../services/masking.js";
 import { createRateLimiter } from "../services/rate-limit.js";
@@ -628,10 +629,11 @@ it("tells the page of a paused app nothing, nor one its person may no longer ope
   expect(gone).toMatchObject({ error: "app_not_found" });
   expect(gone).not.toHaveProperty("status");
   expect(gone).not.toHaveProperty("result");
-  // Each read names the app it was for, beside how it was decided.
+  // Each read names the app it was for, beside how it was decided. The id a caller
+  // sent is on record as its digest.
   const { rows } = await migrator.query(
     "select decision,status,reason from audit_event where action='status' and resource_id=$1 and reason is not null order by id",
-    [id],
+    [invalidName(id)],
   );
   const reason = JSON.stringify({ app: "desk" });
   expect(rows).toEqual([
