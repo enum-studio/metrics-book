@@ -107,6 +107,7 @@ from metrics_book.semantic_rules.apps import (
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.live_columns import (
     drop_live_sort,
+    key_problem,
     live_apps,
     live_problems,
     open_problems,
@@ -644,6 +645,28 @@ def check_pages(
         if problem is not None:
             refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
         return True
+
+    def connection_rows(
+        document: Document,
+        where: tuple[str | int, ...],
+        name: object,
+        inputs: Mapping[str, Any],
+    ) -> None:
+        """Refuses a table's action on a connection where the table's key is not
+        the primary key of the entity's model."""
+        action = on_a_row.get(str(name), {})
+        target, entity = action.get("target"), action.get("entity")
+        if not isinstance(target, dict) or not isinstance(entity, str):
+            return
+        # A drawn table has no row buttons: its script passes the key it chooses.
+        if "draw" in inputs:
+            return
+        if "connection" not in target and "connections" not in target:
+            return
+        if problem := key_problem(
+            str(name), entity, inputs, rows_named, dimension_fields
+        ):
+            refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
 
     def needs_row(
         document: Document,
@@ -3754,6 +3777,8 @@ def check_pages(
                             continue
                         if key == "actions" and name == "records":
                             needs_row(document, location, value, inputs["type"])
+                        if key == "actions" and name == "table":
+                            connection_rows(document, location, value, inputs)
                         reference(
                             document,
                             location,

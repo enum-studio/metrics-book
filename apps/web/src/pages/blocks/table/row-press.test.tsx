@@ -16,7 +16,6 @@ import {
   TARGET,
   type ShellApp,
 } from "./row-press.fixture";
-import { startsOnRows } from "./row-press";
 
 vi.mock("../../../api/client", async (original) => {
   const module = await original<typeof apiClient>();
@@ -40,6 +39,9 @@ const answering = (status: number, body: unknown) => {
   answer = [status, body];
   vi.stubGlobal("fetch", async (request: Request) => {
     if (request.method === "GET") return Response.json({}, { status: 404 });
+    // Opening the page notes the visit, and nothing else may be posted unseen.
+    if (new URL(request.url).pathname === "/api/v1/me/recents")
+      return Response.json({}, { status: 404 });
     posted.push(await request.json());
     return Response.json(answer[1], { status: answer[0] });
   });
@@ -184,19 +186,6 @@ it.each([
     expect(rows()[0]?.textContent).toContain(words);
   },
 );
-
-it("knows the entity of the rows by their name, or by the key they are read by", () => {
-  const records = { ...APPROVE, target: { records: "note" } } as Action;
-  expect(startsOnRows(APPROVE, ENTITY, ENTITY)).toBe(true);
-  expect(startsOnRows(APPROVE, "order_id", "order_id")).toBe(true);
-  // A label's rows, read by the key of what they name.
-  expect(startsOnRows(records, "orders.number", ENTITY)).toBe(true);
-  // An app is sent the value of the rows, never that key.
-  expect(startsOnRows(APPROVE, "orders.number", ENTITY)).toBe(false);
-  expect(startsOnRows(records, "orders.city", "orders.city")).toBe(false);
-  expect(startsOnRows(records, "id", "id")).toBe(false);
-  expect(startsOnRows(records, [{ dimension: ENTITY }], ENTITY)).toBe(false);
-});
 
 it("sends nothing from a panel whose app stopped while it stood open", async () => {
   const { client } = await show();

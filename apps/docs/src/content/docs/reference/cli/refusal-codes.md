@@ -1459,6 +1459,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `actions.row_unsendable` added for a value of the row that holds a NUL character.
   `actions.from_row_tagged`, `actions.unmask_in_app` and `actions.from_row_filled` added for the
   same key in `mb check`. `mb build` refuses the first two as well.
+- 2026-12-24: `pages.app_action` also refuses a table that lists an action on a connection with
+  an `entity` where the table's key is not the primary key of the entity's model.
 - 2026-12-24: `pages.app_action` also refuses a table's `fill` that a row cannot give an app
   action's field, such as a live column, a number field fed by text or a tagged column the
   operation does not unmask. The same holds for an action with a handler, by the action's

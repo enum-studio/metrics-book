@@ -22,6 +22,33 @@ import { readSnapshot } from "./read-snapshot.js";
 type Provided = NonNullable<ProjectApp["provides"]>[string];
 type View = NonNullable<ProjectApp["views"]>[string];
 
+type DimensionRead = Awaited<ReturnType<typeof dimensionTags>>;
+
+/** The tags the dimension `by` carries in this read, or null where it never leaves. */
+function carriedTags(
+  read: DimensionRead,
+  by: string,
+): readonly string[] | null {
+  if (read === null) return [];
+  const found = read.get(by);
+  if (found === undefined || found.lineage !== undefined) return null;
+  return [...new Set([...found.tags, ...found.unfit])];
+}
+
+/** True where every tag is listed in `unmask` and this person sees it in the clear. */
+async function tagsMayLeave(
+  authorizer: Authorizer,
+  principal: Principal,
+  carried: readonly string[] | null,
+  unmask: readonly string[],
+): Promise<boolean> {
+  if (carried === null || carried.some((tag) => !unmask.includes(tag)))
+    return false;
+  return (
+    (await decideTags(authorizer, principal, [...carried])).masked.size === 0
+  );
+}
+
 /**
  * Those of these columns that may not leave, by the tags each carries now: one the
  * lineage step flags or that cannot be decided, one with a tag outside `unmask`, or one
@@ -35,13 +62,12 @@ export async function columnsStaying(
   unmask: readonly string[] = [],
 ): Promise<string[]> {
   const tags = await readSnapshot(pool, (db) => dimensionTags(db, columns));
-  if (tags === null) return [];
   // Null where the column stays whoever asks.
   const carried = columns.map((column) => {
-    const found = tags.get(column);
-    if (found === undefined || found.lineage !== undefined) return null;
-    const all = [...new Set([...found.tags, ...found.unfit])];
-    return all.some((tag) => !unmask.includes(tag)) ? null : all;
+    const all = carriedTags(tags, column);
+    return all === null || all.some((tag) => !unmask.includes(tag))
+      ? null
+      : all;
   });
   const { masked } = await decideTags(
     authorizer,
@@ -210,18 +236,22 @@ export async function heldOpens(
 type TableInputs = NonNullable<Sections[number]["blocks"][number]["table"]>;
 type Unmask = readonly string[];
 
+/** A column a row's value is read from: a dimension by its name, or a metric. */
+type Column = { by: string } | { dataset: string; metric: string };
+
+const columnKey = (column: Column) =>
+  JSON.stringify(
+    "by" in column ? [column.by] : [column.dataset, column.metric],
+  );
+
 /**
- * True where the column `ref` names may leave: a dimension as a part's `by`
- * does, a metric by the same rule on the tags it carries. A column that is not
- * one plain dimension or metric of the table never does.
+ * The columns of the table `ref` names, or none where it names no column or one
+ * that is not a plain dimension or metric, which never leaves.
  */
-async function columnMayLeave(
-  deps: RowDeps,
-  principal: Principal,
+function columnsNamed(
   { rows, columns }: TableInputs,
   ref: string,
-  unmask: Unmask,
-): Promise<boolean> {
+): readonly Column[] {
   // Every column of that name: the browser takes the first.
   const named = (Array.isArray(columns) ? columns : []).flatMap(
     (column): { dimension?: string; metric?: string; dataset?: string }[] => {
@@ -236,28 +266,48 @@ async function columnMayLeave(
         : [];
     },
   );
-  if (named.length === 0) return false;
-  for (const { dimension, metric, dataset } of named) {
+  const found = named.flatMap(({ dimension, metric, dataset }): Column[] => {
     if (dimension !== undefined) {
       // A bare name is a field of the rows' model.
       const by =
         dimension.includes(".") || typeof rows !== "string"
           ? dimension
           : `${rows.slice(0, rows.lastIndexOf(".") + 1)}${dimension}`;
-      if (!(await keysMayLeave(deps, principal, { by, unmask: [...unmask] })))
-        return false;
-      continue;
+      return [{ by }];
     }
-    if (metric === undefined || dataset === undefined) return false;
-    const tags = await readSnapshot(deps.pool, (db) =>
-      metricTags(db, dataset, metric),
-    );
-    if (tags === null || tags.some((tag) => !unmask.includes(tag)))
-      return false;
-    const { masked } = await decideTags(deps.authorizer, principal, [...tags]);
-    if (masked.size > 0) return false;
-  }
-  return true;
+    return metric === undefined || dataset === undefined
+      ? []
+      : [{ dataset, metric }];
+  });
+  return found.length === named.length ? found : [];
+}
+
+/**
+ * The tags each column carries now, each distinct one read once, all from one
+ * snapshot. Null for a column that never leaves.
+ */
+async function columnTags(
+  pool: ReadPool,
+  columns: readonly Column[],
+): Promise<ReadonlyMap<string, readonly string[] | null>> {
+  const distinct = [
+    ...new Map(columns.map((each) => [columnKey(each), each])).values(),
+  ];
+  if (distinct.length === 0) return new Map();
+  return readSnapshot(pool, async (db) => {
+    const found = new Map<string, readonly string[] | null>();
+    const names = distinct.flatMap((each) => ("by" in each ? [each.by] : []));
+    const read = names.length === 0 ? null : await dimensionTags(db, names);
+    // One after the other: a snapshot is one client, which runs one query at a time.
+    for (const column of distinct)
+      found.set(
+        columnKey(column),
+        "by" in column
+          ? carriedTags(read, column.by)
+          : await metricTags(db, column.dataset, column.metric),
+      );
+    return found;
+  });
 }
 
 /**
@@ -291,28 +341,61 @@ export async function heldFill(
   >[],
   sections: Sections,
 ): Promise<Sections> {
+  const unmaskOf = (action: string) => {
+    const offered = actions.find(({ name }) => name === action);
+    return offered && fillTags(offered);
+  };
+  const notChecked = (action: string | undefined, error: unknown) => {
+    deps.logger?.warn("what a row hands an action is not checked", {
+      ...(action !== undefined && { action }),
+      error: error instanceof Error ? error.message : "failed",
+    });
+  };
+  const asked = sections.flatMap(({ blocks }) =>
+    blocks.flatMap(({ table }) =>
+      table === undefined
+        ? []
+        : Object.entries(table.fill ?? {}).flatMap(([action, fields]) =>
+            unmaskOf(action) === undefined
+              ? []
+              : Object.values(fields).flatMap((ref) =>
+                  columnsNamed(table, ref),
+                ),
+          ),
+    ),
+  );
+  // Unread, no column is known to carry nothing, so none fills a field.
+  const tags = await columnTags(deps.pool, asked).catch((error: unknown) => {
+    notChecked(undefined, error);
+    return new Map<string, readonly string[] | null>();
+  });
+  const mayLeave = async (
+    table: TableInputs,
+    ref: string,
+    unmask: Unmask,
+  ): Promise<boolean> => {
+    const named = columnsNamed(table, ref);
+    for (const column of named) {
+      const carried = tags.get(columnKey(column)) ?? null;
+      if (!(await tagsMayLeave(deps.authorizer, principal, carried, unmask)))
+        return false;
+    }
+    return named.length > 0;
+  };
   const fillOf = async (table: TableInputs) =>
     Object.fromEntries(
       await Promise.all(
         Object.entries(table.fill ?? {}).map(async ([action, fields]) => {
-          const offered = actions.find(({ name }) => name === action);
-          const unmask = offered && fillTags(offered);
+          const unmask = unmaskOf(action);
           if (unmask === undefined) return [action, {}] as const;
           const kept = await Promise.all(
             Object.entries(fields).map(async ([field, ref]) => {
-              const may = await columnMayLeave(
-                deps,
-                principal,
-                table,
-                ref,
-                unmask,
-              ).catch((error: unknown) => {
-                deps.logger?.warn("what a row hands an action is not checked", {
-                  action,
-                  error: error instanceof Error ? error.message : "failed",
-                });
-                return false;
-              });
+              const may = await mayLeave(table, ref, unmask).catch(
+                (error: unknown) => {
+                  notChecked(action, error);
+                  return false;
+                },
+              );
               return may ? [[field, ref] as const] : [];
             }),
           );

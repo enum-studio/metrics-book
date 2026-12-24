@@ -42,7 +42,8 @@ import { createActionReleases } from "./action-release.js";
 import { HIDDEN_ROW } from "./action-sent.js";
 import { createActionService } from "./actions.js";
 import { createPageService } from "./pages.js";
-import { heldActions } from "./part-keys.js";
+import type { ReadPool } from "./catalog.js";
+import { heldActions, heldFill } from "./part-keys.js";
 import type { QueryService } from "./query.js";
 import { createRecordStore } from "./record-store.js";
 
@@ -644,6 +645,66 @@ describe("a column an action's fields start from", () => {
       });
     },
   );
+
+  /** Two tables of one page, both filling from the same two columns. */
+  const tagsReadThrough = async (connect: ReadPool["connect"]) => {
+    const table = {
+      rows: ENTITY,
+      columns: [NOTE, { metric: "order_value", dataset: "sales" }],
+      fill: { approve_order: fields, approve_tagged: fields },
+    };
+    const sections = await heldFill(
+      { pool: { connect }, authorizer, logger },
+      {
+        kind: "person",
+        id: "reader",
+        roles: ["buyer", "viewer"],
+        attributes: { markets: ["DK"] },
+        via: "browser",
+        client_id: null,
+      },
+      [approve, unmasked],
+      [{ blocks: [{ table }, { table }] }],
+    );
+    return sections.flatMap(({ blocks }) =>
+      blocks.map((block) => block.table?.fill),
+    );
+  };
+
+  it("reads each column's tags once per page answer, from one snapshot", async () => {
+    // With a tag in the catalog, the dimension's own tags are asked for.
+    await tagged(METRIC);
+    let snapshots = 0;
+    const dimensions: unknown[] = [];
+    const filledTwice = await tagsReadThrough(async () => {
+      snapshots += 1;
+      const client = await pool.connect();
+      return {
+        query: (text: string, values?: unknown[]) => {
+          if (text.includes("kind = 'dimension' and id = any"))
+            dimensions.push(values?.[0]);
+          return client.query(text, values);
+        },
+        release: (error?: Error) => {
+          client.release(error);
+        },
+      };
+    });
+    const left = { comment: NOTE };
+    expect(filledTwice).toEqual([
+      { approve_order: left, approve_tagged: left },
+      { approve_order: left, approve_tagged: left },
+    ]);
+    expect(snapshots).toBe(1);
+    expect(dimensions).toEqual([[NOTE_NODE]]);
+  });
+
+  it("fills nothing where the tags cannot be read", async () => {
+    const none = { approve_order: {}, approve_tagged: {} };
+    expect(
+      await tagsReadThrough(() => Promise.reject(new Error("no connection"))),
+    ).toEqual([none, none]);
+  });
 
   it("leaves a metric out while the catalog is behind the served run", async () => {
     await tagged(NOTE_NODE);
