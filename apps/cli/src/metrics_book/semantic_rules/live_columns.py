@@ -681,15 +681,27 @@ def key_problem(
         )
     key = keys[0] if keys else entity
     held = fields.get(full or "")
+    # The api leaves a hidden dimension out of what a table reads by, so a hidden
+    # primary key leaves the table keyed by `rows`, while a press is still read by it.
+    hidden = bool(keys) and fields[key].hidden
     # The table reads its rows' primary key, except where it is keyed by `rows`:
     # for a link by another name, splits, a breakdown or a name without its model.
     if (
         held is not None
         and held.owner == model
-        and (full == key or (keys and rows == full and not _keyed_by_rows(inputs)))
+        and (
+            full == key
+            or (keys and not hidden and rows == full and not _keyed_by_rows(inputs))
+        )
     ):
         return None
     what = f"the primary key of {model}" if keys else "as it has no primary key"
+    if hidden:
+        return (
+            f"{about}: the table's key must be {key}, {what}, which is hidden, so "
+            "no table reads by it",
+            f"Remove hidden: true from {key}, or remove {action} from actions",
+        )
     return (
         f"{about}: the table's key must be {key}, {what}",
         f"Set rows: {key}, or remove {action} from actions",

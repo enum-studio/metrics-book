@@ -537,6 +537,27 @@ def test_a_connections_action_is_offered_where_the_key_is_the_primary_key(
     assert refused(project) == []
 
 
+def test_a_hidden_primary_key_offers_it_on_no_other_dimension(project: Path) -> None:
+    model = project / "semantic/models/partners.aml"
+    model.write_text(
+        model.read_text().replace(
+            "dimension partner_id { type: 'text' primary_key: true }",
+            "dimension partner_id { type: 'text' primary_key: true hidden: true }",
+        )
+    )
+    write_connected(project, {"entity": NAMED}, NAMED)
+    [found] = refused(project)
+    assert "hidden" in str(found.rule)
+    assert found.suggestion == (
+        f"Remove hidden: true from {ENTITY}, or remove {HANDLED} from actions"
+    )
+
+
+def test_a_drawn_table_is_not_held_to_the_key(project: Path) -> None:
+    write_connected(project, {}, "partners.country", draw="bars")
+    assert refused(project) == []
+
+
 def refused_on(root: Path, key: str) -> None:
     [found] = refused(root)
     assert found.value == HANDLED

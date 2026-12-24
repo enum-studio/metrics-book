@@ -659,6 +659,9 @@ def check_pages(
         target, entity = action.get("target"), action.get("entity")
         if not isinstance(target, dict) or not isinstance(entity, str):
             return
+        # A drawn table has no row buttons: its script passes the key it chooses.
+        if "draw" in inputs:
+            return
         if "connection" not in target and "connections" not in target:
             return
         if problem := key_problem(
