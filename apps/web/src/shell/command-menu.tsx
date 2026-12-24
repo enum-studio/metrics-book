@@ -34,6 +34,7 @@ import { api, read } from "../api/client";
 import { treeQuery } from "../api/catalog";
 import { words as formulaWords } from "../catalog/formula/formula";
 import { splitMetricName } from "../catalog/metric/identity";
+import { blockLink, blockTarget } from "../search/block-link";
 import { brandQuery } from "./brand";
 import "./command-menu.css";
 import {
@@ -50,6 +51,8 @@ import { demoTheme, type ThemeChoice } from "./theme";
 
 const SEARCH_WAIT_MS = 150;
 const METRIC_LIMIT = 8;
+/** The charts and tables pages answer with: a few, above the pages themselves. */
+const BLOCK_ROWS = 3;
 /** Half for names, half for metrics, and more of one where the other has few. */
 const MENU_LIMIT = 2 * METRIC_LIMIT;
 const NOTICE_MS = 4000;
@@ -177,7 +180,7 @@ export const metricSearch = (q: string) =>
       ),
   });
 
-/** What ⌘K finds for `q`: partners, stores and the like by name, and metrics. */
+/** What ⌘K finds for `q`: partners, stores and the like by name, charts and tables on pages, and metrics. */
 const menuSearch = (q: string, kinds: string) =>
   queryOptions({
     queryKey: ["search", "command-menu", q, kinds],
@@ -268,6 +271,7 @@ function useRows(query: string, close: () => void): Found {
   const kinds = [
     ...(on("pages") ? ["entity"] : []),
     ...(on("catalog") ? ["metric"] : []),
+    ...(on("pages") ? ["block"] : []),
   ].join(",");
   const found = useQuery({
     ...menuSearch(searched, kinds),
@@ -504,9 +508,27 @@ function useRows(query: string, close: () => void): Found {
         }),
       };
     });
+  // Only a chart that holds enough of what was typed: the menu has no line
+  // that could say a weaker one is no answer.
+  const blockRows: Row[] = hits
+    .flatMap((hit) => {
+      const target = hit.strong === true ? blockTarget(hit) : undefined;
+      return target === undefined ? [] : [{ hit, target }];
+    })
+    .slice(0, BLOCK_ROWS)
+    .map(({ hit, target }) => ({
+      id: hit.id,
+      label: hit.name,
+      kind: hit.page?.title ?? "Chart",
+      icon: LayoutDashboard,
+      run: run(() => {
+        void navigate(blockLink(target));
+      }),
+    }));
   const trimmed = query.trim();
   const groups: Group[] = [
     { title: "By name", rows: nameRows },
+    { title: "On your pages", rows: blockRows },
     {
       title: "Pages",
       rows: goTo.filter((row) => matches(`${row.label} ${row.kind}`, words)),
