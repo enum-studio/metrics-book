@@ -464,14 +464,16 @@ it("requires the metric dataset for both attachment reads and action writes", as
           : [],
     },
   });
+  // Until the published row rules are this api's own, nobody can say whose the
+  // row is: it is refused, as "try again" and never as a no.
   await expect(
     scoped.run(scopedMember, randomUUID(), "annotate", target, false),
-  ).rejects.toMatchObject({ code: "action_not_found" });
+  ).rejects.toMatchObject({ code: "unavailable" });
   const restore = await publishRecordRowPolicy(owner, "sales", "a".repeat(64));
   onTestFinished(restore);
   await expect(
     permitted.run(member, randomUUID(), "annotate", target, false),
-  ).rejects.toMatchObject({ code: "action_not_found" });
+  ).rejects.toMatchObject({ code: "unavailable" });
   for (const denied of [
     { ...target, narrow: {} },
     { ...target, narrow: { "orders.country": "SE" } },
@@ -547,7 +549,7 @@ it("rechecks the stored entity key before editing a record under a row rule", as
       },
       false,
     ),
-  ).rejects.toMatchObject({ code: "action_not_found" });
+  ).rejects.toMatchObject({ code: "unavailable" });
   expect(queryDataset).toHaveBeenCalledOnce();
   expect(
     (await store.history("partner_note", note.record.id)).map(
