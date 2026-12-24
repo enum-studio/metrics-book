@@ -544,7 +544,7 @@ describe("the app's page", () => {
       shell.refuses = code;
       await vi.advanceTimersByTimeAsync(45_000);
       await until(() => methods().includes("DELETE"));
-      await settle();
+      await until(() => inJar() === undefined);
       expect(await drawn()).toBeUndefined();
       expect(asked).toBe(1);
       await vi.advanceTimersByTimeAsync(600_000);
@@ -691,7 +691,7 @@ describe("the app's page", () => {
           : app.session(asking);
       await vi.advanceTimersByTimeAsync(45_000);
       await until(() => methods().includes("DELETE"));
-      await settle();
+      await until(() => inJar() === undefined);
       expect(await drawn()).toBeUndefined();
       await vi.advanceTimersByTimeAsync(600_000);
       await settle();
@@ -737,7 +737,7 @@ describe("the app's page", () => {
     tell("ended");
     await until(() => methods().includes("DELETE"));
     slow.resolve(undefined);
-    await settle();
+    await until(() => inJar() === undefined && heard.mock.calls.length > 0);
     expect(heard).toHaveBeenCalledWith(true);
     expect(await drawn()).toBeUndefined();
     // It goes also when the page does at that moment.
@@ -753,7 +753,7 @@ describe("the app's page", () => {
     shell.refuses = "unauthorized";
     await vi.advanceTimersByTimeAsync(45_000);
     await until(() => asked === 2);
-    await settle();
+    await until(() => inJar() === undefined);
     expect(await drawn()).toBeUndefined();
   });
 
