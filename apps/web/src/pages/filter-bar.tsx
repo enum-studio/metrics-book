@@ -1072,11 +1072,12 @@ function StripEnd({ children }: { children: ReactNode }) {
           if (event.target === event.currentTarget) close();
         }}
         onClick={({ target, currentTarget }) => {
-          // The backdrop, or a link that goes elsewhere.
+          // The backdrop, a link that goes elsewhere, or an action of the page,
+          // whose panel takes this one's place.
           if (
             target === currentTarget ||
             (target instanceof Element &&
-              target.closest("a[href]:not([download])"))
+              target.closest("a[href]:not([download]), [data-start-action]"))
           )
             close();
         }}

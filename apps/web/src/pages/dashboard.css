@@ -404,6 +404,25 @@
   }
 }
 
+/* The page's own actions keep their words from 640: an icon says how to save or
+   export, and not what this page makes. A layout of icons alone still holds. */
+@media (width >= 640px) {
+  :is(.filter-actions, .page-actions):not([data-labels="icons"])
+    > [data-start-action]
+    > .button-words {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    clip-path: none;
+  }
+
+  :is(.filter-actions, .page-actions):not([data-labels="icons"])
+    > [data-start-action]
+    > .button-icon {
+    display: none;
+  }
+}
+
 /* The boxes around the bar's buttons (filter-bar.tsx, StripEnd) take no part
    in the bar from 640, where the menu is never open; a dialog's own colour
    would still reach the buttons. */
@@ -565,10 +584,16 @@
   [data-strip-menu][open] .filter-actions .mb-button {
     justify-content: flex-start;
     inline-size: 100%;
+    max-inline-size: none;
     min-block-size: calc(var(--space-6) * 2);
     padding-inline: var(--space-3);
     border-color: transparent;
     background: transparent;
+  }
+
+  /* One of many rows here, so the page's own action is not filled. */
+  [data-strip-menu][open] .filter-actions .mb-button.primary {
+    color: var(--mb-ink);
   }
 
   [data-strip-menu][open] .filter-actions :is(.button-words, .u-text) {

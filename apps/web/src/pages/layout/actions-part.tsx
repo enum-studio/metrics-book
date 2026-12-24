@@ -13,7 +13,7 @@ import { movable } from "./typing";
 
 /**
  * The layout's actions part: Save and the usage chip, Add to your space on a
- * fill page, Set up alert, and Export. A row that places one button by its own
+ * fill page, Set up alert, Export, and the page's own actions. A row that places one button by its own
  * name draws the part with that `member` alone.
  */
 export function ActionsPart({
@@ -23,6 +23,7 @@ export function ActionsPart({
   named,
   questions,
   added,
+  own,
   live,
   waiting,
   signedIn,
@@ -44,6 +45,8 @@ export function ActionsPart({
   questions: "below" | "sheet";
   /** Add to your space, for the block that fills the window. */
   added?: ReactNode;
+  /** The page's own actions, where this box is the one that holds them. */
+  own?: ReactNode;
   /** The page on screen: an export and Present set no alert. */
   live: boolean;
   /** A filter the page needs is open. */
@@ -111,6 +114,7 @@ export function ActionsPart({
           present={present}
         />
       )}
+      {own}
     </div>
   );
 }

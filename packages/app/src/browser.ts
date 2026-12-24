@@ -166,8 +166,33 @@ export type SendStatus = "pending" | "sending" | "done" | "failed" | "unknown";
 export type ActionRan =
   { id: string; status: SendStatus } | { id?: never; status: "done" };
 
+/** A value an action gives back: a text, a number, a yes or no, a day, an address or a table. */
+export type SentValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly Readonly<Record<string, string | number | boolean | null>>[];
+
 /** Where a send stands. */
-export type SentStatus = { id: string; action: string; status: SendStatus };
+export type SentStatus = {
+  id: string;
+  action: string;
+  status: SendStatus;
+  /**
+   * What a send that is done gave back, by the names in the action's file, for 24
+   * hours. Left out where the action gives nothing back, where only a part of it
+   * was done or nobody can tell, and after that time.
+   */
+  result?: Readonly<Record<string, SentValue>>;
+  /** Columns of a table in `result` whose values arrive masked, and by which policy tag. */
+  masked?: readonly {
+    result: string;
+    column: string;
+    tag: string;
+    mask: string;
+  }[];
+};
 
 export type MetricsBook = {
   /** What the page opens with. Refuses with `not_framed` when it stands alone. */
@@ -223,7 +248,10 @@ export type MetricsBook = {
     name: string,
     what: { key: string; fields?: Readonly<Record<string, unknown>> },
   ): Promise<ActionRan>;
-  /** Where a send stands, by the id `action` answered. Ask every few seconds. */
+  /**
+   * Where a send stands, by the id `action` answered, and what it gave back once
+   * it is done. Ask every few seconds until then.
+   */
   sent(id: string): Promise<SentStatus>;
   /**
    * The signed statement of the person, for one call to the app's server. It

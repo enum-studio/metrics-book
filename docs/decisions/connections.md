@@ -6,8 +6,7 @@ job later, or fetch a file for a row.
 **Built:** credentials and signing in for a token (below), `GET`, `DELETE` and
 `{entity_key}` in a path, what an action does, handlers with several connections, and
 results, through the API, the sender and `mb` (below). **Not built:** `again` and
-`action.state`; files; saved records; and the screens that start an action from nothing or
-show its result. Without a handler an action sends one fixed JSON body, and gets back
+`action.state`; files; and saved records. Without a handler an action sends one fixed JSON body, and gets back
 whether it was accepted and the one table its `result` declares.
 
 **The connection says what may be called. A handler says how.** A handler is a
@@ -179,8 +178,9 @@ that row.
 
 The person who asked gets them with the send's status, over the API and in
 `mb actions status`. A column with a policy tag is masked or left out as in a read,
-decided when it is asked for. Not built: showing them in the table's drawer and
-giving them to an HTML app (`mb.sent(send_id)`).
+decided when it is asked for. The action's panel and the page Sent show them. The page of
+an app reads those of its own listed actions with `mb.sent(send_id)`, with every tagged
+column masked, since it is another origin.
 
 ## One press sends once
 
@@ -574,7 +574,7 @@ steps, continuing after a failure and the row's own columns.
 
 1. Credentials, handlers, the sender and action tests. Built.
 2. Results, files and saved records. Results are built.
-3. The screens and `mb.sent`.
+3. The screens and `mb.sent`. Built.
 4. An actions lane of their own, so a person waiting for a label is not queued
    behind a sync.
 

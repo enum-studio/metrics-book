@@ -110,6 +110,7 @@ import { withTableSplit } from "../../filters";
 import { against, Change } from "./change";
 import { dateWords } from "../../../shell/dates";
 import { ActionDrawer } from "../records/action-drawer";
+import { useStartActions } from "../records/start-actions";
 import { useSendWatch } from "./send-watch";
 import {
   type Action,
@@ -206,6 +207,11 @@ export default function Table(given: BlockProps) {
   );
   // Here, above every state the table can stand in, so none drops a send.
   const sends = useSendWatch();
+  const pictured = usePicturedViews("table") !== undefined;
+  const starts = useStartActions({
+    names: pictured ? undefined : given.inputs.actions,
+    actions: usePageDefinition()?.actions,
+  });
   return (
     <ChosenRead {...read}>
       <SplitTable
@@ -214,8 +220,10 @@ export default function Table(given: BlockProps) {
         splits={split.splits}
         choose={split.choose}
         onSent={sends.watch}
+        starts={starts.buttons}
       />
       {sends.watched}
+      {starts.panel}
     </ChosenRead>
   );
 }
@@ -224,10 +232,13 @@ function SplitTable({
   splits,
   choose,
   onSent,
+  starts,
   ...asked
 }: BlockProps &
   Pick<ReturnType<typeof useTableSplit>, "splits" | "choose"> & {
     onSent: (sendId: string) => void;
+    /** The buttons of what starts from nothing, at the right over the rows. */
+    starts: ReactNode;
   }) {
   const { parameter, place } = asked;
   // A script that listens (mb.onData) keeps the table's controls and notes
@@ -538,11 +549,21 @@ function SplitTable({
   const without = (state: ReactNode, height?: number, reach = around) => (
     <LargeBlock {...frame}>
       {(whole) =>
-        buttons === null || !reach ? (
+        (buttons === null || !reach) && (whole || starts === null) ? (
           state
         ) : (
           <div className="space-y-3" style={{ minHeight: height }}>
-            <div data-table-toolbar={!whole || undefined}>{buttons}</div>
+            <div
+              data-table-toolbar={!whole || undefined}
+              className="flex flex-wrap items-center gap-3"
+            >
+              {reach && buttons}
+              {!whole && starts !== null && (
+                <div className="ml-auto flex min-w-0 flex-wrap justify-end gap-2">
+                  {starts}
+                </div>
+              )}
+            </div>
             {state}
           </div>
         )
@@ -2423,7 +2444,7 @@ function SplitTable({
               )}
             </>,
           )}
-          <div className="ml-auto flex items-center gap-2 empty:hidden">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden">
             {drawing !== null && <BlockReach />}
             {refusal !== false ? null : !csv ? (
               <DownloadCsv />
@@ -2447,6 +2468,11 @@ function SplitTable({
                 <BlockToolsHint />
                 <LargeViewButton large={large} />
               </>
+            )}
+            {!whole && starts !== null && (
+              <div className="flex min-w-0 flex-wrap justify-end gap-2">
+                {starts}
+              </div>
             )}
           </div>
         </div>

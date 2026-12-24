@@ -875,7 +875,7 @@ vocabulary:
 
 | Call | What it does | In an HTML app today |
 |---|---|---|
-| `mb.action`, `mb.actions`, `mb.sent` | run a listed action, list those allowed, follow one this app started | yes, except `mb.sent`, which D6 brings |
+| `mb.action`, `mb.actions`, `mb.sent` | run a listed action, list those allowed, follow one this app started and read what it gave back | yes, except `mb.sent`, which D6 brings |
 | `mb.records`, `mb.recordList` | read the listed record types | yes |
 | `mb.open` | open a listed page, or another app's `opens` entry, by name and key | pages |
 | `mb.format`, `mb.change`, `mb.metricName` | the words, colours and card of a metric in one of its reads | in a drawn block |
