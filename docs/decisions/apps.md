@@ -162,7 +162,9 @@ accepts is checked and not run.
 - **It is asked at each use and kept nowhere,** so it holds from the next request on. A token
   given before lives out its minute. Without an answer from Postgres nothing is signed.
 - **The frame's address stays in the page's policy.** The web app decides to show the pause, and
-  a frame without a token shows nothing of ours.
+  a frame without a token shows nothing of ours. An open page is told by nobody, so the shell
+  reads the menu before it answers `records`, `open` or `action`. It asks for no token there,
+  as each one writes an audit row.
 - **Its service account keeps its other rights.** A pause stops the app's own routes. The metrics
   it may query as any service account are stopped by revoking its key.
 - **`mb connections test`, `mb actions can` and `mb apps verify` still run.** A person runs them
