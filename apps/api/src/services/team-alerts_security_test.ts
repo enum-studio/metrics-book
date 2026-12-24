@@ -1,3 +1,4 @@
+import { withheld as ceiling } from "../../test/assistant-ceiling.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import { randomUUID } from "node:crypto";
@@ -1648,5 +1649,138 @@ it("says nothing about the checks of an alert it withholds", async () => {
       "delete from team_alert_editor where role='finance' and user_id=$1",
       [open.id],
     );
+  }
+});
+
+/** The same person through mb, which the ceiling is asked about. */
+const throughMb = (person: Principal): Principal => ({
+  ...person,
+  via: "api",
+  client_id: "mb-cli",
+  connection: {
+    kind: "oauth",
+    id: "mb-cli",
+    sessionId:
+      person.connection?.kind === "session" ? person.connection.id : "s-1",
+    issuedAt: Date.now(),
+    expiresAt: Date.now() + 3_600_000,
+  },
+});
+
+it("leaves an assistant out only what the ceiling takes from it, in every list of alerts", async () => {
+  const editor = people.editor?.principal;
+  if (!editor) throw new Error("Missing fixture person");
+  const assistant = throughMb(editor);
+  const lower = startCerbosPolicy({
+    "assistant.yaml": ceiling(
+      'R.attr.kind == "dataset" && R.attr.name == "team_sales"',
+    ),
+  });
+  onTestFinished(() => {
+    lower.close();
+  });
+  const narrowed = createAuthorizer(lower.url);
+  const limiter = {
+    reserve: () => Promise.resolve({ allowed: true as const }),
+  };
+  const lists = (by: Authorizer, names = deps.datasets) => {
+    const with_ = { ...deps, authorizer: by, datasets: names };
+    const team = createTeamAlerts(with_);
+    const personal = createPersonalAlerts({
+      ...with_,
+      available: ["inbox"],
+      limiter,
+    });
+    const settings = createNotificationSettings(pool, audit, ["inbox"], {
+      rules: [],
+      gitSha: "test",
+      datasets: names,
+      catalog,
+      authorizer: by,
+    });
+    return {
+      team,
+      personal,
+      read: async (who: Principal, id: string, own: string) => {
+        const listed = await team.list(who, randomUUID());
+        const history = await team.history(who, randomUUID(), "finance", id);
+        const mine = await personal.list(who, randomUUID());
+        const shown = await settings.get(who, randomUUID());
+        const teamRule = `team_${id.replaceAll("-", "")}`;
+        return {
+          team: listed.team_alerts.filter((each) => each.id === id).length,
+          history: history.history.length,
+          personal: mine.alerts.filter((each) => each.id === own).length,
+          settings: shown.rules.filter(
+            ({ name }) =>
+              name === teamRule ||
+              name === `personal_${own.replaceAll("-", "")}`,
+          ).length,
+        };
+      },
+    };
+  };
+  const shipped = lists(authorizer);
+  const made = await shipped.team.change(
+    editor,
+    randomUUID(),
+    "finance",
+    null,
+    body,
+    "create",
+  );
+  const rule = z.object({ alert: teamAlertShape }).parse(made).alert;
+  const own = await shipped.personal.create(editor, randomUUID(), {
+    label: "Mine",
+    metric: "team_sales.sales",
+    when: { below: 100 },
+    grain: "day",
+    severity: "warning",
+  });
+  onTestFinished(async () => {
+    await migrator.query("delete from team_alert_rule where id=$1", [rule.id]);
+    await migrator.query("delete from personal_alert_rule where id=$1", [
+      own.id,
+    ]);
+  });
+  const all = { team: 1, history: 1, personal: 1, settings: 2 };
+  expect(await shipped.read(editor, rule.id, own.id)).toEqual(all);
+  expect(await shipped.read(assistant, rule.id, own.id)).toEqual(all);
+  const under = lists(narrowed);
+  expect(await under.read(editor, rule.id, own.id)).toEqual(all);
+  expect(await under.read(assistant, rule.id, own.id)).toEqual({
+    team: 0,
+    history: 0,
+    personal: 0,
+    settings: 0,
+  });
+  // A dataset that is gone is withheld from the person too: nothing is taken, so
+  // their assistant reads the rule blanked, as they do, and may still pause it.
+  const gone = {
+    names: (): string[] => [],
+    attributes: () => Promise.resolve(null),
+  } as unknown as typeof datasets;
+  for (const by of [authorizer, narrowed]) {
+    const without = lists(by, gone).team;
+    for (const who of [editor, assistant]) {
+      const listed = await without.list(who, randomUUID());
+      expect(
+        listed.team_alerts.find((each) => each.id === rule.id),
+      ).toMatchObject({ withheld: true, metric: null });
+      expect(
+        (await without.history(who, randomUUID(), "finance", rule.id)).history,
+      ).toMatchObject([{ withheld: true }]);
+    }
+    await expect(
+      without.change(
+        assistant,
+        randomUUID(),
+        "finance",
+        rule.id,
+        { revision: rule.revision, enabled: false },
+        "update",
+        true,
+      ),
+    ).resolves.toMatchObject({ applied: false });
   }
 });

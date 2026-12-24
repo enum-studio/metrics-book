@@ -19,6 +19,7 @@ import {
   pool,
   signIn,
 } from "../../test/service-account.js";
+import { tagWithheld } from "../../test/assistant-ceiling.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { roleUrl } from "../../test/database.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
@@ -131,6 +132,7 @@ const tagMetric = () =>
 function queryService(
   inner: SemanticEngine = engine,
   limiter = createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+  decider: Authorizer = authorizer,
 ) {
   return createQueryService({
     ui: DEFAULT_UI,
@@ -142,7 +144,7 @@ function queryService(
       rowRules: () => [],
       rowJoins: () => [],
     },
-    authorizer,
+    authorizer: decider,
     audit: fixture.audit,
     engine: inner,
     limiter,
@@ -155,6 +157,7 @@ function alerts(
   rules: readonly CatalogAlertRule[],
   inner?: SemanticEngine,
   queries = queryService(inner),
+  decider: Authorizer = authorizer,
 ) {
   return createAlertService({
     pool,
@@ -163,7 +166,7 @@ function alerts(
     datasets: fixture.datasets,
     now: () => NOW,
     audit: fixture.audit,
-    authorizer,
+    authorizer: decider,
     queries,
     catalog: fixture.catalog,
   });
@@ -579,8 +582,10 @@ function checks(
   rules: readonly CatalogAlertRule[],
   decider: Authorizer = authorizer,
   service: ReturnType<typeof alerts> = alerts(rules),
+  queries?: ReturnType<typeof queryService>,
 ) {
   return createAlertChecks({
+    ...(queries && { queries }),
     ui: DEFAULT_UI,
     gitSha: "test",
     pool,
@@ -1287,4 +1292,109 @@ describe("the admin alert test", () => {
       project.close();
     }
   });
+});
+
+describe("an assistant under a ceiling that withholds a tag", () => {
+  const person = (id: string, roles: string[]): Principal => ({
+    ...signedIn(id, roles),
+    connection: { kind: "session", id: "s-1" },
+  });
+  /** The same person through mb. */
+  const theirs = (id: string, roles: string[]): Principal => ({
+    ...signedIn(id, roles),
+    via: "api",
+    client_id: "mb-cli",
+    connection: {
+      kind: "oauth",
+      id: "mb-cli",
+      sessionId: "s-1",
+      issuedAt: Date.now(),
+      expiresAt: Date.now() + 3_600_000,
+    },
+  });
+  const testers =
+    "    - actions: [test_alerts]\n      effect: EFFECT_ALLOW\n      roles: [alert_tester]\n";
+
+  it.each([
+    { ceiling: "shipped", rules: {}, taken: false },
+    {
+      ceiling: "narrowed",
+      rules: { "assistant.yaml": tagWithheld("fin") },
+      taken: true,
+    },
+  ])(
+    "leaves out of the inbox, GET /alerts and the alert test what the $ceiling ceiling takes, and nothing more",
+    async ({ rules, taken }) => {
+      const project = startCerbosPolicy({ ...rules, "admin.yaml": testers });
+      try {
+        const decider = createAuthorizer(project.url);
+        const queries = queryService(engine, undefined, decider);
+        const service = alerts([total], engine, queries, decider);
+        await tagMetric();
+        const owner = await identity(["viewer", "fin_reader"]);
+        const follower = await identity(["viewer"]);
+        await notify(owner.email, follower.id);
+        const checking = checks([total], decider, service, queries);
+        await enqueue();
+        await checking.drain();
+        const inbox = createNotifications(pool, {
+          ui: DEFAULT_UI,
+          gitSha: "test",
+          authorizer: decider,
+          datasets,
+          audit: fixture.audit,
+          assistant: { pool, queries },
+        });
+        const read = async (who: Principal) => ({
+          listed: (await inbox.list(who, false)).notifications.length,
+          counted: (await inbox.count(who)).unread_count,
+        });
+        const unread = async (id: string) =>
+          (
+            await pool.query<{ count: number }>(
+              "select count(*)::int as count from notification where recipient_user_id=$1 and read_at is null",
+              [id],
+            )
+          ).rows[0]?.count;
+        const roles = ["viewer", "fin_reader"];
+        const mine = await read(person(owner.id, roles));
+        expect(mine.listed).toBeGreaterThan(0);
+        expect(mine.counted).toBeGreaterThan(0);
+        expect(await read(theirs(owner.id, roles))).toEqual(
+          taken ? { listed: 0, counted: 0 } : mine,
+        );
+        // What the person may not see either, their assistant reads as they do.
+        const without = await read(person(follower.id, ["viewer"]));
+        expect(without.listed).toBeGreaterThan(0);
+        expect(await read(theirs(follower.id, ["viewer"]))).toEqual(without);
+
+        const told = async (who: Principal) =>
+          (await service.evaluate(who, [total.name])).length;
+        expect(await told(person(owner.id, roles))).toBe(1);
+        expect(await told(theirs(owner.id, roles))).toBe(taken ? 0 : 1);
+
+        const tested = checking.test(
+          theirs(owner.id, [...roles, "alert_tester"]),
+          randomUUID(),
+          total.name,
+        );
+        if (taken)
+          await expect(tested).rejects.toMatchObject({ code: "not_found" });
+        else await expect(tested).resolves.toBeDefined();
+
+        const before = await unread(owner.id);
+        const [first] = (await inbox.list(person(owner.id, roles), false))
+          .notifications;
+        if (taken)
+          await expect(
+            inbox.read(theirs(owner.id, roles), first?.id ?? "", randomUUID()),
+          ).rejects.toMatchObject({ code: "not_found" });
+        await inbox.readAll(theirs(owner.id, roles), randomUUID());
+        expect(await unread(owner.id)).toBe(taken ? before : 0);
+      } finally {
+        project.close();
+      }
+    },
+    180_000,
+  );
 });
