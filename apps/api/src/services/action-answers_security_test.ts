@@ -1581,7 +1581,8 @@ describe("decide.js answers as the route does", () => {
   }, 300_000);
 
   it("for an action for everyone, one without a policy, and a service account", async () => {
-    const nobody = { roles: [], attributes: {} };
+    // Whoever is signed in holds a role, and this one opens nothing.
+    const nobody = { roles: ["no_permissions"], attributes: {} };
     const account = await withApiKeys(manager());
     const { key: secret } = await account.make();
     const keyed = appOf(deals(), account.built.auth);
