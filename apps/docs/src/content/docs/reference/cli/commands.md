@@ -1042,7 +1042,7 @@ mb actions run add_note --entity-key P1 --field text=Called --json
 
 ### `mb actions sent`
 
-List what you sent through actions on a connection or a handler, newest first.
+List what you sent through actions on a connection, a handler or an app.
 
 **Usage**
 

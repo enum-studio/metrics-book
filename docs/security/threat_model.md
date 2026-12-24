@@ -15419,8 +15419,17 @@ deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migra
 
 Residual risks:
 
-- A token given just before the pause works at the app for the rest of its minute, and what the
-  app does with its own sessions is its own.
+- A token given just before the pause works at the app for the rest of its life, at most 60
+  seconds (`APP_TOKEN_SECONDS`), and for up to 30 more where the app allows that much clock
+  leeway. What the app does with its own sessions is its own.
+- A page open at the pause. The shell takes the frame away when a token or a read is refused
+  with `apps.paused`, and reads the menu before it answers `records`, `open` or `action`, for an
+  action again after the person confirms. So nothing of the project is read, opened or sent
+  through the shell after the pause. Calls that do not read the menu (`sent`, `can`, `title`,
+  `path`, `notice`, `unsaved`) are answered until the shell learns of it, `sent` with where the
+  person's own send stands. A page that makes no call which tells the shell can stay on screen
+  until the tab reads its menu again. It can talk to its own backend on Metrics Book's word for
+  at most one token's life, 60 seconds.
 - A send already on its way is not stopped. A handler's further connection that is paused in the
   moment between the sender's check and the take is still called by that one run.
 - A sender that is taken over holds the secrets of its connections and could call them without the

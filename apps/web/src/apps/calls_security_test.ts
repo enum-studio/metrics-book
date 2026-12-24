@@ -49,6 +49,12 @@ function calls({ arrived = true } = {}) {
     onRefused: vi.fn(),
     confirm: vi.fn(() => Promise.resolve(true)),
   };
+  // The menu still has the app; page.test.tsx drives the real one.
+  const gate = {
+    signal: new AbortController().signal,
+    stop: vi.fn(),
+    check: () => Promise.resolve(),
+  };
   const made = appCalls({
     app: {
       name: "purchasing",
@@ -62,6 +68,7 @@ function calls({ arrived = true } = {}) {
     permissions: () => ["see_orders"],
     arrived: () => arrived,
     token: () => "token",
+    gate,
     ...heard,
   });
   const run = (name: string, args?: unknown) =>
@@ -70,7 +77,7 @@ function calls({ arrived = true } = {}) {
       if (call === undefined) throw new Error(`No call ${name}`);
       resolve(call(args, signal));
     });
-  return { ...heard, made, run };
+  return { ...heard, gate, made, run };
 }
 
 const refused = (code: string) => expect.objectContaining({ code }) as Error;
@@ -301,6 +308,21 @@ it("writes out the marks that would hide or reorder what a person confirms", () 
   expect(spelled("a\u202eb\u200bc\u0000")).toBe("a<U+202E>b<U+200B>c<U+0000>");
   expect(spelled("one\ntwo")).toBe("one<U+000A>two");
   expect(spelled("one\ntwo", true)).toBe("one\ntwo");
+});
+
+it.each([
+  ["a soft hyphen", "\u00ad", "<U+00AD>"],
+  ["a Mongolian vowel separator", "\u180e", "<U+180E>"],
+  ["a zero width non joiner", "\u200c", "<U+200C>"],
+  ["a zero width joiner", "\u200d", "<U+200D>"],
+  ["a Hangul filler", "\u3164", "<U+3164>"],
+  ["a variation selector", "\ufe0f", "<U+FE0F>"],
+  ["a supplementary variation selector", "\u{e0100}", "<U+E0100>"],
+  ["a tag character", "\u{e0041}", "<U+E0041>"],
+  ["a right-to-left mark", "\u200f", "<U+200F>"],
+  ["a right-to-left isolate", "\u2067", "<U+2067>"],
+])("writes out %s, which draws nothing", (_, mark, written) => {
+  expect(spelled(`a${mark}b`)).toBe(`a${written}b`);
 });
 
 it("says a record write is done", async () => {
@@ -560,4 +582,23 @@ it.each([
   const { call, onFailure } = token();
   await expect(call(undefined, signal)).rejects.toEqual(refused("app_changed"));
   expect(onFailure).toHaveBeenCalledWith(what);
+});
+
+it("stops the app when a read is refused for its pause, and for nothing else", async () => {
+  const refuse = (code: string) =>
+    vi
+      .spyOn(api, "POST")
+      .mockRejectedValue(new ApiError(409, code, "Refused."));
+  const other = calls();
+  refuse("app_changed");
+  await expect(other.run("read", { read: "stock" })).rejects.toEqual(
+    refused("app_changed"),
+  );
+  expect(other.gate.stop).not.toHaveBeenCalled();
+  const paused = calls();
+  refuse("apps.paused");
+  await expect(paused.run("read", { read: "stock" })).rejects.toEqual(
+    refused("apps.paused"),
+  );
+  expect(paused.gate.stop).toHaveBeenCalledWith("paused");
 });

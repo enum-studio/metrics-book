@@ -21,12 +21,15 @@ import { api, ApiError, read } from "../../../api/client";
 import { onReader } from "../../../api/reader";
 import { refreshMenu } from "../../../api/stale-menu";
 import { drawableOrigin } from "../../../apps/address";
+import { answeredFor } from "../../../apps/calls";
 import { BridgedIframe, Later, useBridgedFrame } from "../../../apps/frame";
+import { APP_PAUSED, appGate, type Stopped } from "../../../apps/gate";
 import { pastArrival } from "../../../reports/calls";
 import { announce } from "../../../shell/announce";
 import { useVacant } from "../../../shell/states";
 import { shownTheme } from "../../../shell/theme";
 import { PreviewIdentity } from "../../preview-context";
+import { shellQuery } from "../../data";
 import { usePdfLayout, usePrintMode } from "../../print-mode";
 import { usePageDefinition } from "../records/data";
 import type { BlockProps } from "../types";
@@ -117,16 +120,35 @@ function Shown(props: { view: LiveView; address: string; height: number }) {
   const me = useQuery({ ...accountQueryReference, enabled: false });
   // The shell asks whom the browser views as; a block only reads its answer.
   const viewing = useQuery({ ...viewingQueryReference, enabled: false }).data;
+  // The menu as this tab holds it, and what this view has learnt since.
+  const menu = useQuery({ ...shellQuery, enabled: false }).data;
+  const [stopped, setStopped] = useState<Stopped>();
   if (me.data !== undefined && me.data.kind !== "person") return null;
   if (viewing !== undefined && viewing !== null) return null;
   const person = viewing === null ? me.data?.id : undefined;
+  const paused =
+    stopped === "paused" ||
+    menu?.apps?.find(({ name }) => name === props.view.app)?.paused !==
+      undefined;
+  // Left out, as a view the person may not see is: trying again changes nothing.
+  if (paused || stopped === "gone")
+    return said(
+      paused
+        ? `A view from ${props.view.label} is left out: its app is paused.`
+        : `A view from ${props.view.label} is left out: you can no longer open its app.`,
+    );
   return (
     <div className="min-w-0">
       <h3 className="mb-2 font-medium text-ink">
         {props.view.label}{" "}
         <span className="text-meta font-normal text-ink-muted">live</span>
       </h3>
-      <ViewBox key={person ?? ""} person={person} {...props} />
+      <ViewBox
+        key={person ?? ""}
+        person={person}
+        onStop={setStopped}
+        {...props}
+      />
     </div>
   );
 }
@@ -159,11 +181,13 @@ function ViewBox({
   address,
   height,
   person,
+  onStop,
 }: {
   view: LiveView;
   address: string;
   height: number;
   person: string | undefined;
+  onStop: (why: Stopped) => void;
 }) {
   const client = useQueryClient();
   const { box, near } = useNear();
@@ -214,6 +238,10 @@ function ViewBox({
   });
   const refused = granted.error instanceof ApiError ? granted.error : null;
   const stale = refused !== null && [403, 404, 409].includes(refused.status);
+  const pausedNow = refused?.kind === APP_PAUSED;
+  useEffect(() => {
+    if (pausedNow) onStop("paused");
+  }, [pausedNow, onStop]);
   // The page's account of this reader is old: it is read again.
   useEffect(() => {
     if (!stale) return;
@@ -237,6 +265,7 @@ function ViewBox({
           person={person}
           onHeight={setAsked}
           onRetry={retry}
+          onStop={onStop}
         />
       )}
       {shown && granted.isPending && (
@@ -270,12 +299,14 @@ function ViewFrame({
   person,
   onHeight,
   onRetry,
+  onStop,
 }: {
   view: LiveView;
   address: string;
   person: string;
   onHeight: (height: number) => void;
   onRetry: () => void;
+  onStop: (why: Stopped) => void;
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -283,13 +314,18 @@ function ViewFrame({
   const [src] = useState(() => view.origin + address);
   // What the policy's one reload for this origin is remembered by.
   const [app] = useState(() => ({ origin: view.origin, version: "view" }));
-  const latest = useRef({ navigate, onHeight });
+  const latest = useRef({ navigate, onHeight, onStop });
   useLayoutEffect(() => {
-    latest.current = { navigate, onHeight };
+    latest.current = { navigate, onHeight, onStop };
   });
 
   const channel = useBridgedFrame(app, () => {
     let stale = false;
+    const gate = appGate(view.app, answeredFor(person), (why) => {
+      channel.bridge.current?.close();
+      latest.current.onStop(why);
+      void refreshMenu(client);
+    });
     return {
       hello: () => ({
         theme: shownTheme(),
@@ -301,6 +337,7 @@ function ViewFrame({
       calls: viewCalls({
         view,
         person,
+        gate,
         focused: () => document.activeElement === channel.frame.current,
         arrived: pastArrival(),
         onOpen: (page) => {

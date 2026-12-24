@@ -192,6 +192,9 @@ PROJECT_RESERVED_NAMES = (
     "REPORT_PREVIEW_API_URL",
     "REPORT_PREVIEW_ASSETS_URI",
     "KIT_PREVIEW_URI",
+    # The dev overlay's mark, and how a feed's table is replaced.
+    "MB_DEV_STACK",
+    "DESTINATION__REPLACE_STRATEGY",
     "KIT_PREVIEW_SCRIPT_SECONDS",
     "PLAYWRIGHT_BROWSERS_PATH",
     "GATUS_URL",
