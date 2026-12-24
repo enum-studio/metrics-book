@@ -218,7 +218,8 @@ def load_packages(
         packages = (
             [] if records_only is not None else find_packages(root / PIPELINES_FOLDER)
         )
-        feeds = records_only is None and bool(apps_with_feeds(root))
+        # A load of named sources touches those alone, so it makes no table for a feed.
+        feeds = records_only is None and sources is None and bool(apps_with_feeds(root))
         validate_pipeline_packages(packages)
         if "records" in packages:
             raise PipelineError("pipelines.reserved_name: rename pipelines/records")

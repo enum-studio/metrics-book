@@ -22,6 +22,7 @@ from metrics_book.output.refusal import RefusalError
 from metrics_book.project import load_project
 from metrics_book_runner.context import JobContext, StepFailed
 from metrics_book_runner.jobs import find_job
+from metrics_book_runner.jobs import load as load_job
 from metrics_book_runner.jobs.load import load_in_child, span_ms
 
 SAMPLE_ECOMMERCE = REPOSITORY / "templates/ecommerce/sample_data/sample_ecommerce"
@@ -436,9 +437,16 @@ def test_a_project_with_no_pipeline_packages_loads_nothing(
     assert steps(loader) == []
 
 
+def refuses_feed_tables(*_: object) -> None:
+    pytest.fail("a load of named sources made a table for a feed")
+
+
 def test_a_load_of_named_sources_leaves_the_others_as_they_were(
-    loader: JobContext, target: Target
+    loader: JobContext, target: Target, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # An app with feeds: a table of a feed is a matter of a load of every source.
+    monkeypatch.setattr(load_job, "apps_with_feeds", lambda root: ("an app",))
+    monkeypatch.setattr(load_job, "ensure_feed_tables", refuses_feed_tables)
     write_package(loader.project.root, "broken", BROKEN_SOURCE)
     shop_says(loader, SHOP_ROWS)
     loader.args = {"sources": ["shop"]}
