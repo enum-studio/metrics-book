@@ -270,6 +270,8 @@ export const openApiApp = createApp({
     change: notCalled,
     list: notCalled,
     passwordLink: notCalled,
+    pauses: notCalled,
+    setPaused: notCalled,
   },
   metricOwners: {
     list: notCalled,
@@ -512,6 +514,8 @@ export const contractDependencies = {
     change: invalidInput,
     list: invalidInput,
     passwordLink: invalidInput,
+    pauses: invalidInput,
+    setPaused: invalidInput,
   },
   metricOwners: {
     list: invalidInput,

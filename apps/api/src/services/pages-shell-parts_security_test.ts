@@ -102,10 +102,13 @@ function service({
   const pageService = createPageService({
     pages,
     pool: {
-      query: () =>
-        sent === undefined
-          ? Promise.reject(new Error("no query expected"))
-          : Promise.resolve({ rows: [{ sent }] }),
+      query: (sql: string) =>
+        // The one question a person with an app asks besides: is it paused.
+        sql.includes(" from paused ")
+          ? Promise.resolve({ rows: [] })
+          : sent === undefined
+            ? Promise.reject(new Error("no query expected"))
+            : Promise.resolve({ rows: [{ sent }] }),
     },
     authorizer,
     catalog: {

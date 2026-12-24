@@ -433,6 +433,7 @@ const UNMOUNTED: string[] = [
   "get_warehouse_resources",
   "list_access_assignments",
   "list_access_invitations",
+  "list_access_pauses",
   "list_action_sends",
   "list_alert_editors",
   "list_alert_recipients",

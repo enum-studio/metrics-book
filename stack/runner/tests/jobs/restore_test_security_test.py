@@ -545,6 +545,7 @@ def test_current_access_schema_passes_the_trusted_restore_inventory(
         b"access_refusal",
         b"access_apply",
         b"access_read",
+        b"access_pause",
         b"access_admit_person",
         b"access_preview",
         b"curation_valid_heading",
@@ -611,6 +612,7 @@ def test_current_access_schema_passes_the_trusted_restore_inventory(
         b"action_send",
         b"action_send_grant",
         b"app_work",
+        b"paused",
         b"delivery_configuration",
     ):
         assert b"TABLE public " + table + b" migrator" in selected

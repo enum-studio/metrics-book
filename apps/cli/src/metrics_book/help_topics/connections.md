@@ -134,6 +134,26 @@ when left out and at most 3600. The core sets `iat` and `exp`, and `{send_id}` i
 claim is the send's id. `exchange: {url: ..., grant: bearer, token: token}` sends the
 signed token as a Bearer to get another, as a GitHub App does.
 
+## Stop it at once
+
+`mb access pause connection shop` stops every send over a connection without a deployment,
+and `mb access resume connection shop` starts it again. Both are access changes: a person's
+`access:write` login, and an agent runs them only when a person tells it to.
+
+`--reason "Double orders"` says why, in one line of at most 200 characters. Only those who
+manage access read it, and the audit keeps it. To change it, resume and pause again. A
+person whose press is refused is told who made it, by display name, or `an administrator`
+for one without a name. A service account is told no name. `mb access pauses` shows
+each connection's host, the actions that go through it, and `waiting`: the sends still
+pending that a pause ends as not sent, those of a handler that may call it included.
+
+While it is paused, a press or a dry run of an action that uses it is refused
+(`actions.paused`), also where a handler names it as one of several. A send that was waiting
+ends as failed with the reason `paused`: nothing was sent, and what it held of a running total
+is given back. It ends when the sender or the api next reaches it, so until then it can still
+show as pending. Press again after it is resumed. A send already on its way is not stopped.
+`mb connections test` and `mb actions can` read the project's files alone and do not say it.
+
 ## Test it without a secret
 
 `tests/connections/<name>.yml` gives made-up secrets of at least 8 characters, a time

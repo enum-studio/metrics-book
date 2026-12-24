@@ -253,6 +253,15 @@ def last_step_status(connection: Connection, run_id: str, name: str) -> str | No
     return None if row is None else str(row[0])
 
 
+def is_paused(connection: Connection, name: str) -> bool:
+    """Whether a person paused the app or the connection of this name."""
+    row = connection.execute(
+        "select exists(select from paused where name=%s)", (name,)
+    ).fetchone()
+    # No answer is no yes: what cannot be asked about is not called.
+    return row is None or row[0] is not False
+
+
 def request_job(
     connection: Connection,
     job: str,

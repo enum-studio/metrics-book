@@ -330,7 +330,7 @@ evidence. Do not edit timestamps or remove an unrelated file.
    The fresh server permits the dedicated function owners to receive their objects
    during this offline restore. Temporary schema grants are revoked on success
    or failure. Runtime roles receive no membership or schema grant.
-   On current archives, the final literal grants restore exact ACLs for 27
+   On current archives, the final literal grants restore exact ACLs for 35
    access_owner functions, 16 sync_owner functions and chain_owner's
    `request_chain`. Migration 0041 replaces
    the 11-argument enqueue with its 12-argument signature; retaining both would
@@ -462,6 +462,15 @@ DO $$ BEGIN
       public.password_link_email(bytea), public.password_link_redeem(bytea,text,text,uuid),
       public.password_hash_of(text) TO api_rw;
     GRANT EXECUTE ON FUNCTION public.password_link_issue_local(text,text,bytea) TO migrator;
+    RESET ROLE;
+  END IF;
+END $$;
+DO $$ BEGIN
+  -- Migration 0163 creates the table and its writer together.
+  IF pg_catalog.to_regclass('public.paused') IS NOT NULL THEN
+    SET LOCAL ROLE access_owner;
+    REVOKE ALL ON FUNCTION public.access_pause(text,text,text,text,uuid,text,text,boolean,text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.access_pause(text,text,text,text,uuid,text,text,boolean,text) TO api_rw;
     RESET ROLE;
   END IF;
 END $$;
@@ -809,8 +818,11 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    data. Rebuild it from the reviewed project's sources by running the declared
    load and transform jobs through `mbr run <job>` in the recovered jobs image,
    then its declared publish job. Reconcile business totals before opening
-   traffic. Verify provider sign-in, audit writes and a recorded job, then direct
-   the reverse proxy to the recovered loopback API and resume scheduled jobs.
+   traffic. Check what is paused with `mb access pauses --url "$RECOVERY_URL" --json`:
+   an app or a connection paused after the backup was made runs again. Pause it
+   again before you open traffic or start a sender. Verify provider sign-in,
+   audit writes and a recorded job, then direct the reverse proxy to the recovered
+   loopback API and resume scheduled jobs.
 
 The dump excludes `query_execution`, all three `query_result*` tables,
 `report_preview`, `session`, `verification`, `oauth_access_token`,

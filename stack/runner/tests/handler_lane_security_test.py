@@ -22,6 +22,7 @@ from action_lane_security_test import (
     declare_action,
     enqueue,
     operation_project,
+    pause,
     redeclare,
 )
 from connection_sign_in_security_test import (
@@ -403,6 +404,29 @@ def test_a_missing_second_secret_is_found_before_the_first_call(
     root = two_connections(crm(tmp_path, ""), "call('crm.find')\nreturn action.done()")
     row, _, run = ran(database, root)
     assert (row, run) == (("failed", "connection_changed"), None)
+    assert transport.requests == []
+
+
+@pytest.mark.parametrize("held", ["crm", "books"])
+def test_a_handler_is_not_started_while_any_of_its_connections_is_paused(
+    tmp_path: Path, database, transport: Receiver, held: str
+) -> None:
+    root = two_connections(crm(tmp_path, ""), "call('crm.find')\nreturn action.done()")
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, load_declared_action(root, HANDLER).digest)
+        pause(connection, held)
+        try:
+            with handler_process() as channel:
+                assert not deliver_pending(
+                    connection, root, send_id, CREDENTIALS, channel=channel
+                )
+        finally:
+            connection.execute("delete from paused")
+        assert connection.execute(
+            "select s.status,s.reason,g.consumed_at from action_send s "
+            "join action_send_grant g on g.send_id=s.id where s.id=%s",
+            (send_id,),
+        ).fetchone() == ("failed", "paused", None)
     assert transport.requests == []
 
 

@@ -184,6 +184,7 @@ function readsDeps(
     catalog: fixture.catalog,
     datasets: fixture.datasets,
     queries,
+    pool,
     pages,
     brand: DEFAULT_NUMBER_BRAND,
     person: (id) => statedPerson(pool, id),
@@ -941,3 +942,45 @@ describe("a declared read", () => {
     expect(await refused(over)).toEqual([429, "rate_limited"]);
   }, 90_000);
 });
+
+it("answers nobody for a paused app: its page, its server or its server for a person", async () => {
+  const person = await signedIn(["viewer"], { markets: MARKETS });
+  const outside = await signedIn(["sales_viewer"], { markets: MARKETS });
+  const token = await tokenFor(person);
+  const ways = [
+    inBrowser(person),
+    { authorization: `Bearer ${key}` },
+    forPerson(token),
+  ];
+  for (const headers of ways) await answered(await post("total", headers));
+  await migrator.query(
+    "insert into paused(name,paused_by) values('purchasing','operator')",
+  );
+  try {
+    events.length = 0;
+    for (const headers of ways) {
+      const response = await post("total", headers);
+      expect(response.status).toBe(409);
+      // Also in a person's browser: the web app hands it on to the app's own page.
+      expect(await body(response)).toMatchObject({
+        error: "apps.paused",
+        message: "Purchasing is paused.",
+      });
+    }
+    // Refused before a number is asked for, and on record.
+    expect(events.map(({ decision, status }) => [decision, status])).toEqual(
+      ways.map(() => ["deny", "apps.paused"]),
+    );
+    // Who could not read before is told what they were told then.
+    for (const headers of [
+      inBrowser(outside),
+      { authorization: `Bearer ${otherKey}` },
+    ])
+      expect(await refused(await post("total", headers))).toEqual([
+        404,
+        "app_not_found",
+      ]);
+  } finally {
+    await migrator.query("delete from paused where name='purchasing'");
+  }
+}, 90_000);

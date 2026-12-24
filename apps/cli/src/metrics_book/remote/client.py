@@ -132,6 +132,8 @@ class ApiClient:
         if operation_id in {
             "change_access",
             "issue_password_link",
+            "pause_access",
+            "resume_access",
             "change_team_curation",
             "set_alert_editors",
             "set_warehouse_resources",
@@ -369,6 +371,8 @@ class ApiClient:
                         in {
                             "change_access",
                             "issue_password_link",
+                            "pause_access",
+                            "resume_access",
                             "change_team_curation",
                             "set_alert_editors",
                             "set_warehouse_resources",

@@ -449,6 +449,7 @@ ACCESS_LAST_ADMIN: Final = "access.last_admin"
 ACCESS_SELF_SUSPEND: Final = "access.self_suspend"
 ACCESS_INVITATION_EXPIRED: Final = "access.invitation_expired"
 ACCESS_TARGET_UNAVAILABLE: Final = "access.target_unavailable"
+ACCESS_PAUSE_NOT_FOUND: Final = "access.pause_not_found"
 ACCESS_IMPERSONATION_READ_ONLY: Final = "access.impersonation_read_only"
 ACCESS_RECOVERY_LOCAL_ONLY: Final = "access.recovery_local_only"
 ACCESS_PASSWORD_SIGN_IN_OFF: Final = "access.password_sign_in_off"
@@ -466,6 +467,7 @@ ACCESS_CODES: Final = (
     ACCESS_SELF_SUSPEND,
     ACCESS_INVITATION_EXPIRED,
     ACCESS_TARGET_UNAVAILABLE,
+    ACCESS_PAUSE_NOT_FOUND,
     ACCESS_IMPERSONATION_READ_ONLY,
     ACCESS_RECOVERY_LOCAL_ONLY,
     ACCESS_PASSWORD_SIGN_IN_OFF,
@@ -1190,6 +1192,7 @@ ACTIONS_PRESS_ID_REQUIRED: Final = "actions.press_id_required"
 ACTIONS_PRESS_REUSED: Final = "actions.press_reused"
 ACTIONS_OUTCOME_UNKNOWN: Final = "actions.outcome_unknown"
 ACTIONS_REFUSED: Final = "actions.refused"
+ACTIONS_PAUSED: Final = "actions.paused"
 ACTIONS_OUTSIDE_WITHIN: Final = "actions.outside_within"
 ACTIONS_UNCONFIRMED: Final = "actions.unconfirmed"
 ACTIONS_CONNECTION_NOT_YET: Final = "actions.connection_not_yet"
@@ -1239,6 +1242,7 @@ ACTIONS_CODES: Final = (
     ACTIONS_PRESS_REUSED,
     ACTIONS_OUTCOME_UNKNOWN,
     ACTIONS_OUTSIDE_WITHIN,
+    ACTIONS_PAUSED,
     ACTIONS_UNCONFIRMED,
     RECORDS_FIELD_UNKNOWN,
     RECORDS_FIELD_REQUIRED,
