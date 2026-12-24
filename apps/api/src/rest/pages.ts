@@ -119,6 +119,25 @@ const shellProjectApp = z.object({
   paused: shellPaused,
   /** The reads of the app's file whose permission the person holds, by name. */
   reads: z.array(z.string()),
+  /**
+   * The metrics of those reads the person may see, for the app page's
+   * `mb.format`, `mb.change` and `mb.metricName`. The menu of the web app fills
+   * it (`getWebShell`).
+   */
+  metrics: z.array(
+    z.object({
+      dataset: z.string(),
+      name: z.string(),
+      label: z.string(),
+      short_name: z.string().optional(),
+      /** The sentence our card shows. */
+      text: z.string(),
+      format: z.string().nullable(),
+      unit: z.string().nullable(),
+      /** Which way is good: `higher_is_better`, `lower_is_better` or nothing said. */
+      direction: z.string().nullable(),
+    }),
+  ),
   /** Every permission of the app, by name, in words. */
   labels: z.record(z.string(), z.string()),
   /**

@@ -31,6 +31,7 @@ const APP: NonNullable<Shell["apps"]>[number] = {
   labels: {},
   actions: [],
   reads: [],
+  metrics: [],
   records: [],
   pages: [],
   opens: {

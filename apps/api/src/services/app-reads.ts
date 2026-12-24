@@ -36,6 +36,7 @@ import {
   type AppReadColumn,
   type AppReadInput,
 } from "./app-read-shapes.js";
+import { inWords, tagValue } from "./app-metrics.js";
 import {
   decideApps,
   holdsAccount,
@@ -162,15 +163,6 @@ const invalid = (
     suggestion,
     ...(value !== undefined && { value }),
   });
-
-/** A metric's or field's name in words, where the catalog gives it none. */
-const inWords = (name: string) => {
-  const words = name.slice(name.lastIndexOf(".") + 1).replaceAll("_", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
-
-const tagValue = (tags: readonly string[], key: string) =>
-  tags.find((tag) => tag.startsWith(`${key}:`))?.slice(key.length + 1) ?? null;
 
 type Row = Record<string, QueryValue>;
 

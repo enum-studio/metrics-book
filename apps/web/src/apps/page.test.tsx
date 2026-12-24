@@ -29,6 +29,7 @@ const APP: ShellApp = {
   labels: { see_orders: "See orders", edit_orders: "Change orders" },
   actions: [],
   reads: [],
+  metrics: [],
   records: [],
   pages: [],
   opens: {},

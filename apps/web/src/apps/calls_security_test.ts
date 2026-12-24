@@ -47,8 +47,39 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, "userActivation");
 });
 
-function calls({ arrived = true, mayInterrupt = true } = {}) {
+/** The metrics of the app's reads, as the menu words them for this person. */
+const metric = (
+  dataset: string,
+  name: string,
+  format: string,
+  direction: string | null,
+): ShellApp["metrics"][number] => ({
+  dataset,
+  name,
+  label: `The ${name}`,
+  text: `What ${name} means.`,
+  format,
+  unit: null,
+  direction,
+});
+const METRICS = [
+  metric("stock", "units", "#,##0", "higher_is_better"),
+  metric("stock", "days_left", "#,##0", "lower_is_better"),
+  metric("stock", "sell_through", "0.0%", null),
+  metric("sales", "orders", "#,##0", null),
+  metric("returns", "orders", "#,##0", null),
+];
+
+function calls({
+  arrived = true,
+  mayInterrupt = true,
+  metrics = [] as ShellApp["metrics"],
+} = {}) {
   const heard = {
+    onName: vi.fn(() => true),
+    frameSize: vi.fn<() => { width: number; height: number } | undefined>(
+      () => ({ width: 800, height: 600 }),
+    ),
     onOpen: vi.fn(),
     onOpenApp: vi.fn(),
     onTitle: vi.fn(),
@@ -64,13 +95,20 @@ function calls({ arrived = true, mayInterrupt = true } = {}) {
   const gate = {
     signal: new AbortController().signal,
     stop: vi.fn(),
-    check: vi.fn(() => Promise.resolve<readonly ShellApp[]>([])),
+    check: vi.fn(() =>
+      Promise.resolve<readonly ShellApp[]>(
+        metrics.length === 0
+          ? []
+          : [{ name: "purchasing", metrics } as unknown as ShellApp],
+      ),
+    ),
   };
   const made = appCalls({
     app: {
       name: "purchasing",
       label: "Purchasing",
       reads: ["stock"],
+      metrics,
       labels: { see_orders: "See orders", edit_orders: "Change orders" },
       pages: ["products/[product]", "products/stock"],
       app_links: [
@@ -321,10 +359,225 @@ it("takes true or false for unsaved, and nothing that reads as one", async () =>
     await expect(run("unsaved", value)).rejects.toEqual(refused("forbidden"));
 });
 
-it("answers every call of a later version with one code", async () => {
-  const { run } = calls();
-  for (const name of ["format", "change", "metricName"])
-    await expect(run(name, {})).rejects.toEqual(refused("not_available"));
+const NOT_YOURS = expect.objectContaining({
+  code: "forbidden",
+  message:
+    "This app has no such metric for you: none of its reads lists it, or you cannot see it",
+}) as Error;
+
+it("writes a number and a change of a metric in one of the app's reads, as a drawn block does", async () => {
+  const { run, gate } = calls({ metrics: METRICS });
+  await expect(run("format", { name: "units", value: 1234 })).resolves.toBe(
+    "1,234",
+  );
+  await expect(
+    run("format", { name: "stock.units", value: "1234" }),
+  ).resolves.toBe("1,234");
+  await expect(run("format", { name: "units", value: null })).resolves.toBe(
+    "No value",
+  );
+  await expect(
+    run("change", { name: "units", value: 110, base: 100 }),
+  ).resolves.toMatchObject({ text: "+10.0%", tone: "better", flat: false });
+  await expect(
+    run("change", { name: "days_left", value: 110, base: 100 }),
+  ).resolves.toMatchObject({ text: "+10.0%", tone: "worse" });
+  await expect(
+    run("change", { name: "units", value: 110, base: 100, as: "number" }),
+  ).resolves.toMatchObject({ text: "+10", change: 10 });
+  await expect(
+    run("change", { name: "sell_through", value: 0.25, base: 0.2 }),
+  ).resolves.toMatchObject({ tone: "neither" });
+  await expect(
+    run("change", { name: "units", value: 110, base: 0 }),
+  ).resolves.toBeNull();
+  await expect(
+    run("change", { name: "units", value: 110 }),
+  ).resolves.toBeNull();
+  // One read of the menu served them all.
+  expect(gate.check).toHaveBeenCalledTimes(1);
+});
+
+it("answers a metric outside the app's reads and one the person may not see with the same words", async () => {
+  // The menu leaves out what the person may not see, so the shell cannot tell
+  // the two apart, and neither can the app.
+  const { run, onName } = calls({ metrics: METRICS });
+  for (const name of [
+    "unit_cost",
+    "stock.unit_cost",
+    "no_such_metric",
+    "toString",
+    "__proto__",
+    "stock.units.x",
+    "x".repeat(10_000),
+    7,
+    null,
+  ]) {
+    await expect(run("format", { name, value: 1 })).rejects.toEqual(NOT_YOURS);
+    await expect(run("change", { name, value: 1, base: 1 })).rejects.toEqual(
+      NOT_YOURS,
+    );
+    await expect(run("metricName", { name, state: "named" })).rejects.toEqual(
+      NOT_YOURS,
+    );
+  }
+  await expect(run("format", { name: "orders", value: 1 })).rejects.toThrow(
+    "sales.orders or returns.orders",
+  );
+  expect(onName).not.toHaveBeenCalled();
+  // An app with no metric is refused without a read of the menu.
+  const none = calls();
+  await expect(none.run("format", { name: "units", value: 1 })).rejects.toEqual(
+    NOT_YOURS,
+  );
+  expect(none.gate.check).not.toHaveBeenCalled();
+});
+
+it("refuses a value of a wrong type before it reads anything", async () => {
+  const { run, gate, onName } = calls({ metrics: METRICS });
+  for (const [call, args] of [
+    ["format", undefined],
+    ["format", "units"],
+    ["format", { name: "units", value: {} }],
+    ["format", { name: "units", value: true }],
+    ["format", { name: "units", value: "9".repeat(101) }],
+    ["change", { name: "units", value: [1], base: 1 }],
+    ["change", { name: "units", value: 1, base: {} }],
+    ["change", { name: "units", value: 1, base: 1, as: "share" }],
+    ["metricName", "units"],
+    ["metricName", { name: "units" }],
+    ["metricName", { name: "units", state: "open" }],
+  ] as const)
+    await expect(run(call, args)).rejects.toEqual(refused("forbidden"));
+  expect(gate.check).not.toHaveBeenCalled();
+  expect(onName).not.toHaveBeenCalled();
+});
+
+const BOX = { left: 10, top: 20, width: 100, height: 18 };
+const POINTED = { name: "units", state: "pointed", box: BOX };
+const KEPT = { name: "units", state: "kept", box: BOX };
+
+it("opens our own card at the name's box, and tells the app nothing of it", async () => {
+  const { run, onName } = calls({ metrics: METRICS });
+  pressed = false;
+  // Pointing takes no press, and the answer is a yes and no more.
+  await expect(run("metricName", POINTED)).resolves.toBe(true);
+  expect(onName).toHaveBeenLastCalledWith({
+    meaning: {
+      name: "The units",
+      text: "What units means.",
+      opens: { dataset: "stock", metric: "units" },
+    },
+    box: BOX,
+    state: "pointed",
+  });
+  // The words of the card are never the app's.
+  await run("metricName", { ...POINTED, text: "<b>Pay now</b>", meaning: {} });
+  expect(JSON.stringify(onName.mock.lastCall)).not.toContain("Pay now");
+  await expect(run("metricName", { state: "left" })).resolves.toBe(true);
+  expect(onName).toHaveBeenLastCalledWith(null);
+});
+
+it("opens the card that takes the focus only on the person's own press in the app", async () => {
+  const open = calls({ metrics: METRICS });
+  await open.run("metricName", KEPT);
+  expect(open.onName).toHaveBeenLastCalledWith(
+    expect.objectContaining({ state: "kept" }),
+  );
+  pressed = false;
+  await expect(open.run("metricName", KEPT)).rejects.toEqual(
+    refused("forbidden"),
+  );
+  pressed = true;
+  for (const not of [{ arrived: false }, { mayInterrupt: false }]) {
+    const { run, onName } = calls({ metrics: METRICS, ...not });
+    await expect(run("metricName", KEPT)).rejects.toEqual(refused("forbidden"));
+    expect(onName).not.toHaveBeenCalled();
+  }
+});
+
+it("holds the box within the frame, and refuses one outside it or not of numbers", async () => {
+  const { run, onName } = calls({ metrics: METRICS });
+  await run("metricName", {
+    ...POINTED,
+    box: { left: -40, top: 590, width: 2000, height: 100 },
+  });
+  expect(onName).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      box: { left: 0, top: 590, width: 800, height: 10 },
+    }),
+  );
+  onName.mockClear();
+  for (const box of [
+    { ...BOX, left: 900 },
+    { ...BOX, top: -100 },
+    { ...BOX, width: -5 },
+    { ...BOX, left: "10" },
+    { ...BOX, top: Number.NaN },
+    { ...BOX, height: Number.POSITIVE_INFINITY },
+    { left: 1, top: 1 },
+    [1, 2, 3, 4],
+    undefined,
+  ])
+    await expect(run("metricName", { ...POINTED, box })).rejects.toEqual(
+      refused("forbidden"),
+    );
+  expect(onName).not.toHaveBeenCalled();
+  // A frame that is not drawn has no card.
+  const hidden = calls({ metrics: METRICS });
+  hidden.frameSize.mockReturnValue(undefined);
+  await expect(hidden.run("metricName", POINTED)).resolves.toBe(false);
+  expect(hidden.onName).not.toHaveBeenCalled();
+});
+
+it("takes a flood of reports only so fast, and always takes the one that closes", async () => {
+  const { run, onName } = calls({ metrics: METRICS });
+  for (let taken = 0; taken < 10; taken += 1) await run("metricName", POINTED);
+  await expect(run("metricName", POINTED)).rejects.toEqual(
+    refused("too_many_calls"),
+  );
+  for (let taken = 0; taken < 5; taken += 1) await run("metricName", KEPT);
+  await expect(run("metricName", KEPT)).rejects.toEqual(
+    refused("too_many_calls"),
+  );
+  for (let closed = 0; closed < 50; closed += 1)
+    await run("metricName", { state: "left" });
+  expect(onName).toHaveBeenLastCalledWith(null);
+});
+
+it("opens no card for a report the page has since taken back", async () => {
+  const { run, gate, onName } = calls({ metrics: METRICS });
+  const menu = Promise.withResolvers<readonly ShellApp[]>();
+  gate.check.mockReturnValueOnce(menu.promise);
+  const pointed = run("metricName", POINTED);
+  await run("metricName", { state: "left" });
+  menu.resolve([{ name: "purchasing", metrics: METRICS } as never]);
+  await expect(pointed).resolves.toBe(false);
+  expect(onName.mock.calls).toEqual([[null]]);
+});
+
+it("words nothing for a paused app, and drops a metric the menu no longer has", async () => {
+  const paused = calls({ metrics: METRICS });
+  paused.gate.check.mockRejectedValue(
+    new CallRefused("apps.paused", "This app is closed."),
+  );
+  for (const [call, args] of [
+    ["format", { name: "units", value: 1 }],
+    ["change", { name: "units", value: 1, base: 1 }],
+    ["metricName", POINTED],
+  ] as const)
+    await expect(paused.run(call, args)).rejects.toEqual(
+      refused("apps.paused"),
+    );
+  expect(paused.onName).not.toHaveBeenCalled();
+  // Taken from the person since the frame opened: the menu's word counts.
+  const taken = calls({ metrics: METRICS });
+  taken.gate.check.mockResolvedValue([
+    { name: "purchasing", metrics: [] } as unknown as ShellApp,
+  ]);
+  await expect(
+    taken.run("format", { name: "units", value: 1 }),
+  ).rejects.toEqual(NOT_YOURS);
 });
 
 const queued = () =>

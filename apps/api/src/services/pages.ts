@@ -82,6 +82,7 @@ import {
   shellApp,
   shellAppEntry,
 } from "./apps.js";
+import { withAppMetrics } from "./app-metrics.js";
 import { pausedNames } from "./pauses.js";
 import { liveColumns, type LiveColumns } from "./live-columns.js";
 import { heldActions, heldFill, heldOpens } from "./part-keys.js";
@@ -1520,9 +1521,29 @@ export function createPageService({
         })),
       };
     },
-    /** What the web app draws its frame from: the above, and the apps this person may open. */
-    getWebShell: (principal: Principal, requestId?: string) =>
-      readShell(principal, requestId, { home: true, apps: true }),
+    /**
+     * What the web app draws its frame from: the above, the apps this person may
+     * open, and for each the metrics of its reads (app-metrics.ts).
+     */
+    getWebShell: async (principal: Principal, requestId?: string) => {
+      const shell = await readShell(principal, requestId, {
+        home: true,
+        apps: true,
+      });
+      return {
+        ...shell,
+        // Left undefined where there is no app, and so not in the answer.
+        apps:
+          shell.apps &&
+          (await withAppMetrics(
+            shell.apps,
+            servedApps(pages),
+            principal,
+            catalogService,
+            logger,
+          )),
+      };
+    },
     getPage: (
       principal: Principal,
       path: string,

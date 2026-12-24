@@ -475,6 +475,80 @@ async function drawn(person: Person) {
     .sort();
 }
 
+/** What the web app's menu says the metrics of the person's reads are. */
+async function worded(person: Person, asked: ProjectApp) {
+  const principal = await statedPerson(pool, person.id);
+  if (principal === null) throw new Error("no such person");
+  const words: string[][] = [];
+  const menu = await createPageService({
+    pool,
+    pages: { ...pages, apps: [asked] },
+    authorizer,
+    catalog: fixture.datasets,
+    catalogService: {
+      ...fixture.catalog,
+      drawnMetrics: (who, names) => {
+        words.push([...names]);
+        return fixture.catalog.drawnMetrics(who, names);
+      },
+    },
+    audit: fixture.audit,
+    days: clockDays(() => NOW),
+  }).getWebShell(principal);
+  return { app: menu.apps?.[0], words };
+}
+
+it("tells the menu the metrics of the person's reads they may see, and no others", async () => {
+  const node = `metric:${COGS.dataset}.${COGS.metric}`;
+  const had = await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, label, attrs, dataset, datasets)
+     values ($1, 'metric', 'semantic', $2, 'Cost of goods', $4::jsonb, $3, array[$3])
+     on conflict (id) do nothing returning id`,
+    [
+      node,
+      COGS.metric,
+      COGS.dataset,
+      JSON.stringify({
+        format: "#,##0",
+        tags: ["unit:money", "direction:lower_is_better"],
+      }),
+    ],
+  );
+  try {
+    // GROSS is on the row ruled dataset, where a drawn block is told nothing of
+    // it either. The person lacks see_cost, so that read's metric is not asked.
+    const held = await worded(
+      buyer,
+      app("purchasing", {
+        reads: {
+          both: read("see_orders", { metrics: [GROSS, COGS] }),
+          cost: read("see_cost", {
+            metrics: [{ dataset: PROFIT, metric: "not_held" }],
+          }),
+        },
+      }),
+    );
+    expect(held.words).toEqual([
+      [`${DATASET}.${GROSS.metric}`, `${COGS.dataset}.${COGS.metric}`].sort(),
+    ]);
+    expect(held.app?.metrics).toEqual([
+      expect.objectContaining({
+        dataset: COGS.dataset,
+        name: COGS.metric,
+        format: expect.any(String) as string,
+      }),
+    ]);
+    expect(JSON.stringify(held.app?.metrics)).not.toContain(GROSS.metric);
+    // No read of a metric: an empty list, and nothing asked of the catalog.
+    const none = await worded(buyer, app("purchasing", {}));
+    expect(none.app?.metrics).toEqual([]);
+    expect(none.words).toEqual([]);
+  } finally {
+    if (had.rowCount !== 0)
+      await migrator.query("delete from catalog_node where id = $1", [node]);
+  }
+});
+
 describe("a declared read", () => {
   it("answers a page's person, and their app's server, with the table's own numbers", async () => {
     const table = await drawn(buyer);

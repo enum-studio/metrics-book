@@ -60,6 +60,7 @@ const SHELL: Shell = {
       labels: { see_orders: "See orders" },
       actions: [],
       reads: [],
+      metrics: [],
       records: [],
       pages: [],
       opens: {},

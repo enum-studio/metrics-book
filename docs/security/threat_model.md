@@ -15517,6 +15517,20 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **The app's page.** The package says hello to one exact origin and takes a port only from
   that origin and its parent window, so another site that frames the app gets nothing. It
   sends the token to the page's own origin alone and follows no redirect with it.
+- **A metric's words at the app's word.** The menu names, per app, only the metrics of the
+  reads the person holds that the catalog tells a drawn block of
+  (`CatalogService.drawnMetrics`): row ruled datasets and masked metrics are left out, and
+  nothing says so. `mb.format`, `mb.change` and `mb.metricName` answer for those alone, with
+  one refusal for any other name. They read the menu again at most every 10 seconds, so a
+  pause or a right taken away stops them within that. The app gets the text and the tone,
+  never the card's words or size. Its page sends a name, a state and four numbers: the shell
+  holds the box within the frame, draws one card with the catalog's words, and takes no word
+  from the app. A page of the app can open the words card without a press, over its own frame
+  and, as in a drawn block, just outside it. The card that takes the focus and links to the
+  metric's page needs the person's press, with focus in the frame and nothing of the shell's
+  over it. Reports are counted, and the card closes on Escape, scroll, a hidden frame or tab
+  and a dialog (`apps/web/src/apps/calls_security_test.ts`,
+  `packages/app/src/browser_security_test.ts`, `apps/api/src/rest/app-reads_security_test.ts`).
 - **A panel at the app's word.** `mb.missing` names a declared permission the person lacks,
   and the shell takes every word from the app's file. It draws the panel only while the app's
   frame has focus and no refusal, confirm dialog or sent panel of its own stands, and once a

@@ -17,6 +17,7 @@ import {
   type ReactNode,
 } from "react";
 import { meQuery } from "../api/account";
+import { brandQuery } from "../shell/brand";
 import { usePersonOnScreen } from "../api/account-reference";
 import { ownerOf } from "../api/kept-answers";
 import { onReader } from "../api/reader";
@@ -374,6 +375,7 @@ function OpenApp({
                 // An api refusal not drawn yet is never written over.
                 setRefused((standing) => standing ?? { label, message });
               }}
+              brand={() => client.query({ ...brandQuery, staleTime: "static" })}
               covered={() =>
                 refused !== undefined || sent !== undefined || dialog !== null
               }

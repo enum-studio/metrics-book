@@ -13,6 +13,7 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 - An action that writes to the app (`operations`, `actions`), from its own page, with `mb actions run` or [from a table's row](/docs/guides/pages/#act-in-an-app-from-a-table-row)
 - A token that says who the person is, what they may do and the `attributes` you list
 - Governed numbers under `reads`, for the app's page and its server
+- A metric of those reads [written and explained as on a page](#write-and-explain-a-metric)
 - [What waits for people](#tell-people-what-waits) (`work`): under Waiting for you on the inbox page and as a number beside the app's entry
 - The record types under `records`
 - Tables the app gives back (`feeds`), loaded each hour into `raw_<app>`, and [the models and dataset](#make-metrics-of-a-feed) of each
@@ -142,6 +143,22 @@ The answer is what a table on a page would show this person: their rows and mask
 A tagged column is masked, even for a person who may see it, because the values leave for the app's origin. A read that lists the tag under `unmask` leaves it to the person's own right. A tagged `rows` or filter dimension needs that listing, or `mb check` refuses it.
 
 A date stays `YYYY-MM-DD`, and the app words it. A read over two datasets whose rows do not fit its limit is refused: send `keys` or filters, or split the read.
+
+### Write and explain a metric
+
+A read's cells come written. For a figure your page works out, and for the names on your screen, ask Metrics Book, so they read as they do on a page:
+
+```ts
+const text = await mb.format("stock_on_hand", 1234);
+const moved = await mb.change("stock_on_hand", 1234, 1100); // text, arrow, tone
+await mb.metricName(document.querySelector("#on-hand-title")!, "stock_on_hand");
+```
+
+The metric is one of the app's reads, named as in the file, or `dataset.metric` where two datasets share the name. `mb.change` takes the number and the one it is compared with. A rate changes in points, and `"number"` as a fourth argument gives the difference. `tone` is `better`, `worse` or `neither`, by which way is good for the metric. Draw the text yourself. Ask for a handful at a time, never one for each cell of a table.
+
+`mb.metricName` makes the element the metric's name. Pointing at it or reaching it with the keyboard shows what the metric means. A press keeps the card open with the way to the metric's page. Metrics Book draws the card over your page, and your page is told nothing of it. Name a `span`, a link or a button, not a heading or a table cell.
+
+A metric the person may not see, one outside your reads and one that does not exist are refused alike: `mb.format` and `mb.change` with `forbidden`, and `mb.metricName` answers `false` and leaves the element as it was. As in a drawn block, a metric of a dataset with row rules has no words, so it is refused too.
 
 ### The app's server
 

@@ -1,3 +1,4 @@
+import type { NumberBrand } from "@metrics-book/charts";
 import {
   api,
   ApiError,
@@ -25,6 +26,7 @@ import { appAddress, keyAddress, shellAddress } from "./address";
 import { bucket, CallRefused, type Call } from "./bridge";
 import type { ShellApp } from "./contract";
 import { APP_GONE, APP_PAUSED, type Gate } from "./gate";
+import { metricWords, type AppName } from "./metric-words";
 
 /** The longest title and notice the shell draws; more is cut. */
 export const MAX_TITLE = 120;
@@ -46,9 +48,6 @@ export function plainText(value: unknown, max: number): string {
   const letters = Array.from(line);
   return letters.length > max ? `${letters.slice(0, max - 1).join("")}…` : line;
 }
-
-/** Calls the contract names and a later version answers. */
-const LATER = ["format", "change", "metricName"] as const;
 
 const tooMany = (message: string) => new CallRefused("too_many_calls", message);
 
@@ -372,13 +371,6 @@ function linkOpener(
   };
 }
 
-const notYet: Call = () => {
-  throw new CallRefused(
-    "not_available",
-    "This call is not available yet in this version of Metrics Book.",
-  );
-};
-
 /**
  * What an app's page may ask of the shell. The app's file decides what is
  * listed; the frame only names it. The names are an HTML app's
@@ -402,6 +394,9 @@ export function appCalls({
   onRefused = () => undefined,
   onMissing = () => undefined,
   mayInterrupt = () => false,
+  brand,
+  frameSize = () => undefined,
+  onName = () => false,
 }: {
   app: Pick<
     ShellApp,
@@ -413,6 +408,7 @@ export function appCalls({
     | "reads"
     | "records"
     | "actions"
+    | "metrics"
   >;
   /** The id of the person on the screen. */
   person: string;
@@ -444,6 +440,12 @@ export function appCalls({
    * and no panel or dialog of the shell's stands.
    */
   mayInterrupt?: () => boolean;
+  /** The project's locale and currency, for `format` and `change`. */
+  brand?: () => Promise<NumberBrand>;
+  /** The frame as it is drawn now, which a metric's name is held within. */
+  frameSize?: () => { width: number; height: number } | undefined;
+  /** Opens or closes the one card of a metric's name. */
+  onName?: (shown: AppName | null) => boolean;
 }): Readonly<Record<string, Call>> {
   // The channel a press came over. The opener calls back before it first
   // waits, so this is read as that call's own.
@@ -657,6 +659,14 @@ export function appCalls({
         throw tooMany("Too many tokens at once. Ask when a call needs one.");
       return token(args, signal);
     },
-    ...Object.fromEntries(LATER.map((name) => [name, notYet])),
+    ...metricWords({
+      app,
+      gate,
+      brand,
+      arrived,
+      mayInterrupt,
+      frameSize,
+      onName,
+    }),
   };
 }

@@ -88,6 +88,7 @@ const menuWith = (listed: boolean, app: object = {}) => ({
           labels: {},
           actions: [],
           reads: [],
+          metrics: [],
           records: [],
           pages: [],
           opens: {},
@@ -266,6 +267,9 @@ it("reads nothing and runs nothing for a view", async () => {
     "action",
     "actions",
     "sent",
+    "format",
+    "change",
+    "metricName",
     "constructor",
     "anything",
   ])

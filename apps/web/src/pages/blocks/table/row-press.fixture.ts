@@ -46,6 +46,7 @@ export const APP: ShellApp = {
   labels: {},
   actions: [],
   reads: [],
+  metrics: [],
   records: [],
   pages: [],
   opens: {},

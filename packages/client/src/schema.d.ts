@@ -33142,6 +33142,16 @@ export interface operations {
               labels: {
                 [key: string]: string;
               };
+              metrics: {
+                dataset: string;
+                direction: string | null;
+                format: string | null;
+                label: string;
+                name: string;
+                short_name?: string;
+                text: string;
+                unit: string | null;
+              }[];
               name: string;
               opens: {
                 [key: string]: {

@@ -63782,6 +63782,48 @@
                             },
                             "type": "object"
                           },
+                          "metrics": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "dataset": {
+                                  "type": "string"
+                                },
+                                "direction": {
+                                  "type": ["string", "null"]
+                                },
+                                "format": {
+                                  "type": ["string", "null"]
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "short_name": {
+                                  "type": "string"
+                                },
+                                "text": {
+                                  "type": "string"
+                                },
+                                "unit": {
+                                  "type": ["string", "null"]
+                                }
+                              },
+                              "required": [
+                                "dataset",
+                                "name",
+                                "label",
+                                "text",
+                                "format",
+                                "unit",
+                                "direction"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "name": {
                             "type": "string"
                           },
@@ -63887,6 +63929,7 @@
                           "screens",
                           "permissions",
                           "reads",
+                          "metrics",
                           "labels",
                           "actions",
                           "records",
