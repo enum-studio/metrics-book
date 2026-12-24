@@ -489,7 +489,7 @@ Then open `http://localhost:8787`, sign in and choose the app in the sidebar.
 
 ## Try an operation on your machine
 
-A press in the development stack never reaches an app on your machine: Metrics Book sends to public `https` addresses only. Send the operation yourself, signed as an action sends it:
+Metrics Book sends to public `https` addresses only, so a development stack does not reach an app on your machine by itself. Send the operation yourself, signed as an action sends it:
 
 ```bash
 mb apps try purchasing                      # lists the operations
@@ -498,6 +498,22 @@ mb apps try purchasing receive_order --object PO-1042 \
 ```
 
 It signs with `CONNECTION__PURCHASING__SIGNING_KEY` from the project's `.env.local`, which is gitignored. A person adds it, and starts the app with the same value as `METRICS_BOOK_SIGNING_KEY`; a refusal prints the command. It never uses a deployment's key, sends to this machine alone and refuses a deployed stack. `--expect refused` checks that the app refuses a wrong key, an old time and another operation, and answers a repeated send as the first. It says nothing about who may run the action: `mb actions test` does.
+
+### From a press to done
+
+To see the whole way, with the real person, object and fields, let the same command deliver what is pressed. Start it beside the stack and the app, with the same `MB_DEV_PORT`:
+
+```bash
+MB_DEV_PORT=8787 mb apps try purchasing --queued --watch \
+  --app purchasing=http://purchasing.localhost:5174
+```
+
+1. Open the app at `http://localhost:8787` and press its action, such as **Receive order** in the starter.
+2. Read the panel and confirm. It says Sending.
+3. In a moment the command prints the send with `done`, and the panel says so too.
+4. Open Sent. The line says that it was delivered on this computer, not by the server.
+
+It delivers only what goes to this app, each send once, and only while the person may still do it: a paused app, a lost role or ten minutes of waiting end a send as they do on a deployed stack. An answer of 4xx ends it as refused. After any other answer nobody can tell, so look in the app before you press again. A send to another service is left waiting. Without `--watch` the command delivers what waits now and ends, and `--json` gives an agent each send's `outcome`. It works on the running `mb dev up` stack of this checkout alone.
 
 ## Use your project's look
 

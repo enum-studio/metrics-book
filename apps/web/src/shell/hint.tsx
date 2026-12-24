@@ -98,6 +98,16 @@ export function useTopLayer(
 }
 
 /**
+ * One to three sentences, and the same words for screen readers. Links are
+ * fine: the keyboard reaches them after the button. Children that are not one
+ * string, two pieces of text too, say their words in `description`, or null
+ * where `about` already says them all.
+ */
+type Words =
+  | { children: string; description?: string }
+  | { children: ReactNode; description: string | null };
+
+/**
  * A short explanation behind a small (?) beside a title, a column's name or
  * a value. It opens on hover, on keyboard focus and on a click or tap, and
  * closes on Escape, on a second click and on a press anywhere else. A click
@@ -118,7 +128,7 @@ export function Hint({
   tabIndex,
   children,
   description,
-}: {
+}: Words & {
   /** What it explains, such as the title it stands beside: the button is "About <about>". */
   about: string;
   /** The words of the button this stands in for; `about` is then its whole name. */
@@ -127,10 +137,6 @@ export function Hint({
   icon?: ReactNode;
   /** -1 where the text repeats what a screen reader already has elsewhere. */
   tabIndex?: number;
-  /** One to three sentences. Links are fine: the keyboard reaches them after the button. */
-  children: ReactNode;
-  /** The same words as plain text for screen readers; needed when `children` is not a string. */
-  description?: string;
 }) {
   const [open, setOpen] = useState(false);
   /** A click keeps it open; hover and focus only show it while they last. */

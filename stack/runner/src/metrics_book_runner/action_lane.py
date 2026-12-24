@@ -1,7 +1,6 @@
 """Consume one API-authorized connection action in the isolated sender child."""
 
 import asyncio
-import hashlib
 import json
 import os
 import sys
@@ -12,40 +11,27 @@ from typing import Any
 
 import psycopg
 
-from metrics_book.handlers.host import CallRecord, HandlerEnding, is_refusal
+from metrics_book.handlers.host import CallRecord, HandlerEnding
 from metrics_book.handlers.protocol import Channel
 from metrics_book.project import ProjectError
-from metrics_book.project.action_kinds import (
-    ActionCallRefusedError,
-    DeclaredAction,
-    load_declared_action,
-)
 from metrics_book.project.action_result import (
     ResultTooLargeError,
     read_result,
 )
-from metrics_book.project.app_operations import BODY_BYTES, AppOperation
-from metrics_book.project.apps import bare_origin
-from metrics_book.project.connection_operations import ConnectionOperation, Verdict
+from metrics_book.project.action_sends import (
+    NoEnvelopeError,
+    app_body,
+    bind,
+    judged,
+    withheld,
+)
+from metrics_book.project.app_operations import AppOperation
 from metrics_book.project.syncs import public_origin
 from metrics_book_runner.credential_forms import answer_forms
 from metrics_book_runner.handler_lane import deliver_handler
 from metrics_book_runner.records import Connection
 from metrics_book_runner.sync_sender import SyncSender
 
-_FAILURES: dict[str, str | None] = {
-    "ok": None,
-    "invalid": "request_refused",
-    "address": "destination_refused",
-    "network": "destination_unavailable",
-    "timeout": "destination_unavailable",
-    "too_large": "response_too_large",
-    "redirect": "destination_refused",
-    "http": "destination_refused",
-    "callback": "sender_failed",
-    "token_refused": "token_refused",
-    "token_changes": "token_changes",
-}
 # The reasons that alone do not prove that nothing was written: an earlier version gave
 # each after a write as well. So the send keeps the call it made beside them, or none,
 # and without that record the api says that nobody can tell.
@@ -65,8 +51,6 @@ _MARGIN_SECONDS = 3
 # leaves. A release lasts 30 seconds and a turn can take minutes, so without this the
 # older one would find each release run out.
 _ANSWER_SECONDS = 3.0
-# The body of one send, as the database and the sender hold it.
-_BODY_BYTES = BODY_BYTES
 # Where this stack and its apps are. Neither is a secret, and only a send to an app is
 # given them: they are in what it signs.
 DEPLOYMENT = ("PUBLIC_BASE_URL", "APP_ORIGINS")
@@ -122,26 +106,8 @@ def deliver_pending(
         raise ValueError("action_send_row")
     if not isinstance(fields, dict):
         raise ValueError("action_send_fields")
-    declared: DeclaredAction | None = None
-    descriptor: ConnectionOperation | None = None
-    # What the deployed files bind the send to: the operation, or the handler.
-    bound: str | None = None
-    allowed = True
-    try:
-        declared = load_declared_action(root, action)
-        if declared.handler is None:
-            descriptor = declared.operation(name, operation)
-            bound = descriptor.digest
-        else:
-            allowed = (name, operation) == (
-                declared.connections[0],
-                declared.handler.name,
-            )
-            bound = declared.digest
-    except ActionCallRefusedError:
-        allowed = False
-    except (ValueError, OSError, ProjectError):
-        bound = None
+    bound = bind(root, action, name, operation)
+    declared, descriptor = bound.declared, bound.operation
     if declared is not None and declared.handler is not None:
         # The take asks only of the send's own connection. The others stand in the
         # action's file, so one of them that is paused ends the send here, before
@@ -170,15 +136,15 @@ def deliver_pending(
     made: list[CallRecord] = []
     try:
         raw = body.encode("utf-8")
-        if not allowed:
-            reason = "request_refused"
-        elif declared is None or bound is None or bound != operation_digest:
-            reason = "connection_changed"
-        elif declared.from_nothing == bool(entity_key):
-            # A row where the action takes none, or none where it needs one.
-            reason = "request_refused"
-        elif hashlib.sha256(raw).hexdigest() != digest or len(raw) > _BODY_BYTES:
-            reason = "request_refused"
+        held_back = withheld(
+            bound,
+            operation_digest=operation_digest,
+            entity_key=entity_key,
+            body=raw,
+            body_digest=digest,
+        )
+        if held_back is not None or declared is None:
+            reason = held_back or "connection_changed"
         elif descriptor is None:
             if channel is None:
                 raise RuntimeError("action_handler_process")
@@ -196,8 +162,19 @@ def deliver_pending(
             )
         else:
             if isinstance(descriptor, AppOperation):
-                asker = (kind, requested_by, taken[1])
-                raw = _envelope(descriptor, send_id, asker, entity_key, fields_text)
+                # The app of a development stack, at an address no server may reach.
+                if not public_origin(descriptor.origin):
+                    raise NoEnvelopeError
+                raw = app_body(
+                    descriptor,
+                    os.environ,
+                    send_id=send_id,
+                    kind=kind,
+                    person=requested_by,
+                    assigned=taken[1],
+                    key=entity_key,
+                    fields=fields_text,
+                )
             secrets = {name: credentials[name] for name in descriptor.secret_names}
             if not all(secrets.values()):
                 raise ValueError("action_credential_missing")
@@ -216,22 +193,14 @@ def deliver_pending(
                     answered=lambda *answer: answers.append(answer),
                 )
             )
-            reason = _FAILURES[sent.reason]
-            if reason is not None and sent.began and not declared.reads_only:
-                # The service had the request, and only a refusal says that it did
-                # nothing. After a 408, a 5xx, a redirect or an answer that is lost, too
-                # large or not readable, a repeat could write twice. The action says
-                # whether it only reads. A GET does not: an update may call one.
-                refused = is_refusal(sent.status)
-                reason = "destination_refused" if refused else "sender_failed"
-            said: Verdict = "taken"
-            if reason is None:
-                said = descriptor.verdict(answers[0][0] if answers else None)
-            if said == "refused":
-                # A refusal inside a 2xx, where the connection says it would stand.
-                reason = "destination_refused"
-            elif said == "unclear":
-                reason = "answer_refused" if declared.reads_only else "sender_failed"
+            reason, said = judged(
+                descriptor,
+                reason=sent.reason,
+                status=sent.status,
+                began=sent.began,
+                answer=answers[0][0] if answers else None,
+                reads_only=declared.reads_only,
+            )
             if reason is None and declared.result:
                 # The service did what it was asked. Nothing below undoes that, so no
                 # failure here may read as one from before the call.
@@ -261,7 +230,7 @@ def deliver_pending(
                     refused=said == "refused",
                 )
             )
-    except _NoEnvelopeError:
+    except NoEnvelopeError:
         reason = "request_refused"
     except (ValueError, KeyError, ProjectError):
         reason = "connection_changed"
@@ -298,43 +267,6 @@ def deliver_pending(
             (send_id, json.dumps(result, ensure_ascii=False)),
         )
     return True
-
-
-class _NoEnvelopeError(Exception):
-    """An app is not sent this. Nothing left."""
-
-
-def _envelope(
-    operation: AppOperation,
-    send_id: str,
-    asker: tuple[str, str, object],
-    key: str | None,
-    fields: str,
-) -> bytes:
-    """What an app is sent in place of the stored body, which the database made and
-    `deliver_pending` checked. The asker's assigned values are those that the take just
-    held the person to."""
-    kind, person, assigned = asker
-    # Only a person runs one, and only on an object with a key.
-    if kind != "person" or not key:
-        raise _NoEnvelopeError
-    # The app of a development stack, at an address that no server may reach.
-    if not public_origin(operation.origin):
-        raise _NoEnvelopeError
-    stack = bare_origin(os.environ["PUBLIC_BASE_URL"])
-    if stack is None:
-        raise ValueError("action_public_base_url")
-    body = operation.envelope(
-        stack=stack,
-        send_id=send_id,
-        person=person,
-        assigned=assigned if isinstance(assigned, dict) else {},
-        key=key,
-        fields=fields,
-    )
-    if len(body) > _BODY_BYTES:
-        raise _NoEnvelopeError
-    return body
 
 
 def _person(requested_by: str, person: object) -> dict[str, Any]:
