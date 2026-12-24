@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
-from playwright.sync_api import Browser, Page, Request, sync_playwright
+from playwright.sync_api import Browser, Page, Request, Response, sync_playwright
 
 DIST = Path(__file__).parents[2] / "dist"
 # The same rule as apps/api/src/spa/docs.ts: every <script> without a src.
@@ -36,20 +36,30 @@ def origin(url: str) -> str:
 
 
 class Failures:
-    """The same-origin requests that failed during one navigation."""
+    """The same-origin requests of the opened page that failed while it loaded.
+
+    The page left behind can still be loading: the docs fetch their search when
+    the browser is idle, which on a long page is late. Chromium aborts that
+    request on the way to the next page, and it is no failure of the next page.
+    So a request counts from the moment the new document's answer has arrived.
+    """
 
     def __init__(self, page: Page) -> None:
         self.page = page
         self.home: str | None = None
+        self.arrived = False
+        self.own: set[Request] = set()
         self.failed: list[str] = []
 
     def __enter__(self) -> "Failures":
         self.page.on("request", self.opened)
+        self.page.on("response", self.answered)
         self.page.on("requestfailed", self.record)
         return self
 
     def __exit__(self, *exception: object) -> None:
         self.page.remove_listener("request", self.opened)
+        self.page.remove_listener("response", self.answered)
         self.page.remove_listener("requestfailed", self.record)
 
     def opened(self, request: Request) -> None:
@@ -57,10 +67,17 @@ class Failures:
         # document's own request tells which origin is the site's.
         if self.home is None and request.is_navigation_request():
             self.home = origin(request.url)
+        if self.arrived:
+            self.own.add(request)
+
+    def answered(self, response: Response) -> None:
+        if response.request.is_navigation_request():
+            self.arrived = True
 
     def record(self, request: Request) -> None:
         if (
-            self.home is not None
+            request in self.own
+            and self.home is not None
             and origin(request.url) == self.home
             and BLOCKED not in (request.failure or "")
         ):
