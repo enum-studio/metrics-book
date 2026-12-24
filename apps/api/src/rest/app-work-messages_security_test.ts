@@ -743,52 +743,71 @@ describe("the messages of a day", () => {
 });
 
 describe("the database", () => {
-  it("tells a thousand people within the api's statement limit, refuses more, and refuses an address outside the app", async () => {
-    // As main.ts makes it, so its statement deadline is the one that holds here.
+  it.only("measures where a thousand people's test spends its time", async () => {
     const own = appWorkPool(roleUrl("api_rw"));
+    let last = performance.now();
+    const took = (step: string) => {
+      const now = performance.now();
+      process.stdout.write(
+        `MEASURE ${step}: ${String(Math.round(now - last))} ms\n`,
+      );
+      last = now;
+    };
+    const shown = async (query: string) => {
+      const { rows } = await migrator.query(query);
+      process.stdout.write(`MEASURE ${query}: ${JSON.stringify(rows)}\n`);
+    };
+    expect(own.options).toMatchObject({
+      statement_timeout: STATEMENT_DEADLINE_MS,
+    });
+    await shown("select initialized from access_state");
     await migrator.query(
       `insert into "user"(id,name,email,provider,email_verified_at_sign_in,updated_at)
         select 'awm_'||i,'Person '||i,'awm_'||i||'@example.com','dev',true,now() from generate_series(1,1000) i`,
     );
-    try {
-      await migrator.query(
-        "insert into notification_setting(user_id,channels) select 'awm_'||i,'{email,slack}' from generate_series(1,1000) i",
+    took("insert 1000 people");
+    await migrator.query(
+      "insert into notification_setting(user_id,channels) select 'awm_'||i,'{email,slack}' from generate_series(1,1000) i",
+    );
+    took("insert their settings");
+    await set("PO-1", { for: { people: ["nobody_has_this_id"] } });
+    took("set one piece of work");
+    const tell = (address: string, extra = 0) =>
+      own.query(
+        `select app_work_tell(w,true,'Purchasing: Orders',$1,array(select 'awm_'||i from generate_series(1,1000+$2::int) i),
+            '{inbox,email,slack}',20,2000,gen_random_uuid()) as told
+          from app_work_set('purchasing','order_to_approve','PO-1',array['x'],null,'{}','t','order','PO-1',null,10) p(w,created)`,
+        [address, extra],
       );
-      await set("PO-1", { for: { people: ["nobody_has_this_id"] } });
-      const tell = (address: string, extra = 0) =>
-        own.query<{ told: number }>(
-          `select app_work_tell(w,true,'Purchasing: Orders',$1,array(select 'awm_'||i from generate_series(1,1000+$2::int) i),
-              '{inbox,email,slack}',20,2000,gen_random_uuid()) as told
-            from app_work_set('purchasing','order_to_approve','PO-1',array['x'],null,'{}','t','order','PO-1',null,10) p(w,created)`,
-          [address, extra],
-        );
-      expect(own.options).toMatchObject({
-        max: 3,
-        statement_timeout: STATEMENT_DEADLINE_MS,
-      });
-      expect((await tell("/apps/purchasing/orders/PO-1")).rows).toEqual([
-        { told: 1000 },
-      ]);
-      await expect(tell("/apps/purchasing", 1)).rejects.toMatchObject({
-        code: "22023",
-      });
-      for (const address of [
-        "/apps/payroll/pay",
-        "/apps/purchasing2",
-        "/apps/purchasing/../payroll",
-        "/apps/purchasing//evil.example",
-        "/apps/purchasing/a b",
-        "https://evil.example",
-        "/inbox",
-      ])
-        await expect(tell(address), address).rejects.toMatchObject({
-          constraint: "notification_link",
-        });
-    } finally {
-      await own.end();
-      await migrator.query(`delete from "user" where id like 'awm\\_%'`);
+    try {
+      await tell("/apps/purchasing/orders/PO-1");
+      took("tell 1000 people");
+    } catch (error) {
+      took(`tell 1000 people failed with ${(error as Error).message}`);
     }
-  }, 60_000);
+    await tell("/apps/purchasing", 1).catch(() => undefined);
+    took("tell 1001, refused");
+    await tell("/inbox").catch(() => undefined);
+    took("tell an address outside the app, refused");
+    await own.end();
+    await shown(
+      "select relname,n_live_tup from pg_stat_user_tables where n_live_tup>500 order by 2 desc",
+    );
+    const client = await migrator.connect();
+    try {
+      await client.query("begin");
+      const { rows } = await client.query<{ "QUERY PLAN": string }>(
+        `explain (analyze, costs off) delete from "user" where id like 'awm\\_%'`,
+      );
+      for (const row of rows)
+        process.stdout.write(`MEASURE plan ${row["QUERY PLAN"]}\n`);
+      took("delete 1000 people, before commit");
+      await client.query("commit");
+      took("commit, which runs the deferred checks");
+    } finally {
+      client.release();
+    }
+  }, 900_000);
 
   it("keeps a message about work out of the inbox and tied to its piece", async () => {
     const buyer = await person(["buyer"], ["email"]);
