@@ -347,14 +347,19 @@ it.each([1, 2])(
     act(() => {
       document.querySelector<HTMLButtonElement>("[data-image]")?.click();
     });
+    // State set while act runs shows once it ends: wait on the answers inside.
     await act(async () => {
       await vi.waitFor(
         () => {
-          expect(document.querySelector('[role="alert"]')).not.toBeNull();
+          expect(answers).toBe(which);
         },
         { timeout: 3000 },
       );
+      await new Promise((resolve) => setTimeout(resolve, 100));
     });
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "not read for the person on this screen",
+    );
     expect(answers).toBe(which);
     expect(saved).toEqual([]);
   },
