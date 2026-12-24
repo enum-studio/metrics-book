@@ -224,6 +224,7 @@ encrypted file; `--dry-run` previews names only.
 | a term with no field behind it | `terms/<term_name>.md`, with `domain: <name>.<folder>` for its place on the Terms page |
 | who may sign in, and what they see | `access/` |
 | a job of the project's own | `jobs/`, scheduled in `stack.yml` |
+| a source that loads more often | an entry in `stack.yml` `schedules`: `job: load` with `sources: [<package>]` |
 
 ### Driving `mb`
 

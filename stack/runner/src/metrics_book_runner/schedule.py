@@ -15,6 +15,7 @@ from datetime import datetime
 
 import croniter
 import psycopg
+from psycopg.types.json import Jsonb
 
 from metrics_book.project import Schedule
 from metrics_book.project.schedules import (
@@ -40,6 +41,16 @@ from metrics_book_runner.report import monitoring_headers, reviewed_job, send
 
 # Core jobs the worker schedules hourly; a project schedule cannot replace them.
 HOURLY_JOBS = ("expire_query_results", "usage")
+
+
+def scheduled_names(schedules: Sequence[Schedule]) -> list[tuple[str, Schedule]]:
+    """Every effective schedule and the name its crontab line asks for: the job,
+    or for an entry with sources the job and the entry's number in stack.yml, like
+    load:2. The sources themselves stay in the worker, which reads stack.yml."""
+    return [
+        (f"{entry.job}:{schedules.index(entry)}" if entry.sources else entry.job, entry)
+        for entry in effective_schedules(schedules)
+    ]
 
 
 def _receive_line(client: socket.socket, deadline: float) -> bytes:
@@ -80,7 +91,10 @@ def request_scheduled_job(path: str, job: str) -> str:
 
 @contextmanager
 def scheduled_requests(
-    path: str, database_url: str, jobs: Mapping[str, float]
+    path: str,
+    database_url: str,
+    jobs: Mapping[str, float],
+    sources: Mapping[str, Sequence[str]] | None = None,
 ) -> Iterator[None]:
     # Four bounded handlers let an idle connection expire without blocking cron.
     stopped = threading.Event()
@@ -142,13 +156,18 @@ def scheduled_requests(
                     try:
                         message = _receive_line(client, time.monotonic() + 0.1)
                         if (
-                            not re.fullmatch(rb"[a-z][a-z0-9_]*\n", message)
+                            not re.fullmatch(
+                                rb"[a-z][a-z0-9_]*(:[0-9]{1,4})?\n", message
+                            )
                             or len(message) > 256
                         ):
                             raise ValueError("invalid scheduled job name")
-                        job = message[:-1].decode()
-                        if job not in jobs:
+                        name = message[:-1].decode()
+                        if name not in jobs:
                             raise ValueError("job has no schedule")
+                        job = name.partition(":")[0]
+                        named = (sources or {}).get(name)
+                        arguments = {"sources": list(named)} if named else {}
                         with (
                             psycopg.connect(
                                 database_url,
@@ -167,12 +186,13 @@ def scheduled_requests(
                             )
                             pending = connection.execute(
                                 "select 1 from job_request where job = %s "
+                                "and args = %s "
                                 "and trigger = 'schedule' "
                                 "and requested_by = 'schedule' "
                                 "and taken_at is null and completed_at is null "
                                 "and requested_at > clock_timestamp() "
                                 "- make_interval(secs => %s) limit 1",
-                                (job, jobs[job]),
+                                (job, Jsonb(arguments), jobs[name]),
                             ).fetchone()
                             if pending is not None and job != "chain":
                                 raise ValueError("scheduled request already pending")
@@ -180,7 +200,7 @@ def scheduled_requests(
                                 request_job(
                                     connection,
                                     job,
-                                    {},
+                                    arguments,
                                     by="schedule",
                                     trigger="schedule",
                                 )
@@ -232,18 +252,22 @@ def report_schedules(
         (git_sha, git_sha),
     ).fetchone()
     observed = row[0] if row is not None else None
-    successes: dict[str, datetime] = dict(
-        connection.execute(
-            """select request.job, max(request.requested_at) from job_request request
+    # By the sources too: a load of one source says nothing about a load of all.
+    successes: dict[tuple[str, tuple[str, ...]], datetime] = {
+        (job, tuple(sources or ())): at
+        for job, sources, at in connection.execute(
+            """select request.job, request.args->'sources', max(request.requested_at)
+            from job_request request
             join run on run.id = request.run_id and run.job = request.job
             where request.trigger = 'schedule' and run.status = 'passed'
-                and run.trigger = 'schedule' group by request.job"""
+                and run.trigger = 'schedule'
+            group by request.job, request.args->'sources'"""
         ).fetchall()
-    )
+    }
     deadlines: dict[str, datetime] = {}
     for schedule in schedules:
         job = reviewed_job(schedule.job, environ)
-        anchor = successes.get(schedule.job, observed)
+        anchor = successes.get((schedule.job, schedule.sources), observed)
         if anchor is None:
             print(
                 f"mbr: schedule {job} omitted (ScheduleHistoryMissing)", file=sys.stderr
@@ -302,8 +326,8 @@ def render_crontab(schedules: Sequence[Schedule]) -> str:
     lines = ["# refusal " + json.dumps(refusal) for refusal in refusals if refusal]
     lines += ["# Rendered by mbr worker; project schedules come from stack.yml."]
     lines += [
-        f"{schedule.cron} mbr request {schedule.job} --trigger schedule --by schedule"
-        for schedule in effective_schedules(schedules)
+        f"{schedule.cron} mbr request {name} --trigger schedule --by schedule"
+        for name, schedule in scheduled_names(schedules)
         if schedule.job not in HOURLY_JOBS
     ]
     lines += [
