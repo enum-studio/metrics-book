@@ -960,8 +960,17 @@ const personalAlerts = createPersonalAlerts({
 });
 // One set of the provider's public keys: sign-in's and the app reads'.
 const signingKeys = publishedKeys(auth);
+const accessRoles = createAccessRoles({
+  pool: limiterPool,
+  authorizer,
+  datasets: catalog,
+  pages,
+  reports,
+  access: config.access,
+});
 /** What a person who manages access can pause at once. */
 const pausable = {
+  roles: accessRoles.known,
   apps: pages.apps ?? [],
   connections: pages.connections,
   actions: pages.actions,
@@ -1263,14 +1272,7 @@ const app = createApp({
   }),
   metricOwners,
   adminPeople: createAdminPeople({
-    accessRoles: createAccessRoles({
-      pool: limiterPool,
-      authorizer,
-      datasets: catalog,
-      pages,
-      reports,
-      access: config.access,
-    }),
+    accessRoles,
     actionRights: createActionRights({
       pool: limiterPool,
       authorizer,

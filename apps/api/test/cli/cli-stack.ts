@@ -1188,13 +1188,23 @@ export async function startCliStack(
                     name: "purchasing",
                     label: "Purchasing",
                     owner: "supply@example.com",
+                    contract: "trial-1",
+                    origin: "https://purchasing.example.com",
                     permissions: {
                       see_orders: { label: "See orders", roles: ["viewer"] },
+                    },
+                    screens: {
+                      orders: {
+                        label: "Orders",
+                        path: "/",
+                        permission: "see_orders",
+                      },
                     },
                   },
                 ],
                 connections: [],
                 actions: [],
+                roles: () => Promise.resolve([]),
               },
             }),
             adminPeople: createAdminPeople({

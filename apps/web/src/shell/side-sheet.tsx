@@ -145,7 +145,10 @@ export function SideSheet({
           <X size={18} aria-hidden="true" />
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+      <div
+        // A question's text stands under its title and over its buttons.
+        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain py-4 ${dialog ? "px-4" : "px-5"}`}
+      >
         {children}
       </div>
       {footer !== undefined && (

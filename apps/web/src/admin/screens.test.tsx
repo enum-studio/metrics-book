@@ -2194,6 +2194,7 @@ const PAUSES: Pauses = {
           roles: [
             { role: "buyer", label: "Buyer", people: 1 },
             { role: "viewer", label: "Viewer", people: 1234 },
+            { role: "guest", label: "Guest", people: null },
           ],
         },
         {
@@ -2259,9 +2260,14 @@ it("has a tab for apps only where the project has an app or a connection", async
   await openApps();
   expect(tabs()).toEqual(["People1", "Sign-in rules0", "Apps3"]);
   expect(button("Add person")).toBeUndefined();
+  // Its times are the reader's own.
+  expect(document.querySelector("main header")?.textContent).not.toContain(
+    "UTC",
+  );
 });
 
 it("lists what people can do in each app and who, and what goes through each system", async () => {
+  vi.stubEnv("TZ", "Europe/Copenhagen");
   await openApps();
   const [purchasing, staff] = groupsOf("Your own apps");
   const cells = (group: Element | undefined) =>
@@ -2272,15 +2278,16 @@ it("lists what people can do in each app and who, and what goes through each sys
     "Purchasingkim@example.com",
   );
   expect(cells(purchasing)).toEqual([
-    ["See orders", "Buyer 1 personViewer 1,234 people"],
+    ["See orders", "Buyer 1 personViewer 1,234 peopleGuest some of them"],
     ["Change costsSensitiveChanges something", "Purchasing lead nobody yet"],
   ]);
   const held = staff?.querySelector("th");
-  // The year is said from the next one on.
-  expect(held?.textContent.replace("2 Nov 2026", "2 Nov")).toBe(
-    "Staffsam@example.comPaused by Alex Winther, 2 Nov, 14:05 UTCOrders were booked twice.",
+  // By the reader's own clock, whose zone the title says.
+  expect(held?.textContent).toBe(
+    "Staffsam@example.comPaused by Alex Winther on 2 Nov 2026 at 15:05Orders were booked twice.",
   );
-  expect(held?.querySelector("time")?.title).toBe("2 Nov 2026, 14:05 UTC");
+  expect(held?.querySelector("time")?.title).toBe("2 Nov 2026, 15:05 CET");
+  vi.unstubAllEnvs();
   expect(cells(staff)).toEqual([["See the team", "No role has this"]]);
   const [shop] = groupsOf("Outside systems");
   expect(shop?.querySelector("th")?.textContent).toBe("Shopshop.example.com");

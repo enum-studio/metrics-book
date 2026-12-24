@@ -1,6 +1,8 @@
 import { sentence } from "@metrics-book/charts";
+import type { Pool } from "pg";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
+import { grantShape } from "../access/database-access.js";
 import type {
   CatalogAction,
   PageCatalog,
@@ -8,9 +10,16 @@ import type {
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { createPersonAccess } from "./access-management.js";
+import { type KnownRole, ROLE_LIMIT } from "./access-roles.js";
+import { inBatches } from "./action-rights.js";
 import { serviceName } from "./action-words.js";
+import { decideApps } from "./apps.js";
 import { actionConnections, ownName } from "./pauses.js";
 import { notFound, ServiceError, unavailable } from "./service-error.js";
+import { CHUNK } from "./visibility.js";
+
+/** About how many checks of Cerbos one read makes, however many people there are. */
+const CHECKS_MOST = 2000;
 
 /** The body of a pause. The database says what a good reason is (paused_reason_check). */
 export const pauseBody = z
@@ -64,13 +73,14 @@ const appPermission = z.object({
           .number()
           .int()
           .min(0)
+          .nullable()
           .describe(
-            "How many people hold it now, through any rule. Suspended people do not count.",
+            "How many people hold the role now, all of whom have the permission. Suspended people do not count. 0 when nobody holds it yet. Null when some of its holders have the permission and others do not, or there were too many to ask about each.",
           ),
       }),
     )
     .describe(
-      "The roles that hold it, in the file's order. Nobody else does, an administrator neither, and a policy of the project may refuse some of them.",
+      "The roles that give it now, as the policies decide: those the app's file lists first, then any other that a policy of the project allows. A role the policies refuse is not listed.",
     ),
 });
 export const pausableAppResult = pausableResult
@@ -105,14 +115,20 @@ export const pausesResult = z
 
 /** What the project's files declare: what a person can pause, and what goes through it. */
 export type Pausables = {
-  apps: readonly Pick<ProjectApp, "name" | "label" | "owner" | "permissions">[];
+  apps: readonly ProjectApp[];
   connections: PageCatalog["connections"];
   actions: readonly Pick<CatalogAction, "name" | "label" | "target">[];
+  /** Every role the workspace knows (createAccessRoles). */
+  roles: () => Promise<readonly KnownRole[]>;
+  /** About how many checks of Cerbos one read makes, CHECKS_MOST without it. */
+  most?: number;
 };
 
 /** How many can be paused, as many as the answer lists. */
-export const pausableCount = ({ apps, connections }: Pausables) =>
-  apps.length + connections.length;
+export const pausableCount = ({
+  apps,
+  connections,
+}: Pick<Pausables, "apps" | "connections">) => apps.length + connections.length;
 
 /**
  * Pausing and resuming from Access and `mb`, by the rules of every access change
@@ -121,8 +137,9 @@ export const pausableCount = ({ apps, connections }: Pausables) =>
  */
 export function createPauses(
   run: ReturnType<typeof createPersonAccess>,
-  { apps, connections, actions }: Pausables,
+  { apps, connections, actions, roles, most = CHECKS_MOST }: Pausables,
   authorizer: Authorizer,
+  pool: Pick<Pool, "query">,
 ) {
   const through = (name: string) =>
     actions.filter((action) => actionConnections(action).includes(name));
@@ -185,59 +202,137 @@ export function createPauses(
       waiting: waiting.get(each.name) ?? 0,
     }));
   };
+  /** The permissions the token route would give this person now, each as app.permission. */
+  const heldBy = async (
+    person: Pick<Principal, "id" | "roles" | "attributes">,
+  ) =>
+    new Set(
+      (
+        await decideApps(
+          authorizer,
+          { ...person, kind: "person", via: "browser", client_id: null },
+          apps,
+        )
+      ).flatMap(({ app, held }) => held.map((name) => `${app.name}.${name}`)),
+    );
   /**
-   * What people can do in each app, and how many hold each role. The file's list
-   * is the one Cerbos is sent (resourcesOf in apps.ts), so nobody is asked about:
-   * pauses_security_test.ts holds the reading against the decision.
+   * The roles that give each permission, as Cerbos decides it. Each holder of a
+   * role is asked about as themselves with that role alone, and again with all
+   * their roles, since a policy may refuse one of the others. So a role is listed
+   * where somebody has the permission through it now, and counted where everyone
+   * who holds it does. A role nobody holds is asked about for a person without
+   * attributes. What this can miss is in docs/decisions/apps.md.
    */
-  const permitted = async (client: Client) => {
-    const roles = [
-      ...new Set(
-        apps.flatMap(({ permissions }) =>
+  const readRights = async () => {
+    const known = await roles();
+    const headings = new Map(
+      known.map(({ role, heading }) => [role, heading ?? sentence(role)]),
+    );
+    const asked = [
+      ...new Set([
+        ...apps.flatMap(({ permissions }) =>
           Object.values(permissions).flatMap(({ roles }) => roles),
         ),
-      ),
+        ...known.slice(0, ROLE_LIMIT).map(({ role }) => role),
+      ]),
     ];
-    // access_person is what a person's next request gets, as in action-rights.ts.
-    const { rows } = await client.query<{
-      role: string;
-      heading: string | null;
-      people: number;
-    }>(
-      `with held as (
-         select u.id, r.role from "user" u,
-                jsonb_array_elements_text(access_person(u.id)->'roles') as r(role)
-          where not coalesce(u.banned, false) and cardinality($1::text[]) > 0)
-       select asked.role,
-              (select t.heading from team_home t where t.role = asked.role) as heading,
-              count(distinct held.id)::int as people
-         from unnest($1::text[]) as asked(role) left join held on held.role = asked.role
-        group by asked.role`,
-      [roles],
+    // One question is a check of the app and one of each permission, 50 at a time,
+    // and a holder is asked about at most twice.
+    const checks = Math.ceil(
+      apps.reduce(
+        (sum, { permissions }) => sum + 1 + Object.keys(permissions).length,
+        0,
+      ) / CHUNK,
     );
-    const known = new Map(rows.map((row) => [row.role, row]));
+    // access_person is what a person's next request gets, as in action-rights.ts.
+    // The first holder of every role comes before the second of any, so many
+    // holders of one role leave no other out.
+    const { rows } = await pool.query<{
+      role: string;
+      people: number;
+      id: string;
+      access: unknown;
+    }>(
+      `with person as materialized (
+         select u.id, access_person(u.id) as access from "user" u
+          where not coalesce(u.banned, false)),
+       held as (
+         select distinct p.id, r.role
+           from person p, jsonb_array_elements_text(p.access->'roles') as r(role)
+          where r.role = any($1::text[])),
+       placed as (
+         select id, role, count(*) over (partition by role)::int as people,
+                row_number() over (partition by role order by id) as place
+           from held)
+       select l.role, l.people, l.id, p.access from placed l join person p using (id)
+        order by l.place, l.role limit $2`,
+      [asked, Math.max(asked.length, Math.floor(most / (2 * checks)))],
+    );
+    const whole = new Map<string, ReturnType<typeof heldBy>>();
+    const answers = await inBatches(rows, async ({ role, id, access }) => {
+      const person = { id, ...grantShape.parse(access) };
+      const alone = await heldBy({ ...person, roles: [role] });
+      if (person.roles.length === 1) return { role, has: [...alone] };
+      const together = whole.get(id) ?? heldBy(person);
+      whole.set(id, together);
+      const all = await together;
+      return { role, has: [...alone].filter((each) => all.has(each)) };
+    });
+    const people = new Map(rows.map((row) => [row.role, row.people]));
+    /** By role, how many of those asked about have each permission through it. */
+    const found = new Map<string, Map<string, number>>();
+    for (const { role, has } of answers) {
+      const counts = found.get(role) ?? new Map<string, number>();
+      for (const each of has) counts.set(each, (counts.get(each) ?? 0) + 1);
+      found.set(role, counts);
+    }
+    await inBatches(
+      asked.filter((role) => !people.has(role)),
+      async (role) => {
+        const has = await heldBy({
+          id: "access-pauses",
+          roles: [role],
+          attributes: {},
+        });
+        found.set(role, new Map([...has].map((each) => [each, 0])));
+      },
+    );
     return new Map(
       apps.map(({ name, owner, permissions }) => [
         name,
         {
           owner,
           permissions: Object.entries(permissions).map(
-            ([permission, { label, writes, sensitive, roles }]) => ({
+            ([permission, { label, writes, sensitive }]) => ({
               name: permission,
               label,
               writes: writes === true,
               sensitive: sensitive === true,
-              roles: [...new Set(roles)].map((role) => ({
-                role,
-                label: known.get(role)?.heading ?? sentence(role),
-                people: known.get(role)?.people ?? 0,
-              })),
+              roles: asked.flatMap((role) => {
+                const have = found.get(role)?.get(`${name}.${permission}`);
+                if (have === undefined) return [];
+                return [
+                  {
+                    role,
+                    label: headings.get(role) ?? sentence(role),
+                    people: have === (people.get(role) ?? 0) ? have : null,
+                  },
+                ];
+              }),
             }),
           ),
         },
       ]),
     );
   };
+  // Reads that overlap share one answer, so a burst asks Cerbos once.
+  let reading: ReturnType<typeof readRights> | undefined;
+  const rightsNow = () =>
+    apps.length === 0
+      ? Promise.resolve(new Map<string, never>())
+      : (reading ??= readRights().finally(() => {
+          reading = undefined;
+        }));
   return {
     pauses: (principal: Principal, requestId: string) =>
       run(
@@ -245,15 +340,15 @@ export function createPauses(
         requestId,
         "pauses",
         async (person) => {
-          const [allowed] = await authorizer.authorize(
-            person,
-            "manage_access",
-            [{ kind: "admin", id: "access", attr: {} }],
-          );
-          return allowed === true;
+          const [[allowed], rights] = await Promise.all([
+            authorizer.authorize(person, "manage_access", [
+              { kind: "admin", id: "access", attr: {} },
+            ]),
+            rightsNow(),
+          ]);
+          return { canChange: allowed === true, rights };
         },
-        async (client, _person, sessionId, channel, canChange) => {
-          const rights = await permitted(client);
+        async (client, _person, sessionId, channel, { canChange, rights }) => {
           const answer = {
             can_change: canChange,
             apps: (await shown(client, listed.app)).map((app) => ({

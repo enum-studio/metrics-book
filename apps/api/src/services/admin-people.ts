@@ -130,14 +130,16 @@ export const peoplePage = z.object({
   actions: z
     .number()
     .int()
+    .optional()
     .describe(
-      "How many actions the project has, as many as who may do what with each lists.",
+      "How many actions the project has, as many as who may do what with each lists. Left out for a reader without admin/read_access.",
     ),
   pausable: z
     .number()
     .int()
+    .optional()
     .describe(
-      "How many apps and connections the project has, as many as what can be paused lists.",
+      "How many apps and connections the project has, as many as what can be paused lists. Left out for a reader without admin/read_access.",
     ),
 });
 export const personAccess = z.object({
@@ -476,6 +478,12 @@ export function createAdminPeople(deps: {
             });
           },
         );
+        // The list needs read_audit alone, what these two count read_access.
+        const [readsAccess] = await deps.authorizer.authorize(
+          principal,
+          "read_access",
+          [{ kind: "admin", id: "access", attr: {} }],
+        );
         return {
           people: listed.map((row, position) => {
             const evidence = signInEvidence(row.reason);
@@ -538,8 +546,10 @@ export function createAdminPeople(deps: {
               decision: row.decision,
             };
           }),
-          actions: deps.actionRights.count(),
-          pausable: deps.pausable ?? 0,
+          ...(readsAccess === true && {
+            actions: deps.actionRights.count(),
+            pausable: deps.pausable ?? 0,
+          }),
           next_cursor:
             rows.length > limit
               ? Buffer.from(rows[limit - 1]?.email ?? "").toString("base64url")

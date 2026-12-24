@@ -459,7 +459,7 @@ export default function AccessPage() {
           <h1 className="page-title">Access</h1>
           <Hint about="this page">
             Who can sign in and what they can do. Changes apply at once and go
-            to the audit log. All times are UTC.
+            to the audit log.{onApps ? "" : " All times are UTC."}
           </Hint>
         </div>
         {/* Someone who may not read the page may not add to it either. */}
