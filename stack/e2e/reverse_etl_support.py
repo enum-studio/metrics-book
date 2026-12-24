@@ -1264,9 +1264,49 @@ def wait_alert(stack: E2eStack, status: str, since: int) -> None:
     raise AssertionError(f"Native sync alert did not become {status}")
 
 
-def assert_private_child(stack: E2eStack, pid: int, *, lane: tuple[int, ...]) -> None:
-    """`lane`: the users of the child's own lane, which its running worker does not
-    look at. A process of another lane's user would park that lane."""
+def action_child(stack: E2eStack) -> int:
+    """The process of the action's sender, once it runs as its own user. Nothing of
+    its environment is read."""
+    return int(
+        stack.compose(
+            "exec",
+            "-T",
+            "jobs",
+            "python",
+            "-I",
+            "-c",
+            r"""
+import time
+from pathlib import Path
+deadline=time.monotonic()+20
+while time.monotonic()<deadline:
+    for process in Path('/proc').iterdir():
+        if not process.name.isdigit():
+            continue
+        try:
+            arguments=(process/'cmdline').read_bytes().split(b'\0')
+            if b'metrics_book_runner.action_lane' not in arguments:
+                continue
+            # setpriv carries the child's arguments as the worker's uid 1001
+            # until it switches to 1005 and executes Python; judge the child.
+            if arguments[0]==b'/usr/bin/setpriv':
+                continue
+            status=(process/'status').read_text()
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        identity=next(line for line in status.splitlines() if line.startswith('Uid:'))
+        assert identity.split()[1:]==['1005']*4, identity
+        print(process.name)
+        raise SystemExit(0)
+    time.sleep(0.02)
+raise AssertionError('Isolated action child did not start')
+""",
+        )
+    )
+
+
+def assert_private_child(stack: E2eStack, pid: int, *, users: tuple[int, ...]) -> None:
+    """`users`: as whom to try to read the child. Each must be refused."""
     stack.compose(
         "exec",
         "-T",
@@ -1301,12 +1341,12 @@ if os.geteuid() != 1003:
     else:
         raise AssertionError('Peer can enumerate private dlt state')
 '''
-for uid in (1000,1002,*map(int,sys.argv[2:])):
+for uid in map(int,sys.argv[2:]):
     subprocess.run(lane_command(uid,[sys.executable,'-I','-c',probe,sys.argv[1],
         os.environ['SYNC_STATE_URI']]),env={},check=True)
 """,
         str(pid),
-        *map(str, lane),
+        *map(str, users),
     )
 
 
