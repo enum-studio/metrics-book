@@ -3381,6 +3381,7 @@ it("returns the REST export's Markdown and lists only visible pages without a pa
       { Question: "What of sales?", Decision: "sales decides." },
       { "Agenda item": "Monday meeting" },
     ],
+    layout: "standard",
   });
   // Beside the Markdown, never in the exported file.
   expect(read.structuredContent.markdown).not.toContain("What of sales?");
