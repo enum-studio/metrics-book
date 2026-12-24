@@ -15248,7 +15248,9 @@ sync lane signs and sends it. None of the three trusts the one before it for all
     `metricTags`). What cannot be told is left out, as a metric is between a served run and the
     catalog's sync of it. It bounds what the panel starts with, not what a person types.
     Accepted: a tag added after the page was answered counts from the next answer, and a
-    metric's definition a deploy changed counts once its catalog job has run.
+    metric's definition a deploy changed counts once its catalog job has run. A metric's
+    published tags do not name a tagged key it only joins on, so its total can fill a field
+    for a person who sees that tag; the total is sent, never the key.
   - *The page.* Its answer marks an action whose key is held back, and the table then draws words
     and no button, as for a masked key and a paused app. The browser decides nothing.
   - *Blocks' scripts.* A `custom` block or a drawn block is given no name of an action whose

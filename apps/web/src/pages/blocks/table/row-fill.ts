@@ -71,6 +71,9 @@ export function rowFill({
         typeof value !== "boolean"
       )
         return [];
+      // A whole number past this was rounded when the answer was read, so its
+      // text would name another number, or another object.
+      if (Number.isInteger(value) && !Number.isSafeInteger(value)) return [];
       const text = String(value);
       const takes =
         text !== "" &&
