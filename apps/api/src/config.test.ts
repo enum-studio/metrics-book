@@ -333,6 +333,8 @@ describe("loadConfig", () => {
       alertPreviewMultiple: 8,
       appTokensPerMinute: 120,
       appGuestTokensPerMinute: 600,
+      appMessagesPerDay: 20,
+      appMessagesPerDayTotal: 2_000,
       recordReadsPerMinute: 600,
       appReadsPerMinute: 30,
       appServerReadsPerMinute: 1200,
