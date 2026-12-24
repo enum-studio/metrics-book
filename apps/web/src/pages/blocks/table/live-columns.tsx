@@ -6,11 +6,11 @@
  */
 import { useEffect, useState, type ReactNode } from "react";
 import type { Column } from "../../../shell/data-table";
-import { NoValue } from "../no-value";
 import {
   LIVE_KEYS,
   liveKeys,
   liveRefs,
+  liveShown,
   liveText,
   type LiveValue,
 } from "./live-data";
@@ -18,11 +18,15 @@ import { liveMissing } from "./live-file";
 import {
   liveLoading,
   liveName,
-  liveNotes,
-  LiveSilent,
+  liveNone,
+  LiveSource,
+  liveState,
   liveUnder,
   useLiveAnswers,
+  useLiveNotes,
   useLivePage,
+  useRefresh,
+  useTryAgain,
 } from "./live-parts";
 
 /** Rows that change again this soon are asked about once. */
@@ -82,66 +86,87 @@ export function useLiveColumns({
     unseen,
   );
 
-  const names = drawn.map(({ ref, part, column }) => ({
-    name: liveName(ref, column),
-    from: `${part.label} · live`,
-  }));
-  const head: Column[] = names.map(({ name, from }, index) => {
-    const said = `${name}, ${from}`;
-    const twice = names.findIndex(
-      (other) => other.name === name && other.from === from,
+  const refresh = useRefresh();
+  const tryAgain = useTryAgain();
+  // The apps in the order their first column was named; each one's columns
+  // stand together.
+  const apps = [...new Set(drawn.map(({ part }) => part.app))];
+  const grouped = apps.flatMap((app) =>
+    drawn.filter(({ part }) => part.app === app),
+  );
+  /** The app's line, as its band and a drawing's notes hold it. */
+  const source = (app: string) => {
+    const label = parts.find((part) => part.app === app)?.label ?? app;
+    const state = liveState(
+      label,
+      parts.flatMap((part, at) => (part.app === app ? [answers[at]] : [])),
+      keys.length > 0,
     );
+    return (
+      <LiveSource
+        label={label}
+        state={state}
+        spread
+        again={() => {
+          (state.kind === "silent" ? tryAgain : refresh)(app);
+        }}
+      />
+    );
+  };
+  const bands = new Map(
+    apps.map((app) => [app, { key: app, heading: source(app) }]),
+  );
+
+  const names = grouped.map(({ ref, column }) => liveName(ref, column));
+  const head: Column[] = grouped.map(({ part, column }, index) => {
+    const name = names[index] ?? "";
+    const band = bands.get(part.app);
+    const numeric =
+      column.type === "integer" ||
+      column.type === "decimal" ||
+      column.type === "date" ||
+      column.type === "timestamp";
+    // A card has no band over its value: a name two columns share says whose.
+    const shared =
+      names.filter((other) => other === name).length > 1 ||
+      rows.some((row) => Object.hasOwn(row, name));
+    const said = shared ? `${name}, ${part.label}` : name;
     return {
-      // A heading is its column's key: two parts may name a column alike.
-      label: twice === index ? said : `${said} (${String(index + 1)})`,
-      className:
-        drawn[index]?.column.type === "integer" ||
-        drawn[index]?.column.type === "decimal"
-          ? "mb-table-num"
-          : undefined,
+      label: said,
+      key: `live ${String(index)}`,
+      band,
+      className: numeric ? "mb-table-num" : undefined,
       heading: (
-        <span>
-          {name} <span className="text-meta text-ink-muted">{from}</span>
-        </span>
+        <span className={`inline-block ${width(part.app)}`}>{name}</span>
       ),
     };
   });
+  /** One width before and after the answer, so nothing moves. */
+  function width(app: string) {
+    return grouped.filter(({ part }) => part.app === app).length === 1
+      ? "w-52"
+      : "w-32";
+  }
 
-  // Where a part that failed says so: the first row that was asked about.
-  const saysAt = rows.findIndex((row) => liveKeys([row], keyName).length > 0);
-  const cells = (
-    row: Readonly<Record<string, unknown>>,
-    at: number,
-  ): ReactNode[] => {
+  const cells = (row: Readonly<Record<string, unknown>>): ReactNode[] => {
     const [key] = liveKeys([row], keyName);
-    return drawn.map(({ ref, part, column }, index) => {
+    return grouped.map(({ ref, part, column }) => {
       const answer = answers[froms.indexOf(ref.from)];
-      let content: ReactNode;
-      if (key === undefined || answer === undefined) content = <NoValue />;
-      else if (answer.isError)
-        // Said once, in the part's first column.
-        content =
-          at === saysAt &&
-          drawn.findIndex((each) => each.ref.from === ref.from) === index ? (
-            <LiveSilent
-              error={answer.error}
-              label={part.label}
-              retry={answer.refetch}
-            />
-          ) : (
-            <NoValue />
-          );
+      let content: ReactNode = null;
+      if (key === undefined || answer === undefined || answer.isError)
+        content = null;
       else if (answer.data === undefined || !keys.includes(key))
-        content = liveLoading;
+        content = liveLoading(column.type === "date" ? "w-12" : "w-8");
       else {
-        const value = answer.data.get(key)?.get(ref.column) ?? null;
-        content = value === null ? <NoValue /> : liveText(value, column.type);
+        // Undefined where the app said nothing of it; null where it has none.
+        const value = answer.data.get(key)?.get(ref.column);
+        if (value !== undefined)
+          content = value === null ? liveNone : liveShown(value, column.type);
       }
-      // One width before and after the answer, so nothing moves.
       return (
         <span
           key={`${ref.from}.${ref.column}`}
-          className="inline-block w-32 whitespace-normal break-words align-top"
+          className={`inline-block whitespace-normal break-words align-top ${width(part.app)}`}
           data-live-cell
         >
           {content}
@@ -183,49 +208,28 @@ export function useLiveColumns({
     );
   };
 
-  // A drawing has no cell for a part that failed to say so in.
-  const silent = drawing
-    ? parts.flatMap((part, index) => {
-        const answer = answers[index];
-        return answer?.isError === true ? (
-          <p
-            key={`silent ${part.app}.${part.part}`}
-            className="text-meta text-ink-secondary"
-          >
-            <LiveSilent
-              error={answer.error}
-              label={part.label}
-              retry={answer.refetch}
-            />
-          </p>
-        ) : (
-          []
-        );
-      })
-    : [];
-  const under = liveUnder(
-    [
-      ...liveNotes({
-        page,
-        refs,
-        file,
-        ...(masked && {
-          unasked: {
-            froms: found.map(({ ref }) => ref.from),
-            why: "this table's rows are masked",
-          },
-        }),
-      }),
-      ...silent,
-    ],
-    answers,
-  );
+  const notes = useLiveNotes({
+    page,
+    refs,
+    file,
+    ...(masked && {
+      unasked: {
+        froms: found.map(({ ref }) => ref.from),
+        why: "this table's rows are masked",
+      },
+    }),
+  });
+  // A drawing has no band, so each app's line stands under it.
+  const under = liveUnder([
+    ...notes,
+    ...(drawing ? apps.map((app) => <div key={app}>{source(app)}</div>) : []),
+  ]);
 
   return {
     head: drawing ? [] : head,
     cells,
     /** The live cells of a row no app was asked about, such as the Total. */
-    blank: drawing ? [] : drawn.map((): ReactNode => ""),
+    blank: drawing ? [] : grouped.map((): ReactNode => ""),
     under,
     /** What a CSV of the table says, since it holds none of these columns. */
     missing: liveMissing(page, refs),

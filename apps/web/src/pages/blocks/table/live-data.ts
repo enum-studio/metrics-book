@@ -152,7 +152,9 @@ export function liveAnswer(
     if (!isRecord(row)) throw wrong();
     const values = new Map<string, LiveValue>();
     for (const [name, { type }] of Object.entries(columns)) {
-      const value = Object.hasOwn(row, name) ? row[name] : null;
+      // A column the row leaves out is nothing said, and not "there is none".
+      if (!Object.hasOwn(row, name)) continue;
+      const value = row[name];
       if (value === null) values.set(name, null);
       else if (isValue(value, type)) values.set(name, value);
       else throw wrong();
@@ -172,4 +174,27 @@ export function liveText(value: Exclude<LiveValue, null>, type: LiveType) {
   return letters.length > LIVE_TEXT
     ? `${letters.slice(0, LIVE_TEXT).join("")}…`
     : value;
+}
+
+/** A date this near today is written without its year. */
+const NEAR_DAYS = 180;
+
+/** A value as a person reads it on the page: a date in words. */
+export function liveShown(
+  value: Exclude<LiveValue, null>,
+  type: LiveType,
+  now = Date.now(),
+) {
+  if (type !== "date" || typeof value !== "string" || !isDate(value))
+    return liveText(value, type);
+  const day = new Date(`${value}T00:00:00Z`);
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year:
+      Math.abs(day.getTime() - now) < NEAR_DAYS * 86_400_000
+        ? undefined
+        : "numeric",
+    timeZone: "UTC",
+  }).format(day);
 }

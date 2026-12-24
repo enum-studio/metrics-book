@@ -44,7 +44,9 @@ export function useColumnsAway(
     measure.current = () => {
       const box = frame.current;
       const table = box?.querySelector("table");
-      const cells = table?.tHead?.rows[0]?.cells;
+      // The columns' own headings: a row of bands may stand over them.
+      const rows = table?.tHead?.rows;
+      const cells = rows?.[rows.length - 1]?.cells;
       if (give === undefined || !box || !table || cells === undefined) return;
       table.dataset["measure"] = "";
       // Read while every column shows, so what is away now cannot change it.

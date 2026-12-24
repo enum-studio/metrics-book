@@ -709,6 +709,42 @@
   }
 
   /*
+   * Columns an app answers stand together in a tinted band (D17), its own line
+   * in a row over their headings. The heading cells are filled, so they cover
+   * what scrolls under them; the cells let their row's ground show through.
+   */
+  .table thead :is([data-mb-live="band"], [data-mb-live="cell"]) {
+    background: color-mix(
+      in srgb,
+      var(--mb-accent-soft) 38%,
+      var(--mb-surface)
+    );
+  }
+
+  .table tbody [data-mb-live="cell"] {
+    background: color-mix(in srgb, var(--mb-accent-soft) 38%, transparent);
+  }
+
+  .table [data-band-start],
+  .table [data-mb-live="band"] {
+    border-inline-start: 1px solid var(--mb-border);
+  }
+
+  .table thead .data-bands > * {
+    border-bottom: 0;
+    padding-bottom: 0;
+    text-align: start;
+    vertical-align: middle;
+  }
+
+  /* No width of its own, so what it says moves no column. */
+  .data-band {
+    width: 0;
+    min-width: 100%;
+    white-space: normal;
+  }
+
+  /*
    * A list of records: a table where the list has room, and a card per row
    * where it has not. The width is the list's own, so a collapsed sidebar
    * gives the table back; the rows stay the same elements, so an open form
@@ -748,8 +784,63 @@
       display: block;
     }
 
-    .data-table .table > thead {
+    .data-table .table > thead:not(:has(.data-bands)),
+    .data-table .table > thead > .data-bands ~ tr {
       @apply sr-only;
+    }
+
+    /* Over the cards, each app's line is a strip of its own. */
+    .data-table .table > thead:has(.data-bands) {
+      position: static;
+      display: block;
+      width: auto;
+      height: auto;
+      overflow: visible;
+      clip-path: none;
+      margin: 0;
+    }
+
+    .data-table .table > thead > .data-bands {
+      @apply mb-3 flex h-auto flex-col gap-2 p-0;
+    }
+
+    .data-table .table > thead > .data-bands > td {
+      display: none;
+    }
+
+    .data-table .table > thead > .data-bands > th {
+      @apply block rounded border border-solid border-border px-(--density-pad) py-2;
+    }
+
+    .data-table .table > thead > .data-bands .data-band {
+      width: auto;
+    }
+
+    /* The live values are a tinted part at the foot of each card. */
+    .data-table tr.data-row > .data-cell[data-mb-live] {
+      margin: -0.375rem calc(-1 * var(--density-pad)) 0;
+      padding: 0.1875rem var(--density-pad);
+      border: 0;
+      background: color-mix(in srgb, var(--mb-accent-soft) 38%, transparent);
+    }
+
+    .data-table tr.data-row > .data-cell[data-band-start] {
+      margin-top: 0.5rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--mb-border);
+    }
+
+    .data-table tr.data-row > .data-cell[data-mb-live]:last-child {
+      margin-bottom: calc(-1 * var(--density-pad));
+      padding-bottom: var(--density-pad);
+      border-radius: 0 0 var(--mb-radius-card) var(--mb-radius-card);
+    }
+
+    /* A value the app said nothing of takes no line, and no part of its own. */
+    .data-table
+      tr.data-row
+      > .data-cell:has(> .data-value > [data-live-cell]:empty) {
+      display: none;
     }
 
     .data-table thead .data-heading {

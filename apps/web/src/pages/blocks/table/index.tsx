@@ -2796,7 +2796,7 @@ function SplitTable({
                         </RowPage>
                       ),
                     ),
-                    ...liveColumns.cells(row, at),
+                    ...liveColumns.cells(row),
                   ]}
                   actions={actions.length ? rowActions(row) : undefined}
                 />

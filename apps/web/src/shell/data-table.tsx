@@ -8,7 +8,7 @@ import {
 } from "react";
 import { ChevronRight } from "lucide-react";
 import { useColumnsAway } from "./fit-columns";
-import { usePhone } from "./phone";
+import { useNarrow, usePhone } from "./phone";
 import "./data-matrix.css";
 import "./data-parts.css";
 import "./link-card.css";
@@ -29,9 +29,55 @@ export type Column =
       /** What a mark in `heading` says, for a screen reader where cards hide the heading. */
       said?: string;
       sort?: "ascending" | "descending";
+      /** What tells it from another column of the same `label`. */
+      key?: string;
+      /**
+       * Columns that stand together under one more heading over theirs, such
+       * as an app's live values (D17). Neighbours with one `key` are one band.
+       */
+      band?: { key: string; heading: ReactNode };
     };
 const labelOf = (column: Column | undefined) =>
   typeof column === "object" ? column.label : (column ?? "");
+const keyOf = (column: Column | undefined) =>
+  typeof column === "object" && column.key !== undefined
+    ? column.key
+    : labelOf(column);
+const bandOf = (column: Column | undefined) =>
+  typeof column === "object" ? column.band : undefined;
+/** What a cell of a banded column is marked with, its band's first one too. */
+const banded = (head: readonly Column[], index: number) => {
+  const band = bandOf(head[index]);
+  return band === undefined
+    ? undefined
+    : {
+        "data-mb-live": "cell",
+        "data-band-start":
+          bandOf(head[index - 1])?.key === band.key ? undefined : "",
+      };
+};
+/**
+ * The columns still drawn, in the runs the row of bands spans: each band, and
+ * between them the columns under none, the first of them on its own so that a
+ * column held in view holds nothing but itself.
+ */
+function bandRuns(head: readonly Column[], away: readonly number[]) {
+  const runs: { band: ReturnType<typeof bandOf>; span: number; at: number }[] =
+    [];
+  head.forEach((column, at) => {
+    if (away.includes(at)) return;
+    const band = bandOf(column);
+    const last = runs.at(-1);
+    if (
+      last !== undefined &&
+      last.band?.key === band?.key &&
+      !(band === undefined && last.at === 0)
+    )
+      last.span += 1;
+    else runs.push({ band, span: 1, at });
+  });
+  return runs;
+}
 const cardOf = (column: Column | undefined) =>
   typeof column === "object" ? column.card : undefined;
 const classOf = (column: Column | undefined) =>
@@ -107,10 +153,16 @@ export function DataTable({
   children: ReactNode;
 }) {
   const phone = usePhone();
+  // A band is over columns or over cards: below 1024 such a list is cards.
+  const narrow = useNarrow();
+  const bands = head.some((column) => bandOf(column) !== undefined);
   // Once set it stays, or the table would come back and lose the column again.
   const [short, setShort] = useState(false);
   const carded = keep && short;
-  const matrix = compared && !carded && !(give !== undefined && phone);
+  const matrix =
+    compared &&
+    !carded &&
+    !(give !== undefined && (phone || (bands && narrow)));
   const frame = useRef<HTMLDivElement>(null);
   const away = useColumnsAway(frame, matrix ? give : undefined);
   const count = away.length;
@@ -161,6 +213,11 @@ export function DataTable({
                 aria-label={label}
                 className={joined("table", fixed && "table-fixed")}
               >
+                {bands &&
+                  columnWidths === undefined &&
+                  bandRuns(head, away).map((run) => (
+                    <colgroup key={String(run.at)} span={run.span} />
+                  ))}
                 {columnWidths !== undefined && (
                   <colgroup>
                     {columnWidths.map((width, index) => (
@@ -169,10 +226,31 @@ export function DataTable({
                   </colgroup>
                 )}
                 <thead role="rowgroup">
+                  {bands && (
+                    <tr role="row" className="data-bands">
+                      {bandRuns(head, away).map(({ band, span, at }) =>
+                        band === undefined ? (
+                          <td key={String(at)} role="cell" colSpan={span} />
+                        ) : (
+                          <th
+                            key={band.key}
+                            role="columnheader"
+                            scope="colgroup"
+                            colSpan={span}
+                            data-mb-live="band"
+                          >
+                            {/* Adds no width: its columns keep theirs. */}
+                            <div className="data-band">{band.heading}</div>
+                          </th>
+                        ),
+                      )}
+                    </tr>
+                  )}
                   <tr role="row">
                     {head.map((column, index) => (
                       <th
-                        key={labelOf(column)}
+                        key={keyOf(column)}
+                        {...banded(head, index)}
                         data-away={away.includes(index) ? "" : undefined}
                         role="columnheader"
                         scope="col"
@@ -323,7 +401,7 @@ export function DataSpan({
           )}
           {cells.map((cell, index) => (
             <td
-              key={labelOf(head[index + 1])}
+              key={keyOf(head[index + 1])}
               role="cell"
               data-label={
                 index === 0 || pairs ? undefined : labelOf(head[index + 1])
@@ -441,7 +519,8 @@ export function DataRow({
             matrix || index + 1 === lead ? undefined : cardOf(column);
           return (
             <td
-              key={labelOf(column)}
+              key={keyOf(column)}
+              {...banded(head, index + 1)}
               role="cell"
               data-away={away.includes(index + 1) ? "" : undefined}
               data-label={
