@@ -502,6 +502,7 @@ layouts.top_bar
 layouts.unknown
 load.disk_floor
 load.scratch_ceiling
+load_sources_invalid
 local_uri_invalid
 locale_invalid
 map_tiles.archive_invalid
@@ -715,6 +716,7 @@ policy_tags.new_locks_held
 policy_tags.package_hook
 policy_tags.query_name_capital
 policy_tags.rollback_unrecorded
+policy_tags.source_column_undeclared
 policy_tags.split_by_tagged
 policy_tags.target_untagged
 policy_tags.undeclared
@@ -830,6 +832,8 @@ scenarios.missing
 scenarios.unknown_name
 scenarios.value_missing
 scenarios.wrong_reason
+schedule_source_unknown
+schedule_sources_job
 secrets.already_set
 secrets.backup_keygen_required
 secrets.backup_pair_incomplete
@@ -1013,6 +1017,7 @@ template.package_seed_enabled
 template.refused
 template.sample_not_installed
 template.unknown
+time_zone_unknown
 transaction.busy
 transaction.rollback_failed
 transform_full_refresh_invalid

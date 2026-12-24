@@ -5,7 +5,9 @@ B7 and B10 before changing this area. Names follow `docs/standards/naming.md`;
 Python follows `docs/standards/python.md`. This is a sensitive surface.
 
 - Keep the six native images and `restarts_only` mode pinned to wave 0 in
-  `pins.json` and `exporter-evidence.md`. Health success is not cgroup evidence.
+  `pins.json` and `exporter-evidence.md`. Raise an image and record both again
+  with `probe.py` in one pull request: most tests here start the images
+  `pins.json` names. Health success is not cgroup evidence.
   No cAdvisor, Docker socket, host PID, privilege or host-root mounts.
 - Only Alertmanager has monitoring_egress. Keep native receivers, no API relay,
   no wrapper image. Telegram stays refused. Receiver error bodies can expose

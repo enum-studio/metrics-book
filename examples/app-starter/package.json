@@ -18,9 +18,9 @@
     "@metrics-book/app": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "24.19.2",
+    "@types/node": "24.19.5",
     "esbuild": "0.28.2",
     "typescript": "6.0.3",
-    "vitest": "5.0.5"
+    "vitest": "5.1.2"
   }
 }

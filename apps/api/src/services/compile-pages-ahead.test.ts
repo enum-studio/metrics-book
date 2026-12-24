@@ -118,6 +118,7 @@ describe("the compile ahead", () => {
       pages: {
         getPage: () =>
           Promise.resolve({
+            days: { today: "2026-11-24", through: "2026-11-23" },
             sections: [
               {
                 blocks: [{ kpi_tiles: { metrics: [ORDERS], sparkline: true } }],
@@ -159,7 +160,6 @@ describe("the compile ahead", () => {
         take: () => Promise.resolve({ allowed: true }),
         peek: () => Promise.resolve({ allowed: true }),
       } as unknown as RateLimiter,
-      now: () => new Date(AT),
     });
     const lines: PageReadLine[] = [];
     const opened = await pageRead.start(reader, "a", BROWSER_BODY, "r", {
@@ -203,6 +203,7 @@ describe("the compile ahead", () => {
       pages: {
         getPage: (_who: Principal, path: string) =>
           Promise.resolve({
+            days: { today: "2026-11-24", through: "2026-11-23" },
             sections: [{ blocks: pages[path] }],
             filter_definitions: filters,
             filters: ["period", "compare"],
@@ -241,7 +242,6 @@ describe("the compile ahead", () => {
         take: () => Promise.resolve({ allowed: true }),
         peek: () => Promise.resolve({ allowed: true }),
       } as unknown as RateLimiter,
-      now: () => new Date(AT),
     } as unknown as Parameters<typeof createPageRead>[0]);
     // As the browser writes them (apps/web/src/pages/blocks/trend.tsx).
     const page = pageFilters(

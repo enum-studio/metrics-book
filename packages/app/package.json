@@ -1,6 +1,6 @@
 {
   "name": "@metrics-book/app",
-  "version": "0.5.36",
+  "version": "0.5.38",
   "description": "What an app with its own backend needs inside Metrics Book: the check of the person's token for its server, and the calls to the shell for its page.",
   "license": "Apache-2.0",
   "repository": {
@@ -49,11 +49,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "jose": "6.2.13"
+    "jose": "6.3.1"
   },
   "devDependencies": {
-    "@types/node": "24.19.2",
+    "@types/node": "24.19.5",
     "typescript": "6.0.3",
-    "vitest": "5.0.5"
+    "vitest": "5.1.2"
   }
 }

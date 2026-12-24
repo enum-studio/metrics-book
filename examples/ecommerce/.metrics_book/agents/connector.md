@@ -60,7 +60,7 @@ queries them. REST offers the same services under `/api/v1`.
 the query to receive them. No warning does not prove every part of a composite was filtered.
 On the August 2026 sample data, CM3 filtered to web reads 645.5449, while each channel subtracts
 all 4,981.04 of marketing spend. This remains a known limit.
-`warnings_not_checked` means repeating will not help: only dataset metrics
+`warnings_not_checked` means repeating will not help. If it names measures, ask for each in a query of its own. Otherwise only dataset metrics
 requested by name are checked, and not at all with `with_relationships`, `of_all`,
 `of_all_except`, explore-level `relationships`, `select` or `where`. Missing dependency definitions,
 reaggregation, queries over 64 KiB and breakdowns with two or more fields are also not checked.
@@ -68,8 +68,9 @@ Filter clauses are checked only when each names one distinct field. Comma-separa
 clauses and same-field `and` are checked; multi-field `and` or `or`, spaced dots,
 unknown field words, structured aggregate filters and multiple explores are not.
 A metric definition the api cannot read (`keep_grains`, `dimensionalize`,
-`of_all` of a whole model) or a field near a `many_to_many` join settles as
-not checked. An expression
+`of_all` of a whole model) settles as not checked. So does a field that could
+reach the metric only through a `many_to_many` join, or one that reaches another
+metric of the query where the two switch different joins beside such a join. An expression
 such as `x: some_metric * 1` is not covered; select the named metric directly.
 
 `mb check` and `mb build` refuse a missing or unowned `.github/CODEOWNERS`

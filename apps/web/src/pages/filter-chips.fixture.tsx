@@ -40,6 +40,7 @@ const PATH = "sales/overview";
 const styles = ASKED.get("styles");
 
 const SHELL: Shell = {
+  days: { today: "2026-11-24", through: "2026-11-23" },
   guides: [],
   guide_jobs: [],
   groups: [
@@ -98,6 +99,7 @@ for (const width of Object.values(layout.widths)) {
 }
 const TABLES = ASKED.get("page") === "tables" ? sealedTables(SHELL) : undefined;
 const PAGE: Page = {
+  days: { today: "2026-11-24", through: "2026-11-23" },
   path: PATH,
   title: "Sales overview",
   family: null,

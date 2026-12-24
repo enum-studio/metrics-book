@@ -225,6 +225,8 @@ it("keeps data, SPA and missing responses under their own CSP", async () => {
   }
 });
 
+// The server resolves a plain ".." and the data gate answers. It refuses one
+// written as %2e itself, since @hono/node-server 2.1.13.
 it("normalizes raw dot segments at the real server and keeps the data gate", async () => {
   const app = await builtApp();
   const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
@@ -236,9 +238,9 @@ it("normalizes raw dot segments at the real server and keeps the data gate", asy
     for (const [path, status] of [
       ["/docs/", 200],
       ["/docs/../api/v1/me", 401],
-      ["/docs/%2e%2e/api/v1/me", 401],
+      ["/docs/%2e%2e/api/v1/me", 400],
       ["/docs/../package.json", 401],
-      ["/docs/%2e%2e/package.json", 401],
+      ["/docs/%2e%2e/package.json", 400],
       ["/docs/%2e%2e%2fpackage.json", 404],
     ] as const) {
       const response = await new Promise<{ status?: number; body: string }>(

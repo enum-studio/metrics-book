@@ -46,6 +46,7 @@ SECRET = "whsec_" + base64.b64encode(b"k" * 32).decode()
 STACK = "https://metrics.example.com"
 ORIGIN = "https://public.test"
 PERSON = "app_action_fixture"
+ATTRIBUTES = '{"markets":["DK","SE"],"region":["north"],"seniority":3}'
 APP: dict[str, Any] = {
     "label": "Purchasing",
     "owner": "supply@example.com",
@@ -114,11 +115,32 @@ def queue(database) -> Iterator[Connection]:
             "insert into access_assignment"
             "(email,provider,roles,attributes,created_by,accepted_user_id,accepted_at) "
             "values('app_action@example.com','oidc','{admin,viewer}',"
-            '\'{"markets":["DK","SE"],"region":["north"],"seniority":3}\','
-            "'fixture',%s,now())",
-            (PERSON,),
+            "%s::jsonb,'fixture',%s,now())",
+            (ATTRIBUTES, PERSON),
         )
         yield connection
+
+
+def live_key(connection: Connection) -> str:
+    connection.execute(
+        "insert into service_account(name,api_keys_allowed) values(%s,true) "
+        "on conflict (name) do update set api_keys_allowed=true",
+        (PERSON,),
+    )
+    connection.execute(
+        "insert into service_account_api_key"
+        "(account,slot,key_digest,created_by,expires_at) "
+        "values(%s,1,md5(%s)||md5(%s),'fixture',now()+interval '1 day') "
+        "on conflict do nothing",
+        (PERSON, PERSON, PERSON),
+    )
+    row = connection.execute(
+        "select 'api_key:'||id from service_account_api_key "
+        "where account=%s and revoked_at is null",
+        (PERSON,),
+    ).fetchone()
+    assert row is not None
+    return str(row[0])
 
 
 def enqueue(
@@ -132,9 +154,12 @@ def enqueue(
 ) -> str:
     operation = load_app_operation(root, "purchasing", "approve_order")
     fields = fields or {}
+    # A service account's send leaves only while the key it was asked with is live.
+    credential = live_key(connection) if kind == "service_account" else None
     row = connection.execute(
         "select public.action_send_enqueue(%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,"
-        "%s,%s,%s::jsonb,%s,%s,%s,%s::text[],%s,%s::integer,%s,%s::jsonb)",
+        "%s,%s,%s::jsonb,%s,%s,%s,%s::text[],now(),%s::jsonb,%s,"
+        "%s,%s::integer,%s,%s::jsonb)",
         (
             "approve_order",
             "purchasing",
@@ -154,6 +179,8 @@ def enqueue(
             None,
             None,
             [],
+            ATTRIBUTES,
+            credential,
             uuid4(),
             None,
             False,

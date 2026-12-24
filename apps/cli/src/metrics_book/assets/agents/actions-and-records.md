@@ -71,105 +71,77 @@ a message that surely never left, are tried again up to three times, after about
 Run `mb check` after editing any of these files.
 Definitions change in git. These declarations do not execute writes.
 
-A record type on a metric period, such as the template's `records/budget.yml`,
-sets `attach: {metrics: [...], date: period, grains: [month, quarter, year]}`
-and no `narrow_by`. Its optional top-level `split_by` maps attached metrics
-to breakdown keys from `semantic/metric_values.yml`, for example
-`split_by: {number_of_orders: [country, channel]}`. A split target uses
-`narrow: {country: DK}`; `{}` is a total. `mb check` refuses unavailable keys
-(`budgets.split_not_a_dimension`) and unlisted metrics (`budgets.split_unlisted`).
-One metric and period has either a total or values of one dimension:
-`records.split_and_total` and `records.split_conflict` refuse mixing levels.
-Split values must already be NFC, with no outer whitespace, controls or the
-declared invisible format characters, fillers and variation selectors.
-`records.split_value_case` refuses a different spelling with the same NFKC
-casefold value across all live periods and names the record holding the existing spelling.
-These checks do not prove dimension membership or identify every visual lookalike.
-Different values must have aligned periods. The metric's budget owner sets
-all values; ownership per value is not supported. Targets are immutable.
-A record names `attach_grain` and the period's first and
-last day; Postgres refuses a period off its grain's boundary, a second live
-record for a metric, period and split (`records.period_taken`), an overlap across
-grains (`records.period_overlaps`) and a period that starts before the
-current month (`records.period_closed`): a year or quarter budget changes in
-git once its first month closes. A closed period that has no target is filled
-with `--backfill` (below); one that has a target never changes. With `edit: owner` and `owners_from: [budget]`,
-the metric's tag `budget:<team>` names who writes it: a person holding the role
-`<team>_budget_owner`, assigned through Access or `mb access` like
-`<domain>_viewer`, and admin. A service account never writes a budget. With
-`owners: true` in `actions/set_budget.yml`, a new team is a tag in git and a
-role assignment, never a policy edit. Assign a role
-only when a person asks.
-`owners_from: [domain]` uses the metric's folder instead: `domain:sales.orders`
-is set by `sales_budget_owner` and `sales__orders_budget_owner`, a dot written
-as two underscores, so a role on a folder covers every folder below it. Write
-`owners: true` in `actions/set_budget.yml` so those roles may run it; an action
-without it runs only for its `roles` (`actions.owners_not_owned` refuses it on
-a type that is not `edit: owner`). `mb check` warns with
-`budgets.owner_cannot_run` when the file names neither an owner's role nor
-`owners`; `owners: false` keeps the action closed on purpose. A folder role sets
-targets and opens nothing to read. `mb check` refuses a folder part a role
-cannot name without doubt (`budgets.owner_tag_invalid`).
-`metrics: any` on an `edit: owner` type gives every shown metric a target and
-needs no `plan_<metric>`. A metric that is not `rollup:sum` takes a level,
-which holds on each day and is never added up.
-With `day` among the grains, a month has one target or a target for every day:
-`records.days_incomplete` names the first day missing.
-`mb budgets set <metric> --grain month --from 2027-01 --values 120000,118000`
-sets consecutive periods through the declared `set_budget` action.
-`--file budget.csv` takes `period,value`; `--by country` takes either wide
-`period,DK,SE` or long `period,country,value` CSV. Use exact decimal text,
-without exponent notation, with at most 38 digits across integer and fraction.
-CSV headers and cells are trimmed. Duplicate targets are refused with both
-item indexes (`actions.batch_duplicate`). Each batch of at most 400 records
-applies all or none, with a Cerbos decision and audit for every item. An existing period is
-versioned; setting the same value leaves it unchanged. `--replace` sets another
-grain in place of the targets it covers whole, such as June's 30 days in place
-of June; one covered in part is `records.replace_uncovered`. `--dry-run` validates
-on the API and shows old and new values without changing records.
-`--backfill` sets periods that already closed and hold no target, so a project
-that starts using targets mid-year fills its past months, as totals or splits
-and at any grain, in the same all-or-none batches. It changes nothing that
-exists: a closed period in which the metric holds any target, even a split
-value beside the one you add, refuses the whole batch with
-`records.period_closed_has_target`, naming the record and the item (a quarter
-or year that started before this month is refused when any month in it holds
-a target), and
-`--replace` still refuses closed targets. Without `--backfill` a closed period
-is `records.period_closed`, whose suggestion names the flag. The write is
-decided by Cerbos as the `backfill` action of the record type, which the
-shipped `record_type.yaml` gives the metric's budget owners and admin; remove it
-from `budget_owner_write` to keep backfill for admin alone, and run
-`mb access policies sync --dry-run` for the current policies. Each item's audit
-row carries `backfill: true`, and `--dry-run` marks the periods it would fill.
-Backfill only where no other plan source (a file in git, a pipeline) covers the
-period: the check sees records alone, and the record would replace that plan.
-`mb budgets list <metric> [--year 2027] --json` reads live records and names
-whether each period is a total or split by a dimension. `mb budgets owners`
-names the people and roles that may set the metric's budget.
-`mb check` refuses a listed metric without a `budget:` tag
-(`budgets.no_owner_tag`) or with more than one (`budgets.several_owner_tags`),
-a `budget:` tag on an unlisted metric (`budgets.owner_tag_unlisted`), a metric
-without `plan_<metric>` (`budgets.no_plan_metric`), one that is not
-`rollup:sum` (`budgets.not_additive`), and an `edit: owner` type whose project
-policies lack the current `record_owners.yaml` or `record_type.yaml`
-(`budgets.policies_outdated`); `mb access policies sync --dry-run` shows the
-diff.
+A record type on a metric period, such as the template's `records/budget.yml`, sets `attach: {metrics:
+[...], date: period, grains: [month, quarter, year]}` and no `narrow_by`. Its optional top-level `split_by`
+maps attached metrics to breakdown keys from `semantic/metric_values.yml`, for example `split_by:
+{number_of_orders: [country, channel]}`. A split target uses `narrow: {country: DK}`; `{}` is a total. `mb
+check` refuses unavailable keys (`budgets.split_not_a_dimension`) and unlisted metrics
+(`budgets.split_unlisted`). One metric and period has either a total or values of one dimension:
+`records.split_and_total` and `records.split_conflict` refuse mixing levels. Split values must already be
+NFC, with no outer whitespace, controls or the declared invisible format characters, fillers and variation
+selectors. `records.split_value_case` refuses a different spelling with the same NFKC casefold value across
+all live periods and names the record holding the existing spelling. These checks do not prove dimension
+membership or identify every visual lookalike. Different values must have aligned periods. The metric's
+budget owner sets all values; ownership per value is not supported. Targets are immutable. A record names
+`attach_grain` and the period's first and last day; Postgres refuses a period off its grain's boundary, a
+second live record for a metric, period and split (`records.period_taken`), an overlap across grains
+(`records.period_overlaps`) and a period that starts before the current month (`records.period_closed`): a
+year or quarter budget changes in git once its first month closes. A closed period that has no target is
+filled with `--backfill` (below); one that has a target never changes. With `edit: owner` and `owners_from:
+[budget]`, the metric's tag `budget:<team>` names who writes it: a person holding the role
+`<team>_budget_owner`, assigned through Access or `mb access` like `<domain>_viewer`, and admin. A service
+account never writes a budget. With `owners: true` in `actions/set_budget.yml`, a new team is a tag in git
+and a role assignment, never a policy edit. Assign a role only when a person asks. `owners_from: [domain]`
+uses the metric's folder instead: `domain:sales.orders` is set by `sales_budget_owner` and
+`sales__orders_budget_owner`, a dot written as two underscores, so a role on a folder covers every folder
+below it. Write `owners: true` in `actions/set_budget.yml` so those roles may run it; an action without it
+runs only for its `roles` (`actions.owners_not_owned` refuses it on a type that is not `edit: owner`). `mb
+check` warns with `budgets.owner_cannot_run` when the file names neither an owner's role nor `owners`;
+`owners: false` keeps the action closed on purpose. A folder role sets targets and opens nothing to read.
+`mb check` refuses a folder part a role cannot name without doubt (`budgets.owner_tag_invalid`). `metrics:
+any` on an `edit: owner` type gives every shown metric a target and needs no `plan_<metric>`. A metric that
+is not `rollup:sum` takes a level, which holds on each day and is never added up. With `day` among the
+grains, a month has one target or a target for every day: `records.days_incomplete` names the first day
+missing. `mb budgets set <metric> --grain month --from 2027-01 --values 120000,118000` sets consecutive
+periods through the declared `set_budget` action. `--file budget.csv` takes `period,value`; `--by country`
+takes either wide `period,DK,SE` or long `period,country,value` CSV. Use exact decimal text, without
+exponent notation, with at most 38 digits across integer and fraction. CSV headers and cells are trimmed.
+Duplicate targets are refused with both item indexes (`actions.batch_duplicate`). Each batch of at most 400
+records applies all or none, with a Cerbos decision and audit for every item. An existing period is
+versioned; setting the same value leaves it unchanged. `--replace` sets another grain in place of the
+targets it covers whole, such as June's 30 days in place of June; one covered in part is
+`records.replace_uncovered`. `--dry-run` validates on the API and shows old and new values without changing
+records. `--backfill` sets periods that already closed and hold no target, so a project that starts using
+targets mid-year fills its past months, as totals or splits and at any grain, in the same all-or-none
+batches. It changes nothing that exists: a closed period in which the metric holds any target, even a split
+value beside the one you add, refuses the whole batch with `records.period_closed_has_target`, naming the
+record and the item (a quarter or year that started before this month is refused when any month in it holds
+a target), and `--replace` still refuses closed targets. Without `--backfill` a closed period is
+`records.period_closed`, whose suggestion names the flag. The write is decided by Cerbos as the `backfill`
+action of the record type, which the shipped `record_type.yaml` gives the metric's budget owners and admin;
+remove it from `budget_owner_write` to keep backfill for admin alone, and run `mb access policies sync
+--dry-run` for the current policies. Each item's audit row carries `backfill: true`, and `--dry-run` marks
+the periods it would fill. Backfill only where no other plan source (a file in git, a pipeline) covers the
+period: the check sees records alone, and the record would replace that plan. `mb budgets list <metric>
+[--year 2027] --json` reads live records and names whether each period is a total or split by a dimension.
+`mb budgets owners` names the people and roles that may set the metric's budget. `mb check` refuses a listed
+metric without a `budget:` tag (`budgets.no_owner_tag`) or with more than one
+(`budgets.several_owner_tags`), a `budget:` tag on an unlisted metric (`budgets.owner_tag_unlisted`), a
+metric without `plan_<metric>` (`budgets.no_plan_metric`), one that is not `rollup:sum`
+(`budgets.not_additive`), and an `edit: owner` type whose project policies lack the current
+`record_owners.yaml` or `record_type.yaml` (`budgets.policies_outdated`); `mb access policies sync
+--dry-run` shows the diff.
 
-With `publish: true`, the chain loads records into `raw_records.<type>`. On a
-`duckdb` stack a save also starts a `records_refresh` run a second after it
-commits: it loads that type, builds the models that read it and serves them, so
-a saved target is in `plan_<metric>` about two minutes after the save. While a chain
-waits or works, the chain serves it. While a rollback is served, or after a
-deploy until its chain, the next chain serves it. After a run that loaded or
-built and was never served, because it failed, stopped or only loaded, the next
-chain that builds the whole project and passes serves it. On another warehouse
-the next chain serves it. The save is kept in every case. `waits_for_run` on
-`GET /api/v1/metrics/{name}/owners` is true after such a run and while a rollback
-is served, for a caller who may set the target; it says nothing of a deploy, a
-chain still going or another warehouse.
-`mb records orphans --json` lists the last passed chain's orphan counts and
-first 100 keys, and names unpublished types as not checked.
+With `publish: true`, the chain loads records into `raw_records.<type>`. On a `duckdb` stack a save also
+starts a `records_refresh` run a second after it commits: it loads that type, builds the models that read it
+and serves them, so a saved target is in `plan_<metric>` about two minutes after the save. While a chain
+waits or works, the chain serves it. While a rollback is served, or after a deploy until its chain, the next
+chain serves it. After a run that loaded or built and was never served, because it failed, stopped or only
+loaded, the next chain that builds the whole project and passes serves it. On another warehouse the next
+chain serves it. The save is kept in every case. `waits_for_run` on `GET /api/v1/metrics/{name}/owners` is
+true after such a run and while a rollback is served, for a caller who may set the target; it says nothing
+of a deploy, a chain still going or another warehouse. `mb records orphans --json` lists the last passed
+chain's orphan counts and first 100 keys, and names unpublished types as not checked.
 
 ### Declared actions
 

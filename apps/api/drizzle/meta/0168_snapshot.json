@@ -1,6 +1,6 @@
 {
-  "id": "cd19a385-3eec-4158-abac-aeea928b0123",
-  "prevId": "5dba8f1e-8975-40ac-9fa3-52789987823f",
+  "id": "fb4a7639-0c81-4338-b314-a4abe8469571",
+  "prevId": "0de6bca7-2c13-483b-aafe-e1b70c34f636",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -549,30 +549,6 @@
           "notNull": true,
           "default": false
         },
-        "step_names": {
-          "name": "step_names",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "step_counts": {
-          "name": "step_counts",
-          "type": "integer[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "step_now": {
-          "name": "step_now",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "step_before": {
-          "name": "step_before",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "effect": {
           "name": "effect",
           "type": "text",
@@ -772,10 +748,6 @@
         "action_send_effect_check": {
           "name": "action_send_effect_check",
           "value": "\"action_send\".\"effect\" is null or (\"action_send\".\"effect\" in ('none','part','all','unknown') and \"action_send\".\"status\" in ('done','failed') and (\"action_send\".\"effect\" <> 'all' or \"action_send\".\"status\" = 'done') and (\"action_send\".\"effect\" <> 'none' or (\"action_send\".\"status\" = 'failed' and \"action_send\".\"reason\" is distinct from 'sender_failed')))"
-        },
-        "action_send_steps_check": {
-          "name": "action_send_steps_check",
-          "value": "(\"action_send\".\"step_names\" is null and \"action_send\".\"step_counts\" is null and \"action_send\".\"step_now\" is null and \"action_send\".\"step_before\" is null) or (\"action_send\".\"step_names\" is not null and \"action_send\".\"step_counts\" is not null and cardinality(\"action_send\".\"step_names\") between 1 and 20 and array_position(\"action_send\".\"step_names\", null) is null and array_position(\"action_send\".\"step_names\", '') is null and length(array_to_string(\"action_send\".\"step_names\", '')) <= 1200 and cardinality(\"action_send\".\"step_counts\") = cardinality(\"action_send\".\"step_names\") and array_position(\"action_send\".\"step_counts\", null) is null and 0 <= all(\"action_send\".\"step_counts\") and 1000 >= all(\"action_send\".\"step_counts\") and (\"action_send\".\"step_now\" is null or (\"action_send\".\"step_now\" >= 1 and \"action_send\".\"step_now\" <= cardinality(\"action_send\".\"step_names\"))) and (\"action_send\".\"step_before\" is null or (\"action_send\".\"step_now\" is not null and \"action_send\".\"step_before\" >= 1 and \"action_send\".\"step_before\" <= cardinality(\"action_send\".\"step_names\"))))"
         }
       },
       "isRLSEnabled": false
@@ -835,6 +807,24 @@
         "consumed_at": {
           "name": "consumed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asked_at": {
+          "name": "asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_attributes": {
+          "name": "caller_attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_key": {
+          "name": "caller_key",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -6255,7 +6245,7 @@
           "name": "client_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "session_id": {
           "name": "session_id",
@@ -6331,7 +6321,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "oauth_revocation_scope_check": {
+          "name": "oauth_revocation_scope_check",
+          "value": "\"oauth_revocation\".\"client_id\" is not null or \"oauth_revocation\".\"session_id\" is null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.page_export": {
@@ -6843,6 +6838,18 @@
         "revoked_at": {
           "name": "revoked_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "client_id": {
+          "name": "client_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

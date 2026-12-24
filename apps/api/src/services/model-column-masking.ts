@@ -7,6 +7,7 @@ import {
 } from "../access/policy-tags.js";
 import type { QueryColumn } from "../semantic/types.js";
 import type { CatalogNames } from "./catalog-names.js";
+import { carried } from "./column-tags-sql.js";
 import type { Queryable } from "./freshness.js";
 import {
   type Mask,
@@ -51,7 +52,7 @@ export type ColumnNode = {
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
+    ? [...new Set(value.filter((item) => typeof item === "string"))]
     : [];
 
 /**
@@ -63,12 +64,15 @@ const strings = (value: unknown): string[] =>
 export function columnNode(
   attrs: unknown,
   lineage: LineageFlag[] = [],
+  /** The column's own tags with those of the dimensions that read it. */
+  carriedTags?: { tags: unknown; unfit: unknown },
 ): ColumnNode {
   const record =
     attrs !== null && typeof attrs === "object"
       ? (attrs as Record<string, unknown>)
       : {};
-  const tags = strings(record.policy_tags);
+  // The flag is about the column's own YAML: a dimension's `pii` never lifts it.
+  const own = strings(record.policy_tags);
   const declassified =
     record.declassified !== null && typeof record.declassified === "object"
       ? Object.keys(record.declassified)
@@ -78,17 +82,18 @@ export function columnNode(
     hidden: record.hidden === true,
     legacyPii:
       record.pii === true &&
-      !tags.includes("pii") &&
+      !own.includes("pii") &&
       !declassified.includes("pii"),
-    tags,
-    unfit: strings(record.policy_tags_unfit),
+    tags: carriedTags ? strings(carriedTags.tags) : own,
+    unfit: strings(carriedTags ? carriedTags.unfit : record.policy_tags_unfit),
     lineage,
     dataType: typeof type === "string" ? type : null,
   };
 }
 
 /**
- * The nodes of a model's columns, by column name. A column with no node is
+ * The nodes of a model's columns, by column name, each with the tags of the
+ * dimensions that read it beside its own (column-tags-sql.ts). A column with no node is
  * absent, unless the served run's lineage step flags it: the flags come from
  * that step's table (lineage-flags.ts), never the catalog's copy, so a column
  * flagged in a generation the catalog has not caught up with is withheld and
@@ -102,8 +107,15 @@ export async function readColumnNodes(
   columns: readonly string[],
 ): Promise<Map<string, ColumnNode>> {
   const columnKind = kind === "dbt_model" ? "dbt_column" : "raw_column";
-  const { rows } = await db.query<{ name: string; attrs: unknown }>(
-    "select name, attrs from catalog_node where kind=$1 and id=any($2::text[])",
+  const { rows } = await db.query<{
+    name: string;
+    attrs: unknown;
+    tags: unknown;
+    unfit: unknown;
+  }>(
+    `select name, attrs, ${carried("policy_tags")} as tags,
+            ${carried("policy_tags_unfit")} as unfit
+       from catalog_node where kind=$1 and id=any($2::text[])`,
     [columnKind, columns.map((column) => `${columnKind}:${model}.${column}`)],
   );
   const flagged = new Map(
@@ -114,7 +126,7 @@ export async function readColumnNodes(
   const flags = (name: string) =>
     flagged.get(`${model}.${name}`.toLowerCase()) ?? [];
   const nodes = new Map(
-    rows.map((row) => [row.name, columnNode(row.attrs, flags(row.name))]),
+    rows.map((row) => [row.name, columnNode(row.attrs, flags(row.name), row)]),
   );
   for (const column of columns)
     if (!nodes.has(column) && flags(column).length > 0)

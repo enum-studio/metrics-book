@@ -129,14 +129,12 @@ function useExportJob({ signedIn, page, filters, theme }: Asked) {
     Object.entries(filters).sort(([a], [b]) => a.localeCompare(b)),
   ]);
   const request = useMutation({
-    mutationFn: async ({
-      chosen,
-      person,
-    }: {
+    mutationFn: async (asked: {
       chosen: DownloadFormat;
       context: string;
       person: string | undefined;
     }) => {
+      const { chosen, person } = asked;
       const answer = await api.POST("/api/v1/pages/{path}/export", {
         params: { path: { path: page.path } },
         body: {

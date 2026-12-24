@@ -79,14 +79,17 @@ def read_sources(
     records = warehouse.source_tables(packages)
     if not isinstance(records, list) or len(records) != len(packages):
         raise malformed(records)
-    plans = refresh_schedules(schedules, datetime.now(UTC))
+    now = datetime.now(UTC)
+    plans = {entry: refresh_schedules((entry,), now) for entry in schedules}
     # The load job is what the forecast knows; the feeds job loads as it does.
     feed_plans = refresh_schedules(
-        (Schedule("load", FEEDS_CRON, 0),) if apps else (), datetime.now(UTC)
+        (Schedule("load", FEEDS_CRON, 0),) if apps else (), now
     )
     named: dict[str, str] = {}
     for package, tables in zip(packages, records, strict=True):
-        timings = [entry.cron for entry in schedules if entry.job in ("chain", "load")]
+        # An entry that names its sources says nothing about the others.
+        own = [e for e in schedules if not e.sources or package in e.sources]
+        timings = [entry.cron for entry in own if entry.job in ("chain", "load")]
         app = apps.get(package)
         if app is not None:
             timings = [FEEDS_CRON]
@@ -106,7 +109,11 @@ def read_sources(
                 package,
                 label=None if app is None else app.document["label"],
                 attrs={
-                    "refresh_schedules": plans if app is None else feed_plans,
+                    "refresh_schedules": [
+                        plan for entry in own for plan in plans[entry]
+                    ]
+                    if app is None
+                    else feed_plans,
                     **({} if app is None else {"owner": app.document["owner"]}),
                     **({"schedule": ", ".join(timings) + " UTC"} if timings else {}),
                     **({"frozen": True} if frozen else {}),

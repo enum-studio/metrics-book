@@ -29,7 +29,7 @@ import { figureSource, isHidden } from "./blocks/guide/value";
 import { scopedInput } from "./blocks/types";
 import { pageRead, type Page } from "./data";
 import { entityHead, type EntityParameter, useEntityName } from "./entity";
-import type { PageFilters } from "./filters";
+import { filtersFor, metricKey, type PageFilters } from "./filters";
 import {
   BlockIdContext,
   pagePart,
@@ -67,7 +67,8 @@ const unlessHidden = async <T,>(reading: Promise<T>): Promise<T | null> => {
 
 /** A header's metric, as its tile reads it, with a refusal as its data. */
 const headerFigureQuery = (...asked: Parameters<typeof tileQuery>) => {
-  const [ref, filters, parameter, , descriptor, source] = asked;
+  const [ref, page, parameter, , descriptor, source] = asked;
+  const filters = filtersFor(page, [metricKey(ref)]);
   const { queryFn } = tileQuery(...asked);
   const tile = queryFn as (
     context: QueryFunctionContext,
@@ -211,7 +212,8 @@ function MetricFact({
   const block = useBlockRead();
   const query = headerFigureQuery(
     ref,
-    { ...filters, comparison: null },
+    // A fact shows its number alone, so it asks for no days to compare.
+    { ...filters, compare: "none", comparison: null, whole: undefined },
     parameter,
     false,
     descriptor ?? undefined,

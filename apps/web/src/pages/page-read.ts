@@ -8,17 +8,18 @@ import {
   hashKey,
   queryOptions,
   useQuery,
+  useQueryClient,
   type QueryClient,
   type QueryExecuteOptions,
   type QueryKey,
   type QueryState,
 } from "@tanstack/react-query";
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 import { freshWindow } from "../api/answer-cache";
 import { api, ApiError, failed, openedHere, read } from "../api/client";
 import { noteReader } from "../api/reader";
 import type { operations } from "../api/schema";
-import { rendererPagePath } from "./data";
+import { pageQuery, rendererPagePath, type Page } from "./data";
 import {
   pageReadUrl,
   recordEarlyRead,
@@ -82,6 +83,8 @@ export type PageReadLine =
   | {
       kind: "done";
       queries: number;
+      /** The days the read's periods end on. */
+      days?: unknown;
       timing?: ServerTiming;
       unapplied?: readonly Unapplied[];
     };
@@ -138,6 +141,8 @@ export type PageReadSnapshot = {
   stop: ApiError | null;
   /** The queries the read ran, from its done line. */
   queries: number | null;
+  /** The days its periods end on, from the done line. */
+  days?: unknown;
   /** The server's timing, from a signed-in reader's done line. */
   timing?: ServerTiming;
   /** What the figures do not follow, from the done line; absent when they follow it all. */
@@ -365,6 +370,7 @@ export function parseLine(text: string): PageReadLine {
     return {
       kind: "done",
       queries: value.queries,
+      ...(value.days !== undefined && { days: value.days }),
       ...(isRecord(value.timing) && { timing: value.timing }),
       ...(unapplied.length > 0 && { unapplied }),
     };
@@ -424,6 +430,7 @@ export function applyLine(
         ...snapshot,
         phase: "done",
         queries: line.queries,
+        ...(line.days !== undefined && { days: line.days }),
         ...(line.timing !== undefined && { timing: line.timing }),
         ...(line.unapplied !== undefined && { unapplied: line.unapplied }),
       };
@@ -1062,4 +1069,34 @@ export function readKeyed<Key extends readonly unknown[]>(
         ? previous
         : undefined,
   };
+}
+
+/**
+ * Keeps an open page and its read on the same days. A night load or midnight
+ * between the two leaves the page naming one last day and its numbers ending
+ * on another, so each is asked again, once for every such pair.
+ */
+export function useSameDays(
+  options: ReturnType<typeof pageReadQuery>,
+  page: Page | undefined,
+  path: string,
+) {
+  const client = useQueryClient();
+  const read = useQuery({
+    ...options,
+    enabled: false,
+    select: ({ days }) => (days === undefined ? undefined : hashKey([days])),
+  }).data;
+  const shown = page === undefined ? undefined : hashKey([page.days]);
+  const asked = useRef<string>(undefined);
+  const readKey = options.queryKey;
+  useEffect(() => {
+    if (read === undefined || shown === undefined || read === shown) return;
+    const pair = `${read} ${shown}`;
+    if (asked.current === pair) return;
+    asked.current = pair;
+    for (const queryKey of [pageQuery(path).queryKey, readKey])
+      void client.invalidateQueries({ queryKey, exact: true });
+    // The hash of the read's key names it.
+  }, [client, path, read, shown, hashKey(readKey)]);
 }

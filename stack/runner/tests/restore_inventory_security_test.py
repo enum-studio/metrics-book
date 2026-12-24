@@ -242,7 +242,7 @@ def test_forged_archive_inventory_still_fails_closed(description: str) -> None:
 
 
 def test_timezone_check_uses_trusted_migration_body() -> None:
-    migration = next((REPOSITORY / "apps/api/drizzle").glob("0164_*.sql"))
+    migration = next((REPOSITORY / "apps/api/drizzle").glob("0165_*.sql"))
     # The latest body. A restore creates it in an empty database, so it replaces none.
     replaced = migration.read_text()
     body = replaced[replaced.index("create or replace function") :].rstrip("\n")

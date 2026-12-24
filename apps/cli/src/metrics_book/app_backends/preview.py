@@ -64,7 +64,7 @@ if TYPE_CHECKING:
     )
 
 # The extra `preview` of apps/cli/pyproject.toml pins the same one.
-PLAYWRIGHT: Final = "1.64.1"
+PLAYWRIGHT: Final = "1.66.1"
 ADMIN: Final = "dev@metrics-book.test"
 FOLDER: Final = Path(".metrics_book/state/app-preview")
 _PICTURE: Final = re.compile(r"\d+x\d+-(light|dark)\.png")

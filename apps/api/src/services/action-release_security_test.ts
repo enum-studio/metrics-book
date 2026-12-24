@@ -1273,7 +1273,31 @@ describe("a send that waits", () => {
   });
 });
 
-it("an action without a policy leaves unasked, while the person keeps what they were given", async () => {
+/** Signed out everywhere, or a password set from a link, and signed in again since. */
+const signedOut = (id: string) =>
+  migrator.query(
+    "insert into oauth_revocation(user_id) select requested_by from action_send where id=$1",
+    [id],
+  );
+
+it("ends a send that waits for its release, or has it, when the person signed out everywhere", async () => {
+  const before = await waiting(await person());
+  await signedOut(before);
+  // The rules say yes to the person of today. The database holds the press.
+  expect(await serve().releases.drain()).toEqual(["released"]);
+  const after = await waiting(await person());
+  expect(await serve().releases.drain()).toEqual(["released"]);
+  await signedOut(after);
+  for (const id of [before, after]) {
+    expect(await take(id)).toBeNull();
+    expect(await state(id)).toEqual({
+      status: "failed",
+      reason: "access_changed",
+    });
+  }
+});
+
+it("an action without a policy leaves unasked, while the person has what they were given", async () => {
   const plain = async () =>
     queued(
       await run(await person(["DK", "SE"]), "plain_deal", {
@@ -1285,16 +1309,17 @@ it("an action without a policy leaves unasked, while the person keeps what they 
   const id = await plain();
   expect(read).not.toHaveBeenCalled();
   expect(await next()).toBe(id);
-  // One market more takes nothing away.
-  await requester({ attributes: { markets: ["DK", "SE", "NO"] } }, id);
   expect(await take(id)).toBe(id);
-  const lost = await plain();
-  await requester({ attributes: { markets: ["DK"] } }, lost);
-  expect(await take(lost)).toBeNull();
-  expect(await state(lost)).toEqual({
-    status: "failed",
-    reason: "access_changed",
-  });
+  // One market more is another set than the send was decided with, as one less is.
+  for (const markets of [["DK", "SE", "NO"], ["DK"]]) {
+    const changed = await plain();
+    await requester({ attributes: { markets } }, changed);
+    expect(await take(changed)).toBeNull();
+    expect(await state(changed)).toEqual({
+      status: "failed",
+      reason: "access_changed",
+    });
+  }
 });
 
 describe("a limit that belongs to the person", () => {
@@ -1357,10 +1382,19 @@ describe("a limit that belongs to the person", () => {
       status: "failed",
       reason: "access_changed",
     });
+    // The policy says yes to a raised one. The send ends all the same, since the
+    // person holds something else than it was asked with: they press again.
     const raised = await queue();
     await requester({ attributes: { refund_limit: 2000 } }, raised);
     expect(await serve().releases.drain()).toEqual(["released"]);
-    expect(await take(raised)).toBe(raised);
+    expect(await take(raised)).toBeNull();
+    expect(await state(raised)).toEqual({
+      status: "failed",
+      reason: "access_changed",
+    });
+    const kept = await queue();
+    expect(await serve().releases.drain()).toEqual(["released"]);
+    expect(await take(kept)).toBe(kept);
   });
 
   // No policy and no release here, so the database alone ends the send.
@@ -1369,8 +1403,8 @@ describe("a limit that belongs to the person", () => {
     ["taken away", {}, false],
     ["made a list", { refund_limit: ["1000"] }, false],
     ["kept", { refund_limit: 1000 }, true],
-    ["raised", { refund_limit: 5000 }, true],
-    ["raised beside a new value", { refund_limit: 5000, extra: ["x"] }, true],
+    ["raised", { refund_limit: 5000 }, false],
+    ["kept beside a new value", { refund_limit: 1000, extra: ["x"] }, false],
   ])("lets a waiting send go or not when it was %s", async (_, now, goes) => {
     const id = await queued(
       await run(await holding({ refund_limit: 1000 }), "plain_deal", {
@@ -1415,13 +1449,13 @@ describe("a limit that belongs to the person", () => {
 });
 
 it("lets the api neither skip the flag nor lower it with a repeat", async () => {
-  // The same twenty arguments, as older apis send them and with what follows.
+  // The same arguments, as an api before the flag, one before the units and this one send them.
   const older =
-    "select public.action_send_enqueue('refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],$3,null)";
+    "select public.action_send_enqueue('refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],now(),'{}',null,$3,null)";
   const unitless =
-    "select public.action_send_enqueue('refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],$3,null,true)";
+    "select public.action_send_enqueue('refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],now(),'{}',null,$3,null,true)";
   const whole =
-    "select public.action_send_enqueue('refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],$3,null,$4::boolean,'{}') as id";
+    "select public.action_send_enqueue('refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],now(),'{}',null,$3,null,$4::boolean,'{}') as id";
   const given = [randomUUID(), "a".repeat(64), randomUUID()];
   await expect(pool.query(older, given)).rejects.toMatchObject({
     code: "42501",
@@ -2723,7 +2757,8 @@ describe("a handler that waits", () => {
       name,
     ]);
   const CHANGED = "The action changed while it waited.";
-  const LOST = "It is no longer allowed.";
+  const LOST =
+    "It is no longer allowed: the access, the sign-in or the row changed.";
 
   it.each([
     [
@@ -2811,13 +2846,47 @@ describe("a handler that waits", () => {
         });
         const advice = String(told?.advice);
         const where = "Check what is missing before you do the rest.";
-        expect(advice).toBe(wrote ? `${why} ${where}` : why);
+        // To press again does nothing twice only where nothing was done.
+        const again =
+          reason === "access_changed"
+            ? `${why} Press again if it is still wanted.`
+            : why;
+        expect(advice).toBe(wrote ? `${why} ${where}` : again);
         expect(
           (await migrator.query("select from action_send_wait")).rowCount,
         ).toBe(0);
         await migrator.query("delete from paused");
         await clear();
       }
+    },
+  );
+
+  it.each([
+    ["signed out everywhere", signedOut],
+    [
+      "was given one market more",
+      (id: string) => requester({ attributes: { markets: ["DK", "SE"] } }, id),
+    ],
+  ])(
+    "holds a wake to the first press, though the rules say yes, when the person %s",
+    async (_, change) => {
+      const kept = await begun(await person());
+      await passed(kept);
+      expect(await wide().releases.drain()).toEqual(["released"]);
+      expect(await take(kept)).toBe(kept);
+      const cookie = await person();
+      const id = await begun(cookie);
+      await change(id);
+      expect(await passed(id)).toBeUndefined();
+      expect(await wide().releases.drain()).toEqual(["released"]);
+      expect(await take(id)).toBeNull();
+      expect(await state(id)).toEqual({
+        status: "failed",
+        reason: "access_changed",
+      });
+      expect((await line(cookie, id))?.advice).toBe(
+        `${LOST} Check what is missing before you do the rest.`,
+      );
     },
   );
 
@@ -2829,7 +2898,7 @@ describe("a handler that waits", () => {
     expect(await wide().releases.drain()).toEqual(["refused"]);
     const admin = await person(["DK"], ["admin", "account_manager"]);
     const told = await line(admin, id, "?everyone=true&limit=100");
-    expect(told?.advice).toMatch(/^It is no longer allowed\./u);
+    expect(told?.advice).toMatch(/^It is no longer allowed: /u);
   });
 
   it("ends when its whole time is over, though nobody could decide", async () => {

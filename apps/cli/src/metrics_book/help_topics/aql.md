@@ -165,7 +165,8 @@ asked. Each names a `field` and `metric` and carries a `suggestion`.
 - `warnings_not_checked`: repeating will not help. A query that uses
   `where`, `of_all`, `of_all_except`, `select` or `with_relationships`, one over
   64 KiB, and multi-field `and` or `or` filters are not checked. Silence says nothing about whether each
-  field applied, so check the figure against a simpler query.
+  field applied, so check the figure against a simpler query. If it says that
+  measures may not stand beside each other, ask for each in a query of its own.
 
 ## 5. Refusals you may meet
 
@@ -178,9 +179,19 @@ A refusal carries a `code`, the `field`, the `rule` and a `suggestion`.
   lower case name it suggests.
 - `engine_query_failed`: the AQL compiled but the warehouse failed. Read
   `detail`; if the query is sound, run `mb ops doctor --json`.
+- `engine_out_of_memory`: the engine had no memory left for the query. Retry in
+  a few seconds; if it fails again, narrow the period or select fewer columns.
 - `unrelated_dimensions`: the dimensions share no relationship, such as
   `fct_orders_base__returns.return_reason` with
   `fct_orders_base__order_costs.order_cost_type`. Query each separately.
+- `measures_not_together`: these measures count the same thing, such as days or
+  shops, by different joins, and one query would answer some of them wrong. Send
+  the queries `suggestion` lists, with the same filters and breakdowns, and join
+  their rows yourself. Two conditions written differently, such as
+  `a | where(shops.shop == 'A')` beside `b | where(shops.shop == 'B')`, are refused
+  too.
+- `measure_counts_two_ways`: one measure is built from two such parts. Ask for
+  the metrics it is built from, each in a query of its own, and combine them.
 - `masked_field_filter`: a policy tag hides this field from you, so you cannot
   filter on it. Remove the filter.
 - `masked_field_use`: select a masked field as a plain column, or use an

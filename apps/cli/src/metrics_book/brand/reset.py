@@ -17,7 +17,7 @@ from metrics_book.project import DEFAULT_PALETTE
 RESET_SETTINGS = {
     "name": ("name",),
     "font": ("font",),
-    "locale": ("locale", "currency", "week_starts"),
+    "locale": ("locale", "currency", "week_starts", "time_zone"),
 }
 RESET_FILES = {"logo": ("logo", "logo-dark"), "mark": ("mark", "mark-dark")}
 RESET_PARTS = (*RESET_SETTINGS, *RESET_FILES, "accent")

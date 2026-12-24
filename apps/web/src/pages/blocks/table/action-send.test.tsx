@@ -300,7 +300,8 @@ it("reads how one stands from the list where its own address tells nothing any m
     send_id: "send",
     status: "unknown",
     effect: "part",
-    advice: "It is no longer allowed.",
+    advice:
+      "It is no longer allowed: the access, the sign-in or the row changed.",
   };
   const asked = async (last: object, sends: object[]) => {
     get.mockReset();

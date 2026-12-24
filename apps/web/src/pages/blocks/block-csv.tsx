@@ -104,6 +104,13 @@ export function useCsvLines(
   );
 }
 
+/** Sentences as lines of a file with so many columns. */
+export const csvWide = (said: readonly string[], columns: number) =>
+  said.map((each) => [
+    each,
+    ...Array.from({ length: columns - 1 }, () => null),
+  ]);
+
 /**
  * Lines on what the block's file does not hold (D17), after its figures' lines.
  * They are as wide as the figures' headings and make no file of their own.

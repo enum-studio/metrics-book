@@ -100,6 +100,7 @@ def test_brand_json_holds_the_settings_and_a_path_for_each_file(acme: Path) -> N
         "locale": "da-DK",
         "currency": "DKK",
         "week_starts": "monday",
+        "time_zone": "UTC",
         "sign_in_line": "Sign in with your Acme account.",
         "support": "mailto:data-help@acme.example",
         "paths": None,
@@ -331,9 +332,9 @@ def test_the_sign_in_panel_under_light_only_keeps_the_dark_roles_under_dark(
     # The gradient's two ends are in .dark too: the panel's glows read them there.
     expected = rule(":root", palette["light"]) + rule(".dark", palette["dark"])
     assert (folder / "palette.css").read_text() == "\n".join(expected) + "\n"
-    dark = "\n".join(rule(".dark", palette["dark"]))
-    assert "--mb-gradient-start:" in dark
-    assert "--mb-gradient-end:" in dark
+    dark = (folder / "palette.css").read_text().split(".dark {")[1]
+    for role in GRADIENT_ROLES:
+        assert f"  --mb-{role}: {palette['dark'][role]};\n" in dark
     document = json.loads((folder / "brand.json").read_text())
     assert document["modes"] == ["light"]
 

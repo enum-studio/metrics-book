@@ -11,13 +11,14 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
-import { useId, useMemo, type ReactNode } from "react";
+import { use, useId, useMemo, type ReactNode } from "react";
 import { calendarDate } from "../../../shell/dates";
 import { Explained, type Meaning } from "../../../shell/explained";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { KindLink, targetOf, useUi } from "../../../shell/ui";
+import { changeUntil } from "../../ends-apart";
 import type { PageFilters } from "../../filters";
 import { useMeanings, type Meanings } from "../../meanings";
 import { useBlockView } from "../../block-choices";
@@ -25,6 +26,7 @@ import { useBlockRead } from "../../page-read";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import { BlockToolsHint } from "../../hint";
 import { BlockReach } from "../../reach";
+import { ColumnParts, FileLayout } from "../column-parts";
 import { statementCsv } from "../csv";
 import { DownloadText, useCsvOffered } from "../download-csv";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
@@ -108,7 +110,11 @@ export default function ProfitAndLoss(props: BlockProps) {
               <BlockReach />
               <DownloadText
                 name="Profit and loss.csv"
-                text={offersCsv ? () => statementCsv(data) : undefined}
+                text={
+                  offersCsv
+                    ? () => statementCsv(data, filters.whole?.end)
+                    : undefined
+                }
               />
               {!whole && large.offered && (
                 <>
@@ -229,7 +235,7 @@ export function Statement({
   brand: NumberBrand;
   /** Amounts in millions and thousands, 13.58M and 56.7K (`amounts: short`). */
   short?: boolean;
-  filters: Pick<PageFilters, "compare" | "range">;
+  filters: Pick<PageFilters, "compare" | "range" | "whole">;
   folded: ReadonlySet<number>;
   fold: (folded: ReadonlySet<number>) => void;
   meanings?: Meanings;
@@ -237,6 +243,7 @@ export function Statement({
   tools?: ReactNode;
 }) {
   const id = useId();
+  const file = use(FileLayout);
   const { lines } = data;
   const groups = groupsOf(data);
   const shown = useMemo(() => {
@@ -248,10 +255,13 @@ export function Statement({
       data.comparison === null
         ? null
         : values((i) => data.comparison?.[i] ?? null);
+    // What the comparison is set against: complete days, where the total holds more.
+    const base =
+      data.whole == null ? current : values((i) => data.whole?.[i] ?? null);
     const steps = data.steps.map((_, column) =>
       values((i) => data.cells[i]?.[column] ?? null),
     );
-    return { current, comparison, steps, withheld };
+    return { current, comparison, base, steps, withheld };
   }, [data, lines]);
   const base = lines.find((line) => line.base);
   const bottom = bottomLine(lines);
@@ -267,10 +277,17 @@ export function Statement({
     fold(next);
   };
   const allOpen = folded.size === 0;
+  const stepNames = data.steps.map((step) =>
+    calendarDate(step, data.grain === "month" ? "month" : "day"),
+  );
+  // The share and the change, which stand after the Total.
+  const closing =
+    (base === undefined ? 0 : 1) + (shown.comparison === null ? 0 : 1);
   const compareName =
     filters.compare === "prior_year" ? "vs last year" : "vs previous period";
+  const until = changeUntil(filters, brand.locale);
   return (
-    <div className="mb-pl-block">
+    <div className="mb-pl-block" data-file={file ? "" : undefined}>
       {(groups.length > 0 || tools !== undefined) && (
         <div data-tools className="mb-pl-tools">
           {groups.length > 0 && (
@@ -294,108 +311,124 @@ export function Statement({
           )}
         </div>
       )}
-      <div className="mb-pl-frame">
-        <div
-          className="mb-pl"
-          role="region"
-          aria-label="Profit and loss"
-          tabIndex={0}
-        >
-          {/* Roles spelled out: a phone draws the rows as a list, and some
+      <ColumnParts
+        columns={stepNames}
+        closing={closing}
+        draw={({ from, to, last, split }) => {
+          // Each part has its own ids, as a page may hold several.
+          const at = from === 0 ? id : `${id}-${String(from)}`;
+          return (
+            <div className="mb-pl-frame">
+              <div
+                className="mb-pl"
+                role="region"
+                aria-label="Profit and loss"
+                tabIndex={0}
+              >
+                {/* Roles spelled out: a phone draws the rows as a list, and some
               browsers drop a table's roles when its display changes. */}
-          <table id={`${id}-table`} role="table">
-            <thead role="rowgroup">
-              <tr role="row">
-                <th scope="col" role="columnheader" className="mb-pl-corner">
-                  <span className="mb-pl-sr">Line</span>
-                </th>
-                {data.steps.map((step) => (
-                  <th scope="col" role="columnheader" key={step} data-step>
-                    {calendarDate(
-                      step,
-                      data.grain === "month" ? "month" : "day",
-                    )}
-                    {stepToDate(step, filters.range, data.grain) && (
-                      <span className="mb-pl-to-date">to date</span>
-                    )}
-                  </th>
-                ))}
-                <th scope="col" role="columnheader" data-total>
-                  Total
-                </th>
-                {base !== undefined && (
-                  <th scope="col" role="columnheader" data-share>
-                    % of {base.name.toLowerCase()}
-                  </th>
-                )}
-                {shown.comparison !== null && (
-                  <th scope="col" role="columnheader" data-change>
-                    {compareName}
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              {visible.map((line) => (
-                <Row
-                  key={line.index}
-                  id={id}
-                  line={line}
-                  meaning={
-                    line.ref === null
-                      ? undefined
-                      : meanings?.metric(
-                          line.ref.dataset,
-                          line.ref.metric,
-                          readable(line.ref.metric),
-                        )
-                  }
-                  lines={lines}
-                  kind={
-                    line.kind !== "line"
-                      ? line.kind
-                      : line.index === bottom
-                        ? "bottom"
-                        : line.total
-                          ? "total"
-                          : line.children.length > 0
-                            ? "group"
-                            : "line"
-                  }
-                  width={
-                    2 +
-                    data.steps.length +
-                    (base === undefined ? 0 : 1) +
-                    (shown.comparison === null ? 0 : 1)
-                  }
-                  withheld={shown.withheld.has(line.index)}
-                  open={!folded.has(line.index)}
-                  toggle={() => {
-                    toggle(line.index);
-                  }}
-                  steps={shown.steps.map(
-                    (column) => column[line.index] ?? null,
-                  )}
-                  current={shown.current[line.index] ?? null}
-                  comparison={shown.comparison?.[line.index] ?? null}
-                  compares={shown.comparison !== null}
-                  share={
-                    base === undefined
-                      ? undefined
-                      : statementShare(
-                          shown.current[line.index] ?? null,
-                          shown.current[base.index] ?? null,
-                        )
-                  }
-                  compareName={compareName}
-                  brand={brand}
-                  short={short}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                <table id={`${at}-table`} role="table">
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th
+                        scope="col"
+                        role="columnheader"
+                        className="mb-pl-corner"
+                      >
+                        <span className="mb-pl-sr">Line</span>
+                      </th>
+                      {data.steps.slice(from, to).map((step) => (
+                        <th
+                          scope="col"
+                          role="columnheader"
+                          key={step}
+                          data-step
+                        >
+                          {calendarDate(
+                            step,
+                            data.grain === "month" ? "month" : "day",
+                          )}
+                          {stepToDate(step, filters.range, data.grain) && (
+                            <span className="mb-pl-to-date">to date</span>
+                          )}
+                        </th>
+                      ))}
+                      <th scope="col" role="columnheader" data-total>
+                        {split ? `Total, all ${data.grain}s` : "Total"}
+                      </th>
+                      {last && base !== undefined && (
+                        <th scope="col" role="columnheader" data-share>
+                          % of {base.name.toLowerCase()}
+                        </th>
+                      )}
+                      {last && shown.comparison !== null && (
+                        <th scope="col" role="columnheader" data-change>
+                          {compareName}
+                          {until !== undefined && `, ${until}`}
+                        </th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody role="rowgroup">
+                    {visible.map((line) => (
+                      <Row
+                        key={line.index}
+                        id={at}
+                        line={line}
+                        meaning={
+                          line.ref === null
+                            ? undefined
+                            : meanings?.metric(
+                                line.ref.dataset,
+                                line.ref.metric,
+                                readable(line.ref.metric),
+                              )
+                        }
+                        lines={lines}
+                        kind={
+                          line.kind !== "line"
+                            ? line.kind
+                            : line.index === bottom
+                              ? "bottom"
+                              : line.total
+                                ? "total"
+                                : line.children.length > 0
+                                  ? "group"
+                                  : "line"
+                        }
+                        width={2 + (to - from) + (last ? closing : 0)}
+                        withheld={shown.withheld.has(line.index)}
+                        open={!folded.has(line.index)}
+                        toggle={() => {
+                          toggle(line.index);
+                        }}
+                        steps={shown.steps
+                          .slice(from, to)
+                          .map((column) => column[line.index] ?? null)}
+                        current={shown.current[line.index] ?? null}
+                        comparison={shown.comparison?.[line.index] ?? null}
+                        changing={shown.base[line.index] ?? null}
+                        compares={last && shown.comparison !== null}
+                        share={
+                          !last || base === undefined
+                            ? undefined
+                            : statementShare(
+                                shown.current[line.index] ?? null,
+                                shown.current[base.index] ?? null,
+                              )
+                        }
+                        compareName={compareName}
+                        brand={brand}
+                        short={short}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        }}
+      />
     </div>
   );
 }
@@ -413,6 +446,7 @@ function Row({
   steps,
   current,
   comparison,
+  changing,
   compares,
   share,
   compareName,
@@ -434,6 +468,8 @@ function Row({
   steps: (number | null)[];
   current: number | null;
   comparison: number | null;
+  /** The value the change is worked out from: `current`, or its complete days'. */
+  changing: number | null;
   compares: boolean;
   share: number | null | undefined;
   compareName: string;
@@ -458,8 +494,8 @@ function Row({
     null;
   const ratio = kind === "ratio";
   const answer = ratio
-    ? ratioChange(current, comparison, line.lowerIsBetter)
-    : statementChange(current, comparison, line.effective);
+    ? ratioChange(changing, comparison, line.lowerIsBetter)
+    : statementChange(changing, comparison, line.effective);
   // A change that rounds to nothing at one decimal reads as flat, with no
   // arrow and no colour: "0.0" in red would claim a move it cannot show.
   const change =

@@ -3,7 +3,8 @@
 Each package runs as pipeline `<package>` into dataset `raw_<package>`
 (docs/standards/pipelines.md), in a child process of the runner: run_step
 measures its CPU time and memory, and a crash in one source cannot take the
-runner down. The child is this module run with `--child`. It writes what dlt's
+runner down. With the argument `sources` it runs these packages and no other.
+The child is this module run with `--child`. It writes what dlt's
 trace says about each resource to a JSON file, and the parent records one
 `dlt_resource` step per resource from it.
 
@@ -59,6 +60,7 @@ from metrics_book.project.pipelines import (
     PipelineSettings,
     load_pipeline_settings,
 )
+from metrics_book.project.pipelines import find_packages as find_packages
 from metrics_book.record_publish import (
     published_period_types,
     published_types,
@@ -171,7 +173,19 @@ class ResourceReport:
 
 
 def run(context: JobContext) -> None:
-    load_packages(context)
+    sources = context.args.get("sources")
+    if sources is not None:
+        # First of all: a load refused before it begins failed for these alone.
+        asked = sources if isinstance(sources, list) else []
+        context.record_step(
+            LOAD_ASKED,
+            "ops",
+            started_at=datetime.now(UTC),
+            wall_ms=0,
+            status="passed",
+            detail={"sources": [name for name in asked if isinstance(name, str)]},
+        )
+    load_packages(context, sources=sources)
 
 
 def load_records(context: JobContext, types: Collection[str]) -> None:
@@ -184,8 +198,13 @@ def load_records(context: JobContext, types: Collection[str]) -> None:
 
 
 def load_packages(
-    context: JobContext, *, records_only: frozenset[str] | None = None
+    context: JobContext,
+    *,
+    records_only: frozenset[str] | None = None,
+    sources: object = None,
 ) -> None:
+    """Every source, or those of `sources` alone. The published records are part of
+    a load of every source: a records_refresh loads them by themselves."""
     root = context.project.root
     scratch = scratch_root()
     floor = byte_setting(BUILD_DISK_FLOOR, DEFAULT_BUILD_DISK_FLOOR_BYTES)
@@ -203,6 +222,8 @@ def load_packages(
         validate_pipeline_packages(packages)
         if "records" in packages:
             raise PipelineError("pipelines.reserved_name: rename pipelines/records")
+        if sources is not None:
+            packages = named_packages(sources, packages)
         # Every package's settings are read before the first one loads, so a
         # bad pipeline.yml stops the load before it changes the warehouse.
         settings = {
@@ -210,7 +231,7 @@ def load_packages(
         }
         if any(setting.store == LAKE_STORE for setting in settings.values()):
             context.warehouse.refuse_unsafe_raw_lake()
-        definitions = published_types(root)
+        definitions = published_types(root) if sources is None else {}
         if records_only is not None:
             definitions = {
                 name: fields
@@ -242,7 +263,10 @@ def load_packages(
                         started_at=datetime.now(UTC),
                         wall_ms=0,
                         status="passed",
-                        detail={"sources": packages},
+                        detail={
+                            "sources": packages,
+                            **({PART: True} if sources is not None else {}),
+                        },
                     )
                 record_arguments: list[str] = []
                 if package == "records":
@@ -419,6 +443,29 @@ def run_load_child(
     return result
 
 
+def named_packages(sources: object, packages: list[str]) -> list[str]:
+    """The packages a load was asked for by name, in the order it loads them."""
+    asked = sources if isinstance(sources, list) else []
+    unknown = [source for source in asked if source not in packages]
+    if asked and not unknown:
+        return [package for package in packages if package in asked]
+    found = f"no source {unknown[0]!r}" if unknown else "not a list of sources"
+    raise RefusalError(
+        [
+            Refusal(
+                codes.LOAD_SOURCES_INVALID,
+                "args.sources",
+                found[:256],
+                "sources lists packages of the project's pipelines/, at least one.",
+                f"Name any of: {', '.join(packages)}. Without sources, load loads all."
+                if packages
+                else "The project has no source yet: add one in pipelines/.",
+            )
+        ],
+        f"{codes.LOAD_SOURCES_INVALID}: {found}",
+    )
+
+
 def warn_if_frozen_loads(
     context: JobContext, package: str, step: str, tables: Mapping[str, int]
 ) -> bool:
@@ -486,6 +533,10 @@ def mark_records_served(context: JobContext) -> None:
 # Recorded before a load's first source starts, so a load that failed, was
 # killed or could not record a step is still known to have begun.
 LOAD_STARTED = "load_started"
+# The sources a load was asked for by name, before anything could refuse them.
+LOAD_ASKED = "load_asked"
+# In LOAD_STARTED's detail: true for a load of the sources it names and no other.
+PART = "part"
 # A records_refresh run's load of some record types. It is no full load, so the
 # chain's skip_load never builds from it alone.
 RECORDS_LOAD_STARTED = "records_load_started"
@@ -494,16 +545,28 @@ RECORDS_LOAD_STARTED = "records_load_started"
 # whose last step in it passed. A run that did neither was stopped by something,
 # and what it left in the warehouse is unknown. So is what a later load left
 # that did not record its start: one by an older core, or a project's own job.
+# A load of some sources (PART) after it counts for those alone: each is as
+# whole as the newest of them left it, which is whole only if that run passed.
 LAST_LOAD = """
 with latest as (
-  select s.id, s.run_id, r.status = 'passed' or exists (
+  select s.id, s.run_id, s.name, r.status = 'passed' or exists (
       select 1 from run_step b
       where b.run_id = r.id and b.kind = 'dbt_build'
         and b.name in ('dbt select', 'dbt build')
     ) as complete
   from run_step s join run r on r.id = s.run_id
   where s.kind = 'ops' and s.name = %s and r.trigger <> 'bench'
+    and s.detail->'part' is distinct from 'true'::jsonb
   order by s.id desc limit 1
+), part as (
+  select s.id, s.run_id, r.status = 'passed' as whole, s.detail->'sources' as sources
+  from latest join run_step s on s.id > latest.id and s.name = latest.name
+    join run r on r.id = s.run_id
+  where s.kind = 'ops' and r.trigger <> 'bench' and s.detail->'part' = 'true'::jsonb
+), newest as (
+  select distinct on (named.source) named.source, part.whole
+  from part cross join jsonb_array_elements_text(part.sources) as named(source)
+  order by named.source, part.id desc
 )
 select latest.run_id::text, latest.complete, array(
     select ended.name from (
@@ -511,10 +574,13 @@ select latest.run_id::text, latest.complete, array(
       where s.run_id = latest.run_id and s.kind = 'dlt_pipeline' and s.id > latest.id
       order by s.name, s.id desc
     ) ended where ended.status = 'passed'
+      and ended.name not in (select source from newest)
+    union all select source from newest where whole
   ), exists (
     select 1 from run_step s join run r on r.id = s.run_id
     where s.kind = 'dlt_pipeline' and s.id > latest.id
       and s.run_id <> latest.run_id and r.trigger <> 'bench'
+      and s.run_id not in (select run_id from part)
       -- A records_refresh replaces whole record tables. Once its records step
       -- passed, the rows it left are as complete as the full load's, whatever
       -- its build did after. A step is recorded once its child ends, so a run
@@ -527,7 +593,7 @@ select latest.run_id::text, latest.complete, array(
         select p.status from run_step p where p.run_id = r.id
           and p.kind = 'dlt_pipeline' and p.name = 'records'
         order by p.id desc limit 1) is not distinct from 'passed')
-  )
+  ), array(select source from newest where not whole order by source)
 from latest
 """
 
@@ -552,7 +618,7 @@ def refuse_unless_complete(
     if not sources:
         return
     row = context.connection.execute(LAST_LOAD, (LOAD_STARTED,)).fetchone()
-    run_id, complete, loaded, followed = row or (None, False, [], False)
+    run_id, complete, loaded, followed, broken = row or (None, False, [], False, [])
     missing = [source for source in sources if source not in loaded]
     if complete and not missing and not followed:
         return
@@ -560,6 +626,8 @@ def refuse_unless_complete(
         found = "no load is on record"
     elif followed:
         found = f"a load after run {run_id} did not record its start"
+    elif broken := [source for source in missing if source in broken]:
+        found = f"the last load of {', '.join(broken)} did not pass"
     elif missing:
         found = f"run {run_id} did not load {', '.join(missing)}"
     else:
@@ -570,8 +638,8 @@ def refuse_unless_complete(
                 codes.CHAIN_LOAD_INCOMPLETE,
                 field,
                 found[:256],
-                "The last load must have loaded every source of the project, "
-                "and its run must have passed or gone on to build.",
+                "The last load of all sources must have passed or gone on to build, "
+                "and the newest load of each source must have passed.",
                 suggestion,
             )
         ],
@@ -779,15 +847,6 @@ class ScratchWatch:
                 "(deploy/vm.md).",
             )
         refuse_if_below(self.work, self.floor)
-
-
-def find_packages(pipelines: Path) -> list[str]:
-    """The packages in name order; a folder without __init__.py is not one."""
-    if not pipelines.is_dir():
-        return []
-    return sorted(
-        path.name for path in pipelines.iterdir() if (path / "__init__.py").is_file()
-    )
 
 
 def read_reports(result: Path) -> list[ResourceReport]:

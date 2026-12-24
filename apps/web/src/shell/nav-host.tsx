@@ -193,7 +193,14 @@ function useCounts(
   brand: Brand,
   alerts: boolean,
 ): Record<string, NavCount> {
-  const filters = usePageFilters();
+  const open = usePageFilters();
+  // A badge reads the open page's filters, so it shows none while a filter
+  // that takes one value holds several.
+  const several = shell?.filters.some(
+    ({ name, pick }) =>
+      pick === "one" && (open?.dimensions[name]?.length ?? 0) > 1,
+  );
+  const filters = several === true ? undefined : open;
   // Numbers no one sees are not read: a narrow column shows none, and a panel
   // that takes the entries' place covers them.
   const badged =

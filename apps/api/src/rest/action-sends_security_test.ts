@@ -361,7 +361,7 @@ it("asks for a press before it queues, and for none before a dry run", async () 
   // The database holds it too: there is no way to queue without a press.
   await expect(
     pool.query(
-      "select public.action_send_enqueue('send_task','crm','create_task','p1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'partners.partner',null,array['sales'])",
+      "select public.action_send_enqueue('send_task','crm','create_task','p1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'partners.partner',null,array['sales'],now(),'{}',null)",
       [randomUUID(), "a".repeat(64)],
     ),
   ).rejects.toMatchObject({ code: "42501" });

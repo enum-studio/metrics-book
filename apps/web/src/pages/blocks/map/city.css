@@ -420,6 +420,13 @@
   border-radius: var(--radius-sheet);
   box-shadow: var(--shadow-float);
 }
+/* An open point with nothing under its number covers no more map than it needs. */
+.city[data-brief][data-layout="beside"] .city-panel {
+  bottom: auto;
+}
+.city[data-brief] .city-fold {
+  display: none;
+}
 .city[data-layout="stacked"] .city-panel {
   margin-top: -20px;
   border-radius: var(--radius-sheet);
@@ -860,6 +867,11 @@
 .city-open-value strong {
   color: var(--mb-ink);
   font-weight: 600;
+}
+.city-open-kind {
+  padding: 0 var(--space-4) var(--space-3);
+  color: var(--mb-ink-muted);
+  font-size: 14px;
 }
 .city[aria-busy="true"] .city-list,
 .city[aria-busy="true"] .city-open-value {

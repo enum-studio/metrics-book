@@ -14,6 +14,7 @@ import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
 import GoalsPage, { GoalsContent } from "./page";
 import { goalsSearch, periods, type GoalsSearch, type Goals } from "./data";
+import { SHELL } from "../pages/test-open";
 import { ANSWER, GOAL } from "./fixture";
 
 // A named type: semgrep cannot parse typeof import() as a type argument.
@@ -28,7 +29,10 @@ vi.mock("../api/client", async (importOriginal) => {
       fetch: (request) =>
         request.url.endsWith("/api/v1/catalog/tree")
           ? Promise.resolve(Response.json({ domains: [] }))
-          : fetch(request),
+          : // The project's day comes with the shell.
+            request.url.endsWith("/api/v1/shell")
+            ? Promise.resolve(Response.json(SHELL))
+            : fetch(request),
     }),
   };
 });
@@ -157,8 +161,7 @@ it("requests the entered dimension when a split opens and never spreads a budget
   vi.stubGlobal(
     "fetch",
     vi.fn((request: Request) => {
-      // The names of stored values come with the shell.
-      if (!request.url.endsWith("/shell")) urls.push(request.url);
+      urls.push(request.url);
       const dimension = new URL(request.url).searchParams
         .get("split")
         ?.endsWith(":channel")
@@ -245,9 +248,11 @@ it("shows the map on desktop and preserves plan, period and view choices", async
 it("uses UTC dates for the period switch", async () => {
   media();
   await content();
-  expect(
-    periods(new Date("2027-01-01T00:30:00Z")).map((period) => period.key),
-  ).toEqual(["2027-01", "2027-Q1", "2027"]);
+  expect(periods("2027-01-01").map((period) => period.key)).toEqual([
+    "2027-01",
+    "2027-Q1",
+    "2027",
+  ]);
 });
 
 async function page(initial = "/goals") {

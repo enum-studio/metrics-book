@@ -20,6 +20,7 @@ import { deliveryConfiguration } from "./db/delivery-configuration.js";
 import { createNotificationDelivery } from "./services/notification-delivery.js";
 import { createDeliveryReconciliation } from "./services/delivery-reconciliation.js";
 import { createMyMetrics } from "./services/my-metrics.js";
+import { createDataDays } from "./services/data-days.js";
 import { createGoalsService } from "./services/goals.js";
 import { createOpenedPages } from "./services/page-prefetch.js";
 import { createPageRead } from "./services/page-read.js";
@@ -204,7 +205,11 @@ import {
   observing,
 } from "./services/answer-warm-up.js";
 import { queryAnswerCache } from "./services/query-answers.js";
-import { ANSWER_CACHE_BYTES, anfraAdmission } from "./semantic/engine.js";
+import {
+  ANSWER_CACHE_BYTES,
+  anfraAdmission,
+  anfraOutOfMemory,
+} from "./semantic/engine.js";
 
 const config = loadConfig(process.env, loadDatabaseProjectAccess);
 const logger = createLogger(config.logLevel);
@@ -450,6 +455,7 @@ metricsPool.on("error", (error) => {
 const eventLoop = createEventLoopDelayWindow();
 const opsMetrics = createOpsMetrics({
   anfraDown: ops.anfraDown,
+  anfraOutOfMemory,
   eventLoop,
   warehouse,
   pool: metricsPool,
@@ -549,8 +555,13 @@ const hiddenNumbers = createHiddenNumbers({
   catalog,
   queries: () => queries,
 });
+const dataDays = createDataDays({
+  pool: services.pool,
+  timeZone: brand.timeZone,
+});
 const pageService = createPageService({
   ...services,
+  days: dataDays,
   pages,
   catalogService,
   logger,
@@ -853,6 +864,7 @@ const myMetrics = createMyMetrics({
   audit,
   catalog: catalogService,
   values: createMetricValuesService({
+    days: dataDays,
     catalog: catalogService,
     queries,
     publicBaseUrl: config.publicBaseUrl,
@@ -892,6 +904,7 @@ const openedPages = createOpenedPages({
 // and stops waiting once the api shuts down.
 let shuttingDown = false;
 const plannedPages = createPagePlanner({
+  days: dataDays,
   pool: services.pool,
   catalog,
   pages,
@@ -921,6 +934,7 @@ const homeReads = createHomeReads({
   queries,
   values: (queries) =>
     createMetricValuesService({
+      days: dataDays,
       catalog: catalogService,
       queries,
       publicBaseUrl: config.publicBaseUrl,
@@ -988,11 +1002,13 @@ const accessManagement = createAccessManagement({
 });
 const app = createApp({
   signingKeys,
+  days: dataDays,
   queryLimiter: limiter,
   rowsChoice: createRowsChoice({ pages, authorizer, datasets: catalog }),
   pageRead,
   openedPages,
   goals: createGoalsService({
+    days: dataDays,
     pages,
     catalog: catalogService,
     datasets: catalog,
@@ -1019,6 +1035,7 @@ const app = createApp({
       limiter: appTokenLimiter(limiterPool, config.appTokensPerMinute),
     }),
     appReads: createAppReads({
+      days: dataDays,
       apps: servedApps(pages),
       authorizer,
       audit,
@@ -1261,6 +1278,7 @@ const app = createApp({
   }),
   teamCuration,
   book: createBookService({
+    days: dataDays,
     pages,
     pageService,
     catalog: catalogService,

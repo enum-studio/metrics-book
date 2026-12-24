@@ -1,0 +1,391 @@
+{
+  "note": "An invented shop whose measures count days and shops through different facts. `together` is whether anfra answers them in one query as it does alone, in every order; `cautious` marks what it answers right by the way it writes its SQL, such as two conditions with different text, which the api's rule does not rely on. shared-lists.test.ts holds the api's rule to it and test_shared_lists_against_anfra.py the pinned anfra.",
+  "dates": {
+    "from": "2026-11-01",
+    "to": "2026-11-30"
+  },
+  "models": {
+    "dates": {
+      "key": "day",
+      "columns": {
+        "day": "date",
+        "is_past": "truefalse"
+      },
+      "rows": "select (date '2026-11-01' + i::int)::date as day, true as is_past from range(30) t(i)"
+    },
+    "shops": {
+      "key": "shop",
+      "columns": {
+        "shop": "text",
+        "town": "text"
+      },
+      "rows": "select * from (values ('A','X'),('B','Y'),('C','X')) v(shop, town)"
+    },
+    "ad_spend": {
+      "key": "id",
+      "columns": {
+        "id": "number",
+        "shop": "text",
+        "day": "date",
+        "spend": "number"
+      },
+      "rows": "select row_number() over () as id, shop, day, 10 as spend from dates, (values ('A'),('B'),('C')) s(shop)"
+    },
+    "orders": {
+      "key": "id",
+      "columns": {
+        "id": "number",
+        "shop": "text",
+        "ship_shop": "text",
+        "day": "date",
+        "amount": "number"
+      },
+      "rows": "select row_number() over () as id, 'A' as shop, 'C' as ship_shop, day, 100 as amount from dates where day >= date '2026-11-10' union all select 100 + row_number() over (), 'B', 'B', day, 7 from dates"
+    },
+    "rents": {
+      "key": "id",
+      "columns": {
+        "id": "number",
+        "shop": "text",
+        "from_day": "date",
+        "to_day": "date",
+        "daily_rent": "number"
+      },
+      "rows": "select * from (values (1,'A',date '2026-01-01',date '2026-11-16',10),(2,'B',date '2026-01-01',date '2027-01-01',1),(3,'C',date '2026-01-01',date '2027-01-01',5)) v(id, shop, from_day, to_day, daily_rent)"
+    },
+    "staff": {
+      "key": "id",
+      "columns": {
+        "id": "number",
+        "shop": "text",
+        "from_day": "date",
+        "to_day": "date",
+        "wage": "number"
+      },
+      "rows": "select * from (values (1,'A',date '2026-11-05',date '2026-11-25',3),(2,'C',date '2026-01-01',date '2027-01-01',2)) v(id, shop, from_day, to_day, wage)"
+    }
+  },
+  "joins": [
+    {
+      "from": "ad_spend.day",
+      "to": "dates.day",
+      "active": true
+    },
+    {
+      "from": "orders.day",
+      "to": "dates.day",
+      "active": true
+    },
+    {
+      "from": "ad_spend.shop",
+      "to": "shops.shop",
+      "active": true
+    },
+    {
+      "from": "orders.shop",
+      "to": "shops.shop",
+      "active": true
+    },
+    {
+      "from": "orders.ship_shop",
+      "to": "shops.shop",
+      "active": false
+    },
+    {
+      "from": "rents.shop",
+      "to": "shops.shop",
+      "active": true
+    },
+    {
+      "from": "staff.shop",
+      "to": "shops.shop",
+      "active": true
+    },
+    {
+      "name": "rent_in_force",
+      "from": "rents.id",
+      "to": "dates.day",
+      "active": true,
+      "match": "rents.from_day <= dates.day and rents.to_day > dates.day"
+    },
+    {
+      "name": "staff_in_force",
+      "from": "staff.id",
+      "to": "dates.day",
+      "active": false,
+      "match": "staff.from_day <= dates.day and staff.to_day > dates.day"
+    },
+    {
+      "name": "orders_until",
+      "from": "orders.id",
+      "to": "dates.day",
+      "active": false,
+      "match": "orders.day <= dates.day"
+    }
+  ],
+  "metrics": {
+    "spend": "sum(ad_spend.spend)",
+    "sales": "sum(orders.amount)",
+    "sales_shipped": "sum(orders.amount) | with_relationships(relationship(orders.shop > shops.shop, false), relationship(orders.ship_shop > shops.shop, true))",
+    "sales_to_date": "sum(orders.amount) | where(dates.day == (max(dates.day) | where(dates.is_past))) | with_relationships(relationship(orders.day > dates.day, false), relationship(ad_spend.day > dates.day, false), relationship('rent_in_force', false), relationship('orders_until', true))",
+    "sales_over_range": "sum(orders.amount) | with_relationships(relationship(orders.day > dates.day, false), relationship(ad_spend.day > dates.day, false), relationship('rent_in_force', false), relationship('orders_until', true))",
+    "rent": "unique(dates.day) | where(dates.is_past) | select(x: sum(rents.daily_rent)) | sum(x) | with_relationships(relationship(orders.day > dates.day, false), relationship(ad_spend.day > dates.day, false))",
+    "wages": "unique(dates.day) | where(dates.is_past) | select(x: sum(staff.wage)) | sum(x) | with_relationships(relationship(orders.day > dates.day, false), relationship(ad_spend.day > dates.day, false), relationship('rent_in_force', false), relationship('staff_in_force', true))",
+    "rent_no_switch": "unique(dates.day) | where(dates.is_past) | select(x: sum(rents.daily_rent)) | sum(x)",
+    "last_spend_no_switch": "sum(ad_spend.spend) | where(dates.day == (max(dates.day) | where(dates.is_past)))",
+    "shops_ordering": "count_distinct(shops.shop) | with_relationships(relationship(orders.shop > shops.shop, true, 'two_way'), relationship(ad_spend.day > dates.day, false), relationship('rent_in_force', false))",
+    "shops_spending": "count_distinct(shops.shop) | with_relationships(relationship(ad_spend.shop > shops.shop, true, 'two_way'), relationship(orders.day > dates.day, false), relationship('rent_in_force', false))",
+    "every_shop": "count_distinct(shops.shop)",
+    "sales_and_rent": "sales_to_date + rent",
+    "rent_a": "rent | where(shops.shop == 'A')",
+    "sales_a": "sales_to_date | where(shops.shop == 'A')"
+  },
+  "cases": [
+    {
+      "why": "days listed through two facts",
+      "measures": ["sales_to_date", "rent"],
+      "filter": "shops.shop == 'A'",
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "the same in a table under a filter",
+      "measures": ["sales_to_date", "rent"],
+      "filter": "shops.town == 'X'",
+      "breakdown": "shops.shop",
+      "together": false
+    },
+    {
+      "why": "a shop one of the facts does not have",
+      "measures": ["sales_to_date", "rent"],
+      "filter": "shops.shop == 'C'",
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "three facts",
+      "measures": ["sales_to_date", "rent", "wages"],
+      "filter": "shops.shop == 'A'",
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "a measure that switches no join beside one that does",
+      "measures": ["sales_to_date", "last_spend_no_switch"],
+      "filter": "shops.shop == 'C'",
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "shops counted through two facts, under the dates alone",
+      "measures": ["shops_ordering", "shops_spending"],
+      "filter": null,
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "shops counted through a fact, beside all shops",
+      "measures": ["shops_ordering", "every_shop"],
+      "filter": null,
+      "breakdown": null,
+      "together": true
+    },
+    {
+      "why": "shops counted through two facts, by town",
+      "measures": ["shops_ordering", "shops_spending"],
+      "filter": null,
+      "breakdown": "shops.town",
+      "together": false
+    },
+    {
+      "why": "a plain sum beside listed days",
+      "measures": ["spend", "rent"],
+      "filter": "shops.shop == 'A'",
+      "breakdown": null,
+      "together": true
+    },
+    {
+      "why": "a plain sum beside another",
+      "measures": ["spend", "sales"],
+      "filter": "shops.shop == 'A'",
+      "breakdown": null,
+      "together": true
+    },
+    {
+      "why": "one fact, joined to its shops two ways",
+      "measures": ["sales", "sales_shipped"],
+      "filter": "shops.shop == 'C'",
+      "breakdown": null,
+      "together": true
+    },
+    {
+      "why": "one fact, joined to its shops two ways, by town",
+      "measures": ["sales", "sales_shipped"],
+      "filter": null,
+      "breakdown": "shops.town",
+      "together": true
+    },
+    {
+      "why": "one fact, by its own day and over a range of days",
+      "measures": ["sales", "sales_over_range"],
+      "filter": "shops.shop == 'A'",
+      "breakdown": null,
+      "together": true
+    },
+    {
+      "why": "two measures that switch no join",
+      "measures": ["rent_no_switch", "last_spend_no_switch"],
+      "filter": "shops.shop == 'C'",
+      "breakdown": null,
+      "together": true
+    },
+    {
+      "why": "a fact that lists no days beside one that does",
+      "measures": ["sales_shipped", "rent"],
+      "filter": "shops.shop == 'C'",
+      "breakdown": null,
+      "together": true
+    },
+    {
+      "why": "shops counted through a fact, beside all shops, by town",
+      "measures": ["shops_ordering", "every_shop"],
+      "filter": null,
+      "breakdown": "shops.town",
+      "together": true
+    },
+    {
+      "why": "a condition inside both definitions",
+      "measures": ["rent_a", "sales_a"],
+      "filter": null,
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "a condition inside one definition and written at the other",
+      "measures": ["rent_a", "sales_to_date | where(shops.shop == 'A')"],
+      "filter": null,
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "a condition under two functions",
+      "measures": [
+        "rent | where(lower(trim(shops.shop)) == 'a')",
+        "sales_to_date | where(lower(trim(shops.shop)) == 'a')"
+      ],
+      "filter": null,
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "a condition on one of the two",
+      "measures": ["rent | where(shops.shop == 'A')", "sales_to_date"],
+      "filter": null,
+      "breakdown": null,
+      "together": true
+    },
+    {
+      "why": "a condition on one of the two, by town",
+      "measures": ["rent", "sales_to_date | where(shops.shop == 'A')"],
+      "filter": null,
+      "breakdown": "shops.town",
+      "together": true,
+      "cautious": true
+    },
+    {
+      "why": "one shop's rent beside another's sales",
+      "measures": [
+        "rent | where(shops.shop == 'A')",
+        "sales_to_date | where(shops.shop == 'B')"
+      ],
+      "filter": null,
+      "breakdown": null,
+      "together": true,
+      "cautious": true
+    },
+    {
+      "why": "a sum of both beside a measure with a condition",
+      "measures": ["sales_and_rent", "spend | where(shops.shop == 'A')"],
+      "filter": null,
+      "breakdown": null,
+      "together": true
+    },
+    {
+      "why": "a filter that one of the two leaves out",
+      "measures": ["rent", "sales_to_date | of_all(shops.shop)"],
+      "filter": "shops.shop == 'A'",
+      "breakdown": null,
+      "together": true
+    },
+    {
+      "why": "a filter by town, where one leaves out only the shop",
+      "measures": ["rent", "sales_to_date | of_all(shops.shop)"],
+      "filter": "shops.town == 'X'",
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "one condition over two models as the filter",
+      "measures": ["sales_to_date", "rent"],
+      "filter": "dates.day >= @2026-11-03 and shops.town == 'X'",
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "one condition over a model and a fact, inside one measure",
+      "measures": [
+        "shops_ordering",
+        "shops_spending | where(shops.town == 'X' and orders.amount > 1)"
+      ],
+      "filter": null,
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "one window on both, as a page asks",
+      "measures": [
+        "rent | where(dates.day >= @2026-11-01, dates.day <= @2026-11-15)",
+        "sales_to_date | where(dates.day >= @2026-11-01, dates.day <= @2026-11-15)"
+      ],
+      "filter": "shops.shop == 'A'",
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "a window on each, as a page asks",
+      "measures": [
+        "rent | where(dates.day >= @2026-11-01, dates.day <= @2026-11-15)",
+        "sales_to_date | where(dates.day >= @2026-11-16, dates.day <= @2026-11-30)"
+      ],
+      "filter": "shops.shop == 'A'",
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "one window on both and no other filter",
+      "measures": [
+        "rent | where(dates.day >= @2026-11-01, dates.day <= @2026-11-15)",
+        "sales_to_date | where(dates.day >= @2026-11-01, dates.day <= @2026-11-15)"
+      ],
+      "filter": null,
+      "breakdown": null,
+      "together": true
+    },
+    {
+      "why": "a condition on each fact's own field",
+      "measures": [
+        "rent | where(rents.shop == 'A')",
+        "sales_to_date | where(orders.shop == 'A')"
+      ],
+      "filter": null,
+      "breakdown": null,
+      "together": true
+    }
+  ],
+  "mixed": {
+    "why": "one measure whose parts list days through two facts",
+    "measure": "sales_and_rent",
+    "parts": ["sales_to_date", "rent"],
+    "filter": "shops.shop == 'A'"
+  }
+}

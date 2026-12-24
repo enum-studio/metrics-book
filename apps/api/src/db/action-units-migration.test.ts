@@ -8,7 +8,7 @@ import { withMigrationDatabase } from "../../test/migration-database.js";
 it("keeps the unit of the first press, and goes down and up again", async () => {
   await withMigrationDatabase(
     "action_units_round_trip",
-    "0159_action_totals",
+    "0160_action_totals",
     async ({ owner, migrateUp }) => {
       await migrateUp();
       const run = async (file: string) => {
@@ -30,13 +30,13 @@ it("keeps the unit of the first press, and goes down and up again", async () => 
       const queue = async (press: string, units: string | null) => {
         const { rows } = await owner.query<{ id: string }>(
           `select public.action_send_enqueue('refund','shop','refund','o1','{}','service_account','bot','{support}','api',null,null,
-              $1,'sales','[]',$2,'orders.order_id','orders.order_id',array['sales'],$3,null,true,$4) as id`,
+              $1,'sales','[]',$2,'orders.order_id','orders.order_id',array['sales'],now(),'{}','api_key:none',$3,null,true,$4) as id`,
           [randomUUID(), "a".repeat(64), press, units],
         );
         return rows[0]?.id;
       };
       const before = await functions();
-      await run("drizzle/0160_action_units.sql");
+      await run("drizzle/0161_action_units.sql");
       const after = await functions();
       const press = randomUUID();
       const euros = await queue(press, '{"currency":"EUR"}');
@@ -59,7 +59,7 @@ it("keeps the unit of the first press, and goes down and up again", async () => 
           constraint: "action_send_decided_units_check",
         });
 
-      await run("drizzle/down/0160_action_units.sql");
+      await run("drizzle/down/0161_action_units.sql");
       expect(await functions()).toEqual(before);
       const { rows } = await owner.query(
         "select id,status,reason from action_send",
@@ -76,7 +76,7 @@ it("keeps the unit of the first press, and goes down and up again", async () => 
         reason: null,
       });
 
-      await run("drizzle/0160_action_units.sql");
+      await run("drizzle/0161_action_units.sql");
       expect(await functions()).toEqual(after);
       expect(after).not.toEqual(before);
     },

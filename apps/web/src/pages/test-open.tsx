@@ -43,11 +43,20 @@ beforeEach(() => {
 });
 
 export const TODAY = "2026-11-24";
+/** The days its answers name: yesterday is the last complete one. */
+export const DAYS = { today: TODAY, through: "2026-11-23" };
+
+/**
+ * A day whose numbers are all in, so a change is of the number shown and a page
+ * reads no complete days beside it. For a test that is not about a running day.
+ */
+export const OVER = { today: TODAY, through: TODAY };
 
 /** The sample project: pages alone, no app. */
 export const SHELL: Omit<Shell, "groups"> & {
   groups: (Omit<Shell["groups"][number], "pages"> & { pages: ShellPage[] })[];
 } = {
+  days: DAYS,
   guides: [],
   guide_jobs: [],
   groups: [
@@ -98,6 +107,7 @@ export const SHELL: Omit<Shell, "groups"> & {
 };
 
 export const PAGE: Page = {
+  days: DAYS,
   path: "sales/overview",
   title: "Sales overview",
   family: null,

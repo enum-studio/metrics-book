@@ -148,6 +148,7 @@ export function PageTop({
   title,
   apart,
   live,
+  note,
 }: {
   placed: Placement;
   parts: TopParts;
@@ -156,6 +157,8 @@ export function PageTop({
   apart: boolean;
   /** On the page on screen, where the rows' names and classes hold. */
   live: boolean;
+  /** Said last in the header, on a line of its own. */
+  note?: ReactNode;
 }) {
   const { rows, head, lines, bar } = placed;
   const tabsRow = rowOf(rows, "tabs");
@@ -320,6 +323,7 @@ export function PageTop({
         data-crumb={live ? placed.settings.title.crumb : undefined}
       >
         {[...own, ...lines.map(line)]}
+        {note}
       </header>
     );
   };

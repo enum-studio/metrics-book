@@ -34,6 +34,7 @@ import {
   type AppReadLimits,
 } from "../services/app-reads.js";
 import { createApps, servedApps } from "../services/apps.js";
+import { clockDays } from "../services/clock-days.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
 import { createPageRead, type PageReadLine } from "../services/page-read.js";
 import { createPageService } from "../services/pages.js";
@@ -188,7 +189,7 @@ function readsDeps(
     pages,
     brand: DEFAULT_NUMBER_BRAND,
     person: (id) => statedPerson(pool, id),
-    now: () => NOW,
+    days: clockDays(() => NOW),
     ...over,
   };
 }
@@ -449,12 +450,12 @@ async function drawn(person: Person) {
       catalog: fixture.datasets,
       catalogService: fixture.catalog,
       audit: fixture.audit,
+      days: clockDays(() => NOW),
     }),
     catalog: fixture.catalog,
     queries,
     datasets: fixture.datasets,
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
-    now: () => NOW,
   });
   const started = await pageRead.start(
     principal,

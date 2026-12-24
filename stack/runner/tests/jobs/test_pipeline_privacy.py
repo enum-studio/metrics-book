@@ -484,15 +484,17 @@ def test_a_report_with_a_malformed_before_load_is_refused(tmp_path: Path) -> Non
         "load_ms": 1,
         "rows": 1,
         "tables": {"customers": 1},
-        "before_load": {"drop": {"notes": "2"}},
+        "before_load": {"drop": {"notes": 2}},
+        "answered": True,
     }
     path = tmp_path / "shop.json"
     path.write_text(json.dumps({"resources": [report]}))
+    # Accepted first, so the refusal below can only come from before_load.
+    assert load.read_reports(path) == [load.ResourceReport(**report)]
+    report["before_load"] = {"drop": {"notes": "2"}}
+    path.write_text(json.dumps({"resources": [report]}))
     with pytest.raises(load.ArtifactError):
         load.read_reports(path)
-    report["before_load"] = {"drop": {"notes": 2}}
-    path.write_text(json.dumps({"resources": [report]}))
-    assert load.read_reports(path)[0].before_load == {"drop": {"notes": 2}}
 
 
 def called_source(rows: list[dict[str, Any]]) -> Any:

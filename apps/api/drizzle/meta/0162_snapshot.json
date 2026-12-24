@@ -1,6 +1,6 @@
 {
-  "id": "38ba2b0c-02e5-44b4-b5d0-cf36119de305",
-  "prevId": "99c6da8f-4821-417c-9b68-1f052b1e391e",
+  "id": "8dfe8617-ab8c-4023-a0db-47d3ccfd6876",
+  "prevId": "bdb4a7fa-20f8-4841-b09f-6aef2dfa2f02",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -794,6 +794,24 @@
         "consumed_at": {
           "name": "consumed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asked_at": {
+          "name": "asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_attributes": {
+          "name": "caller_attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_key": {
+          "name": "caller_key",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -2307,223 +2325,6 @@
         "answer_verified_check": {
           "name": "answer_verified_check",
           "value": "\"answer\".\"verified_by\" is null or \"answer\".\"verified_at\" is not null"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.app_work": {
-      "name": "app_work",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "app": {
-          "name": "app",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "work": {
-          "name": "work",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "for_people": {
-          "name": "for_people",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "for_permission": {
-          "name": "for_permission",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "where_values": {
-          "name": "where_values",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "open_name": {
-          "name": "open_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "open_key": {
-          "name": "open_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "due": {
-          "name": "due",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "app_work_open_idx": {
-          "name": "app_work_open_idx",
-          "columns": [
-            {
-              "expression": "app",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "work",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"app_work\".\"ended_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "app_work_permission_idx": {
-          "name": "app_work_permission_idx",
-          "columns": [
-            {
-              "expression": "app",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "for_permission",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"app_work\".\"ended_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "app_work_people_idx": {
-          "name": "app_work_people_idx",
-          "columns": [
-            {
-              "expression": "for_people",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"app_work\".\"ended_at\" is null",
-          "concurrently": false,
-          "method": "gin",
-          "with": {}
-        },
-        "app_work_ended_idx": {
-          "name": "app_work_ended_idx",
-          "columns": [
-            {
-              "expression": "ended_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"app_work\".\"ended_at\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "app_work_names_check": {
-          "name": "app_work_names_check",
-          "value": "\"app_work\".\"app\" ~ '^[a-z][a-z0-9_]{0,62}$' and \"app_work\".\"work\" ~ '^[a-z][a-z0-9_]{0,62}$' and \"app_work\".\"open_name\" ~ '^[a-z][a-z0-9_]{0,62}$'"
-        },
-        "app_work_key_check": {
-          "name": "app_work_key_check",
-          "value": "char_length(\"app_work\".\"key\") >= 1 and char_length(\"app_work\".\"key\") <= 200 and \"app_work\".\"key\" !~ '[[:cntrl:]]'"
-        },
-        "app_work_title_check": {
-          "name": "app_work_title_check",
-          "value": "char_length(\"app_work\".\"title\") >= 1 and char_length(\"app_work\".\"title\") <= 140 and \"app_work\".\"title\" !~ '[[:cntrl:]]' and \"app_work\".\"title\" !~* '://|www[.]'"
-        },
-        "app_work_open_key_check": {
-          "name": "app_work_open_key_check",
-          "value": "\"app_work\".\"open_key\" is null or (char_length(\"app_work\".\"open_key\") >= 1 and char_length(\"app_work\".\"open_key\") <= 200 and \"app_work\".\"open_key\" !~ '[[:cntrl:]]')"
-        },
-        "app_work_for_check": {
-          "name": "app_work_for_check",
-          "value": "(\"app_work\".\"for_people\" is null) <> (\"app_work\".\"for_permission\" is null)"
-        },
-        "app_work_people_check": {
-          "name": "app_work_people_check",
-          "value": "\"app_work\".\"for_people\" is null or (cardinality(\"app_work\".\"for_people\") >= 1 and cardinality(\"app_work\".\"for_people\") <= 50 and array_position(\"app_work\".\"for_people\", null) is null)"
-        },
-        "app_work_where_check": {
-          "name": "app_work_where_check",
-          "value": "jsonb_typeof(\"app_work\".\"where_values\") = 'object' and octet_length(\"app_work\".\"where_values\"::text) <= 2048 and (\"app_work\".\"for_permission\" is not null or \"app_work\".\"where_values\" = '{}'::jsonb)"
-        },
-        "app_work_due_check": {
-          "name": "app_work_due_check",
-          "value": "\"app_work\".\"due\" is null or isfinite(\"app_work\".\"due\")"
         }
       },
       "isRLSEnabled": false
@@ -5703,18 +5504,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "work_id": {
-          "name": "work_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "work_label": {
-          "name": "work_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5735,21 +5524,6 @@
           "columns": [
             {
               "expression": "question_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "notification_work_idx": {
-          "name": "notification_work_idx",
-          "columns": [
-            {
-              "expression": "work_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -5800,19 +5574,6 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        },
-        "notification_work_id_app_work_id_fk": {
-          "name": "notification_work_id_app_work_id_fk",
-          "tableFrom": "notification",
-          "tableTo": "app_work",
-          "columnsFrom": [
-            "work_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -5832,11 +5593,7 @@
       "checkConstraints": {
         "notification_kind": {
           "name": "notification_kind",
-          "value": "(\"notification\".\"kind\"='alert' and \"notification\".\"severity\" is not null and \"notification\".\"metric\" is not null and \"notification\".\"period\" is not null\n      and \"notification\".\"question_id\" is null and \"notification\".\"question_event\" is null and \"notification\".\"question_label\" is null and \"notification\".\"question_routed_to\" is null)\n      or (\"notification\".\"kind\"='question' and \"notification\".\"question_id\" is not null and \"notification\".\"question_event\" in ('asked','answered','verified')\n      and \"notification\".\"rule\"='question:'||\"notification\".\"question_event\" and \"notification\".\"severity\" is null and \"notification\".\"metric\" is null and \"notification\".\"period\" is null\n      and \"notification\".\"value\" is null and \"notification\".\"change\" is null and \"notification\".\"group\"='{}'::jsonb and not \"notification\".\"withheld\" and \"notification\".\"follow_up\" is null\n      and \"notification\".\"catalog_sync_id\" is null and \"notification\".\"semantic_source_digest\" is null and \"notification\".\"personal_rule_id\" is null\n      and cardinality(\"notification\".\"unmasked_tags\")=0\n      and char_length(\"notification\".\"question_label\") >= 1 and char_length(\"notification\".\"question_label\") <= 200 and \"notification\".\"question_label\" !~ '[[:cntrl:]]'\n      and char_length(\"notification\".\"question_routed_to\") >= 1 and char_length(\"notification\".\"question_routed_to\") <= 200 and \"notification\".\"question_routed_to\" !~ '[[:cntrl:]]')\n      or (\"notification\".\"kind\"='delivery' and \"notification\".\"group\" ?& array['alert','channel','reason'] and \"notification\".\"group\" - array['alert','channel','reason']='{}'::jsonb\n      and \"notification\".\"rule\"='delivery:'||(\"notification\".\"group\"->>'alert') and \"notification\".\"metric\" is not null and \"notification\".\"period\" is not null and \"notification\".\"severity\" is null\n      and \"notification\".\"value\" is null and \"notification\".\"change\" is null and not \"notification\".\"withheld\" and \"notification\".\"follow_up\" is null\n      and \"notification\".\"catalog_sync_id\" is null and \"notification\".\"semantic_source_digest\" is null and \"notification\".\"personal_rule_id\" is null and \"notification\".\"team_rule_id\" is null\n      and \"notification\".\"question_id\" is null and \"notification\".\"question_event\" is null and \"notification\".\"question_label\" is null and \"notification\".\"question_routed_to\" is null\n      and cardinality(\"notification\".\"unmasked_tags\")=0)\n      or (\"notification\".\"kind\"='work' and \"notification\".\"rule\" ~ '^work:[a-z][a-z0-9_]{0,62}/[a-z][a-z0-9_]{0,62}$' and not \"notification\".\"inbox_visible\"\n      and \"notification\".\"severity\" is null and \"notification\".\"metric\" is null and \"notification\".\"period\" is null\n      and \"notification\".\"value\" is null and \"notification\".\"change\" is null and \"notification\".\"group\"='{}'::jsonb and not \"notification\".\"withheld\" and \"notification\".\"follow_up\" is null\n      and \"notification\".\"catalog_sync_id\" is null and \"notification\".\"semantic_source_digest\" is null and \"notification\".\"personal_rule_id\" is null and \"notification\".\"team_rule_id\" is null\n      and \"notification\".\"question_id\" is null and \"notification\".\"question_event\" is null and \"notification\".\"question_label\" is null and \"notification\".\"question_routed_to\" is null\n      and cardinality(\"notification\".\"unmasked_tags\")=0)"
-        },
-        "notification_work": {
-          "name": "notification_work",
-          "value": "(\"notification\".\"kind\"='work')=(\"notification\".\"work_id\" is not null) and (\"notification\".\"kind\"='work')=(\"notification\".\"work_label\" is not null)\n      and (\"notification\".\"work_label\" is null or (char_length(\"notification\".\"work_label\") >= 1 and char_length(\"notification\".\"work_label\") <= 200 and \"notification\".\"work_label\" !~ '[[:cntrl:]]'))"
+          "value": "(\"notification\".\"kind\"='alert' and \"notification\".\"severity\" is not null and \"notification\".\"metric\" is not null and \"notification\".\"period\" is not null\n      and \"notification\".\"question_id\" is null and \"notification\".\"question_event\" is null and \"notification\".\"question_label\" is null and \"notification\".\"question_routed_to\" is null)\n      or (\"notification\".\"kind\"='question' and \"notification\".\"question_id\" is not null and \"notification\".\"question_event\" in ('asked','answered','verified')\n      and \"notification\".\"rule\"='question:'||\"notification\".\"question_event\" and \"notification\".\"severity\" is null and \"notification\".\"metric\" is null and \"notification\".\"period\" is null\n      and \"notification\".\"value\" is null and \"notification\".\"change\" is null and \"notification\".\"group\"='{}'::jsonb and not \"notification\".\"withheld\" and \"notification\".\"follow_up\" is null\n      and \"notification\".\"catalog_sync_id\" is null and \"notification\".\"semantic_source_digest\" is null and \"notification\".\"personal_rule_id\" is null\n      and cardinality(\"notification\".\"unmasked_tags\")=0\n      and char_length(\"notification\".\"question_label\") >= 1 and char_length(\"notification\".\"question_label\") <= 200 and \"notification\".\"question_label\" !~ '[[:cntrl:]]'\n      and char_length(\"notification\".\"question_routed_to\") >= 1 and char_length(\"notification\".\"question_routed_to\") <= 200 and \"notification\".\"question_routed_to\" !~ '[[:cntrl:]]')\n      or (\"notification\".\"kind\"='delivery' and \"notification\".\"group\" ?& array['alert','channel','reason'] and \"notification\".\"group\" - array['alert','channel','reason']='{}'::jsonb\n      and \"notification\".\"rule\"='delivery:'||(\"notification\".\"group\"->>'alert') and \"notification\".\"metric\" is not null and \"notification\".\"period\" is not null and \"notification\".\"severity\" is null\n      and \"notification\".\"value\" is null and \"notification\".\"change\" is null and not \"notification\".\"withheld\" and \"notification\".\"follow_up\" is null\n      and \"notification\".\"catalog_sync_id\" is null and \"notification\".\"semantic_source_digest\" is null and \"notification\".\"personal_rule_id\" is null and \"notification\".\"team_rule_id\" is null\n      and \"notification\".\"question_id\" is null and \"notification\".\"question_event\" is null and \"notification\".\"question_label\" is null and \"notification\".\"question_routed_to\" is null\n      and cardinality(\"notification\".\"unmasked_tags\")=0)"
         },
         "notification_team_scope": {
           "name": "notification_team_scope",
@@ -5864,7 +5621,7 @@
         },
         "notification_link": {
           "name": "notification_link",
-          "value": "(\"notification\".\"kind\" in ('alert','delivery') and \"notification\".\"link\" ~ '^/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+$') or (\"notification\".\"kind\"='question' and \"notification\".\"link\"='/questions/'||\"notification\".\"question_id\"::text)\n      or (\"notification\".\"kind\"='work' and octet_length(\"notification\".\"link\") <= 800 and \"notification\".\"link\" ~ '^/apps/[a-z][a-z0-9_]{0,62}(/[A-Za-z0-9._~%-]+)*([?][A-Za-z0-9._~%=&-]*)?$'\n      and \"notification\".\"link\" !~ '/[.][.]?([/?]|$)')"
+          "value": "(\"notification\".\"kind\" in ('alert','delivery') and \"notification\".\"link\" ~ '^/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+$') or (\"notification\".\"kind\"='question' and \"notification\".\"link\"='/questions/'||\"notification\".\"question_id\"::text)"
         }
       },
       "isRLSEnabled": false
@@ -6170,7 +5927,7 @@
           "name": "client_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "session_id": {
           "name": "session_id",
@@ -6246,7 +6003,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "oauth_revocation_scope_check": {
+          "name": "oauth_revocation_scope_check",
+          "value": "\"oauth_revocation\".\"client_id\" is not null or \"oauth_revocation\".\"session_id\" is null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.page_export": {
@@ -6758,6 +6520,18 @@
         "revoked_at": {
           "name": "revoked_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "client_id": {
+          "name": "client_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -7869,7 +7643,7 @@
       "checkConstraints": {
         "query_rate_bucket_check": {
           "name": "query_rate_bucket_check",
-          "value": "\"query_rate\".\"bucket\" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start','action','app_work_message')"
+          "value": "\"query_rate\".\"bucket\" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start','action')"
         },
         "query_rate_count_check": {
           "name": "query_rate_count_check",

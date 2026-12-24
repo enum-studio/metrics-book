@@ -64,7 +64,7 @@
     "feature": null,
     "order": 4,
     "section": "read",
-    "digest": "8e2f4509841ce817",
+    "digest": "69baf96765cdcd23",
     "jobs": [
       {
         "title": "Change a data app's period",
@@ -106,7 +106,7 @@
     "feature": "book",
     "order": 6,
     "section": "book",
-    "digest": "42f934c356a43a66",
+    "digest": "3f10e8401345f80e",
     "jobs": []
   },
   {

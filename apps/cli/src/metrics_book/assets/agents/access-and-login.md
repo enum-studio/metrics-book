@@ -48,7 +48,8 @@ the app's owner reads their names. Never retry an uncertain write automatically.
 target and audit first. Bootstrap and recover-admin are local VM operator
 commands; agents do not run them on production. `mb access password-link` is
 an access change too: an agent runs it only when a person tells them to, and
-gives the link to that person alone.
+gives the link to that person alone. An unused link ends when the grant it was
+made with is revoked, so revoke that only after the link is used.
 
 `mb access pauses --json` lists the project's apps and connections, which are
 paused, by whom and why, and how many waiting sends a pause ends. `mb access

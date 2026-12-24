@@ -244,12 +244,16 @@ class ConcurrentStepError(RuntimeError):
 
 
 def secret_values(project: Project, environ: Mapping[str, str]) -> tuple[str, ...]:
-    """Declared secret values and credential parts in known output encodings."""
+    """Declared secret values and credential parts in known output encodings.
+
+    A value the manifest lists under plain_values is a setting and is left out.
+    It must equal a listed one: a key put there by mistake stays a secret.
+    """
     manifest = load_manifest(project.root)
     values = []
     for secret in manifest.secrets:
         value = environ.get(secret.name)
-        if not value:
+        if not value or value in secret.plain_values:
             continue
         values.extend(credential_forms(value))
     return tuple(dict.fromkeys(values))

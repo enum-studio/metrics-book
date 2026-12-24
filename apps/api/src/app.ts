@@ -244,6 +244,7 @@ import { createTileAnswers } from "./http/anonymous-tiles.js";
 import { modelPreviewRoutes } from "./rest/model-previews.js";
 import { bookRoutes, metricExplainRoutes } from "./rest/book.js";
 import type { BookService } from "./services/book.js";
+import type { DataDaysReader } from "./services/clock-days.js";
 import { createMetricExplain } from "./services/metric-explain.js";
 import { createMetricRows } from "./services/metric-rows.js";
 import type { RowsChoice } from "./services/metric-rows-choice.js";
@@ -268,6 +269,8 @@ export type AppDeps = {
   logger: Logger;
   /** createAuth's, on the same pool. */
   auth: Auth;
+  /** The days a page's periods and changes follow; main.ts builds it. Without it, those of the clock in UTC. */
+  days?: DataDaysReader;
   /** The service layer the /api/v1 and MCP adapters call; main.ts builds it. */
   queries?: QueryService;
   preferences?: ReturnType<typeof createPreferences>;
@@ -363,6 +366,8 @@ export type AppDeps = {
 export type AppEnv = {
   Variables: {
     requestId: string;
+    /** When the request came, before its credential was read. */
+    arrivedAt: Date;
     principal: Principal;
     auditPrincipal: Principal;
     previewAudited: boolean;
@@ -1173,6 +1178,7 @@ export function createApp(
         authenticate,
         resources.api,
         createMetricValuesService({
+          ...(deps.days && { days: deps.days }),
           catalog,
           queries: deps.queries,
           publicBaseUrl: new URL(deps.auth.baseUrl),
@@ -1188,7 +1194,11 @@ export function createApp(
       metricExplainRoutes(
         authenticate,
         resources.api,
-        createMetricExplain({ catalog, queries: deps.queries }),
+        createMetricExplain({
+          ...(deps.days && { days: deps.days }),
+          catalog,
+          queries: deps.queries,
+        }),
       ),
     );
   if (metricRows !== undefined)

@@ -1,6 +1,6 @@
 {
-  "id": "65d90930-9dfe-4264-b0b6-4ebd5e908e0b",
-  "prevId": "f88aef6e-78f2-4df2-a9db-85ab5a04a8e8",
+  "id": "c9b4eb2f-c7e9-464a-b565-69719b256a4c",
+  "prevId": "0bcc6e91-6d0c-4abc-b09f-84dfe70e3ade",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -536,12 +536,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "row_digest": {
-          "name": "row_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "effect": {
           "name": "effect",
           "type": "text",
@@ -802,6 +796,24 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "asked_at": {
+          "name": "asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_attributes": {
+          "name": "caller_attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_key": {
+          "name": "caller_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -905,50 +917,6 @@
         "action_send_result_shape_check": {
           "name": "action_send_result_shape_check",
           "value": "(\"action_send_result\".\"result\" is null or (jsonb_typeof(\"action_send_result\".\"result\") = 'object' and octet_length(\"action_send_result\".\"result\"::text) <= 2097152)) and (\"action_send_result\".\"run\" is null or (jsonb_typeof(\"action_send_result\".\"run\") = 'object' and octet_length(\"action_send_result\".\"run\"::text) <= 524288))"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.action_send_row": {
-      "name": "action_send_row",
-      "schema": "",
-      "columns": {
-        "send_id": {
-          "name": "send_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "columns": {
-          "name": "columns",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "action_send_row_send_id_action_send_id_fk": {
-          "name": "action_send_row_send_id_action_send_id_fk",
-          "tableFrom": "action_send_row",
-          "tableTo": "action_send",
-          "columnsFrom": [
-            "send_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "action_send_row_columns_check": {
-          "name": "action_send_row_columns_check",
-          "value": "jsonb_typeof(\"action_send_row\".\"columns\") = 'object' and \"action_send_row\".\"columns\" <> '{}'::jsonb and octet_length(\"action_send_row\".\"columns\"::text) <= 32768"
         }
       },
       "isRLSEnabled": false
@@ -6220,7 +6188,7 @@
           "name": "client_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "session_id": {
           "name": "session_id",
@@ -6296,7 +6264,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "oauth_revocation_scope_check": {
+          "name": "oauth_revocation_scope_check",
+          "value": "\"oauth_revocation\".\"client_id\" is not null or \"oauth_revocation\".\"session_id\" is null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.page_export": {
@@ -6808,6 +6781,18 @@
         "revoked_at": {
           "name": "revoked_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "client_id": {
+          "name": "client_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

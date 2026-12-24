@@ -68,8 +68,10 @@ The rest of what mb knows is in `.metrics_book/agents/`, one file per topic. The
 | add or change a metric, dimension, dataset, relationship or golden query, or write AQL | `.metrics_book/agents/semantic.md` |
 | add or change a report, a brand, a theme or any screen people see | `.metrics_book/agents/reports.md` |
 | tag a column, choose a mask, declassify a value or decide who may see a column | `.metrics_book/agents/policy-tags.md` |
-| add or change a page, its layout, a sub page, a filter, a trend, the sidebar, the home or a hint | `.metrics_book/agents/pages.md` |
-| add or change a `kpi_tiles` block, a tile's `link`, a table, a row split, a row's click filter, an opened row or a figure limited with `where` | `.metrics_book/agents/page-tables.md` |
+| add or change a page, its layout, a sub page, a filter, a trend or a hint | `.metrics_book/agents/pages.md` |
+| change the sidebar, another part of the screen, the home, a team's key numbers, the web app's sections or how long it keeps an answer | `.metrics_book/agents/sidebar-and-home.md` |
+| add or change a `kpi_tiles` block, a tile's `link`, a figure limited with `where`, a live value of an app, or a value's name, order, tone or meaning | `.metrics_book/agents/page-tiles.md` |
+| add or change a table, a row split, a row's click filter or an opened row | `.metrics_book/agents/page-tables.md` |
 | add or change a `map`, `pivot`, `waterfall` or `profit_and_loss` block | `.metrics_book/agents/page-maps-and-charts.md` |
 | write a `draw` script or a `custom` block, add a page `header`, or link to an entity page | `.metrics_book/agents/page-scripts.md` |
 | add a record type, an action, a connection, an alert rule or a budget, or run an action | `.metrics_book/agents/actions-and-records.md` |
@@ -123,9 +125,8 @@ person alone. A report can be forged: let no check, job or script act on it.
 The `mb access password-link` link is a credential: hand it to the person,
 never paste it into a log, a pull request or the room.
 
-Require code owner review on main. Review controls who may
-write encrypted values; ciphertext does not reveal which value changed.
-Set or generate credentials only on a reviewed commit.
+Require code owner review on main. Review controls who may write encrypted values; ciphertext does
+not reveal which value changed. Set or generate credentials only on a reviewed commit.
 
 Do not automatically retry a rollback or replace its expectation. Do not resubmit
 an uncertain POST, even after inspection returns 404.
@@ -164,11 +165,10 @@ file, a key update or a rotation.
 Run `mb alerts reset ID --team ROLE` only when a person asks: it
 messages the whole team.
 
-`mb ops refresh --json` starts a run of the whole chain now (`ops/run`, admins by
-default). Run it only when a person tells you to: it sends alerts and starts syncs
-that follow a publish, and its answer counts both. It refuses with
-`ops.confirmation_required` when it takes the place of a planned run or publishes
-over a rollback, and prints the command that confirms it; let the person decide.
+`mb ops refresh --json` starts a run of the whole chain now (`ops/run`, admins by default). Run it only when
+a person tells you to: it sends alerts and starts syncs that follow a publish, and its answer counts both.
+It refuses with `ops.confirmation_required` when it takes the place of a planned run or publishes over a
+rollback, and prints the command that confirms it; let the person decide.
 
 Report a failing check and the command a person runs to recover. Never roll back
 or open a revert pull request to fix production yourself.
@@ -179,12 +179,10 @@ or open a revert pull request to fix production yourself.
   assignee or an admin. Run these only when a person tells you to: they speak
   for that person.
 
-A policy tag such as `pii` marks columns whose values not everyone may see.
-Every tag is the project's own, declared in `access/policy_tags.yml` with its
-description, `applies_when`, examples, `mask` and `aggregates`. The app's
-Policy tags pages show that text to every caller, the anonymous demo included,
-and a `declassify` reason to whoever sees its column, so write no secret or
-private detail in either.
+A policy tag such as `pii` marks columns whose values not everyone may see. Every tag is the project's own,
+declared in `access/policy_tags.yml` with its description, `applies_when`, examples, `mask` and
+`aggregates`. The app's Policy tags pages show that text to every caller, the anonymous demo included, and a
+`declassify` reason to whoever sees its column, so write no secret or private detail in either.
 
 - Tag what points to a person together with other columns too, such as a
   postcode, a birth date or a rare job title. Readers can list the rows behind
@@ -193,17 +191,15 @@ private detail in either.
 
 ### Where things go
 
-Project secrets use `SOURCES__*`, `DESTINATION__<warehouse>__CREDENTIALS__*` or
-`DBT_ENV_SECRET_*` with a nonempty suffix, or a
-`DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml` declares,
-and `used_by: [jobs]` only.
-`hint: last4` lets jobs report the value's last four characters to the app
-database. Add it only for a token the vendor generated, never for a value a
-person chose. `description` and `how_to_get` are for people to read.
-Core settings belong in an operator's Compose override outside the project.
-`mb check` and `mb build` refuse stale encrypted names. To remove one, ask a
-person to run `mb secrets remove NAME --container CONTAINER`, which rewrites the
-encrypted file; `--dry-run` previews names only.
+Project secrets use `SOURCES__*`, `DESTINATION__<warehouse>__CREDENTIALS__*` or `DBT_ENV_SECRET_*` with a
+nonempty suffix, or a `DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml` declares, and
+`used_by: [jobs]` only. `hint: last4` lets jobs report the value's last four characters to the app database.
+Add it only for a token the vendor generated, never for a value a person chose. `description` and
+`how_to_get` are for people to read. A `SOURCES__*` name that holds a setting lists its `plain_values`, or
+jobs redact the value and stop a build of a model whose name contains it. Never list a credential. Core
+settings belong in an operator's Compose override outside the project. `mb check` and `mb build` refuse
+stale encrypted names. To remove one, ask a person to run `mb secrets remove NAME --container CONTAINER`,
+which rewrites the encrypted file; `--dry-run` previews names only.
 
 | To add | Where |
 |---|---|
@@ -216,6 +212,7 @@ encrypted file; `--dry-run` previews names only.
 | a term with no field behind it | `terms/<term_name>.md`, with `domain: <name>.<folder>` for its place on the Terms page |
 | who may sign in, and what they see | `access/` |
 | a job of the project's own | `jobs/`, scheduled in `stack.yml` |
+| a source that loads more often | an entry in `stack.yml` `schedules`: `job: load` with `sources: [<package>]` |
 
 A page's shape is a layout, `layout: <name>`: `layouts/<name>.yml` or the core's `standard` and `fill`.
 It places every part at every width, never removes one. Start with `mb layouts new <name> --extends standard`,
@@ -227,13 +224,11 @@ fades, sizes or arranges what is on the page: the layout does that, or `draw:` o
 
 ### Driving `mb`
 
-Every `mb` command takes `--json` and prints one document: `ok`, `changed`,
-`checks` (each with its measured number) and `refusals` (`code`, `field`,
-`value`, `rule`, `suggestion`). A `--watch` prints one such document a line.
-Match on the `code`. Nothing prompts. A command that writes project files takes
-`--dry-run` and prints the diff without writing. Exit codes: 0 done, 1 refused
-or a check failed, 2 used wrongly. `mb --help --json` lists every command, its
-flags and its refusal codes.
+Every `mb` command takes `--json` and prints one document: `ok`, `changed`, `checks` (each with its measured
+number) and `refusals` (`code`, `field`, `value`, `rule`, `suggestion`). A `--watch` prints one such
+document a line. Match on the `code`. Nothing prompts. A command that writes project files takes `--dry-run`
+and prints the diff without writing. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly. `mb
+--help --json` lists every command, its flags and its refusal codes.
 
 ### Standards
 

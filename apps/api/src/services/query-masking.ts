@@ -1571,6 +1571,35 @@ function fieldTags(
 }
 
 /**
+ * The tags a listed metric or measure takes only from columns it reads. Not
+ * its own, those of its fallback or of a field it references, nor one that
+ * does not fit it. None where the catalog does not publish which are its own,
+ * for a value the query computes, and where a run in force recorded no
+ * columns, or none by relation: a column renamed since the sync, or read
+ * through a mart's alias, would read as untagged.
+ */
+function inheritedTags(
+  catalog: TagCatalog,
+  column: QueryColumn,
+  computed: boolean,
+): Set<string> {
+  const key = fold(semanticField(column));
+  const listed =
+    column.modelId === undefined
+      ? catalog.metrics.has(key) &&
+        (!column.adhoc || (!column.isMeasure && computed))
+      : !column.adhoc && column.isMeasure && catalog.listed.has(key);
+  const own = catalog.own.get(key);
+  const { recorded } = catalog;
+  if (!listed || own === undefined || !recorded || recorded.unrelated)
+    return new Set();
+  const loose = new Set([...own, ...(catalog.fieldsUnfit.get(key) ?? [])]);
+  return new Set(
+    (catalog.fields.get(key) ?? []).filter((tag) => !loose.has(tag)),
+  );
+}
+
+/**
  * The tags the conditions of a filtered metric add to the metric's own
  * (filtered-metrics.ts): those of each field its `where`, the query's own
  * `filters` and the structured input name. The catalog must list the field as
@@ -1988,6 +2017,8 @@ async function readMasking(
   let checked: readonly MaskedOutput[] | undefined;
   // How many tags were masked when `checked` was proved.
   let checkedWith = 0;
+  // Whether `checked` was proved with the tags of fields put on columns too.
+  let checkedPlaced = false;
   let lastPlan: string | undefined;
   let lastRelations: string[] = [];
   let lastOutput: PlanOutput | undefined;
@@ -2009,6 +2040,7 @@ async function readMasking(
   ) => {
     if (unprobed) throw unprobed;
     checkedWith = masked.size;
+    checkedPlaced = extra.size > 0 || unattributed.size > 0;
     const placements = probed.size > 0 ? mergePlacements(extra, probed) : extra;
     checked = await provedPlan(
       catalog,
@@ -2280,8 +2312,46 @@ async function readMasking(
           .sort();
       });
       if (masked.size === 0) return;
-      if (!checked || checkedWith !== masked.size) await prove(plan);
+      if (!checked || checkedWith !== masked.size || checkedPlaced)
+        await prove(plan);
       if (!checked) throw notChecked(fields[0] ?? "aql", masked);
+      // A tag a metric took from a column it reads stays on that column: the
+      // proof above found it there, inside an aggregate the tag allows, in no
+      // other part of the output and as no step's group key. It says nothing of the metric's other
+      // columns, which the query may join on or sum.
+      const proved = checked;
+      const settled = new Map(
+        fields.map((name) => {
+          const column = fieldOf(name);
+          const output = proved.find(
+            (each) => fold(each.name) === planName(name),
+          );
+          if (!column || !output) return [name, new Set<string>()];
+          const limits = filtered.get(name);
+          const loose = new Set([
+            ...output.masked,
+            ...named.tags.keys(),
+            ...(limits
+              ? conditionTags(catalog, limits, () => [...catalog.all])
+              : []),
+          ]);
+          const inherited = inheritedTags(
+            catalog,
+            column,
+            computed(name, column),
+          );
+          return [
+            name,
+            new Set(
+              output.aggregated.filter(
+                (tag) => inherited.has(tag) && !loose.has(tag),
+              ),
+            ),
+          ];
+        }),
+      );
+      const shownTags = (name: string, column: QueryColumn) =>
+        tagsOf(name, column).filter((tag) => !settled.get(name)?.has(tag));
       // An output that decided which rows there are is one of the answer's.
       const names = new Set(fields.map(planName));
       if (checked.some((each) => each.kept && !names.has(fold(each.name))))
@@ -2304,7 +2374,7 @@ async function readMasking(
           (each) => fold(each.name) === planName(name),
         );
         if (!column || !output) continue;
-        const tags = tagsOf(name, column).filter((tag) => masked.has(tag));
+        const tags = shownTags(name, column).filter((tag) => masked.has(tag));
         if (tags.length === 0) continue;
         // A read of a relation the catalog cannot name lands on every column
         // of that name, through byName.
@@ -2321,7 +2391,7 @@ async function readMasking(
       const found = outputMasks(
         {
           masked,
-          tagsOf,
+          tagsOf: shownTags,
           unfitOf: (name, column) => [
             ...(catalog.fieldsUnfit.get(fold(semanticField(column))) ?? []),
             ...(column.adhoc && computed(name, column) ? named.unfit : []),

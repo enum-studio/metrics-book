@@ -1,6 +1,6 @@
 {
-  "id": "c348bb11-f5a1-4336-8df2-ae9a70680738",
-  "prevId": "cd19a385-3eec-4158-abac-aeea928b0123",
+  "id": "6ee734ec-6748-45da-8c6b-4ca3d973819e",
+  "prevId": "fb4a7639-0c81-4338-b314-a4abe8469571",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -573,44 +573,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "waits": {
-          "name": "waits",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "wakes_at": {
-          "name": "wakes_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "waits_until": {
-          "name": "waits_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "woken_at": {
-          "name": "woken_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "wrote": {
-          "name": "wrote",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "paused_name": {
-          "name": "paused_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "effect": {
           "name": "effect",
           "type": "text",
@@ -744,22 +706,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "action_send_waiting_idx": {
-          "name": "action_send_waiting_idx",
-          "columns": [
-            {
-              "expression": "wakes_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"action_send\".\"status\" = 'waiting'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {},
@@ -797,11 +743,11 @@
         },
         "action_send_state_check": {
           "name": "action_send_state_check",
-          "value": "(\"action_send\".\"status\" = 'pending' and \"action_send\".\"reason\" is null and (\"action_send\".\"started_at\" is null or \"action_send\".\"waits\" > 0) and \"action_send\".\"finished_at\" is null) or (\"action_send\".\"status\" = 'waiting' and \"action_send\".\"reason\" is null and \"action_send\".\"waits\" > 0 and \"action_send\".\"finished_at\" is null) or (\"action_send\".\"status\" = 'sending' and \"action_send\".\"reason\" is null and \"action_send\".\"started_at\" is not null and \"action_send\".\"finished_at\" is null) or (\"action_send\".\"status\" = 'done' and \"action_send\".\"reason\" is null and \"action_send\".\"started_at\" is not null and \"action_send\".\"finished_at\" is not null) or (\"action_send\".\"status\" = 'failed' and \"action_send\".\"reason\" is not null and \"action_send\".\"finished_at\" is not null)"
+          "value": "(\"action_send\".\"status\" = 'pending' and \"action_send\".\"reason\" is null and \"action_send\".\"started_at\" is null and \"action_send\".\"finished_at\" is null) or (\"action_send\".\"status\" = 'sending' and \"action_send\".\"reason\" is null and \"action_send\".\"started_at\" is not null and \"action_send\".\"finished_at\" is null) or (\"action_send\".\"status\" = 'done' and \"action_send\".\"reason\" is null and \"action_send\".\"started_at\" is not null and \"action_send\".\"finished_at\" is not null) or (\"action_send\".\"status\" = 'failed' and \"action_send\".\"reason\" is not null and \"action_send\".\"finished_at\" is not null)"
         },
         "action_send_reason_check": {
           "name": "action_send_reason_check",
-          "value": "\"action_send\".\"reason\" is null or \"action_send\".\"reason\" in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed','paused','wait_over')"
+          "value": "\"action_send\".\"reason\" is null or \"action_send\".\"reason\" in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed','paused')"
         },
         "action_send_times_check": {
           "name": "action_send_times_check",
@@ -825,15 +771,7 @@
         },
         "action_send_effect_check": {
           "name": "action_send_effect_check",
-          "value": "\"action_send\".\"effect\" is null or (\"action_send\".\"effect\" in ('none','part','all','unknown') and \"action_send\".\"status\" in ('done','failed') and (\"action_send\".\"effect\" <> 'all' or \"action_send\".\"status\" = 'done') and (\"action_send\".\"effect\" <> 'none' or (\"action_send\".\"status\" = 'failed' and \"action_send\".\"reason\" is distinct from 'sender_failed' and not \"action_send\".\"wrote\")))"
-        },
-        "action_send_waits_check": {
-          "name": "action_send_waits_check",
-          "value": "(\"action_send\".\"waits\" = 0 and \"action_send\".\"wakes_at\" is null and \"action_send\".\"waits_until\" is null and \"action_send\".\"woken_at\" is null) or (\"action_send\".\"waits\" >= 1 and \"action_send\".\"waits\" <= 60 and \"action_send\".\"started_at\" is not null and \"action_send\".\"wakes_at\" is not null and \"action_send\".\"waits_until\" is not null and \"action_send\".\"wakes_at\" > \"action_send\".\"started_at\" and \"action_send\".\"wakes_at\" <= \"action_send\".\"waits_until\" and \"action_send\".\"waits_until\" <= \"action_send\".\"started_at\" + interval '1 hour' and (\"action_send\".\"woken_at\" is null or (isfinite(\"action_send\".\"woken_at\") and \"action_send\".\"woken_at\" >= \"action_send\".\"started_at\")))"
-        },
-        "action_send_paused_name_check": {
-          "name": "action_send_paused_name_check",
-          "value": "\"action_send\".\"paused_name\" is null or (\"action_send\".\"reason\" is not null and \"action_send\".\"reason\" = 'paused')"
+          "value": "\"action_send\".\"effect\" is null or (\"action_send\".\"effect\" in ('none','part','all','unknown') and \"action_send\".\"status\" in ('done','failed') and (\"action_send\".\"effect\" <> 'all' or \"action_send\".\"status\" = 'done') and (\"action_send\".\"effect\" <> 'none' or (\"action_send\".\"status\" = 'failed' and \"action_send\".\"reason\" is distinct from 'sender_failed')))"
         },
         "action_send_steps_check": {
           "name": "action_send_steps_check",
@@ -897,6 +835,24 @@
         "consumed_at": {
           "name": "consumed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asked_at": {
+          "name": "asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_attributes": {
+          "name": "caller_attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_key": {
+          "name": "caller_key",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -1046,66 +1002,6 @@
         "action_send_row_columns_check": {
           "name": "action_send_row_columns_check",
           "value": "jsonb_typeof(\"action_send_row\".\"columns\") = 'object' and \"action_send_row\".\"columns\" <> '{}'::jsonb and octet_length(\"action_send_row\".\"columns\"::text) <= 32768"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.action_send_wait": {
-      "name": "action_send_wait",
-      "schema": "",
-      "columns": {
-        "send_id": {
-          "name": "send_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "calls": {
-          "name": "calls",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ran_ms": {
-          "name": "ran_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "action_send_wait_send_id_action_send_id_fk": {
-          "name": "action_send_wait_send_id_action_send_id_fk",
-          "tableFrom": "action_send_wait",
-          "tableTo": "action_send",
-          "columnsFrom": [
-            "send_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "action_send_wait_state_check": {
-          "name": "action_send_wait_state_check",
-          "value": "\"action_send_wait\".\"state\" is json object and octet_length(\"action_send_wait\".\"state\") <= 8192"
-        },
-        "action_send_wait_used_check": {
-          "name": "action_send_wait_used_check",
-          "value": "\"action_send_wait\".\"calls\" >= 0 and \"action_send_wait\".\"calls\" <= 1000 and \"action_send_wait\".\"ran_ms\" >= 0 and \"action_send_wait\".\"ran_ms\" <= 3600000"
         }
       },
       "isRLSEnabled": false
@@ -6377,7 +6273,7 @@
           "name": "client_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "session_id": {
           "name": "session_id",
@@ -6453,7 +6349,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "oauth_revocation_scope_check": {
+          "name": "oauth_revocation_scope_check",
+          "value": "\"oauth_revocation\".\"client_id\" is not null or \"oauth_revocation\".\"session_id\" is null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.page_export": {
@@ -6965,6 +6866,18 @@
         "revoked_at": {
           "name": "revoked_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "client_id": {
+          "name": "client_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

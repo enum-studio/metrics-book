@@ -399,13 +399,14 @@ describe("a warm-up pass", () => {
   it("reads a page the engine failed again, each wait twice the last, until it answers", async () => {
     let clock = 0;
     // Page "b" gets an engine error line for one query twice, then answers;
-    // page "c" is refused, which is no failure and is not read again.
+    // page "c" is refused, which is no failure and is not read again, and
+    // neither is page "a", whose query ran out of memory.
     let failing = 2;
     const reads: string[] = [];
-    const line = (status: number) => ({
+    const line = (status: number, code = "x") => ({
       block: "0.0",
       part: "value",
-      error: { status, code: "x", message: "x" },
+      error: { status, code, message: "x" },
     });
     const { warm } = harness(
       { stamp: "served:run_1@t1", viewed: [] },
@@ -419,6 +420,7 @@ describe("a warm-up pass", () => {
             return Promise.resolve({
               plan: { queries: [], refused: [] },
               run: async (emit: (line: unknown) => Promise<void>) => {
+                if (path === "a") await emit(line(503, "engine_out_of_memory"));
                 if (path === "b" && failing-- > 0) await emit(line(502));
                 if (path === "c") await emit(line(403));
               },

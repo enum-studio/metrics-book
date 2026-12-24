@@ -550,8 +550,8 @@ confirm: true
   whatever the policies say, and the sender refuses such a send again.
 - **Checked twice.** At the click, through Cerbos. Again when the send is taken:
   the
-  database refuses it if the person is suspended, or no longer holds a role or an
-  assigned value they asked with. The send also names a digest of what git declares of the
+  database refuses it if the person is suspended, no longer holds a role they asked
+  with, has other assigned values by then, or has ended the sign-in they asked with. The send also names a digest of what git declares of the
   operation: app, name, path, permission, contract, origin, attributes, `entity` and `unmask`, and the
   permission's roles, `writes`, `sensitive` and `policy`. When a deployment
   has changed one of them, nothing is sent. A send that waits longer than ten minutes expires.

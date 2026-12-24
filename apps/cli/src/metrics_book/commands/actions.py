@@ -847,9 +847,9 @@ def continue_send(
     Refused with actions.not_continued, whose `value` says why: `again` (it was
     continued already), `nothing` (it did not stop where it can go on, or what it kept
     for that is gone), `untold` (nobody can tell how far it came: check the service),
-    `often` (continued 5 times), `late` (over 24 hours), `access` (you have lost access
-    you had then) or `changed` (the action is another one now). Somebody else's send
-    answers like a missing one.
+    `often` (continued 5 times), `late` (over 24 hours), `access` (your access or your
+    sign-in has changed since) or `changed` (the action is another one now). Somebody
+    else's send answers like a missing one.
 
     Example: mb actions continue <send_id> --dry-run --json
     """

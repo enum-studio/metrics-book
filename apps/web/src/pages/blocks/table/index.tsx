@@ -1,5 +1,6 @@
 import { PictureChoice } from "../block-image";
 import { csvWithNotes } from "../csv";
+import { FittedTable } from "../column-parts";
 import { DownloadCsv, DownloadText } from "../download-csv";
 import { NoValue } from "../no-value";
 import { Select } from "../../../shell/page";
@@ -108,6 +109,7 @@ import {
   useTableSplit,
 } from "../../block-choices";
 import { withTableSplit } from "../../filters";
+import { changeUntil } from "../../ends-apart";
 import { against, Change } from "./change";
 import { dateWords } from "../../../shell/dates";
 import { ActionDrawer } from "../records/action-drawer";
@@ -397,12 +399,14 @@ function SplitTable({
   // answer puts a metric's short name there too), else a metric's label as a
   // tile reads it, else the name in words. Display only: sorting, CSV and the
   // catalog keep the name.
+  const until = brand.data && changeUntil(filters, brand.data.locale);
+  const versus = `${against(filters.compare)}${until === undefined ? "" : `, ${until}`}`;
   const heading = (
     column: (typeof declared)[number],
     index: number,
   ): string => {
     if (column.change !== undefined)
-      return `${heading(column.change.of, index)} ${against(filters.compare)}`;
+      return `${heading(column.change.of, index)} ${versus}`;
     if (column.label !== undefined) return column.label;
     if (column.kind !== "metric") {
       // The dimension's own label, as the governed model gives it, then the
@@ -908,8 +912,8 @@ function SplitTable({
         ? undefined
         : typeof answered.csv === "string"
           ? answered.csv
-          : `data:text/csv;charset=utf-8,${encodeURIComponent(csvWithNotes(tableCsv(answered), unsaid === "" ? [] : unsaid.split("\n")))}`,
-    [script, answered, unsaid],
+          : `data:text/csv;charset=utf-8,${encodeURIComponent(csvWithNotes(tableCsv(answered, undefined, filters.whole?.end), unsaid === "" ? [] : unsaid.split("\n")))}`,
+    [script, answered, unsaid, filters.whole?.end],
   );
   if (error instanceof TableJoinError)
     return without(
@@ -2205,88 +2209,92 @@ function SplitTable({
             ? "print-nowrap"
             : undefined;
     const table = (
-      <table
-        className={
-          staticGrouped ? "print-table print:break-inside-avoid" : "print-table"
-        }
-        aria-label={drawing === null ? "Rows" : "Total"}
-      >
-        <thead>
-          <tr>
-            {printed.map((column) => (
-              <th key={column.name} scope="col" className={kept(column)}>
-                {heading(column, declared.indexOf(column))}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {(drawing === null ? shown : []).map((row) => {
-            const path = print === null ? rowPage(row) : null;
-            return (
-              <Fragment key={text(row[key])}>
-                <tr>
-                  {printed.map((column, index) => {
-                    const value = cell(row, column, declared.indexOf(column));
-                    return (
-                      <td key={column.name} className={kept(column)}>
-                        {index === 0 && path !== null
-                          ? rowLink(path, value)
-                          : value}
-                      </td>
-                    );
-                  })}
-                </tr>
-                {partLines(row)?.map((line) =>
-                  "part" in line ? (
-                    <tr key={line.id} className="data-part">
-                      {printed.map((column) => (
-                        <td key={column.name} className={kept(column)}>
-                          {partCell(
-                            row,
-                            line,
-                            column,
-                            declared.indexOf(column),
-                          )}
-                        </td>
-                      ))}
-                    </tr>
-                  ) : (
-                    <tr key={line.note} className="data-note">
-                      <td
-                        colSpan={printed.length}
-                        data-parts-note={line.kind}
-                        data-loading={
-                          (line.kind === "state" && folded.isPending) ||
-                          undefined
-                        }
-                      >
-                        {line.note}
-                      </td>
-                    </tr>
-                  ),
-                )}
-              </Fragment>
-            );
-          })}
-          {totals !== undefined && (
-            <tr data-table-total className="font-semibold">
+      <FittedTable>
+        <table
+          className={
+            staticGrouped
+              ? "print-table print:break-inside-avoid"
+              : "print-table"
+          }
+          aria-label={drawing === null ? "Rows" : "Total"}
+        >
+          <thead>
+            <tr>
               {printed.map((column) => (
-                <td key={column.name} className={kept(column)}>
-                  {total(column, declared.indexOf(column))}
-                </td>
+                <th key={column.name} scope="col" className={kept(column)}>
+                  {heading(column, declared.indexOf(column))}
+                </th>
               ))}
             </tr>
-          )}
-          {drawing === null && leftOut !== undefined && (
-            <tr className="data-note">
-              <td colSpan={printed.length} data-parts-left>
-                {leftOut}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {(drawing === null ? shown : []).map((row) => {
+              const path = print === null ? rowPage(row) : null;
+              return (
+                <Fragment key={text(row[key])}>
+                  <tr>
+                    {printed.map((column, index) => {
+                      const value = cell(row, column, declared.indexOf(column));
+                      return (
+                        <td key={column.name} className={kept(column)}>
+                          {index === 0 && path !== null
+                            ? rowLink(path, value)
+                            : value}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                  {partLines(row)?.map((line) =>
+                    "part" in line ? (
+                      <tr key={line.id} className="data-part">
+                        {printed.map((column) => (
+                          <td key={column.name} className={kept(column)}>
+                            {partCell(
+                              row,
+                              line,
+                              column,
+                              declared.indexOf(column),
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    ) : (
+                      <tr key={line.note} className="data-note">
+                        <td
+                          colSpan={printed.length}
+                          data-parts-note={line.kind}
+                          data-loading={
+                            (line.kind === "state" && folded.isPending) ||
+                            undefined
+                          }
+                        >
+                          {line.note}
+                        </td>
+                      </tr>
+                    ),
+                  )}
+                </Fragment>
+              );
+            })}
+            {totals !== undefined && (
+              <tr data-table-total className="font-semibold">
+                {printed.map((column) => (
+                  <td key={column.name} className={kept(column)}>
+                    {total(column, declared.indexOf(column))}
+                  </td>
+                ))}
+              </tr>
+            )}
+            {drawing === null && leftOut !== undefined && (
+              <tr className="data-note">
+                <td colSpan={printed.length} data-parts-left>
+                  {leftOut}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </FittedTable>
     );
     // A drawing stands where the rows would, over the same Total row.
     if (drawing !== null)
@@ -2453,9 +2461,7 @@ function SplitTable({
                 }
                 onClick={sortOn}
               >
-                {column.change === undefined
-                  ? heading(column, index)
-                  : against(filters.compare)}
+                {column.change === undefined ? heading(column, index) : versus}
               </button>
             ) : (
               // The name and the sort are two controls side by side: a press
@@ -2465,7 +2471,7 @@ function SplitTable({
                 <Explained alone meaning={meaning} note={limit(column)}>
                   {column.change === undefined
                     ? heading(column, index)
-                    : against(filters.compare)}
+                    : versus}
                 </Explained>
                 <button
                   className="data-sort"
@@ -2551,7 +2557,10 @@ function SplitTable({
       <DownloadText
         name={`${label(text(inputs.rows))}.csv`}
         text={() =>
-          csvWithNotes(tableCsv(answer.data, openedCsv), liveColumns.missing)
+          csvWithNotes(
+            tableCsv(answer.data, openedCsv, filters.whole?.end),
+            liveColumns.missing,
+          )
         }
         waits={
           stale !== undefined ||

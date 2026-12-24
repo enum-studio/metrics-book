@@ -124,10 +124,11 @@ def test_module_fixtures_reach_the_loadgroup_scheduler(repo_root: Path) -> None:
     assert len(reports) == 3
     shared = [line for line in reports if "test_layout_rules.py::" in line]
     assert len(shared) == 2
-    assert all("@test_layout_rules" in line for line in shared), result.stdout
-    assert len({line.split("]")[0] for line in shared}) == 1
     independent = next(line for line in reports if "test_registration.py::" in line)
-    assert "@" not in independent, result.stdout
+    # Without their group the two would be the first two tests handed out, one to
+    # each worker. pytest-xdist no longer prints a group in a test's name.
+    [worker] = {line.split("]")[0] for line in shared}
+    assert independent.split("]")[0] != worker, result.stdout
 
 
 def test_workers_keep_independent_containers(

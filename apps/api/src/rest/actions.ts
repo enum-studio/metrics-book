@@ -83,6 +83,7 @@ export function actionRoutes(
               c.req.param("name"),
               body,
               dryRun === "true",
+              c.get("arrivedAt"),
             );
             return c.json(result, result.status === "pending" ? 202 : 200, {
               "cache-control": "no-store",
@@ -265,6 +266,7 @@ export function actionRoutes(
               c.req.param("id"),
               body,
               dryRun === "true",
+              c.get("arrivedAt"),
             );
             return c.json(result, result.status === "pending" ? 202 : 200, {
               "cache-control": "no-store",
@@ -290,7 +292,7 @@ export function actionRoutes(
           },
         ],
         description:
-          "Goes on with a send that stopped where its handler can go on, which get_action_send says with `continue_until`. Only the person who sent it may, once, within 24 hours, and while they still have every role and assigned value they had then. It is a new send: it is decided, limited, audited and sent like any other press of the action, its audit row names the send it goes on from and the first of the chain, and it has a press_id of its own. The action, the row and the typed values are those of the first send: the request names none. Values of the row under `from_row` are read again, and have to be confirmed again with row_digest. Its handler gets what the run before kept, the steps that finished stay finished, and calls and time count from zero. What the first send holds of a running total passes to the new one, so it counts once. dry_run=true sends nothing and gives what a person confirms: `row`, and in `continues` the steps that `finished`, the typed `fields`, the columns that `changed` since with what each was, and the `services` it goes to. Refused with actions.not_continued, whose `value` says why: `again` (continued already), `nothing` (it did not stop where it can go on), `untold` (nobody can tell how far it came), `often` (continued 5 times), `late` (over 24 hours), `access` (the person has lost access they had) or `changed` (the action is another one now). A send of somebody else answers as a missing one. The same press_id answers with the send it queued (repeated: true). Agents run it against a production project only when a person tells them to.",
+          "Goes on with a send that stopped where its handler can go on, which get_action_send says with `continue_until`. Only the person who sent it may, once, within 24 hours, and while they still have the roles, the assigned values and the sign-in they had then. It is a new send: it is decided, limited, audited and sent like any other press of the action, its audit row names the send it goes on from and the first of the chain, and it has a press_id of its own. The action, the row and the typed values are those of the first send: the request names none. Values of the row under `from_row` are read again, and have to be confirmed again with row_digest. Its handler gets what the run before kept, the steps that finished stay finished, and calls and time count from zero. What the first send holds of a running total passes to the new one, so it counts once. dry_run=true sends nothing and gives what a person confirms: `row`, and in `continues` the steps that `finished`, the typed `fields`, the columns that `changed` since with what each was, and the `services` it goes to. Refused with actions.not_continued, whose `value` says why: `again` (continued already), `nothing` (it did not stop where it can go on), `untold` (nobody can tell how far it came), `often` (continued 5 times), `late` (over 24 hours), `access` (the person has lost access they had) or `changed` (the action is another one now). A send of somebody else answers as a missing one. The same press_id answers with the send it queued (repeated: true). Agents run it against a production project only when a person tells them to.",
       },
     ),
   );

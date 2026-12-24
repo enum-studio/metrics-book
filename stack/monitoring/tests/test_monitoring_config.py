@@ -197,7 +197,7 @@ def rules_engine(state: Path) -> Iterator[tuple[str, str]]:
             origin + "/api/v1/admin/tsdb/delete_series",
             params={"match[]": '{__name__=~".+"}'},
         ).raise_for_status()
-        client.get(origin + "/internal/resetRollupResultCache").raise_for_status()
+        client.post(origin + "/internal/resetRollupResultCache").raise_for_status()
     yield database, origin
 
 
@@ -209,7 +209,7 @@ def flushing(origin: str) -> Iterator[None]:
     def flush() -> None:
         with httpx.Client(trust_env=False, timeout=30) as client:
             while not stop.wait(0.02):
-                client.get(origin + "/internal/force_flush")
+                client.post(origin + "/internal/force_flush")
 
     thread = threading.Thread(target=flush, daemon=True)
     thread.start()
@@ -253,7 +253,7 @@ def replay(state: Path, database: str, origin: str, series: str, now: int) -> No
         client.post(
             origin + "/api/v1/import/prometheus", content="\n".join(lines)
         ).raise_for_status()
-        client.get(origin + "/internal/force_flush").raise_for_status()
+        client.post(origin + "/internal/force_flush").raise_for_status()
         # Native replay evaluates real holds without changing the rules or the clock.
         # The 1 s default delay waited for VictoriaMetrics to expose recorded
         # series before the alerts that read them; the flusher does that now.
@@ -283,7 +283,7 @@ def replay(state: Path, database: str, origin: str, series: str, now: int) -> No
                 r"found [1-9][0-9]* files? to read from .*/rendered/alerts\.yml", logs
             )
             assert read and "no groups found" not in logs, logs
-        client.get(origin + "/internal/force_flush").raise_for_status()
+        client.post(origin + "/internal/force_flush").raise_for_status()
 
 
 def firing(origin: str, now: int, *, history: bool = False) -> set[str]:
@@ -854,7 +854,7 @@ def test_disk_rules_require_daily_decline_and_reset_safe_counters(
             client.post(
                 origin + "/api/v1/import/prometheus", content="\n".join(lines)
             ).raise_for_status()
-            client.get(origin + "/internal/force_flush").raise_for_status()
+            client.post(origin + "/internal/force_flush").raise_for_status()
 
             def query(name: str) -> list[dict[str, Any]]:
                 result: list[dict[str, Any]] = client.get(
@@ -889,7 +889,7 @@ def test_disk_rules_require_daily_decline_and_reset_safe_counters(
                 client.post(
                     origin + "/api/v1/import/prometheus", content=series
                 ).raise_for_status()
-                client.get(origin + "/internal/force_flush").raise_for_status()
+                client.post(origin + "/internal/force_flush").raise_for_status()
                 assert query(alert)
 
 
@@ -1573,7 +1573,7 @@ def test_workers_never_share_a_name_or_the_rules_database(
                 origin + "/api/v1/import/prometheus",
                 content=f"leftover_fixture 1 {(int(time.time()) - 60) * 1000}",
             ).raise_for_status()
-            client.get(origin + "/internal/force_flush").raise_for_status()
+            client.post(origin + "/internal/force_flush").raise_for_status()
             assert client.get(
                 origin + "/api/v1/query", params={"query": "leftover_fixture"}
             ).json()["data"]["result"]

@@ -765,8 +765,8 @@ export function OursInDrawer({
 // Code that does not load gives ours back, as a drawing that fails does.
 const OwnNavigation = lazy(() =>
   import("./nav-frame/own").catch(() => ({
-    default: ({ brand }: { brand: Brand; own: OwnNav }) => (
-      <OursInstead brand={brand} />
+    default: (props: { brand: Brand; own: OwnNav }) => (
+      <OursInstead brand={props.brand} />
     ),
   })),
 );

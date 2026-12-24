@@ -47,7 +47,7 @@ from metrics_book.project.pipelines import (
     PipelineSettingsError,
     package_settings,
 )
-from metrics_book.project.schedules import maintenance_refusal
+from metrics_book.project.schedules import maintenance_refusal, sources_refusal
 from metrics_book.project.source_docs import FILE as SOURCE_DOC_FILE
 from metrics_book.project.source_docs import (
     name_key,
@@ -418,7 +418,10 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 )
             for index, schedule in enumerate(project.stack.schedules):
-                if refusal := maintenance_refusal(schedule, index):
+                if refusal := (
+                    maintenance_refusal(schedule, index)
+                    or sources_refusal(schedule, index, home)
+                ):
                     failed = True
                     print(json.dumps({"file": str(home / STACK_FILE), **refusal}))
                 try:

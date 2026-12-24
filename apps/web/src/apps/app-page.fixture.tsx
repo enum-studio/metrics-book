@@ -25,6 +25,7 @@ const ASKED = new URLSearchParams(location.search);
 const AT = ASKED.get("at") ?? "/orders";
 
 const SHELL: Shell = {
+  days: { today: "2026-11-24", through: "2026-11-23" },
   guides: [],
   guide_jobs: [],
   groups: [

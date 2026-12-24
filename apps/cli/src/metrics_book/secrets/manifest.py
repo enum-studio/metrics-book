@@ -400,6 +400,8 @@ class SecretSpec:
     show_hint: bool = True
     # `hint: last4`: the container's report may hold the last four characters.
     last4: bool = False
+    # Settings, not secrets: the runner redacts any other value of this name.
+    plain_values: tuple[str, ...] = ()
     # What a core secret is for; empty for a project's own.
     area: str = ""
 
@@ -437,18 +439,23 @@ class SecretsManifest:
         )
 
 
+# PyYAML quotes the name of an alias or a tag it does not know, and an unquoted
+# value that starts with * or ! reads as one.
+QUOTED_BY_YAML = re.compile(r"(?<=alias |e tag |andle )'.*'", re.DOTALL)
+
+
 def read_yaml(path: Path) -> object:
     """Parses a YAML file with the project's strict loader, and on a refusal names
     only the file and the line.
 
-    The strict loader's sentences quote no value, which matters in a file that
+    The refusal quotes no value, which matters in a file that
     should hold no value: a pasted one would sit exactly on the offending line.
     The raise comes after the except block, so the error carries no context.
     """
     try:
         return parse_yaml(str(path), path.read_text(newline=""))
     except ProjectError as error:
-        refusal = str(error)
+        refusal = QUOTED_BY_YAML.sub("which this file may not use", str(error))
     raise SecretsError(refusal)
 
 
@@ -664,6 +671,7 @@ def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
             generate=entry.get("generate", 0),
             show_hint=entry.get("hint") != "none",
             last4=entry.get("hint") == "last4",
+            plain_values=tuple(entry.get("plain_values", ())),
             area=entry.get("area", ""),
         )
         for entry in document
@@ -686,6 +694,26 @@ def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
                 name=secret.name,
                 field="hint",
                 suggestion="Remove hint: last4 from this entry.",
+            )
+        if secret.plain_values:
+            if not secret.name.startswith("SOURCES__"):
+                rule = "plain_values is for a SOURCES__ name, a pipeline's own setting"
+            elif secret.last4 or not secret.show_hint:
+                rule = "hint is for a secret, and plain_values says this is a setting"
+            elif secret.generate:
+                rule = (
+                    "generate is for a secret, and plain_values says this is a setting"
+                )
+            else:
+                continue
+            raise ManifestNameError(
+                path,
+                number,
+                rule,
+                name=secret.name,
+                field="plain_values",
+                suggestion="Remove plain_values from an entry that holds a secret; "
+                "on a setting, keep plain_values and remove hint and generate.",
             )
     names = [secret.name for secret in secrets]
     duplicates = sorted({name for name in names if names.count(name) > 1})

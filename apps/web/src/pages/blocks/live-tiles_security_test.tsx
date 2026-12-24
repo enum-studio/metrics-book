@@ -178,7 +178,7 @@ it("says after the tiles in its CSV that the live figures are not in it", async 
   await show({ app: answered({ rows: { "": { today: 1250 } } }) });
   const written = await csvWritten();
   expect(written).toBe(
-    "metric,value,comparison\r\nNet sales,1200,\r\nLive columns from Purchasing are not in this file.,,\r\n",
+    "metric,value,comparison,complete_days,complete_to\r\nNet sales,1200,,,2026-11-23\r\nLive columns from Purchasing are not in this file.,,,,\r\n",
   );
 });
 

@@ -1473,7 +1473,8 @@
           "type": "boolean"
         },
         "completed_days": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Draw complete days only, without today, and nothing while the period has none, as on the first day of a month."
         },
         "empty_start": {
           "const": "zero"

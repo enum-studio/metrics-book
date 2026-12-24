@@ -392,10 +392,17 @@ to change them:
   caller could fill the lane. The database counts them, since sends arrive
   together.
 
-A person's send leaves only while they are not suspended and still hold every
-role they queued it with. The database checks that when the lane takes the send,
-so suspending a person or taking a role away needs to cancel nothing. This stops being right when a project queues sends in bulk, or
-when more than one lane sends actions.
+A person's send leaves only while they are not suspended, still hold every role
+they queued it with, have the same row attributes, and have not ended the
+sign-in they asked with: by signing out everywhere, a new password or a revoked
+`mb`. A service account's leaves only while the key it asked with is not
+revoked. The database checks that when the lane takes the send, so none of these
+needs to cancel anything. Every take asks it: the first, the one after a release
+(an action with a policy or a `within` field) and the one after each wait of a
+handler. Continue asks it of the send it goes on from. Any change of an attribute
+counts, a higher number and a longer list too: what a person holds then is not
+what the send was decided with, and they can press again. This stops being right
+when a project queues sends in bulk, or when more than one lane sends actions.
 
 Delivery activation is explicit operator work. `mb secrets provision
 --enable-delivery` prepares the reviewed project's role credentials and a

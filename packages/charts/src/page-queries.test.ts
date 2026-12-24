@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { pageFilters } from "./page-filters.js";
 import {
   pageDates,
   tilesUndated,
@@ -284,9 +285,28 @@ describe("page block queries", () => {
   });
 
   it("reads a guide figure over the guide period unless the page has a filter bar", () => {
-    const page = { range: RANGE, comparison: null };
-    expect(figureRanges(page, true, "2026-11-30")).toEqual(page);
-    expect(figureRanges(page, false, "2026-11-30")).toEqual({
+    const days = {
+      today: "2026-12-02",
+      through: "2026-12-01",
+      late: { "web.visits": "2026-11-30" },
+    };
+    const page = pageFilters(
+      [{ name: "period", kind: "period" }],
+      { period: "last_7_days" },
+      { ...days, weekStarts: "monday" },
+    );
+    const orders = { dataset: "shop", metric: "orders" };
+    const visits = { dataset: "web", metric: "visits" };
+    const shown = { start: "2026-11-26", end: "2026-12-02" };
+    expect(figureRanges(page, true, days, orders)).toMatchObject({
+      range: shown,
+      whole: { start: "2026-11-26", end: "2026-12-01" },
+    });
+    expect(figureRanges(page, true, days, visits)).toMatchObject({
+      range: shown,
+      whole: { start: "2026-11-26", end: "2026-11-30" },
+    });
+    expect(figureRanges(page, false, days, visits)).toEqual({
       range: { start: "2026-09-02", end: "2026-11-30" },
       comparison: { start: "2025-09-02", end: "2025-11-30" },
     });
@@ -884,17 +904,17 @@ describe("a table of several datasets", () => {
     expect(built?.aql).toBe(
       `explore { dimensions { partner: partners.partner, partner_id: partners.partner_id } measures { net_sales: net_sales, orders: orders } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 } }`,
     );
-    expect(tableColumnsQuery("partners.partner_id", ["cost"], options)).toEqual(
-      {
-        aql: `explore { dimensions { partner_id: partners.partner_id } measures { cost: cost } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 } }`,
-        fields: [
-          { name: "partners.partner_id", alias: "partner_id" },
-          { name: "cost", alias: "cost" },
-        ],
-        limit: 50_000,
-        page_size: 1000,
-      },
-    );
+    expect(
+      tableColumnsQuery("partners.partner_id", ["cost"], options),
+    ).toMatchObject({
+      aql: `explore { dimensions { partner_id: partners.partner_id } measures { cost: cost } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 } }`,
+      fields: [
+        { name: "partners.partner_id", alias: "partner_id" },
+        { name: "cost", alias: "cost" },
+      ],
+      limit: 50_000,
+      page_size: 1000,
+    });
     expect(
       tableColumnsQuery("partners.partner_id", ["cost"], {
         ...options,

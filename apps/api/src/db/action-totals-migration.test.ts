@@ -3,15 +3,15 @@ import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
 import { withMigrationDatabase } from "../../test/migration-database.js";
 
-const UP = "drizzle/0159_action_totals.sql";
-const DOWN = "drizzle/down/0159_action_totals.sql";
+const UP = "drizzle/0160_action_totals.sql";
+const DOWN = "drizzle/down/0160_action_totals.sql";
 
 // The earlier api knows no total, so a rollback must leave it no send that was let
 // through under one, and every other send as it was.
 it("goes down with a counted send waiting and up again", async () => {
   await withMigrationDatabase(
     "action_totals_round_trip",
-    "0158_assigned_numbers",
+    "0159_assigned_numbers",
     async ({ owner, migrateUp }) => {
       await migrateUp();
       const run = async (file: string) => {
@@ -33,7 +33,7 @@ it("goes down with a counted send waiting and up again", async () => {
         (
           await owner.query<{ id: string }>(
             `select public.action_send_enqueue('refund','shop','refund','o1','{}','service_account','bot','{support}','api',null,null,
-              $1,'sales','[]',$2,'orders.order_id','orders.order_id',array['sales'],$3,null,true) as id`,
+              $1,'sales','[]',$2,'orders.order_id','orders.order_id',array['sales'],now(),'{}','api_key:none',$3,null,true) as id`,
             [randomUUID(), "a".repeat(64), id],
           )
         ).rows[0]?.id;

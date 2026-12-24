@@ -8,7 +8,7 @@
 import { createContext, createElement } from "react";
 import type { holdStopped } from "../../apps/gate";
 import type { useLiveTiles } from "./live-tiles";
-import { useCsvNotes } from "./block-csv";
+import { csvWide, useCsvNotes } from "./block-csv";
 import { usePageDefinition } from "./records/data";
 import type { useLiveColumns } from "./table/live-columns";
 import { liveRefs, type LivePage } from "./table/live-data";
@@ -41,10 +41,10 @@ function useStill(live: unknown, className = "space-y-1") {
 }
 
 const STILL: LiveSide = {
-  useLiveTiles(live) {
+  useLiveTiles(live, _, columns) {
     const { refs, missing, under } = useStill(live, "tiles-left-out space-y-1");
     // The block's CSV holds no live figure, and says so as its other files do.
-    useCsvNotes(missing.map((said) => [said, null, null]));
+    useCsvNotes(csvWide(missing, columns));
     return { tiles: [], under, absent: refs.length };
   },
   useLiveColumns({ live }) {

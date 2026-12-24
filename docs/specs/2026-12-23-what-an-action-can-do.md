@@ -166,8 +166,8 @@ resourcePolicy:
   For an action with `policy:` or `within`, the sender waits for a release: the api reads the
   row again, asks `submit` again, asks whether each column under `from_row` may still leave, and gives a grant of 30 seconds. So an order that closed
   meanwhile is not refunded. A handler that waits is asked about in the same way each time it is
-  woken, whatever its action declares. Every other action keeps the database's check of suspension
-  and roles, which now also compares the assigned values.
+  woken, whatever its action declares. Every send keeps the database's check of suspension, roles,
+  assigned values and the sign-in or key it was asked with.
 - **So a policy can only narrow** what `roles:` gives, and a mistake in one file opens no
   other action. `roles: everyone` is added, for signed-in people
   and never a service account, for an action whose

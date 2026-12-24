@@ -23,7 +23,7 @@ import {
 } from "react";
 import type { SeriesScope } from "../../charts/hover-sync";
 import { verdict, type Direction } from "../../charts/change";
-import { lastToDate, type ToDate } from "../../charts/to-date";
+import { isUnfinished, lastToDate, type ToDate } from "../../charts/to-date";
 import { periodText } from "../print-mode";
 import { ReportLine } from "./deferred";
 import type { Marker } from "../../charts/line";
@@ -218,7 +218,9 @@ export function TrendTable({
     >
       {current.map((point, index) => {
         const before = previous[index]?.value ?? null;
-        const change = relativeChange(point.value, before);
+        // A step with an unfinished day is not set against a whole one.
+        const open = isUnfinished(point.date, toDate);
+        const change = open ? null : relativeChange(point.value, before);
         const said = change === null ? null : verdict(change, better, change);
         return (
           <DataRow
@@ -245,7 +247,7 @@ export function TrendTable({
                     change !== null
                       ? `${changeText(change, brand)}${said === null || said === "flat" ? "" : ` ${said}`}`
                       : // From 0 to 0 has no percentage and no change.
-                        point.value !== null && point.value === before
+                        !open && point.value !== null && point.value === before
                         ? "No change"
                         : formatValue(null, format, brand),
                   ]
@@ -482,14 +484,16 @@ function TrendLine({
     () => trend.data?.current.map((point) => point.date) ?? [],
     [trend.data],
   );
-  const { period } = filters;
+  const { period, soFar, through } = filters;
   const toDate = useMemo(
     () =>
       lastToDate(trend.data?.current ?? [], grain, {
         period,
         range: { start, end },
+        soFar,
+        through,
       }),
-    [trend.data, grain, period, start, end],
+    [trend.data, grain, period, start, end, soFar, through],
   );
   const markers = useMemo(
     () =>
@@ -536,8 +540,9 @@ function TrendLine({
     brand !== undefined &&
     (trend.data?.current.length ?? 0) > 0;
   const written = useMemo(
-    () => (drawn && trend.data ? trendCsv([trend.data]) : null),
-    [drawn, trend.data],
+    () =>
+      drawn && trend.data ? trendCsv([trend.data], filters.whole?.end) : null,
+    [drawn, trend.data, filters.whole?.end],
   );
   useEffect(() => {
     onFigure(written);

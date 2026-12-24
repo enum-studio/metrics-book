@@ -113,7 +113,10 @@ These things differ from the rules above:
   it for a build that left no record.
 - **A run that built nothing leaves every row's tags as they were.** Its `dbt select` step
   recorded an empty `building` and its build passed, so the tag check needs no other record
-  of it. One that failed, was stopped or never said what it would build still locks.
+  of it. One that failed, was stopped or never said what it would build still locks, with
+  two exceptions: a run at the same commit that named some models leaves only those in
+  doubt, and a saved target's run that ended before it wrote down what it would build
+  never started dbt.
 - **Seeds have no size limit** in a run's dbt steps. dbt compares one over 1 MiB by its path
   alone.
 - **The select step runs before every build** on a warehouse that takes partial builds, a
@@ -154,7 +157,9 @@ its result. A package is changed when its files' digest differs from the one its
 passed load recorded. Record types work the same way.
 
 A chain takes the pipelines to load by name. The rule that `skip_load` needs a complete
-last load then holds per source: each source's own last load must have passed.
+last load then holds per source: each source's own last load must have passed. Since 24
+December 2026 the job `load` takes them (`sources`), and the rule holds per source after
+one whole load; the chain does not take them yet.
 
 ## D6. A scheduled chain builds what got new rows
 

@@ -83,8 +83,10 @@ it("keeps a heading with the block under it, and a block that cannot split whole
     "break-before: avoid",
   );
   // Only a table splits, between rows; a chart, map or grid moves whole.
-  expect(
-    rule("[data-pdf] .report-section-blocks > :not(:has(.print-table))"),
-  ).toContain("break-inside: avoid");
+  expect(rule("> :not(:has(.print-table, [data-column-part]))")).toContain(
+    "break-inside: avoid",
+  );
+  // One too wide for the paper splits between its parts.
+  expect(exact("[data-column-part]")).toContain("break-inside: avoid");
   expect(exact(".print-table thead")).toContain("break-after: avoid");
 });

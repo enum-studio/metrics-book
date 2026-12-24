@@ -670,15 +670,24 @@ export const oauthRevocation = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    clientId: text("client_id")
-      .notNull()
-      .references(() => oauthClient.clientId, { onDelete: "cascade" }),
+    /**
+     * Null when everything the person held ended at once (endEverything). It
+     * ends what no session or token holds: set-password links and waiting
+     * sends. Each client's tokens end by a row of their own.
+     */
+    clientId: text("client_id").references(() => oauthClient.clientId, {
+      onDelete: "cascade",
+    }),
     sessionId: text("session_id"),
     revokedAt: timestamp("revoked_at", { withTimezone: true })
       .notNull()
       .default(sql`clock_timestamp()`),
   },
   (table) => [
+    check(
+      "oauth_revocation_scope_check",
+      sql`${table.clientId} is not null or ${table.sessionId} is null`,
+    ),
     index("oauth_revocation_lookup_idx").on(
       table.userId,
       table.clientId,
@@ -3661,6 +3670,10 @@ export const actionSendGrant = pgTable(
     issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    /** What action_send_take compares: when the request came, a person's row attributes then, or an account's key. */
+    askedAt: timestamp("asked_at", { withTimezone: true }),
+    callerAttributes: jsonb("caller_attributes"),
+    callerKey: text("caller_key"),
   },
   (t) => [
     foreignKey({
@@ -3827,7 +3840,7 @@ export const actionTotal = pgTable(
  * service account. It is for the people named, or for everyone who holds a
  * permission and whose assigned values match `where_values`; who that is, is
  * worked out when someone looks. An ended row stays for 30 days, and the
- * messages about it with it. Only the functions of 0162 read or write it.
+ * messages about it with it. Only the functions of 0163 read or write it.
  */
 export const appWork = pgTable(
   "app_work",
@@ -4989,6 +5002,9 @@ export const passwordLink = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** The grant it was made with: a revocation of it ends the link (password_link_live). */
+    clientId: text("client_id"),
+    sessionId: text("session_id"),
   },
   (table) => [
     uniqueIndex("password_link_token_digest_key").on(table.tokenDigest),

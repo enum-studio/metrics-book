@@ -114,7 +114,10 @@ describe("a send whose handler waited", () => {
 
   it.each([
     ["paused", "Crm was paused."],
-    ["access_changed", "It is no longer allowed."],
+    [
+      "access_changed",
+      "It is no longer allowed: the access, the sign-in or the row changed.",
+    ],
     ["connection_changed", "The action changed while it waited."],
     ["wait_over", "It was not ready in the time the action gives it."],
   ])("says why it ended as %s before where to look", (reason, why) => {
@@ -127,7 +130,15 @@ describe("a send whose handler waited", () => {
     const looked = { ...run, calls: [{ ...call, status: 200, write: false }] };
     expect(
       sendStatus({ ...row, reason, wrote: false }, { ...did, run: looked }),
-    ).toMatchObject({ status: "failed", effect: "none", advice: why });
+    ).toMatchObject({
+      status: "failed",
+      effect: "none",
+      // Nothing was done, so to press again does nothing twice.
+      advice:
+        reason === "access_changed"
+          ? `${why} Press again if it is still wanted.`
+          : why,
+    });
     // The sender's word alone keeps it from reading as nothing done.
     expect(sendStatus({ ...row, reason }, { ...did, run: looked }).effect).toBe(
       "unknown",

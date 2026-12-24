@@ -225,6 +225,7 @@ and add a line under Changes. Do not delete the row.
 | `pipelines.source_database` | current |
 | `pipelines.store_moved` | current |
 | `load.scratch_ceiling` | current |
+| `load_sources_invalid` | current |
 | `build.disk_floor` | current |
 | `build.duckdb_headroom` | current |
 | `step.out_of_memory` | current |
@@ -302,6 +303,8 @@ and add a line under Changes. Do not delete the row.
 | `areas.unknown_domain` | current |
 | `areas.unknown_metric` | current |
 | `run.failed` | current |
+| `schedule_source_unknown` | current |
+| `schedule_sources_job` | current |
 | `semantic.ai_context_unread` | current |
 | `semantic.breakdown_metric` | current |
 | `semantic.file_linked` | current |
@@ -461,6 +464,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.package_hook` | current |
 | `policy_tags.query_name_capital` | current |
 | `policy_tags.rollback_unrecorded` | current |
+| `policy_tags.source_column_undeclared` | current |
 | `policy_tags.split_by_tagged` | current |
 | `policy_tags.target_untagged` | current |
 | `policy_tags.undeclared` | current |
@@ -1016,6 +1020,7 @@ and add a line under Changes. Do not delete the row.
 | `template.refused` | current |
 | `template.sample_not_installed` | current |
 | `template.unknown` | current |
+| `time_zone_unknown` | current |
 | `transaction.busy` | current |
 | `transaction.rollback_failed` | current |
 | `transform_full_refresh_invalid` | current |
@@ -1182,10 +1187,12 @@ reader the tag is masked for sees the value masked as a query shows it, and a
 or to keep it when masked narrows are what you want.
 
 `policy_tags.unplaced_dimension`, a warning that never fails the check: field
-`<file>:<model>.<dimension>`, value the dimension. A dimension a dataset
-declares, or one a model writes without a `#SOURCE.` reference, carries a
-`policy:` tag that no column it reads declares, so the tag sits on no column.
-The suggestion is to declare the tag on the column behind it.
+`<file>:<model>.<dimension>`, value the dimension. A dimension carries a
+`policy:` tag that no column it reads declares. Where a model writes it with
+`#SOURCE.` or without a definition, the tag still holds on that one column, but
+`mb check` cannot tell which other columns hold the value. Any other dimension's
+tag holds only in a query that names the dimension. The suggestion is to declare
+the tag on the column behind it.
 
 `policy_tags.new_locks_held`: field `<model>.<column>`, value the tags. A chain
 stopped before publish, because publishing would lock a column that fields,
@@ -1294,6 +1301,15 @@ value the upstream column. A tag on a model column is on every column it passes
 through unchanged or renamed too, so an upstream preview never shows what the
 column masks. Run the suggested `mb tags apply <tag> <column> --upstream`;
 where `mb check` cannot trace the column, tag the same-named upstream column.
+
+`policy_tags.source_column_undeclared`: field `<file>:<source>.<table>.<column>`,
+value the column. A model reads a source column that no YAML declares, such as one
+the load renamed or the YAML misspells. It can carry no tag, so a model that shows
+it under a new name would show its values in full. Declare the column, with a tag
+when it points to a person. Only a project that tags a column is checked. A read in
+a filter or a join condition counts too, and so does one through a `select *` of the
+same model. dlt's own columns
+(`_dlt_id`, `_dlt_load_id` and the like) need no declaration.
 
 ## Delivery refusal details
 
@@ -1500,6 +1516,26 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   must list the action, and `secrets.yml` must name its signing key. `pages.app_action`
   added: a page block or an HTML app cannot offer an app's action yet. `apps.try_no_key`,
   `apps.try_not_local` and `apps.try_unexpected` added for `mb apps try`.
+- 2026-12-24: `access.pause_not_found` added for `mb access pause` and `resume`: the project
+  has no app or connection of that name. `actions.paused` added for `mb actions run` and
+  `show`: a person paused the app or a connection the action uses.
+- 2026-12-24: `actions.not_continued` added for `mb actions continue`: a send cannot be gone
+  on with, and `value` says why. `actions.handler_resume_invalid` added: a handler's
+  `action.fail` lets the person continue without a state, in an action that only reads,
+  or where the handler never reads `action.state`.
+- 2026-12-24: `actions.handler_step_undeclared` added: a handler names a step with
+  `action.step` that its action does not list under `steps`.
+- 2026-12-24: `actions.handler_wait_undeclared` added: a handler calls `action.again`
+  and its action has no `waits`, or not that wait.
+- 2026-12-24: `actions.label_long` added, a warning: an action's `label` is over 28
+  characters, and its button cuts it.
+- 2026-12-24: `actions.no_button` added, a warning: no screen has a button for an action.
+  A connection with `auth: refresh_token` must now say `changes: false`
+  (`connections.auth_incomplete`, `connections.auth_invalid`).
+- 2026-12-24: `schedule_source_unknown`, `schedule_sources_job` and
+  `load_sources_invalid` added. An entry of `schedules` in `stack.yml` may list
+  `sources`: `mb check` refuses a name that is no package in `pipelines/`, and the
+  list on a core job other than `load`. A load started by hand refuses the same.
 - 2026-12-23: the `styles.*` codes added for a project's stylesheet, `styles.css`,
   and the `class` a page or a layout writes: a class no rule of the file defines is
   now refused with `styles.class_unknown`. `styles.class_unused` and
@@ -1513,9 +1549,6 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `layouts/<name>.yml`, and the `layout`, `class` and `in` a page or `shell.yml`
   writes. `pages.block_part_dropped` added, a warning: the layout gives a block
   too little room for one of its parts. `pages.fill_layout` now names the layout.
-- 2026-12-24: `access.pause_not_found` added for `mb access pause` and `resume`: the project
-  has no app or connection of that name. `actions.paused` added for `mb actions run` and
-  `show`: a person paused the app or a connection the action uses.
 - 2026-12-23: `scenarios.failed`, `scenarios.wrong_reason`, `scenarios.missing`,
   `scenarios.unknown_name` and `scenarios.value_missing` added: `mb check` asks who may run
   a project's actions, from the tests in `tests/actions/` that say `who`. `mb actions test`
@@ -1547,19 +1580,6 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   could not be asked. `access.policy_exists` and `access.policy_name` added for
   `mb access policies new`. `actions.refused` and `actions.outside_within` are also a no
   of `mb actions can`.
-- 2026-12-24: `actions.not_continued` added for `mb actions continue`: a send cannot be gone
-  on with, and `value` says why. `actions.handler_resume_invalid` added: a handler's
-  `action.fail` lets the person continue without a state, in an action that only reads,
-  or where the handler never reads `action.state`.
-- 2026-12-24: `actions.handler_step_undeclared` added: a handler names a step with
-  `action.step` that its action does not list under `steps`.
-- 2026-12-24: `actions.handler_wait_undeclared` added: a handler calls `action.again`
-  and its action has no `waits`, or not that wait.
-- 2026-12-24: `actions.label_long` added, a warning: an action's `label` is over 28
-  characters, and its button cuts it.
-- 2026-12-24: `actions.no_button` added, a warning: no screen has a button for an action.
-  A connection with `auth: refresh_token` must now say `changes: false`
-  (`connections.auth_incomplete`, `connections.auth_invalid`).
 - 2026-12-23: `actions.assistant_door` added, a warning: an action's policy tells an
   assistant apart, and no assistant comes through that door yet.
 - 2026-12-23: `actions.policy_placeholder` added, a warning: a rule still has the sentence
@@ -1599,6 +1619,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-23: `apps.exists` and `apps.starter_folder` added for `mb apps new`, and
   `apps.manifest_invalid`, `apps.manifest_differs`, `apps.frame_ancestors`,
   `apps.token_accepted` and `apps.not_answering` for `mb apps verify`.
+- 2026-12-23: `policy_tags.source_column_undeclared` added. A source column that a
+  model reads and no YAML declares carries no tag, and nothing said so.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
   entity page, not beside `draw`, and names one field with one value for each
   entity, on the dataset the page's header reads, with values of the field's type.
@@ -1707,6 +1729,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `copied_on` that is not a day, or that stands without `frozen`.
 - 2026-12-19: `policy_tags.unplaced_dimension` added, a warning. A dimension
   carries a `policy:` tag that sits on no column.
+- 2026-12-23: `policy_tags.unplaced_dimension` also warns about a dimension with
+  a `#SOURCE.` reference or without a definition, when its column does not
+  declare the tag.
 - 2026-12-21: `lake.catalog_missing` added. A raw lake's data files are there and
   its catalog is not. Loads and builds stop, nothing is removed, and no source is
   read from its start.

@@ -50,8 +50,8 @@ const WORDS: Record<
     "Look at what it did, then start again with what is missing.",
   ],
   access: [
-    "You no longer have all the access you had when you first sent this, so you cannot continue it.",
-    "Ask for the access back, or ask someone who has it to do what is missing.",
+    "Your access or your sign-in has changed since you first sent this, so you cannot continue it.",
+    "Look at what it did, then start again with what is missing.",
   ],
   changed: [
     "The action has changed since this stopped, so it cannot go on from there.",

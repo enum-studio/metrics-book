@@ -151,7 +151,7 @@ type Reason = (typeof REASONS)[number];
 const ADVICE: Record<Reason, string> = {
   grant_expired: "Nothing was sent: it waited too long for the sender.",
   access_changed:
-    "Nothing was sent: it was no longer allowed when it was about to be sent.",
+    "Nothing was sent: the access, the sign-in or the row changed first. Press again if it is still wanted.",
   connection_changed: "Nothing was sent: the connection changed first.",
   destination_refused: "The service refused it.",
   destination_unavailable:
@@ -203,7 +203,7 @@ function whyStopped(
         return "The action changed while it waited.";
       // True also where only the row changed, and for whoever else reads the send.
       case "access_changed":
-        return "It is no longer allowed.";
+        return "It is no longer allowed: the access, the sign-in or the row changed.";
       case "paused":
         return paused === null || unnamed
           ? "An app or a connection it uses was paused."
@@ -463,7 +463,9 @@ function sendAdvice(
       stopped,
       ...(effect === "part" || effect === "unknown"
         ? [sendAdvice(null, effect, run, connections, only, unnamed, undefined)]
-        : []),
+        : reason === "access_changed"
+          ? ["Press again if it is still wanted."]
+          : []),
     ].join(" ");
   if (effect === "part" || effect === "unknown")
     return unnamed

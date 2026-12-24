@@ -196,8 +196,8 @@ def fields_json(root: Path, app: str, operation: str, given: Sequence[str]) -> s
     target = {"app": app, "operation": operation}
     for definition in read_writes(root, "actions"):
         if definition.document.get("target") == target:
-            for field in definition.document.get("fields", []):
-                types.setdefault(field["name"], field["type"])
+            for one in definition.document.get("fields", []):
+                types.setdefault(one["name"], one["type"])
     parts = []
     for name, value in _pairs("--field", given).items():
         kind = types.get(name, "text")
@@ -353,8 +353,9 @@ class _Lines:
         self.last = b""
 
     def readline(self, limit: int) -> bytes:
-        self.last = self.stream.readline(limit)
-        return self.last
+        line: bytes = self.stream.readline(limit)
+        self.last = line
+        return line
 
     def close(self) -> None:
         self.stream.close()

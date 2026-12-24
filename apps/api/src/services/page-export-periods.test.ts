@@ -339,7 +339,14 @@ it.each([false, true])(
       ],
       [range],
       [],
-      { range, comparison: null, today: "2026-12-01" },
+      {
+        range,
+        comparison: null,
+        period: "month_to_date",
+        compare: "none",
+        weekStarts: "monday",
+        days: { today: "2026-11-26" },
+      },
     );
     const dates = "(days.date >= @2026-11-01 and days.date <= @2026-11-25)";
     expect(scope).toEqual([

@@ -33,6 +33,7 @@ import {
   type Goals,
   type GoalsSearch,
 } from "./data";
+import { shellQuery } from "../pages/data";
 import { Select } from "../shell/page";
 import { useNameOf } from "../pages/value-names";
 import {
@@ -694,7 +695,9 @@ export function GoalsContent({
       ? splitQuery.data
       : answer;
   const selectedPlan = answer.plan.key;
-  const options = periods();
+  // The project's day; the clock's until the shell has answered.
+  const today = useQuery({ ...shellQuery, enabled: false }).data?.days.today;
+  const options = periods(today ?? new Date().toISOString().slice(0, 10));
   const selectedPeriod = search.period ?? answer.period.key;
   // The reader's choice is in the address; the plan file's opens the page.
   const gap: Gap = search.gap ?? answer.plan.target_gap;

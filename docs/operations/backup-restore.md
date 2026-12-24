@@ -462,11 +462,15 @@ DO $$ BEGIN
       public.password_link_email(bytea), public.password_link_redeem(bytea,text,text,uuid),
       public.password_hash_of(text) TO api_rw;
     GRANT EXECUTE ON FUNCTION public.password_link_issue_local(text,text,bytea) TO migrator;
+    -- Migration 0156 adds this one. An older archive has none.
+    IF pg_catalog.to_regprocedure('public.password_link_live(public.password_link)') IS NOT NULL THEN
+      REVOKE ALL ON FUNCTION public.password_link_live(public.password_link) FROM PUBLIC;
+    END IF;
     RESET ROLE;
   END IF;
 END $$;
 DO $$ BEGIN
-  -- Migration 0163 creates the table and its writer together.
+  -- Migration 0164 creates the table and its writer together.
   IF pg_catalog.to_regclass('public.paused') IS NOT NULL THEN
     SET LOCAL ROLE access_owner;
     REVOKE ALL ON FUNCTION public.access_pause(text,text,text,text,uuid,text,text,boolean,text) FROM PUBLIC;
@@ -475,7 +479,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 DO $$ BEGIN
-  -- Migration 0165 creates the tables and their functions together.
+  -- Migration 0166 creates the tables and their functions together.
   IF pg_catalog.to_regclass('public.sensitive_role') IS NOT NULL THEN
     -- The migrator's own: access_owner reads nothing of the audit but this one time.
     REVOKE ALL ON FUNCTION public.access_admin_suspended_since(text) FROM PUBLIC;
@@ -678,21 +682,21 @@ What a waiting action kept for its next look (`action_send_wait`) is in no backu
 woken after a restore: the sender ends one it finds as `sender_failed`. The same table holds what
 an action kept for its Continue, so no send from before the backup can be continued after it.
 
-Taking migration 0171 down takes Continue away: what was kept for it goes, and a send that goes on
+Taking migration 0172 down takes Continue away: what was kept for it goes, and a send that goes on
 from another and has not ended does so, as `sender_failed` where a call may have changed something,
 else as `connection_changed`. A running total then counts each send of such a chain, so a limit is
 reached sooner until its `within` has passed.
 
-Taking migration 0170 down drops the visits of apps (`app_visit`). The older api writes one audit
+Taking migration 0171 down drops the visits of apps (`app_visit`). The older api writes one audit
 row for each token again. The audit rows stay.
 
-Taking migration 0169 down ends every action that waits, since the older sender knows no wait: as
+Taking migration 0170 down ends every action that waits, since the older sender knows no wait: as
 `sender_failed` where a call may have changed something, else as `connection_changed`.
 
-Taking migration 0168 down drops the steps of every send, also of those that were sent. What
+Taking migration 0169 down drops the steps of every send, also of those that were sent. What
 each send did stays.
 
-Taking migration 0159 down and up again resets every total to nothing, since down drops the table
+Taking migration 0160 down and up again resets every total to nothing, since down drops the table
 that holds them. Until the longest `within` has passed a person may do their whole limit once more.
 The advice is the same: take the action's roles away until then, or lower the limit in its policy.
 

@@ -261,7 +261,8 @@ column of their own in the plan and tags it.
 columns a metric's definition reaches and the metric's own, against the column
 `plan_<metric>` takes its value from. It stays silent where the tag leaves the
 value open, as `aggregates: allowed` does for a total and `count_only` for a
-count. The API may withhold a metric it says nothing about: one that only joins
+count. It may warn about a total divided by such a count, whose value and
+targets the API shows. The API may withhold a metric it says nothing about: one that only joins
 on a tagged key, reads a column no dbt YAML declares or a `type: 'query'` model,
 or calls a function the catalog does not know, which gives it every tag of its
 models. It is a warning because the split is the project's own model to change,

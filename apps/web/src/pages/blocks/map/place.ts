@@ -1,5 +1,9 @@
 import { isRecord } from "../types";
-import type { Bounds, MapPoint } from "../../../charts/map-layout";
+import {
+  fitBounds,
+  type Bounds,
+  type MapPoint,
+} from "../../../charts/map-layout";
 
 /** The address key that keeps the place a page's map shows. */
 export const MAP_PLACE = "map_place";
@@ -15,6 +19,24 @@ const inside = (point: MapPoint, { west, south, east, north }: Bounds) =>
   point.latitude <= north &&
   point.longitude >= west &&
   point.longitude <= east;
+
+/** About 3 km, the least margin where the map has streets to show. */
+const STREET_MARGIN = 0.03;
+
+/**
+ * The view of every point. Streets are stored for the listed places alone, so
+ * points that all lie in them fill the map, and others keep the land around them.
+ */
+export const everyPoint = (
+  places: readonly Place[],
+  points: readonly MapPoint[],
+): Bounds | null =>
+  fitBounds(
+    points,
+    points.every((point) => places.some(({ bounds }) => inside(point, bounds)))
+      ? STREET_MARGIN
+      : undefined,
+  );
 
 /** The block's `places`, as the page file names them. */
 export const mapPlaces = (inputs: Readonly<Record<string, unknown>>): Place[] =>

@@ -6,6 +6,32 @@ import html
 import json
 import re
 from collections import deque
+from collections.abc import Iterator
+from urllib.parse import unquote
+
+from metrics_book.secrets.redact import MINIMUM_LENGTH
+
+# The password in scheme://user:password@host, as SQLAlchemy reads it (anything up
+# to the first @) and as a URL defines it (up to the last @ before the path). One to
+# five digits and a slash after a colon are a port and a path.
+URL_PASSWORDS = (
+    re.compile(r"://[^:/?#@\[\s]*:(?!\d{1,5}/)([^@]*)@"),
+    re.compile(r"://[^:/?#\[\s]*:([^/?#]*)@"),
+)
+# A build record that holds a secret value is refused, so a password that may be
+# part of its text, such as a model's name, would stop every build. It stays hidden
+# inside its URL.
+NAME_LIKE = re.compile(r"[a-z0-9_]{1,11}")
+
+
+def _url_passwords(text: str) -> Iterator[str]:
+    for pattern in URL_PASSWORDS:
+        for written in pattern.findall(text):
+            for password in (written, unquote(written)):
+                if len(password) >= MINIMUM_LENGTH and not NAME_LIKE.fullmatch(
+                    password
+                ):
+                    yield password
 
 
 def _credential_parts(value: str) -> tuple[str, ...]:
@@ -47,6 +73,8 @@ def _credential_parts(value: str) -> tuple[str, ...]:
             continue  # Opaque values are not necessarily base64 text.
         if decoded:
             pending.append(decoded)
+    for part in tuple(parts):
+        parts.update(dict.fromkeys(_url_passwords(part)))
     return tuple(parts)
 
 

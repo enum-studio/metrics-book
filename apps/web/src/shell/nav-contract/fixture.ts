@@ -43,6 +43,7 @@ export const BRAND = parseBrand({
 });
 
 export const SHELL: Shell = {
+  days: { today: "2026-11-24", through: "2026-11-23" },
   csv: true,
   exports: [],
   filters: [],

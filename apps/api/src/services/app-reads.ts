@@ -48,6 +48,7 @@ import type { CatalogService } from "./catalog.js";
 import { count, unrecorded } from "./counted.js";
 import { refusePausedApp } from "./pauses.js";
 import { pageAsks } from "./page-asks.js";
+import { clockDays, type DataDaysReader } from "./clock-days.js";
 import { catalogLookups } from "./page-read.js";
 import type { DatasetCatalog, QueryAnswer, QueryService } from "./query.js";
 import {
@@ -101,7 +102,8 @@ export type AppReadsDeps = {
   /** Counts all an app's server sends, after each person's (appServerReadLimiter). */
   server: Pick<RateLimiter, "take">;
   limits: AppReadLimits;
-  now?: () => Date;
+  /** The day a period ends on, as on every page. Without it, that of the clock in UTC. */
+  days?: Pick<DataDaysReader, "today">;
 };
 
 /** The limiter of an app's queries; `perMinute` is MB_APP_READS_PER_MINUTE. */
@@ -210,7 +212,7 @@ type Numbers = {
 
 export function createAppReads(deps: AppReadsDeps) {
   const byName = new Map(deps.apps.map((app) => [app.name, app]));
-  const now = deps.now ?? (() => new Date());
+  const days = deps.days ?? clockDays();
 
   /**
    * Who is asking: a person's own browser session, for themselves, or the app's
@@ -464,10 +466,9 @@ export function createAppReads(deps: AppReadsDeps) {
 
     const { asks, refused } = await pageAsks(
       {
-        today,
         sections,
         filters: { ...filters, input },
-        figures: figureRanges(filters, true, today),
+        figures: (ref) => figureRanges(filters, true, { today }, ref),
         parameter: null,
         anonymous: false,
         recordTypes: [],
@@ -788,7 +789,7 @@ export function createAppReads(deps: AppReadsDeps) {
         const queried = filtersOf(read, input);
         allowed = true;
         await record("decided");
-        const today = now().toISOString().slice(0, 10);
+        const today = days.today();
         const period = deps.pages.shell.filters.find(
           (each) => each.kind === "period",
         ) ?? { name: "period", kind: "period" as const };

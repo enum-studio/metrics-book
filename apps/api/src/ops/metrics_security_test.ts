@@ -1058,3 +1058,23 @@ it("exports how many anfra processes are down, and nothing while unknown", async
   down = 2;
   expect(await read()).toEqual(["metrics_book_anfra_processes_down 2"]);
 });
+
+it("counts the queries anfra had no memory for, retried and refused", async () => {
+  const service = createOpsMetrics({
+    pool,
+    act,
+    budgets,
+    access: built.access,
+    eventLoop: idleEventLoop,
+    anfraOutOfMemory: () => ({ retried: 3, refused: 1 }),
+  });
+  const text = await (
+    await from(metricsApp(built.access, service), PATH, {
+      headers: { cookie: reader },
+    })
+  ).text();
+  expect(samples(text, "metrics_book_anfra_out_of_memory_total")).toEqual([
+    'metrics_book_anfra_out_of_memory_total{outcome="retried"} 3',
+    'metrics_book_anfra_out_of_memory_total{outcome="refused"} 1',
+  ]);
+});

@@ -264,7 +264,8 @@ def enqueue(
     )
     row = connection.execute(
         "select public.action_send_enqueue("
-        "%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)",
+        "%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,now(),"
+        "'{}'::jsonb,null)",
         (
             "create_task",
             "crm",

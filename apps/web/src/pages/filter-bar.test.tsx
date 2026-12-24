@@ -569,3 +569,50 @@ it("draws the same boxes around the buttons on a wide window, shut", async () =>
   expect(bar().querySelector("[data-strip-menu] .filter-actions")).toBeTruthy();
   expect(bar().querySelector("dialog")?.open).toBe(false);
 });
+
+it("replaces the value of a pick: one filter, and takes it off when chosen again", async () => {
+  const { router } = await openAt("/pages/sales/overview", (client) => {
+    seedCountries(["DK", "SE"])(client);
+    client.setQueryData(shellQuery.queryKey, {
+      ...SHELL,
+      filters: SHELL.filters.map((filter) =>
+        filter.name === "country"
+          ? { ...filter, pick: "one" as const }
+          : filter,
+      ),
+    });
+  });
+  const press = async (found: HTMLElement) => {
+    await act(async () => {
+      found.click();
+      await router.invalidate();
+    });
+  };
+  const opener = () => chip("country").querySelector<HTMLElement>(".dim-open");
+  act(() => {
+    addButton().click();
+  });
+  act(() => {
+    row("Country").click();
+  });
+  expect(popover()?.querySelector("input[type=checkbox]")).toBeNull();
+  await press(row("SE"));
+  expect(router.state.location.search).toEqual({ country: ["SE"] });
+  expect(popover()).toBeNull();
+
+  act(() => {
+    opener()?.click();
+  });
+  expect(row("SE").getAttribute("aria-pressed")).toBe("true");
+  await press(row("DK"));
+  expect(router.state.location.search).toEqual({ country: ["DK"] });
+  expect(popover()).toBeNull();
+
+  act(() => {
+    opener()?.click();
+  });
+  await press(row("DK"));
+  expect(router.state.location.search).toEqual({});
+  expect(bar().querySelector("[data-filter='country']")).toBeNull();
+  expect(document.activeElement).toBe(addButton());
+});

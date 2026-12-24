@@ -396,15 +396,16 @@ roles and values of that moment, and releases the send for 30 seconds or ends it
   leaves. Without that, an older send would lose each release to a long handler.
   Where the api takes longer than that, the younger send still leaves first, and under a
   steady queue of slow handlers the older one can run out its grant unsent.
-- **Every other action** keeps the check in the database: not suspended, and still every role
-  and assigned value of the press. A number that is lower now is lost; a higher one is not.
+- **Every send** is held to its press by the database as well (`action_send_held`): not suspended,
+  still every role, the same assigned values, and the sign-in or the key it was asked with not
+  ended. Any change of a value ends it, a raised limit too, since a rule may read a value either
+  way and nobody can tell which change is harmless. The person presses again
+  ([Reverse ETL](reverse_etl.md)).
 
 What remains: the thirty seconds between the release and the send, and the time a handler
 runs after it. A send queued before a deployment that gives its action a policy leaves
-without one. So does a send with a `within` field that was queued before migration 0157: it
-leaves under the check of suspension and roles alone, within its ten minutes. For an action
-without a release, the assigned values compared at the send are those read as it was queued,
-a moment after the api decided.
+without one. So does a send with a `within` field that was queued before migration 0158: it
+leaves under the check in the database alone, within its ten minutes.
 
 This stops being right when several lanes send: five releases at a time is counted for one.
 
@@ -818,8 +819,8 @@ who sent it goes on from there.
   the same, and no run gets it. A label, a policy or the roles may change:
   they are asked anew at the press.
 - **They still hold all they had.** The check a take makes (`action_send_held`) is made at the press:
-  every role and assigned value of the first send. That is stricter than a new press, since what was
-  kept was read with that access.
+  every role of the first send, the same assigned values, and the sign-in it was asked with not ended.
+  That is stricter than a new press, since what was kept was read with that access.
 - **The columns of the row are read again,** other than at a wake: here somebody looks. The values the
   first send gave stay for the 24 hours too, to say which changed. The api shows an old value only of
   a column that it has just read in the clear for this person.

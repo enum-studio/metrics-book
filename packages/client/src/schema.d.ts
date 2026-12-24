@@ -115,7 +115,7 @@ export interface paths {
     put?: never;
     /**
      * Continue a send that stopped
-     * @description Goes on with a send that stopped where its handler can go on, which get_action_send says with `continue_until`. Only the person who sent it may, once, within 24 hours, and while they still have every role and assigned value they had then. It is a new send: it is decided, limited, audited and sent like any other press of the action, its audit row names the send it goes on from and the first of the chain, and it has a press_id of its own. The action, the row and the typed values are those of the first send: the request names none. Values of the row under `from_row` are read again, and have to be confirmed again with row_digest. Its handler gets what the run before kept, the steps that finished stay finished, and calls and time count from zero. What the first send holds of a running total passes to the new one, so it counts once. dry_run=true sends nothing and gives what a person confirms: `row`, and in `continues` the steps that `finished`, the typed `fields`, the columns that `changed` since with what each was, and the `services` it goes to. Refused with actions.not_continued, whose `value` says why: `again` (continued already), `nothing` (it did not stop where it can go on), `untold` (nobody can tell how far it came), `often` (continued 5 times), `late` (over 24 hours), `access` (the person has lost access they had) or `changed` (the action is another one now). A send of somebody else answers as a missing one. The same press_id answers with the send it queued (repeated: true). Agents run it against a production project only when a person tells them to.
+     * @description Goes on with a send that stopped where its handler can go on, which get_action_send says with `continue_until`. Only the person who sent it may, once, within 24 hours, and while they still have the roles, the assigned values and the sign-in they had then. It is a new send: it is decided, limited, audited and sent like any other press of the action, its audit row names the send it goes on from and the first of the chain, and it has a press_id of its own. The action, the row and the typed values are those of the first send: the request names none. Values of the row under `from_row` are read again, and have to be confirmed again with row_digest. Its handler gets what the run before kept, the steps that finished stay finished, and calls and time count from zero. What the first send holds of a running total passes to the new one, so it counts once. dry_run=true sends nothing and gives what a person confirms: `row`, and in `continues` the steps that `finished`, the typed `fields`, the columns that `changed` since with what each was, and the `services` it goes to. Refused with actions.not_continued, whose `value` says why: `again` (continued already), `nothing` (it did not stop where it can go on), `untold` (nobody can tell how far it came), `often` (continued 5 times), `late` (over 24 hours), `access` (the person has lost access they had) or `changed` (the action is another one now). A send of somebody else answers as a missing one. The same press_id answers with the send it queued (repeated: true). Agents run it against a production project only when a person tells them to.
      */
     post: operations["continue_action_send"];
     delete?: never;
@@ -276,7 +276,7 @@ export interface paths {
     put?: never;
     /**
      * Issue a one-time password link
-     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Issues a one-time set-password link for a person who signs in with a password: it lives 24 hours, works once, revokes the address's earlier links, and when used ends the person's sessions. The link is in this answer alone; the database keeps its digest and the audit names the admin and the address.
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Issues a one-time set-password link for a person who signs in with a password: it lives 24 hours, works once, ends when the sign-in that made it is revoked, revokes the address's earlier links, and when used ends the person's sessions. The link is in this answer alone; the database keeps its digest and the audit names the admin and the address.
      */
     post: operations["issue_password_link"];
     delete?: never;
@@ -3828,8 +3828,9 @@ export interface components {
       };
       target_to_date: string | null;
       unavailable: boolean;
-      /** @constant */
-      unavailable_code?: "records.split_binding_conflict";
+      /** @enum {string} */
+      unavailable_code?:
+        "records.split_binding_conflict" | "measure_counts_two_ways";
     };
     GoalsAnswer: {
       csv_url: string;
@@ -3884,8 +3885,9 @@ export interface components {
           value: string;
         }[];
         unavailable: boolean;
-        /** @constant */
-        unavailable_code?: "records.split_binding_conflict";
+        /** @enum {string} */
+        unavailable_code?:
+          "records.split_binding_conflict" | "measure_counts_two_ways";
       }[];
       status_rules: {
         at_risk: string;
@@ -4754,6 +4756,7 @@ export interface components {
         | "busy"
         | "compiled_plan_changed"
         | "connection_not_found"
+        | "engine_out_of_memory"
         | "engine_query_failed"
         | "engine_unavailable"
         | "result_pending"
@@ -4797,6 +4800,8 @@ export interface components {
         | "row_scoped_passthrough"
         | "row_scoped_expression"
         | "passthrough_not_allowed"
+        | "measures_not_together"
+        | "measure_counts_two_ways"
         | "masked_field_use"
         | "stored_result_masking_changed"
         | "reserved_source_check"
@@ -4832,6 +4837,7 @@ export interface components {
         | "pages.export_too_many"
         | "pages.choice_not_offered"
         | "pages.filter_needed"
+        | "pages.filter_takes_one"
         | "pages.filters_too_long"
         | "pages.grain_not_offered"
         | "pages.open_not_offered"
@@ -27925,6 +27931,22 @@ export interface operations {
               live_input_withheld?: true;
               transformed_at: string | null;
             };
+            days: {
+              /** @description The last complete day of each metric here with a source that is behind, by dataset.metric. */
+              late?: {
+                [key: string]: string;
+              };
+              /**
+               * Format: date
+               * @description The last complete day. A change ends on it, on both sides; the number itself runs to today.
+               */
+              through: string;
+              /**
+               * Format: date
+               * @description The day it is in the project's time zone, brand.time_zone.
+               */
+              today: string;
+            };
             descriptions?: {
               dimensions: {
                 [key: string]: {
@@ -27972,6 +27994,8 @@ export interface operations {
               narrowed?: boolean;
               /** @enum {string} */
               needed?: "one" | "several";
+              /** @constant */
+              pick?: "one";
               /** @constant */
               show?: "always";
               under?: string;
@@ -29035,7 +29059,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}; a part whose metric is withheld from the reader, a policy tag masked for them denying every aggregate of it, carries withheld: true, and no query asks for that metric. For a signed-in reader, an alerts block sends {block, part: "alerts", alerts}, the rules as GET /api/v1/alerts answers them, or its refusal. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. For a signed-in browser read with "inline_complete": true, an answer within 4 MiB of rows arrives whole, unless its part needs a stored result (a drawn pivot): result.records holds every row, past page_size too, and next_cursor is null; its result_id names the stored result its CSV link reads, which can still be publishing (csv_status "pending"). A larger answer, or one the api has no room to hold, arrives as its first page with a cursor. A planned table answer can include table_layout with its dataset, key and field aliases, and withheld: the metric columns left out of its queries for this reader, each with its refusal. The final line is {done: true, queries, timings}, with unapplied when a figure does not follow the page: each {block, dataset, metric, field, kind, filter} names a metric that a filter with a value or the open entity (kind "filter"), the period ("period") or what the block groups by ("rows", which has no filter: every row repeats one total) does not reach. A metric withheld from the reader is not named. For a field the reader sees masked, field and filter are left out. A figure the api cannot decide is left out; mb check decides those. For a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes. */
+      /** @description With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}; a part whose metric is withheld from the reader, a policy tag masked for them denying every aggregate of it, carries withheld: true, and no query asks for that metric. For a signed-in reader, an alerts block sends {block, part: "alerts", alerts}, the rules as GET /api/v1/alerts answers them, or its refusal. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. For a signed-in browser read with "inline_complete": true, an answer within 4 MiB of rows arrives whole, unless its part needs a stored result (a drawn pivot): result.records holds every row, past page_size too, and next_cursor is null; its result_id names the stored result its CSV link reads, which can still be publishing (csv_status "pending"). A larger answer, or one the api has no room to hold, arrives as its first page with a cursor. A planned table answer can include table_layout with its dataset, key and field aliases, and withheld: the metric columns left out of its queries for this reader, each with its refusal. The final line is {done: true, queries, days, timings}, where days are those the periods end on, as in the answer of the page itself, with unapplied when a figure does not follow the page: each {block, dataset, metric, field, kind, filter} names a metric that a filter with a value or the open entity (kind "filter"), the period ("period") or what the block groups by ("rows", which has no filter: every row repeats one total) does not reach. A metric withheld from the reader is not named. For a field the reader sees masked, field and filter are left out. A figure the api cannot decide is left out; mb check decides those. For a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes. */
       200: {
         headers: {
           [name: string]: unknown;
@@ -33143,6 +33167,22 @@ export interface operations {
               version: string;
             }[];
             csv: boolean;
+            days: {
+              /** @description The last complete day of each metric here with a source that is behind, by dataset.metric. */
+              late?: {
+                [key: string]: string;
+              };
+              /**
+               * Format: date
+               * @description The last complete day. A change ends on it, on both sides; the number itself runs to today.
+               */
+              through: string;
+              /**
+               * Format: date
+               * @description The day it is in the project's time zone, brand.time_zone.
+               */
+              today: string;
+            };
             exports: ("present" | "markdown" | "pdf" | "pptx" | "png")[];
             filters: {
               default?: components["schemas"]["__schema0"];
@@ -33151,6 +33191,8 @@ export interface operations {
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
               narrowed?: boolean;
+              /** @constant */
+              pick?: "one";
               under?: string;
             }[];
             groups: {

@@ -1,6 +1,6 @@
 {
-  "id": "99c6da8f-4821-417c-9b68-1f052b1e391e",
-  "prevId": "5e025471-700d-442b-943e-16fb65f56f61",
+  "id": "bdb4a7fa-20f8-4841-b09f-6aef2dfa2f02",
+  "prevId": "f2cabd7f-1ae1-4af9-b95e-dc83072f0db4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -535,12 +535,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "effect": {
-          "name": "effect",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -568,88 +562,6 @@
           ],
           "isUnique": true,
           "where": "\"action_send\".\"press_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "action_send_requested_idx": {
-          "name": "action_send_requested_idx",
-          "columns": [
-            {
-              "expression": "requested_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "action_send_requester_idx": {
-          "name": "action_send_requester_idx",
-          "columns": [
-            {
-              "expression": "requested_by_kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "requested_by",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "requested_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "action_send_effect_idx": {
-          "name": "action_send_effect_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "finished_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"action_send\".\"effect\" is null and \"action_send\".\"finished_at\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -731,10 +643,6 @@
         "action_send_decided_units_check": {
           "name": "action_send_decided_units_check",
           "value": "\"action_send\".\"decided_units\" is null or jsonb_typeof(\"action_send\".\"decided_units\") = 'object'"
-        },
-        "action_send_effect_check": {
-          "name": "action_send_effect_check",
-          "value": "\"action_send\".\"effect\" is null or (\"action_send\".\"effect\" in ('none','part','all','unknown') and \"action_send\".\"status\" in ('done','failed') and (\"action_send\".\"effect\" <> 'all' or \"action_send\".\"status\" = 'done') and (\"action_send\".\"effect\" <> 'none' or (\"action_send\".\"status\" = 'failed' and \"action_send\".\"reason\" is distinct from 'sender_failed')))"
         }
       },
       "isRLSEnabled": false
@@ -794,6 +702,24 @@
         "consumed_at": {
           "name": "consumed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asked_at": {
+          "name": "asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_attributes": {
+          "name": "caller_attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_key": {
+          "name": "caller_key",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -5909,7 +5835,7 @@
           "name": "client_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "session_id": {
           "name": "session_id",
@@ -5985,7 +5911,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "oauth_revocation_scope_check": {
+          "name": "oauth_revocation_scope_check",
+          "value": "\"oauth_revocation\".\"client_id\" is not null or \"oauth_revocation\".\"session_id\" is null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.page_export": {
@@ -6497,6 +6428,18 @@
         "revoked_at": {
           "name": "revoked_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "client_id": {
+          "name": "client_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

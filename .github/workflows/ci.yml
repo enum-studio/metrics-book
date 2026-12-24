@@ -2,9 +2,10 @@
 # under a minute, because the repository owner pays for Actions minutes: zizmor
 # on the workflows, ruff and a few fast file checks on Python, Prettier on the
 # files the change touched, the page preview bundle check and the look's two
-# file checks. No secrets, no Docker test stacks, read-only.
+# file checks, and for the web app and the api the type check with ESLint on the
+# files the change touched. No secrets, no Docker test stacks, read-only.
 #
-# The heavier check set (mypy, the fast suite, ESLint, the type checks and the
+# The heavier check set (mypy, the fast suite, ESLint on every file and the
 # API and web unit tests) runs only before a release: `release-checks.yml`, called by
 # `release.yml`. Locally, `mb check` runs the light set. The full suite,
 # `mb check --all --e2e`, runs on the maintainers' test VM (AGENTS.md, How to
@@ -41,15 +42,16 @@ jobs:
         run: |
           uv run --frozen ruff check .
           uv run --frozen ruff format --check .
-      # Nine file checks that take seconds: no machine-local paths in tracked
+      # Ten file checks that take seconds: no machine-local paths in tracked
       # files, atomic writes, every migration listed in the chain the Postgres
       # suites pin, every function and view a migration creates known to
       # restore, the unique() check against its recorded join shapes, an API
-      # contract the CLI can read, and the two guards that keep a project from
-      # declaring a core setting. testkit/name_guards.py fails this step when
-      # either guard is skipped, pytest fails it when either is renamed, and
+      # contract the CLI can read, monitoring images that match their recorded
+      # evidence, and the two guards that keep a project from declaring a core
+      # setting. testkit/name_guards.py fails this step when either guard is
+      # skipped, pytest fails it when either is renamed, and
       # reserved_name_guards_security_test.py when a line of the two is gone.
-      - name: Public repository, atomic writes, migrations, restore, unique(), API contract and core settings
+      - name: Public repository, atomic writes, migrations, restore, unique(), API contract, monitoring images and core settings
         run: >-
           uv run --frozen pytest -q
           apps/cli/tests/agent_first/test_public_repository.py
@@ -58,6 +60,7 @@ jobs:
           stack/runner/tests/restore_inventory_security_test.py
           apps/cli/tests/agent_first/test_unique_source_shapes.py
           apps/cli/tests/agent_first/test_api_contract.py
+          stack/monitoring/tests/test_probe.py::test_the_evidence_names_the_images_compose_starts
           apps/cli/tests/agent_first/reserved_name_guards_security_test.py
           apps/cli/tests/secrets/host_launch_security_test.py::test_every_compose_interpolation_is_reserved_for_projects
           apps/cli/tests/secrets/test_core_secrets.py::test_every_variable_a_core_container_reads_is_declared_or_not_a_secret
@@ -70,37 +73,20 @@ jobs:
     permissions:
       contents: read
     steps:
-      # On a pull request the checkout is the merge commit, whose first parent
-      # is the base branch's tip, so HEAD^1..HEAD is the change against the
-      # merge base. A push to main may carry several commits, so it diffs from
-      # the commit before the push; when that commit cannot be fetched (a new
-      # branch, a force push), every matching file is checked.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
-      # File names are untrusted: they go to a file NUL-separated and are read
-      # with `xargs -0`, never through a shell or an expression, and Prettier
-      # gets them after `--`, so none can become an option.
+      # File names are untrusted: changed-files.sh writes them NUL-separated to
+      # a file, `xargs -0` reads them, never a shell or an expression, and
+      # Prettier gets them after `--`, so none can become an option.
       - id: changed
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
-        run: |
-          patterns=('*.ts' '*.tsx' '*.js' '*.mjs' '*.cjs' '*.astro' '*.json' '*.css' '*.md' '*.mdx')
-          if [ "$EVENT" != push ]; then
-            git diff -z --name-only --diff-filter=d HEAD^1 HEAD -- "${patterns[@]}" > "$RUNNER_TEMP/changed.z"
-          elif [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && [[ "$BEFORE" != 0000000000000000000000000000000000000000 ]] \
-            && git -c protocol.version=2 fetch --quiet --no-tags --depth=1 origin "$BEFORE"; then
-            git diff -z --name-only --diff-filter=d "$BEFORE" HEAD -- "${patterns[@]}" > "$RUNNER_TEMP/changed.z"
-          else
-            git ls-files -z -- "${patterns[@]}" > "$RUNNER_TEMP/changed.z"
-          fi
-          if [ -s "$RUNNER_TEMP/changed.z" ]; then
-            echo "any=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "any=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: >-
+          .github/changed-files.sh
+          '*.ts' '*.tsx' '*.js' '*.mjs' '*.cjs' '*.astro' '*.json' '*.css' '*.md' '*.mdx'
       - if: steps.changed.outputs.any == 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -112,7 +98,7 @@ jobs:
         run: corepack enable && pnpm install --frozen-lockfile --filter . --ignore-scripts
       - if: steps.changed.outputs.any == 'true'
         run: >-
-          xargs -0 -a "$RUNNER_TEMP/changed.z"
+          xargs -0 -r -a "$RUNNER_TEMP/changed.z"
           pnpm exec prettier --check --ignore-unknown --no-error-on-unmatched-pattern --
 
   workflows:
@@ -175,3 +161,77 @@ jobs:
           src/pages/preview-bundle.test.ts
           src/look_tokens.test.ts
           src/pages/kit-specimen.test.tsx
+
+  # tsc over the whole app and ESLint on the files the change touched, side by
+  # side. ESLint over everything takes 2.5 minutes, so that stays with
+  # `release-checks.yml`: a type that changes in one file can still raise a lint
+  # error in another that only the release finds. Skipped when nothing the app
+  # is checked from changed.
+  typescript:
+    name: Types and lint (${{ matrix.app }})
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The web app imports the api's types; the api reads nothing of web.
+          - app: web
+            unread: apps/docs
+          - app: api
+            unread: apps/web
+    env:
+      APP: ${{ matrix.app }}
+      UNREAD: ${{ matrix.unread }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: >-
+          .github/changed-files.sh
+          '*.ts' '*.tsx' '*.js' '*.mjs' '*.cjs' '*.json'
+          pnpm-lock.yaml pnpm-workspace.yaml .node-version
+          .github/workflows/ci.yml .github/changed-files.sh
+          ":(exclude)$UNREAD" ':(exclude)apps/site'
+      - if: steps.changed.outputs.any == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - if: steps.changed.outputs.any == 'true'
+        id: pnpm
+        run: |
+          corepack enable
+          echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - if: steps.changed.outputs.any == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm.outputs.store }}
+          key: pnpm-types-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-types-${{ runner.os }}-
+            pnpm-preview-${{ runner.os }}-
+      # The root package holds ESLint and its configuration. Both jobs install
+      # the same, so they share one store.
+      - if: steps.changed.outputs.any == 'true'
+        run: >-
+          pnpm install --frozen-lockfile --filter .
+          --filter '{./apps/web}...' --filter '{./apps/api}...'
+      - if: steps.changed.outputs.any == 'true'
+        name: Types, and lint on the changed files
+        run: |
+          pnpm --dir "apps/$APP" exec tsc --noEmit &
+          types=$!
+          failed=0
+          grep -zE "^apps/$APP/.*\.(ts|tsx|js|mjs|cjs)$" "$RUNNER_TEMP/changed.z" > "$RUNNER_TEMP/lint.z" || true
+          xargs -0 -r -a "$RUNNER_TEMP/lint.z" pnpm exec eslint --no-warn-ignored -- || failed=1
+          wait "$types" || failed=1
+          exit "$failed"

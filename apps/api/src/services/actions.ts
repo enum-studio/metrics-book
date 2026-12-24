@@ -581,6 +581,12 @@ function rowUnconfirmed(
       );
 }
 
+/** The service account key a send was asked with, as action_send_take compares it. */
+const accountKey = ({ connection }: Principal): string | null =>
+  connection?.kind === "api_key" || connection?.kind === "key_pair"
+    ? `${connection.kind}:${connection.id}`
+    : null;
+
 /**
  * The one way a declared action runs. Cerbos decides it, then audit_event
  * records the decision, then the input is checked against the action's fields,
@@ -1464,6 +1470,8 @@ export function createActionService({
       dryRun: boolean,
       hold: TotalHold | undefined,
       accepted: Accepted,
+      /** When the request came: a sign-in ended since then stops its send. */
+      asked: Date,
       continued?: Continuing,
     ): Promise<ActionAnswer> {
       const settle = hold && ((client: PoolClient) => hold.settle(client));
@@ -1669,7 +1677,7 @@ export function createActionService({
           if (open) await client.query("begin isolation level read committed");
           mayBeQueued = !open;
           const result = await client.query<{ id: string }>(
-            "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) as id",
+            "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) as id",
             [
               action.name,
               binding.connection,
@@ -1689,6 +1697,11 @@ export function createActionService({
               action.entity ?? null,
               keyDimension,
               datasets,
+              asked,
+              principal.kind === "person"
+                ? JSON.stringify(principal.attributes)
+                : null,
+              accountKey(principal),
               // A dry run is rolled back, so its press is never kept.
               sent.press_id ?? randomUUID(),
               action.limits?.timeout_seconds ?? null,
@@ -1924,6 +1937,7 @@ export function createActionService({
     name: string,
     raw: unknown,
     dryRun: boolean,
+    asked: Date,
     continued?: Continuing,
   ): Promise<ActionAnswer> {
     const action = byName.get(name);
@@ -1940,6 +1954,7 @@ export function createActionService({
         dryRun,
         hold,
         accepted,
+        asked,
         continued,
       );
     } catch (error) {
@@ -1991,9 +2006,11 @@ export function createActionService({
       name: string,
       raw: unknown,
       dryRun: boolean,
+      /** When the request came: a sign-in ended since then stops its send. */
+      asked = new Date(),
     ): Promise<ActionAnswer> {
       await counted(principal, requestId, name, dryRun ? "dry_run" : "run");
-      return attempt(principal, requestId, name, raw, dryRun);
+      return attempt(principal, requestId, name, raw, dryRun, asked);
     },
     /**
      * Goes on with a send of the caller's own that stopped where its handler can. It is
@@ -2007,6 +2024,7 @@ export function createActionService({
       id: string,
       raw: unknown,
       dryRun: boolean,
+      asked = new Date(),
     ): Promise<ActionAnswer> {
       const verb = dryRun ? "dry_run" : "run";
       await counted(principal, requestId, id, verb);
@@ -2073,6 +2091,7 @@ export function createActionService({
           ...body.data,
         },
         dryRun,
+        asked,
         continued,
       );
     },

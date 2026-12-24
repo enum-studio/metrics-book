@@ -320,7 +320,8 @@ const CHANGE = "change:";
  * a column of their own beside the row's first. `level` says what each line
  * is, since no sentence can: `parent` (a row whose parts follow), `closed` (a
  * row without its parts), `part`, `overlapping_part` (never to be added up)
- * and `total`.
+ * and `total`. `completeTo` is the last day of the changes, where the numbers
+ * beside them hold today.
  */
 export function tableCsv(
   {
@@ -335,6 +336,7 @@ export function tableCsv(
     /** An open row's parts; undefined for a closed row, or where they could not be read. */
     partsOf: (row: TableRow) => readonly TableRow[] | undefined;
   },
+  completeTo?: string,
 ): string {
   const names = Object.keys(types);
   // A change reads after the metric it belongs to: net_sales, net_sales_change.
@@ -383,7 +385,15 @@ export function tableCsv(
           }),
           ...(totals === undefined ? [] : [withPart("total", total)]),
         ];
-  return csvText(lines);
+  const changes = names.some((name) => name.startsWith(CHANGE));
+  return csvText(
+    changes && completeTo !== undefined
+      ? lines.map((each, index) => [
+          ...each,
+          index === 0 ? "complete_to" : completeTo,
+        ])
+      : lines,
+  );
 }
 
 /** The dimensions a table's rows were grouped by, and which read no value as "". */
@@ -474,7 +484,9 @@ export const tableQuery = (
         recordKey,
         viewer,
         descriptors,
-        ...(changesOf(inputs, filters).length > 0 ? [filters.comparison] : []),
+        ...(changesOf(inputs, filters).length > 0
+          ? [filters.comparison, filters.whole]
+          : []),
       ],
       source,
     ),
@@ -577,7 +589,7 @@ export const tableQuery = (
           },
         }));
         const changes = changesOf(inputs, filters);
-        const earlier = filters.comparison;
+        const { comparison: earlier, whole: complete } = filters;
         const comparing =
           earlier === null
             ? []
@@ -586,20 +598,33 @@ export const tableQuery = (
                 layout.dataset,
                 layout.key,
                 (dataset) => (dated.get(dataset) ?? null) !== null,
-              ).map(({ dataset, metrics, changing, beside }) => ({
-                metrics,
-                changing,
-                query: {
-                  part: partNames.tableCompared(dataset),
-                  dataset,
-                  ...tableColumnsQuery(layout.key, metrics, {
-                    anonymous,
-                    date: dated.get(dataset) ?? null,
-                    range: earlier,
-                    beside,
-                  }),
-                },
-              }));
+              ).map(({ dataset, metrics, changing, beside }) => {
+                const options = {
+                  anonymous,
+                  date: dated.get(dataset) ?? null,
+                  beside,
+                };
+                return {
+                  metrics,
+                  changing,
+                  query: {
+                    part: partNames.tableCompared(dataset),
+                    dataset,
+                    ...tableColumnsQuery(layout.key, metrics, {
+                      ...options,
+                      range: earlier,
+                    }),
+                  },
+                  whole: complete && {
+                    part: partNames.tableWhole(dataset),
+                    dataset,
+                    ...tableColumnsQuery(layout.key, metrics, {
+                      ...options,
+                      range: complete,
+                    }),
+                  },
+                };
+              });
         /** A change's metric as its catalog entry describes it. */
         const factsOf = (column: TableColumn) => {
           const definition =
@@ -637,6 +662,18 @@ export const tableQuery = (
                 },
               ],
         );
+        /** Those of the period's complete days, which the changes are of. */
+        const wholeTotals = comparing.flatMap(({ changing, query }) =>
+          complete === undefined || changing.length === 0
+            ? []
+            : [
+                {
+                  part: partNames.tableTotalWhole(query.dataset),
+                  dataset: query.dataset,
+                  ...totalQuery(query.dataset, changing, complete),
+                },
+              ],
+        );
         const totals =
           over === "all"
             ? answering.map(({ dataset, metrics }) => ({
@@ -645,19 +682,31 @@ export const tableQuery = (
                 ...totalQuery(dataset, metrics),
               }))
             : [];
-        const [main, compared, joined, summed, summedBefore] =
+        const [main, compared, joined, summed, summedBefore, summedWhole] =
           await Promise.all([
             reading,
             Promise.all(
-              comparing.map(async ({ metrics, query }) => {
-                const { answer, fields, rows } = await readRows(planned, query);
+              comparing.map(async ({ metrics, query, whole }) => {
+                const [then, now] = await Promise.all([
+                  readRows(planned, query),
+                  whole && readRows(planned, whole),
+                ]);
                 return {
                   dataset: query.dataset,
-                  answer,
-                  fields,
+                  answer: then.answer,
+                  fields: then.fields,
                   metrics,
-                  rows,
-                  cut: rows.length >= query.limit,
+                  rows: then.rows,
+                  cut: then.rows.length >= query.limit,
+                  ...(now &&
+                    whole && {
+                      whole: {
+                        answer: now.answer,
+                        fields: now.fields,
+                        rows: now.rows,
+                        cut: now.rows.length >= whole.limit,
+                      },
+                    }),
                 };
               }),
             ),
@@ -675,8 +724,18 @@ export const tableQuery = (
                 ? earlierTotals.map((query) => readRows(planned, query))
                 : [],
             ),
+            Promise.all(
+              over === "all"
+                ? wholeTotals.map((query) => readRows(planned, query))
+                : [],
+            ),
           ]);
-        const answers = [main, ...joined, ...compared];
+        const answers = [
+          main,
+          ...joined,
+          ...compared,
+          ...compared.flatMap(({ whole }) => (whole ? [whole] : [])),
+        ];
         // A column whose values came masked, named so a drawing says so.
         const masked = maskedNames(answers);
         for (const { answer } of answers) {
@@ -740,6 +799,9 @@ export const tableQuery = (
               ...earlierTotals.map((query) =>
                 readRows(false, { ...query, narrow: rowsFilter }),
               ),
+              ...wholeTotals.map((query) =>
+                readRows(false, { ...query, narrow: rowsFilter }),
+              ),
             ]);
             const failed = reads.filter((each) => each.status === "rejected");
             // One dataset's refusal never hides another's outage.
@@ -750,7 +812,9 @@ export const tableQuery = (
               each.status === "fulfilled" ? [each.value] : [],
             );
             summed.push(...answered.slice(0, answering.length));
-            summedBefore.push(...answered.slice(answering.length));
+            const wholeAt = answering.length + earlierTotals.length;
+            summedBefore.push(...answered.slice(answering.length, wholeAt));
+            summedWhole.push(...answered.slice(wholeAt));
           } catch (error) {
             // The rows stand without a refused total, which says why. A limit
             // or an outage fails the read instead, so it is tried again and
@@ -778,7 +842,7 @@ export const tableQuery = (
           );
         const total = totalled(summed);
         /** The rows as they show: each change filled in, each withheld cell empty. */
-        const complete = (rows: readonly TableRow[]) =>
+        const changed = (rows: readonly TableRow[]) =>
           (changes.length === 0
             ? rows
             : withTableChanges(
@@ -845,7 +909,7 @@ export const tableQuery = (
               ...total,
               ...tableTotalChanges(
                 changes,
-                total,
+                complete === undefined ? total : totalled(summedWhole),
                 totalled(summedBefore),
                 factsOf,
               ),
@@ -853,7 +917,7 @@ export const tableQuery = (
           }),
         };
         if (joined.length === 0) {
-          const whole = complete(main.rows);
+          const whole = changed(main.rows);
           return {
             ...answer,
             rows: whole,
@@ -868,7 +932,7 @@ export const tableQuery = (
         }
         const rows = joinTableRows(layout.key, main.rows, joined);
         const added = joined.flatMap(({ metrics }) => metrics);
-        const whole = complete(rows);
+        const whole = changed(rows);
         return {
           ...answer,
           rows: whole,
@@ -1079,7 +1143,12 @@ export const tableBreakdownQuery = (
   viewer?: PageViewer,
 ) =>
   queryOptions<TableBreakdownAnswer>({
-    queryKey: [...table.queryKey, "breakdown", filters.comparison],
+    queryKey: [
+      ...table.queryKey,
+      "breakdown",
+      filters.whole,
+      filters.comparison,
+    ],
     // A refusal stands under its row, so a file with one is still whole.
     meta: { says: partsRefused },
     staleTime: Number.POSITIVE_INFINITY,
@@ -1108,14 +1177,14 @@ export const tableBreakdownQuery = (
       const readable = tableWithout(inputs, withheld, dataset);
       const date = behind.dates[dataset] ?? null;
       const anonymous = viewer === "anonymous";
-      const { range, comparison } = filters;
+      const { range, comparison, whole } = filters;
       const input = scopedInput(filters.input, parameter);
       const reads = await Promise.all(
         tableBreakdownQueries(
           readable,
           breakdown,
           { dataset, key, date },
-          { anonymous, range, comparison },
+          { anonymous, range, comparison, whole },
         ).map(async (query) => ({
           dataset,
           metrics: query.metrics,

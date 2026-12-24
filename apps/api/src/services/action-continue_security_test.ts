@@ -598,7 +598,36 @@ describe("a Continue is refused", () => {
     expect([await sends(), await held()]).toEqual([1, { states: 1, rows: 1 }]);
   });
 
-  it("where they lost a value or a role they had then", async () => {
+  it("where they signed out everywhere since, and the send that goes on too", async () => {
+    const cookie = await person();
+    const id = await stopped(cookie);
+    const { id: who } = await body(
+      await from(built.rest, "/api/v1/whoami", { headers: { cookie } }),
+    );
+    // As after they signed in again.
+    const signedOut = () =>
+      migrator.query("insert into oauth_revocation(user_id) values($1)", [who]);
+    await signedOut();
+    expect(await refused(await go(cookie, id))).toEqual(not("access"));
+    expect(await read(cookie, id)).not.toHaveProperty("continue_until");
+    // What they ask for after it counts as theirs again.
+    await migrator.query(
+      "update oauth_revocation set revoked_at=now()-interval '1 day' where user_id=$1",
+      [who],
+    );
+    const next = await continued(cookie, id);
+    await signedOut();
+    expect(await take(next)).toBeNull();
+    expect(
+      (
+        await migrator.query("select reason from action_send where id=$1", [
+          next,
+        ])
+      ).rows,
+    ).toEqual([{ reason: "access_changed" }]);
+  });
+
+  it("where a value is another one or a role is gone", async () => {
     const cookie = await person();
     const id = await stopped(cookie);
     const { id: who } = await body(
@@ -612,6 +641,8 @@ describe("a Continue is refused", () => {
     // One role the action does not ask for: they still may press it, and not continue.
     for (const [roles, attributes] of [
       [["buyer", "viewer"], { markets: ["SE"] }],
+      // One market more is refused as well: it is not what the first send was asked with.
+      [["buyer", "viewer"], { markets: ["DK", "SE"] }],
       [["buyer"], { markets: ["DK"] }],
     ] as const) {
       await holds([...roles], attributes);

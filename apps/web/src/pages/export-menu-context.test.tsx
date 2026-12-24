@@ -24,6 +24,7 @@ type Props = ComponentProps<typeof ExportMenu>;
 const original: Props = {
   signedIn: true,
   page: {
+    days: { today: "2026-11-24", through: "2026-11-23" },
     path: "sales/overview",
     title: "Sales",
     subtitle: "",

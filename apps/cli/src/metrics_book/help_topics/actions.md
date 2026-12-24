@@ -504,8 +504,14 @@ from values is refused by `mb check`, since it could tell what the person may no
 
 **Asked again before it is sent.** A send with `policy`, or with a field with `within`,
 waits until the api has asked again with the person's roles, their assigned values and the
-row as they are by then. A limit that was lowered since the press ends it too, and a raised
-one does not. If it is no longer allowed, the send fails as `access_changed`.
+row as they are by then. If it is no longer allowed, the send fails as `access_changed`.
+
+**Every send is held to its press,** with `policy` or without, just before it leaves and before
+each run of a handler that waits. It fails as `access_changed` when the person was suspended,
+lost a role, or has other assigned values, a raised limit too. The same goes when they signed out
+everywhere, set a new password, or had that sign-in of `mb` revoked, and for a service account
+when the key it asked with was revoked. Nothing is sent, and the person can press again.
+
 When nobody can say, because the warehouse or Cerbos does not answer, it is asked again
 until the send is ten minutes old (`grant_expired`). A send that has not run yet ends so, with
 `policy` or without, when it is still waiting ten minutes after the press. One whose handler
@@ -1028,7 +1034,7 @@ A send that waits can end without another run, and the person reads why:
 |---|---|
 | `connection_changed` | "The action changed while it waited.": a deployment changed its file, its handler or its connection |
 | `paused` | "Shop was paused." |
-| `access_changed` | "It is no longer allowed.": the person lost access, or the action's policy says no to the row as it is now |
+| `access_changed` | "It is no longer allowed: the access, the sign-in or the row changed.": the person's roles or assigned values are other ones, they ended the sign-in they asked with, or the action's policy says no to the row as it is now |
 | `wait_over` | "It was not ready in the time the action gives it." |
 
 Over it stands "Only part of it was done" where an earlier run wrote something, and "Nothing was

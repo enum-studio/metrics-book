@@ -38,7 +38,12 @@ import {
 } from "../../charts/hover-sync";
 import { changeArrow, judgeChange } from "../../charts/change";
 import { compactValue } from "../../charts/compact-value";
-import { lastToDate, withToDate, type ToDate } from "../../charts/to-date";
+import {
+  isUnfinished,
+  lastToDate,
+  withToDate,
+  type ToDate,
+} from "../../charts/to-date";
 import { ReportLine } from "./deferred";
 import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { vars } from "../../shell/css-vars";
@@ -59,7 +64,14 @@ import { AppliesHereContext } from "../applies-here";
 import type { MetricRef } from "../data";
 import { usePageNameOf } from "../value-names";
 import { LiveSideContext } from "./live-side";
-import { sparkRanges, type PageFilters } from "../filters";
+import {
+  filtersFor,
+  metricKey,
+  changeBase,
+  sparkRanges,
+  type PageFilters,
+} from "../filters";
+import { changeUntil, nothingOfItsOwn, NOTHING_COMPLETE } from "../ends-apart";
 import { Hinted, HintsDrawn } from "../hint";
 import { useMeanings } from "../meanings";
 import { useBlockViews, usePicturedViews } from "../block-choices";
@@ -99,6 +111,7 @@ import "./tiles.css";
 import { perRowProps } from "./tiles-per-row";
 import "./tiles-per-row.css";
 import { CsvInPlace, useCsvLines } from "./block-csv";
+import { completeColumns } from "./csv";
 import { SeeRowsButton } from "../../rows/number";
 import { pageTarget } from "../../rows/open";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
@@ -132,6 +145,7 @@ export function changeHint({
   compare,
   format,
   brand,
+  until,
   spark = [],
   previousSpark = [],
 }: {
@@ -140,13 +154,16 @@ export function changeHint({
   compare: PageFilters["compare"];
   format: string | null;
   brand: NumberBrand;
+  /** The day the change runs to, where the tile's number holds more (`changeUntil`). */
+  until?: string | undefined;
   spark?: readonly Point[];
   previousSpark?: readonly Point[];
 }) {
-  const when =
+  const when = `${
     compare === "prior_year"
       ? "in the same period last year"
-      : "in the previous period";
+      : "in the previous period"
+  }${until === undefined ? "" : `, ${until}`}`;
   const delta = value - comparison;
   const before = formatValue(comparison, format, brand);
   const percent = relativeChange(value, comparison);
@@ -190,6 +207,14 @@ const DashboardTiles = createContext(false);
 const LeftOutTiles = createContext<
   ((block: string, count: number) => void) | undefined
 >(undefined);
+
+/** What heads the file of a page's tiles. */
+const tileHeadings = (page: PageFilters) => [
+  "metric",
+  "value",
+  "comparison",
+  ...completeColumns(page).headings,
+];
 
 /** How many tiles stand in one row: the section's, else the layout's. */
 export const TilesPerRow = createContext(4);
@@ -356,7 +381,7 @@ function useNumberLink(
 
 function TileView({
   metric,
-  filters,
+  filters: page,
   parameter,
   data,
   error,
@@ -378,20 +403,32 @@ function TileView({
   brand: TileBrand;
   unfold: Unfold;
 }) {
+  // A tile's change ends on its own metric's last complete day.
+  const filters = useMemo(
+    () => filtersFor(page, [metricKey(metric)]),
+    [page, metric],
+  );
   const nameOf = usePageNameOf();
   const reach = useReach();
   // The file keeps the stored value, as a table's does.
+  const complete = completeColumns(page);
   useCsvLines(
-    ["metric", "value", "comparison"],
+    tileHeadings(page),
     data === undefined || error !== null
       ? null
       : [
-          [data.label, data.value, data.comparison],
+          [
+            data.label,
+            data.value,
+            data.comparison,
+            ...complete.cells(data.whole, filters.whole),
+          ],
           ...(shown && breakdown?.state === "parts"
             ? breakdown.parts.map((part) => [
                 `${data.label}: ${part.category}`,
                 part.value,
                 null,
+                ...complete.cells(),
               ])
             : []),
         ],
@@ -415,7 +452,7 @@ function TileView({
   const opens = useNumberLink(metric.link, filters, parameter);
   const hintId = useId();
   const hover = useHoveredPoint();
-  const { period, range, compare, weekStarts } = filters;
+  const { period, range, compare, weekStarts, soFar, through } = filters;
   // A tile's sparkline is weekly over the weeks the page's range holds whole
   // once it is over.
   const { range: weekRange } = useMemo(
@@ -426,8 +463,9 @@ function TileView({
         comparison: filters.comparison,
         compare,
         weekStarts,
+        soFar,
       }),
-    [period, range, filters.comparison, compare, weekStarts],
+    [period, range, filters.comparison, compare, weekStarts, soFar],
   );
   const { start, end } = weekRange;
   const scope = useMemo<SeriesScope>(
@@ -447,8 +485,8 @@ function TileView({
   );
   const weeks = data?.spark;
   const toDate = useMemo(
-    () => lastToDate(weeks ?? [], "week", { period, range }),
-    [weeks, period, range],
+    () => lastToDate(weeks ?? [], "week", { period, range, soFar, through }),
+    [weeks, period, range, soFar, through],
   );
   const [pointer, setPointer] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -507,27 +545,28 @@ function TileView({
   const weekOf = ({ date }: Point) =>
     `Week of ${withToDate(calendarDate(date, "week"), date, toDate)}`;
   const value = atPoint === undefined ? data.value : atPoint.value;
+  // The change is of the complete days, where the number holds more.
+  const base = changeBase(data);
   // A tile that draws no change of its own has no room for a week's: one
   // without a comparison, or with a status that the comparison does not have.
   const changes =
-    data.value !== null &&
+    base !== null &&
     data.comparison !== null &&
     (formatStatus(data.value, format) === null ||
-      statusChange(
-        data.value,
-        data.comparison,
-        format,
-        filters.compare,
-        brand,
-      ) !== null);
+      statusChange(base, data.comparison, format, filters.compare, brand) !==
+        null);
   const comparison =
     at === null
       ? data.comparison
-      : changes
+      : // A week with an unfinished day is not set against a whole one.
+        changes && !(atPoint && isUnfinished(atPoint.date, toDate))
         ? (previousSpark[at]?.value ?? null)
         : null;
   const changed = value !== null && comparison !== null;
   const reading = { format, direction, compare: filters.compare, brand };
+  const until = changeUntil(filters, brand.locale);
+  // The latest figure compares with nothing, whatever its source.
+  const nothing = !latest && nothingOfItsOwn(filters, page);
   // A limited figure says so behind its (?), and on the tile where nobody can
   // open one: its label alone could read as the whole metric. A renamed one
   // names its metric with the change's sentence.
@@ -535,14 +574,15 @@ function TileView({
   // Pointing at a name with a meaning opens the metric's name itself.
   const renamed = limited || meaning !== undefined ? undefined : about;
   const hint =
-    data.value !== null && data.comparison !== null
+    base !== null && data.comparison !== null
       ? changeHint({
-          value: data.value,
+          value: base,
           comparison: data.comparison,
           compare: filters.compare,
           format,
           brand,
-          spark,
+          until,
+          spark: spark.filter(({ date }) => !isUnfinished(date, toDate)),
           previousSpark,
         })
       : null;
@@ -561,7 +601,14 @@ function TileView({
   );
   const figures = (
     <div className="kpi-figures">
-      <Figures {...reading} value={value} comparison={comparison}>
+      <Figures
+        {...reading}
+        value={value}
+        base={at === null ? base : value}
+        comparison={comparison}
+        until={at === null ? until : undefined}
+        nothing={at === null && nothing}
+      >
         {(described || opens !== null) && (
           <span
             role="tooltip"
@@ -598,7 +645,10 @@ function TileView({
         <Figures
           {...reading}
           value={data.value}
+          base={base}
           comparison={data.comparison}
+          until={until}
+          nothing={nothing}
           unseen
         />
       )}
@@ -760,7 +810,10 @@ function TileView({
 /** A tile's value and its change under it, for its period or for one week. */
 function Figures({
   value,
+  base = value,
   comparison,
+  until,
+  nothing = false,
   format,
   direction,
   compare,
@@ -768,6 +821,12 @@ function Figures({
   unseen = false,
   children,
 }: Pick<TileSummary, "value" | "comparison" | "format" | "direction"> & {
+  /** The value the change is worked out from (`changeBase`): `value` unless it holds an unfinished day. */
+  base?: number | null;
+  /** The day the change runs to, where that is not the value's (`changeUntil`). */
+  until?: string | undefined;
+  /** The number's own source is behind, so there is no change to show (`nothingOfItsOwn`). */
+  nothing?: boolean;
   compare: PageFilters["compare"];
   brand: TileBrand;
   /** Only keeps its room. */
@@ -775,8 +834,7 @@ function Figures({
   children?: ReactNode;
 }) {
   const dashboard = useContext(DashboardTiles);
-  const delta =
-    value !== null && comparison !== null ? value - comparison : null;
+  const delta = base !== null && comparison !== null ? base - comparison : null;
   const percent =
     delta !== null && comparison !== null && comparison !== 0
       ? delta / Math.abs(comparison)
@@ -807,7 +865,7 @@ function Figures({
   const quietChange =
     status === null
       ? null
-      : statusChange(value, comparison, format, compare, brand);
+      : statusChange(base, comparison, format, compare, brand);
   const full = value === null ? "No value" : formatValue(value, format, brand);
   const compact = value === null ? null : compactValue(value, format, brand);
   return (
@@ -840,6 +898,12 @@ function Figures({
         quietChange !== null && (
           <p data-kpi-change data-kpi-status-change className="mb-change">
             <StatusChangeLine change={quietChange} />
+            {until !== undefined && (
+              <>
+                {" "}
+                <span data-kpi-until>{until}</span>
+              </>
+            )}
           </p>
         )
       ) : delta !== null && brand.components?.kpi_tiles.change === "inline" ? (
@@ -866,6 +930,7 @@ function Figures({
           </span>{" "}
           <span data-kpi-against className="text-ink-muted">
             {compare === "prior_year" ? "vs last year" : "vs prior period"}
+            {until !== undefined && `, ${until}`}
           </span>
           {result !== null && result !== "flat" && (
             <span data-kpi-verdict>{` ${result}`}</span>
@@ -893,9 +958,21 @@ function Figures({
               <span>{`(${formatValue(Math.abs(percent), "0.0%", brand)})`}</span>
             </>
           )}
+          {until !== undefined && (
+            <>
+              {" "}
+              <span data-kpi-until className="text-ink-muted">
+                {until}
+              </span>
+            </>
+          )}
           {result !== null && result !== "flat" && (
             <span data-kpi-verdict>{` ${result}`}</span>
           )}
+        </p>
+      ) : nothing ? (
+        <p data-kpi-nothing className="mb-change text-ink-muted">
+          {NOTHING_COMPLETE}
         </p>
       ) : null}
       {children}
@@ -1026,7 +1103,11 @@ export default function KpiTiles(props: BlockProps) {
     });
   }, []);
   const { useLiveTiles } = useContext(LiveSideContext);
-  const live = useLiveTiles(props.inputs.live, props.parameter);
+  const live = useLiveTiles(
+    props.inputs.live,
+    props.parameter,
+    tileHeadings(props.filters).length,
+  );
   const block = useId();
   const report = useContext(LeftOutTiles);
   const count = leftOut.size + live.absent;

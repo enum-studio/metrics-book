@@ -1,6 +1,6 @@
 {
-  "id": "5e025471-700d-442b-943e-16fb65f56f61",
-  "prevId": "3aaf1f44-6d32-47dc-90d2-855954372683",
+  "id": "f2cabd7f-1ae1-4af9-b95e-dc83072f0db4",
+  "prevId": "85fc5d4f-f2aa-4151-8ae5-f0baa29612f3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -529,12 +529,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "decided_units": {
-          "name": "decided_units",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -639,10 +633,6 @@
         "action_send_run_seconds_check": {
           "name": "action_send_run_seconds_check",
           "value": "\"action_send\".\"run_seconds\" is null or (\"action_send\".\"run_seconds\" >= 0 and \"action_send\".\"run_seconds\" <= 3600)"
-        },
-        "action_send_decided_units_check": {
-          "name": "action_send_decided_units_check",
-          "value": "\"action_send\".\"decided_units\" is null or jsonb_typeof(\"action_send\".\"decided_units\") = 'object'"
         }
       },
       "isRLSEnabled": false
@@ -702,6 +692,24 @@
         "consumed_at": {
           "name": "consumed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asked_at": {
+          "name": "asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_attributes": {
+          "name": "caller_attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caller_key": {
+          "name": "caller_key",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -5817,7 +5825,7 @@
           "name": "client_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "session_id": {
           "name": "session_id",
@@ -5893,7 +5901,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "oauth_revocation_scope_check": {
+          "name": "oauth_revocation_scope_check",
+          "value": "\"oauth_revocation\".\"client_id\" is not null or \"oauth_revocation\".\"session_id\" is null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.page_export": {
@@ -6405,6 +6418,18 @@
         "revoked_at": {
           "name": "revoked_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "client_id": {
+          "name": "client_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

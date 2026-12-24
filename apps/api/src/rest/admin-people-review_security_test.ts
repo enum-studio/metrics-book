@@ -454,7 +454,7 @@ it.each([1, 2])(
     if NEW.user_id = (select id from public.review_deadlock_target) and nextval('public.review_deadlock_attempts') <= (select failures from public.review_deadlock_target) then
       raise exception 'forced racing refresh deadlock' using errcode = '40P01'; end if; return NEW; end $$`);
     await migrator.query(
-      "create trigger review_deadlock before insert on oauth_revocation for each row execute function review_deadlock()",
+      "create trigger review_deadlock before insert on oauth_revocation for each row when (new.client_id is not null) execute function review_deadlock()",
     );
     try {
       expect(

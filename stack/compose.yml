@@ -715,7 +715,7 @@ services:
       core: 1
     <<: *hardened
     profiles: [restarts_only]
-    image: victoriametrics/victoria-metrics:v1.154.1@sha256:c7884f32920dd45a9d86542a717227e63af03e060e53bbf8031e6e6fd0e1e05d
+    image: victoriametrics/victoria-metrics:v1.159.0@sha256:96d3d5b7f49e031b9fab57f4972ac792486fa0efa562bcc3b3113dffb6e1ea14
     user: "65534:65534"
     networks: [monitoring, monitoring_ingest]
     command:
@@ -767,7 +767,7 @@ services:
       core: 1
     <<: *hardened
     profiles: [restarts_only]
-    image: victoriametrics/vmalert:v1.154.1@sha256:aafb962b5a5713c71f0d697d629416f9cccf23aecb74f0ec5e829ddbf3f221f2
+    image: victoriametrics/vmalert:v1.159.0@sha256:def50f99c54475118ef0d03f0f06e0675fed67a90e7eb5bcf9ead2f12a0c795c
     user: "65534:65534"
     networks: [monitoring]
     command:
@@ -816,7 +816,7 @@ services:
       core: 1
     <<: *hardened
     profiles: [restarts_only]
-    image: prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     user: "65534:65534"
     networks: [monitoring, monitoring_egress]
     entrypoint: [/bin/sh, /config/alertmanager-entrypoint.sh]
@@ -860,7 +860,7 @@ services:
       core: 1
     <<: *hardened
     profiles: [restarts_only]
-    image: prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
     user: "65534:65534"
     networks: [monitoring]
     command:

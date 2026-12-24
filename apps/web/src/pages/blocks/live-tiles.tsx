@@ -9,7 +9,7 @@ import { vars } from "../../shell/css-vars";
 import { entityQuery } from "../entity";
 import { PreviewIdentity } from "../preview-context";
 import { usePdfLayout, usePrintMode } from "../print-mode";
-import { useCsvNotes } from "./block-csv";
+import { csvWide, useCsvNotes } from "./block-csv";
 import { liveRefs, liveShown, type LivePart } from "./table/live-data";
 import { liveMissing } from "./table/live-file";
 import {
@@ -32,6 +32,8 @@ export function useLiveTiles(
   /** The block's `live`, as the page file built it. */
   live: unknown,
   parameter: Parameter,
+  /** How many columns the file of the block's own figures has. */
+  columns: number,
 ): {
   tiles: ReactNode[];
   /** The lines of what is not here. */
@@ -46,7 +48,7 @@ export function useLiveTiles(
   const { page, partOf, given } = useLivePage();
   const refs = liveRefs(live);
   // The block's CSV holds no live figure, and says so as its other files do.
-  useCsvNotes(liveMissing(page, refs).map((said) => [said, null, null]));
+  useCsvNotes(csvWide(liveMissing(page, refs), columns));
   const found = file ? [] : given(refs);
   const opened =
     parameter === null || parameter.value === "" ? undefined : parameter;

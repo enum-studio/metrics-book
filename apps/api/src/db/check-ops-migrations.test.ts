@@ -271,22 +271,23 @@ it("orders compact access after the unchanged public demo flood migration", () =
     { idx: 153, tag: "0153_page_export_png" },
     { idx: 154, tag: "0154_record_publish_change" },
     { idx: 155, tag: "0155_action_limits" },
-    { idx: 156, tag: "0156_action_sends" },
-    { idx: 157, tag: "0157_action_release" },
-    { idx: 158, tag: "0158_assigned_numbers" },
-    { idx: 159, tag: "0159_action_totals" },
-    { idx: 160, tag: "0160_action_units" },
-    { idx: 161, tag: "0161_action_sent" },
-    { idx: 162, tag: "0162_app_work" },
-    { idx: 163, tag: "0163_paused" },
-    { idx: 164, tag: "0164_utc_zone" },
-    { idx: 165, tag: "0165_sensitive_permissions" },
-    { idx: 166, tag: "0166_action_send_row" },
-    { idx: 167, tag: "0167_action_send_not_in_data" },
-    { idx: 168, tag: "0168_action_send_steps" },
-    { idx: 169, tag: "0169_action_send_waits" },
-    { idx: 170, tag: "0170_app_visit" },
-    { idx: 171, tag: "0171_action_send_continue" },
+    { idx: 156, tag: "0156_grant_ends" },
+    { idx: 157, tag: "0157_action_sends" },
+    { idx: 158, tag: "0158_action_release" },
+    { idx: 159, tag: "0159_assigned_numbers" },
+    { idx: 160, tag: "0160_action_totals" },
+    { idx: 161, tag: "0161_action_units" },
+    { idx: 162, tag: "0162_action_sent" },
+    { idx: 163, tag: "0163_app_work" },
+    { idx: 164, tag: "0164_paused" },
+    { idx: 165, tag: "0165_utc_zone" },
+    { idx: 166, tag: "0166_sensitive_permissions" },
+    { idx: 167, tag: "0167_action_send_row" },
+    { idx: 168, tag: "0168_action_send_not_in_data" },
+    { idx: 169, tag: "0169_action_send_steps" },
+    { idx: 170, tag: "0170_action_send_waits" },
+    { idx: 171, tag: "0171_app_visit" },
+    { idx: 172, tag: "0172_action_send_continue" },
   ]);
   expect(journal.entries.at(-1)?.when).toBeGreaterThan(
     journal.entries.at(-2)?.when ?? 0,
@@ -297,7 +298,7 @@ it("checks compact access expression indexes against real Postgres", () => {
   const result = script("--check");
   expect(result.status, result.stdout + result.stderr).toBe(0);
   expect(result.stdout).toContain(
-    "Checked snapshots 0017 to 170, migrations through 170",
+    "Checked snapshots 0017 to 172, migrations through 172",
   );
 }, 120_000);
 
