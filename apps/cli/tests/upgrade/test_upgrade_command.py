@@ -252,3 +252,48 @@ def test_anchoring_splits_lines_on_newlines_only(tmp_path: Path, line: bytes) ->
     assert path.read_bytes() == data.replace(b"\r\ntarget/", b"\r\n/transform/target/")
     anchor_dbt_ignores(path)
     assert path.read_bytes() == data.replace(b"\r\ntarget/", b"\r\n/transform/target/")
+
+
+@pytest.mark.parametrize(
+    ("written", "added"),
+    [
+        (
+            "/access/ @house @second\n/.github/ @house",
+            [
+                "/apps/ @house @second",
+                "/handlers/ @house @second",
+                "/actions/ @house @second",
+                "/connections/ @house @second",
+                "/layouts/ @house @second",
+            ],
+        ),
+        # A line of the project's own stays the one that decides.
+        (
+            "/apps/purchasing.yml @buyers\n/handlers/ @house\n"
+            "/actions/ @house\n/connections/ @house\n/layouts/ @house\n",
+            [],
+        ),
+        ("/apps/ @house\n/handlers/ @house\n", ["/actions/ @your-github-handle"]),
+        ("* @organisation\n", []),
+    ],
+)
+def test_upgrade_appends_the_owners_an_existing_file_lacks(
+    tmp_path: Path, written: str, added: list[str]
+) -> None:
+    root = testkit.project(tmp_path / "project", "upgrade_test")
+    (root / "layouts").mkdir(exist_ok=True)
+    (root / "layouts/wide.yml").write_text("# held\n")
+    owners = root / ".github/CODEOWNERS"
+    owners.write_text(written)
+    commit(root)
+    apply_upgrade(root, plan_upgrade(root, CORE))
+    after = owners.read_text()
+    assert after.startswith(written)
+    appended = after[len(written) :].split("\n")
+    if added:
+        assert set(added) <= set(appended)
+    else:
+        assert after == written
+    commit(root)
+    apply_upgrade(root, plan_upgrade(root, CORE))
+    assert owners.read_text() == after

@@ -479,8 +479,8 @@ and gets a security review.
 - `mb check --json` reports how many rules differ from the default, how many are off
   and how many exceptions exist, so a weakened style is visible in review.
 - The `mb init` CODEOWNERS template gains `/conventions.yml` and `/standards/`.
-  `mb upgrade` does not rewrite an existing CODEOWNERS, so `mb check --json` warns
-  when these paths have no owner.
+  `mb upgrade` does not rewrite the lines of an existing CODEOWNERS and adds none
+  for these paths, so `mb check --json` warns when they have no owner.
 
 ## Compatibility
 

@@ -198,7 +198,7 @@ Keep parsed description markers in English; aliases use `, ` or ` or `.
 Allowed keys are `sql`, `modeling`, `naming`, `pipelines`; paths must be existing
 `.md` files under `standards/`, with no symlink at any component.
 Core standards stay in `.metrics_book/standards/` and refresh on upgrade.
-Upgrade regenerates conventions guidance and keeps existing CODEOWNERS.
+Upgrade regenerates conventions guidance and keeps the lines of an existing CODEOWNERS; it adds none for `/conventions.yml` or `/standards/`.
 `mb check --json` reports `rules_changed`, `rules_off` and `exceptions` under
 `conventions`, and warns when `/conventions.yml` or `/standards/` has no review owner.
 The required `conventions` check refuses missing, stale or orphaned generated guidance.
