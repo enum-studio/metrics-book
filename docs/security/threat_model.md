@@ -8653,7 +8653,8 @@ reads anywhere.
   an Owner or Editor, who can make a key for the owner account; the basic roles
   Admin, Writer and Reader; a BigQuery role that reads data; and anyone who may
   make a key or token for that account. IAM must keep them away. The setup guide
-  names them and gives the commands that list them. A
+  names them and gives the commands that list them, except for a grant on one
+  table. A
   restored copy of the app database has the same id: it must not use the same
   Google Cloud project, or each stack drops the other's runs. Labels record intent;
   they do not establish trust against a principal able to rewrite labels and ACLs.

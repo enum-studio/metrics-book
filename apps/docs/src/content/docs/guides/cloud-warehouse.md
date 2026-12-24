@@ -41,14 +41,18 @@ gcloud projects add-iam-policy-binding "$PROJECT" \
 
 - anyone with Owner or Editor on the project, or one of the basic roles Admin, Writer and Reader
 - anyone with a BigQuery role that reads data, such as BigQuery Data Viewer or BigQuery Admin
-- anyone who may make a key or a token for the service account, such as a Service Account Key Admin
+- anyone who may make a key or a token for the service account, such as a Service Account Key Admin or Token Creator
+- anyone who may change the project's access, such as a Project IAM Admin, because they can give themselves any of these
 
-A role on the folder or the organisation above the project counts too. List both:
+A role on the folder or the organisation above the project counts too, and so does one on the service account itself. List all three:
 
 ```bash
 gcloud projects get-iam-policy "$PROJECT"
 gcloud projects get-ancestors-iam-policy "$PROJECT"
+gcloud iam service-accounts get-iam-policy "metrics-book@$PROJECT.iam.gserviceaccount.com" --project "$PROJECT"
 ```
+
+If Google refuses the second command, you may not read the folder or the organisation: ask its administrator who has access. Access given on a single table shows in none of the three.
 
 Keep Owner to one or two people you can name, and give nobody the other roles.
 
@@ -66,11 +70,11 @@ warehouse:
     max_chain_runs_per_day: 4
 schedules:
   - job: chain
-    cron: "0 */6 * * *"
+    cron: "0 */8 * * *"
     max_wait_seconds: 600
 ```
 
-`location` is where BigQuery keeps your data. It cannot change later without loading everything again. The two limits guard against a surprise bill. Here no query of a build or a copy may bill more than 100 GiB, and `mb check` refuses schedules that add up to more than four runs a day. A new project runs every hour, so the example also sets the schedule to every six hours. [Warehouse settings](/docs/reference/warehouse-settings/) has the rest.
+`location` is where BigQuery keeps your data. It cannot change later without loading everything again. The two limits guard against a surprise bill. Here no query of a build or a copy may bill more than 100 GiB, and `mb check` refuses schedules that add up to more than four runs a day. A new project runs every hour, so the example also sets the schedule to every eight hours. That is three runs a day, which leaves one that a person can start from the app. [Warehouse settings](/docs/reference/warehouse-settings/) has the rest.
 
 Install `mb` with its BigQuery part, `uv tool install 'metrics-book[bigquery]'`, and run `mb check --json`. It names the functions, column types and settings in your models that it knows BigQuery refuses, and what to use instead.
 
@@ -90,7 +94,7 @@ Once `mb` says that it is set, delete the file:
 rm ~/metrics-book-key.json
 ```
 
-With `secrets.provider: env` there is no `mb secrets set`: put the value where your platform keeps the secrets of `jobs`.
+With `secrets.provider: env` there is no `mb secrets set`: put the value where your platform keeps the secrets of `jobs`, then delete the file.
 
 Only the `jobs` container receives the key. The API and anfra, which answer questions, never hold it.
 
@@ -117,7 +121,7 @@ where updated_timestamp > (select max(updated_timestamp) from {{ this }})
 
 Now a run copies only the days that changed. The date is the row's own, such as the order date. BigQuery itself records which days changed, so an old order that is corrected is copied too.
 
-**The last lines matter most: they let the model write only new or changed rows.** A model that writes every row again makes every day count as changed, so everything is copied. The filter needs a column that says when a row changed, such as a source's `updated_at`, or when it was made. A source without one is loaded, built and copied whole on each run, which is fine while it is small.
+**The last lines matter most: they let the model write only new or changed rows.** A model that writes every row again makes every day count as changed, so everything is copied. The filter needs a column that says when a row changed, such as a source's `updated_at`, or when it was made. If rows can arrive late, look back a few days: those days are then copied again. A source without such a column is loaded, built and copied whole on each run, which is fine while it is small.
 
 [What a run copies](/docs/deploy/warehouses/#what-a-run-copies) lists what makes a table be copied whole.
 
@@ -142,7 +146,7 @@ A table then holds only the rows its sources still have. Keep the project on Duc
 
 ## What it costs
 
-BigQuery bills two things. The bytes that loading, building and copying read cost $6.25 per TiB, and the first TiB of each month is free. Storage costs $0.02 per GiB a month, and the first 10 GiB are free. BigQuery keeps a copy of each incremental table for every run you can roll back to, and bills each copy. These are Google's prices for the EU, read on 27 October 2026.
+BigQuery bills two things. The bytes that loading, building and copying read cost $6.25 per TiB, and the first TiB of each month is free. Storage costs $0.02 per GiB a month, and the first 10 GiB are free. BigQuery keeps all your finished tables once for every run you can roll back to, and bills each copy. These are Google's prices for the EU, read on 27 October 2026.
 
 **Google may also charge for sending the copy to your server**, up to $0.12 per GiB. Its price page does not settle it for a server outside Google Cloud, and we have not yet seen it on a bill.
 
@@ -153,7 +157,7 @@ Three limits keep the bill where you want it:
 | Limit | Where | What it stops |
 |---|---|---|
 | `max_bytes_billed_per_query` | `stack.yml` | One query of a build or a copy that reads too much. It does not cap the queries that load |
-| `max_chain_runs_per_day` | `stack.yml` | Schedules, and starts from the app, beyond that many a day. A run you start on the server with `mbr run chain` is not stopped |
+| `max_chain_runs_per_day` | `stack.yml` | Schedules that add up to more runs a day. The app may start what they leave. A run you start on the server with `mbr run chain` is not stopped |
 | Daily warehouse limit | **Settings > System > Warehouse resources** | Loads, builds and copies once the day's bytes are used. Pages and questions go on |
 
 ## When a run is refused
@@ -173,9 +177,9 @@ The output of the run in the `jobs` service has the full message. [Warehouses](/
 
 ## Replace or remove the key
 
-A Google key works until someone deletes it in Google Cloud. Deleting your file does not stop it. Replace it every 180 days, and at once if it may have leaked:
+A Google key works until someone deletes it in Google Cloud. Deleting your file does not stop it. Replace it every 180 days:
 
-1. Make a new key and store it, as in step 3.
+1. Make a new key and store it, as in step 3 of the setup.
 2. Deploy, and see one run pass.
 3. Delete the old key. The first command lists the keys with their dates, and `KEY_ID` is the old one:
 
@@ -184,7 +188,20 @@ gcloud iam service-accounts keys list --iam-account "metrics-book@$PROJECT.iam.g
 gcloud iam service-accounts keys delete KEY_ID --iam-account "metrics-book@$PROJECT.iam.gserviceaccount.com"
 ```
 
-If a key has leaked, delete it first. Runs then fail until the new one is in place, and readers keep the last good tables.
+### If the key may have leaked
+
+Deleting a key is not enough at once: access that someone already got with it can last up to an hour more. So stop the whole account first. Runs fail until you are done, and readers keep the last good tables.
+
+1. Disable the account:
+
+   ```bash
+   gcloud iam service-accounts disable "metrics-book@$PROJECT.iam.gserviceaccount.com" --project "$PROJECT"
+   ```
+
+2. Delete the leaked key, with the commands above.
+3. Wait an hour, then enable the account with the same command and `enable`.
+4. Make a new key, store it as in step 3 of the setup, and deploy.
+5. [Check who else can read the data](#check-who-else-can-read-the-data) again, each table's own access included: whoever held the key could have given it to someone.
 
 ## What we have tested
 

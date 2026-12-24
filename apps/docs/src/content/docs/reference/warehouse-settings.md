@@ -28,7 +28,7 @@ Publish needs the bytes it copies plus 1 GiB free, and refuses while a build ste
 | `threads` | No | At least 1 | 4 |
 
 - `max_bytes_billed_per_query`: BigQuery fails a query of a build or a copy that would bill more. dlt's own queries, which load, do not carry it: the daily warehouse limit bounds those.
-- `max_chain_runs_per_day`: the billable runs of one UTC day. `mb check` refuses schedules that plan more. Runs started by hand take what the schedules leave.
+- `max_chain_runs_per_day`: the billable runs of one UTC day. `mb check` refuses schedules that plan more. Runs started from the app or with `mb ops refresh` take what the schedules leave. A run started on the server with `mbr run chain` is not stopped.
 - `max_copy_bytes_per_run`: the bytes of marts one run copies from BigQuery into DuckDB, counted from table metadata. It counts the changed partitions of a mart that is `incremental` and partitioned by a date, and the whole of every other mart. The first run and a `full_refresh` copy every mart whole, so allow for the size of all your marts. See [What a run copies](/docs/deploy/warehouses/#what-a-run-copies).
 - `job_timeout_seconds`: the deadline of each BigQuery job, a slow model's too.
 - `threads`: how many models dbt builds at once.

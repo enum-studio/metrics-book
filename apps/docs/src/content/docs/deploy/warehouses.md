@@ -81,7 +81,7 @@ For a large mart, write both settings in the model:
 - A mart is read whole the first time, after `full_refresh`, and when its columns, types, partitioning or sort keys changed. It is also read whole when it changed in more than 500 separate stretches of dates, or when a row dated before 1960 or after 2159 changed.
 - **Leave dbt's `persist_docs` and `grants` off for a large mart.** They make dbt change the table's description or its access after the build. The copy cannot tell that from a write it has not seen, so it reads the mart whole, on every run.
 - **Do not end a run with a delete of whole days.** A day that is gone leaves no trace in BigQuery's record, so the copy reads the mart whole. To keep only the last months, delete in a `pre_hook`, before the merge, or set `partition_expiration_days`.
-- `require_partition_filter: true` works on a mart with such a partition. On a mart partitioned any other way the run is refused with `copy.plan_refused`, before BigQuery bills the copy.
+- `require_partition_filter: true` works on a mart with such a partition. On a mart partitioned any other way the run is refused with `copy.plan_refused`, before BigQuery bills the copy. On a mart that a record type names as its entity, leave the setting off: the check for records without a row reads the whole mart, and BigQuery refuses it.
 
 Two things look different from a build on `duckdb`. BigQuery's `NUMERIC` keeps nine decimals where the shop template keeps four on DuckDB, so a divided amount can differ in its last decimals. BigQuery stores a null array as an empty one, so the server gets an empty list.
 
@@ -125,7 +125,7 @@ Loading, building, testing, publishing, rollback, pruning, syncs and every page 
 ## Limits and retention
 
 - `max_bytes_billed_per_query` bounds each query of a build and of the copy. dlt's own queries, which load, are bounded only by the daily warehouse limit.
-- `max_chain_runs_per_day` bounds the billable runs of a day. `mb check` refuses a schedule that plans more.
+- `max_chain_runs_per_day` bounds the billable runs of a day. `mb check` refuses a schedule that plans more, and the app may start what the schedules leave. A run started on the server with `mbr run chain` is not stopped.
 - `max_copy_bytes_per_run` bounds what one run copies: the changed partitions, and the whole of every other mart. Over it, the run is refused with `copy.over_limit` before a row is read. A second read of a mart counts too, and is refused before it starts.
 - BigQuery bills the queries that load, build and copy, and the storage of the datasets.
 - The daily warehouse limit under **Settings > System > Warehouse resources** bounds the bytes of a day, the checks after publish included. Once they are used, a load, build or copy is refused with `warehouse_budget_exhausted`. Pages, questions, publication and rollback go on.

@@ -83,7 +83,7 @@ In this example dbt and the copy read {built.scanned_tib.toFixed(0)} TiB a month
 Three things can come on top, and the table leaves them out:
 
 - **Sending the copy to your server.** Google's price page does not settle whether it bills this. If it does, it adds up to {usd(built.possible_network_usd)} a month here, and the order of the three options stays the same.
-- **Copies for rollback.** BigQuery keeps each incremental table once for every run you can roll back to, at $0.02 per GiB a month.
+- **Copies for rollback.** BigQuery keeps all your finished tables once for every run you can roll back to, at $0.02 per GiB a month.
 - **The queries that load.** How much they read depends on your sources.
 
 What we did measure: on 24 December 2026 one run of our example shop, on a real BigQuery account, billed 6.5 GB. The 120 questions asked after it billed nothing. [The guide](/docs/guides/cloud-warehouse/#what-it-costs) says what that costs and how to cap it.

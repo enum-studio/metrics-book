@@ -178,7 +178,7 @@ snapshots](https://docs.cloud.google.com/bigquery/quotas), and a run that clones
 run before it adds one link each time, so the build would fail within a week. A copy
 is an independent table.
 
-**What it costs.** Storage for each kept run's incremental marts: at the
+**What it costs.** Storage for all marts of each kept run: at the
 [list price](https://cloud.google.com/bigquery/pricing) of about $0.023 per GiB and
 month, 1 TiB of them kept four times is about $94 a month. One fixed dataset with
 snapshots would store less, but it needs a reset after every failed or rolled-back
