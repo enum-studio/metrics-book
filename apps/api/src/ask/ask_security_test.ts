@@ -31,7 +31,12 @@ import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import type { guardedFetch } from "../http/guarded-fetch.js";
 import { createLogger } from "../log.js";
-import { maskingKey, tagPolicy } from "../services/masking.js";
+import {
+  AGGREGATES,
+  maskingKey,
+  MASKS,
+  tagPolicy,
+} from "../services/masking.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createQueryService } from "../services/query.js";
 import { deadlinedPool } from "../services/deadlined-pool.js";
@@ -1091,38 +1096,90 @@ describe("reading a new block", () => {
   // Over a period the fixture's build has rows in.
   const overYear = { period: "year_to_date", compare: "none" };
 
-  it("reads no figure a tag withholds from the reader", async () => {
-    const tag = (sql: string) => migrator.query(sql, [`metric:${SALES}`]);
-    await tag(
-      `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
-    );
-    try {
-      policies = new Map([
-        [
-          "fin",
-          tagPolicy("fin", "Confidential figures.", {
-            mask: "sha256_number",
-            aggregates: "count_only",
-          }),
-        ],
-      ]);
-      const cookie = await signIn(claude, ["viewer"]);
-      const queries = queried.length;
-      const response = await post(claude, "/ask/read", selection(overYear), {
-        cookie,
-      });
-      expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({
-        error: "ask_in_search.not_a_block",
-      });
-      expect(queried.length).toBe(queries);
-    } finally {
-      policies = new Map();
-      await tag(
-        "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
-      );
-    }
-  });
+  // Every setting a tag can have. None of them can answer a masked value: a
+  // tagged field is in no selection, and a figure is shown whole or not at all.
+  it.each(
+    MASKS.flatMap((mask) =>
+      AGGREGATES.map((aggregates) => [mask, aggregates] as const),
+    ),
+  )(
+    "reads no figure a tag withholds from the reader: mask %s, aggregates %s",
+    async (mask, aggregates) => {
+      const metric = `metric:${SALES}`;
+      const field = `dimension:${TAGGED}`;
+      const retag = (id: string, tags: string) =>
+        migrator.query(
+          "update catalog_node set attrs = attrs || $2::jsonb where id = $1",
+          [id, tags],
+        );
+      await retag(metric, '{"policy_tags":["fin"],"policy_tags_own":["fin"]}');
+      await retag(field, '{"policy_tags":["fin"]}');
+      try {
+        policies = new Map([
+          [
+            "fin",
+            tagPolicy("fin", "Confidential figures.", {
+              mask,
+              aggregates,
+              round_step: 100,
+            }),
+          ],
+        ]);
+        const cookie = await signIn(claude, ["viewer"]);
+        const me = await idOf(cookie);
+        const audited = await queryRows(me);
+        const read = (over: Record<string, unknown>) =>
+          post(claude, "/ask/read", selection({ ...overYear, ...over }), {
+            cookie,
+          });
+        const refused = async (response: Response) => {
+          expect(response.status).toBe(400);
+          expect(await response.json()).toMatchObject({
+            error: "ask_in_search.not_a_block",
+          });
+          expect(await queryRows(me)).toBe(audited);
+        };
+        // The tagged field, forged into each place a selection holds a field.
+        for (const forged of [
+          { kind: "table", rows: TAGGED },
+          { kind: "pivot", rows: CHANNEL, columns: TAGGED },
+          { values: [{ field: TAGGED, values: ["1"] }] },
+        ])
+          await refused(await read(forged));
+
+        // The tagged metric, by what its tag lets the reader do with a sum.
+        const response = await read({});
+        if (mask === "deny" || aggregates === "deny") {
+          await refused(response);
+          return;
+        }
+        expect(response.status).toBe(200);
+        const lines = (await response.text())
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as Record<string, unknown>);
+        const errors = lines.filter((line) => "error" in line);
+        const answered = lines.filter((line) => "answer" in line);
+        if (aggregates === "count_only") {
+          expect(errors).toMatchObject([
+            { error: { status: 403, code: "masked_field_use" } },
+          ]);
+          expect(answered).toEqual([]);
+        } else {
+          expect(errors).toEqual([]);
+          expect(answered).not.toEqual([]);
+          expect(JSON.stringify(answered)).not.toContain("masked_fields");
+        }
+      } finally {
+        policies = new Map();
+        await migrator.query(
+          "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
+          [metric],
+        );
+        await retag(field, '{"policy_tags":["pii"]}');
+      }
+    },
+  );
 
   it("applies the reader's row rules to what it reads", async () => {
     const gross = { ...overYear, metrics: [GROSS] };

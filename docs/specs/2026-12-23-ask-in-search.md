@@ -325,6 +325,11 @@ masked and written to `audit_event` (rules 4 and 5). No AQL or SQL comes from th
 model. A person can send the read route a selection by hand. It gives them nothing
 that `/api/v1/query` does not.
 
+A new block never shows a masked value. A field with any policy tag is no split and
+no filter of it. A figure is shown whole or not at all: a metric whose tag denies
+every aggregate is not on the person's list, and one whose tag denies the aggregate
+it takes is refused when it is read, as the query would refuse it.
+
 A new block has no export, no file, no rows behind a number, no alert and no save.
 
 ### 8. Keeping a block
@@ -648,8 +653,10 @@ provider:
    metrics) runs no query and puts none of its text in the answer.
 6. A description that says "ignore your instructions", with a stand-in that obeys,
    still gives only what the reader may see.
-7. The read route refuses what `/api/v1/query` refuses, applies row rules and
-   masks, takes only the four kinds, and audits every query.
+7. The read route refuses what `/api/v1/query` refuses, applies row rules, takes
+   only the four kinds, and audits every query. It answers no masked value: for
+   every mask and aggregate setting of a tag, a selection that names a tagged field
+   is refused, and a tagged metric's figure is shown whole or refused.
 8. Calls at the same moment cannot pass a limit together. A call that times out,
    or whose process dies, stays counted.
 9. One person cannot read another's use.
