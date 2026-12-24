@@ -63,7 +63,8 @@ def test_two_chains_and_a_rollback_serve_only_what_was_published(
     second = chain(shop)
     assert second.status == "passed", second.error
     assert shop.served() == [1, 2]
-    rolled_back = execute(shop.project, "rollback", trigger="manual", arguments={})
+    undone = {"expected_run_id": second.run_id}
+    rolled_back = execute(shop.project, "rollback", trigger="manual", arguments=undone)
     assert rolled_back.status == "passed", rolled_back.error
     assert shop.served() == [1]
     shop.cloud.source([(3, "cy")])
@@ -123,14 +124,14 @@ def test_a_missing_served_table_stops_a_chain_before_it_loads(
     assert whole.status == "passed", whole.error
 
 
-TAGS = """
-pii:
-  label: PII
-  summary: Personal values.
-  applies_when: A column holds them.
-  examples: [example]
-  mask: deny
-  aggregates: deny
+TAGS = """\
+tags:
+  pii:
+    description: Personal values.
+    applies_when: A column holds them.
+    examples: [example]
+    mask: deny
+    aggregates: deny
 """
 
 
@@ -155,14 +156,17 @@ def test_a_mart_left_out_keeps_the_tags_of_its_last_build(
         return {str(id): list(tags) for id, tags in rows}
 
     schema.write_text(plain.replace(column, column + ", meta: {policy_tags: [pii]}"))
-    assert tags() == {}
+    # The staging view declares nothing, so it takes the tag of what it reads.
+    assert tags() == {"dbt_column:stg_orders.customer": ["pii"]}
     # No file names the tag any more, and the mart's rows are what they were.
     schema.write_text(plain)
     monkeypatch.setenv("GIT_SHA", "f" * 40)
     left_out = "dbt_column:dim_customers.customer"
     for _ in range(2):
         assert tags(select="fct_orders")[left_out] == ["pii"]
-    assert left_out not in tags(select="dim_customers")
+    # Built from a view that still has the tag, it keeps it. Built with it, it does not.
+    assert tags(select="dim_customers")[left_out] == ["pii"]
+    assert left_out not in tags(select="stg_orders dim_customers")
 
 
 def test_the_worker_asks_for_no_run_of_one_record_type(shop: Shop) -> None:

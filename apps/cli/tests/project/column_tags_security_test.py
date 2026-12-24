@@ -488,6 +488,7 @@ def test_a_snapshot_reading_only_its_depends_on_gives_what_is_above_it() -> None
         "{% if var('with_email', false) %}, email{% endif %}",
         "{{ env_var('EXTRA_COLUMNS', '') }}",
         "{{ extra_columns() }}",
+        "{{ config(tags=['x']) ~ (', email' if target.name == 'prod' else '') }}",
     ],
 )
 def test_a_model_branching_on_production_state_is_untraced(branch: str) -> None:
@@ -516,6 +517,8 @@ def test_a_model_branching_on_production_state_is_untraced(branch: str) -> None:
     [
         ("{% if load_relation(this) is none %}, email{% endif %}", True, False),
         ("{% if load_relation(this) is none %}, email{% endif %}", False, True),
+        ("{{ config(tags=['x']) ~ branch(this) }}", True, False),
+        ("{{ config(meta={'a': 'b'}) }}", True, True),
         ("", True, True),
     ],
 )
@@ -530,6 +533,10 @@ def test_a_model_whose_sql_dbt_left_out_is_traced_only_without_other_jinja(
 
     found = gaps(manifest({"model.t.dim": dim}))
     assert found == (set() if known else {("dim.id", "pii"), ("dim.*", "pii")})
+    # A project's own ref() may branch too.
+    replaced = manifest({"model.t.dim": dim})
+    replaced["macros"] = {"macro.t.ref": {"package_name": "t", "name": "ref"}}
+    assert bool(gaps(replaced)) is (left_out or not known)
 
 
 def test_a_model_without_production_branches_is_traced() -> None:
