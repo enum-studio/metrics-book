@@ -187,6 +187,7 @@ import { createActionReleases } from "./services/action-release.js";
 import { createActionService } from "./services/actions.js";
 import { createAssistantCalls } from "./services/assistant-calls.js";
 import { createAssistantChoices } from "./services/assistant-choices.js";
+import { createAssistantConnections } from "./services/assistant-connections.js";
 import { createAssistantAccess } from "./services/assistant-tools.js";
 import {
   createRecordAdmission,
@@ -1042,6 +1043,14 @@ const accessManagement = createAccessManagement({
   password: config.signInProviders.password === true,
   pausable,
 });
+const assistantConnections = createAssistantConnections({
+  pool: limiterPool,
+  access: assistantAccess,
+  choices: assistantChoices,
+  catalog: catalogService,
+  pages,
+  logger,
+});
 // An app's own page and its server read by it, and so do a person's assistants.
 const appReads = createAppReads({
   days: dataDays,
@@ -1327,6 +1336,7 @@ const app = createApp({
     pool: limiterPool,
     access: config.access,
     act,
+    details: (connections) => assistantConnections.all(connections),
   }),
   teamCuration,
   book: createBookService({
@@ -1358,6 +1368,7 @@ const app = createApp({
     most: config.assistantTools,
   }),
   adminPeople: createAdminPeople({
+    assistants: assistantConnections,
     accessRoles,
     actionRights: createActionRights({
       pool: limiterPool,

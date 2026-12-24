@@ -3677,6 +3677,13 @@ export interface components {
     };
     ConnectionList: {
       connections: {
+        apps?: {
+          asks: boolean;
+          label: string;
+          /** @enum {string} */
+          level: "off" | "look" | "ask";
+          name: string;
+        }[];
         client: {
           id: string;
           name: string | null;
@@ -3691,6 +3698,13 @@ export interface components {
           email: string;
           id: string;
         };
+        recent?: {
+          at: string;
+          /** @enum {string} */
+          outcome: "ok" | "refused" | "failed";
+          what: string;
+          where: string | null;
+        }[];
         revoke: string;
         scopes: string[];
       }[];

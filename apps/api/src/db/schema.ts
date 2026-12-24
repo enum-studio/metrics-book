@@ -506,6 +506,10 @@ export const auditEvent = pgTable(
       .where(
         sql`${table.principalKind} = 'anonymous' and ${table.action} = 'open_app' and ${table.decision} = 'allow'`,
       ),
+    // What a person's assistant did last (services/assistant-connections.ts).
+    index("audit_event_assistant_idx")
+      .on(table.principalId, table.clientId, table.id)
+      .where(sql`${table.via} = 'mcp'`),
     // The admin audit read pages newest first by (at, id).
     index("audit_event_at_id_idx").on(table.at, table.id),
     check(

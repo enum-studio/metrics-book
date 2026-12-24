@@ -17,6 +17,9 @@ GRANT SELECT, INSERT, DELETE ON TABLE public.assistant_choice TO api_rw;
 --> statement-breakpoint
 GRANT MAINTAIN ON TABLE public.assistant_choice TO backup_reader;
 --> statement-breakpoint
+-- What a person's assistant did last, newest first, without reading the whole log.
+CREATE INDEX "audit_event_assistant_idx" ON "audit_event" USING btree ("principal_id","client_id","id") WHERE "audit_event"."via" = 'mcp';
+--> statement-breakpoint
 -- A connector asks for every scope it is offered, and apps:use is offered from now on. A client
 -- stored before keeps the list it was stored with, and the provider would refuse the added
 -- scope, so this widens those rows once, as 0117 did. It opens nothing by itself: each app

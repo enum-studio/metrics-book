@@ -3398,6 +3398,34 @@
           "method": "btree",
           "with": {}
         },
+        "audit_event_assistant_idx": {
+          "name": "audit_event_assistant_idx",
+          "columns": [
+            {
+              "expression": "principal_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "client_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"audit_event\".\"via\" = 'mcp'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "audit_event_at_id_idx": {
           "name": "audit_event_at_id_idx",
           "columns": [

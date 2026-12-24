@@ -16647,6 +16647,11 @@ connector causes a call to an outside service, and reads what an app's page read
   person switches that service on by itself. It is the most that a deceived assistant can do here:
   a value the person may see, to a host the project chose. A column that must not leave carries a
   tag the ceiling withholds.
+- **What an assistant did is told to others, or in its own words.** My connected apps reads the last
+  three things from `audit_event` for the person who asks and no other
+  (`services/assistant-connections.ts`), and words them from the project's files: a name an
+  assistant made up is no line. Whoever manages access sees the levels, not the lines. A client's
+  own name is plain text, with "Name not checked" where no host vouches for it.
 - **How much.** Every list and call is counted for the person, at ten times
   `MB_APP_READS_PER_MINUTE`, refused ones too. A call then counts against the limits a person's own
   press or read counts against. A list holds at most `MB_ASSISTANT_TOOLS`.
@@ -16659,5 +16664,6 @@ person switched on for it, and no others.
 
 Tests: `services/assistant-choices_security_test.ts`, `services/assistant-tools_security_test.ts`,
 `services/assistant-calls_security_test.ts`, `services/assistant-access_security_test.ts`,
+`services/assistant-connections_security_test.ts`,
 `auth/consent-choices_security_test.ts` and `mcp/project-tools_security_test.ts` (api),
 `checks/assistant_tools_security_test.py` (CLI).

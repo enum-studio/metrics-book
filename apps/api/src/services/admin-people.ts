@@ -1,3 +1,4 @@
+import type { AssistantConnections } from "./assistant-connections.js";
 import type { MetricOwners } from "./metric-owners.js";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -328,6 +329,8 @@ export function createAdminPeople(deps: {
   logger: Logger;
   audit: AuditLog;
   metricOwners: MetricOwners;
+  /** What a person's assistants may do and did, beside their own connections. */
+  assistants?: Pick<AssistantConnections, "own">;
   accessRoles: AccessRolesReader;
   actionRights: ActionRightsReader;
   /** How many apps and connections the project declares. */
@@ -845,6 +848,9 @@ export function createAdminPeople(deps: {
         access,
         ownerId: principal.id,
         act: createOwnActions(deps.audit),
+        details: (connections) =>
+          deps.assistants?.own(principal, connections) ??
+          Promise.resolve([...connections]),
       }),
   };
 }

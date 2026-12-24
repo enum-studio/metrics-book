@@ -2107,6 +2107,29 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "apps": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "asks": {
+                        "type": "boolean"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "level": {
+                        "enum": ["off", "look", "ask"],
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "label", "asks", "level"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
                 "client": {
                   "additionalProperties": false,
                   "properties": {
@@ -2148,6 +2171,29 @@
                   },
                   "required": ["id", "email"],
                   "type": "object"
+                },
+                "recent": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "at": {
+                        "type": "string"
+                      },
+                      "outcome": {
+                        "enum": ["ok", "refused", "failed"],
+                        "type": "string"
+                      },
+                      "what": {
+                        "type": "string"
+                      },
+                      "where": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["what", "where", "outcome", "at"],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "revoke": {
                   "type": "string"

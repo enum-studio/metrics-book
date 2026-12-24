@@ -135,6 +135,33 @@ export const connectionList = z
         last_used_at: z.string(),
         expires_at: z.string().nullable(),
         revoke: z.string(),
+        /**
+         * What an assistant may do in each app, service or our records (`@records`).
+         * Absent where the connection may have none: it did not ask for `apps:use`.
+         * Under /admin, only what is switched on.
+         */
+        apps: z
+          .array(
+            z.strictObject({
+              name: z.string(),
+              label: z.string(),
+              /** Whether anything in it asks for a change, so that `ask` may be chosen. */
+              asks: z.boolean(),
+              level: z.enum(["off", "look", "ask"]),
+            }),
+          )
+          .optional(),
+        /** The last three things it did, newest first, in the project's own words. Only under /me. */
+        recent: z
+          .array(
+            z.strictObject({
+              what: z.string(),
+              where: z.string().nullable(),
+              outcome: z.enum(["ok", "refused", "failed"]),
+              at: z.string(),
+            }),
+          )
+          .optional(),
       }),
     ),
     service_account_credentials: z.array(
