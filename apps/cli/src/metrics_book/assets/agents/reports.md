@@ -33,5 +33,5 @@ with the development sign-in, and open every screen the change touches at
 1920, 1280, 768 and 375 wide, in light and dark. Read the console, use the
 changed flow as a person would, and say what you checked and what you could
 not. Without a browser, read the PNGs of `mb brand preview`, made from your
-files; `mb page preview` and `mb reports preview` show only what a deployment
-rendered. In full: `mb help preview`.
+files; `mb page preview --png` and `mb reports preview` show only what a
+deployment rendered. In full: `mb help preview`.

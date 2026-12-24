@@ -51,6 +51,7 @@ from metrics_book.kit.nav_render import (
 from metrics_book.kit.render import (
     JOB_SECONDS,
     NAVIGATION,
+    NOTES,
     PROJECT,
     SHA_WAIT_SECONDS,
     SIZE_NAMES,
@@ -59,6 +60,7 @@ from metrics_book.kit.render import (
     parse_size,
     shot_findings,
     size_name,
+    top_band,
 )
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.palettes.resolve import resolve_project
@@ -644,6 +646,14 @@ def run(context: JobContext) -> None:
                         )
                     )
                     measurements += shown_on(found, kind, page)
+                    band = None
+                    if page == "page" and "layout_definition" in entry and frames:
+                        band, noted = top_band(
+                            entry["layout_definition"], frames[0], width, height, mode
+                        )
+                        # A mode changes no height, so the note is said once.
+                        if mode == modes[0]:
+                            measurements += shown_on(noted, kind, page)
                     measured.append(
                         {
                             "size": name,
@@ -657,11 +667,16 @@ def run(context: JobContext) -> None:
                             ),
                             "findings": len(found),
                             **(asked_of(nav) if kind == "nav" else {}),
+                            **({"top_band": band} if band else {}),
                         }
                     )
             # The project's findings first, so the cap never drops a refusal.
             measurements.sort(key=lambda each: each["owner"] != "project")
-            project_count = sum(each["owner"] == "project" for each in measurements)
+            project_count = sum(
+                each["owner"] == "project" and each["code"] not in NOTES
+                for each in measurements
+            )
+            noted_count = sum(each["code"] in NOTES for each in measurements)
             document = {
                 "run_id": context.run_id,
                 "target": target,
@@ -674,7 +689,7 @@ def run(context: JobContext) -> None:
                 "measured": measured,
                 "measurement_count": len(measurements),
                 "project_count": project_count,
-                "core_count": len(measurements) - project_count,
+                "core_count": len(measurements) - project_count - noted_count,
                 "measurements": measurements[:FINDINGS_MAX],
             }
             written(

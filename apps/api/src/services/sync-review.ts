@@ -35,8 +35,8 @@ const PATHS = [
   ...LOCATIONS,
 ];
 // Required only when the folder is in a commit under review; every other path always is.
-const WHEN_PRESENT = definitionPaths.owners_when_present.map(
-  (path) => `${path}/`,
+const WHEN_PRESENT = definitionPaths.owners_when_present.map((path) =>
+  definitionPaths.files.includes(path) ? path : `${path}/`,
 );
 const treeEntry = z.object({
   path: z.string(),
@@ -447,7 +447,9 @@ function requireCoverage(
   for (const path of PATHS) {
     if (
       WHEN_PRESENT.includes(path) &&
-      !entries.some((entry) => `${entry.path}/`.startsWith(path))
+      !entries.some((entry) =>
+        `${entry.path}/`.startsWith(`${path.replace(/\/$/, "")}/`),
+      )
     )
       continue;
     const name = path.replace(/\/$/, "");

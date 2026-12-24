@@ -1,0 +1,403 @@
+/* The filter chips' floor (docs/specs/2026-12-18-page-layouts.md, L3): what a
+   project's styles.css can never take from a chip. It is in no layer, so it wins
+   over the project's layer whatever the selector, and `mb check` refuses the
+   !important that would beat it. A chip and all it holds stay displayed,
+   visible, opaque, unclipped, in place, and as wide and high as their words
+   need. Corners, border, shadow, font and weight are not here: a project may set
+   them. It may set padding and gap too, up to what the build caps them at
+   (BAR_CAPS in project/styles_css.py), so a phone keeps room for the value.
+
+   Ink and ground are --mb-chip-ink and --mb-chip-ground and nothing else. A
+   project that sets neither gets the --chip-* colours below, the core's own. A
+   property added to styles_properties.yml in the CLI has to be held here if its
+   extreme can hide a word. */
+
+[data-mb-chip] {
+  --chip-ground: var(--mb-surface);
+  --chip-ink: var(--mb-ink);
+  --chip-name: var(--mb-ink-muted);
+  --chip-value: var(--mb-ink);
+  --chip-mark: var(--mb-ink-muted);
+
+  position: relative;
+  inset: auto;
+  z-index: 1;
+  float: none;
+  display: inline-flex;
+  flex: none;
+  flex-flow: row nowrap;
+  align-items: center;
+  align-self: auto;
+  justify-content: flex-start;
+  order: 0;
+  box-sizing: border-box;
+  inline-size: max-content;
+  min-inline-size: 0;
+  /* The window's width, not the parent's, which a project may narrow. */
+  max-inline-size: calc(100vw - var(--space-8));
+  block-size: auto;
+  min-block-size: calc(var(--space-8) + 2px);
+  max-block-size: none;
+  aspect-ratio: auto;
+  margin: 0;
+  color: var(--mb-chip-ink, var(--chip-ink));
+  background: var(--mb-chip-ground, var(--chip-ground));
+}
+
+/* + Filter and Clear filters stand on the bar itself. The build sets
+   --chip-clear under a rule of the project's that paints a loud ground
+   (project/styles_css.py), so their words keep a ground they are read on. */
+[data-mb-chip]:is([data-filter-add], [data-filter-clear]) {
+  --chip-ground: var(--chip-clear, transparent);
+  --chip-ink: var(--mb-ink-secondary);
+  --chip-name: var(--mb-ink-secondary);
+}
+
+[data-mb-chip][data-filter-clear] {
+  min-block-size: var(--space-8);
+}
+
+@media (pointer: coarse), (width < 640px) {
+  [data-mb-chip]:not([data-mb-chip="dimension"]) {
+    min-block-size: var(--tap);
+  }
+
+  [data-mb-chip="dimension"] > button {
+    min-block-size: var(--tap);
+  }
+}
+
+@media (hover: hover) {
+  [data-mb-chip]:hover:not([data-filter-clear]) {
+    --chip-ground: color-mix(
+      in srgb,
+      var(--mb-ink) var(--mb-state-hover),
+      transparent
+    );
+  }
+
+  [data-mb-chip][data-filter-clear]:hover {
+    --chip-name: var(--mb-ink);
+  }
+
+  /* The bar shows through a chip at rest on a dark page with no inset. */
+  .dark:where([data-page-inset="none"])
+    .filter-bar
+    [data-mb-chip]:not(.on, :hover) {
+    --chip-ground: var(--chip-clear, transparent);
+  }
+}
+
+[data-mb-chip]:is(
+  [aria-expanded="true"]:not([data-filter-clear]),
+  .on,
+  :has(> [aria-expanded="true"])
+) {
+  --chip-ground: var(--mb-accent-soft);
+}
+
+[data-mb-chip][aria-expanded="true"] {
+  --chip-mark: var(--mb-accent);
+}
+
+[data-mb-chip]:is(.on) {
+  --chip-name: var(--mb-accent);
+  --chip-value: var(--mb-accent);
+  --chip-mark: var(--mb-accent);
+}
+
+[data-mb-chip].chip-needed {
+  --chip-value: var(--mb-accent);
+  --chip-mark: var(--mb-accent);
+}
+
+/* What a chip and everything in it never lose. Its lists and tips are drawn
+   outside it, at the end of the page. */
+[data-mb-chip],
+[data-mb-chip] :where(:not(.sr-only)) {
+  visibility: visible;
+  opacity: 1;
+  overflow: visible;
+  clip: auto;
+  clip-path: none;
+  mask: none;
+  filter: none;
+  backdrop-filter: none;
+  mix-blend-mode: normal;
+  transform: none;
+  translate: none;
+  scale: none;
+  rotate: none;
+  zoom: 1;
+  animation: none;
+  contain: none;
+  content-visibility: visible;
+  pointer-events: auto;
+  writing-mode: horizontal-tb;
+  text-indent: 0;
+  text-shadow: none;
+  letter-spacing: normal;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-decoration-line: none;
+  -webkit-text-fill-color: currentcolor;
+  -webkit-text-stroke: 0;
+}
+
+[data-mb-chip] :where(:not(.sr-only)) {
+  position: static;
+  float: none;
+  order: 0;
+  flex: none;
+  inline-size: auto;
+  min-inline-size: 0;
+  max-inline-size: none;
+  block-size: auto;
+  min-block-size: 0;
+  max-block-size: none;
+  aspect-ratio: auto;
+  grid-template: none;
+  margin: 0;
+}
+
+/* No text a page does not hold. */
+[data-mb-chip]::before,
+[data-mb-chip]::after,
+[data-mb-chip] *::before,
+[data-mb-chip] *::after {
+  content: none;
+}
+
+/* The words take the chip's size, and never less than the smallest type. */
+[data-mb-chip-name],
+[data-mb-chip-value] {
+  display: inline-block;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: none;
+  font-size: clamp(0.6875rem, 1em, 1.25rem);
+}
+
+@media (width < 640px) {
+  [data-mb-chip-name],
+  [data-mb-chip-value] {
+    font-size: clamp(0.6875rem, 1em, 1rem);
+  }
+}
+
+[data-mb-chip-name] {
+  color: var(--mb-chip-ink, var(--chip-name));
+}
+
+/* A value wider than the window ends in dots, as the core draws it. It grows from
+   a few characters to its own width and never shrinks under them: a name too
+   long to leave it those ends in dots instead. */
+[data-mb-chip] > [data-mb-chip-value],
+[data-mb-chip] > button > [data-mb-chip-value] {
+  flex: 1 0 4em;
+  max-inline-size: max-content;
+  overflow: hidden;
+  color: var(--mb-chip-ink, var(--chip-value));
+  text-overflow: ellipsis;
+}
+
+[data-mb-chip]:not([data-filter-clear]) > [data-mb-chip-name],
+[data-mb-chip] > button > [data-mb-chip-name] {
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-filter-clear] > [data-mb-chip-name] {
+  text-decoration: underline var(--mb-border);
+}
+
+[data-mb-chip] svg {
+  display: block;
+  inline-size: max(12px, var(--mb-chip-icon-size, 16px));
+  block-size: max(12px, var(--mb-chip-icon-size, 16px));
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mb-chip-ink, var(--chip-mark));
+}
+
+[data-mb-chip] > button {
+  align-self: stretch;
+  border-width: 0;
+  box-shadow: none;
+  background: none;
+  font-size: inherit;
+  color: var(--mb-chip-ink, var(--chip-ink));
+}
+
+[data-mb-chip] > .dim-open {
+  display: inline-flex;
+  flex: 0 1 auto;
+  flex-flow: row nowrap;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+[data-mb-chip] > .dim-x {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
+  padding: 0;
+  color: var(--mb-chip-ink, var(--chip-mark));
+}
+
+@media (pointer: coarse), (width < 640px) {
+  [data-mb-chip] > .dim-x {
+    inline-size: var(--tap);
+    block-size: var(--tap);
+  }
+}
+
+@media (hover: hover) {
+  [data-mb-chip] > .dim-x:hover {
+    background: color-mix(
+      in srgb,
+      currentcolor var(--mb-state-hover),
+      transparent
+    );
+  }
+
+  [data-mb-chip]:not(.on) > .dim-x:hover {
+    color: var(--mb-chip-ink, var(--mb-ink));
+  }
+
+  [data-mb-chip] > .dim-remove:hover {
+    color: var(--mb-chip-ink, var(--mb-ink));
+  }
+}
+
+[data-mb-chip] > .filter-dates,
+[data-mb-chip] > .dim-stale,
+[data-mb-chip] > .dim-remove {
+  background: none;
+  font-size: var(--mb-type-meta, 0.75rem);
+  color: var(--mb-chip-ink, var(--mb-ink-secondary));
+}
+
+[data-mb-chip] > .dim-remove {
+  align-self: center;
+  text-decoration-line: underline;
+}
+
+@media (width >= 1280px) {
+  [data-mb-chip] > .filter-dates {
+    display: inline;
+  }
+}
+
+/* The bar and the row it fills stay a row as wide as the page and as high as
+   what they hold, and start at their first chip at every width: chips never
+   shrink, so any other alignment runs them off the start of a narrow bar. A
+   layout that ends a line with them has a push before them ([data-mb-push]).
+   The page's structure is in no layer either and names more, so it wins over
+   these. */
+:where([data-mb-part="filters"], .page-controls) {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-start;
+  inline-size: auto;
+  min-inline-size: 0;
+  max-inline-size: none;
+  min-block-size: 0;
+  aspect-ratio: auto;
+  grid-area: auto;
+  place-self: stretch;
+}
+
+:where(.filter-end) {
+  display: flex;
+  flex-flow: row wrap;
+  justify-content: safe flex-end;
+  inline-size: auto;
+}
+
+/* Everything the bar stands in is as wide as its place, and the page itself no
+   narrower than a chip. */
+:where([data-mb-page] :has([data-mb-part="filters"])) {
+  inline-size: auto;
+  max-inline-size: none;
+}
+
+:where([data-mb-page] div.contents:has([data-mb-part="filters"])) {
+  display: contents;
+}
+
+:where([data-mb-page]:not(.contents):has([data-mb-part="filters"])) {
+  display: block;
+  min-inline-size: min(100%, 22rem);
+}
+
+/* Under a class of the project's, what can hold a sealed element is never
+   squeezed to nothing between its neighbours. */
+:where([data-mb-page] :is(section, [data-block], [data-mb-column])):where(
+  [class*="own-"],
+  [class*="own-"] *
+) {
+  min-inline-size: 4rem;
+}
+
+/* What says the numbers are late stands over a neighbour that runs into it. */
+:where([data-mb-part="freshness"]) {
+  position: relative;
+  z-index: 1;
+}
+
+@media (width >= 640px) {
+  :where([data-mb-part="filters"]) {
+    flex-wrap: wrap;
+  }
+}
+
+/* A phone's strip starts at its first chip, and the buttons that stick to its
+   end take no more of it than they need. */
+@media (width < 640px) {
+  :where(.filter-actions) {
+    display: flex;
+  }
+
+  :where(.filter-actions svg) {
+    flex-basis: auto;
+    min-inline-size: 0;
+    max-inline-size: 1.25rem;
+  }
+
+  :where(
+    .filter-actions,
+    .filter-actions :not(svg, svg *, .sr-only, .button-words, .u-text)
+  ) {
+    flex-basis: auto;
+    inline-size: auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    grid-template: none;
+    grid-auto-columns: auto;
+    grid-area: auto;
+    margin-inline: 0;
+  }
+
+  /* What the core leaves out at this width stays out. */
+  :where([data-mb-part="filters"] .hidden) {
+    display: none;
+  }
+
+  /* Under a class of the project's the buttons leave half the strip to the
+     chips that scroll beneath them. */
+  :where([class*="own-"] .filter-actions:not([data-labels="words"])) {
+    max-inline-size: 50vw;
+  }
+
+  :where([class*="own-"] .filter-actions:not([data-labels="words"]) > *) {
+    padding-inline: 0;
+  }
+}

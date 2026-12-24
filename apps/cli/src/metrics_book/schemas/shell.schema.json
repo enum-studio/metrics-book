@@ -4,6 +4,13 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "layout": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$(?!\\n)",
+      "patternErrorMessage": "a layout is named by its file, like compact",
+      "description": "The layout of every page that names none and that no menu group gives one: the core's standard or fill, or a file of layouts/.",
+      "examples": ["fill"]
+    },
     "groups": {
       "type": "array",
       "items": {
@@ -11,6 +18,13 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "minLength": 1 },
+          "layout": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,31}$(?!\\n)",
+            "patternErrorMessage": "a layout is named by its file, like compact",
+            "description": "The layout of the pages this group lists, and of their sub pages, that name none.",
+            "examples": ["fill"]
+          },
           "book": {
             "type": "boolean",
             "description": "Marks the one group of guides that is the Metrics Book; at most one group may carry it."

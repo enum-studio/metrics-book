@@ -582,7 +582,7 @@ function SpaceBlock({
         </span>
         <ItemMenu item={item} {...menu} />
       </div>
-      <div className="space-block-body">
+      <div className="space-block-body" data-mb-page="">
         {page.data === undefined || values === undefined ? (
           <Loading what={item.label} />
         ) : open !== undefined ? (

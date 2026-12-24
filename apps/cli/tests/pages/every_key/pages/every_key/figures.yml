@@ -4,8 +4,13 @@ filters:
   - compare
   - { name: channel, needed: one }
   - delivery
+layout: side
+class: [quiet-page, wide]
 sections:
   - title: Tiles and trends
+    in: summary
+    class: quiet-panel
+    tiles: { per_row: 3 }
     blocks:
       - kpi_tiles:
           hint: The hint of the tiles.
@@ -30,6 +35,7 @@ sections:
           metrics: [latest_number_of_units_on_hand]
           ignores: { latest_number_of_units_on_hand: [channel, delivery] }
       - trend:
+          class: quiet
           hint: The hint of a trend.
           width: half
           grain: month
@@ -50,6 +56,7 @@ sections:
   - title: From one figure to another
     blocks:
       - waterfall:
+          class: quiet
           hint: The hint of a waterfall.
           width: full
           start: opening_number_of_units_on_hand
@@ -78,6 +85,7 @@ sections:
                 - metric: number_of_orders
                   where: { country: DK }
       - profit_and_loss:
+          class: quiet
           hint: The hint of a statement.
           width: full
           grain: month

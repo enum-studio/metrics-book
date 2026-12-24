@@ -173,6 +173,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.column_role_repeated` | current |
 | `pages.statement_fact` | current |
 | `pages.about_missing` | current |
+| `pages.block_part_dropped` | current |
 | `pages.about_unknown_section` | current |
 | `pages.about_repeated` | current |
 | `pages.about_too_many` | current |
@@ -201,10 +202,39 @@ and add a line under Changes. Do not delete the row.
 | `build.disk_floor` | current |
 | `build.duckdb_headroom` | current |
 | `step.out_of_memory` | current |
+| `styles.class_unknown` | current |
+| `styles.class_unused` | current |
+| `styles.contrast` | current |
+| `styles.file` | current |
+| `styles.hides` | current |
+| `styles.import` | current |
+| `styles.important` | current |
+| `styles.math` | current |
+| `styles.media` | current |
+| `styles.overrides_kit` | current |
+| `styles.property` | current |
+| `styles.selector` | current |
+| `styles.syntax` | current |
+| `styles.too_large` | current |
+| `styles.value` | current |
 | `step.host_out_of_memory` | current |
 | `publish.lake_refused` | current |
 | `publish.served_tables` | current |
 | `lake.setting_out_of_range` | current |
+| `layouts.column_unknown` | current |
+| `layouts.exists` | current |
+| `layouts.extends` | current |
+| `layouts.group_conflict` | current |
+| `layouts.limit` | current |
+| `layouts.name` | current |
+| `layouts.option` | current |
+| `layouts.part_missing` | current |
+| `layouts.part_twice` | current |
+| `layouts.part_unknown` | current |
+| `layouts.span` | current |
+| `layouts.sticky_twice` | current |
+| `layouts.top_bar` | current |
+| `layouts.unknown` | current |
 | `lake.location_refused` | current |
 | `lake.option_refused` | current |
 | `lake.catalog_missing` | current |
@@ -697,6 +727,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.table_sort` | current |
 | `pages.table_splits` | current |
 | `pages.table_totals` | current |
+| `pages.top_band_over` | current |
 | `pages.unknown_icon` | current |
 | `pages.block_export_off` | current |
 | `pages.unknown_action` | current |
@@ -1400,6 +1431,19 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   must list the action, and `secrets.yml` must name its signing key. `pages.app_action`
   added: a page block or an HTML app cannot offer an app's action yet. `apps.try_no_key`,
   `apps.try_not_local` and `apps.try_unexpected` added for `mb apps try`.
+- 2026-12-23: the `styles.*` codes added for a project's stylesheet, `styles.css`,
+  and the `class` a page or a layout writes: a class no rule of the file defines is
+  now refused with `styles.class_unknown`. `styles.class_unused` and
+  `styles.overrides_kit` are notes and refuse nothing.
+- 2026-12-23: `layouts.exists` added for `mb layouts new`, which never overwrites a
+  file. `pages.top_band_over` added, a note of `mb page preview --width` and
+  `mb kit preview`: the rows over a block that fills the window take more than the
+  layout's `top_band`. It refuses nothing. `mb page preview --width` also returns
+  `usage.conflict` and the `kit.*` codes.
+- 2026-12-23: the `layouts.*` codes added for a project's page layouts,
+  `layouts/<name>.yml`, and the `layout`, `class` and `in` a page or `shell.yml`
+  writes. `pages.block_part_dropped` added, a warning: the layout gives a block
+  too little room for one of its parts. `pages.fill_layout` now names the layout.
 - 2026-12-24: `access.pause_not_found` added for `mb access pause` and `resume`: the project
   has no app or connection of that name. `actions.paused` added for `mb actions run` and
   `show`: a person paused the app or a connection the action uses.

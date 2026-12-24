@@ -29,8 +29,12 @@ touching the others:
 | **Use ours** | nothing | everything |
 | **Turn it off** | `off: true` | the rest of the screen closes up around it |
 | **Tune it** | `settings:` | the part, and every later fix |
+| **Style it** | a class of its own in [`styles.css`](2026-12-18-page-layouts.md) (`mb help styles`) | the part, its words and behaviour, and every later fix |
 | **Draw it** | `template: <its own script>` | the data, access, behaviour, words and tests |
 | **Put a screen of its own there** | `screen: {page: ...}`, an HTML app or an app | the navigation, access and address around it |
+
+**styles.css says how a part looks. The layout says where it stands and how wide it
+is. Whoever wants another shape draws the part.**
 
 Replacing the whole frontend stays possible, to read. What it takes to let such a
 frontend write is at the end, for a spec of its own.
@@ -55,7 +59,7 @@ kept by tests that run on a project's template as they run on ours.
 |---|---|---|---|---|
 | Colours, fonts, corners, density | | yes, `brand:` | palettes | no, by [decision](../decisions/brand.md) |
 | Marks in a block | yes | yes | `template:` is designed, not built | yes, `draw:`, in a sandboxed frame |
-| Where a page's parts stand | | a page's `layout:` | `standard`, `fill` | project layouts and `styles.css` are [designed](2026-12-18-page-layouts.md), not built |
+| Where a page's parts stand | | a page's `layout:` | `standard`, `fill` | yes, [`layouts/<name>.yml` and `styles.css`](2026-12-18-page-layouts.md) |
 | A section, such as Goals | yes, `ui.sections.off` | | | no |
 | The front screen of a section, such as Home | with its section | Home's metrics | | no |
 | **Side navigation** | no | groups, order, icons, badges, `hide` | `none` | yes, also over the screen (`place: top`), `shell/<name>.js`, in a sandboxed frame |
@@ -338,7 +342,7 @@ writes their own under names without `mb-`.
 |---|---|
 | An app or frontend on its own origin | `/brand/app.css` holds the tokens and the kit in cascade layers, `mb.tokens` and `mb.kit`. CSS outside a layer beats one inside, so the maker's always wins, with no `!important` |
 | A drawn block, a navigation, a report | as built today: the kit stands first in the frame and the maker's CSS after it. Putting it in layers would change how existing reports look, so it waits for a format change with an upgrade step |
-| A page in the project | `styles.css`, scoped and guarded, as [designed](2026-12-18-page-layouts.md) (L3), not built |
+| A page in the project | `styles.css`, checked and served in a layer and a scope of its own, as [Page layouts](2026-12-18-page-layouts.md) (L3) says |
 
 - **The kit never styles a bare element.** It draws only what carries its class, so
   linking it into an existing app breaks nothing there. The kit's test gains this.

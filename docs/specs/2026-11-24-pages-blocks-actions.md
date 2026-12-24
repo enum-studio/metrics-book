@@ -532,8 +532,9 @@ palette: acme                          # colours, badges and chart series, check
   font or a family with no regular weight.
 - Every component reads only the look's tokens. A block with a hard-coded
   colour, radius or font fails a check in the core's own tests.
-- Custom CSS and custom script on the app's pages stay out, as the brand
-  decision says. The way out for a look the settings cannot express is a
+- Custom script on the app's pages stays out, as the brand decision says. Custom
+  CSS has one place since December 2026, `styles.css`
+  ([Page layouts](2026-12-18-page-layouts.md), L3). The way out for a look the settings cannot express is a
   level 2 or 3 block, in its sandbox, or a new setting in this spec.
 
 ## Built for agents first

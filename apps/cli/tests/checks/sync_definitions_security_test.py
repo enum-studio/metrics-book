@@ -1028,7 +1028,25 @@ def test_ownership_edits_require_review(
     assert findings(project)[0]["code"] == "sync.review_required"
 
 
-@pytest.mark.parametrize("folder", ["apps", "handlers", "shell"])
+def test_a_stylesheet_that_is_built_needs_a_trusted_owner(project: Path) -> None:
+    lines = [f"/{path} @example/data" for path in REVIEW_PATHS]
+    kept = [line for line in lines if line.split()[0] != "/styles.css"]
+    assert len(kept) == len(lines) - 1
+    (project / "CODEOWNERS").write_text("\n".join(kept) + "\n")
+    git(project, "add", "CODEOWNERS")
+    git(project, "commit", "-m", "Name each path")
+    git(project, "commit", "--allow-empty", "-m", "Merge")
+    git(project, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert findings(project) == []
+
+    (project / "styles.css").write_text(".panel { gap: 0; }\n")
+    git(project, "add", "styles.css")
+    git(project, "commit", "-m", "Add the stylesheet")
+    [finding] = check_root(project, adapters=(ADAPTER,))
+    assert (finding["code"], finding["value"]) == ("codeowners.coverage", "styles.css")
+
+
+@pytest.mark.parametrize("folder", ["apps", "handlers", "layouts", "shell"])
 def test_a_folder_that_is_built_needs_a_trusted_owner(
     project: Path, folder: str
 ) -> None:
@@ -1036,7 +1054,8 @@ def test_a_folder_that_is_built_needs_a_trusted_owner(
     kept = [
         line
         for line in lines
-        if line.split()[0] not in ("/apps/", "/handlers/", "/shell/")
+        if line.split()[0] not in ("/apps/", "/handlers/", "/layouts/", "/shell/")
+        and line.split()[0] != "/styles.css"
     ]
     (project / "CODEOWNERS").write_text("\n".join(kept) + "\n")
     git(project, "add", "CODEOWNERS")

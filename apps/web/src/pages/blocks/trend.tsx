@@ -578,7 +578,11 @@ function TrendLine({
         )}
         {/* A limited line says so: its label alone could read as the metric. */}
         {metric.where !== undefined && (
-          <p data-figure-about className="text-meta text-ink-secondary">
+          <p
+            data-figure-about
+            data-mb-sealed=""
+            className="text-meta text-ink-secondary"
+          >
             <Explained alone meaning={meaning}>
               {data.label}
             </Explained>

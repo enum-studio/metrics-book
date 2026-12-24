@@ -72,6 +72,8 @@ export function exportReadPath(
       "/brand/palette.css",
       "/brand/brand.json",
       "/brand/look.css",
+      // The project's own classes on the page being drawn.
+      "/brand/project.css",
       // A printed statement's masthead draws the project's own logo.
       "/brand/logo.svg",
       "/brand/logo.png",

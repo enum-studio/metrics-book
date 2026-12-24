@@ -22,13 +22,15 @@ from metrics_book.commands.kit import (
 )
 from metrics_book.kit.nav_render import CODES as NAV_CODES
 from metrics_book.kit.render import NAVIGATION, WAIT_SECONDS
+from metrics_book.layouts import NAMES as CORE_LAYOUTS
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.output.result import EXIT_CODES, Result, emit, refusing
 from metrics_book.project import ProjectError, find_root, parse_yaml
 from metrics_book.project.app_files import load_app_files
 from metrics_book.project.inputs import definition_inputs
-from metrics_book.project.pages import load_shell, page_parameter
+from metrics_book.project.layouts import pages_layouts, project_layouts
+from metrics_book.project.pages import load_pages, load_shell, page_parameter
 from metrics_book.project.parts import (
     FRONT_SCREENS,
     NAV,
@@ -500,13 +502,18 @@ def parts_command(json_output: JsonOption = False) -> None:
 
     Reads parts in shell.yml and changes nothing: edit the file to choose, then
     run mb check. A part with chosen null is ours. pages and app_screens are what
-    a front screen may name. See mb help parts.
+    a front screen may name. layouts lists the pages' layouts: the project's
+    default, what else can be chosen and what each page uses. See mb help parts
+    and mb help layouts.
 
     Example: mb shell parts --json
     """
     root = _root()
     try:
-        chosen: dict[str, Any] = load_shell(root).get("parts", {})
+        shell = load_shell(root)
+        chosen: dict[str, Any] = shell.get("parts", {})
+        available = [*CORE_LAYOUTS, *project_layouts(root)]
+        used = pages_layouts(load_pages(root), shell)
         apps = load_app_files(root)
         names = sorted(
             path.relative_to(root / "pages").with_suffix("").as_posix()
@@ -546,6 +553,16 @@ def parts_command(json_output: JsonOption = False) -> None:
             for name in FRONT_SCREENS
         ),
     ]
+    default = shell.get("layout", "standard")
+    layouts = {
+        "default": default,
+        "default_from": "shell" if "layout" in shell else "core",
+        "choices": available,
+        "pages": [
+            {"path": path, "layout": name, "layout_from": source}
+            for path, (name, source) in used.items()
+        ],
+    }
     app_screens = [
         {"app": each.name, "screen": screen}
         for each in apps
@@ -568,6 +585,12 @@ def parts_command(json_output: JsonOption = False) -> None:
         f"{', '.join(nav['settings'])} (mb help parts nav)",
         *(screen_choices(name) for name in FRONT_SCREENS),
         "scripts: " + (", ".join(scripts) or "none (mb shell template new <name>)"),
+        "layout: "
+        + f"{default} ({layouts['default_from']}); also "
+        + ", ".join(name for name in available if name != default)
+        + " (mb layouts)",
+        "page layouts: "
+        + (", ".join(f"{path} {name}" for path, (name, _) in used.items()) or "none"),
         "pages: " + (", ".join(pages) or "none"),
         "app screens: "
         + (", ".join(f"{e['app']}/{e['screen']}" for e in app_screens) or "none"),
@@ -580,6 +603,7 @@ def parts_command(json_output: JsonOption = False) -> None:
                 "pages": pages,
                 "app_screens": app_screens,
                 "scripts": scripts,
+                "layouts": layouts,
             }
         ),
         json_output=json_output,

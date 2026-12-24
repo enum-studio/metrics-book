@@ -4,6 +4,7 @@ import hashlib
 import os
 import subprocess
 import sys
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -225,7 +226,7 @@ def test_invalid_overrides_refuse(
         if kind == "coverage":
             pattern = path + "future/deep.py" if path.endswith("/") else path
             if path in WHEN_PRESENT:
-                write(tmp_path, path + "held.yml", "")
+                write(tmp_path, held_in(path), "")
             result = committed(tmp_path, f"* @example/data\n/{pattern} {owners}\n")
             result.require_data_owners(OWNERS)
         elif kind == "link":
@@ -494,8 +495,17 @@ UNOWNED = "".join(
 )
 
 
-def test_only_apps_handlers_and_shell_may_go_without_an_owner(tmp_path: Path) -> None:
-    assert WHEN_PRESENT == ("apps/", "handlers/", "shell/")
+# An entry with a slash is a folder, any other a file.
+FOLDERS = tuple(each for each in WHEN_PRESENT if each.endswith("/"))
+
+
+def held_in(path: str) -> str:
+    """A file that makes a commit hold path: in the folder, or the file itself."""
+    return f"{path}held.yml" if path in FOLDERS else path
+
+
+def test_only_what_a_commit_may_lack_goes_without_an_owner(tmp_path: Path) -> None:
+    assert WHEN_PRESENT == ("apps/", "handlers/", "layouts/", "shell/", "styles.css")
     committed(tmp_path, UNOWNED).require_data_owners(OWNERS)
     for path in REVIEW_PATHS:
         if path in WHEN_PRESENT:
@@ -511,17 +521,27 @@ def test_only_apps_handlers_and_shell_may_go_without_an_owner(tmp_path: Path) ->
         assert caught.value.refusals[0].value == path
 
 
-@pytest.mark.parametrize("folder", WHEN_PRESENT)
-@pytest.mark.parametrize("entry", ["file", "hidden", "name", "link", "submodule"])
-def test_any_entry_of_the_folder_in_the_commit_needs_an_owner(
-    tmp_path: Path, folder: str, entry: str
+@pytest.mark.parametrize(
+    ("path", "entry"),
+    [
+        *product(WHEN_PRESENT, ("name", "link", "submodule")),
+        # What only a folder can hold.
+        *product(FOLDERS, ("file", "hidden")),
+        # A folder of the file's own name.
+        *((each, "inside") for each in WHEN_PRESENT if each not in FOLDERS),
+    ],
+)
+def test_any_entry_of_the_path_in_the_commit_needs_an_owner(
+    tmp_path: Path, path: str, entry: str
 ) -> None:
-    name = folder.removesuffix("/")
+    name = path.removesuffix("/")
     first = committed(tmp_path, UNOWNED)
     if entry == "file":
-        write(tmp_path, folder + "deep/x.txt", "")
+        write(tmp_path, path + "deep/x.txt", "")
     elif entry == "hidden":
-        write(tmp_path, folder + ".gitkeep", "")
+        write(tmp_path, path + ".gitkeep", "")
+    elif entry == "inside":
+        write(tmp_path, f"{path}/x.txt", "")
     elif entry == "name":
         write(tmp_path, name, "")
     elif entry == "link":
@@ -538,25 +558,25 @@ def test_any_entry_of_the_folder_in_the_commit_needs_an_owner(
         codes.CODEOWNERS_COVERAGE,
         codes.CODEOWNERS_UNSAFE,
     )
-    assert caught.value.refusals[0].value == folder
-    # The commit before the folder is still judged by its own tree.
+    assert caught.value.refusals[0].value == path
+    # The commit before it is still judged by its own tree.
     read_ownership(tmp_path, revision=first.revision).require_data_owners(OWNERS)
 
 
-@pytest.mark.parametrize("folder", WHEN_PRESENT)
-def test_each_commit_is_judged_by_its_own_tree(tmp_path: Path, folder: str) -> None:
-    write(tmp_path, folder + "held.yml", "")
+@pytest.mark.parametrize("path", WHEN_PRESENT)
+def test_each_commit_is_judged_by_its_own_tree(tmp_path: Path, path: str) -> None:
+    write(tmp_path, held_in(path), "")
     held = committed(tmp_path, UNOWNED).revision
-    git(tmp_path, "rm", "-q", folder + "held.yml")
+    git(tmp_path, "rm", "-q", held_in(path))
     lacking = commit(tmp_path)
     for base, proposed in ((held, lacking), (lacking, held)):
         with pytest.raises(RefusalError) as caught:
             compare_ownership(tmp_path, base, proposed, OWNERS)
-        assert caught.value.refusals[0].value == folder
-    write(tmp_path, folder + "held.yml", "")
-    owned = committed(tmp_path, UNOWNED + f"/{folder} @example/data\n").revision
+        assert caught.value.refusals[0].value == path
+    write(tmp_path, held_in(path), "")
+    owned = committed(tmp_path, UNOWNED + f"/{path} @example/data\n").revision
     compare_ownership(tmp_path, lacking, owned, OWNERS)
-    stranger = committed(tmp_path, UNOWNED + f"/{folder} @intruder\n").revision
+    stranger = committed(tmp_path, UNOWNED + f"/{path} @intruder\n").revision
     with pytest.raises(RefusalError):
         compare_ownership(tmp_path, lacking, stranger, OWNERS)
 

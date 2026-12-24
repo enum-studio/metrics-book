@@ -61,7 +61,7 @@ COPY_CODES = (
     codes.CONVENTIONS_CONFLICT,
     codes.CONVENTIONS_EXCEPTION_INVALID,
 )
-LOOK_CODES = (*TEMPLATE_CODES, *codes.BRAND)
+LOOK_CODES = (*TEMPLATE_CODES, *codes.BRAND, *codes.STYLES, *codes.LAYOUTS)
 
 
 # Without a callback Typer makes the only command the whole of `mb templates`.

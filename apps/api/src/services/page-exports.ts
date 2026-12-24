@@ -1187,6 +1187,7 @@ export function createPageExports(deps: {
           { requestId, responseSignal, openRows },
         ),
         // Beside the text, for an agent: the exported file holds the page alone.
+        layout: answer.layout_definition.name,
         ...(answer.about !== undefined && {
           about: answer.about.map((row) =>
             Object.fromEntries(row.map(({ name, text }) => [name, text])),

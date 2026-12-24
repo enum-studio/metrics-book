@@ -846,7 +846,12 @@ function SplitTable({
   );
   if (error instanceof TableJoinError)
     return without(
-      <p role="alert" data-refusal className="text-ink-secondary">
+      <p
+        role="alert"
+        data-refusal
+        data-mb-sealed=""
+        className="text-ink-secondary"
+      >
         {error.message}
       </p>,
     );
@@ -996,6 +1001,7 @@ function SplitTable({
             className={MASKED_VALUE}
             title={title}
             data-masked-value={refused.value}
+            data-mb-sealed=""
           >
             <span className="sr-only">{title}</span>
             <span aria-hidden="true" className="inline-block w-6" />
@@ -1149,6 +1155,7 @@ function SplitTable({
       <p
         className="text-meta text-ink-secondary max-sm:order-last max-sm:w-full"
         data-table-dates
+        data-mb-sealed=""
       >
         {datesText}
       </p>
@@ -1488,6 +1495,7 @@ function SplitTable({
                 </span>
               ) : (
                 <span
+                  data-mb-sealed={folded.error !== null ? "" : undefined}
                   data-refusal={folded.error !== null || undefined}
                   data-loading={folded.isPending || undefined}
                 >
@@ -1552,7 +1560,11 @@ function SplitTable({
       ? []
       : declared.filter((column) => withheld(column) !== undefined);
   const hiddenNote = hidden.length > 0 && (
-    <p className="text-meta text-ink-secondary" data-drawn-withheld>
+    <p
+      className="text-meta text-ink-secondary"
+      data-drawn-withheld
+      data-mb-sealed=""
+    >
       Left out of the drawing, as you may not see{" "}
       {hidden.length === 1 ? "it" : "them"}:{" "}
       {hidden.map((column, index) => (

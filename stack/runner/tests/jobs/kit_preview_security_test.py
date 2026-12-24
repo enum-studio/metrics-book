@@ -320,6 +320,9 @@ def test_the_specimen_opens_its_two_pages_and_their_brand_files(
         # Another origin, and the public origin for any page but the sign-in.
         ("kit", PUBLIC + "/kit-preview?theme=light"),
         ("kit", PUBLIC + "/brand/look.css"),
+        # A project's own classes belong to its pages, on neither specimen.
+        ("kit", API + "/brand/project.css"),
+        ("sign_in", API + "/brand/project.css"),
         ("kit", PUBLIC + "/sign-in"),
         ("sign_in", "https://outside.example/brand/mark.svg"),
         ("sign_in", "https://outside.example/sign-in"),

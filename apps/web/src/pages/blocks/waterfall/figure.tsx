@@ -251,10 +251,14 @@ export function WaterfallFigure({
                     }}
                   >
                     <th scope="row">{row.label}</th>
-                    <td>{amount(row.current, index)}</td>
+                    <td data-mb-sealed={row.withheld ? "" : undefined}>
+                      {amount(row.current, index)}
+                    </td>
                     {prior && (
                       <>
-                        <td>{amount(row.comparison, index)}</td>
+                        <td data-mb-sealed={row.withheld ? "" : undefined}>
+                          {amount(row.comparison, index)}
+                        </td>
                         <td data-tone={tone}>
                           {change === null ? "—" : changeText(change, brand)}
                         </td>

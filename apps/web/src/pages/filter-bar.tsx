@@ -1,6 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { Check, ChevronDown, ListFilter, Plus, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Ellipsis,
+  ListFilter,
+  Plus,
+  X,
+} from "lucide-react";
 import {
   createContext,
   type KeyboardEvent,
@@ -51,6 +58,7 @@ import { useOutside } from "./use-outside";
 import { useLabelOf } from "./value-label";
 import { useNameOf, useValueNames } from "./value-names";
 import { valueMatches } from "@metrics-book/charts";
+import "./filter-chips.css";
 
 /**
  * Another part of the app drives the bar without importing it (the command
@@ -157,6 +165,7 @@ function ChoiceChip({
         ref={anchor}
         type="button"
         className="chip"
+        data-mb-chip=""
         data-filter={filter.name}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -168,11 +177,14 @@ function ChoiceChip({
       >
         <span
           className="chip-k"
+          data-mb-chip-name=""
           data-said={filter.kind === "period" || undefined}
         >
           {name}
         </span>
-        <span className="chip-v">{sentence(value)}</span>
+        <span className="chip-v" data-mb-chip-value="">
+          {sentence(value)}
+        </span>
         {dates !== undefined && (
           <span className="filter-dates" aria-hidden="true">
             {dates}
@@ -554,6 +566,7 @@ function DimensionChip({
   return (
     <span
       className={look.filter(Boolean).join(" ")}
+      data-mb-chip="dimension"
       data-filter={filter.name}
       data-needed={unmet ? "" : undefined}
     >
@@ -573,8 +586,10 @@ function DimensionChip({
           setOpen(!open);
         }}
       >
-        <span className="chip-k">{name}</span>
-        <span className="chip-v">
+        <span className="chip-k" data-mb-chip-name="">
+          {name}
+        </span>
+        <span className="chip-v" data-mb-chip-value="">
           {on ? chosenText(chosen, nameOf) : unmet ? "Choose" : "All"}
         </span>
         {needed && <ChevronDown size={16} aria-hidden="true" />}
@@ -691,6 +706,7 @@ function AddFilter({
         ref={anchor}
         type="button"
         className="chip chip-add"
+        data-mb-chip=""
         data-filter-add
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -701,7 +717,7 @@ function AddFilter({
         }}
       >
         <Plus size={16} aria-hidden="true" />
-        Filter
+        <span data-mb-chip-name="">Filter</span>
       </button>
       <Popover
         anchor={anchor}
@@ -781,8 +797,13 @@ function useStuck(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
       timer = setTimeout(() => {
+        // The layout may stand other rows between the bar and the title's.
         const heading = aboveHeading
-          ? element.closest(".page-controls")?.nextElementSibling
+          ? element
+              .closest(".page-controls")
+              ?.parentElement?.querySelector(
+                ":scope > [data-dashboard-heading]",
+              )
           : null;
         stop = watchStuck(mark, element, setStuck, heading, setHeadingPast);
       });
@@ -872,10 +893,222 @@ function ClearFiltersButton({
     <button
       type="button"
       className="inline-flex min-h-8 shrink-0 cursor-pointer items-center border-0 bg-transparent px-2 text-meta text-ink-secondary underline decoration-border underline-offset-3 hover:text-ink pointer-coarse:min-h-(--tap)"
+      data-mb-chip=""
+      data-filter-clear=""
       onClick={clear}
     >
-      {resets ? "Reset filters" : "Clear filters"}
+      <span data-mb-chip-name="">
+        {resets ? "Reset filters" : "Clear filters"}
+      </span>
     </button>
+  );
+}
+
+/** Where the buttons end a sideways strip, as dashboard.css has it. */
+const onPhone = () =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(width < 640px)").matches;
+
+/** Focuses the first button that takes it: Save is not drawn where the top bar has it. */
+function focusFirst(within: Element | null) {
+  for (const each of within?.querySelectorAll<HTMLElement>(
+    "[data-strip-items] :is(button:not(:disabled), a[href])",
+  ) ?? []) {
+    each.focus({ preventScroll: true });
+    if (document.activeElement === each) break;
+  }
+}
+
+/**
+ * Folds the buttons at a phone strip's end into one where they would not leave
+ * the first chip and half of the next in view, and one button is narrower.
+ */
+function foldToFit(end: HTMLElement, strip: Element, bar: Element) {
+  const more = end.querySelector<HTMLElement>("[data-strip-more]");
+  if (!onPhone()) {
+    end.removeAttribute("data-folded");
+    return;
+  }
+  // A list open under one of the buttons widens them for as long as it shows.
+  if (
+    !end.hasAttribute("data-folded") &&
+    end.querySelector('[aria-expanded="true"]')
+  )
+    return;
+  const width = (element: Element) => element.getBoundingClientRect().width;
+  const px = (value: string) => Number.parseFloat(value) || 0;
+  const [first, second] = bar.querySelectorAll("[data-mb-chip]");
+  const chips =
+    (first ? width(first) : 0) +
+    (second ? px(getComputedStyle(bar).columnGap) + width(second) / 2 : 0);
+  const room = strip.clientWidth - px(getComputedStyle(strip).paddingLeft);
+  const held = document.activeElement;
+  end.removeAttribute("data-folded");
+  const whole = width(end);
+  // Half a pixel: widths are fractions, the strip's is whole.
+  if (chips + whole > room + 0.5) {
+    end.setAttribute("data-folded", "");
+    if (width(end) >= whole) end.removeAttribute("data-folded");
+  }
+  if (!(held instanceof HTMLElement) || !end.contains(held)) return;
+  // The focus follows the buttons into the one button and out of it.
+  if (held === more && !end.hasAttribute("data-folded")) focusFirst(end);
+  else if (getComputedStyle(held).visibility === "hidden")
+    more?.focus({ preventScroll: true });
+  else held.focus({ preventScroll: true });
+}
+
+/**
+ * The page's buttons at the end of a phone's strip, which stay there while the
+ * chips scroll beneath them. Folded, one button opens them as a bottom sheet:
+ * the same buttons, never drawn again, so what one holds, such as a file being
+ * made, stays. That holds across widths too: from 640 the boxes drawn here are
+ * `display: contents` (dashboard.css) and the buttons stand in the bar.
+ */
+function StripEnd({ children }: { children: ReactNode }) {
+  const end = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  /** The one button had the focus when it was last drawn. */
+  const moreHeld = useRef(false);
+
+  useLayoutEffect(() => {
+    const element = end.current;
+    const strip = element?.closest(".page-controls");
+    const bar = element?.closest("fieldset");
+    if (open || !element || !strip || !bar) return;
+    if (typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      foldToFit(element, strip, bar);
+    };
+    // Chips and buttons arrive and change their words after the first draw.
+    const sizes = new ResizeObserver(fit);
+    for (const each of [element, strip, bar]) sizes.observe(each);
+    const drawn = new MutationObserver(fit);
+    drawn.observe(bar, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    fit();
+    return () => {
+      sizes.disconnect();
+      drawn.disconnect();
+    };
+  }, [open]);
+
+  // A window that grows past a phone's has no sheet: its buttons are in the bar.
+  useEffect(() => {
+    const grown = () => {
+      if (onPhone()) return;
+      // The browser has already taken the focus from a button it hid; one
+      // that has since gone elsewhere stays there.
+      const held = document.activeElement;
+      if (moreHeld.current && (held === document.body || held === more.current))
+        focusFirst(end.current);
+      moreHeld.current = false;
+      setOpen(false);
+    };
+    window.addEventListener("resize", grown);
+    return () => {
+      window.removeEventListener("resize", grown);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const dialog = menu.current;
+    const back = more.current;
+    const box = end.current;
+    if (!open || dialog === null) return;
+    dialog.showModal();
+    focusFirst(box);
+    return () => {
+      dialog.close();
+      back?.focus({ preventScroll: true });
+      // Not drawn from 640.
+      if (document.activeElement !== back) focusFirst(box);
+    };
+  }, [open]);
+
+  const close = () => {
+    setOpen(false);
+  };
+  return (
+    <div ref={end} data-strip-end="">
+      <button
+        ref={more}
+        type="button"
+        className="mb-button"
+        data-strip-more=""
+        aria-label="More actions"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onFocus={() => {
+          moreHeld.current = true;
+        }}
+        onBlur={({ currentTarget }) => {
+          if (currentTarget.getClientRects().length > 0)
+            moreHeld.current = false;
+        }}
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        <Ellipsis size={18} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+      <dialog
+        ref={menu}
+        data-strip-menu=""
+        className={open ? "pop" : undefined}
+        data-sheet={open ? "" : undefined}
+        // As other sheets: out of reach of a project's stylesheet.
+        data-mb-sealed={open ? "" : undefined}
+        // Closed, it is no dialog to a screen reader, only a group.
+        role={open ? undefined : "group"}
+        aria-label={open ? "Actions" : undefined}
+        // A list or sheet a button opens reaches these handlers too.
+        onClose={(event) => {
+          if (event.target === event.currentTarget) close();
+        }}
+        onClick={({ target, currentTarget }) => {
+          // The backdrop, or a link that goes elsewhere.
+          if (
+            target === currentTarget ||
+            (target instanceof Element &&
+              target.closest("a[href]:not([download])"))
+          )
+            close();
+        }}
+        onKeyDown={(event) => {
+          // Escape closes the alert's own list before the menu.
+          if (
+            event.key === "Escape" &&
+            event.currentTarget.querySelector(
+              '[data-metric-alert-action] [aria-expanded="true"]',
+            )
+          )
+            event.preventDefault();
+        }}
+      >
+        {open && (
+          <div className="pop-head">
+            <span>Actions</span>
+            <button
+              type="button"
+              className="icon-button pop-x"
+              aria-label="Close"
+              onClick={close}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        <div data-strip-items="" className={open ? "pop-body" : undefined}>
+          {children}
+        </div>
+      </dialog>
+    </div>
   );
 }
 
@@ -1061,7 +1294,9 @@ function FilterChips({
  * `clear` adds Clear filters after them while a filter is set, `views` the
  * reader's saved views, `trailing` ends the bar with the page's freshness, and
  * `actions` are the page's own buttons (Save, usage, alert, export), which a
- * dashboard keeps on the filters' row, at its end.
+ * dashboard keeps on the filters' row, at its end. A layout that puts other
+ * parts in the bar's row has them in these places, and in `before` the chips
+ * and in the row's `middle` (layout/page-top.tsx).
  */
 export function FilterBar({
   filters,
@@ -1076,7 +1311,13 @@ export function FilterBar({
   views,
   trailing,
   actions,
+  before,
+  middle,
+  framed = false,
+  atEnd = false,
   stick,
+  row,
+  className,
 }: {
   filters: readonly ShellFilter[];
   page: Pick<Page, "filters" | "parameter" | "title">;
@@ -1101,8 +1342,23 @@ export function FilterBar({
   trailing?: ReactNode;
   /** The page's buttons, at the bar's end: its own row would repeat the heading. */
   actions?: ReactNode;
+  /** What the layout puts before the chips. */
+  before?: ReactNode;
+  /** The layout's middle group of the bar's row, which wraps as one. */
+  middle?: ReactNode;
+  /** More than saved views stands in the bar, so it is drawn with no chips too. */
+  framed?: boolean;
+  /** The layout ends the row with the chips. */
+  atEnd?: boolean;
   /** The layout's row: `never` leaves the bar in the page, `always` holds it on a phone too. */
   stick?: "never" | "always";
+  /**
+   * The layout's row, where the bar is the only box it has: from 640 what
+   * wraps the bar is `display: contents`.
+   */
+  row?: { name: string; classes: string | undefined } | undefined;
+  /** The filters part's own class in the layout. */
+  className?: string | undefined;
 }) {
   const entity = useEntityName(page.parameter, useValueNames());
   const shell = useQuery(shellQuery);
@@ -1118,10 +1374,17 @@ export function FilterBar({
   if (
     compact &&
     shown.length === 0 &&
+    !framed &&
     trailing === undefined &&
     actions === undefined
   )
-    return views ?? null;
+    return row !== undefined && views ? (
+      <div className={row.classes} data-mb-row={row.name}>
+        {views}
+      </div>
+    ) : (
+      (views ?? null)
+    );
   const reset = clear !== undefined && (
     <ClearFiltersButton
       clear={clear}
@@ -1133,10 +1396,12 @@ export function FilterBar({
       <div ref={sentinel} data-filter-sentinel aria-hidden="true" />
       <fieldset
         ref={bar}
+        data-mb-part="filters"
+        data-mb-row={row?.name}
         data-dashboard-filters={aboveHeading ? "" : undefined}
         data-stuck={stuck ? "" : undefined}
         data-material-layer={stuck ? "bar" : undefined}
-        className={`filter-bar z-10 m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 border-b border-border bg-surface py-2 ${STICK[stick ?? "wide"]} ${compact ? "page-filters mb-(--density-gap) px-0" : "-mx-(--sheet-pad-x) -mt-(--sheet-pad-top) mb-4 px-(--sheet-pad-x)"}`}
+        className={`filter-bar z-10 m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 border-b border-border bg-surface py-2 ${STICK[stick ?? "wide"]} ${compact ? "page-filters mb-(--density-gap) px-0" : "-mx-(--sheet-pad-x) -mt-(--sheet-pad-top) mb-4 px-(--sheet-pad-x)"}${[row?.classes, className].map((each) => (each ? ` ${each}` : "")).join("")}`}
       >
         <legend className="sr-only">Filters</legend>
         {nameWhenStuck && (!aboveHeading || headingPast) && (
@@ -1144,6 +1409,8 @@ export function FilterBar({
             {entity === "" || entity === undefined ? page.title : entity}
           </span>
         )}
+        {before}
+        {atEnd && <span className="ms-auto" data-mb-push="" />}
         <ChosenContext
           value={chosenFilters(shown, values.dimensions, shell.data?.filters)}
         >
@@ -1157,6 +1424,7 @@ export function FilterBar({
         </ChosenContext>
         {!aboveHeading && reset}
         {views}
+        {middle !== undefined && <div data-mb-group="middle">{middle}</div>}
         {(trailing !== undefined ||
           actions !== undefined ||
           (aboveHeading && clear !== undefined)) && (
@@ -1166,7 +1434,7 @@ export function FilterBar({
           >
             {trailing}
             {aboveHeading && reset}
-            {actions}
+            {actions !== undefined && <StripEnd>{actions}</StripEnd>}
           </span>
         )}
       </fieldset>

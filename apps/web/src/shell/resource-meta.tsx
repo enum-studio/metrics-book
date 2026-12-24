@@ -37,15 +37,21 @@ export function ResourceChips({
  * `ResourceChips` there, so the action row stays short on a phone.
  */
 export function ResourceMeta({
+  save = true,
   chips = true,
   questions,
   ...props
-}: ResourceRef & { chips?: boolean; questions?: "below" | "sheet" }) {
+}: ResourceRef & {
+  /** False where the page's layout draws Save apart from the chips. */
+  save?: boolean;
+  chips?: boolean;
+  questions?: "below" | "sheet";
+}) {
   const person = usePerson();
   if (!person) return null;
   return (
     <div className="resource-meta" data-resource-meta={props.kind}>
-      <SaveButton {...props} />
+      {save && <SaveButton {...props} />}
       {chips && <ResourceChips {...props} questions={questions} />}
     </div>
   );

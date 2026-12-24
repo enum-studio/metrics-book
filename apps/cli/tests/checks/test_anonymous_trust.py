@@ -374,6 +374,8 @@ def test_every_file_the_page_catalog_reads_is_compared(sample_project: Path) -> 
     extra = (
         "pages/private.yml",
         "pages/products/private.yml",
+        "layouts/private.yml",
+        "styles.css",
         "blocks/private.js",
         "goals/2027.yml",
         "actions/private.yml",

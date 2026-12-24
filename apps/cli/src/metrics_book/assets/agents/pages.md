@@ -88,9 +88,9 @@ entity, and a list of values. Elsewhere the tile is left out while it has no
 number, and one line under the tiles names it, also in `get_page`: "Doesn't
 apply here" is not "No value". `mb check` refuses a wrong field with
 `pages.applies_when`. For two conditions, add one field to the model.
-After deployment, `mb page preview partners/overview --png --theme dark --json`
-downloads the stored PNG. JSON names its UTC `rendered_at` and deployed `git_sha`;
-local edits appear only after deployment and a chain run.
+On the dev stack `mb page preview partners/overview --width 768 --json` draws your
+edits (`mb help layouts`). With `--png` it downloads the deployed PNG, with its
+UTC `rendered_at` and deployed `git_sha`, which local edits reach by a deployment.
 Export with `mb page export partners/overview --markdown --out overview.md --json`.
 Repeat `--filter country=DK` for filters, and use `--parameter P-1` for an entity.
 A dimension filter in `shell.yml` may set `default: DK`, one value: each page that

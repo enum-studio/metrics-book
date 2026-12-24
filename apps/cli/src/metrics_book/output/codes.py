@@ -1084,6 +1084,42 @@ PAGES_SUBPAGE_IN_SHELL: Final = "pages.subpage_in_shell"
 PAGES_UNKNOWN_ICON: Final = "pages.unknown_icon"
 PAGES_BOOK_TOO_LONG: Final = "pages.book_too_long"
 PAGES_FILL_LAYOUT: Final = "pages.fill_layout"
+# A note, never a failure: the layout gives a block too little room for a part.
+PAGES_BLOCK_PART_DROPPED: Final = "pages.block_part_dropped"
+# A note of mb page preview --width, never a refusal.
+PAGES_TOP_BAND_OVER: Final = "pages.top_band_over"
+# Page layouts (docs/specs/2026-12-18-page-layouts.md, L6).
+LAYOUTS_UNKNOWN: Final = "layouts.unknown"
+LAYOUTS_NAME: Final = "layouts.name"
+LAYOUTS_PART_UNKNOWN: Final = "layouts.part_unknown"
+LAYOUTS_PART_MISSING: Final = "layouts.part_missing"
+LAYOUTS_PART_TWICE: Final = "layouts.part_twice"
+LAYOUTS_OPTION: Final = "layouts.option"
+LAYOUTS_STICKY_TWICE: Final = "layouts.sticky_twice"
+LAYOUTS_EXTENDS: Final = "layouts.extends"
+LAYOUTS_COLUMN_UNKNOWN: Final = "layouts.column_unknown"
+LAYOUTS_SPAN: Final = "layouts.span"
+LAYOUTS_GROUP_CONFLICT: Final = "layouts.group_conflict"
+LAYOUTS_TOP_BAR: Final = "layouts.top_bar"
+LAYOUTS_LIMIT: Final = "layouts.limit"
+LAYOUTS_EXISTS: Final = "layouts.exists"
+# The project stylesheet, styles.css (the same spec, L3).
+STYLES_FILE: Final = "styles.file"
+STYLES_TOO_LARGE: Final = "styles.too_large"
+STYLES_SYNTAX: Final = "styles.syntax"
+STYLES_IMPORT: Final = "styles.import"
+STYLES_MEDIA: Final = "styles.media"
+STYLES_IMPORTANT: Final = "styles.important"
+STYLES_MATH: Final = "styles.math"
+STYLES_HIDES: Final = "styles.hides"
+STYLES_PROPERTY: Final = "styles.property"
+STYLES_VALUE: Final = "styles.value"
+STYLES_SELECTOR: Final = "styles.selector"
+STYLES_CONTRAST: Final = "styles.contrast"
+STYLES_CLASS_UNKNOWN: Final = "styles.class_unknown"
+# Two notes, never a failure.
+STYLES_CLASS_UNUSED: Final = "styles.class_unused"
+STYLES_OVERRIDES_KIT: Final = "styles.overrides_kit"
 PAGES_HEADER: Final = "pages.header"
 PAGES_APPLIES_WHEN: Final = "pages.applies_when"
 PAGES_AREA_TOO_LONG: Final = "pages.area_too_long"
@@ -1415,6 +1451,17 @@ ALL: Final = tuple(
         if name.isupper() and isinstance(value, str)
     )
 )
+STYLES: Final = tuple(
+    code
+    for code in ALL
+    if code.startswith("styles.")
+    and code not in (STYLES_CLASS_UNUSED, STYLES_OVERRIDES_KIT)
+)
+# What a layout file is refused for, wherever it is read; mb layouts add alone
+# raises the other.
+LAYOUTS: Final = tuple(
+    code for code in ALL if code.startswith("layouts.") and code != LAYOUTS_EXISTS
+)
 BRAND: Final = tuple(
     code
     for code in ALL
@@ -1432,6 +1479,8 @@ BRAND: Final = tuple(
             "pages.",
             "blocks.",
             "shell.",
+            "styles.",
+            "layouts.",
             "nav.",
             "codeowners.",
             "sync.",

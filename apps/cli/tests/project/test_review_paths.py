@@ -28,7 +28,14 @@ def test_review_paths_are_the_api_paths() -> None:
     assert "definitionPaths.files" in source
     assert "definitionPaths.directories" in source
     assert "definitionPaths.owners_when_present" in source
-    assert tuple(f"{name}/" for name in shared["owners_when_present"]) == WHEN_PRESENT
+    # styles.css is a file; every other one is a folder.
+    assert (
+        tuple(
+            name if name in shared["files"] else f"{name}/"
+            for name in shared["owners_when_present"]
+        )
+        == WHEN_PRESENT
+    )
     assert set(WHEN_PRESENT) <= set(REVIEW_PATHS)
     assert set(REVIEW_PATHS) == {
         *shared["files"],

@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from metrics_book.cli import app
 from metrics_book.commands.kit import Size
 from metrics_book.kit import render
+from metrics_book.layouts import resolve_layout
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.palettes import colour
@@ -167,6 +168,11 @@ def test_it_runs_the_chain_then_the_job_and_lists_every_png(
     assert (png["size"], png["mode"]) == ("375x812", "light")
     assert png["path"].startswith(".metrics_book/state/kit-preview/page-")
     assert document["measurements"] == []
+    # A shot of a page says what it leaves out, so nobody takes it for the whole.
+    assert "filters" in document["not_drawn"]["parts"]
+    assert document["not_drawn"]["top_band_measured"] is False
+    said = CliRunner().invoke(app, ["kit", "preview", target])
+    assert "does not measure the layout's top_band" in said.output
 
 
 def test_each_measurement_is_a_refusal_with_size_mode_and_selector(
@@ -593,3 +599,141 @@ def test_a_target_with_the_specimen_is_a_usage_error(
     assert json.loads(both.stdout)["refusals"][0]["code"] == codes.USAGE_CONFLICT
     assert json.loads(neither.stdout)["refusals"][0]["code"] == codes.USAGE
     assert calls == []
+
+
+def test_a_page_preview_at_a_width_is_the_jobs_shot_of_that_size(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, Mapping[str, object] | None]] = []
+    monkeypatch.setattr(
+        "metrics_book.dev.stack.run_job", stand_in(project, calls, found=[])
+    )
+    target = page_of(project)
+    result = CliRunner().invoke(
+        app, ["page", "preview", target, "--width", "768", "--json"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert calls == [
+        ("chain", None),
+        ("kit_preview", {"target": target, "sizes": ["768x1024"]}),
+    ]
+    assert json.loads(result.stdout)["pngs"]
+
+
+@pytest.mark.parametrize(
+    ("options", "code", "suggestion"),
+    [
+        (["--width", "400"], "usage", "--width 375 --json"),
+        (["--width", "375", "--png"], "usage.conflict", "--width 375 --json"),
+        (["--width", "375", "--theme", "dark"], "usage.conflict", "--width 375"),
+        (["--png", "--request", "x"], "usage.conflict", "--png --json"),
+    ],
+)
+def test_a_page_preview_that_cannot_be_drawn_is_refused_before_any_job(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    options: list[str],
+    code: str,
+    suggestion: str,
+) -> None:
+    monkeypatch.setattr(
+        "metrics_book.dev.stack.run_job",
+        lambda *arguments, **named: pytest.fail("ran a job"),
+    )
+    result = CliRunner().invoke(
+        app, ["page", "preview", page_of(project), *options, "--json"]
+    )
+
+    assert result.exit_code == 2, result.output
+    (refusal,) = json.loads(result.stdout)["refusals"]
+    assert refusal["code"] == code
+    assert suggestion in refusal["suggestion"]
+
+
+def test_a_page_preview_of_no_page_names_one(project: Path) -> None:
+    result = CliRunner().invoke(
+        app, ["page", "preview", "_nav", "--width", "375", "--json"]
+    )
+
+    assert result.exit_code == 1, result.output
+    (refusal,) = json.loads(result.stdout)["refusals"]
+    assert refusal["code"] == "kit.preview.target"
+
+
+def band(taken: float, *rows: str) -> dict[str, Any]:
+    """The facts a fill page's shot gives of the rows over its block."""
+    return {
+        "band": {
+            "root_px": 16,
+            "band": taken,
+            "body": {"width": 375, "height": 812 - taken},
+            "rows": [{"name": name, "height": 44} for name in rows],
+        }
+    }
+
+
+def test_rows_over_the_layouts_top_band_are_noted() -> None:
+    fill = resolve_layout("fill")
+
+    record, noted = render.top_band(fill, band(169, "bar", "tabs"), 375, 812, "light")
+
+    assert record == {
+        "layout": "fill",
+        "width": "phone",
+        "band_px": 169,
+        "body": {"width": 375, "height": 643},
+        "top_band": "10rem",
+        "top_band_px": 160,
+        "rows": [{"name": "bar", "height": 44}, {"name": "tabs", "height": 44}],
+    }
+    (note,) = noted
+    assert (note.code, note.size, note.value) == (
+        "pages.top_band_over",
+        "375x812",
+        169,
+    )
+    for said in ("375 px", "169 px", "10rem (160 px)", "bar 44 px, tabs 44 px"):
+        assert said in note.rule
+    assert note.to_json()["severity"] == "warning"
+    assert "mb layouts new <name> --extends fill" in str(note.suggestion)
+
+
+@pytest.mark.parametrize(
+    ("layout", "facts", "measured"),
+    [
+        ("fill", band(160, "bar"), True),
+        # Nothing drawn over the block, and a page that scrolls.
+        ("fill", {"band": None}, False),
+        ("standard", band(400, "controls"), False),
+    ],
+)
+def test_no_note_within_the_band_or_without_one(
+    layout: str, facts: dict[str, Any], measured: bool
+) -> None:
+    record, noted = render.top_band(resolve_layout(layout), facts, 375, 812, "light")
+
+    assert (record is not None, noted) == (measured, [])
+
+
+def test_a_note_is_listed_and_never_refuses(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, noted = render.top_band(
+        resolve_layout("fill"), band(169, "bar"), 375, 812, "light"
+    )
+    monkeypatch.setattr(
+        "metrics_book.dev.stack.run_job",
+        stand_in(
+            project,
+            [],
+            found=[noted[0].to_json()],
+            counts={"project_count": 0, "core_count": 0},
+        ),
+    )
+    target = page_of(project)
+    result = CliRunner().invoke(app, ["page", "preview", target, "--width", "375"])
+
+    assert result.exit_code == 0, result.output
+    assert "note: pages.top_band_over 375x812: " in result.output
+    assert "the core's to fix" not in result.output

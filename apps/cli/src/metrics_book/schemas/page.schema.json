@@ -68,10 +68,32 @@
       "default": "dashboard"
     },
     "layout": {
-      "const": "fill",
-      "description": "fill: the page's one block, a custom block or a map with places or draw, fills the window beside the menu, from edge to edge, under one slim bar with the title, tabs, filters and buttons. The page does not scroll; the block does. The page holds one section with that one block. A custom block's height then counts only where there is no window to fill: a PDF, a PowerPoint, a preview, Present and a person's space. Left out, the page is sections of blocks.",
-      "suggestion": "Use layout: fill, or leave layout out.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$(?!\\n)",
+      "patternErrorMessage": "a layout is named by its file, like compact",
+      "description": "The page's layout: the core's standard or fill, or a file of the project's layouts/. Left out, the layout of the menu group in shell.yml that lists the page, else shell.yml's layout, else standard. fill: the page's one block, a custom block or a map with places or draw, fills the window beside the menu, from edge to edge, under one slim bar with the title, tabs, filters and buttons. The page does not scroll; the block does. The page holds one section with that one block. A custom block's height then counts only where there is no window to fill: a PDF, a PowerPoint, a preview, Present and a person's space. A guide takes no layout.",
+      "suggestion": "Use layout: standard, fill or the name of a file of layouts/, or leave layout out.",
       "examples": ["fill"]
+    },
+    "class": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$(?!\\n)"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,31}$(?!\\n)"
+          }
+        }
+      ],
+      "description": "A class of the project's own look, or a list of up to three (layouts.max_classes in conventions.yml).",
+      "errorMessage": "a class is a name, or a list of names, like summary-panel",
+      "examples": ["summary-panel"]
     },
     "header": {
       "type": "object",
@@ -243,6 +265,27 @@
             "minLength": 1
           },
           "hint": { "$ref": "#/properties/hint" },
+          "in": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,31}$(?!\\n)",
+            "description": "The column of the page's layout this section stands in. Left out, the first.",
+            "examples": ["summary"]
+          },
+          "class": { "$ref": "#/properties/class" },
+          "tiles": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["per_row"],
+            "properties": {
+              "per_row": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 6,
+                "description": "How many KPI tiles stand in one row of this section, in place of the layout's.",
+                "examples": [3]
+              }
+            }
+          },
           "blocks": {
             "type": "array",
             "items": {
@@ -336,6 +379,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "view": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
@@ -351,7 +395,7 @@
           "examples": [400]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         }
       },
@@ -368,6 +412,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
@@ -376,7 +421,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "title": {
@@ -569,6 +614,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
@@ -577,7 +623,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "metrics": {
@@ -687,6 +733,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
@@ -707,7 +754,7 @@
           "examples": [["sales.net_sales", "sales.number_of_orders"]]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "rows": {
@@ -1084,6 +1131,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1091,7 +1139,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "metric": {
@@ -1120,6 +1168,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1127,7 +1176,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "rules": {
@@ -1153,6 +1202,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1160,7 +1210,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "type": {
@@ -1186,6 +1236,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1193,7 +1244,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "text": {
@@ -1216,6 +1267,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1223,7 +1275,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "metric": {
@@ -1246,11 +1298,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "hint": {
           "$ref": "#/properties/hint"
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "count": {
@@ -1395,6 +1448,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1402,7 +1456,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "metric": {
@@ -1425,6 +1479,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1432,7 +1487,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "metric": {
@@ -1455,6 +1510,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1462,7 +1518,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "areas": {
@@ -1483,6 +1539,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1490,7 +1547,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "area": {
@@ -1519,6 +1576,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1526,7 +1584,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "metric": {
@@ -1555,6 +1613,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1562,7 +1621,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "exports": {
@@ -1576,6 +1635,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1583,7 +1643,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "group": {
@@ -1601,6 +1661,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1608,7 +1669,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "search": {
@@ -1632,6 +1693,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1639,7 +1701,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "size": {
@@ -1679,6 +1741,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
@@ -1687,7 +1750,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "points": {
@@ -1985,6 +2048,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
@@ -1993,7 +2057,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "rows": {
@@ -2066,6 +2130,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
@@ -2074,7 +2139,7 @@
           "examples": ["step_chart"]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "lines": {
@@ -2362,6 +2427,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "class": { "$ref": "#/properties/class" },
         "hint": { "$ref": "#/properties/hint" },
         "script": {
           "type": "string",
@@ -2450,7 +2516,7 @@
           ]
         },
         "width": {
-          "enum": ["full", "half", "third"],
+          "enum": ["full", "half", "third", "two_thirds"],
           "default": "full"
         },
         "actions": {

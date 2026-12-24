@@ -365,7 +365,7 @@ function MetricSheet({
           {metric.definition_hidden === true ? (
             <section aria-label="Formula" data-definition-hidden>
               <h3 className="text-meta text-ink-secondary mb-2">Formula</h3>
-              <p data-not-visible className="text-ink-muted">
+              <p data-not-visible data-mb-sealed="" className="text-ink-muted">
                 {NOT_VISIBLE}
               </p>
             </section>
