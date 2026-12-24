@@ -3897,7 +3897,7 @@ const PAGE_DELIVERY_FUNCTIONS = [
   ],
   [
     "assistant_request_answer",
-    ["uuid", "text", "boolean", "uuid", "uuid"],
+    ["uuid", "text", "boolean", "uuid", "uuid", "text[]"],
     true,
     "pg_catalog, pg_temp",
     ["api_rw"],

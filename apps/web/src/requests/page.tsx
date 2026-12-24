@@ -21,11 +21,16 @@ import { changedWords, nameOf, untilWords, vouched } from "./words";
 type Shown = NonNullable<AssistantRequest["shown"]>;
 type Field = Shown["fields"][number];
 type Thing = NonNullable<Shown["thing"]>;
+type Target = Shown["periods"][number];
+type Stored = NonNullable<Shown["record"]>;
 
 const HEADING = "text-meta font-semibold text-ink-secondary";
 
 /** A value as it goes: every digit of a number, and a text's hidden marks written out. */
-function said({ type, name, options, unit }: Field, value: unknown) {
+function said(
+  { type, name, options, unit }: Omit<Field, "value" | "from">,
+  value: unknown,
+) {
   if (type === "number" && typeof value === "string" && isDecimal(value))
     return `${exact(value)}${unit === null ? "" : ` ${spelled(unit)}`}`;
   if (type === "date" && typeof value === "string" && value !== "")
@@ -60,6 +65,95 @@ function Becomes({ from, to }: { from?: ReactNode; to: ReactNode }) {
   );
 }
 
+/** Both ends of a period, or the one day it is, and the length it is set for. */
+function periodWords(from: string, to: string | null, grain: string | null) {
+  const first = calendarDate(from);
+  const last = to === null ? first : calendarDate(to);
+  return `${first === last ? first : `${first} to ${last}`}${grain === null || grain === "day" ? "" : ` (${spelled(grain)})`}`;
+}
+const metricWords = (metric: string) => spelled(readable(metric));
+
+/** Where a record on a metric is: the metric, the period and what narrows it. */
+const placeRows = ({
+  metric,
+  from,
+  to,
+  grain,
+  narrow,
+}: Pick<
+  Stored,
+  "metric" | "from" | "to" | "grain" | "narrow"
+>): ResultRow[] => [
+  ...(metric === null
+    ? []
+    : [["Metric", metricWords(metric), metric] as const]),
+  ...(from === null ? [] : [["Period", periodWords(from, to, grain)] as const]),
+  ...narrow.map(
+    ({ dimension, label, value }) =>
+      [
+        spelled(label),
+        <Said key={dimension} text={spelled(value)} />,
+        dimension,
+      ] as const,
+  ),
+];
+
+/** Each target that is set or taken away: its metric, its whole period, what narrows it. */
+function Targets({ targets }: { targets: readonly Target[] }) {
+  return (
+    targets.length > 0 && (
+      <dl className="border-t border-border">
+        {targets.map(
+          (
+            { metric, from, to, grain, narrow, old, new: next, backfill },
+            at,
+          ) => (
+            <div
+              key={String(at)}
+              data-request-target
+              className="flex justify-between gap-4 border-b border-border py-2"
+            >
+              <dt className="min-w-0 break-words" title={metric}>
+                {metricWords(metric)}
+                <span className="block text-meta text-ink-secondary">
+                  {periodWords(from, to, grain)}
+                </span>
+                {narrow.map(({ dimension, label, value }) => (
+                  <span
+                    key={dimension}
+                    title={dimension}
+                    className="block text-meta text-ink-secondary"
+                  >
+                    {spelled(label)}: <bdi>{spelled(value)}</bdi>
+                  </span>
+                ))}
+              </dt>
+              <dd className="max-w-1/2 shrink-0 text-right break-words tabular-nums">
+                <Becomes
+                  from={old === null ? undefined : exact(old)}
+                  to={next === null ? "Hidden" : exact(next)}
+                />
+                {backfill && (
+                  <span className="block text-meta font-medium text-warning">
+                    Fills a closed period.
+                  </span>
+                )}
+              </dd>
+            </div>
+          ),
+        )}
+      </dl>
+    )
+  );
+}
+
+/** The value of a single target, which its own line says already. */
+const saidByTarget = ({ name, value }: Field, periods: readonly Target[]) =>
+  name === "value" &&
+  periods.length === 1 &&
+  periods[0]?.change === "set" &&
+  periods[0].new === value;
+
 /** What an approval changes, each value from what it is now to what it becomes. */
 function becoming(
   { fields, periods, metric, goes_to }: Shown,
@@ -70,43 +164,30 @@ function becoming(
     (name) => open?.label.endsWith(name) !== true,
   );
   return [
-    ...(metric === null
-      ? []
-      : [["Metric", spelled(readable(metric)), metric] as const]),
-    ...fields.map(
-      (field) =>
-        [
-          sentence(field.name),
-          <Becomes
-            key={field.name}
-            from={
-              field.from === undefined
-                ? undefined
-                : nothing(field.from)
-                  ? "empty"
-                  : said(field, field.from)
-            }
-            to={nothing(field.value) ? "empty" : said(field, field.value)}
-          />,
-          field.name,
-        ] as const,
-    ),
-    ...periods.map(
-      (target, at) =>
-        [
-          `${readable(target.metric)}, ${calendarDate(target.from, target.grain === "month" || target.grain === "quarter" || target.grain === "year" ? target.grain : "day")}${Object.values(
-            target.narrow,
-          )
-            .map((value) => `, ${spelled(value)}`)
-            .join("")}`,
-          <Becomes
-            key={String(at)}
-            from={target.old === null ? undefined : exact(target.old)}
-            to={target.new === null ? "Hidden" : exact(target.new)}
-          />,
-          target.metric,
-        ] as const,
-    ),
+    // A record that holds no target says where it is put. A target is a line of its own.
+    ...(periods.length === 0
+      ? placeRows({ metric, from: null, to: null, grain: null, narrow: [] })
+      : periods.filter(({ change }) => change === "attach").flatMap(placeRows)),
+    ...fields
+      .filter((field) => !saidByTarget(field, periods))
+      .map(
+        (field) =>
+          [
+            sentence(field.name),
+            <Becomes
+              key={field.name}
+              from={
+                field.from === undefined
+                  ? undefined
+                  : nothing(field.from)
+                    ? "empty"
+                    : said(field, field.from)
+              }
+              to={nothing(field.value) ? "empty" : said(field, field.value)}
+            />,
+            field.name,
+          ] as const,
+      ),
     ...(services.length === 0
       ? []
       : [["Goes to", new Intl.ListFormat("en-GB").format(services)] as const]),
@@ -192,7 +273,10 @@ function Open({
   );
 }
 
-/** What was typed by the assistant: plain text of its own, under who wrote it. */
+/**
+ * What was typed by the assistant: plain text of its own, under who wrote it. A text it
+ * takes the place of stands under it, and not as the assistant's.
+ */
 function Written({
   texts,
   asker,
@@ -202,19 +286,92 @@ function Written({
   asker: string;
   word: string | undefined;
 }) {
-  return texts.map(({ name, text }) => (
-    <section
-      key={name}
-      data-request-written={name}
-      className="flex flex-col gap-1 rounded-control bg-sunken px-3 py-2.5"
-    >
-      <h2 className={HEADING}>
-        {sentence(name)}
-        {word !== undefined && ` on the ${word}`}, written by <bdi>{asker}</bdi>
-      </h2>
-      <LongText text={spelled(text, true)} />
-    </section>
+  const on = word === undefined ? "" : ` on the ${word}`;
+  return texts.map(({ name, text, from }) => (
+    <div key={name} className="flex flex-col gap-2">
+      <section
+        data-request-written={name}
+        className="flex flex-col gap-1 rounded-control bg-sunken px-3 py-2.5"
+      >
+        <h2 className={HEADING}>
+          {spelled(sentence(name))}
+          {on}, {text === "" ? "emptied" : "written"} by <bdi>{asker}</bdi>
+        </h2>
+        {text === "" ? (
+          <p className="text-ink-secondary">Empty</p>
+        ) : (
+          <LongText text={spelled(text, true)} />
+        )}
+      </section>
+      {from !== undefined && (
+        <section
+          data-request-before={name}
+          className="flex flex-col gap-1 px-3 py-1"
+        >
+          <h2 className={HEADING}>
+            {spelled(sentence(name))}
+            {on} now
+          </h2>
+          <LongText text={spelled(from, true)} />
+        </section>
+      )}
+    </div>
   ));
+}
+
+/** A text this short stands on a line, as any other value does. */
+const ON_A_LINE = 60;
+/** The record that is changed or hidden, as it is now: where it is and what it holds. */
+function TheRecord({ record }: { record: Stored }) {
+  const { word, key, name, fields } = record;
+  const long = ({ type, value }: Stored["fields"][number]) =>
+    type === "text" &&
+    typeof value === "string" &&
+    (value.length > ON_A_LINE || value.includes("\n"));
+  const texts = fields.filter(long);
+  return (
+    <Part heading={`The ${word}`}>
+      <ResultRows
+        rows={[
+          ...(key === null
+            ? []
+            : [
+                [
+                  "On",
+                  <RowName
+                    key="key"
+                    name={name ?? undefined}
+                    entityKey={key}
+                  />,
+                ] as const,
+              ]),
+          ...placeRows(record),
+          ...fields
+            .filter((field) => !long(field))
+            .map(
+              (field) =>
+                [
+                  spelled(sentence(field.name)),
+                  <Said key={field.name} text={said(field, field.value)} />,
+                  field.name,
+                ] as const,
+            ),
+        ]}
+      />
+      {texts.map(({ name: field, value }) => (
+        <div
+          key={field}
+          data-request-held={field}
+          className="flex flex-col gap-1"
+        >
+          <h3 className="text-ink-secondary">{spelled(sentence(field))}</h3>
+          <LongText
+            text={spelled(typeof value === "string" ? value : "", true)}
+          />
+        </div>
+      ))}
+    </Part>
+  );
 }
 
 /** Longer than this, or on more lines, it is folded, and says so. */
@@ -247,7 +404,7 @@ function LongText({ text }: { text: string }) {
 }
 
 const DELETES = {
-  delete: "This deletes it for good.",
+  delete: "This deletes it.",
   hide: "This hides the record.",
 } as const;
 
@@ -292,7 +449,7 @@ function Waits({
           {now !== undefined && (
             <button
               type="button"
-              className="mb-button primary max-sm:flex-1"
+              className={`mb-button ${now.deletes === "delete" ? "destructive" : "primary"} max-sm:flex-1`}
               disabled={pending}
               onClick={() => {
                 onAnswer({ approve: now.digest });
@@ -325,11 +482,19 @@ function Waits({
             <p className="font-semibold">{DELETES[now.deletes]}</p>
           )}
           <ResultRows rows={becoming(now, open)} />
+          <Targets
+            targets={now.periods.filter(({ change }) => change !== "attach")}
+          />
         </Part>
       )}
       {now !== undefined && (
-        <Written texts={now.texts} asker={asker} word={thing?.word} />
+        <Written
+          texts={now.texts}
+          asker={asker}
+          word={now.record?.word ?? thing?.word}
+        />
       )}
+      {now?.record != null && <TheRecord record={now.record} />}
       {(named || about.length > 0 || (thing === null && open !== null)) && (
         <Part
           heading={thing === null ? "Where it is" : `The ${thing.word}`}

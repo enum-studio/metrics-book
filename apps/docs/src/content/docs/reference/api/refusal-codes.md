@@ -85,6 +85,7 @@ An ambiguous name lists only visible candidates.
 | `assistants.answer_late` | 503 | The service has not answered an assistant's `look` yet. It only reads, so try again in a minute. |
 | `assistants.choice_refused` | 400 | Read what the connection may be given with `GET /api/v1/me/connections`, and send one of those levels for one of those apps. |
 | `assistants.press_required` | 403 | Only the person continues a send, in their own browser. Ask them to open Sent. |
+| `assistants.record_unreadable` | 403 | The person cannot read the record, so they could not judge a change to it. Ask an administrator for the right to read it. |
 | `assistants.request_answered` | 409 | The request does not wait any more. Read it with `GET /api/v1/requests/{id}`. |
 | `assistants.request_changed` | 409 | What it does is not what the page showed, so nothing was sent. Read it again and show the person what it says. |
 | `assistants.requests_open` | 429 | Too many requests wait for this person. Ask them to answer some under Alerts, then ask again. |

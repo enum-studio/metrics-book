@@ -16,15 +16,33 @@ import type { PressFacts } from "./actions.js";
 const column = shownRow.shape.columns.element;
 export type SeenColumn = z.infer<typeof column>;
 const json = z.json();
+const narrow = z.record(z.string(), z.string()).default({});
+/** One period of a metric that a change is about, and what it comes to there. */
 const period = z.object({
   metric: z.string(),
   from: z.string(),
   to: z.string(),
-  grain: z.string(),
-  narrow: z.record(z.string(), z.string()),
+  grain: z.string().nullable(),
+  narrow,
+  /**
+   * `set` puts a target there, `hide` takes away one at another grain, and `attach`
+   * writes a record there that holds no target.
+   */
+  change: z.enum(["set", "hide", "attach"]),
   old: z.string().nullable(),
-  /** Null where a target at another grain is hidden. */
   new: z.string().nullable(),
+  /** The period is closed, and the change fills it. */
+  backfill: z.boolean(),
+});
+type Period = z.infer<typeof period>;
+/** What a stored record is attached to, as the person may read it now. */
+export const attached = z.object({
+  key: z.string().nullable().default(null),
+  metric: z.string().nullable().default(null),
+  from: z.string().nullable().default(null),
+  to: z.string().nullable().default(null),
+  attach_grain: z.string().nullable().default(null),
+  narrow,
 });
 
 /** All of it that may be another one a moment later. */
@@ -38,18 +56,29 @@ export const seen = z.object({
   leaving: z.array(z.string()),
   /** What each number counts, by field. */
   units: z.record(z.string(), z.string()),
+  /** The press is confirmed as a delete is: it says so, or may call one. */
+  deletes: z.boolean(),
   /** The record it changes, as it is now, and the version the change makes. */
   record: z
     .object({
       id: z.string().nullable(),
       version: z.number(),
       held: z.record(z.string(), json),
+      /** Null for a record that is not there yet. */
+      about: attached
+        .extend({ name: shownRow.shape.name.unwrap().nullable() })
+        .nullable(),
     })
     .nullable(),
-  /** Each target of a batch, with what it holds now. */
+  /** Each period it is about, one for a single record on a metric. */
   periods: z.array(period),
+  /** What the project calls the dimensions that narrow them, by metric and key. */
+  dimensions: z.record(z.string(), z.string()),
 });
 export type Seen = z.infer<typeof seen>;
+/** Where `dimensions` holds the word for a key that narrows something on this metric. */
+export const dimensionOf = (metric: string | null, key: string) =>
+  `${metric ?? ""} ${key}`;
 
 export const definitionOf = ({
   action,
@@ -59,66 +88,83 @@ export const definitionOf = ({
     .update(JSON.stringify([action, binding]))
     .digest("hex");
 
-const wrote = z.object({
-  result: z.object({ id: z.string(), version: z.number() }),
+const target = z.object({
+  attach_metric: z.string(),
+  attach_from: z.string(),
+  attach_to: z.string().optional(),
+  attach_grain: z.string().optional(),
+  narrow,
 });
-const plainWrote = wrote.shape.result;
+const changed = target.extend({
+  old: z.string().nullable(),
+  new: z.string(),
+  backfill: z.boolean().default(false),
+});
+const wrote = z.object({ id: z.string(), version: z.number() });
 const batch = z.object({
-  changes: z.array(
-    z.object({
-      attach_metric: z.string(),
-      attach_from: z.string(),
-      attach_to: z.string(),
-      attach_grain: z.string(),
-      narrow: z.record(z.string(), z.string()).optional(),
-      old: z.string().nullable(),
-      new: z.string(),
-    }),
-  ),
-  replaced: z.array(
-    z.object({
-      attach_metric: z.string(),
-      attach_from: z.string(),
-      attach_to: z.string(),
-      attach_grain: z.string(),
-      narrow: z.record(z.string(), z.string()).optional(),
-      value: z.string(),
-    }),
-  ),
+  changes: z.array(changed),
+  replaced: z.array(target.extend({ value: z.string() })),
 });
-/** What a write to our records made, or would have made, of one record or of a batch. */
-export function writtenOf(written: unknown): {
+const at = (
+  each: z.infer<typeof target>,
+  comes: Pick<Period, "change" | "old" | "new"> & { backfill?: boolean },
+): Period => ({
+  metric: each.attach_metric,
+  from: each.attach_from,
+  to: each.attach_to ?? each.attach_from,
+  grain: each.attach_grain ?? null,
+  narrow: each.narrow,
+  backfill: false,
+  ...comes,
+});
+const setTo = ({ backfill, ...each }: z.infer<typeof changed>): Period =>
+  at(each, { change: "set", old: each.old, new: each.new, backfill });
+
+/**
+ * What a write to our records made, or would have made, of one record or of a batch. A
+ * single one on a metric says its period as a batch does: from the write, else from what
+ * was sent, where `value` is what a target is set to.
+ */
+export function writtenOf(
+  written: unknown,
+  sent: Readonly<Record<string, unknown>>,
+): {
   record: { id: string; version: number } | null;
-  periods: Seen["periods"];
+  periods: Period[];
 } {
   const many = batch.safeParse(written);
   if (many.success)
     return {
       record: null,
       periods: [
-        ...many.data.changes.map((each) => ({
-          metric: each.attach_metric,
-          from: each.attach_from,
-          to: each.attach_to,
-          grain: each.attach_grain,
-          narrow: each.narrow ?? {},
-          old: each.old,
-          new: each.new,
-        })),
-        ...many.data.replaced.map((each) => ({
-          metric: each.attach_metric,
-          from: each.attach_from,
-          to: each.attach_to,
-          grain: each.attach_grain,
-          narrow: each.narrow ?? {},
-          old: each.value,
-          new: null,
-        })),
+        ...many.data.changes.map(setTo),
+        ...many.data.replaced.map((each) =>
+          at(each, { change: "hide", old: each.value, new: null }),
+        ),
       ],
     };
-  const one =
-    wrote.safeParse(written).data?.result ?? plainWrote.parse(written);
-  return { record: { id: one.id, version: one.version }, periods: [] };
+  const { id, version } = wrote.parse(
+    z.object({ result: z.unknown() }).safeParse(written).data?.result ??
+      written,
+  );
+  const one = changed.safeParse(written);
+  const on = target
+    .extend({ fields: z.object({ value: z.string().optional() }) })
+    .safeParse(sent);
+  return {
+    record: { id, version },
+    periods: one.success
+      ? [setTo(one.data)]
+      : on.success
+        ? [
+            at(on.data, {
+              change: on.data.fields.value === undefined ? "attach" : "set",
+              old: null,
+              new: on.data.fields.value ?? null,
+            }),
+          ]
+        : [],
+  };
 }
 
 /** What was decided on, before anything is written: the same at the press as when shown. */
@@ -126,8 +172,9 @@ export function decidedPart({
   row,
   decidedOn,
   units,
+  confirm,
   ...facts
-}: PressFacts): Omit<Seen, "record" | "periods"> {
+}: PressFacts): Omit<Seen, "record" | "periods" | "dimensions"> {
   const leaving = row?.columns ?? [];
   const names = new Set(leaving.map(({ name }) => name));
   return {
@@ -136,6 +183,7 @@ export function decidedPart({
     columns: [...leaving, ...decidedOn.filter(({ name }) => !names.has(name))],
     leaving: [...names],
     units: { ...units },
+    deletes: confirm !== undefined || facts.action.does === "delete",
   };
 }
 
@@ -242,6 +290,9 @@ export function asWritten(
 
 /** `purchase_order` is "purchase order". */
 const words = (name: string) => name.replaceAll("_", " ");
+/** What a record of ours is, in a word: the name of its type. */
+export const recordWord = ({ target }: CatalogAction): string | null =>
+  "records" in target ? words(target.records) : null;
 /** What the row is, in a word: the app's object, or what the entity's column names. */
 export function thingOf({ target, entity }: CatalogAction): string | null {
   if ("app" in target) return words(target.object);
@@ -250,6 +301,17 @@ export function thingOf({ target, entity }: CatalogAction): string | null {
     entity.slice(entity.lastIndexOf(".") + 1).replace(/_(?:id|key)$/u, ""),
   );
 }
+/** The values that narrow it, each with what the project calls its dimension. */
+export const narrowedBy = (
+  metric: string | null,
+  by: Readonly<Record<string, string>>,
+  { dimensions }: Pick<Seen, "dimensions">,
+) =>
+  Object.entries(by).map(([key, value]) => ({
+    dimension: key,
+    label: dimensions[dimensionOf(metric, key)] ?? columnWords({ name: key }),
+    value,
+  }));
 const columnWords = ({ name, label }: Pick<SeenColumn, "name" | "label">) =>
   label ?? words(name.slice(name.indexOf(".") + 1));
 
@@ -295,6 +357,15 @@ const viewField = z.object({
   /** What stands there now, where our data or the record says it. */
   from: json.optional(),
 });
+const narrowedTo = z.array(
+  z.object({
+    /** The dimension, as the project's files name it. */
+    dimension: z.string(),
+    /** What the project calls it for people. */
+    label: z.string(),
+    value: z.string(),
+  }),
+);
 export const requestStates = [
   "waiting",
   "approved",
@@ -323,16 +394,46 @@ export const requestView = z
       .object({
         /** Send it back as `digest` to approve exactly this. */
         digest: z.string(),
-        /** What it changes to. A text the assistant wrote is in `texts`. */
+        /**
+         * What it changes to. A text the assistant wrote is in `texts`. A value of the
+         * record that the change leaves out is emptied, and is null here.
+         */
         fields: z.array(viewField),
-        texts: z.array(z.object({ name: z.string(), text: z.string() })),
-        /** It deletes, or hides a record. */
+        texts: z.array(
+          z.object({
+            name: z.string(),
+            /** Empty where the change takes the text away. */
+            text: z.string(),
+            /** The text of the record that it takes the place of. */
+            from: z.string().optional(),
+          }),
+        ),
+        /** It deletes, or may, or it hides a record. */
         deletes: z.enum(["delete", "hide"]).nullable(),
         /** Where it goes, by the names a person knows. Empty for our own records. */
         goes_to: z.array(z.string()),
-        periods: z.array(period),
+        /** Each period of a metric it is about. */
+        periods: z.array(period.extend({ narrow: narrowedTo })),
         /** The metric a record is about. */
         metric: z.string().nullable(),
+        /** The record it changes or hides, as it is now. Null for a new one. */
+        record: z
+          .object({
+            /** What it is, such as `note`. */
+            word: z.string(),
+            /** What it is attached to: the key of a row, or a metric and its period. */
+            key: z.string().nullable(),
+            /** What that row is called, where the action's file says how to name it. */
+            name: seen.shape.name,
+            metric: z.string().nullable(),
+            from: z.string().nullable(),
+            to: z.string().nullable(),
+            grain: z.string().nullable(),
+            narrow: narrowedTo,
+            /** What it holds, less the values that are in `fields` and `texts`. */
+            fields: z.array(viewField.omit({ from: true })),
+          })
+          .nullable(),
         thing: z
           .object({
             /** What it is, such as `order`. */

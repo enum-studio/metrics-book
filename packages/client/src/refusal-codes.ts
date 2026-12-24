@@ -165,6 +165,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "assistants.answer_late",
     "assistants.choice_refused",
     "assistants.press_required",
+    "assistants.record_unreadable",
     "assistants.request_answered",
     "assistants.request_changed",
     "assistants.requests_open",

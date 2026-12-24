@@ -15,8 +15,11 @@ import { errorName } from "./action-decision.js";
 import {
   actionKeyDimension,
   inTheClear,
+  namedIn,
+  readRowNames,
   visibleActionRows,
 } from "./action-row-scope.js";
+import type { ShownName } from "./action-row-shown.js";
 import type { ActionAnswer, ForRequest, PressFacts } from "./actions.js";
 import type { ActionStatus } from "./actions-status.js";
 import { openAddress } from "./app-work.js";
@@ -28,9 +31,13 @@ import {
   askerOf,
   askingDoor,
   asWritten,
+  attached,
   changedSince,
   clientOf,
   decidedPart,
+  dimensionOf,
+  narrowedBy,
+  recordWord,
   requestDigest,
   type RequestAnswered,
   type RequestList,
@@ -47,7 +54,13 @@ import { count, unrecorded } from "./counted.js";
 import { constraintOf } from "./pins.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
-import { recordDatasets, type RecordService } from "./records.js";
+import {
+  recordDatasets,
+  recordReadDecisions,
+  type RecordService,
+} from "./records.js";
+import { rowNarrowAllowed, splitBindings } from "./row-scope.js";
+import { createTargetAccess, holdsTargets } from "./target-access.js";
 import { notFound, ServiceError, unavailable } from "./service-error.js";
 
 /*
@@ -85,6 +98,11 @@ type Row = {
   answered_at: Date | null;
   send_id: string | null;
 };
+/** Of a request, what says whom and what it may be named to. */
+type Asked = Pick<
+  Row,
+  "id" | "client_id" | "door" | "action" | "entity_key" | "body" | "shown"
+>;
 /** What a query of one or more requests reads; semgrep refuses SQL built from a variable. */
 const read = (db: Pick<Pool, "query">, person: string, id: string | null) =>
   db
@@ -130,6 +148,21 @@ const answeredBefore = () =>
     },
   );
 
+/** Nobody can judge a change to what they are not shown, so nobody is asked for one. */
+const unreadable = () =>
+  new ServiceError(
+    403,
+    "assistants.record_unreadable",
+    "The person cannot read this record, so they cannot approve a change to it.",
+    undefined,
+    {
+      field: "record_id",
+      rule: "a record that the person who approves it may read",
+      suggestion:
+        "Ask an administrator for the right to read these records, or ask somebody who has it.",
+    },
+  );
+
 /** How a press is confirmed and repeated is for the page, and is made anew there. */
 const OF_THE_PRESS = new Set([
   "press_id",
@@ -141,6 +174,28 @@ const keyOf = (body: Readonly<Record<string, unknown>>): string | null => {
   const key = body.entity_key ?? body.attach_metric;
   return typeof key === "string" ? key : null;
 };
+/** What it goes by when it is listed: also of a stored record, which the body only numbers. */
+const listedAs = (body: Readonly<Record<string, unknown>>, now: Seen) =>
+  keyOf(body) ?? now.record?.about?.key ?? now.record?.about?.metric ?? null;
+/** The metrics it is about, each with what narrows it, as far as that is still kept. */
+function metricsOf({ entity_key, body, shown }: Asked) {
+  const given = z.record(z.string(), z.unknown()).safeParse(body).data ?? {};
+  const items = z.array(attachedTo).safeParse(given.items);
+  if (items.success) return items.data;
+  const one = attachedTo.safeParse(given);
+  if (one.success) return [one.data];
+  const about = seen.safeParse(shown).data?.record?.about;
+  if (about?.metric != null)
+    return [{ attach_metric: about.metric, narrow: about.narrow }];
+  // Over, so its values are gone, and the metric is all that is left of them.
+  return entity_key === null
+    ? []
+    : [{ attach_metric: entity_key, narrow: undefined }];
+}
+const attachedTo = z.object({
+  attach_metric: z.string(),
+  narrow: z.record(z.string(), z.string()).optional(),
+});
 const fieldsOf = (body: Readonly<Record<string, unknown>>) =>
   z
     .record(z.string(), z.json())
@@ -153,7 +208,7 @@ export type AssistantRequestDeps = {
   logger: Logger;
   authorizer: Authorizer;
   catalog: DatasetCatalog;
-  queries?: Pick<QueryService, "queryDataset"> | undefined;
+  queries?: Pick<QueryService, "queryDataset" | "metricReading"> | undefined;
   pages: Pick<PageCatalog, "actions" | "connections" | "record_types">;
   apps: readonly ProjectApp[];
   access: Pick<AssistantAccess, "mayAsk" | "toolOf">;
@@ -184,6 +239,11 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
   const { pool, audit, logger, authorizer, catalog, pages, access } = deps;
   const actions = new Map(pages.actions.map((each) => [each.name, each]));
   const types = new Map(pages.record_types.map((type) => [type.name, type]));
+  const targetAccess = createTargetAccess({
+    pool,
+    authorizer,
+    ...(deps.queries && { queries: deps.queries }),
+  });
   const linkOf = (id: string) => new URL(`/requests/${id}`, deps.baseUrl).href;
 
   type Verb =
@@ -275,26 +335,132 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
       : null;
   }
 
-  /** What the record holds now, where the person may read it. Shown, and never needed. */
-  async function heldNow(
+  /** The record as it stands, as this person reads it: null where they may not. */
+  async function stored(
     person: Principal,
     requestId: string,
+    action: CatalogAction,
     type: string,
     id: string,
-    below: number | null,
-  ): Promise<Seen["record"]> {
-    const { records } = await deps.history(person, type, id, requestId);
+  ): Promise<Pick<NonNullable<Seen["record"]>, "held" | "about"> | null> {
+    let records: Awaited<ReturnType<typeof deps.history>>["records"];
+    try {
+      ({ records } = await deps.history(person, type, id, requestId));
+    } catch (cause) {
+      if (cause instanceof ServiceError && [403, 404].includes(cause.status))
+        return null;
+      throw cause;
+    }
     const newest = records.reduce<(typeof records)[number] | undefined>(
       (latest, each) =>
-        (below === null || each.version < below) &&
-        (latest === undefined || each.version > latest.version)
-          ? each
-          : latest,
+        latest === undefined || each.version > latest.version ? each : latest,
       undefined,
     );
-    return newest === undefined
-      ? null
-      : { id, version: newest.version, held: newest.fields };
+    // A value that narrows it may be withheld from them altogether, and then so is what
+    // the record is about.
+    if (
+      newest === undefined ||
+      newest.masked_fields?.some(
+        ({ field }) =>
+          !Object.hasOwn(newest.narrow, field.replace(/^narrow\./u, "")),
+      ) === true
+    )
+      return null;
+    const about = attached.parse(newest);
+    return {
+      held: newest.fields,
+      about: {
+        ...about,
+        name: await nameOf(person, requestId, action, type, about.key),
+      },
+    };
+  }
+
+  /** What the row of a stored record is called. Its key stands beside it either way. */
+  async function nameOf(
+    person: Principal,
+    requestId: string,
+    action: CatalogAction,
+    type: string,
+    key: string | null,
+  ): Promise<ShownName | null> {
+    const { entity, key: keyDimension } = types.get(type) ?? {};
+    if (
+      key === null ||
+      entity === undefined ||
+      keyDimension === undefined ||
+      deps.queries === undefined ||
+      action.entity_label === undefined
+    )
+      return null;
+    try {
+      const datasets = await recordDatasets(pool, { name: type, entity });
+      const naming = namedIn(datasets, action.entity_label);
+      if (naming === undefined) return null;
+      const names = await readRowNames(
+        pool,
+        deps.queries,
+        person,
+        requestId,
+        { dataset: naming.dataset, keyDimension },
+        [key],
+        naming.label,
+      );
+      return names.get(key) ?? null;
+    } catch (cause) {
+      logger.error("the row of a record was not named", {
+        error: errorName(cause),
+      });
+      return null;
+    }
+  }
+
+  /**
+   * What the catalog calls the dimensions that narrow these. A word less hides nothing:
+   * the dimension's own name stands in its place.
+   */
+  async function dimensionsOf(
+    split: boolean,
+    narrowed: readonly {
+      metric: string | null;
+      narrow: Readonly<Record<string, string>>;
+    }[],
+  ): Promise<Seen["dimensions"]> {
+    const by = narrowed.filter(({ narrow }) => Object.keys(narrow).length > 0);
+    if (by.length === 0) return {};
+    try {
+      const field = new Map<string, string>();
+      for (const metric of new Set(by.map((each) => each.metric))) {
+        const bound = split
+          ? await splitBindings(pool, metric)
+          : new Map<string, Set<string>>();
+        for (const each of by)
+          if (each.metric === metric)
+            for (const key of Object.keys(each.narrow)) {
+              const [one, ...more] = bound.get(key) ?? [];
+              field.set(
+                dimensionOf(metric, key),
+                one !== undefined && more.length === 0 ? one : key,
+              );
+            }
+      }
+      const { rows } = await pool.query<{ id: string; label: string | null }>(
+        "select id,label from catalog_node where kind='dimension' and id=any($1::text[])",
+        [[...new Set(field.values())].map((each) => `dimension:${each}`)],
+      );
+      const labels = new Map(rows.map(({ id, label }) => [id, label]));
+      return Object.fromEntries(
+        [...field].flatMap(([at, each]) => {
+          const label = labels.get(`dimension:${each}`);
+          return label ? [[at, label]] : [];
+        }),
+      );
+    } catch (cause) {
+      logger.error("the dimensions of a request were not named", {
+        error: errorName(cause),
+      });
+      return {};
+    }
   }
 
   /**
@@ -308,13 +474,14 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     body: unknown,
   ): Promise<{ now: Seen; facts: PressFacts }> {
     let facts: PressFacts | undefined;
+    const sent = z.record(z.string(), z.unknown()).parse(body);
     let written: ReturnType<typeof writtenOf> | undefined;
     await deps.press(person, requestId, action.name, body, true, new Date(), {
       decided: (found) => {
         facts = found;
       },
       tried: (found) => {
-        written = writtenOf(found);
+        written = writtenOf(found, sent);
       },
     });
     if (facts === undefined) throw unavailable();
@@ -322,87 +489,276 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     const { target } = action;
     if (written?.record != null) {
       const { id, version } = written.record;
-      const named = z
-        .object({ record_id: z.string() })
-        .safeParse(facts.body).data;
-      // A new record has an id of its own at every try, so none is named.
-      record =
-        version === 1
-          ? { id: null, version, held: {} }
-          : { id, version, held: {} };
+      const named = z.object({ record_id: z.string() }).safeParse(sent).data;
       const before = named?.record_id ?? (version > 1 ? id : undefined);
-      if (before !== undefined && "records" in target)
-        try {
-          const held = await heldNow(
-            person,
-            requestId,
-            target.records,
-            before,
-            named === undefined || before === id ? version : null,
-          );
-          record = { ...record, held: held?.held ?? {} };
-        } catch (cause) {
-          // Whoever may change a record and not read it is shown what it becomes.
-          if (!(cause instanceof ServiceError) || cause.status >= 500)
-            throw cause;
-        }
+      if (before === undefined)
+        // A new record has an id of its own at every try, so none is named.
+        record = { id: null, version, held: {}, about: null };
+      else {
+        const held =
+          "records" in target
+            ? await stored(person, requestId, action, target.records, before)
+            : null;
+        if (held === null) throw unreadable();
+        record = { id, version, ...held };
+      }
     }
+    const periods = written?.periods ?? [];
     return {
-      now: { ...decidedPart(facts), record, periods: written?.periods ?? [] },
+      now: {
+        ...decidedPart(facts),
+        record,
+        periods,
+        dimensions: await dimensionsOf(
+          "records" in target && holdsTargets(types.get(target.records)),
+          [...periods, ...(record?.about ? [record.about] : [])],
+        ),
+      },
       facts,
     };
   }
 
+  type Named = { theirs: boolean; key: string | null };
   /**
-   * Whether the row it is about is this person's to see now, and the key to name it by.
-   * Where nobody can say, it is not. A request on no row of ours is theirs, and one on a
-   * metric is without its name, since that has questions of its own.
+   * Whether what each of these is about is this person's to see now, and the key to name
+   * it by. Where nobody can say, it is not. A request on no row of ours is theirs, and one
+   * on a metric is without a key, since its page names the metric. Everything is asked
+   * once for all of them: once for each entity, and once for each metric.
    */
-  async function rowOf(
+  async function rowsOf(
     person: Principal,
-    action: CatalogAction,
-    key: string | null,
-  ): Promise<{ theirs: boolean; key: string | null }> {
-    const { target } = action;
-    const type: CatalogRecordType | undefined =
-      "records" in target ? types.get(target.records) : undefined;
-    if (key === null || type?.attach !== undefined)
-      return { theirs: true, key: null };
-    const entity = action.entity ?? type?.entity;
-    // No row of ours stands behind it: who may run it may read its key.
-    if (entity === undefined) return { theirs: true, key };
-    try {
-      const datasets = await recordDatasets(pool, {
-        name: action.name,
-        entity,
-      });
-      const dimension =
-        type === undefined
-          ? await actionKeyDimension(pool, entity)
-          : (type.key ?? null);
-      const [rows, clear] = await Promise.all([
-        visibleActionRows(
-          pool,
-          catalog,
-          deps.queries,
-          person,
-          datasets,
-          dimension,
-          [key],
-        ),
-        inTheClear(pool, authorizer, person, [
-          ...new Set([entity, dimension ?? entity]),
-        ]),
-      ]);
-      const theirs = clear && rows.has(key);
-      return { theirs, key: theirs ? key : null };
-    } catch (cause) {
-      logger.error("the row of an assistant's request could not be checked", {
-        error: errorName(cause),
-      });
-      return { theirs: false, key: null };
+    asked: readonly Asked[],
+  ): Promise<Map<string, Named>> {
+    const found = new Map<string, Named>();
+    const byEntity = new Map<string, { row: Asked; action: CatalogAction }[]>();
+    const onMetrics: { row: Asked; type: CatalogRecordType }[] = [];
+    for (const row of asked) {
+      const action = actions.get(row.action);
+      if (action === undefined) {
+        found.set(row.id, { theirs: false, key: null });
+        continue;
+      }
+      const { target } = action;
+      const type = "records" in target ? types.get(target.records) : undefined;
+      // No row of ours stands behind it: who may run it may read its key.
+      const entity = action.entity ?? type?.entity;
+      if (type?.attach !== undefined) onMetrics.push({ row, type });
+      else if (row.entity_key === null || entity === undefined)
+        found.set(row.id, { theirs: true, key: row.entity_key });
+      else {
+        const group = JSON.stringify([entity, type?.name ?? null]);
+        byEntity.set(group, [...(byEntity.get(group) ?? []), { row, action }]);
+      }
     }
+    /** What cannot be answered is a no for all that it was asked for. */
+    const orNone = async (
+      rows: readonly Asked[],
+      work: () => Promise<(row: Asked) => Named>,
+    ) => {
+      let of: (row: Asked) => Named = () => ({ theirs: false, key: null });
+      try {
+        of = await work();
+      } catch (cause) {
+        logger.error("the row of an assistant's request could not be checked", {
+          error: errorName(cause),
+        });
+      }
+      for (const row of rows) found.set(row.id, of(row));
+    };
+    await Promise.all([
+      ...[...byEntity.values()].map((group) =>
+        orNone(
+          group.map(({ row }) => row),
+          () => onRows(person, group),
+        ),
+      ),
+      ...(onMetrics.length === 0
+        ? []
+        : [
+            orNone(
+              onMetrics.map(({ row }) => row),
+              () => onMetric(person, onMetrics),
+            ),
+          ]),
+    ]);
+    return found;
   }
+
+  /** Those of one entity: whether each row is this person's, and its key in the clear. */
+  async function onRows(
+    person: Principal,
+    group: readonly { row: Asked; action: CatalogAction }[],
+  ): Promise<(row: Asked) => Named> {
+    const none = () => ({ theirs: false, key: null });
+    const [first] = group;
+    if (first === undefined) return none;
+    const { action } = first;
+    const { target } = action;
+    const type = "records" in target ? types.get(target.records) : undefined;
+    const entity = action.entity ?? type?.entity;
+    if (entity === undefined) return none;
+    const datasets = await recordDatasets(pool, { name: action.name, entity });
+    const dimension =
+      type === undefined
+        ? await actionKeyDimension(pool, entity)
+        : (type.key ?? null);
+    const keys = new Set(
+      group.flatMap(({ row: { entity_key } }) =>
+        entity_key === null ? [] : [entity_key],
+      ),
+    );
+    const [rows, clear, reads] = await Promise.all([
+      visibleActionRows(
+        pool,
+        catalog,
+        deps.queries,
+        person,
+        datasets,
+        dimension,
+        [...keys],
+      ),
+      inTheClear(pool, authorizer, person, [
+        ...new Set([entity, dimension ?? entity]),
+      ]),
+      type !== undefined && group.some(({ row }) => changesRecord(row))
+        ? recordReadDecisions(pool, authorizer, catalog, person, [
+            { type, datasets },
+          ]).then(({ allowed }) => allowed[0] === true)
+        : true,
+    ]);
+    return (row) => {
+      const { entity_key: key } = row;
+      const theirs =
+        clear &&
+        key !== null &&
+        rows.has(key) &&
+        (reads || !changesRecord(row));
+      return { theirs, key: theirs ? key : null };
+    };
+  }
+
+  /** Those on metrics: the datasets, the row rules, and the value for one that is a target. */
+  async function onMetric(
+    person: Principal,
+    asked: readonly { row: Asked; type: CatalogRecordType }[],
+  ): Promise<(row: Asked) => Named> {
+    const about = new Map(
+      asked.map(({ row, type }) => [row.id, { type, on: metricsOf(row) }]),
+    );
+    const metrics = [
+      ...new Set(
+        [...about.values()].flatMap(({ on }) =>
+          on.map(({ attach_metric }) => attach_metric),
+        ),
+      ),
+    ];
+    const targets = new Set(
+      [...about.values()].flatMap(({ type, on }) =>
+        holdsTargets(type) ? on.map(({ attach_metric }) => attach_metric) : [],
+      ),
+    );
+    const [datasets, valued] = await Promise.all([
+      Promise.all(
+        metrics.map(
+          async (metric) =>
+            [
+              metric,
+              await recordDatasets(
+                pool,
+                // Any type on a metric: its datasets are the metric's own.
+                asked[0]?.type,
+                { metric },
+              ),
+            ] as const,
+        ),
+      ).then((each) => new Map(each)),
+      Promise.all(
+        [...targets].map(
+          async (metric) =>
+            [
+              metric,
+              (await targetAccess(person, metric)).refusal === null,
+            ] as const,
+        ),
+      ).then((each) => new Map(each)),
+    ]);
+    const { decisions } = await recordReadDecisions(
+      pool,
+      authorizer,
+      catalog,
+      person,
+      [...new Set(asked.map(({ type }) => type))].map((type) => ({
+        type,
+        datasets: [...new Set([...datasets.values()].flat())],
+      })),
+    );
+    const allowed = new Set(
+      decisions
+        .filter((each) => each.allowed)
+        .map(({ resource: { kind, id } }) => `${kind}:${id}`),
+    );
+    return (row) => {
+      const { type, on } = about.get(row.id) ?? {};
+      const action = actions.get(row.action);
+      const explains =
+        action !== undefined &&
+        "records" in action.target &&
+        action.target.explanation !== undefined;
+      const theirs =
+        type !== undefined &&
+        on !== undefined &&
+        (!changesRecord(row) || allowed.has(`record_type:${type.name}`)) &&
+        on.every(({ attach_metric, narrow }) => {
+          const held = datasets.get(attach_metric) ?? [];
+          return (
+            held.length > 0 &&
+            held.every((name) => allowed.has(`dataset:${name}`)) &&
+            valued.get(attach_metric) !== false &&
+            // Over, nothing says what narrowed it, and nothing of it is told.
+            (narrow === undefined ||
+              rowNarrowAllowed(catalog, person, held, explains ? {} : narrow))
+          );
+        });
+      return { theirs, key: null };
+    };
+  }
+
+  /** It changes a record that is there, which its person then has to be able to read. */
+  const changesRecord = ({ body }: Asked) =>
+    typeof body === "object" && body !== null && "record_id" in body;
+
+  /**
+   * How these stand with their person now, for a list: which of the four says no, whether
+   * they may be told of it, and its key. The same question is put once.
+   */
+  async function standings(
+    person: Principal,
+    rows: readonly Asked[],
+  ): Promise<Map<string, Named & { by: Refuser | null }>> {
+    const said = new Map<string, Promise<Refuser | null>>();
+    const by = (row: Asked) => {
+      const question = JSON.stringify([row.action, row.client_id, row.door]);
+      const answer =
+        said.get(question) ?? refuser(person, row, actions.get(row.action));
+      said.set(question, answer);
+      return answer;
+    };
+    const [refusers, named] = await Promise.all([
+      Promise.all(rows.map(by)),
+      rowsOf(person, rows),
+    ]);
+    return new Map(
+      rows.map(({ id }, at) => [
+        id,
+        {
+          ...(named.get(id) ?? { theirs: false, key: null }),
+          by: refusers[at] ?? null,
+        },
+      ]),
+    );
+  }
+  const rowOf = async (person: Principal, row: Row): Promise<Named> =>
+    (await rowsOf(person, [row])).get(row.id) ?? { theirs: false, key: null };
 
   /** Its place in the app it goes to, for a person who may open that. */
   async function openOf(
@@ -447,8 +803,18 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     open: null,
   });
 
-  /** Everything the digest names: who asked for what, and all that is shown of it. */
-  const digestOf = (row: Row, asker: AskedBy, now: Seen) =>
+  /**
+   * Everything the digest names: who asked for what, all that a press is held to, and
+   * the page as it is read, so that nothing on it is left out.
+   */
+  const digestOf = (
+    row: Row,
+    asker: AskedBy,
+    now: Seen,
+    page: Pick<RequestView, "label" | "key" | "open"> & {
+      shown: Omit<NonNullable<RequestView["shown"]>, "digest">;
+    },
+  ) =>
     requestDigest(deps.digestKey, {
       id: row.id,
       person: row.person_id,
@@ -458,18 +824,22 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
       action: row.action,
       body: row.body,
       now,
+      page,
     });
 
   function shownOf(
     row: Row,
     action: CatalogAction,
     now: Seen,
-  ): NonNullable<RequestView["shown"]> {
+  ): Omit<NonNullable<RequestView["shown"]>, "digest"> {
     const asked = seen.parse(row.shown);
     const body = z.record(z.string(), z.unknown()).parse(row.body);
     const typed = fieldsOf(body);
     const declared = new Map(action.fields.map((each) => [each.name, each]));
     const isText = (name: string) => declared.get(name)?.type === "text";
+    const { target } = action;
+    const type = "records" in target ? types.get(target.records) : undefined;
+    const explains = "records" in target && target.explanation !== undefined;
     // A column by the name of a field is what stands there now.
     const byField = new Map(
       now.columns.flatMap((each) => {
@@ -481,6 +851,42 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     );
     const beside = new Set([...byField.values()].map(({ name }) => name));
     const held = now.record?.held ?? {};
+    const about = now.record?.about ?? null;
+    // An explanation is a note of its own: the record it closes keeps what it holds.
+    const over: Readonly<Record<string, unknown>> = explains ? {} : held;
+    const empty = (value: unknown) =>
+      value === undefined || value === null || value === "";
+    // A new version holds what is sent and no more. A target alone keeps the rest.
+    const emptied =
+      explains || "hide" in body || holdsTargets(type) || about === null
+        ? []
+        : Object.keys(held).filter(
+            (name) => !Object.hasOwn(typed, name) && !empty(held[name]),
+          );
+    const described = (name: string) => {
+      const field =
+        declared.get(name) ?? type?.fields.find((each) => each.name === name);
+      const unit = declared.get(name)?.unit;
+      return {
+        name,
+        type: field?.type ?? "text",
+        ...(field?.options && { options: field.options }),
+        unit: now.units[name] ?? (typeof unit === "string" ? unit : null),
+      };
+    };
+    const textOf = (name: string) =>
+      typeof over[name] === "string" && over[name] !== ""
+        ? { from: over[name] }
+        : {};
+    const changes: Record<string, unknown> = {
+      ...typed,
+      ...Object.fromEntries(emptied.map((name) => [name, null])),
+      ...(explains && !Object.hasOwn(typed, "status") && { status: "done" }),
+    };
+    /** A text of its own part of the page, and not a line of a table. */
+    const asText = (name: string, value: unknown) =>
+      described(name).type === "text" &&
+      (typeof value === "string" || typeof over[name] === "string");
     const word = thingOf(action);
     const columns = now.columns
       .filter(({ name }) => !beside.has(name))
@@ -494,39 +900,65 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
         };
       });
     return {
-      digest: digestOf(row, askerOf(row.client_id, row.client_name), now),
-      fields: Object.entries(typed)
-        .filter(([name]) => !isText(name))
+      fields: Object.entries(changes)
+        .filter(([name, value]) => !asText(name, value))
         .map(([name, value]) => {
-          const field = declared.get(name);
-          const from = byField.get(name)?.value ?? held[name];
-          const { unit } = field ?? {};
+          const from =
+            byField.get(name)?.value ??
+            (explains && name === "status" ? held[name] : over[name]);
           return {
-            name,
-            type: field?.type ?? "text",
-            ...(field?.options && { options: field.options }),
-            value,
-            unit: now.units[name] ?? (typeof unit === "string" ? unit : null),
-            ...(from !== undefined && { from }),
+            ...described(name),
+            value: z.json().parse(value),
+            ...(from !== undefined && { from: z.json().parse(from) }),
           };
         }),
-      texts: Object.entries(typed).flatMap(([name, value]) =>
-        isText(name) && typeof value === "string" && value !== ""
-          ? [{ name, text: value }]
+      texts: Object.entries(changes).flatMap(([name, value]) =>
+        asText(name, value) && !(empty(value) && empty(over[name]))
+          ? [
+              {
+                name,
+                text: typeof value === "string" ? value : "",
+                ...textOf(name),
+              },
+            ]
           : [],
       ),
-      deletes:
-        "hide" in body ? "hide" : action.does === "delete" ? "delete" : null,
+      deletes: "hide" in body ? "hide" : now.deletes ? "delete" : null,
       goes_to: goesTo(action),
-      periods: now.periods,
+      periods: now.periods.map((each) => ({
+        ...each,
+        narrow: narrowedBy(each.metric, each.narrow, now),
+      })),
       metric:
         typeof body.attach_metric === "string" ? body.attach_metric : null,
+      record:
+        about === null
+          ? null
+          : {
+              word: recordWord(action) ?? "record",
+              key: about.key,
+              name: about.name,
+              metric: about.metric,
+              from: about.from,
+              to: about.to,
+              grain: about.attach_grain,
+              narrow: narrowedBy(about.metric, about.narrow, now),
+              fields: Object.entries(held)
+                .filter(
+                  ([name, value]) =>
+                    !empty(value) &&
+                    !(Object.hasOwn(changes, name) && !explains) &&
+                    !(explains && name === "status"),
+                )
+                .map(([name, value]) => ({ ...described(name), value })),
+            },
       thing:
         word === null || (columns.length === 0 && now.name === null)
           ? null
           : { word, name: now.name, columns },
       changed: changedSince(asked, now),
-      action_changed: asked.definition !== now.definition,
+      action_changed:
+        asked.definition !== now.definition || asked.deletes !== now.deletes,
     };
   }
 
@@ -574,7 +1006,7 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
       const { theirs, key } =
         action === undefined || by === "person"
           ? { theirs: false, key: null }
-          : await rowOf(person, action, row.entity_key);
+          : await rowOf(person, row);
       if (action === undefined || !theirs)
         return { view: { ...withheld(row), state: row.state } };
       return {
@@ -592,8 +1024,14 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     }
     if (by !== null || action === undefined)
       return { view: withheld(row), by: by ?? "file" };
-    // The page, the list and the bell name the same ones.
-    const { theirs, key } = await rowOf(person, action, row.entity_key);
+    // The page, the list and the bell name the same ones. On a metric the press below asks
+    // all that the list does, so it is asked here only where the press says no.
+    const { target } = action;
+    const onMetric =
+      "records" in target && types.get(target.records)?.attach !== undefined;
+    const { theirs, key } = onMetric
+      ? { theirs: true, key: null }
+      : await rowOf(person, row);
     if (!theirs) return { view: withheld(row), by: "person" };
     const base = {
       ...identity(row),
@@ -607,8 +1045,11 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     } catch (cause) {
       if (!(cause instanceof ServiceError)) throw cause;
       // As a press answers it: a row or a right that is not theirs is not there.
-      if (cause.status === 404) return { view: withheld(row), by: "person" };
+      if (cause.status === 404 || cause.code === "assistants.record_unreadable")
+        return { view: withheld(row), by: "person" };
       if (cause.status >= 500 || cause.status === 429) throw cause;
+      if (onMetric && !(await rowOf(person, row)).theirs)
+        return { view: withheld(row), by: "person" };
       return {
         view: {
           ...base,
@@ -617,11 +1058,21 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
         },
       };
     }
+    const open = await openOf(person, action, row.entity_key);
+    const shown = shownOf(row, action, found.now);
     return {
       view: {
         ...base,
-        shown: shownOf(row, action, found.now),
-        open: await openOf(person, action, row.entity_key),
+        shown: {
+          digest: digestOf(row, base.asked_by, found.now, {
+            label: base.label,
+            key,
+            open,
+            shown,
+          }),
+          ...shown,
+        },
+        open,
       },
       now: { action, seen: found.now, facts: found.facts },
     };
@@ -676,18 +1127,20 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
   const answer = async (
     db: Pick<PoolClient, "query">,
     row: Row,
-    approved: boolean,
+    /** What an approval needs switched on for the assistant. Without it, a decline. */
+    approved: { switches: readonly string[] } | null,
     became: { send?: string; record?: string } = {},
   ) => {
     const { rows } = await db
       .query<{ outcome: string }>(
-        "select public.assistant_request_answer($1,$2,$3,$4,$5) as outcome",
+        "select public.assistant_request_answer($1,$2,$3,$4,$5,$6) as outcome",
         [
           row.id,
           row.person_id,
-          approved,
+          approved !== null,
           became.send ?? null,
           became.record ?? null,
+          approved?.switches ?? null,
         ],
       )
       .catch((cause: unknown) => {
@@ -783,7 +1236,7 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
           door,
           action.name,
           action.assistants === "ask" ? "ask" : null,
-          keyOf(body),
+          listedAs(body, now),
           JSON.stringify(body),
           JSON.stringify(now),
           typeof press === "string" ? press : null,
@@ -907,9 +1360,9 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
       "allow",
       "decided",
     );
-    const shown = now.seen;
-    const { record: recordShown, periods, ...decided } = shown;
     const { facts } = now;
+    const { record: recordShown, periods } = now.seen;
+    const decided = decidedPart(facts);
     const became: { send?: string | undefined; settled: boolean } = {
       settled: false,
     };
@@ -923,7 +1376,9 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
           ...(!("records" in now.action.target) && {
             // The request is the press, so whatever is repeated queues one send.
             press_id: row.id,
-            ...(facts.confirm !== undefined && { confirm: facts.confirm }),
+            // Only where the page said that it deletes. Else the press asks, and stops.
+            ...(view.shown.deletes === "delete" &&
+              facts.confirm !== undefined && { confirm: facts.confirm }),
             ...(facts.row !== undefined && { row_digest: facts.row.digest }),
           }),
         },
@@ -936,7 +1391,9 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
           },
           settle: async (client, made) => {
             const written =
-              "written" in made ? writtenOf(made.written) : undefined;
+              "written" in made
+                ? writtenOf(made.written, facts.body)
+                : undefined;
             if (
               written !== undefined &&
               (!same(written.periods, periods) ||
@@ -946,10 +1403,16 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
             )
               throw changedUnder();
             became.send = "send" in made ? made.send : undefined;
-            const outcome = await answer(client, row, true, {
-              ...(became.send !== undefined && { send: became.send }),
-              ...(written?.record && { record: written.record.id }),
-            });
+            const { switches } = access.toolOf(now.action);
+            const outcome = await answer(
+              client,
+              row,
+              { switches },
+              {
+                ...(became.send !== undefined && { send: became.send }),
+                ...(written?.record && { record: written.record.id }),
+              },
+            );
             if (outcome !== "answered") throw answeredBefore();
             became.settled = true;
           },
@@ -1005,7 +1468,7 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
       "allow",
       "decided",
     );
-    const outcome = await answer(pool, row, false);
+    const outcome = await answer(pool, row, null);
     const answered = outcome === "answered";
     await told(
       principal,
@@ -1081,26 +1544,23 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
    */
   async function waiting(person: Principal): Promise<RequestList["requests"]> {
     const rows = await read(pool, person.id, null);
-    const found = await Promise.all(
-      rows.map(async (row) => {
-        const action = actions.get(row.action);
-        if ((await refuser(person, row, action)) !== null || !action) return [];
-        const { theirs, key } = await rowOf(person, action, row.entity_key);
-        if (!theirs) return [];
-        const { about, switches } = access.toolOf(action);
-        return [
-          {
-            id: row.id,
-            label: action.label,
-            key,
-            asked_by: askerOf(row.client_id, row.client_name),
-            expires_at: row.expires_at.toISOString(),
-            in: { name: switches.join(" "), label: about },
-          },
-        ];
-      }),
-    );
-    return found.flat();
+    const standing = await standings(person, rows);
+    return rows.flatMap((row) => {
+      const action = actions.get(row.action);
+      const { by, theirs, key } = standing.get(row.id) ?? {};
+      if (action === undefined || by !== null || theirs !== true) return [];
+      const { about, switches } = access.toolOf(action);
+      return [
+        {
+          id: row.id,
+          label: action.label,
+          key: key ?? null,
+          asked_by: askerOf(row.client_id, row.client_name),
+          expires_at: row.expires_at.toISOString(),
+          in: { name: switches.join(" "), label: about },
+        },
+      ];
+    });
   }
 
   /** Writes down what nobody answered. Its values were cleared as it was found. */
@@ -1135,7 +1595,7 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     approve,
     decline,
     refuser,
-    rowOf,
+    standings,
     /** The person's own page, or for the assistant that asked its outcome and no more. */
     async read(
       principal: Principal,

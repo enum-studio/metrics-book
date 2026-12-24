@@ -107,15 +107,33 @@ GRANT EXECUTE ON FUNCTION public.assistant_request_ask(text,text,text,text,text,
 -- The one lock of an answer. An approval runs it in the transaction that queues the send or
 -- saves the record, and undoes that one unless it says `answered`: so of two presses, or a
 -- press and a decline, one counts. Any other word is how the request stands.
-CREATE FUNCTION public.assistant_request_answer(request uuid,person text,approved boolean,send uuid,record uuid) RETURNS text
+-- An approval of what a connector asked for also needs each of `switches` at `ask` in what
+-- its person chose, held until the approval is in: a choice lowered beside it comes before
+-- or after it. Whoever ends a connection locks the consent, then its choices, then the
+-- request (assistant_request_gone), and whoever changes a choice the consent and then the
+-- choices. So this takes them in that order and never the request first.
+CREATE FUNCTION public.assistant_request_answer(request uuid,person text,approved boolean,send uuid,record uuid,switches text[]) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE held public.assistant_request; observed timestamptz;
+DECLARE held public.assistant_request; observed timestamptz; chosen boolean=true;
 BEGIN
+  -- Who asked and through which door never changes, so it is read before the lock.
+  SELECT * INTO held FROM public.assistant_request r WHERE r.id=request AND r.person_id=person;
+  IF approved AND held.door='assistant' THEN
+    PERFORM FROM public.oauth_consent c WHERE c.user_id=person AND c.client_id=held.client_id
+      ORDER BY c.created_at DESC,c.id FOR SHARE;
+    PERFORM FROM public.assistant_choice a JOIN public.oauth_consent c ON c.id=a.consent_id
+      WHERE c.user_id=person AND c.client_id=held.client_id ORDER BY a.consent_id,a.app FOR SHARE OF a;
+    chosen=coalesce(cardinality(switches),0)>0 AND NOT EXISTS(
+      SELECT FROM unnest(switches) needed(app) WHERE coalesce((
+        SELECT bool_and(a.level='ask') FROM public.assistant_choice a JOIN public.oauth_consent c ON c.id=a.consent_id
+          WHERE c.user_id=person AND c.client_id=held.client_id AND a.app=needed.app),false) IS NOT TRUE);
+  END IF;
   SELECT * INTO held FROM public.assistant_request r WHERE r.id=request AND r.person_id=person FOR UPDATE;
   IF NOT FOUND THEN RETURN 'missing'; END IF;
   observed=clock_timestamp();
   IF held.state<>'waiting' THEN RETURN held.state; END IF;
   IF held.expires_at<=observed THEN RETURN 'expired'; END IF;
+  IF NOT chosen THEN RETURN 'choice'; END IF;
   IF approved AND (send IS NULL)=(record IS NULL) THEN
     -- A batch of records names none of them.
     IF send IS NOT NULL THEN
@@ -138,9 +156,9 @@ BEGIN
   RETURN 'answered';
 END $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.assistant_request_answer(uuid,text,boolean,uuid,uuid) FROM public;
+REVOKE ALL ON FUNCTION public.assistant_request_answer(uuid,text,boolean,uuid,uuid,text[]) FROM public;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.assistant_request_answer(uuid,text,boolean,uuid,uuid) TO api_rw;
+GRANT EXECUTE ON FUNCTION public.assistant_request_answer(uuid,text,boolean,uuid,uuid,text[]) TO api_rw;
 --> statement-breakpoint
 -- Whoever ends a connection ends what it asked for, in the same transaction and by whichever
 -- way it ended. One that is connected again starts with nothing open.

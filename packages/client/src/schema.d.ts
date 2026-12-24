@@ -3599,17 +3599,51 @@ export interface components {
         goes_to: string[];
         metric: string | null;
         periods: {
+          backfill: boolean;
+          /** @enum {string} */
+          change: "set" | "hide" | "attach";
           from: string;
-          grain: string;
+          grain: string | null;
           metric: string;
           narrow: {
-            [key: string]: string;
-          };
+            dimension: string;
+            label: string;
+            value: string;
+          }[];
           new: string | null;
           old: string | null;
           to: string;
         }[];
+        record: {
+          fields: {
+            name: string;
+            options?: string[];
+            type: string;
+            unit: string | null;
+            value: components["schemas"]["__schema0"];
+          }[];
+          from: string | null;
+          grain: string | null;
+          key: string | null;
+          metric: string | null;
+          name: {
+            dimension: string;
+            hidden: boolean;
+            key_label?: string;
+            /** @constant */
+            not_in_data?: true;
+            text: string | null;
+          } | null;
+          narrow: {
+            dimension: string;
+            label: string;
+            value: string;
+          }[];
+          to: string | null;
+          word: string;
+        } | null;
         texts: {
+          from?: string;
           name: string;
           text: string;
         }[];
@@ -5078,6 +5112,7 @@ export interface components {
         | "assistants.answer_late"
         | "assistants.choice_refused"
         | "assistants.press_required"
+        | "assistants.record_unreadable"
         | "assistants.request_answered"
         | "assistants.request_changed"
         | "assistants.requests_open"

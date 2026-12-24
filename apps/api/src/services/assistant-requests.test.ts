@@ -1,11 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { CatalogAction } from "../access/page-catalog.js";
+import {
+  type CatalogAction,
+  declaredAction,
+  type PageCatalog,
+} from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
 import { createLogger } from "../log.js";
 import type { ShownColumn } from "./action-row-shown.js";
-import type { ForRequest, PressFacts } from "./actions.js";
+import {
+  actionBody,
+  budgetItem,
+  type ForRequest,
+  type PressFacts,
+  sendBody,
+} from "./actions.js";
 import {
   askerOf,
   asWritten,
@@ -219,7 +229,9 @@ function query(text: string, values: unknown[] = []) {
     return Promise.resolve({ rows: [{ status: "done", wrote: true }] });
   return Promise.reject(new Error(`Unexpected query: ${text}`));
 }
-const service = (): AssistantRequests =>
+const service = (
+  other: Partial<Parameters<typeof createAssistantRequests>[0]> = {},
+): AssistantRequests =>
   createAssistantRequests({
     pool: { query } as never,
     audit: {
@@ -246,6 +258,7 @@ const service = (): AssistantRequests =>
     baseUrl: new URL("https://metrics.example.com"),
     most: 20,
     calls: { take: () => Promise.resolve({ allowed: true, retryAfter: 0 }) },
+    ...other,
   });
 const PRESS = {
   entity_key: "PO-1042",
@@ -660,21 +673,586 @@ it("names what changed in the words of the page", () => {
     columns: [],
     leaving: [],
     units: {},
-    record: { id: "1", version: 2, held: { due_date: "2027-01-02" } },
+    deletes: false,
+    record: {
+      id: "1",
+      version: 2,
+      held: { due_date: "2027-01-02" },
+      about: null,
+    },
     periods: [],
+    dimensions: {},
   };
   expect(changedSince(before, before)).toEqual([]);
   expect(
     changedSince(before, {
       ...before,
-      record: { id: "1", version: 3, held: { due_date: "2027-01-05" } },
+      record: {
+        id: "1",
+        version: 3,
+        held: { due_date: "2027-01-05" },
+        about: null,
+      },
     }),
   ).toEqual(["due date"]);
   // Changed in something the person may not read, so nothing can be named.
   expect(
     changedSince(before, {
       ...before,
-      record: { id: "1", version: 3, held: { due_date: "2027-01-02" } },
+      record: {
+        id: "1",
+        version: 3,
+        held: { due_date: "2027-01-02" },
+        about: null,
+      },
     }),
   ).toEqual(["record"]);
+});
+
+describe("the page says all that an approval counts for", () => {
+  const OLD = "The old text of the note.";
+  const NOTE = "22222222-2222-4222-8222-222222222222";
+  const OTHER = "33333333-3333-4333-8333-333333333333";
+  const types = [
+    {
+      name: "note",
+      entity: "orders.order_id",
+      key: "orders.order_id",
+      fields: [
+        { name: "text", type: "text" },
+        { name: "priority", type: "choice", options: ["low", "high"] },
+      ],
+      edit: "role",
+    },
+    {
+      name: "budget",
+      attach: { metrics: "any", date: "period" },
+      fields: [{ name: "value", type: "number" }],
+      edit: "owner",
+      owners_from: ["budget"],
+    },
+    {
+      name: "annotation",
+      attach: { metrics: "any", date: "range", narrow_by: ["orders.country"] },
+      fields: [{ name: "text", type: "text" }],
+      edit: "own",
+    },
+    {
+      name: "follow_up",
+      attach: { metrics: "any", date: "point", narrow_by: [] },
+      fields: [
+        { name: "status", type: "choice", options: ["open", "done"] },
+        { name: "assignee", type: "person" },
+      ],
+      edit: "role",
+    },
+  ] as unknown as PageCatalog["record_types"];
+  const action = (target: object, more: object = {}) =>
+    ({
+      name: "ask_it",
+      label: "Do it",
+      roles: ["buyer"],
+      assistants: "ask",
+      fields: [],
+      target,
+      ...more,
+    }) as unknown as CatalogAction;
+  const text = { name: "text", type: "text" };
+  const onNet = {
+    attach_metric: "net_sales",
+    attach_from: "2027-01-01",
+    attach_to: "2027-01-31",
+  };
+  const change = (over: object = {}) => ({
+    ...onNet,
+    attach_grain: "month",
+    narrow: { country: "DK" },
+    id: OTHER,
+    version: 1,
+    old: null,
+    new: "125.50",
+    change: "new",
+    ...over,
+  });
+  const note = (id: string) => ({
+    version: 1,
+    key: id === NOTE ? "PO-7" : "PO-8",
+    fields: { text: `${OLD} ${id}`, priority: "high" },
+    metric: null,
+    from: null,
+    to: null,
+    attach_grain: null,
+    narrow: {},
+  });
+  const followUp = {
+    ...note(NOTE),
+    key: null,
+    metric: "net_sales",
+    from: "2027-01-05",
+    fields: { status: "open", assignee: "u-1" },
+  };
+
+  type Kind = {
+    action: CatalogAction;
+    body: Record<string, unknown>;
+    /** What a press that writes a record of ours would have written. */
+    written?: unknown;
+    held?: (id: string) => object;
+    confirm?: string;
+    /** By the path in the body: what the page says in its place. */
+    said?: Record<string, (shown: Shown) => unknown>;
+  };
+  type Shown = NonNullable<RequestView["shown"]>;
+  /** Of these the page needs no word of the body itself. */
+  const byRecord = {
+    // An id tells nobody anything. The record itself is there, whole.
+    record_id: (shown: Shown) => shown.record !== null,
+  };
+  const kinds: Record<string, Kind> = {
+    send: {
+      action: action(
+        { connection: "shop", operation: "approve" },
+        { fields: [{ name: "amount", type: "number" }, text] },
+      ),
+      body: { entity_key: "PO-7", fields: { amount: "18000", text: "Go." } },
+    },
+    "send of an app": {
+      action: action(
+        { app: "purchasing", operation: "approve", object: "order" },
+        { fields: [text] },
+      ),
+      body: { entity_key: "PO-7", fields: { text: "Go." } },
+    },
+    handler: {
+      action: action(
+        { connection: "shop", handler: "refund" },
+        {
+          starts_from: "nothing",
+          fields: [
+            { name: "sizes", type: "list", options: ["s", "m"] },
+            { name: "gift", type: "bool" },
+            { name: "day", type: "date" },
+          ],
+        },
+      ),
+      body: { fields: { sizes: ["s", "m"], gift: true, day: "2027-01-08" } },
+    },
+    "handler on several services": {
+      action: action({ connections: ["shop", "mail"], handler: "refund" }),
+      body: { entity_key: "PO-7", fields: {} },
+    },
+    delete: {
+      action: action(
+        { connection: "shop", operation: "drop" },
+        { does: "delete" },
+      ),
+      body: { entity_key: "PO-7", fields: {} },
+      confirm: "c".repeat(64),
+    },
+    "record, new": {
+      action: action({ records: "note" }, { fields: [text] }),
+      body: { entity_key: "PO-7", fields: { text: "New." } },
+      written: { id: OTHER, version: 1 },
+    },
+    "record, edited": {
+      action: action({ records: "note" }, { fields: [text] }),
+      body: { record_id: NOTE, fields: { text: "New." } },
+      written: { id: NOTE, version: 2 },
+      held: note,
+      said: byRecord,
+    },
+    "record, hidden": {
+      action: action({ records: "note" }, { fields: [text] }),
+      body: { record_id: NOTE, hide: true },
+      written: { id: NOTE, version: 2 },
+      held: note,
+      said: { ...byRecord, hide: ({ deletes }) => deletes === "hide" },
+    },
+    target: {
+      action: action(
+        { records: "budget" },
+        { fields: [{ name: "value", type: "number" }] },
+      ),
+      body: {
+        ...onNet,
+        attach_grain: "month",
+        narrow: { country: "DK" },
+        fields: { value: "125.50" },
+      },
+      written: change(),
+    },
+    "batch of targets": {
+      action: action(
+        { records: "budget" },
+        { fields: [{ name: "value", type: "number" }] },
+      ),
+      body: {
+        items: [
+          {
+            ...onNet,
+            attach_grain: "month",
+            narrow: { country: "DK" },
+            fields: { value: "125.50" },
+          },
+        ],
+        backfill: true,
+        replace: true,
+      },
+      written: {
+        changes: [change({ backfill: true })],
+        replaced: [
+          {
+            id: NOTE,
+            ...onNet,
+            attach_to: "2027-12-31",
+            attach_grain: "year",
+            narrow: { country: "DK" },
+            value: "900",
+          },
+        ],
+      },
+      said: {
+        // Each period it fills says so, and each target it takes away is a line.
+        backfill: ({ periods }) => periods.some(({ backfill }) => backfill),
+        replace: ({ periods }) =>
+          periods.some((each) => each.change === "hide" && each.old === "900"),
+      },
+    },
+    annotation: {
+      action: action({ records: "annotation" }, { fields: [text] }),
+      body: {
+        ...onNet,
+        narrow: { "orders.country": "DK" },
+        fields: { text: "A fair in Lyon." },
+      },
+      written: { id: OTHER, version: 1 },
+    },
+    explanation: {
+      action: action(
+        { records: "follow_up", explanation: "annotation" },
+        { fields: [text] },
+      ),
+      body: { record_id: NOTE, fields: { text: "A fair in Lyon." } },
+      written: { id: NOTE, version: 2 },
+      held: () => followUp,
+      said: byRecord,
+    },
+  };
+
+  /** What the assistant asked for, and the page of it as its person reads it. */
+  async function pageOf(kind: Kind) {
+    const all = service({
+      pages: { actions: [kind.action], connections: [], record_types: types },
+      pool: {
+        query: (sql: string, values: unknown[] = []) =>
+          sql.includes("catalog_node") && sql.includes("breakdowns")
+            ? Promise.resolve({
+                rows: [{ key: "country", field: "orders.country" }],
+              })
+            : sql.includes("id,label from catalog_node")
+              ? Promise.resolve({
+                  rows: [
+                    { id: "dimension:orders.country", label: "Ship country" },
+                  ],
+                })
+              : query(sql, values),
+      } as never,
+      press: async (_p, _r, _n, body, dryRun, _a, bound) => {
+        await Promise.resolve();
+        if (!dryRun && kind.confirm !== undefined)
+          expect(body).toMatchObject({ confirm: kind.confirm });
+        bound.decided({
+          action: kind.action,
+          binding: null,
+          body: body as Record<string, unknown>,
+          row: undefined,
+          decidedOn: [],
+          units: {},
+          confirm: kind.confirm,
+        });
+        if (dryRun && kind.written !== undefined) bound.tried?.(kind.written);
+        if (!dryRun)
+          await bound.settle?.(
+            { query } as never,
+            kind.written === undefined
+              ? { send: randomUUID() }
+              : { written: kind.written },
+          );
+        return { status: "dry_run", record: null };
+      },
+      history: (_p, _t, id) =>
+        kind.held === undefined
+          ? Promise.reject(notFound("record_type_not_found"))
+          : (Promise.resolve({ records: [kind.held(id)] }) as never),
+    });
+    const answer = await all.ask(
+      connector,
+      randomUUID(),
+      kind.action,
+      kind.body,
+      new Date(),
+    );
+    const id = answer.request?.id ?? "";
+    // Nobody can say here whose the row is, so its key is not asked about.
+    const kept = table.find((each) => each.id === id);
+    const listed = kept?.entity_key;
+    if (kept !== undefined && kind.held !== undefined) kept.entity_key = null;
+    const view = (await all.read(browser, randomUUID(), id)) as RequestView;
+    if (view.shown === undefined) throw new Error(JSON.stringify(view));
+    return { all, id, view, shown: view.shown, listed };
+  }
+  /** All that a person reads of it: not the digest, and no name of a part. */
+  const read_ = ({ label, key, shown, open }: RequestView) => ({
+    label,
+    key,
+    open,
+    page: { ...shown, digest: undefined },
+  });
+  const leaves = (value: unknown, path = ""): [string, string][] =>
+    typeof value === "object" && value !== null
+      ? Object.entries(value).flatMap(([name, each]) =>
+          leaves(each, path === "" ? name : `${path}.${name}`),
+        )
+      : [[path, String(value)]];
+
+  beforeEach(() => {
+    // The key of a row of ours has questions of its own, which are not asked here.
+    for (const type of types.slice(0, 1))
+      Reflect.deleteProperty(type, "entity");
+  });
+
+  it.each(Object.entries(kinds))(
+    "%s: every value of it is on the page",
+    async (_, kind) => {
+      const { view, shown } = await pageOf(kind);
+      const read = new Set(leaves(read_(view)).map(([, value]) => value));
+      for (const [path, value] of leaves(kind.body)) {
+        const said = kind.said?.[path];
+        if (said !== undefined) expect(said(shown), path).toBe(true);
+        else expect(read, `${path}: ${value}`).toContain(value);
+      }
+    },
+  );
+
+  it("has an entry for every body and every target an action may have", () => {
+    const bodies = [sendBody, ...actionBody.options];
+    for (const [at, schema] of bodies.entries()) {
+      const sent = Object.values(kinds).filter(
+        ({ body }) => schema.safeParse(body).success,
+      );
+      expect(sent, `body ${String(at)}`).not.toEqual([]);
+      const shapes = [
+        Object.keys(schema.shape),
+        ...("items" in schema.shape ? [Object.keys(budgetItem.shape)] : []),
+      ];
+      const names = new Set(
+        sent.flatMap(({ body }) =>
+          leaves(body).flatMap(([path]) => path.split(".")),
+        ),
+      );
+      for (const name of shapes.flat())
+        // How a press is repeated and confirmed is the page's own, and is not kept.
+        if (
+          !["press_id", "confirm", "row_digest", "app_version"].includes(
+            name,
+          ) &&
+          name !== "fields"
+        )
+          expect(names, `body ${String(at)}`).toContain(name);
+    }
+    const targets = declaredAction.shape.target.options.map((schema) =>
+      Object.keys(schema.shape).sort().join(" "),
+    );
+    const had = new Set(
+      Object.values(kinds).map(({ action: { target } }) =>
+        Object.keys(
+          "records" in target ? { explanation: 1, records: 1 } : target,
+        )
+          .sort()
+          .join(" "),
+      ),
+    );
+    for (const each of targets)
+      expect(
+        [...had].some((keys) =>
+          keys.split(" ").every((key) => each.split(" ").includes(key)),
+        ),
+        each,
+      ).toBe(true);
+  });
+
+  const { "record, hidden": hidden, "record, edited": edited } = kinds;
+  const { target, "batch of targets": batch } = kinds;
+  if (!hidden || !edited || !target || !batch) throw new Error("no kind");
+  const differ = async (one: Kind, other: Kind) => {
+    const [a, b] = [await pageOf(one), await pageOf(other)];
+    expect(read_(a.view)).not.toEqual(read_(b.view));
+    return [a, b] as const;
+  };
+
+  it("tells two records apart, and says what is there now under what comes", async () => {
+    const other = { id: OTHER, version: 2 };
+    const [hide] = await differ(hidden, {
+      ...hidden,
+      body: { record_id: OTHER, hide: true },
+      written: other,
+    });
+    expect(hide.shown).toMatchObject({
+      deletes: "hide",
+      record: {
+        word: "note",
+        key: "PO-7",
+        fields: [
+          { name: "text", value: `${OLD} ${NOTE}` },
+          { name: "priority", value: "high" },
+        ],
+      },
+    });
+    // A list can name it, which the id alone could not.
+    expect(hide.listed).toBe("PO-7");
+    const [edit] = await differ(edited, {
+      ...edited,
+      body: { record_id: OTHER, fields: { text: "New." } },
+      written: other,
+    });
+    expect(edit.shown).toMatchObject({
+      texts: [{ name: "text", text: "New.", from: `${OLD} ${NOTE}` }],
+      // A version holds what it is given alone, so what is left out goes.
+      fields: [{ name: "priority", value: null, from: "high" }],
+      record: { key: "PO-7", fields: [] },
+    });
+  });
+
+  it("tells two targets apart by their period and what narrows them, in the project's words", async () => {
+    const [one] = await differ(target, {
+      ...target,
+      body: { ...target.body, narrow: { country: "SE" } },
+      written: change({ narrow: { country: "SE" } }),
+    });
+    expect(one.shown.periods).toEqual([
+      {
+        metric: "net_sales",
+        from: "2027-01-01",
+        to: "2027-01-31",
+        grain: "month",
+        narrow: [{ dimension: "country", label: "Ship country", value: "DK" }],
+        change: "set",
+        old: null,
+        new: "125.50",
+        backfill: false,
+      },
+    ]);
+    await differ(target, {
+      ...target,
+      body: {
+        ...target.body,
+        attach_to: "2027-03-31",
+        attach_grain: "quarter",
+      },
+      written: change({ attach_to: "2027-03-31", attach_grain: "quarter" }),
+    });
+  });
+
+  it("tells a batch that fills a closed period from one that does not", async () => {
+    await differ(batch, {
+      ...batch,
+      written: { changes: [change()], replaced: [] },
+    });
+  });
+
+  it("takes no approval of a page that did not say it deletes", async () => {
+    const quiet: Kind = {
+      action: action({ connection: "shop", handler: "tidy" }),
+      body: { entity_key: "PO-7", fields: {} },
+    };
+    const { all, id, shown } = await pageOf(quiet);
+    expect(shown.deletes).toBeNull();
+    // Deployed anew, the handler may call a DELETE, and the press now has to be confirmed.
+    quiet.confirm = "c".repeat(64);
+    const answer = await all.approve(
+      browser,
+      randomUUID(),
+      id,
+      shown.digest,
+      new Date(),
+    );
+    expect(answer).toMatchObject({
+      answered: false,
+      request: { state: "waiting", shown: { deletes: "delete" } },
+    });
+    expect(
+      (
+        await all.approve(
+          browser,
+          randomUUID(),
+          id,
+          answer.request.shown?.digest ?? "",
+          new Date(),
+        )
+      ).answered,
+    ).toBe(true);
+  });
+
+  it.each([
+    ["not at all", undefined],
+    [
+      "without a value that narrows it",
+      () => ({
+        ...note(NOTE),
+        narrow: {},
+        masked_fields: [{ field: "narrow.country", tag: "pii", mask: "deny" }],
+      }),
+    ],
+  ] as [string, Kind["held"]][])(
+    "a record its person may read %s is not asked for, and one that waits cannot be approved",
+    async (_, held) => {
+      await expect(
+        pageOf({
+          ...hidden,
+          ...(held ? { held } : { held: undefined }),
+        }),
+      ).rejects.toMatchObject({
+        status: 403,
+        code: "assistants.record_unreadable",
+      });
+      expect(table).toEqual([]);
+      const kind = { ...hidden };
+      const { all, id, shown } = await pageOf(kind);
+      kind.held = held;
+      const forced = await all.approve(
+        browser,
+        randomUUID(),
+        id,
+        shown.digest,
+        new Date(),
+      );
+      expect(forced).toMatchObject({
+        answered: false,
+        request: { state: "not_allowed", label: null, key: null, open: null },
+      });
+      expect(forced.request.shown).toBeUndefined();
+      expect(table[0]?.state).toBe("waiting");
+    },
+  );
+
+  it("counts for where it goes and for the link beside it", async () => {
+    const id = await asked();
+    let about = "Purchasing";
+    const all = () =>
+      service({
+        access: {
+          mayAsk: () => Promise.resolve(null),
+          toolOf: () => ({ switches: ["purchasing"], about }),
+        } as never,
+      });
+    const { shown } = (await all().read(browser, "r", id)) as RequestView;
+    about = "Another place";
+    expect(
+      await all().approve(browser, "r", id, shown?.digest ?? "", new Date()),
+    ).toMatchObject({
+      answered: false,
+      request: { shown: { goes_to: ["Another place"] } },
+    });
+    expect(sent).toEqual([]);
+  });
 });

@@ -26,6 +26,7 @@ const SHOWN: Shown = {
   goes_to: ["Purchasing"],
   periods: [],
   metric: null,
+  record: null,
   thing: {
     word: "order",
     name: { dimension: "orders.name", text: "PO-1042", hidden: false },
@@ -215,6 +216,170 @@ it("shows the new state where something changed, and approves only that one", as
   answered(over("declined"));
   await press("Approve");
   expect(posted.at(-1)?.body).toEqual({ digest: "b".repeat(64) });
+});
+
+const rowsOf = (part: Element | null | undefined) =>
+  [...(part?.querySelectorAll("dl > div") ?? [])].map((row) => [
+    text(row.querySelector("dt")),
+    text(row.querySelector("dd")),
+  ]);
+/** The part of the card under this heading. */
+const part = (heading: string) =>
+  [...document.querySelectorAll("[data-request] section")].find(
+    (each) => text(each.querySelector("h2")) === heading,
+  );
+const NOTE = "The supplier confirmed the price and the date by email. ".repeat(
+  20,
+);
+const RECORD: NonNullable<Shown["record"]> = {
+  word: "note",
+  key: "PO-1042",
+  name: { dimension: "orders.name", text: "Linen for spring", hidden: false },
+  metric: null,
+  from: null,
+  to: null,
+  grain: null,
+  narrow: [],
+  fields: [
+    { name: "text", type: "text", value: NOTE, unit: null },
+    { name: "priority", type: "choice", value: "high", unit: null },
+  ],
+};
+const onRecord = (shown: Partial<Shown>): AssistantRequest => ({
+  ...REQUEST,
+  open: null,
+  shown: {
+    ...SHOWN,
+    fields: [],
+    texts: [],
+    goes_to: [],
+    thing: null,
+    ...shown,
+  },
+});
+
+it("shows the record that would be hidden: what it is on and what it holds", async () => {
+  await open(onRecord({ deletes: "hide", record: RECORD }));
+  expect(main()).toContain("This hides the record.");
+  const note = part("The note");
+  expect(rowsOf(note)).toEqual([
+    ["On", expect.stringContaining("Linen for spring")],
+    ["Priority", "high"],
+  ]);
+  expect(rowsOf(note)[0]?.[1]).toContain("PO-1042");
+  const held = note?.querySelector("[data-request-held='text']");
+  expect(text(held)).toContain(NOTE.trim());
+  expect(held?.querySelector("button")?.textContent).toBe("Show all of it");
+});
+
+it("shows the old text under the new one, each folding, and only the new one as the assistant's", async () => {
+  await open(
+    onRecord({
+      texts: [{ name: "text", text: `New. ${NOTE}`, from: `Old. ${NOTE}` }],
+      record: { ...RECORD, fields: [] },
+    }),
+  );
+  const now = document.querySelector("[data-request-written='text']");
+  const before = document.querySelector("[data-request-before='text']");
+  expect(text(now?.querySelector("h2"))).toBe(
+    "Text on the note, written by Claude",
+  );
+  expect(text(now)).toContain("New. The supplier");
+  expect(text(before?.querySelector("h2"))).toBe("Text on the note now");
+  expect(text(before)).toContain("Old. The supplier");
+  expect(text(before)).not.toContain("Claude");
+  for (const each of [now, before])
+    expect(each?.querySelector("button")?.textContent).toBe("Show all of it");
+});
+
+it("says where a value or a text of the record goes away", async () => {
+  await open(
+    onRecord({
+      fields: [
+        {
+          name: "priority",
+          type: "choice",
+          options: ["low", "high"],
+          value: null,
+          unit: null,
+          from: "high",
+        },
+      ],
+      texts: [{ name: "text", text: "", from: "Old." }],
+      record: { ...RECORD, fields: [] },
+    }),
+  );
+  expect(rowsOf(part("If you approve"))).toEqual([["Priority", "Highempty"]]);
+  expect(main()).toContain("Text on the note, emptied by ClaudeEmpty");
+  expect(main()).toContain("Text on the note nowOld.");
+});
+
+const TARGET: Shown["periods"][number] = {
+  metric: "net_sales",
+  from: "2027-01-01",
+  to: "2027-01-31",
+  grain: "month",
+  narrow: [{ dimension: "country", label: "Ship country", value: "DK" }],
+  change: "set",
+  old: "100",
+  new: "125.50",
+  backfill: false,
+};
+it("says each target with both ends of its period, what narrows it and what it fills", async () => {
+  const one = "Net sales1 Jan 2027 to 31 Jan 2027 (month)Ship country: DK";
+  await open(
+    onRecord({
+      metric: "net_sales",
+      fields: [{ name: "value", type: "number", value: "125.50", unit: null }],
+      periods: [TARGET],
+    }),
+  );
+  expect(rowsOf(part("If you approve"))).toEqual([[one, "100125.5"]]);
+  close();
+  await open(
+    onRecord({
+      periods: [
+        { ...TARGET, old: null, backfill: true },
+        {
+          ...TARGET,
+          change: "hide",
+          grain: "year",
+          to: "2027-12-31",
+          new: null,
+        },
+      ],
+    }),
+  );
+  expect(rowsOf(part("If you approve"))).toEqual([
+    [one, "125.5Fills a closed period."],
+    ["Net sales1 Jan 2027 to 31 Dec 2027 (year)Ship country: DK", "100Hidden"],
+  ]);
+});
+
+it("says where a new record on a metric is put", async () => {
+  await open(
+    onRecord({
+      metric: "net_sales",
+      texts: [{ name: "text", text: "A fair in Lyon." }],
+      periods: [
+        { ...TARGET, change: "attach", grain: null, old: null, new: null },
+      ],
+    }),
+  );
+  expect(rowsOf(part("If you approve"))).toEqual([
+    ["Metric", "Net sales"],
+    ["Period", "1 Jan 2027 to 31 Jan 2027"],
+    ["Ship country", "DK"],
+  ]);
+});
+
+it("says that it deletes, and Approve looks like it", async () => {
+  await open();
+  expect(button("Approve")?.className).toContain("primary");
+  close();
+  await open({ ...REQUEST, shown: { ...SHOWN, deletes: "delete" } });
+  expect(main()).toContain("This deletes it.");
+  expect(button("Approve")?.className).toContain("destructive");
 });
 
 it("declines, and says that nothing was changed", async () => {

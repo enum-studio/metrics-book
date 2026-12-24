@@ -344,6 +344,7 @@ export const SERVICE_CODES = [
   "assistants.answer_late",
   "assistants.choice_refused",
   "assistants.press_required",
+  "assistants.record_unreadable",
   "assistants.request_answered",
   "assistants.request_changed",
   "assistants.requests_open",

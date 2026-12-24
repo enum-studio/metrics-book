@@ -13,7 +13,7 @@ DROP TRIGGER assistant_request_gone ON public.oauth_consent;
 --> statement-breakpoint
 DROP FUNCTION public.assistant_request_gone();
 --> statement-breakpoint
-DROP FUNCTION public.assistant_request_answer(uuid,text,boolean,uuid,uuid);
+DROP FUNCTION public.assistant_request_answer(uuid,text,boolean,uuid,uuid,text[]);
 --> statement-breakpoint
 DROP FUNCTION public.assistant_request_ask(text,text,text,text,text,text,jsonb,jsonb,uuid,uuid,interval,integer);
 --> statement-breakpoint

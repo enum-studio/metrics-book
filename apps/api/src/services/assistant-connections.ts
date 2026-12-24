@@ -80,7 +80,7 @@ export function createAssistantConnections(deps: {
     paths: readonly string[],
   ) => Promise<ReadonlySet<string>>;
   /** Who may still do what was asked for, and whether its row may be named to them. */
-  requests: Pick<AssistantRequests, "rowOf" | "refuser">;
+  requests: Pick<AssistantRequests, "standings">;
   logger: Logger;
 }) {
   const { pool, access } = deps;
@@ -120,8 +120,8 @@ export function createAssistantConnections(deps: {
 
   /**
    * What these requests asked for, in the project's words, with the key of the row: only
-   * those the person may still do, on a row they may still see. The rest say no more than
-   * a tool that is withheld from them.
+   * those whose page would still open for them. The rest say no more than a tool that is
+   * withheld from them.
    */
   async function askedFor(
     principal: Principal,
@@ -134,29 +134,25 @@ export function createAssistantConnections(deps: {
       client_id: string;
       door: "assistant" | "cli" | "api";
       entity_key: string | null;
+      body: unknown;
+      shown: unknown;
       state: NonNullable<Did["request"]>["state"];
     }>(
-      `select id,action,client_id,door,entity_key,
+      `select id,action,client_id,door,entity_key,body,shown,
           case when state='waiting' and expires_at<=clock_timestamp() then 'expired' else state end as state
         from public.assistant_request where person_id=$1 and id::text=any($2)`,
       [principal.id, ids],
     );
-    const found = await Promise.all(
-      rows.map(async (row) => {
+    const standing = await deps.requests.standings(principal, rows);
+    return new Map(
+      rows.flatMap((row) => {
         const action = declared.get(row.action);
-        if (
-          action === undefined ||
-          (await deps.requests.refuser(principal, row, action)) === "person"
-        )
-          return [];
+        const { by, theirs, key } = standing.get(row.id) ?? {};
+        // One that waits is closed by any no, and one that is over by the person's own.
+        const closed = row.state === "waiting" ? by !== null : by === "person";
+        if (action === undefined || closed || theirs !== true) return [];
         const { label } = action;
-        const { theirs, key } = await deps.requests.rowOf(
-          principal,
-          action,
-          row.entity_key,
-        );
-        if (!theirs) return [];
-        const what = `Asked to ${label.charAt(0).toLowerCase()}${label.slice(1)}${key === null ? "" : ` ${plain(key)}`}`;
+        const what = `Asked to ${label.charAt(0).toLowerCase()}${label.slice(1)}${key == null ? "" : ` ${plain(key)}`}`;
         return [
           [
             row.id,
@@ -165,7 +161,6 @@ export function createAssistantConnections(deps: {
         ];
       }),
     );
-    return new Map(found.flat());
   }
 
   async function did(

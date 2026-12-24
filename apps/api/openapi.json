@@ -1245,23 +1245,40 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "backfill": {
+                      "type": "boolean"
+                    },
+                    "change": {
+                      "enum": ["set", "hide", "attach"],
+                      "type": "string"
+                    },
                     "from": {
                       "type": "string"
                     },
                     "grain": {
-                      "type": "string"
+                      "type": ["string", "null"]
                     },
                     "metric": {
                       "type": "string"
                     },
                     "narrow": {
-                      "additionalProperties": {
-                        "type": "string"
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "dimension": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["dimension", "label", "value"],
+                        "type": "object"
                       },
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                      "type": "array"
                     },
                     "new": {
                       "type": ["string", "null"]
@@ -1279,17 +1296,141 @@
                     "to",
                     "grain",
                     "narrow",
+                    "change",
                     "old",
-                    "new"
+                    "new",
+                    "backfill"
                   ],
                   "type": "object"
                 },
                 "type": "array"
               },
+              "record": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "fields": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "options": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "type": {
+                              "type": "string"
+                            },
+                            "unit": {
+                              "type": ["string", "null"]
+                            },
+                            "value": {
+                              "$ref": "#/components/schemas/__schema0"
+                            }
+                          },
+                          "required": ["name", "type", "value", "unit"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "from": {
+                        "type": ["string", "null"]
+                      },
+                      "grain": {
+                        "type": ["string", "null"]
+                      },
+                      "key": {
+                        "type": ["string", "null"]
+                      },
+                      "metric": {
+                        "type": ["string", "null"]
+                      },
+                      "name": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "dimension": {
+                                "type": "string"
+                              },
+                              "hidden": {
+                                "type": "boolean"
+                              },
+                              "key_label": {
+                                "type": "string"
+                              },
+                              "not_in_data": {
+                                "const": true,
+                                "type": "boolean"
+                              },
+                              "text": {
+                                "type": ["string", "null"]
+                              }
+                            },
+                            "required": ["dimension", "text", "hidden"],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "narrow": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "dimension": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["dimension", "label", "value"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "to": {
+                        "type": ["string", "null"]
+                      },
+                      "word": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "word",
+                      "key",
+                      "name",
+                      "metric",
+                      "from",
+                      "to",
+                      "grain",
+                      "narrow",
+                      "fields"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "texts": {
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "from": {
+                      "type": "string"
+                    },
                     "name": {
                       "type": "string"
                     },
@@ -1389,6 +1530,7 @@
               "goes_to",
               "periods",
               "metric",
+              "record",
               "thing",
               "changed",
               "action_changed"
@@ -6606,6 +6748,7 @@
               "assistants.answer_late",
               "assistants.choice_refused",
               "assistants.press_required",
+              "assistants.record_unreadable",
               "assistants.request_answered",
               "assistants.request_changed",
               "assistants.requests_open",

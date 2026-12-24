@@ -43,10 +43,10 @@ beforeEach(() => {
   rights = () => Promise.resolve();
   open = ["sales", "margin"];
   pageRights = () => Promise.resolve();
-  askable = true;
+  said = null;
 });
 /** Whether the person may still do what was asked for. */
-let askable = true;
+let said: "person" | "file" | "ceiling" | "choice" | null = null;
 let offered: () => Promise<Switch[]> = () =>
   Promise.resolve([{ name: "purchasing", label: "Purchasing", asks: true }]);
 const service = createAssistantConnections({
@@ -89,12 +89,19 @@ const service = createAssistantConnections({
     ] as PageCatalog["actions"],
   } as PageCatalog,
   requests: {
-    refuser: () => Promise.resolve(askable ? null : "person"),
-    rowOf: (_, __, key) =>
-      Promise.resolve({
-        theirs: key !== "PO-9",
-        key: key === "PO-9" ? null : key,
-      }),
+    standings: (_, rows) =>
+      Promise.resolve(
+        new Map(
+          rows.map(({ id, entity_key: key }) => [
+            id,
+            {
+              by: said,
+              theirs: key !== "PO-9",
+              key: key === "PO-9" ? null : key,
+            },
+          ]),
+        ),
+      ),
   },
   openPages: async (_, paths) => {
     await pageRights();
@@ -360,11 +367,20 @@ it("tells what it asked for and how that stands, only of a row the person may se
     ],
   ];
   expect(await recent()).toEqual([["Used an app", "ok", undefined], ...known]);
-  askable = false;
+  said = "person";
   expect(await recent()).toEqual(
     Array.from({ length: 3 }, () => ["Used an app", "ok", undefined]),
   );
-  askable = true;
+  // The page of one that waits is closed by any no. One that is over stays the person's.
+  for (const by of ["file", "ceiling", "choice"] as const) {
+    said = by;
+    expect(await recent()).toEqual([
+      ["Used an app", "ok", undefined],
+      known[0],
+      ["Used an app", "ok", undefined],
+    ]);
+  }
+  said = null;
   // Another person's request by its id is not told, whatever a row says.
   await owner.query(
     "delete from audit_event where resource_kind='assistant_request'",
