@@ -60,6 +60,8 @@ import { outOfBounds } from "./action-words.js";
 import { editDistance, recordRefusal } from "./record-refusal.js";
 
 export type ActionDeps = {
+  /** The project's apps, for what the page of one may follow. */
+  apps?: PageCatalog["apps"];
   actions: CatalogAction[];
   connections?: PageCatalog["connections"];
   recordTypes: readonly CatalogRecordType[];
@@ -363,6 +365,7 @@ function confirmRequired(
 export function createActionService({
   actions,
   connections = [],
+  apps = [],
   recordTypes,
   pool,
   logger,
@@ -1489,6 +1492,7 @@ export function createActionService({
     status: createActionStatus({
       actions,
       connections,
+      apps,
       pool,
       logger,
       authorizer,

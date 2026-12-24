@@ -109,6 +109,9 @@ async function readData(
   }
 }
 
+type SendAnswer =
+  operations["get_action_send"]["responses"][200]["content"]["application/json"];
+
 /** A send this app's page started, for the shell to show and follow. */
 export type AppSend = { id: string; label: string; key: string };
 
@@ -124,32 +127,34 @@ const SEND_ID =
 
 /**
  * The app's `mb.sent`: where a send of this person's stands, for an action the
- * app's answer lists. The list of their own sends names the action, which the
- * status of one send does not. Nothing else of the line crosses to the app.
+ * app's answer lists, and what it gave back once it is done. The list of their
+ * own sends names the action, which the status of one send does not. What it gave
+ * back the api answers for this app alone: it asks again that the send is the
+ * person's and the action the app's, and masks every tagged column, since this is
+ * another origin. Nothing else of either answer crosses to the app: no message, no
+ * advice, no call and nobody's name.
  */
 async function followed(
-  actions: ShellApp["actions"],
+  { name, actions }: Pick<ShellApp, "name" | "actions">,
   id: string,
   signal: AbortSignal,
   judge: (answer: Response) => void,
 ) {
-  let sends;
-  try {
-    ({ sends } = await answered(
-      api
-        .GET("/api/v1/action-sends", {
-          params: { query: { limit: 100 } },
-          signal,
-        })
-        .then((answer) => {
-          judge(answer.response);
-          return answer;
-        }),
-    ));
-  } catch (error) {
+  const refused = (error: unknown): never => {
     if (signal.aborted || !(error instanceof ApiError)) throw error;
     throw new CallRefused(error.kind, error.message);
-  }
+  };
+  const { sends } = await answered(
+    api
+      .GET("/api/v1/action-sends", {
+        params: { query: { limit: 100 } },
+        signal,
+      })
+      .then((answer) => {
+        judge(answer.response);
+        return answer;
+      }),
+  ).catch(refused);
   const line = sends.find(
     (send) =>
       send.send_id === id && actions.some(({ name }) => name === send.action),
@@ -159,7 +164,36 @@ async function followed(
       "not_found",
       "There is no such send of yours for an action of this app.",
     );
-  return { id, action: line.action, status: line.status };
+  const stands = { id, action: line.action, status: line.status };
+  if (line.status !== "done") return stands;
+  // A person who may no longer see its row still learns that it was done.
+  const hidden = (error: unknown) =>
+    error instanceof ApiError && error.status === 404 ? {} : refused(error);
+  const { result, masked }: Pick<SendAnswer, "result" | "masked"> =
+    await answered(
+      api
+        .GET("/api/v1/actions/sends/{id}", {
+          params: { path: { id }, query: { app: name } },
+          signal,
+        })
+        .then((answer) => {
+          judge(answer.response);
+          return answer;
+        }),
+    ).catch(hidden);
+  return {
+    ...stands,
+    ...(result !== undefined && { result }),
+    ...(result !== undefined &&
+      masked !== undefined && {
+        masked: masked.map(({ result: table, column, tag, mask }) => ({
+          result: table,
+          column,
+          tag,
+          mask,
+        })),
+      }),
+  };
 }
 
 /**
@@ -406,7 +440,7 @@ export function appCalls({
         throw forbidden("Pass the id that action answered");
       if (!mayFollow())
         throw tooMany("Too many asks at once. Ask every few seconds.");
-      return followed(app.actions, id, signal, mine);
+      return followed(app, id, signal, mine);
     },
     token(args, signal) {
       if (!maySign())

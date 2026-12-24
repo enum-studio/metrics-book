@@ -368,6 +368,87 @@ it("follows a send of a listed action, and hands over nothing from the destinati
   await expect(run("sent", "../sends")).rejects.toEqual(refused("forbidden"));
 });
 
+/** The person's list with one done send, and the status of it for this app. */
+const answeredWith = (status: object, reader = "person:p-1:v1") =>
+  vi.spyOn(api, "GET").mockImplementation(((path: string) =>
+    Promise.resolve(
+      path === "/api/v1/action-sends"
+        ? {
+            data: {
+              sends: [
+                { send_id: ORDER, action: "receive_order", status: "done" },
+                { send_id: OTHER, action: "approve_order", status: "done" },
+              ],
+            },
+            response: new Response(null, {
+              headers: { "x-answered-for": "person:p-1:v1" },
+            }),
+          }
+        : {
+            ...status,
+            response: new Response(null, {
+              status: "error" in status ? 404 : 200,
+              headers: { "x-answered-for": reader },
+            }),
+          },
+    )) as never);
+
+it("hands over what a done send gave back, asked for this app alone, and nothing beside it", async () => {
+  const get = answeredWith({
+    data: {
+      send_id: ORDER,
+      status: "done",
+      effect: "all",
+      advice: "Look at it",
+      result: { rates: [{ zone: "North", email: "h_1" }] },
+      masked: [
+        { result: "rates", column: "email", tag: "pii", mask: "sha256" },
+      ],
+      result_shape: [],
+      answer: "shown",
+      run: { message: "Order PO-1042 is closed", calls: [] },
+    },
+  });
+  const { run } = calls();
+  await expect(run("sent", ORDER)).resolves.toEqual({
+    id: ORDER,
+    action: "receive_order",
+    status: "done",
+    result: { rates: [{ zone: "North", email: "h_1" }] },
+    masked: [{ result: "rates", column: "email", tag: "pii", mask: "sha256" }],
+  });
+  // The api masks every tagged column for the app it is told, so it is told.
+  expect(get).toHaveBeenLastCalledWith(
+    "/api/v1/actions/sends/{id}",
+    expect.objectContaining({
+      params: { path: { id: ORDER }, query: { app: "purchasing" } },
+    }),
+  );
+  // Another action's result is never even asked for.
+  get.mockClear();
+  await expect(run("sent", OTHER)).rejects.toEqual(refused("not_found"));
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it("hands over no result that was read for someone else", async () => {
+  answeredWith(
+    { data: { status: "done", result: { rates: [{ zone: "Secret" }] } } },
+    "person:p-2:v1",
+  );
+  const { run } = calls();
+  await expect(run("sent", ORDER)).rejects.toEqual(refused("app_changed"));
+});
+
+it("still says that a send is done where its answer is no longer the person's", async () => {
+  answeredWith({ error: { error: "action_not_found", message: "No." } });
+  const { run } = calls();
+  await expect(run("sent", ORDER)).resolves.toEqual({
+    id: ORDER,
+    action: "receive_order",
+    status: "done",
+  });
+});
+
 it("reads a listed record type, without values of the warehouse or an email address", async () => {
   const get = vi.spyOn(api, "GET").mockResolvedValue({
     data: {

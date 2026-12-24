@@ -6,6 +6,7 @@ import { RecordList } from "./list";
 import type { BlockProps } from "../types";
 import { ActionDrawer } from "./action-drawer";
 import { type Action, type RecordEntry, usePageDefinition } from "./data";
+import { useStartActions } from "./start-actions";
 
 export default function Records({ inputs, parameter }: BlockProps) {
   const type = typeof inputs.type === "string" ? inputs.type : "";
@@ -21,22 +22,46 @@ export default function Records({ inputs, parameter }: BlockProps) {
     page?.actions?.filter(
       (entry) => "records" in entry.target && entry.target.records === type,
     ) ?? [];
+  const starts = useStartActions({
+    names: inputs.actions,
+    actions: page?.actions,
+  });
   if (viewer == null || viewer === "anonymous") return <NothingDrawn />;
   if (parameter === null || type === "")
-    return <BlockEmpty>Choose an entity to read its records.</BlockEmpty>;
+    return (
+      <div className="space-y-4">
+        {starts.buttons && (
+          <div className="flex flex-wrap justify-end gap-2">
+            {starts.buttons}
+          </div>
+        )}
+        <BlockEmpty>Choose an entity to read its records.</BlockEmpty>
+        {starts.panel}
+      </div>
+    );
   return (
     <div className="space-y-4">
-      {actions.map((entry) => (
-        <button
-          key={entry.name}
-          className="mb-button"
-          onClick={() => {
-            setAction({ definition: entry, viewer });
-          }}
-        >
-          {entry.label}
-        </button>
-      ))}
+      {(actions.length > 0 || starts.buttons) && (
+        <div className="flex flex-wrap gap-2">
+          {actions.map((entry) => (
+            <button
+              key={entry.name}
+              className="mb-button"
+              onClick={() => {
+                setAction({ definition: entry, viewer });
+              }}
+            >
+              {entry.label}
+            </button>
+          ))}
+          {starts.buttons && (
+            <div className="ml-auto flex min-w-0 flex-wrap justify-end gap-2">
+              {starts.buttons}
+            </div>
+          )}
+        </div>
+      )}
+      {starts.panel}
       <RecordList
         viewer={viewer}
         type={type}

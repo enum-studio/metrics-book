@@ -215,7 +215,7 @@ if (await mb.can("edit_orders")) drawButton();
 | `mb.records(type, keys)` | Reads a record type listed under `records` |
 | `mb.actions()` | The actions listed under `actions` that the person may run now, as `{name, label}` |
 | `mb.action(name, {key, fields})` | Runs a listed action on one object, on the person's own press |
-| `mb.sent(id)` | Where the send stands that `mb.action` answered |
+| `mb.sent(id)` | Where the send stands that `mb.action` answered, and what it gave back |
 | `mb.token()` | The token itself, for a call `mb.fetch` cannot make |
 | `mb.on(name, listener)` | Later changes of `theme`, `path` and `permissions`. Returns the function that stops it |
 
@@ -254,7 +254,14 @@ button.onclick = async () => {
 
 `key` names the object, in up to 1024 characters. `fields` holds what else the action's file asks for. Metrics Book shows the person the values in its own dialog and checks their right again. One press opens one dialog. A record write answers `{status: "done"}`. A send answers `{id, status}`.
 
-`mb.sent(id)` answers `{id, action, status}`, never a message, a result or a field. `status` is `pending`, `sending`, `done`, `failed` or `unknown`. `unknown` may have gone through, so do not offer it again without a look. It reads the person's latest 100 sends and answers for an action `mb.actions()` lists. An older id, or an action the person may no longer run, answers `not_found`: that says nothing of whether it was carried out.
+`mb.sent(id)` answers `{id, action, status}`, and `result` once a send is done that gave something back, by the names under `result` in the action's file. It never answers a message or what was typed. `status` is `pending`, `sending`, `done`, `failed` or `unknown`. `unknown` may have gone through, so do not offer it again without a look. It reads the person's latest 100 sends and answers for an action `mb.actions()` lists. An older id, or an action the person may no longer run, answers `not_found`: that says nothing of whether it was carried out.
+
+```ts
+const sent = await mb.sent(id);
+// { id, action: "look_up_rates", status: "done", result: { rates: [{ zone: "North", price: 49 }] } }
+```
+
+`result` is this person's own and kept for 24 hours. Your page is another origin, so every column with a policy tag arrives masked, also for a person who may see it in Metrics Book, and `masked` lists those as `{result, column, tag, mask}`. There is no `result` where only a part was done or nobody can tell: the person reads what to check in Metrics Book.
 
 ### A view on a page of the project
 

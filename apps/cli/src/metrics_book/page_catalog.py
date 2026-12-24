@@ -808,6 +808,7 @@ def page_catalog_json(project_root: Path) -> str:
                 ),
                 **({"entity_label": label} if label is not None else {}),
                 **({"header": resolved_header} if resolved_header is not None else {}),
+                **({"actions": document["actions"]} if "actions" in document else {}),
                 "filters": filters,
                 **({"filter_options": filter_options} if filter_options else {}),
                 "exports": exports,

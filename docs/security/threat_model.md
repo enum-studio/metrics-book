@@ -12993,6 +12993,25 @@ good as the action's file, so an untagged column of personal data is shown as it
 came, as are a handler's sentence and its values that are not a table; the value
 typed, and the answer, sit in the database for a day.
 
+**The boundary moved on 24 December 2026: a result reaches the screens and an
+app's page.** In our own screens a result is held in memory alone, under the name of
+the person it was read for: it is never in the tab's kept answers, it is dropped
+when its panel closes, and an answer whose `x-answered-for` names another person,
+or nobody, is not drawn. Once any answer in the tab names somebody else, an open
+result is taken away. A CSV is written from a fresh read held to the same person.
+A `url` is a link only for http and https, opens with `noopener noreferrer` and
+shows its host. An administrator's status says `answer: theirs` and holds no content,
+and neither list of sends holds any.
+
+An app's page is another origin, so what it is given leaves our control. `mb.sent`
+gives it the `result` and `masked` of a send alone, never the run, a message or
+advice. The shell asks `GET /api/v1/actions/sends/{id}?app=<name>`, and the api, not the
+shell, decides: the send is the person's own, the action is in that app's own list, and
+every column with a policy tag is masked, also for a person who may see it, as in a
+declared read. What remains: an untagged column reaches the app as the service
+sent it. Proofs: `rest/action-sends_security_test.ts` in `apps/api`, and in `apps/web`
+`apps/calls_security_test.ts` and `pages/blocks/table/action-answer_security_test.tsx`.
+
 For a connection with one credential and neither `auth` nor `headers`, the
 operation digest is SHA-256 over the UTF-8 compact JSON array containing origin,
 method, path and the credential name, in that order, and the API computes it.

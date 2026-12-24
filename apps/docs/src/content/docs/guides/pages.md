@@ -715,7 +715,7 @@ Give `rows` a list and one table answers by channel, by country and by customer 
 - Only the chosen group is read. Pressing a button reads that table again and nothing else on the Page.
 - The choice stands in the address as `table.<first dimension>.by=<dimension>`, so a shared link, a saved view, the CSV, an export and `get_page` all follow it. A second table that opens on the same dimension is `table.<first dimension>.2.by`.
 - Every dataset in the table must hold every dimension on offer. Otherwise `mb check` refuses with `pages.table_dataset`. A reader who may not open the dataset that decides a group's rows does not get its button.
-- Such a table has metric columns only, and no `segments` or `actions` (`pages.table_splits`).
+- Such a table has metric columns only, no `segments`, and under `actions` only those that start from nothing (`pages.table_splits`).
 - Each metric must give every group the number it has when narrowed to that group. `mb check` proves it and refuses with `pages.table_dataset`, naming what stopped the proof and a form that passes. It reads facts that reach the dimension through active many-to-one or one-to-one joins of one column, a value alone between brackets or commas under `| with_relationships(...)` on the joins its pins leave, a balance on a calendar's last day kept with `keep_grains(<calendar>)`, and a dimension that is a column or `@sql` of its own columns with `case when then else end`.
 
 The largest group wins every ranking by size. `change` on a metric column adds its change beside it, against the comparison the reader picked, and works in a table with one `rows` too:
@@ -767,7 +767,7 @@ It refuses what it cannot prove:
 - `pages.table_breakdown_fan_out`: more than one many-to-one join leads from the finer dimension to the rows.
 - `pages.table_breakdown_same`: the finer dimension is the rows' own.
 - `pages.where_is_breakdown`: a column's `where` is on the finer dimension itself, so every other part would be empty.
-- `pages.table_breakdown_unsupported`: `segments`, `actions`, a dimension column or a metric of another dataset than the table's, or a table with no metric column.
+- `pages.table_breakdown_unsupported`: `segments`, an action that starts on a row, a dimension column or a metric of another dataset than the table's, or a table with no metric column.
 
 ## Narrow the Page from a table row
 
@@ -947,9 +947,27 @@ Dry-run applies server authorization and input checks and writes a dry-run audit
 
 ### What an action can send
 
-An action with a `connection` target sends one `GET`, `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `GET` and a `DELETE` send none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The screen says whether the request was accepted; a declared `result` comes back to the person who asked, in `mb actions status`. The page Sent and `mb actions sent` list what you sent, and an administrator sees everyone's there. A press sends once: after a lost answer, run `mb actions run` again with its `--press-id`. `mb help actions` has the rest: creating and reading without a row, `within`, handlers and deletes.
+An action with a `connection` target sends one `GET`, `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `GET` and a `DELETE` send none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The screen says whether the request was accepted; a declared `result` comes back to the person who asked, in the same panel, under Sent and in `mb actions status`. The page Sent and `mb actions sent` list what you sent, and an administrator sees everyone's there. A press sends once: after a lost answer, run `mb actions run` again with its `--press-id`. `mb help actions` has the rest: creating and reading without a row, `within`, handlers and deletes.
 
 `does` says what the action does: `create`, `read`, `update` or `delete`. Left out, a `DELETE` is `delete` and anything else is `update`. A `read` may use only an operation that reads: a `GET`, or a `POST` with `reads: true` under `allow`. A `create` starts from no row, and so does a `read` without an `entity`. No row rule can narrow those, so `mb check` asks for `within: markets` on a field, which holds what is typed to the person's own `markets` and needs `required: true` beside it, or for `unscoped:` with the reason why everyone with the role may. The service must apply the value: Metrics Book holds only what may be typed. So `within` counts only where the value is sent, which for a `GET` or a `DELETE` is in the path, as in `/markets/{market}/products`. A `read` of a row needs `{entity_key}` there in the same way. `uses` lists the operations an action may call, and `result` declares a table that it gives back, of at most 1,000 rows from an answer of at most 64 KiB. `mb help actions` explains each with an example.
+
+An action that starts from nothing has a button in one of three places. List it under `actions:` of a `table` or a `records` block, and the button stands at the right over that block. List it under `actions:` of the page itself, beside `title:` and `sections:`, and it stands with the page's own buttons, under More actions on a phone. The first one listed is the filled button.
+
+```yaml
+title: Products
+actions: [create_product]
+sections:
+  - blocks:
+      - table:
+          rows: products.name
+          columns: [{ metric: sales, dataset: shop }]
+          actions: [create_product, look_up_rates]
+      - records: { type: product_note, actions: [look_up_rates] }
+```
+
+Only whoever may run the action sees its button. An action that starts on a row cannot stand on the page or on a `records` block: `mb check` refuses it with `pages.action_needs_row`. A table lists both kinds, and puts the ones about a row on each row.
+
+The panel shows what the action gave back. After a create it lists the declared `result`, with a link that names the site it opens, and Create another opens an empty form. Where the action names an `entity`, the panel says that the new row is in your numbers only after the next load. After a read the fields stay over the answer, so the reader can ask again, and a table can be copied or saved as CSV. The answer is kept for 24 hours, also under Sent, for the person who asked alone. An administrator sees there that an answer was given, and not what it was.
 
 An action that takes several calls has a handler: `target: {connection: shop, handler: add_product}` names `handlers/add_product.py`, a short Python file with `def run(action, call)`. It decides which of the operations under `uses` to call, in which order and with which body, and ends with `action.done(...)` or `action.fail("...")`. It may call up to four connections. The sender makes every call. The handler runs apart from it, without network, files or secrets, and secrets are taken out of the answers it reads. When a call that writes was made and the handler did not reach its end, the person is told to check the service, and nothing is sent again. `limits` sets how long and how much one run may take. Every handler has a test in `tests/actions/<name>.yml`, and `mb actions test <name>` runs it without sending anything. `mb check` runs it too when the action, its handler or a connection it calls changed. In a create or a read without `unscoped`, each call has to carry the values typed in the fields with `within`, or the row's key.
 

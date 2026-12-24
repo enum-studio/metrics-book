@@ -180,6 +180,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.about_unknown_section` | current |
 | `pages.about_repeated` | current |
 | `pages.about_too_many` | current |
+| `pages.action_needs_row` | current |
 | `pages.app_action` | current |
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
@@ -1430,6 +1431,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `pages.action_needs_row` added: an action that starts on a row cannot stand
+  under a page's own `actions`, or above the records of a `records` block.
 - 2026-12-24: `actions.unknown_app`, `actions.app_unlisted` and `actions.secret_undeclared`
   added for an action on an app's operation: the app must be one of the project's, its file
   must list the action, and `secrets.yml` must name its signing key. `pages.app_action`

@@ -5,15 +5,19 @@ import {
   type StatementLine,
 } from "@metrics-book/charts/profit-and-loss";
 
-/** One cell as the server's CSV writes it: text a spreadsheet would run as a formula is quoted off. */
-function cell(value: unknown) {
-  let written = tableText(value);
-  if (
-    typeof value === "string" &&
+/** Text a spreadsheet would run as a formula is quoted off. */
+function harmless(value: unknown) {
+  const written = tableText(value);
+  return typeof value === "string" &&
     !isDecimal(value) &&
     /^[=+\-@\t\r]/u.test(written)
-  )
-    written = `'${written}`;
+    ? `'${written}`
+    : written;
+}
+
+/** One cell as the server's CSV writes it. */
+function cell(value: unknown) {
+  const written = harmless(value);
   return /[",\r\n]/u.test(written)
     ? `"${written.replaceAll('"', '""')}"`
     : written;
@@ -22,6 +26,16 @@ function cell(value: unknown) {
 /** Lines of cells as a CSV file, the first of them its headings. */
 export const csvText = (lines: readonly (readonly unknown[])[]) =>
   lines.map((line) => `${line.map(cell).join(",")}\r\n`).join("");
+
+/** The same lines as a spreadsheet takes them from the clipboard. */
+export const tabbedText = (lines: readonly (readonly unknown[])[]) =>
+  lines
+    .map((line) =>
+      line
+        .map((value) => harmless(value).replace(/[\t\r\n]+/gu, " "))
+        .join("\t"),
+    )
+    .join("\n");
 
 type Points = readonly { date: string; value: number | null }[];
 

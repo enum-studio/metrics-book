@@ -101,6 +101,7 @@ from metrics_book.semantic_rules.apps import (
     ReportHead,
     app_actions,
     entity_record_types,
+    row_actions,
 )
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.live_columns import (
@@ -459,6 +460,7 @@ def check_pages(
     }
     entity_records = set(entity_record_types(home))
     for_apps = app_actions(home)
+    on_a_row = row_actions(home)
     tree_roots = set()
     edge_parents: dict[str, set[str]] = {"sum": set(), "product": set()}
     # Each sum edge's signed children, the first edge per parent, to prove a
@@ -578,6 +580,76 @@ def check_pages(
                         "semantic_document",
                         "Links must name a term in the project",
                     )
+
+    def app_action(
+        document: Document, where: tuple[str | int, ...], name: object
+    ) -> bool:
+        """Refuses an action of an app, which no page offers yet."""
+        if name not in for_apps:
+            return False
+        refuse_at(
+            document,
+            where,
+            codes.PAGES_APP_ACTION,
+            name,
+            f"{name} is on an app's operation, and a page "
+            "cannot offer an app's action yet",
+            f"Remove {name} from actions: the app's own page "
+            "calls mb.action, and `mb actions run` works",
+        )
+        return True
+
+    def needs_row(
+        document: Document,
+        where: tuple[str | int, ...],
+        name: object,
+        record_type: str | None = None,
+    ) -> None:
+        """Refuses an action that starts on a row where there is none: under a page's
+        own `actions`, or above the records of a records block."""
+        action = on_a_row.get(str(name))
+        if action is None:
+            return
+        target = action.get("target")
+        entity = action.get("entity")
+        if (
+            record_type is not None
+            and isinstance(target, dict)
+            and target.get("records") == record_type
+        ):
+            instead = f"Remove {name}: the block offers it already"
+        elif isinstance(entity, str):
+            instead = (
+                f"List {name} under actions of a table whose rows are {entity}, "
+                "which offers it on each row"
+            )
+        else:
+            instead = (
+                f"Remove {name}, or give it does: create, or does: read without entity"
+            )
+        refuse_at(
+            document,
+            where,
+            codes.PAGES_ACTION_NEEDS_ROW,
+            name,
+            f"{name} starts on a row, and "
+            + ("a page has none" if record_type is None else "nothing here is one"),
+            instead,
+        )
+
+    def check_page_actions(document: Document) -> None:
+        for at, name in enumerate(document.value.get("actions", [])):
+            if app_action(document, ("actions", at), name):
+                continue
+            reference(
+                document,
+                ("actions", at),
+                name,
+                files["actions"],
+                codes.PAGES_UNKNOWN_ACTION,
+                "Names must exist in the project",
+            )
+            needs_row(document, ("actions", at), name)
 
     def check_page_links(
         document: Document, where: tuple[str | int, ...], text: str
@@ -1635,6 +1707,8 @@ def check_pages(
         # A drawing keeps the table's open rows: they reach its script
         # (pages/blocks/table/index.tsx).
         for key in ("segments", "actions"):
+            if key == "actions" and on_a_row.keys().isdisjoint(table.get(key, [])):
+                continue
             if key in table:
                 refuse_at(
                     document,
@@ -1796,6 +1870,9 @@ def check_pages(
             ("segments", "Remove segments, or make each a page filter"),
             ("actions", "Remove actions, or give the table one dimension in rows"),
         ):
+            # One that starts from nothing stands above the table, on no row of it.
+            if key == "actions" and on_a_row.keys().isdisjoint(inputs.get(key, [])):
+                continue
             if key in inputs:
                 refuse_at(
                     document,
@@ -3283,6 +3360,7 @@ def check_pages(
     for document in documents:
         if document is shell:
             continue
+        check_page_actions(document)
         own = entity_parameter(document.path.stem)
         # A sub page of an entity page is read for its parent's parameter,
         # which the parent's own check names.
@@ -3623,18 +3701,10 @@ def check_pages(
                                 else f"Add a {operator} edge for {bare} "
                                 "to metric_tree.yml",
                             )
-                        if key == "actions" and value in for_apps:
-                            refuse_at(
-                                document,
-                                location,
-                                codes.PAGES_APP_ACTION,
-                                value,
-                                f"{value} is on an app's operation, and a page "
-                                "cannot offer an app's action yet",
-                                f"Remove {value} from actions: the app's own page "
-                                "calls mb.action, and `mb actions run` works",
-                            )
+                        if key == "actions" and app_action(document, location, value):
                             continue
+                        if key == "actions" and name == "records":
+                            needs_row(document, location, value, inputs["type"])
                         reference(
                             document,
                             location,
