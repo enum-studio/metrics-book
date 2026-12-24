@@ -211,6 +211,9 @@ it("runs a listed action only on a press and after the shell's dialog", async ()
     "receive_order",
   ])
     await expect(run("action", request)).rejects.toEqual(refused("forbidden"));
+  // A request the shell had to parse has used the press, also a refused one.
+  await expect(run("action", receive)).rejects.toThrow("user activation");
+  lapse();
   pressed = false;
   await expect(run("action", receive)).rejects.toThrow("user activation");
   pressed = true;
