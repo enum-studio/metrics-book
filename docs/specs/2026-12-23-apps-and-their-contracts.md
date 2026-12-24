@@ -894,7 +894,7 @@ carries the theme, the language and the file's label of each permission, and the
 project that changes its colours changes its apps with it.
 
 `/brand/app.css` and its fonts are public, as `/brand/*` is. The fonts answer
-the origin of a declared app, and of no other site. How the kit and an app's own CSS live
+the origin of a declared app or frontend, and of no other site. How the kit and an app's own CSS live
 together, and what is never renamed, is in [the parts
 spec](2026-12-23-parts-and-templates.md) (D6).
 

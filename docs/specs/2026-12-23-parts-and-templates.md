@@ -359,9 +359,9 @@ writes their own under names without `mb-`.
   leave it there.
 - **Fonts must answer another origin.** Today `/brand/fonts/*` allows only the sandboxed
   frame's `null` origin, so an app would fall back to another font without a word. They
-  also answer the origin of a declared app (`apps/<name>.yml`), and of no other site: a
-  licensed brand font is not served to the whole web. A frontend of `access/apps.yml`
-  that links app.css therefore falls back to another font.
+  also answer the origin of a declared app (`apps/<name>.yml`) and each of a
+  frontend's `origins` (`access/apps.yml`), and of no other site: a licensed brand font
+  is not served to the whole web.
 
 ### D7. Each part keeps its rules in one file
 

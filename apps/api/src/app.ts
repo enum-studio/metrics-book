@@ -161,7 +161,7 @@ import { originCheck } from "./http/origin-check.js";
 import { clearOldCookies } from "./http/old-cookies.js";
 import { plainCookieHeader } from "./http/cookie-header.js";
 import { compression } from "./http/compression.js";
-import { declaredAppCors } from "./http/cors.js";
+import { declaredAppCors, declaresOrigin } from "./http/cors.js";
 import { GENERATION_HEADER, generationOf } from "./services/answer-version.js";
 import { bearerCredential, isCrossSite } from "./http/same-origin.js";
 import {
@@ -802,7 +802,15 @@ export function createApp(
 
   // The brand's files, public because the sign-in page shows them before a
   // session. Each path is named in public-paths.ts.
-  app.route("/", brandRoutes(brand, deps.apps?.origins));
+  const appOrigins: ReadonlySet<string> = new Set(deps.apps?.origins);
+  app.route(
+    "/",
+    brandRoutes(
+      brand,
+      (origin) =>
+        appOrigins.has(origin) || declaresOrigin(declaredApps(), origin),
+    ),
+  );
 
   const { queryLimiter } = deps;
   const metricRows =

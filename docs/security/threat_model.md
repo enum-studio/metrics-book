@@ -2419,7 +2419,8 @@ file and grants no read or write operation.
   report frame. It does not admit only that frame: any sandboxed or `data:`
   document on any site has origin `null`, so it gives nothing beyond `*`, and
   the fonts are public. A request whose `Origin` is exactly that of a declared
-  app (`apps/<name>.yml`, at this deployment's origin) is answered with that origin
+  app (`apps/<name>.yml`, at this deployment's origin), or one a frontend of
+  `access/apps.yml` names under `origins`, is answered with that origin
   instead, never with credentials, and `Vary: Origin` is always sent. The gate's public set for fonts is
   built from the same start-time list (`isPublic` takes it), and the route walk
   in `public-paths_security_test.ts` covers a branded app with a font.
