@@ -77,9 +77,13 @@ def test_the_file_it_writes_passes_the_rules_of_the_check(root: Path) -> None:
         "action", (root / "actions/stock_orders_send_order.yml").read_text()
     )
     assert send["target"] == {"app": "stock_orders", "operation": "send_order"}
-    # The order's total is what a project's policy can limit.
+    # What the person confirms; the total is what a project's policy can limit.
     assert [(each["name"], each["type"]) for each in send["fields"]] == [
-        ("amount", "number")
+        ("supplier", "text"),
+        ("products", "text"),
+        ("wanted_by", "date"),
+        ("amount", "number"),
+        ("note", "text"),
     ]
     assert send["target"]["operation"] in made.document["operations"]
     assert made.document["label"] == "Stock orders"
