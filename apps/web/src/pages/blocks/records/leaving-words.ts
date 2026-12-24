@@ -66,7 +66,9 @@ function calledAgain(
       ? `is called "${spelled(name.text)}"`
       : name?.hidden === true
         ? "has a name that is hidden from you"
-        : "has no name";
+        : name?.not_in_data === true
+          ? "is not in our data yet"
+          : "has no name";
   return `${lost || before !== undefined ? "" : "Nothing was done. "}The row this is for ${now}${
     before === undefined ? "" : ` now${lost ? "" : ", and nothing was done"}`
   }. Check that it is the one you mean, then confirm${before === undefined ? "" : " again"}.`;

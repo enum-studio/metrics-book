@@ -36,7 +36,9 @@ import {
   readActionRow,
   readForKey,
   namedIn,
+  NO_ROW,
   readShownRow,
+  withoutRowRules,
 } from "./action-row-scope.js";
 import {
   rowDigest,
@@ -410,7 +412,9 @@ export function createActionDecision({
      * The row as the person is shown it before a press: its name, and what the action
      * would give its handler of it, read now through their own governed query. Undefined
      * where nothing names the row and nothing leaves. It throws a refusal for a column
-     * that may not leave, and answers a row they do not see as a missing one.
+     * that may not leave, and answers a row they do not see as a missing one. A key that
+     * no row has is shown as one that is not in our data yet, where nothing is decided
+     * on the row or sent of it and no row rule could be what hides it.
      */
     async rowShown(
       { principal, requestId, action, type }: Request,
@@ -427,7 +431,10 @@ export function createActionDecision({
       if (held !== null) throw held;
       const dataset = naming?.dataset ?? datasets[0];
       const read_at = new Date().toISOString();
-      let found: Awaited<ReturnType<typeof readShownRow>> = null;
+      let found: Exclude<
+        Awaited<ReturnType<typeof readShownRow>>,
+        typeof NO_ROW
+      > = null;
       let shown: ShownColumn[] = [];
       try {
         const keyDimension =
@@ -441,8 +448,8 @@ export function createActionDecision({
           dataset !== undefined &&
           keyDimension !== null &&
           key !== undefined
-        )
-          found = await readForKey(pool, keyDimension, key, () =>
+        ) {
+          const read = await readForKey(pool, keyDimension, key, () =>
             readShownRow(
               queries,
               principal,
@@ -452,6 +459,27 @@ export function createActionDecision({
               naming?.label,
             ),
           );
+          if (read !== NO_ROW) found = read;
+          else if (
+            naming !== undefined &&
+            columns === undefined &&
+            columnsRead(action).length === 0
+          ) {
+            // Asked after the read, so a rule that arrived meanwhile counts.
+            const open = await withoutRowRules(pool, catalog, datasets);
+            if (open === null) throw new RowRulesUnpublished();
+            if (open)
+              found = {
+                columns: [],
+                name: {
+                  dimension: naming.label,
+                  text: null,
+                  hidden: false,
+                  not_in_data: true,
+                },
+              };
+          }
+        }
         if (found !== null && !("held" in found) && found.columns.length > 0)
           shown = await labelled(found.columns);
       } catch (cause) {

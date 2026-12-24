@@ -29,6 +29,13 @@ export function RowName({
         </span>
       </span>
     );
+  if (name?.not_in_data === true)
+    return (
+      <span className="[overflow-wrap:anywhere]">
+        {key}{" "}
+        <span className={aside}>Not in our data yet, so check the number</span>
+      </span>
+    );
   if (name?.text == null || name.text === entityKey)
     return <span className="[overflow-wrap:anywhere]">{key}</span>;
   return (

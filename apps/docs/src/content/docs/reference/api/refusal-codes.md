@@ -48,10 +48,10 @@ An ambiguous name lists only visible candidates.
 | `actions.press_id_required` | 400 | Send `press_id`, a new UUID for each press, and the same one when you repeat it. |
 | `actions.press_reused` | 409 | Look at the send of the first press, then use a new `press_id` for another. |
 | `actions.refused` | 403 | Send other values, or ask someone who may run it with these. The message is the policy's own sentence where it has one. |
-| `actions.row_changed` | 409 | Nothing was sent. The row is called something else, or holds other values, than the person was shown. Show them the name and the values under `row`, and send its `digest` as `row_digest` when they say yes. |
+| `actions.row_changed` | 409 | Nothing was sent. The row is called something else, holds other values, or has come into the data or gone from it, since the person was shown it. Show them the name and the values under `row`, and send its `digest` as `row_digest` when they say yes. |
 | `actions.row_held` | 403 | Nothing was sent. A column the action sends of its row has a policy tag that `unmask` does not name, or this person sees it masked. `columns` gives its name and label. Ask someone who sees it in the clear. |
 | `actions.row_too_large` | 409 | Nothing was sent. The columns under `from_row` hold over 30,000 bytes for this row. List fewer or shorter ones in the action's file. |
-| `actions.row_unconfirmed` | 409 | Nothing was sent. Show the person the row's name and every value under `row`, and send its `digest` as `row_digest` when they say that it is the one they mean and that these may leave. |
+| `actions.row_unconfirmed` | 409 | Nothing was sent. Show the person the row's name, or that it is not in our data yet (`row.name.not_in_data`), and every value under `row`, and send its `digest` as `row_digest` when they say that it is the one they mean and that these may leave. |
 | `actions.row_unsendable` | 409 | Nothing was sent. A value under `from_row` holds a NUL character, which cannot be sent. `value` names the column: correct it where it comes from, or leave it out of the action's file. |
 | `actions.unconfirmed` | 409 | Read what the message says would be deleted, then send `confirm` with the value the answer gives. |
 | `alert_editors.not_member` | 400 | Name only existing members of the team as editors. |

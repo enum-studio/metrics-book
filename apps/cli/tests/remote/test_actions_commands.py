@@ -689,6 +689,7 @@ def test_a_dry_run_in_text_prints_the_row_a_value_a_line(
 
 NAME = {"dimension": "products.title", "text": "Mug \x1b[31m", "hidden": False}
 NAMED = {**ROW, "columns": [], "name": NAME}
+NOT_YET = {**NAMED, "name": {**NAME, "text": None, "not_in_data": True}}
 
 
 @pytest.mark.parametrize(
@@ -700,6 +701,7 @@ NAMED = {**ROW, "columns": [], "name": NAME}
             "For 1001, name hidden from you",
         ),
         ({**ROW, "name": NAME}, r'For "Mug \u001b[31m" (1001)'),
+        (NOT_YET, "For 1001\nNot in our data yet, so check the number\n"),
     ],
 )
 def test_show_says_what_the_row_is_called(
@@ -765,3 +767,48 @@ def test_a_run_says_the_name_it_was_refused_under(
     told = CliRunner().invoke(app, ["actions", "run", *given])
     assert r'For "Mug \u001b[31m" (p1)' in told.output
     assert "This would be sent of the row" not in told.output
+
+
+def test_a_run_and_a_dry_run_say_that_the_row_is_not_in_the_data_yet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from metrics_book.commands import actions
+    from metrics_book.remote.results import remote_refusal
+
+    said = "For p1\nNot in our data yet, so check the number"
+
+    class Missing(Server):
+        def call(self, operation_id: str, **request: object) -> object:
+            if request["parameters"] == {"dry_run": "true"}:
+                return SimpleNamespace(
+                    status_code=200,
+                    data={"status": "dry_run", "record": None, "row": NOT_YET},
+                    request_id=None,
+                )
+            raise remote_refusal(
+                409,
+                {
+                    "error": "actions.row_unconfirmed",
+                    "message": "Nothing was sent.",
+                    "field": "row_digest",
+                    "value": None,
+                    "rule": "the row as it was shown",
+                    "suggestion": "Show it.",
+                    "row": NOT_YET,
+                },
+            )
+
+    server = Missing()
+    given = ["send_task", "--entity-key", "p1"]
+    refusals = run(monkeypatch, server, *given)["refusals"]
+    assert isinstance(refusals, list)
+    suggestion = refusals[0]["suggestion"]
+    assert "that it is not in our data yet so they check the number" in suggestion
+    assert f"--confirm-row {ROW['digest']}" in suggestion
+    monkeypatch.setattr(actions, "remote_client", lambda url: server)
+    assert said in CliRunner().invoke(app, ["actions", "run", *given]).output
+    dry = CliRunner().invoke(app, ["actions", "run", *given, "--dry-run"])
+    assert said in dry.stdout
+    assert "while it is not in our data" in dry.stdout

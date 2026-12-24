@@ -9,6 +9,12 @@ const shownName = z.object({
   text: z.string().nullable(),
   /** The name is masked for them. */
   hidden: z.boolean(),
+  /**
+   * No row has this key in our data yet, so nothing is known of its name: `text` is
+   * null and `hidden` false. Absent for a row that is there. It is never said where
+   * the row could be there and not be theirs to see.
+   */
+  not_in_data: z.literal(true).optional(),
 });
 export type ShownName = z.infer<typeof shownName>;
 
@@ -101,7 +107,15 @@ export const rowDigest = (
         columns.map(({ name, value }) => [name, value]),
         ...(name === undefined
           ? []
-          : [[name.dimension, name.text, name.hidden]]),
+          : [
+              [
+                name.dimension,
+                name.text,
+                name.hidden,
+                // A row that has none of it keeps the digest it had.
+                ...(name.not_in_data === true ? ["not_in_data"] : []),
+              ],
+            ]),
       ]),
     )
     .digest("hex");
@@ -109,6 +123,7 @@ export const rowDigest = (
 const MAX_SAID = 200;
 /** The row in a sentence: its name first, then its key, or the key alone. */
 export function rowWords(key: string, name: ShownName | undefined): string {
+  if (name?.not_in_data === true) return `${key} (not in our data yet)`;
   if (name?.text == null) return key;
   const letters = Array.from(name.text);
   const said =

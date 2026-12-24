@@ -37,7 +37,12 @@ const NOT_NAMED = {
 const whyNotNamed = z.enum(["changed", "hidden", "unread"]);
 /** What is known of one line's row: its name, or why it has none. */
 type RowName = { seen: boolean } & (
-  | { label: string; key: string; called?: ShownName | undefined }
+  | {
+      label: string;
+      key: string;
+      called?: ShownName | undefined;
+      not_in_data?: true;
+    }
   | { unnamed: z.infer<typeof whyNotNamed> }
 );
 
@@ -99,6 +104,11 @@ const sentLine = sendAnswer
         key: z.string().optional(),
         /** The row has a name that is masked for them. */
         name_hidden: z.literal(true).optional(),
+        /**
+         * The row was not in our data when this was sent, so no name was known. It
+         * stays so: a name that has arrived since is not given.
+         */
+        not_in_data: z.literal(true).optional(),
       })
       .nullable(),
     /** Only in everyone's list. The name is null for somebody who is gone. */
@@ -135,6 +145,8 @@ type Row = Parameters<typeof sendStatus>[0] &
     requested_by_name: string | null;
     at: string;
     run: unknown;
+    /** The person was shown that the row is not in our data yet. */
+    row_not_in_data: boolean;
   };
 
 const inWords = (name: string) =>
@@ -290,8 +302,8 @@ export function createSentList({
                   requestId,
                   first,
                   labels.get(entity),
-                  rows.flatMap(({ entity_key: key }) =>
-                    key !== null && seen.has(key) ? [key] : [],
+                  rows.flatMap(({ entity_key: key, row_not_in_data: none }) =>
+                    key !== null && !none && seen.has(key) ? [key] : [],
                   ),
                 );
           for (const row of rows)
@@ -303,7 +315,9 @@ export function createSentList({
                   ? {
                       label: `${entityWord(entity)} ${row.entity_key}`,
                       key: row.entity_key,
-                      called: called?.get(row.entity_key),
+                      ...(row.row_not_in_data
+                        ? { not_in_data: true as const }
+                        : { called: called?.get(row.entity_key) }),
                     }
                   : { unnamed: "hidden" }),
                 seen: true,
@@ -333,6 +347,7 @@ export function createSentList({
             name: name.called.text,
           }),
           ...(name.called?.hidden === true && { name_hidden: true as const }),
+          ...(name.not_in_data && { not_in_data: true as const }),
         }
       : {
           label: NOT_NAMED[name.unnamed],
@@ -348,7 +363,8 @@ export function createSentList({
   ): Promise<SentAnswer> {
     const after = cursor === undefined ? null : place(cursor);
     const { rows: found } = await pool.query<Row>(
-      "select * from public.action_send_list($1,$2,$3,$4,$5,$6)",
+      `select l.*,(select s.row_not_in_data from public.action_send s where s.id=l.id) as row_not_in_data
+         from public.action_send_list($1,$2,$3,$4,$5,$6) l`,
       [
         principal.id,
         principal.kind,

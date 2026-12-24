@@ -3487,6 +3487,11 @@ export const actionSend = pgTable(
     /** The digest of the row's values the person confirmed (`from_row`). */
     rowDigest: text("row_digest"),
     /**
+     * The row was not in our data at the press, and the person was shown so. No name
+     * was known then, and none is given afterwards.
+     */
+    rowNotInData: boolean("row_not_in_data").notNull().default(false),
+    /**
      * What it did at the service, kept once it ended: the record it is read from
      * goes after a day. Null before that, and where nothing was left to read.
      */

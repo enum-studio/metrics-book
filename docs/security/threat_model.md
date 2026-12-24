@@ -12999,9 +12999,19 @@ holds:
 
 - The api reads the name through the caller's own governed query: Cerbos decides it,
   `audit_event` records it, and row rules and masks apply. A masked or withheld name is said to
-  be hidden and its mask is not given. A key without exactly one row for the caller, or with a
+  be hidden and its mask is not given. A key with more than one row for the caller, or with a
   masked key, is a missing action, whichever it is, in the limits, a dry run and a press that
   reads the name.
+- A key without a row goes on by its key alone (`not_in_data`) only where no row rule is on any
+  dataset of the entity, asked after the read in the published catalog and in this api's own.
+  With a rule on one of them, and where either does not say, a missing row and one that is not the
+  caller's get the same status, code and words. So `not_in_data` never tells of a row that somebody
+  else sees. It is no yes either: the role, the check of the key's tags, the policy and the totals
+  are asked as for any row. An action with `from_row`, or whose policy reads columns of the
+  row, never goes on without it. A read that failed, or rules not published yet, are "try again".
+- The digest covers that state, so a press that was shown "not in our data yet" sends nothing once
+  the row has a name. The send and the audit row keep that no name was known
+  (`action_send.row_not_in_data`, `row_not_in_data`), and the Sent list gives none afterwards.
 - The digest of the row covers the name, under the same HMAC key, so a press after a rename sends
   nothing. `row_digest` is the only thing a request can say of it. A press with none runs where the
   action does not ask to confirm and has no `from_row`: that caller was shown nothing, and its row
@@ -13014,7 +13024,9 @@ holds:
 - The name is in no log line, no audit row and not in `action_send`. It is in the answers above and
   in the memory of the tab, under the person it was read for.
 
-What remains: `mb` prints the name to a terminal, where it stays in the scrollback or an agent's
+What remains: where the data has no row rule, a person who may run the action can type a key that
+stands for nothing, and only they and the service it goes to can tell. The dialog asks them to check
+the number. `mb` prints the name to a terminal, where it stays in the scrollback or an agent's
 transcript. A name is what the data says, so two rows can have the same one: the key stands beside
 it, and marks that draw nothing or turn text around are written out.
 

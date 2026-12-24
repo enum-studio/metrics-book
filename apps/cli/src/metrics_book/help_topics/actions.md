@@ -103,9 +103,17 @@ page, as `entity_label` in `mb page list --json` gives it, else the one `label:`
 with `rows: <the entity>` have. `mb check` warns where no block has one (`actions.row_unnamed`)
 and where two differ (`actions.row_names_differ`): write `label:` on the entity's page.
 
-- The api reads the name as the person, under their row rules and masks. A key they may not see,
-  or that has no row in our data, is answered as a missing action, before anybody is asked. So a
-  thing made in an app a moment ago is not found until the next load, where its entity has a name.
+- The api reads the name as the person, under their row rules and masks. A key they may not see
+  is answered as a missing action, before anybody is asked.
+- A key that no row has, such as of a thing made in an app a moment ago, goes on with the key
+  alone and "Not in our data yet, so check the number" (`row.name.not_in_data`). When the row
+  has arrived with a name before the press, nothing is sent and the refusal shows the name
+  (`actions.row_changed`). Sent keeps the key alone, also after the next load.
+- It stays a missing action, in the same words as a row that is not theirs, where a row rule is
+  on any dataset of the `entity`, or nobody can tell whether one is. So it does for an action
+  that needs the row: one with `from_row`, or with a policy that reads columns of it
+  (`decide_on: {row: [...]}`). A read that failed, and row rules that are not published yet, say
+  "try again".
 - Where the name is masked for them it says "name hidden from you" beside the key. A row without
   a name, or an operation without `entity`, shows the key alone.
 - `mb actions show NAME --entity-key KEY` and `mb actions run --dry-run` give `row.name` and a

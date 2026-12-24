@@ -577,7 +577,10 @@ secret. This spec adds what trying real integrations showed was missing.
   name first and the key beside it, so a person can tell that it is what the app's page showed.
   The api reads the name as the person, from the `label:` the project's pages already have for
   those rows, also for an app's operation with an `entity`. The press is bound to it as to the
-  row's values, by the same digest. The page that asked is told no name.
+  row's values, by the same digest. The page that asked is told no name. An object the app made
+  since the last load has no row yet: the action goes on with the key, and says that it is not in
+  our data yet, so the person checks the number. Where a row rule is on the entity's data, or the
+  action needs the row, the key is not found, in the words for a row that is not theirs.
   [How it is built](../decisions/connections.md).
 - **Access is read again** each time a waiting run wakes, as when a send is taken.
 - **A body that says no.** A GraphQL API answers 200 to a request it refused. The
