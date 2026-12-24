@@ -52,6 +52,16 @@ vi.mock("./access", async (importOriginal) => {
     ...actual,
     changeAccess: vi.fn(actual.changeAccess),
     changePause: vi.fn(actual.changePause),
+    // Nothing sensitive: a change goes through as it was pressed.
+    previewAccess: vi.fn(() =>
+      Promise.resolve({
+        people: [],
+        complete: true,
+        later: null,
+        told: [],
+        refused: null,
+      }),
+    ),
     testAccess: vi.fn(actual.testAccess),
   };
 });
@@ -414,11 +424,18 @@ const submit = () => {
     front().querySelector("form")?.requestSubmit();
   });
 };
+/** What was changed or set out to be, the question asked before it aside. */
 const sent = () =>
   client
     .getMutationCache()
     .getAll()
+    .filter(({ options }) => options.mutationKey?.[1] !== "preview")
     .map((mutation) => mutation.state.variables);
+/** Confirms a change that may give something, which is asked about first. */
+const confirm = async () => {
+  submit();
+  await until(() => sent().length > 0);
+};
 /** Lets what was answered draw, however busy the machine is. */
 const until = async (ready: () => boolean) => {
   for (let turn = 0; turn < 100 && !ready(); turn += 1)
@@ -576,7 +593,7 @@ it("lists an invited person among the people, and lets the invitation be changed
   act(() => {
     admin?.click();
   });
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     {
       kind: "update",
@@ -606,9 +623,9 @@ it("sends a rule's own attributes back with a change of its roles, and never a r
   tick("viewer");
   expect(button("Save", front())?.disabled).toBe(true);
   submit();
-  expect(sent()).toEqual([]);
+  expect(client.getMutationCache().getAll()).toEqual([]);
   tick("ops_reader");
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     {
       kind: "update",
@@ -647,12 +664,13 @@ it("shows a number, sends it back as one, and says when a typed one is none", as
   };
   write("refund_limit = a lot");
   submit();
-  expect(sent()).toEqual([]);
+  // Nothing was asked about either.
+  expect(client.getMutationCache().getAll()).toEqual([]);
   expect(front().querySelector('[role="alert"]')?.textContent).toContain(
     '"refund_limit = a lot" is not a name and a number.',
   );
   write(`refund_limit = 5000\n${other}`);
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     expect.objectContaining({
       attributes: { refund_limit: 5000, "team:north": ["Berg, Ida"] },
@@ -694,7 +712,7 @@ it("keeps the revision that was on screen when the form opened", async () => {
       complete: true,
     });
   });
-  submit();
+  await confirm();
   expect(sent()).toEqual([expect.objectContaining({ revision: "1" })]);
 });
 
@@ -721,7 +739,7 @@ it("invites a person with the roles ticked, says no email was sent and hands ove
       .querySelector<HTMLInputElement>('label:has([title="viewer"]) input')
       ?.click();
   });
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     {
       kind: "create",
@@ -745,7 +763,7 @@ it("gives a role that is not in the list, typed by name", async () => {
   press("Use a role that is not listed", front());
   type(front().querySelector('input[aria-label="Role name"]'), " board ");
   press("Add role", front());
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     expect.objectContaining({ kind: "create", roles: ["board"] }),
   ]);
@@ -1070,7 +1088,7 @@ it("keeps what an invitation adds, the provider and stored attributes in sight a
   press("Change access", front());
   expect(front().textContent).toContain("Signs in with Okta");
   act(() => box("viewer")?.click());
-  submit();
+  await confirm();
   // A value with a comma in it stays one value.
   expect(sent()).toEqual([
     expect.objectContaining({
@@ -1095,7 +1113,8 @@ it("holds the form until a typed role is added or cleared", async () => {
   expect(typed?.isConnected).toBe(true);
   expect(typed?.checkValidity()).toBe(false);
   submit();
-  expect(sent()).toEqual([]);
+  // Nothing was asked about either.
+  expect(client.getMutationCache().getAll()).toEqual([]);
   type(typed, "");
   expect(typed?.checkValidity()).toBe(true);
 });
@@ -1128,7 +1147,7 @@ it("shows a person's teams apart from their access, by the names the sidebar use
   // One list to the api, in which each picker changes only its own.
   act(() => box("support")?.click());
   act(() => box("ops_reader")?.click());
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     expect.objectContaining({
       roles: ["leads", "viewer", "support", "ops_reader"],
@@ -1214,7 +1233,7 @@ it("opens the budget owners for a person who holds one, and keeps it when closed
     group?.dispatchEvent(new Event("toggle"));
   });
   act(() => box("viewer")?.click());
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     expect.objectContaining({ roles: ["sales_budget_owner", "viewer"] }),
   ]);
@@ -1252,7 +1271,7 @@ it("invites again with what the invitation that ran out offered", async () => {
   );
   press("late@example.com");
   press("Invite again", front());
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     {
       kind: "create",
@@ -1401,7 +1420,7 @@ it("shows a suspended person as suspended and unsuspends them only when asked", 
       person: { id: "sus", banned: false },
     });
   });
-  submit();
+  await confirm();
   expect(sent()).toEqual([{ kind: "unsuspend", person_id: "sus" }]);
   await until(() => status() === "2 Nov");
   // The people list says what holds now; no access test is spent on it.

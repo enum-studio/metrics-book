@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { SideSheet } from "../shell/side-sheet";
 import { BUTTON, PRIMARY, Refused } from "./ui";
 
@@ -29,7 +29,8 @@ export function Modal({
   /**
    * What leaving things as they are is called, for a question about something
    * that runs. The question then comes from below on a phone, and its two answers
-   * stand at the end of the foot, the one that does it last.
+   * stand at the end of the foot, the one that does it last. Without `submit`
+   * it is the only button of something told there.
    */
   cancel?: string;
   /** An action apart from the form's own, at the far end of the foot. */
@@ -39,6 +40,11 @@ export function Modal({
   children?: ReactNode;
 }) {
   const id = useId();
+  const said = useRef<HTMLDivElement>(null);
+  // A long form scrolls: what refused it is brought to where it was pressed.
+  useEffect(() => {
+    said.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
   return (
     <SideSheet
       label={title}
@@ -52,24 +58,30 @@ export function Modal({
       below={cancel !== undefined}
       onClose={onClose}
       footer={
-        submit === undefined ? (
+        cancel !== undefined ? (
+          <div className="flex w-full min-w-0 flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              className={submit === undefined ? PRIMARY : BUTTON}
+              onClick={onClose}
+            >
+              {cancel}
+            </button>
+            {submit !== undefined && (
+              <button
+                type="submit"
+                form={id}
+                className={`${PRIMARY} min-w-0`}
+                disabled={pending || disabled}
+              >
+                <span className="truncate">{submit}</span>
+              </button>
+            )}
+          </div>
+        ) : submit === undefined ? (
           <button type="button" className={PRIMARY} onClick={onClose}>
             Done
           </button>
-        ) : cancel !== undefined ? (
-          <div className="flex w-full min-w-0 flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <button type="button" className={BUTTON} onClick={onClose}>
-              {cancel}
-            </button>
-            <button
-              type="submit"
-              form={id}
-              className={`${PRIMARY} min-w-0`}
-              disabled={pending || disabled}
-            >
-              <span className="truncate">{submit}</span>
-            </button>
-          </div>
         ) : (
           <>
             <button
@@ -98,7 +110,11 @@ export function Modal({
         }}
       >
         {children}
-        <Refused error={error} />
+        {error !== null && (
+          <div ref={said}>
+            <Refused error={error} />
+          </div>
+        )}
       </form>
     </SideSheet>
   );

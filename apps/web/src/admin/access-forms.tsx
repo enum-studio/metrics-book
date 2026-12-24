@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { api, read } from "../api/client";
+import { api, ApiError, read } from "../api/client";
 import { CopyValue, Select } from "../shell/page";
 import { sentence } from "../shell/text";
 import {
@@ -8,12 +8,22 @@ import {
   attributesText,
   changeAccess,
   matcherOf,
+  previewAccess,
   testAccess,
   type AccessChange,
   type AccessResult,
   type Assignment,
 } from "./access";
 import { peopleQuery, type Person } from "./data";
+import {
+  AskFirst,
+  mayBeSensitive,
+  refusedStop,
+  stopFor,
+  unchecked,
+  type Stop,
+  type Subject,
+} from "./gain";
 import { Labelled, Modal } from "./modal";
 import { RolePicker, useRoles } from "./roles";
 import { BUTTON, INPUT, Refused, stamp } from "./ui";
@@ -24,29 +34,89 @@ const edited = (rule: Assignment | undefined, text: string) =>
 
 const BEFORE_REMOVAL = "test-before-removal";
 
+/** Whom a change is about: its rule as it was, else what a new one names. */
+const subjectOf = (asked: AccessChange, known?: Subject): Subject =>
+  known ??
+  (asked.kind === "create"
+    ? {
+        email: asked.email ?? null,
+        domain: asked.domain ?? null,
+        idp_group: asked.idp_group ?? null,
+        roles: [],
+      }
+    : { email: null, domain: null, idp_group: null, roles: [] });
+
 /**
+ * One change of access, from the press that confirms it. Where it may give
+ * somebody a sensitive permission the api is asked first, and `dialog` shows
+ * what it opens before it is made. Removing and suspending never ask.
+ *
  * After a change, the people and the rules are read again: the database
  * decided. After a refusal too, since a stale revision stays stale until then.
  * `onDone` runs only while the form is still open, so a late answer closes no
- * form opened after it.
+ * form opened after it, and a late preview makes no change.
  */
-function useChange(onDone: (result: AccessResult) => void) {
+function useChange(
+  onDone: (result: AccessResult) => void,
+  /** The rule or person changed, where the change itself names none. */
+  known?: Subject,
+) {
   const queryClient = useQueryClient();
   const [unread, setUnread] = useState<Error | null>(null);
-  const { mutate, ...change } = useMutation({
-    mutationFn: (change: AccessChange) => changeAccess(change),
-    onSettled: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["access"],
-        // Each test writes an audit row; the next removal asks its own.
-        predicate: ({ queryKey }) => queryKey[1] !== BEFORE_REMOVAL,
-      });
-      void queryClient.invalidateQueries({ queryKey: ["people"] });
+  const [stop, setStop] = useState<Stop | null>(null);
+  const readAgain = () => {
+    void queryClient.invalidateQueries({
+      queryKey: ["access"],
+      // Each test writes an audit row; the next removal asks its own.
+      predicate: ({ queryKey }) => queryKey[1] !== BEFORE_REMOVAL,
+    });
+    void queryClient.invalidateQueries({ queryKey: ["people"] });
+  };
+  const change = useMutation({
+    mutationFn: async (asked: AccessChange) => {
+      try {
+        return await changeAccess(asked);
+      } catch (error) {
+        if (error instanceof ApiError && error.kind === "access.sensitive_self")
+          setStop(await refusedStop(asked, subjectOf(asked, known), error));
+        throw error;
+      }
     },
+    onSettled: readAgain,
   });
+  const check = useMutation({
+    mutationKey: ["access", "preview"],
+    mutationFn: async (asked: AccessChange) => {
+      try {
+        return await previewAccess(asked);
+      } catch (error) {
+        if (!(await mayBeSensitive(queryClient))) return null;
+        throw unchecked(error);
+      }
+    },
+    onError: readAgain,
+  });
+  const make = (asked: AccessChange) => {
+    change.mutate(asked, { onSuccess: onDone });
+  };
+  const ask = (asked: AccessChange) => {
+    change.reset();
+    if (asked.kind === "revoke" || asked.kind === "suspend") {
+      make(asked);
+      return;
+    }
+    check.mutate(asked, {
+      onSuccess: (preview) => {
+        const found =
+          preview && stopFor(asked, subjectOf(asked, known), preview);
+        if (found === null) make(asked);
+        else setStop(found);
+      },
+    });
+  };
   return {
-    ...change,
-    error: unread ?? change.error,
+    isPending: check.isPending || change.isPending,
+    error: unread ?? check.error ?? change.error,
     /** `read` makes the change of what was typed, or throws the sentence that refuses it. */
     mutateTyped: (read: () => AccessChange) => {
       let asked;
@@ -57,11 +127,22 @@ function useChange(onDone: (result: AccessResult) => void) {
         return;
       }
       setUnread(null);
-      mutate(asked, { onSuccess: onDone });
+      ask(asked);
     },
-    mutate: (asked: AccessChange) => {
-      mutate(asked, { onSuccess: onDone });
-    },
+    mutate: ask,
+    /** What stands between the press and the change, to draw beside the form. */
+    dialog: stop !== null && (
+      <AskFirst
+        stop={stop}
+        onConfirm={() => {
+          setStop(null);
+          make(stop.asked);
+        }}
+        onClose={() => {
+          setStop(null);
+        }}
+      />
+    ),
   };
 }
 
@@ -159,7 +240,7 @@ export function GiveAccess({
       </Modal>
     );
   const field = MATCHERS[matcher];
-  return (
+  const form = (
     <Modal
       title={kind === "person" ? "Add person" : "Add rule"}
       submit={kind === "person" ? "Add person" : "Add rule"}
@@ -236,6 +317,12 @@ export function GiveAccess({
       )}
     </Modal>
   );
+  return (
+    <>
+      {form}
+      {change.dialog}
+    </>
+  );
 }
 
 function Attributes({
@@ -302,14 +389,14 @@ export function ChangeRoles({
   const change = useChange((result) => {
     if (result.warnings === undefined) onClose();
     else setWarned(result.warnings);
-  });
+  }, rule);
   if (warned !== undefined)
     return (
       <Modal title="Saved" onClose={onClose}>
         <Warnings said={warned} />
       </Modal>
     );
-  return (
+  const form = (
     <Modal
       title={
         rule.email === null ? admits(rule) : `Change access of ${rule.email}`
@@ -345,6 +432,12 @@ export function ChangeRoles({
       <Attributes value={attributes} onChange={setAttributes} />
     </Modal>
   );
+  return (
+    <>
+      {form}
+      {change.dialog}
+    </>
+  );
 }
 
 /**
@@ -377,7 +470,7 @@ export function RemoveAccess({
     (other) => other.assignment_id !== rule.id && other.outcome !== "no_match",
   );
   const invitation = rule.state === "pending";
-  return (
+  const form = (
     <Modal
       title={
         invitation
@@ -428,6 +521,12 @@ export function RemoveAccess({
         </>
       )}
     </Modal>
+  );
+  return (
+    <>
+      {form}
+      {change.dialog}
+    </>
   );
 }
 
@@ -571,9 +670,14 @@ export function Suspension({
   // The question stays as asked while the list behind it is read again.
   const [person] = useState(current);
   const [reason, setReason] = useState("");
-  const change = useChange(onClose);
+  const change = useChange(onClose, {
+    email: person.email,
+    domain: null,
+    idp_group: null,
+    roles: [],
+  });
   const verb = person.suspended ? "Unsuspend" : "Suspend";
-  return (
+  const form = (
     <Modal
       title={`${verb} ${person.email}?`}
       submit={verb}
@@ -609,6 +713,12 @@ export function Suspension({
         </Labelled>
       )}
     </Modal>
+  );
+  return (
+    <>
+      {form}
+      {change.dialog}
+    </>
   );
 }
 

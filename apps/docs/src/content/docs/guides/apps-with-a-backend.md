@@ -70,7 +70,7 @@ A permission is something a person can do, in words a manager would use.
 - `writes: true` marks a permission that changes something.
 - `sensitive: true` marks one that shows what most colleagues should not see. `mb check` refuses it for `viewer`, the role everyone has.
 
-When somebody gains a sensitive permission, by an assignment, a team's group, a sign-in rule or a deployment, the audit records it and the app's `owner` is told in their inbox. Give `owner` the address of somebody who signs in here, or nobody is told. An administrator cannot give one to themselves while another administrator could: the refusal names who. `--preview` on a change of `mb access` says before it is made what it opens, for whom, and who is told.
+When somebody gains a sensitive permission, by an assignment, a team's group, a sign-in rule or a deployment, the audit records it and the app's `owner` is told in their inbox. Give `owner` the address of somebody who signs in here, or nobody is told. An administrator cannot give one to themselves while another administrator could: the refusal names who. `--preview` on a change of `mb access` says before it is made what it opens, for whom, and who is told. On Access, a change that gives a sensitive permission shows this and asks first, and one that would give you one says who can make it. Removing and suspending never ask.
 
 A person who holds none of an app's permissions cannot open it. [Access policies](/docs/guides/access-policies/) decide this in Cerbos, with the policies `app.yaml`, `app_permission.yaml` and `app_service.yaml`.
 

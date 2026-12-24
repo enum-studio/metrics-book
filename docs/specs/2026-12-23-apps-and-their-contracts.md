@@ -272,6 +272,10 @@ invitation are caught as a direct assignment is.
 - **Before the change,** `POST /api/v1/admin/access/changes/preview` and `--preview` on the commands of
   `mb access` say who gains and loses which roles, what each person can then do in the apps,
   sensitive ones first, who is told, and whether it would be refused and who could do it.
+  Access asks it when a change is confirmed. One that gives a sensitive permission is shown
+  and asked about first, and a refused one says who can make it. Removing and suspending
+  never ask. Where the preview fails in a project with a sensitive permission, Access says so
+  and changes nothing.
 
 **Pausing.** A person who manages access can pause an app or a connection at once, in
 Access or with `mb` under an `access:write` login, with an audit row. Resuming is the same
