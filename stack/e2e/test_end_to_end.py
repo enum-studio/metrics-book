@@ -653,26 +653,27 @@ def test_every_metric_of_every_dataset_answers_by_month_with_a_value(
     assert problems == []
 
 
-# Moves the file anfra serves aside, or back, and prints its path. The worker owns
-# the sealed folder it lies in.
-MOVE_SERVED_FILE = """
-import json, os, stat, sys, yaml
+# Moves the file anfra serves aside and prints its path. The worker owns its folder.
+MOVE_SERVED_FILE_ASIDE = """
+import json, os, yaml
 from pathlib import Path
 manifest = Path.from_uri(os.environ["ANFRA_CONFIG_URI"]) / "data_sources.yml"
 source = yaml.safe_load(manifest.read_text())["data_sources"]["serve"]
 served = Path(source["connection"]["path"].split("?")[0])
-aside = served.with_name("aside.duckdb")
-folder = served.parent
-mode = stat.S_IMODE(folder.stat().st_mode)
-folder.chmod(mode | stat.S_IWUSR)
-try:
-    if sys.argv[1] == "aside":
-        served.rename(aside)
-    elif aside.exists():
-        aside.rename(served)
-finally:
-    folder.chmod(mode)
+assert served.match("*/.serve/serve.duckdb"), served
+served.rename(served.with_name("aside.duckdb"))
 print(json.dumps(str(served)))
+"""
+# Puts back every file moved aside and prints their paths. It never asks the manifest,
+# which may name another file by then.
+MOVE_SERVED_FILE_BACK = """
+import json, os
+from pathlib import Path
+moved = []
+for aside in Path.from_uri(os.environ["MARTS_URI"]).glob("*/.serve/aside.duckdb"):
+    aside.rename(aside.with_name("serve.duckdb"))
+    moved.append(str(aside.with_name("serve.duckdb")))
+print(json.dumps(moved))
 """
 ASK_ANFRA = """
 import json, sys, urllib.error, urllib.request
@@ -691,9 +692,22 @@ except urllib.error.HTTPError as error:
 
 
 def reopen_marts(stack: E2eStack) -> None:
-    """A new anfra, since an open connection still reads a file that was moved."""
+    """A new anfra, since an open connection still reads a file that was moved.
+
+    Compose would wait for it only by starting what it depends on too, and serve_init
+    then names another file."""
     stack.compose("restart", "anfra")
-    stack.compose("start", "--wait", "anfra")
+    deadline = time.monotonic() + 180
+    while True:
+        health = [
+            container["Health"]
+            for container in stack.containers()
+            if container["Service"] == "anfra"
+        ]
+        if health and set(health) == {"healthy"}:
+            return
+        assert time.monotonic() < deadline, health
+        time.sleep(1)
 
 
 def test_a_missing_marts_file_gives_the_engines_error_without_its_path(
@@ -704,7 +718,7 @@ def test_a_missing_marts_file_gives_the_engines_error_without_its_path(
     aql = "explore { measures { number_of_orders, total_net_sales_excl_vat } }"
     question = {"dataset": "ecommerce_sales", "aql": aql, "limit": 7}
     try:
-        served = stack.jobs_python(MOVE_SERVED_FILE, "aside", user=OUTSIDE_BUILD_LANE)
+        served = stack.jobs_python(MOVE_SERVED_FILE_ASIDE, user=OUTSIDE_BUILD_LANE)
         reopen_marts(stack)
         status, raw = stack.probe(
             ASK_ANFRA,
@@ -713,15 +727,29 @@ def test_a_missing_marts_file_gives_the_engines_error_without_its_path(
         )
         answer = client.post("/api/v1/query", json=question)
     finally:
-        stack.jobs_python(MOVE_SERVED_FILE, "back", user=OUTSIDE_BUILD_LANE)
+        moved = stack.jobs_python(MOVE_SERVED_FILE_BACK, user=OUTSIDE_BUILD_LANE)
         reopen_marts(stack)
+    assert moved == [served]
     # The engine itself names the file, so there is something to leave out.
     assert status == 422 and served in raw, raw
     assert answer.status_code == 400, answer.text
     refused = answer.json()
-    assert (refused["error"], refused["field"]) == ("engine_query_failed", "dataset")
-    assert refused["suggestion"].startswith("Check the warehouse")
-    detail = refused["detail"]
+    detail = refused.pop("detail")
+    assert refused == {
+        "error": "engine_query_failed",
+        "message": (
+            "The data source failed to run the query; the AQL itself was accepted."
+        ),
+        "field": "dataset",
+        "value": None,
+        "rule": (
+            "A query runs only against marts the warehouse has built and can read."
+        ),
+        "suggestion": (
+            "Check the warehouse and the dataset's models with "
+            "mb ops doctor --json and mb ops run --json, then retry."
+        ),
+    }
     assert detail["code"] == "query_failed", detail
     # What went wrong stays; where the marts live, and who reads them, does not.
     assert re.search("does not exist|No such file", detail["message"]), detail
