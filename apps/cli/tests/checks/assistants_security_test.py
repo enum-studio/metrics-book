@@ -156,9 +156,12 @@ def test_the_rules_of_the_spec_pass(sample_project: Path, text: str) -> None:
             "action",
             'R.attr.action != ""',
         ),
-        ('R.attr.kind in ["action", "page"]', "action", "R.attr.action"),
+        ('R.attr.kind in ["action", "sync"]', "action", "R.attr.action"),
         ('R.attr.kind == "recordtype"', "recordtype", "record_type"),
         ('R.id == "record_type:budget:write"', "R.id", "R.attr.kind"),
+        ('R.attr.kind.startsWith("act")', "R.attr.kind", 'R.attr.kind == "<kind>"'),
+        ('R.attr.kind == "app" && R.attr.name == "desk"', "ask", "R.attr.app"),
+        ('R.attr.kind in ["page", "dataset"]', "ask", "actions: [look]"),
     ],
 )
 def test_a_deny_the_api_never_asks_about_is_refused(
@@ -168,6 +171,38 @@ def test_a_deny_the_api_never_asks_about_is_refused(
     assert (finding["code"], finding["value"]) == (codes.ASSISTANTS_NEVER_ASKED, value)
     assert "severity" not in finding
     assert instead in str(finding["suggestion"])
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        'R.attr.name == "approve_order"',
+        'R.attr.kind == "app_permission" && R.attr.name == "approve_order"',
+        'R.attr.kind in ["action", "app_permission"] && R.attr.name == "approve_order"',
+    ],
+)
+def test_a_deny_on_the_name_of_an_apps_action_is_refused(
+    sample_project: Path, condition: str
+) -> None:
+    (sample_project / "actions/approve_order.yml").write_text(
+        "target: {app: purchasing, operation: approve_order}\n"
+    )
+    (finding,) = rule(sample_project, deny(condition, "ask"))
+    assert (finding["code"], finding["value"]) == (
+        codes.ASSISTANTS_NEVER_ASKED,
+        "approve_order",
+    )
+    assert 'R.attr.action == "approve_order"' in str(finding["suggestion"])
+
+
+def test_a_name_an_app_action_shares_with_a_record_type_passes(
+    sample_project: Path,
+) -> None:
+    (sample_project / "actions/budget.yml").write_text(
+        "target: {app: purchasing, operation: budget}\n"
+    )
+    condition = 'R.attr.kind == "record_type" && R.attr.name == "budget"'
+    assert rule(sample_project, deny(condition, "ask")) == []
 
 
 def test_a_kind_kept_in_a_variable_is_read(sample_project: Path) -> None:
@@ -279,7 +314,12 @@ def declare(root: Path) -> None:
 def test_it_knows_the_kinds_the_api_asks_about(repo_root: Path) -> None:
     source = (repo_root / "apps/api/src/access/assistant-ceiling.ts").read_text()
     levels = source.split("export const LEVELS", 1)[1].split("\n};", 1)[0]
-    assert set(re.findall(r"^  (\w+): \{", levels, re.MULTILINE)) == KINDS
+    # `action` and `app_permission` work theirs out, so either may be asked.
+    blocks = re.findall(r"^  (\w+): \{(.*?)\n?(?:  )?\},$", levels, re.M | re.S)
+    assert {
+        kind: frozenset(re.findall(r'"(look|ask)"', body)) or {"look", "ask"}
+        for kind, body in blocks
+    } == KINDS
 
 
 @pytest.mark.parametrize(

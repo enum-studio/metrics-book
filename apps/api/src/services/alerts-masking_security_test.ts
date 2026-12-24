@@ -1391,7 +1391,7 @@ describe("an assistant under a ceiling that withholds a tag", () => {
           ).rejects.toMatchObject({ code: "not_found" });
         // One the inbox never shows cannot be marked, and must not fail the rest.
         await migrator.query(
-          "insert into notification select (jsonb_populate_record(n,jsonb_build_object('id',gen_random_uuid(),'rule','by_email_only','inbox_visible',false))).* from notification n where n.id=$1",
+          "insert into notification select (jsonb_populate_record(n,jsonb_build_object('id',gen_random_uuid(),'rule','by_email_only','metric','other.metric','unmasked_tags','[]'::jsonb,'inbox_visible',false))).* from notification n where n.id=$1",
           [first?.id],
         );
         await expect(

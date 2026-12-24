@@ -36,6 +36,7 @@ from metrics_book.project.policy_reads import (
     policy_files,
 )
 from metrics_book.project.policy_tags import dbt_columns
+from metrics_book.project.writes import read_writes
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.semantic_rules.tagged_fields import TaggedFields
 from metrics_book.semantic_rules.terms import Document, read_document
@@ -43,26 +44,26 @@ from metrics_book.semantic_rules.terms import Document, read_document
 KIND = "assistant"
 SHIPPED = f"{POLICIES}/{KIND}.yaml"
 LEVELS = frozenset({"look", "ask"})
-# The kinds the api asks about, as apps/api/src/access/assistant-ceiling.ts lists them.
-KINDS = frozenset(
-    {
-        "action",
-        "admin",
-        "app",
-        "app_permission",
-        "app_service",
-        "dataset",
-        "metric",
-        "ops",
-        "page",
-        "policy_tag",
-        "record_type",
-        "report",
-        "secret",
-        "sync",
-        "team_alert",
-    }
-)
+LOOK, ASK = frozenset({"look"}), frozenset({"ask"})
+# The kinds the api asks about, and which of the two questions it can ask of each, as
+# LEVELS of apps/api/src/access/assistant-ceiling.ts has them.
+KINDS: dict[str, frozenset[str]] = {
+    "action": LEVELS,
+    "admin": LEVELS,
+    "app": LOOK,
+    "app_permission": LEVELS,
+    "app_service": LEVELS,
+    "dataset": LOOK,
+    "metric": ASK,
+    "ops": LEVELS,
+    "page": LOOK,
+    "policy_tag": LOOK,
+    "record_type": LEVELS,
+    "report": LOOK,
+    "secret": LOOK,
+    "sync": LEVELS,
+    "team_alert": LEVELS,
+}
 
 _TEXT = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')"""
 _LITERAL = re.compile(_TEXT)
@@ -92,6 +93,9 @@ _COMPARED = re.compile(
     rf"|(?<![+.])\s*({_TEXT})\s*[!=]=\s*{_CLIENT}(?!\s*[.+\[(])"
     rf"|{_CLIENT}\s+in\s*\[((?:\s*{_TEXT}\s*,?)*)\s*\]"
 )
+_KIND_READ = re.compile(_KIND)
+_READS_ACTION = re.compile(_attribute("action"))
+_READS_NAME = re.compile(_attribute("name"))
 _SHARED = re.compile(r"(?<![\w.])(?:V|C|variables|constants)\.")
 # A rule that says which kinds it is not about.
 _KIND_NEGATED = re.compile(
@@ -347,7 +351,22 @@ def _denies_by_role(policy: Policy, root: Path) -> Iterator[Finding]:
         )
 
 
-def _never_asked(policy: Policy) -> Iterator[Finding]:
+def _app_actions(root: Path) -> frozenset[str]:
+    """The actions on an app's operation, which no question calls by their name but
+    in R.attr.action."""
+    try:
+        return frozenset(
+            each.name
+            for each in read_writes(root, "actions")
+            if isinstance(target := each.document.get("target"), dict)
+            and "app" in target
+        )
+    except (ProjectError, OSError, yaml.YAMLError):
+        # The checks of those files report them.
+        return frozenset()
+
+
+def _never_asked(policy: Policy, pressed: frozenset[str]) -> Iterator[Finding]:
     """A deny about something no question says, so that it stops nothing."""
     shared = cel_expressions({"variables": policy.policy.get("variables")})
     for index, rule in policy.rules():
@@ -375,7 +394,48 @@ def _never_asked(policy: Policy) -> Iterator[Finding]:
                 '"" for all of them. It holds on every question of an action, '
                 "whatever it is on",
             )
-        for kind in sorted(kinds - KINDS):
+        if _KIND_READ.search(_KIND_COMPARED.sub("", text)):
+            yield policy.finding(
+                where,
+                codes.ASSISTANTS_NEVER_ASKED,
+                "R.attr.kind",
+                "A rule compares the kind with names written out. In any other form "
+                "nobody can tell whether the api asks about it",
+                'Write R.attr.kind == "<kind>" or R.attr.kind in ["<kind>", ...]',
+            )
+        # One about other kinds means what has that name there.
+        if (
+            _READS_NAME.search(text)
+            and not _READS_ACTION.search(text)
+            and (not kinds or kinds & {"action", "app_permission"})
+        ):
+            for name in sorted(pressed & set(_texts(text))):
+                yield policy.finding(
+                    where,
+                    codes.ASSISTANTS_NEVER_ASKED,
+                    name,
+                    "An action on an app's operation is asked about by the name of the "
+                    "permission it takes, so a rule on its own name stops nothing",
+                    f'Write R.attr.action == "{name}"',
+                )
+        known = [KINDS[kind] for kind in kinds if kind in KINDS]
+        # A look at a metric is _metrics_by_name's to refuse, with what to write.
+        if known and "metric" not in kinds and not _KIND_NEGATED.search(text):
+            levels = _levels(rule)
+            if levels.isdisjoint(frozenset().union(*known)):
+                asked = "look" if levels == ASK else "ask"
+                yield policy.finding(
+                    where,
+                    codes.ASSISTANTS_NEVER_ASKED,
+                    ", ".join(sorted(levels)),
+                    f"The api asks only `{asked}` of "
+                    + ", ".join(sorted(kinds & KINDS.keys()))
+                    + ", so the rule stops nothing",
+                    'For everything of one app write R.attr.app == "<app>"'
+                    if "app" in kinds
+                    else f"Write actions: [{asked}]",
+                )
+        for kind in sorted(kinds - KINDS.keys()):
             yield policy.finding(
                 where,
                 codes.ASSISTANTS_NEVER_ASKED,
@@ -427,7 +487,7 @@ def _metrics_by_name(root: Path, policy: Policy) -> Iterator[Finding]:
         if any(map(_SHARED.search, expressions)):
             expressions += shared
         text = "\n".join(expressions)
-        kinds = set(_texts(text)) & KINDS
+        kinds = set(_texts(text)) & KINDS.keys()
         # A kind the rule excludes does not narrow it to that kind.
         negated = bool(_KIND_NEGATED.search(text)) or "'none'" in repr(
             _keys(rule.get("condition"))
@@ -491,9 +551,10 @@ def assistant_findings(root: Path) -> list[Finding]:
             }
         )
     apps = _declared_apps(root)
+    pressed = _app_actions(root)
     for policy in policies:
         findings += _denies_by_role(policy, root)
-        findings += _never_asked(policy)
+        findings += _never_asked(policy, pressed)
         findings += _metrics_by_name(root, policy)
         findings += _allows_without_effect(policy)
         findings += _clients_unproven(policy, apps)
