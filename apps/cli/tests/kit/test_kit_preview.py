@@ -4,8 +4,10 @@ The job and its measuring script have their own tests beside them in
 stack/runner/tests/jobs; here the dev stack is a stand-in for run_job.
 """
 
+import io
 import json
 import os
+import tarfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -487,6 +489,7 @@ def test_only_the_measurements_and_listed_png_names_are_copied(
         "measurements.json",
     ]
     assert (host / "375x812-light.png").read_bytes() == b"a picture"
+    assert {each.stat().st_mode & 0o777 for each in host.iterdir()} == {0o600}
     assert {png["file"] for png in json.loads(result.stdout)["pngs"]} == {
         "375x812-light.png"
     }
@@ -546,6 +549,76 @@ def test_a_file_over_its_limit_is_not_kept(
     (refusal,) = json.loads(result.stdout)["refusals"]
     assert (refusal["code"], refusal["field"]) == ("kit.preview.failed", name)
     assert not (host / name).exists()
+
+
+def test_a_folder_in_place_of_a_file_is_never_made_here(
+    project: Path, monkeypatch: pytest.MonkeyPatch, jobs_volume: Path
+) -> None:
+    host, held = folders(project, jobs_volume)
+
+    def wrote() -> None:
+        (held / "375x812-light.png").unlink()
+        (held / "375x812-light.png").mkdir()
+        (held / "375x812-light.png" / "inside").symlink_to("/")
+
+    result = after_the_job(monkeypatch, project, wrote)
+
+    assert result.exit_code == 1, result.output
+    (refusal,) = json.loads(result.stdout)["refusals"]
+    assert refusal["code"] == "kit.preview.failed"
+    assert [each.name for each in host.iterdir()] == ["measurements.json"]
+
+
+def sent(*members: tuple[str, bytes]) -> bytes:
+    """A tar stream of these members, each a name and a tar type."""
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w") as archive:
+        for name, kind in members:
+            member = tarfile.TarInfo(name)
+            member.type = kind
+            member.linkname = "measurements.json"
+            archive.addfile(member)
+    return stream.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("stream", "code"),
+    [
+        (b"", "kit.preview.failed"),
+        (b"not a tar stream", "kit.preview.failed"),
+        (sent(("other.json", tarfile.REGTYPE)), "kit.preview.failed"),
+        (sent(("../measurements.json", tarfile.REGTYPE)), "kit.preview.failed"),
+        (
+            sent(
+                ("measurements.json", tarfile.REGTYPE),
+                ("measurements.json", tarfile.REGTYPE),
+            ),
+            "kit.preview.failed",
+        ),
+        (sent(("measurements.json", tarfile.FIFOTYPE)), "kit.preview.failed"),
+        (sent(("measurements.json", tarfile.LNKTYPE)), "kit.preview.symlink"),
+    ],
+    ids=["empty", "not-tar", "other-name", "parent", "two", "fifo", "hard-link"],
+)
+def test_a_stream_that_is_not_the_one_file_leaves_nothing(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    jobs_volume: Path,
+    stream: bytes,
+    code: str,
+) -> None:
+    host, _ = folders(project, jobs_volume)
+    monkeypatch.setattr(
+        "metrics_book.dev.stack.jobs_copier",
+        lambda *arguments: lambda source, most: stream,
+    )
+
+    result = after_the_job(monkeypatch, project, lambda: None)
+
+    assert result.exit_code == 1, result.output
+    (refusal,) = json.loads(result.stdout)["refusals"]
+    assert refusal["code"] == code
+    assert list(host.iterdir()) == []
 
 
 def test_more_pngs_than_one_run_shoots_are_refused(

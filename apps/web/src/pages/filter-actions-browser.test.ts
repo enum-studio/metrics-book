@@ -306,6 +306,8 @@ const EXPORTS = [
       void route.fulfill({
         status: 200,
         contentType: "application/pdf",
+        // A file is offered only to whom it was read for: the fixture's viewer.
+        headers: { "x-answered-for": "person:viewer:v1" },
         body: "x",
       });
     },

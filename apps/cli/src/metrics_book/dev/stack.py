@@ -76,6 +76,8 @@ RECEIVER_ENV_FILE = Path(".metrics_book/state/dev/receiver.env")
 # `mb sizing apply` sizes a deployment (docs/decisions/runner.md).
 SIZING_ENV_FILE = Path(".metrics_book/state/dev/sizing.env")
 PROFILE_STATE = Path(".metrics_book/state/dev/monitoring_profile")
+# Room for what a tar stream adds around one file: headers and closing blocks.
+ARCHIVE_OVERHEAD = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -1022,19 +1024,22 @@ def _invalid_run_status(result: dict[str, object]) -> RefusalError:
 
 def jobs_copier(
     workspace: Workspace, executor: Executor
-) -> Callable[[str, Path], None]:
-    """Copies one path of the local stack's jobs container to this host, with
-    docker compose cp: a link arrives as a link, never followed, and what
-    arrives is the caller's own file. Raises DevError when it cannot."""
+) -> Callable[[str, int], bytes]:
+    """Reads one path of the local stack's jobs container as the tar stream
+    `docker compose cp <path> -` writes to stdout, so Docker creates nothing
+    on this host. A link at the path's end arrives as a link, never followed.
+    Raises DevError when it cannot, or as soon as the stream is longer than a
+    file of `most` bytes and tar's own blocks."""
     docker = local_docker_environment(workspace.project.root, executor)
     started = existing_stack(workspace, executor)
     environment = {**started.environment(), **docker}
 
-    def copy(source: str, destination: Path) -> None:
-        executor.capture(
-            started.compose("cp", f"jobs:{source}", str(destination)),
+    def copy(source: str, most: int) -> bytes:
+        return executor.capture_bytes(
+            started.compose("cp", f"jobs:{source}", "-"),
             started.root,
             environment,
+            most=most + ARCHIVE_OVERHEAD,
             timeout=60,
         )
 
