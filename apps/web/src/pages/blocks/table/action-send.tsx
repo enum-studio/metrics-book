@@ -169,7 +169,7 @@ export function ActionResult({
 }
 
 /** What the words of a result are made from: a send's status, or its line in a list. */
-type Told = Pick<Send, "status" | "effect" | "advice"> & {
+type Told = Pick<Send, "status" | "effect" | "advice" | "local"> & {
   message?: string | null | undefined;
   /** The action's own `done` line, the heading where all of it was done. */
   done?: string | undefined;
@@ -207,17 +207,23 @@ const TITLES: Record<ResultState, string> = {
 };
 
 const LOOK_FIRST = "Look at it before you do it again.";
+/** For an app under development, which the server itself cannot reach. */
+const HERE = "Delivered on this computer, not by the server.";
 
 /**
  * Under the heading: the handler's own message, else the api's advice. Where a
  * part was done, or nobody can tell what was, the advice says where to look: it
  * always stands, the message below it.
  */
-function saidOf({ advice, message }: Told, state: ResultState): string[] {
+function saidOf(
+  { advice, message, local }: Told,
+  state: ResultState,
+): string[] {
   const said =
     state === "unknown" || state === "part"
       ? [advice || LOOK_FIRST, message]
       : [message || advice];
+  if (local) said.push(HERE);
   return [
     ...new Set(
       said.filter(
@@ -324,8 +330,10 @@ export function ActionSendStatus({
       ? ["You can close this, it carries on."]
       : words === undefined || state !== words.state
         ? [...(send.error ? [send.error.message] : []), LOOK_FIRST]
-        : state === "done" && words.said.length === 0 && confirms
-          ? ["The service has confirmed it."]
+        : state === "done" &&
+            words.said.every((each) => each === HERE) &&
+            confirms
+          ? ["The service has confirmed it.", ...words.said]
           : words.said;
   const unread =
     line !== undefined && over === undefined && send.error

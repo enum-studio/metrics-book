@@ -78,13 +78,15 @@ def emit(
     text: str = "",
     refused_exit: int = 1,
     complaint: str | None = None,
+    one_line: bool = False,
 ) -> NoReturn:
     """Prints the result, then exits 0, or refused_exit when it holds a refusal.
 
     Without --json a refusal is a sentence on stderr: complaint ("" for none), or
-    one per refusal."""
+    one per refusal. `one_line` writes the document on one line, for a stream."""
     if json_output:
-        typer.echo(json.dumps(result.document(command), indent=2))
+        indent = None if one_line else 2
+        typer.echo(json.dumps(result.document(command), indent=indent))
     else:
         if text and result.ok:
             typer.echo(text)
@@ -116,11 +118,12 @@ def filesystem(error: OSError, changed: tuple[str, ...] = ()) -> RefusalError:
 
 
 def refusing[**Parameters](
-    name: str, refusal_codes: Sequence[str] = ()
+    name: str, refusal_codes: Sequence[str] = (), *, stream: str | None = None
 ) -> Callable[[Callable[Parameters, None]], Callable[Parameters, None]]:
     """Answers a RefusalError raised in a command as every refusal is answered: a
     result with its code, field and fix, and the exit code the error carries.
-    `refusal_codes` are the codes the command can return, for `mb --help --json`."""
+    `refusal_codes` are the codes the command can return, for `mb --help --json`.
+    `stream` names the option under which the command prints a document a line."""
 
     def decorate(command: Callable[Parameters, None]) -> Callable[Parameters, None]:
         @functools.wraps(command)
@@ -154,6 +157,7 @@ def refusing[**Parameters](
                 complaint=f"{error.message}; {fix}"
                 if error.message and fix
                 else error.message,
+                one_line=bool(stream and options.get(stream)),
             )
 
         wrapper.__doc__ = f"{command.__doc__}\n\n{EXIT_CODES}"

@@ -58,13 +58,22 @@ METRICS_BOOK_URL=http://localhost:8787 APP_ORIGIN=http://app-starter.localhost:5
 
 Open `http://localhost:8787`, sign in and choose App starter in the sidebar. The app's address on its own shows no data, since only Metrics Book can say who you are.
 
-Receiving an order from the page does not reach your machine: Metrics Book calls an operation over `https` at a public address alone. Send the operation yourself instead. A person adds a signing key to the project's `.env.local`, which is gitignored:
+Receiving an order from the page is a signed call, which Metrics Book makes over `https` to a public address alone. On your machine a command delivers it. A person adds a signing key to the project's `.env.local`, which is gitignored:
 
 ```sh
 printf 'CONNECTION__APP_STARTER__SIGNING_KEY=whsec_%s\n' "$(openssl rand -base64 32)" >> .env.local
 ```
 
-Start the app with the same value as `METRICS_BOOK_SIGNING_KEY` beside the two variables above, without printing it. Then, in your project, with the same `MB_DEV_PORT` as the stack:
+Start the app with the same value as `METRICS_BOOK_SIGNING_KEY` beside the two variables above, without printing it. Then, in your project, with the same `MB_DEV_PORT` as the stack, leave this running:
+
+```sh
+MB_DEV_PORT=8787 mb apps try app_starter --queued --watch \
+  --app app_starter=http://app-starter.localhost:5174
+```
+
+Press **Receive order** in the app and confirm. The command prints `done`, the panel says the same, and Sent lists it as delivered on this computer.
+
+To send the operation without a press:
 
 ```sh
 MB_DEV_PORT=8787 mb apps try app_starter receive_order --object PO-1042 \

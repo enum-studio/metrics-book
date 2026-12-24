@@ -90,6 +90,29 @@ it("keeps whether a call left in the run it answers with", () => {
   expect(sendRun.parse({ ...run, calls: [call] }).calls).toEqual([call]);
 });
 
+it("says that a send was delivered on a developer's machine, by its record alone", () => {
+  const row = {
+    id: "send",
+    status: "done",
+    reason: null,
+    requested_at: new Date("2026-11-25T00:00:00Z"),
+    started_at: null,
+    finished_at: null,
+  };
+  const told = (calls: readonly object[]) =>
+    sendStatus(row, { single: true, reads: false, run: { calls } });
+  const call = { status: 200, ms: 3, write: true, started: true };
+  expect(told([{ ...call, local: true }])).toMatchObject({
+    effect: "all",
+    local: true,
+  });
+  expect(told([call])).not.toHaveProperty("local");
+  expect(told([])).not.toHaveProperty("local");
+  expect(
+    sendStatus(row, { single: true, reads: false, run: undefined }),
+  ).not.toHaveProperty("local");
+});
+
 const write = (status: number | null, started = true) => ({
   operation: "crm.create_task",
   status,

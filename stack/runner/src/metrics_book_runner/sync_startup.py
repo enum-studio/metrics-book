@@ -51,7 +51,7 @@ def sync_worker_command(project: Project) -> list[str] | None:
         sys.stderr.write(
             "sync_worker_off: this development stack has no "
             "SYNC_GRANT_DATABASE_URL, so what an action sends does not leave it. "
-            "Try an app's operation with mb apps try.\n"
+            "mb apps try <app> --queued delivers what goes to an app on this machine.\n"
         )
         return None
     credentials = sync_credentials(
