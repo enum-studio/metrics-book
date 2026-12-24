@@ -1066,7 +1066,11 @@ breakdown must hold exactly those rates. `cohort_month_grain` pins retention
 at 0.61 for every August day: dates reach the cohort through
 `calendar_month_start_date`, so they select first-order months rather than daily
 cohorts, and the filter carries `filter_applied_through_relationship`. Selecting a
-date outside August returns null. The one finished-month
+date outside August returns null. The explanation is for every metric whose
+models the dates reach only through that join, read from the relationships and
+never from a list of names: both retention rates, the acquisition cost payback
+period, and the ratio of lifetime value to acquisition cost. All 31 days must
+repeat the month, and a day outside it must move the figure. The one finished-month
 member is removed using that actual member, rather than another fact's first
 member. Both checks assert the resulting value changes or empties.
 `unchecked_scope` requires a dataset-defined dimension or a declared

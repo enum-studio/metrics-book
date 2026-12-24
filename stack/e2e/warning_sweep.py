@@ -5,13 +5,13 @@ import hashlib
 import json
 import os
 import subprocess
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from metrics_book.semantic_rules.aml import AmlBlock
+from metrics_book.semantic_rules.aml import TOKEN, AmlBlock, AmlField
 
 
 def warning_sweep_mode(value: str | None, rotation: str | None = None) -> bool:
@@ -283,6 +283,64 @@ def require_approved_warning_delta(rows: list[list[str]]) -> None:
     assert len(previous) == 7934
     assert warned_pairs_digest(previous) == (
         "4569f0851b80b21d6ba514e3ec474198ddc8dfe97a2f37cb21772c9a48e7b68d"
+    )
+
+
+DATES = "dim_ecommerce_high_level__dates"
+
+
+def month_grain_metrics(
+    block: AmlBlock, definitions: Mapping[str, AmlField]
+) -> frozenset[str]:
+    """The dataset's metrics that a date reaches only through its month.
+
+    Every day of a month then repeats the month's figure, and the breakdown
+    still applies. Read from the joins, so no metric is exempted by its name:
+    without the joins on the month's first day, no path leads from the dates to
+    any model the metric reads.
+    """
+    by_day: dict[str, set[str]] = {}
+    joined_by_month = False
+    for left, field, right, _, active, *_ in block.relationships:
+        if not active:
+            continue
+        if (left, field) == (DATES, "calendar_month_start_date"):
+            joined_by_month = True
+            continue
+        by_day.setdefault(left, set()).add(right)
+        by_day.setdefault(right, set()).add(left)
+    if not joined_by_month:
+        return frozenset()
+    reached, pending = {DATES}, [DATES]
+    while pending:
+        for model in by_day.get(pending.pop(), set()) - reached:
+            reached.add(model)
+            pending.append(model)
+
+    def models_read(metric: str) -> set[str]:
+        models: set[str] = set()
+        seen: set[str] = set()
+        names = [metric]
+        while names:
+            name = names.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            words = {
+                match[0]
+                for match in TOKEN.finditer(definitions[name].definition or "")
+                if match.lastgroup == "word"
+            }
+            models |= {word.split(".")[0] for word in words} & set(block.models)
+            names.extend(words & definitions.keys() - seen)
+        return models
+
+    return frozenset(
+        field.name
+        for field in block.fields
+        if field.kind == "metric"
+        and (models := models_read(field.name))
+        and not models & reached
     )
 
 

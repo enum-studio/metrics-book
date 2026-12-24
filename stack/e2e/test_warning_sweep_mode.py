@@ -4,10 +4,15 @@ import json
 import shutil
 import subprocess
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from warning_sweep import warning_sweep_mode
+from warning_sweep import DATES, month_grain_metrics, warning_sweep_mode
+
+from metrics_book.semantic_rules.aml import AmlBlock, AmlField, read_repo
+
+EXAMPLE = Path(__file__).parents[2] / "examples/ecommerce/semantic"
 
 
 @pytest.mark.parametrize("value", ["", "FULL", "sample", "true"])
@@ -28,6 +33,46 @@ def test_only_explicit_modes_select_full_sweep(
     mode: str | None, rotation: str | None, full: bool
 ) -> None:
     assert warning_sweep_mode(mode, rotation) is full
+
+
+def example_dataset(name: str) -> tuple[AmlBlock, dict[str, AmlField]]:
+    blocks = read_repo(EXAMPLE)
+    [block] = [b for b in blocks if b.kind == "dataset" and b.name == name]
+    definitions = {f"{f.model or b.name}.{f.name}": f for b in blocks for f in b.fields}
+    definitions.update({f.name: f for f in block.fields if f.kind == "metric"})
+    return block, definitions
+
+
+@pytest.mark.parametrize(
+    "dataset,metrics",
+    [
+        (
+            "ecommerce_customers",
+            {"cohort_retention_rate", "cohort_net_sales_retention_rate"},
+        ),
+        (
+            "ecommerce_marketing",
+            {
+                "acquisition_cost_payback_period_in_months",
+                "customer_lifetime_value_to_acquisition_cost_ratio",
+            },
+        ),
+        ("ecommerce_sales", set()),
+    ],
+)
+def test_the_joins_say_which_metrics_a_day_reaches_by_month(
+    dataset: str, metrics: set[str]
+) -> None:
+    assert month_grain_metrics(*example_dataset(dataset)) == metrics
+
+
+def test_a_join_by_day_ends_the_month_grain() -> None:
+    block, definitions = example_dataset("ecommerce_marketing")
+    cohorts = "fct_ecommerce_high_level__acquisition_cohorts"
+    by_day = (cohorts, "x", DATES, "calendar_date", True, "one_way", ">")
+    joined = replace(block, relationships=(*block.relationships, by_day))
+
+    assert month_grain_metrics(joined, definitions) == set()
 
 
 def test_membership_rejects_every_field_reaches_weakening() -> None:
