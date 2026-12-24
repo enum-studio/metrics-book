@@ -31,7 +31,7 @@ For the semantic layer:
   give a page the same two in a `table`, `pivot` or `trend`. Never add
   `number_of_orders_by_channel`, `number_of_web_orders` or a mart per breakdown;
   add the missing field instead. For one value, limit the tile, trend line or
-  table column with `where` (`.metrics_book/agents/page-tables.md`). `mb check` warns with
+  table column with `where` (`.metrics_book/agents/page-tiles.md`). `mb check` warns with
   `semantic.breakdown_metric` and names the metric and field to use.
 - What an agent should know about a metric, dimension or dataset goes in its
   description, which people read too. Agents never see a measure, and see only

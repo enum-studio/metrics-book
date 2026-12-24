@@ -33,6 +33,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - `completed_days: true` on a waterfall draws the complete days alone, in the project's time zone, and leaves the bridge out while a period has none. Without it the bridge includes today so far.
 - A query that the data source stops for lack of memory is run once more, in another anfra process. If there is none, or it fails too, the reader and the API get 503 `engine_out_of_memory`, "The query engine is too busy right now. Try again in a moment.", with the cause in `detail`. It was 400 `engine_query_failed`, "The data source failed to run the query", which reads like a missing table. The metric `metrics_book_anfra_out_of_memory_total` counts the second tries and the refusals.
 - A page filtered to one value, such as one team, needs less memory and time where its metrics are several joins away from the filtered field. A wide table could run out of memory with a filter and pass without one. The numbers stay the same. It covers filters on text fields, for readers without a row rule. With several values picked at once, nothing changes.
+- Two of the topic files that `mb upgrade` writes for agents were too long to be read whole. Page tiles now have their own, `.metrics_book/agents/page-tiles.md`, and so do the sidebar and the home, `sidebar-and-home.md`. The text is the same, and the table in `AGENTS.md` names both.
 
 **Security**
 
