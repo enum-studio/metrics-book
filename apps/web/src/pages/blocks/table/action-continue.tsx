@@ -26,7 +26,7 @@ import {
 import { RowName } from "../records/row-name";
 import { fieldRows } from "../records/said-rows";
 import { ResultRows } from "./action-send";
-import { doneAlready } from "./action-steps";
+import { canContinue, type Chain, doneAlready } from "./action-steps";
 
 /** The row a send is about, as the screen that offers Continue has it. */
 export type About = {
@@ -61,6 +61,41 @@ function endOf(error: Error): { why: string; advice?: string | undefined } {
       (error instanceof ApiError ? error.detail?.suggestion : null) ??
       undefined,
   };
+}
+
+/** The foot of a panel that shows one send: Continue where it can go on, and Close. */
+export function SendFooter({
+  send,
+  goOn,
+  close,
+}: {
+  send: Chain | undefined;
+  goOn: () => void;
+  close: () => void;
+}) {
+  return (
+    <div className="flex w-full flex-wrap gap-2 px-1">
+      {send !== undefined && canContinue(send) && (
+        <button
+          type="button"
+          className="mb-button primary flex-[1_1_10rem]"
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            if (event.detail <= 1) goOn();
+          }}
+        >
+          Continue
+        </button>
+      )}
+      <button
+        type="button"
+        className="mb-button flex-[1_1_10rem]"
+        onClick={close}
+      >
+        Close
+      </button>
+    </div>
+  );
 }
 
 /**

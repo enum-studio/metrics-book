@@ -13207,7 +13207,9 @@ a send in place of an action and values. What holds:
   wait. Its audit row names the send it goes on from and the first of the chain. A refusal has a row
   too.
 - The request names no action, row or value, and one that does is refused. `action_send_continue`
-  (`api_rw`) works only on a send queued in its own transaction, and compares the two: action,
+  (`api_rw`) works only on a send that its own transaction queued. The transaction that wrote the
+  send's grant says so, and no time, so an ordinary press with the same press id never becomes one.
+  It compares the two: action,
   connection, operation, digest, row, fields, units and steps. So the api cannot give one action's
   state to another, by a mistake of its own either.
 - Only the person who made the first send may continue it, and only while they are not suspended and
@@ -13218,15 +13220,20 @@ a send in place of an action and values. What holds:
   and an index holds one send to go on from each. It reaches a handler through `action_send_wake`,
   which deletes it, and nothing puts it back.
 - Never after a call nobody can tell of. The trusted host decides that from its own record of the
-  whole chain, not the handler: each call was answered with a 2xx, or a 4xx other than 408.
+  whole chain, not the handler: each call was answered with a 2xx, or a 4xx other than 408, and one
+  that writes went through. The database judges that record itself (`action_send_goes_on`) when the
+  send ends, when Continue is offered and at the press, so a sender in error offers none.
   `action_send_finish_kept` (`sync_grant_consumer`) ends a send that is being sent, and a constraint
   allows a time to continue until beside `destination_refused` alone, for 24 hours at most, for a
   person, in a chain of at most five.
 - The state and the values of the row that the first send gave lie in the two tables that no login
   reads and no backup holds. `delivery_reconcile`'s beat runs `action_send_continue_over` (`api_rw`),
-  which deletes both after 24 hours, or once the deployed action, handler or connection is another
-  one. Neither is in a log, an audit row or an answer, but for one: a dry run gives whoever sent
+  which deletes both after 24 hours, or once the digest of the deployed action, with its handler and
+  connection, is another one. The words of `steps` are not in that digest: where they alone changed
+  both stay for the rest of the day, and the api and the database refuse the press. Neither is in a log, an audit row or an answer, but for one: a dry run gives whoever sent
   it the earlier value of a column that changed, and only of a column they were just shown in the clear.
+  No function reads the state as `jsonb` or leaves it to a table's check: either could write it to the
+  server's log.
 - A total never counts too little. A send that was continued stops counting in the statement
   that makes the new one stand for it, and the new one was reserved before.
 - An older sender is given no such send (`action_send_take` and `action_send_next` without the last

@@ -66,8 +66,8 @@ const refusal = (error: string, over: object = {}) => ({
 const inADay = () => new Date(Date.now() + 86_000_000).toISOString();
 const send = (send_id: string, over: object = {}) => ({
   send_id,
-  status: "failed",
-  effect: "none",
+  status: "unknown",
+  effect: "part",
   reason: "destination_refused",
   advice: null,
   requested_at: "2026-12-24T09:12:00Z",
@@ -84,7 +84,14 @@ function server({
   look = [200, LOOK],
   presses = [[202, PENDING]],
   reader = "person:kim:v1",
-}: { look?: Answer; presses?: Answer[]; reader?: string } = {}) {
+  first = {},
+}: {
+  look?: Answer;
+  presses?: Answer[];
+  reader?: string;
+  /** How the first send differs. */
+  first?: object;
+} = {}) {
   posted.length = 0;
   vi.stubGlobal("fetch", async (request: Request) => {
     const headers = { "x-answered-for": reader };
@@ -109,7 +116,7 @@ function server({
         }),
       ]);
     if (url.pathname.endsWith("/actions/sends/s1"))
-      return answer([200, send("s1")]);
+      return answer([200, send("s1", first)]);
     if (request.method === "POST")
       return answer([202, { ...PENDING, send_id: "s1" }]);
     return answer([404, { error: "not_found", message: "none" }]);
@@ -275,8 +282,7 @@ it("shows nothing that was read for somebody else", async () => {
   expect(button("Confirm")).toBeUndefined();
 });
 
-it("stands in the panel in the place of a new try, and shows the send that goes on", async () => {
-  server();
+const panel = () => {
   const watched = vi.fn();
   draw(
     <ActionDrawer
@@ -293,6 +299,12 @@ it("stands in the panel in the place of a new try, and shows the send that goes 
       onSent={watched}
     />,
   );
+  return watched;
+};
+
+it("stands in the panel in the place of a new try, and shows the send that goes on", async () => {
+  server();
+  const watched = panel();
   await press("Launch in shop");
   await until(() => {
     expect(button("Continue")).toBeDefined();
@@ -305,5 +317,30 @@ it("stands in the panel in the place of a new try, and shows the send that goes 
     expect(button("Done")).toBeDefined();
   });
   expect(button("Continue")).toBeUndefined();
+  expect(watched.mock.calls).toEqual([["s1"], ["s2"]]);
+});
+
+it("offers no new try of one that was continued in another tab, and opens what goes on", async () => {
+  server({
+    first: {
+      status: "failed",
+      effect: "none",
+      continue_until: undefined,
+      continued_by: "s2",
+    },
+  });
+  const watched = panel();
+  await press("Launch in shop");
+  await until(() => {
+    expect(said()).toContain(
+      "You continued this. See the send that goes on from it.",
+    );
+  });
+  expect(button("Change and try again")).toBeUndefined();
+  expect(button("Continue")).toBeUndefined();
+  await press("the send that goes on from it");
+  await until(() => {
+    expect(button("Done")).toBeDefined();
+  });
   expect(watched.mock.calls).toEqual([["s1"], ["s2"]]);
 });

@@ -169,8 +169,14 @@ it("says of one that can be continued what is done, and not to do the rest by ha
   const open = { ...stopped, continue_until: until };
   const markup = shown(open);
   expect(markup).toContain("The pictures were refused");
-  expect(markup).toContain("Done already: Create the product");
+  // The steps are drawn below, so no sentence says it of them again.
+  expect(markup).not.toContain("Done already");
+  expect(lines(markup)[0]).toEqual(["Create the product", "Finished"]);
   expect(markup).not.toContain("Check what is missing");
+  // Where the file names none, only a sentence can say it.
+  expect(shown({ ...open, steps: [], last_finished: null })).toContain(
+    "What is done already stays done.",
+  );
   expect(stepWords(open as never)).toBe("Done already: Create the product");
   // Once its time is over, or another send goes on from it, it says so.
   const over = { ...stopped, continue_until: new Date(0).toISOString() };

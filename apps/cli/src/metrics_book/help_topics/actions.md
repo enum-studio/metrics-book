@@ -162,8 +162,8 @@ works it out from the calls:
 | the send | the heading |
 |---|---|
 | `effect: all` | `done`, or "Done" |
-| `effect: none` | "Nothing was done", with "Change and try again", or Continue in its place where the handler can go on |
-| `effect: part` | "Only part of it was done" |
+| `effect: none` | "Nothing was done", with "Change and try again" |
+| `effect: part` | "Only part of it was done", with Continue where the handler can go on |
 | `effect: unknown`, or none | "We cannot tell if it went through" |
 | not finished | "Sending" |
 
@@ -171,7 +171,7 @@ Under the heading stands the handler's own message, else the api's advice. Where
 effect is `part` or `unknown` the advice always stands, since it says where to look, the
 message below it. After `part` or `unknown` the panel has no button that sends again. Where
 the handler said that it can go on, a button Continue goes on from there and does nothing twice
-("Let the person continue" below), and what is done already stands in place of the advice. For a handler, whoever sent it also
+("Let the person continue" below), and what is done already stands in place of the advice, as the finished steps where the file has them. For a handler, whoever sent it also
 sees the calls that write as steps, each with its operation and connection in words, for
 24 hours. Where the action's file has `steps`, those stand there in place of the calls, also after
 24 hours, and below them the calls that did not go through. Unless all was done, the writes that
@@ -1070,8 +1070,8 @@ def run(action, call):
     return action.done()
 ```
 
-The person reads "Done already: Create the product" and presses Continue, in the panel or on
-Sent. They see what goes again, confirm, and the handler runs with `action.state`.
+The person sees which steps are finished and presses Continue, in the panel, on Sent, or in our
+panel over an app's page. They see what goes again, confirm, and the handler runs with `action.state`.
 
 - **It is a new send**, with an `action.id` and an audit row of its own. It is asked about like
   any press: roles, the action's policy, the row and the limits as they are now. `action.chain_id`
@@ -1079,15 +1079,23 @@ Sent. They see what goes again, confirm, and the handler runs with `action.state
 - **The same action, row and values.** Nobody can change what was typed. The columns under
   `from_row` are read again: the person sees which changed since, and confirms them.
 - **For whoever sent it, once, for 24 hours**, and only while they have every role and value they
-  had then. After that, or once a deployment changed the action, its handler or its connection,
-  what was kept is gone.
+  had then. After that, or once a deployment changed what the action may do, its handler or its
+  connection, what was kept is gone. Where only `steps` changed it is refused all the same.
+- **Not where nothing was done.** When no call that writes went through, starting again is the
+  same and simpler. So nothing is kept, and the person gets "Change and try again".
 - **Only where every call can be told.** After a lost answer, a 408 or a 5xx, also of a read,
   nobody knows what was done, so nothing is kept and there is no Continue. `mb actions test` says
   why as `not_continued`. A 4xx is fine.
 - **`state` is as for `action.again`**: a dict of JSON values, not empty, at most 8 KiB. The next
-  run gets it once. It is in no backup, no audit, no log and no answer of the API.
-- **Calls and time count from zero**, since the run was allowed anew. The steps and the calls of
-  the runs before stand with its own. At most 5 times in a row; after that it is a plain failure.
+  run gets it once. It is in no backup, no audit, no log and no answer of the API. No text in it
+  may hold the character NUL, which goes for `action.again` too.
+- **Calls, steps and time count from zero**, since the run was allowed anew. The steps and the
+  calls of the runs before stand with its own. At most 5 times in a row; after that it is a plain
+  failure. The record of all their calls has 512 KiB, and nothing is kept once the calls that one
+  more run may make could pass it. Only an action with `calls` near 1000 comes that far.
+- **Once it is pressed, what was kept belongs to the new send.** Where that one never runs,
+  because the sender was down for ten minutes or access went, the chain ends, and the person
+  reads that it cannot be continued any more.
 - **A running total counts it once.** The amount counts with the last send of the chain, from the
   time of that one.
 - `mb check` refuses `resume=True` with no state, in an action with `does: read`, and in a
@@ -1140,7 +1148,8 @@ One send or handler runs at a time, for everyone, so keep a handler short. A sen
 it stays pending, and the person sees "Sending". A send that has not run yet and is still
 waiting ten minutes after the press ends as `grant_expired`: the person reads "Nothing was done" and "Nothing was sent: it
 waited too long for the sender.", what it held of a total is given back, and they may press
-again. The default `timeout_seconds` of 600 is those same ten minutes, so set it as low as
+again. One that goes on from another send ends there too, and what was kept for it is gone: they
+read "It waited too long for the sender. It cannot be continued any more." and what to check. The default `timeout_seconds` of 600 is those same ten minutes, so set it as low as
 the work allows. A sync does not wait for a handler, nor a handler for a sync, so both may
 reach the same service at once.
 

@@ -796,17 +796,26 @@ who sent it goes on from there.
   answer, a 408 or a 5xx nobody knows what was done, and going on would guess. A 5xx to a read
   counts too: the rule has to be one that an author can remember. The host decides it from its own
   record of the calls, whatever the handler asks.
+  The database judges the same record again (`action_send_goes_on`): when the sender ends the send,
+  when a screen asks whether to offer Continue, and at the press.
+- **Only where something was done.** Where no call that writes went through, starting again is the
+  same and simpler. A Continue under "Nothing was done" would say two things at once.
+- **Only while its record has room.** The record of a chain holds every call of it, and the database
+  takes 512 KiB. A run that did everything and could not write that down would read as one that
+  nobody can tell of. So nothing is kept once the calls that one more run may make could pass it.
 - **Such a send ends as `destination_refused`,** and the database takes a time to continue until with
   no other reason. What it did is kept in `wrote`, so it holds its part of a total where it wrote.
 - **What was kept moves to the new send in the transaction that queues it.** So it is given once,
   and two presses at once give one run: the second finds the row locked, and then the send that goes
   on from it. Where the new send never runs, because a sender was down or access went, the state
-  is gone and the chain ends there. The other choice, to give it back, could run the same part twice.
+  is gone and the chain ends there, which the person reads. The other choice, to give it back, could run the same part twice.
 - **The api names no value.** The request holds a press id and what the person confirmed. Action, row
   and fields are read from the first send, and the database compares the two sends again: action,
   connection, operation, digest, row, fields, units and steps.
 - **Changed means that it could act differently:** the digest of the action with its handler and
-  connection, the steps, and the units of its amounts. A label, a policy or the roles may change:
+  connection, the steps, and the units of its amounts. The steps are in no digest ("Named steps"
+  above), so where they alone changed, what was kept stays until its day is over. It is refused all
+  the same, and no run gets it. A label, a policy or the roles may change:
   they are asked anew at the press.
 - **They still hold all they had.** The check a take makes (`action_send_held`) is made at the press:
   every role and assigned value of the first send. That is stricter than a new press, since what was
@@ -814,7 +823,9 @@ who sent it goes on from there.
 - **The columns of the row are read again,** other than at a wake: here somebody looks. The values the
   first send gave stay for the 24 hours too, to say which changed. The api shows an old value only of
   a column that it has just read in the clear for this person.
-- **Calls, time and waits count from zero,** since it was allowed anew. A chain is continued five
+- **A pause leaves the button.** It ends, and the state is still there, so the press says that the
+  connection is paused. Lost access takes the button away.
+- **Calls, steps, time and waits count from zero,** since it was allowed anew. A chain is continued five
   times at most, held by the database, so a handler that always stops does not go on for ever.
 - **A step that finished stays finished,** and the one it stopped in counts when it finishes. The calls
   of the earlier runs stand in the record of the new send, so `effect` speaks of the whole job. A

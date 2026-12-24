@@ -940,6 +940,120 @@ it("keeps the api's refusal of an action in place when the app then says missing
   await release();
 });
 
+it("lets the person continue a send in our panel, and tells the app nothing of it", async () => {
+  const { app, router } = await openThenPause();
+  // What our panel reads of a send, which this client asks for only here.
+  for (const key of ["action_sends", "continue"])
+    router.options.context.queryClient.setQueryDefaults(["pages", key], {
+      enabled: true,
+    });
+  const stopped = {
+    send_id: "s1",
+    status: "unknown",
+    effect: "part",
+    reason: "destination_refused",
+    advice: "Check what is missing before you do the rest.",
+    requested_at: "2026-12-24T09:12:00Z",
+    started_at: null,
+    finished_at: "2026-12-24T09:12:02Z",
+    continue_until: new Date(Date.now() + 86_000_000).toISOString(),
+  };
+  const asked = vi.mocked(api.GET).getMockImplementation() as unknown as (
+    ...given: unknown[]
+  ) => unknown;
+  const answered = (data: object) => ({
+    data,
+    response: new Response(null, {
+      headers: { "x-answered-for": "person:viewer:v1" },
+    }),
+  });
+  vi.spyOn(api, "GET").mockImplementation(((
+    path: string,
+    given?: { params?: { path?: { id?: string } } },
+  ) =>
+    path === "/api/v1/actions/sends/{id}"
+      ? Promise.resolve(
+          answered(
+            given?.params?.path?.id === "s2"
+              ? {
+                  ...stopped,
+                  send_id: "s2",
+                  status: "done",
+                  effect: "all",
+                  continues: "s1",
+                  continue_until: undefined,
+                }
+              : stopped,
+          ),
+        )
+      : asked(path, given)) as never);
+  const post = vi.spyOn(api, "POST").mockImplementation(((
+    path: string,
+    { params }: { params: { query?: { dry_run?: boolean } } },
+  ) =>
+    Promise.resolve(
+      answered(
+        params.query?.dry_run
+          ? {
+              status: "dry_run",
+              continues: {
+                finished: [],
+                fields: [],
+                changed: [],
+                services: ["Purchasing"],
+              },
+            }
+          : {
+              status: "pending",
+              send_id: path.endsWith("/continue") ? "s2" : "s1",
+            },
+      ),
+    )) as never);
+  const button = (name: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(
+      ({ textContent }) => textContent === name,
+    );
+  const click = async (name: string) => {
+    await shows(() => {
+      expect(button(name)?.disabled).toBe(false);
+    });
+    await change(() => {
+      button(name)?.click();
+    });
+  };
+  press(true);
+  await app.send("action", receive);
+  await shows(() => {
+    expect(dialog()).not.toBeNull();
+  });
+  const confirm = () =>
+    dialog()?.querySelector<HTMLButtonElement>("button.primary");
+  await shows(() => {
+    expect(confirm()?.disabled).toBe(false);
+  });
+  await change(() => {
+    confirm()?.click();
+  });
+  const said = () => document.querySelector("dialog")?.textContent;
+  await shows(() => {
+    expect(said()).toContain("Only part of it was done");
+  });
+  // What is missing is the button's to do, and no longer the person's by hand.
+  expect(said()).not.toContain("Check what is missing");
+  await click("Continue");
+  await click("Confirm");
+  await shows(() => {
+    expect(said()).toContain("Done");
+  });
+  expect(button("Continue")).toBeUndefined();
+  const sent = (post.mock.calls as unknown[][]).map(([path]) => path);
+  expect(
+    sent.filter((path) => String(path).endsWith("/continue")),
+  ).toHaveLength(2);
+  expect(JSON.stringify(app.heard)).not.toMatch(/s2|continue/u);
+  await release();
+});
+
 it("says a missing permission to a focused app once, and not again after it is closed", async () => {
   const { app } = await openThenPause();
   expect(await app.ask("missing", "edit_orders")).toMatchObject({ ok: false });

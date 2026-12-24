@@ -267,9 +267,16 @@ export function ActionDrawer({
       : sendState(send.data, gaveUp(send.error));
   // Over, and known to be: what is left of a limit is worth reading again.
   const settled = state === "done" || state === "failed" || state === "part";
-  // It goes on from where it stopped, and is never also started over from here.
+  // It goes on from where it stopped, and is never also started over from here. That
+  // holds as well once it was continued, in this tab or in another.
   const goesOn =
     settled && send.data !== undefined && canContinue(send.data) && !reads;
+  const wasContinued =
+    continued !== undefined || send.data?.continued_by !== undefined;
+  const follow = (next: string) => {
+    setContinued(next);
+    onSent?.(next);
+  };
 
   const formId = useId();
   const overId = useId();
@@ -680,13 +687,13 @@ export function ActionDrawer({
           onClick={(event) => {
             // The second click of a double click would close an unseen result.
             if (event.detail > 1) return;
-            if (state === "failed" && !goesOn && !continued) retry();
+            if (state === "failed" && !goesOn && !wasContinued) retry();
             else close();
           }}
         >
           {state === "done"
             ? "Done"
-            : state === "failed" && !goesOn && !continued
+            : state === "failed" && !goesOn && !wasContinued
               ? "Change and try again"
               : "Close"}
         </button>
@@ -771,6 +778,7 @@ export function ActionDrawer({
             done={action.done}
             rows={resultRows()}
             typed={created ? typedRows() : undefined}
+            openNext={follow}
             after={
               // Only where our own numbers hold such a row at all.
               action.does === "create" && action.entity !== undefined
@@ -968,8 +976,7 @@ export function ActionDrawer({
           }}
           onSent={(next) => {
             setContinuing(false);
-            setContinued(next);
-            onSent?.(next);
+            follow(next);
           }}
         />
       )}

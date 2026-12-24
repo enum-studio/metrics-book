@@ -13,9 +13,13 @@ import {
   RESULT_DOTS,
   resultWords,
 } from "../pages/blocks/table/action-send";
-import { ContinueDialog } from "../pages/blocks/table/action-continue";
+import {
+  ContinueDialog,
+  SendFooter,
+} from "../pages/blocks/table/action-continue";
 import {
   canContinue,
+  SaidLine,
   stepWords,
   underWay,
 } from "../pages/blocks/table/action-steps";
@@ -111,7 +115,16 @@ function OnRow({ on }: { on: NonNullable<Sent["on"]> }) {
   );
 }
 
-function Result({ sent, goOn }: { sent: Sent; goOn: () => void }) {
+function Result({
+  sent,
+  goOn,
+  follow,
+}: {
+  sent: Sent;
+  goOn: () => void;
+  follow: (sendId: string) => void;
+}) {
+  const next = sent.continued_by;
   const { state, title, said } = resultWords({
     ...sent,
     done: sent.when_done?.title,
@@ -130,9 +143,18 @@ function Result({ sent, goOn }: { sent: Sent; goOn: () => void }) {
       <div className="min-w-0">
         {title}
         {lines.map((each) => (
-          <p key={each} className="text-meta break-words text-ink-secondary">
-            {each}
-          </p>
+          <SaidLine
+            key={each}
+            text={each}
+            className="text-meta"
+            next={
+              next === undefined
+                ? undefined
+                : () => {
+                    follow(next);
+                  }
+            }
+          />
         ))}
         {canContinue(sent) && (
           <button
@@ -157,12 +179,14 @@ function SentTable({
   everyone,
   open,
   goOn,
+  follow,
 }: {
   label: string;
   sends: readonly Sent[];
   everyone: boolean;
   open: (sent: Sent) => void;
   goOn: (sent: Sent) => void;
+  follow: (sendId: string) => void;
 }) {
   return (
     <DataTable
@@ -217,6 +241,7 @@ function SentTable({
               goOn={() => {
                 goOn(sent);
               }}
+              follow={follow}
             />,
           ]}
         />
@@ -230,10 +255,12 @@ function SentPanel({
   sent,
   close,
   goOn,
+  follow,
 }: {
   sent: Sent;
   close: () => void;
   goOn: () => void;
+  follow: (sendId: string) => void;
 }) {
   return (
     <SideSheet
@@ -253,32 +280,11 @@ function SentPanel({
       onClose={close}
       // A table that came back gets the room it has in the panel of its action.
       width="sm:max-w-md lg:has-[[data-result-table]]:max-w-3xl"
-      footer={
-        <div className="flex w-full flex-wrap gap-2 px-1">
-          {canContinue(sent) && (
-            <button
-              type="button"
-              className="mb-button primary flex-[1_1_10rem]"
-              aria-haspopup="dialog"
-              onClick={(event) => {
-                if (event.detail <= 1) goOn();
-              }}
-            >
-              Continue
-            </button>
-          )}
-          <button
-            type="button"
-            className="mb-button flex-[1_1_10rem]"
-            onClick={close}
-          >
-            Close
-          </button>
-        </div>
-      }
+      footer={<SendFooter send={sent} goOn={goOn} close={close} />}
     >
       <ActionSendStatus
         sendId={sent.send_id}
+        openNext={follow}
         line={sent}
         done={sent.when_done?.title}
         confirms={sent.when_done?.confirmed}
@@ -325,6 +331,11 @@ export default function SentPage() {
     pressed;
   const refetch = () => {
     void list.refetch();
+  };
+  const follow = (next: string) => {
+    setFollows(next);
+    // It is newer than the line that names it, which may be all this list has.
+    if (!sends.some(({ send_id }) => send_id === next)) refetch();
   };
   const more = () => {
     void list.fetchNextPage();
@@ -392,6 +403,7 @@ export default function SentPage() {
                 setPressed(sent);
               }}
               goOn={setContinuing}
+              follow={follow}
             />
             {list.error && list.isFetchNextPageError ? (
               <Unread error={list.error} retry={more} />
@@ -421,6 +433,7 @@ export default function SentPage() {
           goOn={() => {
             setContinuing(opened);
           }}
+          follow={follow}
         />
       )}
       {continuing && (

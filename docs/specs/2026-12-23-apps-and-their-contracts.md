@@ -598,11 +598,13 @@ secret. This spec adds what trying real integrations showed was missing.
   "Only part of it was done" or "Nothing was done". The limits and what a send holds of a total are
   those of the whole job. [How it is built](../decisions/connections.md).
 - **Continue after a failure.** Built. `action.fail(message, resume=True, state={...})` keeps the
-  handler's state for 24 hours and gives the person a Continue button, in the panel and on Sent.
+  handler's state for 24 hours and gives the person a Continue button, in the panel and on Sent,
+  unless nothing was done: starting again is then the same.
   It says what is done already, in the words of the steps. Continuing
   is a new send with its own check, audit row and grant. It works once, for the same
   person, on the same version of the handler, with the same values, and reads the row again: what
-  changed since is shown and confirmed. An app's page is told nothing of it.
+  changed since is shown and confirmed. Over an app's page the button is in our panel, and the page
+  is told nothing of it.
   [How it is built](../decisions/connections.md).
 - **One id for the whole chain.** Built. `action.chain_id` stays the same through waiting and
   continuing, so it is the key to send to a service that supports one. A run that dies in the middle of a call, or in which a call that writes got no

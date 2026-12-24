@@ -28,6 +28,7 @@ import {
   looksAgain,
   MARKS,
   NamedSteps,
+  SaidLine,
   StepLine,
   type Steps,
   underWay,
@@ -208,6 +209,7 @@ export function ActionResult({
   state,
   title,
   said,
+  next,
   named = [],
   waits = false,
   steps = [],
@@ -216,6 +218,8 @@ export function ActionResult({
   state: ResultState;
   title: string;
   said: readonly string[];
+  /** Opens the send that goes on from this one. */
+  next?: (() => void) | undefined;
   /** The steps that the action's file names, as far as the run came. */
   named?: Steps["steps"];
   /** Its handler ended a run and looks again later. */
@@ -235,9 +239,7 @@ export function ActionResult({
         </span>
         <h3 className="text-heading font-semibold text-ink">{title}</h3>
         {said.map((each) => (
-          <p key={each} className="break-words text-ink-secondary">
-            {each}
-          </p>
+          <SaidLine key={each} text={each} next={next} />
         ))}
       </div>
       <NamedSteps steps={named} waits={waits} />
@@ -320,16 +322,19 @@ const HERE = "Delivered on this computer, not by the server.";
 /**
  * Under the heading: the handler's own message, else the api's advice. Where a
  * part was done, or nobody can tell what was, the advice says where to look: it
- * always stands, the message below it. One that can be continued says what is kept.
+ * always stands, the message below it. One that can be continued says what is kept,
+ * unless its steps are `drawn` below.
  */
-function saidOf(send: Told, state: ResultState): string[] {
+function saidOf(send: Told, state: ResultState, drawn: boolean): string[] {
   const { advice, message, local, last_finished } = send;
   // What is missing is not for the person to do by hand where it can go on.
   const goesOn = canContinue(send) || send.continued_by !== undefined;
   const said = goesOn
     ? [
-        message || (state === "failed" ? advice : undefined),
-        ...(send.continued_by === undefined ? keptWords(send) : [CONTINUED]),
+        message,
+        ...(send.continued_by === undefined
+          ? keptWords(send, drawn)
+          : [CONTINUED]),
       ]
     : state === "unknown" || state === "part"
       ? [advice || LOOK_FIRST, message]
@@ -345,8 +350,11 @@ function saidOf(send: Told, state: ResultState): string[] {
   ];
 }
 
-/** The heading of a send and the lines under it, for the panel and the page Sent. */
-export function resultWords(send: Told) {
+/**
+ * The heading of a send and the lines under it, for the page Sent and for the panel,
+ * which has its steps `drawn` below them.
+ */
+export function resultWords(send: Told, drawn = false) {
   const state = sendState(send, false);
   return {
     state,
@@ -360,7 +368,7 @@ export function resultWords(send: Told) {
     said:
       state === "waiting"
         ? [looksAgain(send)].filter((each) => each !== undefined)
-        : saidOf(send, state),
+        : saidOf(send, state, drawn),
   };
 }
 
@@ -424,6 +432,7 @@ export function ActionSendStatus({
   typed = [],
   after,
   asked,
+  openNext,
 }: {
   sendId: string;
   /** The service itself answered, so a done send was confirmed by it. */
@@ -439,6 +448,8 @@ export function ActionSendStatus({
   after?: string | undefined;
   /** What was asked, for a lookup: its answer stands with no mark of a deed. */
   asked?: string | undefined;
+  /** Shows the send that goes on from this one, by its id. */
+  openNext?: ((sendId: string) => void) | undefined;
 }) {
   const person = usePersonOnScreen();
   const changed = useChangedHands(person);
@@ -458,9 +469,10 @@ export function ActionSendStatus({
       ? send.error !== null
       : line === undefined && gaveUp(send.error),
   );
-  const words = shown && resultWords({ ...shown, done });
+  const words = shown && resultWords({ ...shown, done }, true);
   // Refused since, or read for someone else: nothing of the last answer stands.
   const stands = words?.state === state && !gaveUp(send.error);
+  const next = shown?.continued_by;
   const client = useQueryClient();
   const finished = over !== undefined;
   // What an app says live may have changed with the send (D17).
@@ -529,6 +541,13 @@ export function ActionSendStatus({
         waits={shown?.status === "waiting"}
         steps={over ? stepsOf(over) : []}
         rows={[...(gave ? answerRows(gave) : []), ...rows]}
+        next={
+          next === undefined || openNext === undefined
+            ? undefined
+            : () => {
+                openNext(next);
+              }
+        }
         said={[
           ...(!unanswered
             ? said
