@@ -1208,10 +1208,12 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
               `select to_regclass('public.action_send_row') as relation,
                   (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
                     and starts_with(proname,'action_send_row')) as functions,
-                  (select count(*)::int from pg_trigger where tgname='action_send_row_drop') as triggers`,
+                  (select count(*)::int from pg_trigger where tgname='action_send_row_drop') as triggers,
+                  (select count(*)::int from information_schema.columns where table_schema='public'
+                    and table_name='action_send' and column_name='row_digest') as columns`,
             );
             expect(rows).toEqual([
-              { relation: null, functions: 0, triggers: 0 },
+              { relation: null, functions: 0, triggers: 0, columns: 0 },
             ]);
           },
           "0165_sensitive_permissions": async () => {

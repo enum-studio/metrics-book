@@ -112,8 +112,8 @@ def ran(
         send_id = enqueue(connection, bound)
         if given is not None:
             connection.execute(
-                "select public.action_send_row_keep(%s,%s::jsonb)",
-                (send_id, json.dumps(given)),
+                "select public.action_send_row_keep(%s,%s::jsonb,%s)",
+                (send_id, json.dumps(given), "d" * 64),
             )
         with handler_process() as channel:
             assert deliver_pending(

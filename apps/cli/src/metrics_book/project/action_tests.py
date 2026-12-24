@@ -622,7 +622,8 @@ def _check_input(
             if "who" in case
             else 'entity_key: "1001"',
         )
-    row = {key for key in case.get("row", {}) if key != "key"}
+    # `key` names the row, and may also be a column of it under from_row.
+    row = set(case.get("row", {}))
     asked = {name.rpartition(".")[2] for name in declared.from_row}
     if absent := sorted(asked - row):
         raise _invalid(
@@ -636,7 +637,7 @@ def _check_input(
         name.rpartition(".")[2]
         for name in definition.document.get("decide_on", {}).get("row", ())
     }
-    if "who" not in case and (stray := sorted(row - asked - decided)):
+    if "who" not in case and (stray := sorted(row - asked - decided - {"key"})):
         raise _invalid(
             f"{where}.row.{stray[0]}",
             stray[0],

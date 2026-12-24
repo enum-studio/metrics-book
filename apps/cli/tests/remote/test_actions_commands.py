@@ -653,3 +653,35 @@ def test_show_prints_the_values_a_press_would_send(
     assert "\x1b" not in shown.stdout
     document = json.loads(CliRunner().invoke(app, [*given, "--json"]).stdout)
     assert document["data"]["row"] == ROW
+    # Whoever reads the text can confirm: the digest is there to send back.
+    assert f"--confirm-row {ROW['digest']}" in shown.stdout
+
+
+def test_a_dry_run_in_text_prints_the_row_a_value_a_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from metrics_book.commands import actions
+
+    answer = {"status": "dry_run", "record": None, "row": ROW}
+    monkeypatch.setattr(
+        actions,
+        "remote_client",
+        lambda url: SimpleNamespace(
+            call=lambda operation_id, **request: SimpleNamespace(
+                status_code=200, data=answer, request_id=None
+            )
+        ),
+    )
+    given = ["actions", "run", "send_task", "--entity-key", "p1", "--dry-run"]
+    told = CliRunner().invoke(app, given)
+    assert told.exit_code == 0
+    assert '"status": "dry_run"' in told.stdout
+    assert r'products.title: "Mug \u001b[31m"' in told.stdout
+    assert f"--confirm-row {ROW['digest']}" in told.stdout
+    # The row stands once, as lines and not as escaped JSON.
+    assert '"columns"' not in told.stdout
+    assert "\x1b" not in told.stdout
+    document = json.loads(CliRunner().invoke(app, [*given, "--json"]).stdout)
+    assert document["data"]["row"] == ROW

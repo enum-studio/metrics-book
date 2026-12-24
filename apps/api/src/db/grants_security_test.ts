@@ -3403,7 +3403,7 @@ const PAGE_DELIVERY_FUNCTIONS = [
   ["action_send_row_drop", [], true, "pg_catalog, pg_temp", []],
   [
     "action_send_row_keep",
-    ["uuid", "jsonb"],
+    ["uuid", "jsonb", "text"],
     true,
     "pg_catalog, pg_temp",
     ["api_rw"],
@@ -3991,6 +3991,7 @@ const ACTION_STATUS_COLUMNS = [
   "requested_at",
   "requested_by",
   "requested_by_kind",
+  "row_digest",
   "started_at",
   "status",
 ];

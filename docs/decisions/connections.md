@@ -582,6 +582,10 @@ the 30 seconds that 50 actions may cost.
   between the two. The digest covers the action, what its send is bound to, the key, and every
   name and value. A press with no digest gets the same answer, so the caller always has the values
   to show.
+- **The digest is keyed and stays with the send.** It is an HMAC under a key derived from
+  `AUTH_SECRET`, since it lands in shells and transcripts where a short value could be guessed
+  from a plain hash. The send keeps it after the values are deleted, so a repeated press with
+  another digest is refused as other values under one press are.
 - **A mask refuses.** For a policy a masked column is left out, and a rule about it says no. Here
   nothing would say no: the handler would send an empty text or a hash as if it were the value.
   So the press is refused and names the column. A tag that `unmask` does not name refuses for

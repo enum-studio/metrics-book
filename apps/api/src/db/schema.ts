@@ -3484,6 +3484,8 @@ export const actionSend = pgTable(
     requestedAttributes: jsonb("requested_attributes"),
     /** What each number the policy decided on counted at the press, by field. */
     decidedUnits: jsonb("decided_units"),
+    /** The digest of the row's values the person confirmed (`from_row`). */
+    rowDigest: text("row_digest"),
     /**
      * What it did at the service, kept once it ended: the record it is read from
      * goes after a day. Null before that, and where nothing was left to read.

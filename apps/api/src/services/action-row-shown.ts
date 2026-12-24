@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac, hkdfSync } from "node:crypto";
 import { z } from "zod";
 
 /**
@@ -14,6 +14,8 @@ export const shownRow = z.object({
     z.object({
       /** As the action's file names it: model.dimension. */
       name: z.string(),
+      /** The dimension's name for people, where the catalog has one. */
+      label: z.string().optional(),
       /**
        * A number is its exact decimal text, as in every governed read, a date its day.
        * Null where the row holds nothing. A masked value is never here.
@@ -39,18 +41,33 @@ export const rowValues = ({ columns }: Pick<ShownRow, "columns">) =>
 export const rowTooLarge = (row: Pick<ShownRow, "columns">): boolean =>
   Buffer.byteLength(rowValues(row)) > MAX_ROW_BYTES;
 
+/** The HMAC key of a row's digest: HKDF-SHA256 over AUTH_SECRET, a key of its own. */
+export function rowDigestKey(authSecret: string): Buffer {
+  return Buffer.from(
+    hkdfSync(
+      "sha256",
+      Buffer.from(authSecret, "utf8"),
+      Buffer.alloc(0),
+      "metrics-book row digest",
+      32,
+    ),
+  );
+}
+
 /**
  * Names these values of this row for this action. It changes with any of them and with
- * the handler, so it confirms what was shown and nothing else. It is given only to who
- * reads the values too, and is in no log: a short value could be guessed from it.
+ * the handler, so it confirms what was shown and nothing else. It lands in shells and
+ * transcripts, where a short value could be guessed from a plain hash, so it is keyed
+ * with the server's secret.
  */
 export const rowDigest = (
+  secret: Buffer,
   action: string,
   binding: string,
   entityKey: string,
   columns: readonly ShownColumn[],
 ): string =>
-  createHash("sha256")
+  createHmac("sha256", secret)
     .update(
       JSON.stringify([
         "row",

@@ -956,7 +956,9 @@ def run(action, call):
 `from_row` lists up to 20 dimensions of the model of `entity`, each as
 `<model>.<dimension>`. No metrics. It is for an action with a handler that starts from a row:
 not a `create`, not an app's operation, not a record. The model needs one dimension with
-`primary_key: true`.
+`primary_key: true`. A dimension computed from the current time, such as the minutes since an
+order, cannot be used: at the press it reads otherwise than it did when shown, so every press
+is `actions.row_changed`.
 
 | In `action.row` | It holds |
 |---|---|
@@ -966,7 +968,7 @@ not a `create`, not an app's operation, not a record. The model needs one dimens
 | a bool | `True` or `False` |
 | an empty value | `None` |
 
-**These values leave for an outside service,** so four things hold:
+**These values leave for an outside service,** so these hold:
 
 - **The api reads them itself, at the press,** as the person: their row rules and masks hold,
   and a row they may not see is not found. No request can give one.
@@ -974,7 +976,10 @@ not a `create`, not an app's operation, not a record. The model needs one dimens
   `mb actions run --dry-run` print each one, when it was read, and a `digest`. A press without
   the digest is refused (`actions.row_unconfirmed`), and so is one where the api now reads
   something else (`actions.row_changed`). Both print the values as they are now. Send the digest
-  back with `--confirm-row`, only when the person says that these values may leave.
+  back with `--confirm-row`, only when the person says that these values may leave. A repeat of
+  a press carries the same digest: another one, or none, is `actions.press_reused`.
+- **A value with a NUL character cannot be sent.** The read before the press refuses the row
+  and names the column (`actions.row_unsendable`).
 - **A column the person sees masked refuses the press** and is named (`actions.row_held`). It is
   never sent empty and never as a hash.
 - **A column with a policy tag is refused by `mb check`** (`actions.from_row_tagged`) unless the

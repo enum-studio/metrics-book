@@ -13005,12 +13005,15 @@ What holds:
   carries now that the action's `unmask` does not name, or a column the lineage step flags.
   That is asked of the columns, before the row, so the answer is the same for every key.
   `mb check` and `mb build` refuse a tagged column without `unmask`.
-- The caller confirms the values: the read before the press gives them with a SHA-256 over the
-  action, its binding, the key and every name and value, and the press carries it. The api
+- The caller confirms the values: the read before the press gives them with an HMAC-SHA256 over
+  the action, its binding, the key and every name and value, and the press carries it. The api
   compares it with its own read of that moment, so a change in between sends nothing. The digest
   is no proof that a person looked: a caller that asks and sends at once confirms by itself,
   as an agent that uses `mb` could. It is given only with the values and is in no log or audit
-  row, since a short value could be guessed from it.
+  row. It does land in shell history and transcripts, where a plain hash would let a short value
+  be guessed, so its key is derived from `AUTH_SECRET` by HKDF with a label of its own
+  (`metrics-book row digest`). The send keeps the confirmed digest (`action_send.row_digest`),
+  also after its values are gone, so a repeated press with another one is refused.
 - The values are kept in `action_send_row`, at most 32 KiB, written by `action_send_row_keep`
   (`api_rw`) in the transaction that queues the send. `action_send_row_read`
   (`sync_grant_consumer`) gives them only while that send is being sent. No role reads the
@@ -13027,7 +13030,8 @@ What remains: the service has the values for good. The handler chooses which cal
 among those under `uses`, and could give one back as a result or a sentence, which is kept for
 24 hours; its review is what stops that. A send without a release leaves up to ten minutes after
 the press, so a tag added in that time does not stop it. An app may list an action whose columns
-have no tag. Postgres holds the values in its write-ahead log for as long as it keeps that.
+have no tag. Postgres holds the values in its write-ahead log for as long as it keeps that, and
+a deleted row's version stays in the table's files until vacuum clears it.
 
 **The boundary moved on 24 December 2026: a result reaches the screens and an
 app's page.** In our own screens a result is held in memory alone, under the name of

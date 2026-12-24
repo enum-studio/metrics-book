@@ -52,6 +52,7 @@ An ambiguous name lists only visible candidates.
 | `actions.row_held` | 403 | Nothing was sent. A column the action sends of its row has a policy tag that `unmask` does not name, or this person sees it masked. Ask someone who sees it in the clear. |
 | `actions.row_too_large` | 409 | Nothing was sent. The columns under `from_row` hold over 30,000 bytes for this row. List fewer or shorter ones in the action's file. |
 | `actions.row_unconfirmed` | 409 | Nothing was sent. Show the person every value under `row`, and send its `digest` as `row_digest` when they say that these may leave. |
+| `actions.row_unsendable` | 409 | Nothing was sent. A value under `from_row` holds a NUL character, which cannot be sent. `value` names the column: correct it where it comes from, or leave it out of the action's file. |
 | `actions.unconfirmed` | 409 | Read what the message says would be deleted, then send `confirm` with the value the answer gives. |
 | `alert_editors.not_member` | 400 | Name only existing members of the team as editors. |
 | `alert_editors.unknown_team` | 400 | Use a team `shell.yml` declares that has active members; `suggestion` lists them. |

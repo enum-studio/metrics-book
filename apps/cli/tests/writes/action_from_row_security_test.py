@@ -117,7 +117,8 @@ def test_a_change_of_what_leaves_is_another_handler(declared: Path) -> None:
 @pytest.mark.parametrize(
     ("column", "code"),
     [
-        (METRIC, "actions.unknown_dimension"),
+        # No dot: the file's own schema refuses it, before any name is looked up.
+        (METRIC, "actions.invalid"),
         (f"{MODEL}.{METRIC}", "actions.unknown_dimension"),
         ("fct_orders_base__orders.shipping_country_code", "actions.entity_mismatch"),
     ],
@@ -126,10 +127,7 @@ def test_only_a_dimension_of_the_rows_own_model(
     declared: Path, column: str, code: str
 ) -> None:
     sends(declared, column)
-    try:
-        assert code in codes(declared)
-    except ProjectError:
-        assert "." not in column
+    assert code in codes(declared)
 
 
 @pytest.mark.parametrize(
@@ -233,6 +231,15 @@ def test_a_handlers_test_leaves_no_column_out(declared: Path) -> None:
     row["has_marketing_consent"] = "true"
     with pytest.raises((ProjectError, RefusalError), match="customer_name"):
         tested(declared, {**row, "customer_name": "Ida"})
+
+
+def test_a_column_named_key_is_given_like_any_other(declared: Path) -> None:
+    column = f"{MODEL}.key"
+    body = f'call("crm.create_task", json={{"mail": action.row["{column}"]}})\n{DONE}'
+    sends(declared, column, body=body)
+    sent = {"operation": "create_task", "json": {"mail": "1001"}}
+    test = tested(declared, {"key": "1001"}, requests=[sent])
+    assert (test.ended, test.refusals) == ({"result": {}}, ())
 
 
 def test_a_handler_that_asks_for_another_column_is_told(declared: Path) -> None:

@@ -27,15 +27,18 @@ import {
   migrator,
   pool,
   signIn,
+  withApiKeys,
 } from "../../test/service-account.js";
 import { syncDatabase } from "../../test/sync-database.js";
 import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { createApp } from "../app.js";
-import { createAuditLog } from "../audit/audit-log.js";
+import { apiKeyRuntime } from "../auth/api-keys.js";
+import { type AuditLog, createAuditLog } from "../audit/audit-log.js";
 import { createLogger } from "../log.js";
 import { createActionReleases } from "./action-release.js";
+import { rowDigestKey } from "./action-row-shown.js";
 import { createActionService } from "./actions.js";
 import type { QueryService } from "./query.js";
 import { createRecordStore } from "./record-store.js";
@@ -163,12 +166,13 @@ const queryDataset = vi.fn(
     });
   },
 );
-const service = () =>
+const service = (over: { digestKey?: Buffer; audit?: AuditLog } = {}) =>
   createActionService({
     pool,
     logger,
     authorizer,
     audit,
+    ...over,
     actions,
     connections,
     recordTypes: [],
@@ -230,11 +234,11 @@ const confirmed = async (
   expect(answer.status).toBe(202);
   return String((await body(answer)).send_id);
 };
-const tag = (tags: string[]) =>
+const tag = (tags: string[], column = TITLE) =>
   migrator.query("update catalog_node set attrs=$2::jsonb where id=$1", [
-    `dimension:${TITLE}`,
+    `dimension:${column}`,
     JSON.stringify({
-      type: "text",
+      type: column === PRICE ? "number" : "text",
       ...(tags.length > 0 && { policy_tags: tags }),
     }),
   ]);
@@ -273,6 +277,10 @@ beforeAll(async () => {
        select 'dimension:products.'||c,'model:products','column','contains'
        from unnest(array['sku','title','price']) c on conflict do nothing`,
   );
+  await migrator.query(
+    "update catalog_node set label='Product title' where id=$1",
+    [`dimension:${TITLE}`],
+  );
   app = createApp({
     pool,
     auth: built.auth,
@@ -284,6 +292,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await clear();
   await tag([]);
+  await tag([], PRICE);
   row = { sku: KEY, title: SECRET, price: "120.50" };
   masked = [];
   denied = [];
@@ -310,7 +319,7 @@ describe("what a person is shown", () => {
     expect(answer.status).toBe(200);
     const before = await rowOf(answer);
     expect(before.columns).toEqual([
-      { name: TITLE, value: SECRET, type: "text" },
+      { name: TITLE, label: "Product title", value: SECRET, type: "text" },
       { name: PRICE, value: "120.50", type: "number" },
     ]);
     expect(Number.isNaN(Date.parse(before.read_at))).toBe(false);
@@ -343,6 +352,47 @@ describe("what a person is shown", () => {
     expect(
       (await press(buyer, send.name, { row_digest: "0".repeat(64) })).status,
     ).toBe(404);
+    expect(await sends()).toEqual([]);
+  });
+
+  it("has a digest under the server's key, so no value can be guessed from it", async () => {
+    const buyer = await person();
+    const digestUnder = async (secret: string) => {
+      const on = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: service({ digestKey: rowDigestKey(secret) }),
+      });
+      const answer = await from(
+        on,
+        `/api/v1/actions/${send.name}?entity_key=${KEY}`,
+        { headers: { cookie: buyer } },
+      );
+      return (await rowOf(answer)).digest;
+    };
+    const first = await digestUnder("one secret");
+    expect(await digestUnder("one secret")).toBe(first);
+    expect(await digestUnder("another secret")).not.toBe(first);
+  });
+
+  it("refuses a value with a NUL at the read, naming the column", async () => {
+    row = { sku: KEY, title: `${SECRET}\u0000`, price: "1" };
+    const buyer = await person();
+    for (const refused of [
+      await shown(buyer),
+      await press(buyer, send.name, { query: "?dry_run=true" }),
+      await press(buyer, send.name, { row_digest: "0".repeat(64) }),
+    ]) {
+      expect(refused.status).toBe(409);
+      const text = await refused.text();
+      expect(JSON.parse(text)).toMatchObject({
+        error: "actions.row_unsendable",
+        value: TITLE,
+      });
+      expect(text).not.toContain(SECRET);
+    }
     expect(await sends()).toEqual([]);
   });
 
@@ -435,11 +485,129 @@ describe("a press", () => {
   it("repeated gives the first send, whatever the row holds by then", async () => {
     const buyer = await person();
     const press_id = randomUUID();
+    const { digest } = await rowOf(await shown(buyer));
     const id = await confirmed(buyer, send.name, { press_id });
     row = { sku: KEY, title: "Another", price: "1" };
-    const again = await body(await press(buyer, send.name, { press_id }));
+    const again = await body(
+      await press(buyer, send.name, { press_id, row_digest: digest }),
+    );
     expect(again).toMatchObject({ send_id: id, repeated: true });
     expect(await kept()).toEqual([{ [TITLE]: SECRET, [PRICE]: "120.50" }]);
+  });
+
+  it("under a used press_id with another row_digest, or none, is refused", async () => {
+    const buyer = await person();
+    const press_id = randomUUID();
+    const { digest } = await rowOf(await shown(buyer));
+    const id = await confirmed(buyer, send.name, { press_id });
+    row = { sku: KEY, title: SECRET, price: "99.00" };
+    const { digest: later } = await rowOf(await shown(buyer));
+    const refusedAsReused = async () => {
+      for (const other of [
+        { row_digest: later },
+        {},
+        { query: "?dry_run=true" },
+      ]) {
+        const refused = await press(buyer, send.name, { press_id, ...other });
+        expect(refused.status).toBe(409);
+        expect(await body(refused)).toMatchObject({
+          error: "actions.press_reused",
+        });
+      }
+    };
+    await refusedAsReused();
+    // And once the send has ended, when its values are gone.
+    await take(id);
+    await database.consumer.query(
+      "select public.action_send_finish($1,'done',null)",
+      [id],
+    );
+    await refusedAsReused();
+    const again = await press(buyer, send.name, {
+      press_id,
+      row_digest: digest,
+    });
+    expect(await body(again)).toMatchObject({ send_id: id, repeated: true });
+    expect(await sends()).toHaveLength(1);
+  });
+
+  it("is refused while viewing as someone, also as a dry run, and nothing is read", async () => {
+    const buyer = await person();
+    const { digest } = await rowOf(await shown(buyer));
+    const [reader] = readers;
+    if (reader === undefined) throw new Error("nothing was read");
+    const viewing: Principal = {
+      ...reader,
+      impersonation: {
+        id: randomUUID(),
+        actor_person_id: "the-admin",
+        actor_session_id: "the-admins-session",
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+      },
+    };
+    // The audit of a view-as records reads alone, so a stand-in takes this one.
+    const unrecorded = vi.fn(() => Promise.resolve());
+    const own = service({
+      audit: { record: unrecorded, recordAll: unrecorded },
+    });
+    queryDataset.mockClear();
+    for (const dryRun of [false, true])
+      await expect(
+        own.run(
+          viewing,
+          randomUUID(),
+          send.name,
+          {
+            entity_key: KEY,
+            fields: {},
+            press_id: randomUUID(),
+            row_digest: digest,
+          },
+          dryRun,
+        ),
+      ).rejects.toMatchObject({ code: "access.impersonation_read_only" });
+    expect(queryDataset).not.toHaveBeenCalled();
+    expect(await sends()).toEqual([]);
+  });
+
+  it("of a service account reads the row as the account and sends what it confirmed", async () => {
+    const account = await withApiKeys({ roles: ["buyer", "viewer"] });
+    const { key } = await account.make();
+    const on = createApp({
+      pool,
+      auth: account.built.auth,
+      logger,
+      gitSha: "test",
+      apiKeys: apiKeyRuntime(pool),
+      actionService: service(),
+    });
+    const headers = {
+      origin: BASE,
+      "content-type": "application/json",
+      authorization: `Bearer ${key}`,
+    };
+    const answer = await from(
+      on,
+      `/api/v1/actions/${send.name}?entity_key=${KEY}`,
+      { headers },
+    );
+    expect(answer.status).toBe(200);
+    const { digest } = await rowOf(answer);
+    const sent = await from(on, `/api/v1/actions/${send.name}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        entity_key: KEY,
+        fields: {},
+        press_id: randomUUID(),
+        row_digest: digest,
+      }),
+    });
+    expect(sent.status).toBe(202);
+    expect(await kept()).toEqual([{ [TITLE]: SECRET, [PRICE]: "120.50" }]);
+    expect(new Set(readers.map(({ kind }) => kind))).toEqual(
+      new Set(["service_account"]),
+    );
   });
 
   it("names no digest for an action that sends nothing of its row", async () => {
@@ -508,6 +676,29 @@ describe("a column that may not leave", () => {
     await tag(["pii"]);
     await confirmed(await person("pii_reader"), unmasked.name);
     expect(await kept()).toEqual([{ [TITLE]: SECRET, [PRICE]: "120.50" }]);
+  });
+
+  it("is asked about once for all the columns, and each answers for itself", async () => {
+    await tag(["pii"]);
+    await tag(["pay"], PRICE);
+    const reader = await person("pii_reader");
+    expect(await body(await shown(reader, unmasked.name))).toMatchObject({
+      error: "actions.row_held",
+      value: PRICE,
+    });
+    await tag(["pii"], PRICE);
+    expect(
+      await body(await shown(await person(), unmasked.name)),
+    ).toMatchObject({
+      error: "actions.row_held",
+      value: `${TITLE}, ${PRICE}`,
+    });
+    const asked = vi.spyOn(authorizer, "authorize");
+    expect((await shown(reader, unmasked.name)).status).toBe(200);
+    expect(
+      asked.mock.calls.filter(([, action]) => action === "unmask"),
+    ).toHaveLength(1);
+    asked.mockRestore();
   });
 
   it("stops a press between the showing and the sending", async () => {
@@ -608,6 +799,63 @@ describe("the values", () => {
     expect(await kept()).toEqual([]);
   });
 
+  const reasons = async () =>
+    (
+      await migrator.query<{ reason: string }>(
+        "select reason from action_send order by reason",
+      )
+    ).rows.map(({ reason }) => reason);
+
+  it("are deleted when the action was paused before the send left", async () => {
+    const id = await confirmed(await person());
+    await migrator.query(
+      "insert into paused(name,paused_by) values('shop','operator')",
+    );
+    try {
+      await take(id);
+    } finally {
+      await migrator.query("delete from paused");
+    }
+    expect(await reasons()).toEqual(["paused"]);
+    expect(await kept()).toEqual([]);
+  });
+
+  it("are deleted when the person was suspended before the send left", async () => {
+    const id = await confirmed(await person());
+    await migrator.query(
+      `update "user" set banned=true,ban_reason='Test' where id=(select requested_by from action_send where id=$1)`,
+      [id],
+    );
+    await take(id);
+    expect(await reasons()).toEqual(["access_changed"]);
+    expect(await kept()).toEqual([]);
+  });
+
+  it("are deleted when a reconciliation ends a send, taken or still waiting", async () => {
+    const buyer = await person();
+    await take(await confirmed(buyer));
+    await confirmed(buyer);
+    await migrator.query(
+      "update action_send set started_at=now()-interval '1 hour' where status='sending'",
+    );
+    // Deployed without the action, so what waits for it ends too.
+    const deployed = "c".repeat(64);
+    await migrator.query("delete from delivery_configuration");
+    await migrator.query(
+      "insert into delivery_configuration(project_name,digest,action_bindings,channels) values('from_row',$1,'{}','{}')",
+      [deployed],
+    );
+    try {
+      await pool.query("select public.delivery_reconcile('from_row',$1)", [
+        deployed,
+      ]);
+    } finally {
+      await migrator.query("delete from delivery_configuration");
+    }
+    expect(await reasons()).toEqual(["connection_changed", "sender_failed"]);
+    expect(await kept()).toEqual([]);
+  });
+
   it("are deleted when a sender died in the middle", async () => {
     await take(await confirmed(await person()));
     await migrator.query(
@@ -623,9 +871,10 @@ describe("the values", () => {
     const answer = await press(await person(), plain.name);
     const plainId = String((await body(answer)).send_id);
     await take(plainId);
-    await pool.query("select public.action_send_row_keep($1,$2)", [
+    await pool.query("select public.action_send_row_keep($1,$2,$3)", [
       plainId,
       JSON.stringify({ [TITLE]: "late" }),
+      "d".repeat(64),
     ]);
     expect(await kept()).toEqual([]);
   });

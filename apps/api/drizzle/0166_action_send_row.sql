@@ -13,19 +13,35 @@ REVOKE ALL ON TABLE public.action_send_row FROM PUBLIC, backup_reader;
 --> statement-breakpoint
 GRANT MAINTAIN ON TABLE public.action_send_row TO backup_reader;
 --> statement-breakpoint
+-- The digest the person confirmed stays with the send after the values are gone, so a
+-- repeated press with another one is refused. It is an HMAC and names no value.
+ALTER TABLE "action_send" ADD COLUMN "row_digest" text;
+--> statement-breakpoint
+GRANT SELECT(row_digest) ON public.action_send TO api_rw;
+--> statement-breakpoint
 -- Kept in the transaction that queues the send. A repeated press finds what the first
--- one kept, and nothing is kept for a send that was taken or has ended.
-CREATE FUNCTION public.action_send_row_keep(send uuid,read_columns jsonb) RETURNS void
+-- one kept, or is refused where it confirmed other values, and nothing is kept for a send
+-- that was taken or has ended.
+CREATE FUNCTION public.action_send_row_keep(send uuid,read_columns jsonb,confirmed text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE held record;
 BEGIN
-  PERFORM 1 FROM public.action_send s WHERE s.id=send AND s.status='pending' FOR UPDATE;
+  SELECT s.status,s.row_digest INTO held FROM public.action_send s WHERE s.id=send FOR UPDATE;
   IF NOT FOUND THEN RETURN; END IF;
+  IF held.row_digest IS NOT NULL THEN
+    IF held.row_digest IS DISTINCT FROM confirmed THEN
+      RAISE check_violation USING CONSTRAINT='action_send_press_used';
+    END IF;
+    RETURN;
+  END IF;
+  IF held.status<>'pending' THEN RETURN; END IF;
+  UPDATE public.action_send SET row_digest=confirmed WHERE id=send;
   INSERT INTO public.action_send_row(send_id,columns) VALUES(send,read_columns) ON CONFLICT (send_id) DO NOTHING;
 END $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.action_send_row_keep(uuid,jsonb) FROM public;
+REVOKE ALL ON FUNCTION public.action_send_row_keep(uuid,jsonb,text) FROM public;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.action_send_row_keep(uuid,jsonb) TO api_rw;
+GRANT EXECUTE ON FUNCTION public.action_send_row_keep(uuid,jsonb,text) TO api_rw;
 --> statement-breakpoint
 -- Only while the sender holds the send, so a value is read after every check of the take.
 CREATE FUNCTION public.action_send_row_read(send uuid) RETURNS jsonb

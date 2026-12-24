@@ -536,6 +536,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "row_digest": {
+          "name": "row_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "effect": {
           "name": "effect",
           "type": "text",

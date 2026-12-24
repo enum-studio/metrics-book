@@ -192,6 +192,7 @@ import { loadOpsBudgets } from "./ops/load-budgets.js";
 import { createEventLoopDelayWindow } from "./ops/event-loop-delay.js";
 import { createOpsBudgets } from "./services/ops-budgets.js";
 import { maskingKey } from "./services/masking.js";
+import { rowDigestKey } from "./services/action-row-shown.js";
 import {
   createOpsMetrics,
   createOpsMetricsPool,
@@ -581,6 +582,7 @@ const queries = observing(
 );
 const actionService = createActionService({
   maskingKey: maskingKey(config.authSecret),
+  digestKey: rowDigestKey(config.authSecret),
   queries,
   logger,
   recordTypes: pages.record_types,

@@ -87,6 +87,8 @@ export type ActionDeps = {
   tagPolicies?: TagPolicies;
   /** The HMAC key of sha256 masks, for a result's tagged columns. */
   maskingKey?: Buffer;
+  /** What a row's digest is keyed with (rowDigestKey). */
+  digestKey?: Buffer;
   /** Counts each caller's runs. */
   limiter: Pick<RateLimiter, "take">;
   /**
@@ -475,6 +477,7 @@ export function createActionService({
   records,
   tagPolicies = catalogTagPolicies(pool),
   maskingKey,
+  digestKey,
   limiter,
   appVersion,
 }: ActionDeps) {
@@ -483,6 +486,7 @@ export function createActionService({
     authorizer,
     catalog,
     queries,
+    digestKey,
   });
   const byName = new Map(actions.map((action) => [action.name, action]));
 
@@ -523,8 +527,9 @@ export function createActionService({
     body: SendBody,
   ) {
     const { rows } = await pool
+      // The confirmed row_digest is part of the press too, and is kept with the send.
       .query<{ send: string; same: boolean }>(
-        "select send,same from public.action_send_pressed($1,$2,$3,$4,$5,$6)",
+        "select p.send,p.same and s.row_digest is not distinct from $7 as same from public.action_send_pressed($1,$2,$3,$4,$5,$6) p join public.action_send s on s.id=p.send",
         [
           principal.kind,
           principal.id,
@@ -532,6 +537,7 @@ export function createActionService({
           action.name,
           body.entity_key ?? null,
           JSON.stringify(body.fields),
+          body.row_digest ?? null,
         ],
       )
       .catch((cause: unknown) => {
@@ -1479,9 +1485,10 @@ export function createActionService({
           if (id === undefined)
             throw new Error("Action enqueue returned no id");
           if (leaving !== undefined)
-            await client.query("select public.action_send_row_keep($1,$2)", [
+            await client.query("select public.action_send_row_keep($1,$2,$3)", [
               id,
               rowValues(leaving),
+              leaving.digest,
             ]);
           if (!dryRun && open) {
             await hold?.settle(client, id);

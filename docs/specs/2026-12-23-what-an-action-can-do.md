@@ -181,7 +181,8 @@ resourcePolicy:
   with the line.
 - **One press sends once.** Each press carries an id the screen made when it showed the action.
   A second request with the same id, from the same person and with the same values, answers with
-  the first send and queues nothing. With other values it is refused. Without this, a browser
+  the first send and queues nothing. With other values, or another digest of the row's
+  values, it is refused. Without this, a browser
   that repeats a request after a lost answer would refund twice. The id is unique in the
   database, and `mb` and assistants send one too. `mb actions run` makes one and prints it, and
   `--press-id` asks again after a lost answer. A send without an id is refused.

@@ -440,10 +440,7 @@ def show(
         reply.data, status_code=reply.status_code, request_id=reply.request_id
     )
     shown = reply.data if isinstance(reply.data, dict) else {}
-    if not json_output and (row := row_lines(shown.get("row"))):
-        done_text = "What a press sends of this row:\n" + row
-    else:
-        done_text = ""
+    done_text = "" if json_output else row_to_confirm(shown.get("row"))
     # A unit or a value of a list may come from the warehouse.
     summary, text, done = (
         "".join(each for each in str(shown.get(key) or "") if each.isprintable())
@@ -478,6 +475,17 @@ def row_lines(row: object) -> str:
         if isinstance(each, dict)
     ]
     return "\n".join([*lines, f"  read at {printed(str(row.get('read_at')))}"])
+
+
+def row_to_confirm(row: object) -> str:
+    """The values a press would send of the row, and what confirms them."""
+    if not isinstance(row, dict) or not (lines := row_lines(row)):
+        return ""
+    return (
+        f"What a press sends of this row:\n{lines}\n"
+        "Only when the person says these may leave, run the action with "
+        f"--confirm-row {printed(str(row.get('digest')))}"
+    )
 
 
 def confirm_the_row(error: RefusalError, json_output: bool) -> None:
@@ -684,6 +692,17 @@ def run(
     )
     if press is not None:
         result = replace(result, details={**result.details, "press_id": press})
+    data = result.details.get("data")
+    if not json_output and isinstance(data, dict) and (row := data.get("row")):
+        # A dry run's values are read by a person: each on its line, not as JSON.
+        rest = {key: value for key, value in data.items() if key != "row"}
+        told = json.dumps({**result.details, "data": rest}, indent=2)
+        emit(
+            "actions run",
+            result,
+            json_output=False,
+            text=f"{told}\n{row_to_confirm(row)}",
+        )
     answer("actions run", result, json_output)
 
 

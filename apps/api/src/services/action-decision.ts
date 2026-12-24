@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import {
@@ -36,7 +37,12 @@ import {
   readForKey,
   readLeavingColumns,
 } from "./action-row-scope.js";
-import { rowDigest, rowTooLarge, type ShownRow } from "./action-row-shown.js";
+import {
+  rowDigest,
+  rowTooLarge,
+  type ShownColumn,
+  type ShownRow,
+} from "./action-row-shown.js";
 import {
   type ActionLimits,
   capsOf,
@@ -44,7 +50,7 @@ import {
   limitsReading,
   type SaidLimits,
 } from "./action-limits-shown.js";
-import { keysMayLeave } from "./part-keys.js";
+import { columnsStaying, keysMayLeave } from "./part-keys.js";
 import {
   type DatasetCatalog,
   type QueryService,
@@ -126,11 +132,14 @@ export function createActionDecision({
   authorizer,
   catalog,
   queries,
+  digestKey = randomBytes(32),
 }: {
   pool: Pick<Pool, "query"> & ReadPool;
   authorizer: Authorizer;
   catalog: DatasetCatalog;
   queries: Pick<QueryService, "queryDataset"> | undefined;
+  /** What a row's digest is keyed with (rowDigestKey). Without it, this process's own. */
+  digestKey?: Buffer | undefined;
 }) {
   /** The address a sign-in verified. Another could be anyone's. */
   async function emailOf(principal: Principal): Promise<string | null> {
@@ -325,18 +334,49 @@ export function createActionDecision({
     principal: Principal,
     action: CatalogAction,
   ): Promise<ServiceError | null> {
-    const held = [];
-    for (const by of action.from_row ?? []) {
-      const may = await keysMayLeave({ pool, authorizer }, principal, {
-        by,
-        unmask: action.unmask,
-      }).catch((cause: unknown) => {
-        throw cause instanceof ServiceError ? cause : unavailable(cause);
-      });
-      if (!may) held.push(by);
-    }
+    if (action.from_row === undefined) return null;
+    const held = await columnsStaying(
+      { pool, authorizer },
+      principal,
+      action.from_row,
+      action.unmask,
+    ).catch((cause: unknown) => {
+      throw cause instanceof ServiceError ? cause : unavailable(cause);
+    });
     return held.length === 0 ? null : rowHeld(action, held);
   }
+
+  /** The names the catalog has for these columns, for people. */
+  async function labelled(columns: ShownColumn[]): Promise<ShownColumn[]> {
+    const { rows } = await pool.query<{ id: string; label: string }>(
+      "select id,label from catalog_node where kind='dimension' and id=any($1::text[]) and label<>''",
+      [columns.map(({ name }) => `dimension:${name}`)],
+    );
+    const labels = new Map(rows.map(({ id, label }) => [id, label]));
+    return columns.map(({ name, ...rest }) => {
+      const label = labels.get(`dimension:${name}`);
+      return { name, ...(label !== undefined && { label }), ...rest };
+    });
+  }
+
+  /** A value the send could not be kept with: every press of it would fail. */
+  const rowUnsendable = (
+    { label }: CatalogAction,
+    columns: readonly string[],
+  ) =>
+    new ServiceError(
+      409,
+      "actions.row_unsendable",
+      `${columns.join(", ")} of this row holds a NUL character, which cannot be sent, so ${label} sends nothing of it.`,
+      undefined,
+      {
+        field: "from_row",
+        value: columns.join(", "),
+        rule: "a value under from_row holds no NUL character",
+        suggestion:
+          "Correct the value where it comes from, or ask whoever maintains the action to leave the column out of from_row.",
+      },
+    );
 
   return {
     keyHeld,
@@ -361,6 +401,7 @@ export function createActionDecision({
       const [dataset] = datasets;
       const read_at = new Date().toISOString();
       let found: Awaited<ReturnType<typeof readLeavingColumns>> = null;
+      let shown: ShownColumn[] = [];
       try {
         const keyDimension = await actionKeyDimension(
           pool,
@@ -381,12 +422,18 @@ export function createActionDecision({
               columns,
             ),
           );
+        if (found !== null && !("held" in found)) shown = await labelled(found);
       } catch (cause) {
         if (!refuses(cause)) throw new Undecided("row", cause);
       }
       if (found === null || key === undefined)
         throw notFound("action_not_found");
       if ("held" in found) throw rowHeld(action, found.held);
+      // Postgres holds no NUL in jsonb, so the send would fail at every press.
+      const unsendable = found.flatMap(({ name, value }) =>
+        typeof value === "string" && value.includes("\0") ? [name] : [],
+      );
+      if (unsendable.length > 0) throw rowUnsendable(action, unsendable);
       if (rowTooLarge({ columns: found }))
         throw new ServiceError(
           409,
@@ -402,8 +449,8 @@ export function createActionDecision({
         );
       return {
         read_at,
-        digest: rowDigest(action.name, binding, key, found),
-        columns: found,
+        digest: rowDigest(digestKey, action.name, binding, key, shown),
+        columns: shown,
       };
     },
 

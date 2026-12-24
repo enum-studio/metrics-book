@@ -22,24 +22,49 @@ type Provided = NonNullable<ProjectApp["provides"]>[string];
 type View = NonNullable<ProjectApp["views"]>[string];
 
 /**
+ * Those of these columns that may not leave, by the tags each carries now: one the
+ * lineage step flags or that cannot be decided, one with a tag outside `unmask`, or one
+ * with a tag this person sees masked. The tags are read once and decided once, however
+ * many columns there are.
+ */
+export async function columnsStaying(
+  { pool, authorizer }: { pool: ReadPool; authorizer: Authorizer },
+  principal: Principal,
+  columns: readonly string[],
+  unmask: readonly string[] = [],
+): Promise<string[]> {
+  const tags = await readSnapshot(pool, (db) => dimensionTags(db, columns));
+  if (tags === null) return [];
+  // Null where the column stays whoever asks.
+  const carried = columns.map((column) => {
+    const found = tags.get(column);
+    if (found === undefined || found.lineage !== undefined) return null;
+    const all = [...new Set([...found.tags, ...found.unfit])];
+    return all.some((tag) => !unmask.includes(tag)) ? null : all;
+  });
+  const { masked } = await decideTags(
+    authorizer,
+    principal,
+    carried.flatMap((each) => each ?? []),
+  );
+  return columns.filter(
+    (_, at) => carried[at]?.some((tag) => masked.has(tag)) ?? true,
+  );
+}
+
+/**
  * True where every tag the column `by` carries is listed under the part's
  * `unmask` and is one this person sees in the clear. A column the lineage step
  * flags, or one that cannot be decided, never leaves. A part without `by`
  * takes no key.
  */
 export async function keysMayLeave(
-  { pool, authorizer }: { pool: ReadPool; authorizer: Authorizer },
+  deps: { pool: ReadPool; authorizer: Authorizer },
   principal: Principal,
-  { by, unmask = [] }: Pick<Provided, "by" | "unmask">,
+  { by, unmask }: Pick<Provided, "by" | "unmask">,
 ): Promise<boolean> {
   if (by === undefined) return true;
-  const tags = await readSnapshot(pool, (db) => dimensionTags(db, [by]));
-  if (tags === null) return true;
-  const found = tags.get(by);
-  if (found === undefined || found.lineage !== undefined) return false;
-  const carried = [...new Set([...found.tags, ...found.unfit])];
-  if (carried.some((tag) => !unmask.includes(tag))) return false;
-  return (await decideTags(authorizer, principal, carried)).masked.size === 0;
+  return (await columnsStaying(deps, principal, [by], unmask)).length === 0;
 }
 
 /**

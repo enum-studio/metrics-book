@@ -3,5 +3,6 @@
 drop trigger action_send_row_drop on public.action_send;
 drop function public.action_send_row_drop();
 drop function public.action_send_row_read(uuid);
-drop function public.action_send_row_keep(uuid,jsonb);
+drop function public.action_send_row_keep(uuid,jsonb,text);
+alter table public.action_send drop column row_digest;
 drop table public.action_send_row;

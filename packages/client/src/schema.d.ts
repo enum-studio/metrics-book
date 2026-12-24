@@ -119,7 +119,7 @@ export interface paths {
     put?: never;
     /**
      * Run a declared action
-     * @description Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. It takes press_id, a UUID new for each press: the same press_id with the same values answers with the first send (repeated: true) and queues nothing, so repeat a request whose answer was lost with it; with other values it is refused (actions.press_reused). A create, and a read about something new, takes no entity_key. A value in a field with `within` must be one the caller was given (actions.outside_within). An action with a policy of its own is decided on the values and the row too, and a refusal carries the rule's sentence (actions.refused). Where it has running totals, the rule is asked with each total as it would be with this press, over every door together, and a batch counts as a whole. A send of such an action, or of one with a `within` field, is asked about again just before it leaves. A delete is refused until it carries `confirm`, the value the refusal or a dry run gives for exactly these values (actions.unconfirmed). An action on an app's operation with an entity is held to the caller's rows as any action on an entity is, and is refused where the key's column carries a tag that the operation does not unmask or the caller does not see in the clear (actions.key_held). app_version is the app's version in the shell the press was drawn from: where that is no longer the caller's, nothing is sent (actions.app_changed). A caller that drew no menu leaves it out. An action with from_row sends columns of its row to an outside service. The api reads them itself, at the press, as the caller, and takes none from the request. The press carries row_digest, the digest get_action_limits gives beside the values for that row: without it the answer is 409 actions.row_unconfirmed, and where the api now reads something else 409 actions.row_changed, both with the values and their digest in `row`, and nothing is sent. A dry run gives the same `row`. A column the caller sees masked, or whose policy tag the action does not unmask, refuses the press and is named (actions.row_held). A record action ignores press_id: where nobody can tell whether its write was saved, the answer is 500 actions.outcome_unknown, and the row has to be looked at before it is sent again. Agents run it against a production project only when a person tells them to.
+     * @description Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. It takes press_id, a UUID new for each press: the same press_id with the same values answers with the first send (repeated: true) and queues nothing, so repeat a request whose answer was lost with it; with other values it is refused (actions.press_reused). A create, and a read about something new, takes no entity_key. A value in a field with `within` must be one the caller was given (actions.outside_within). An action with a policy of its own is decided on the values and the row too, and a refusal carries the rule's sentence (actions.refused). Where it has running totals, the rule is asked with each total as it would be with this press, over every door together, and a batch counts as a whole. A send of such an action, or of one with a `within` field, is asked about again just before it leaves. A delete is refused until it carries `confirm`, the value the refusal or a dry run gives for exactly these values (actions.unconfirmed). An action on an app's operation with an entity is held to the caller's rows as any action on an entity is, and is refused where the key's column carries a tag that the operation does not unmask or the caller does not see in the clear (actions.key_held). app_version is the app's version in the shell the press was drawn from: where that is no longer the caller's, nothing is sent (actions.app_changed). A caller that drew no menu leaves it out. An action with from_row sends columns of its row to an outside service. The api reads them itself, at the press, as the caller, and takes none from the request. The press carries row_digest, the digest get_action_limits gives beside the values for that row: without it the answer is 409 actions.row_unconfirmed, and where the api now reads something else 409 actions.row_changed, both with the values and their digest in `row`, and nothing is sent. A dry run gives the same `row`. A repeat of a press carries the same row_digest: another one, or none, is 409 actions.press_reused. A value with a NUL character cannot be sent and is refused (actions.row_unsendable). A column the caller sees masked, or whose policy tag the action does not unmask, refuses the press and is named (actions.row_held). A record action ignores press_id: where nobody can tell whether its write was saved, the answer is 500 actions.outcome_unknown, and the row has to be looked at before it is sent again. Agents run it against a production project only when a person tells them to.
      */
     post: operations["run_action"];
     delete?: never;
@@ -4637,6 +4637,7 @@ export interface components {
         | "actions.row_held"
         | "actions.row_too_large"
         | "actions.row_unconfirmed"
+        | "actions.row_unsendable"
         | "actions.unconfirmed"
         | "sync.unavailable"
         | "sync.review_unverified"
@@ -4827,6 +4828,7 @@ export interface components {
       message: string;
       row?: {
         columns: {
+          label?: string;
           name: string;
           type: string | null;
           value: string | boolean | null;
@@ -5920,6 +5922,7 @@ export interface operations {
             presses_per?: "person" | "everyone";
             row?: {
               columns: {
+                label?: string;
                 name: string;
                 type: string | null;
                 value: string | boolean | null;
@@ -6149,6 +6152,7 @@ export interface operations {
             }[];
             row?: {
               columns: {
+                label?: string;
                 name: string;
                 type: string | null;
                 value: string | boolean | null;
@@ -6214,6 +6218,7 @@ export interface operations {
             }[];
             row?: {
               columns: {
+                label?: string;
                 name: string;
                 type: string | null;
                 value: string | boolean | null;

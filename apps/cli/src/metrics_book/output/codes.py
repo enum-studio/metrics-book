@@ -1269,6 +1269,7 @@ ACTIONS_ROW_CHANGED: Final = "actions.row_changed"
 ACTIONS_ROW_HELD: Final = "actions.row_held"
 ACTIONS_ROW_TOO_LARGE: Final = "actions.row_too_large"
 ACTIONS_ROW_UNCONFIRMED: Final = "actions.row_unconfirmed"
+ACTIONS_ROW_UNSENDABLE: Final = "actions.row_unsendable"
 ACTIONS_UNCONFIRMED: Final = "actions.unconfirmed"
 ACTIONS_CONNECTION_NOT_YET: Final = "actions.connection_not_yet"
 RECORDS_FIELD_UNKNOWN: Final = "records.field_unknown"
@@ -1323,6 +1324,7 @@ ACTIONS_CODES: Final = (
     ACTIONS_ROW_HELD,
     ACTIONS_ROW_TOO_LARGE,
     ACTIONS_ROW_UNCONFIRMED,
+    ACTIONS_ROW_UNSENDABLE,
     ACTIONS_UNCONFIRMED,
     RECORDS_FIELD_UNKNOWN,
     RECORDS_FIELD_REQUIRED,
