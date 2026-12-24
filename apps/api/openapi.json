@@ -65229,12 +65229,6 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
-            "cliToken": ["metrics:read"]
-          },
-          {
             "sessionCookie": []
           }
         ],
@@ -65410,12 +65404,6 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "cliToken": ["metrics:read"]
-          },
           {
             "sessionCookie": []
           }

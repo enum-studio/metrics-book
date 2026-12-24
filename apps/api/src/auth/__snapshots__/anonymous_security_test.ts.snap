@@ -145,6 +145,7 @@ exports[`walks every registered route and refuses every non-allowlisted route be
   "GET /report-preview-frame",
   "GET /report-preview/assets/*",
   "GET /reports/*",
+  "GET /requests/*",
   "GET /saved",
   "GET /search",
   "GET /sent",

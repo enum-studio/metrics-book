@@ -282,7 +282,8 @@ export const SESSION_ONLY = [{ sessionCookie: [] }];
  *   principal that is not a person.
  * - own_sign_in: a person's own browser session or the CLI (ownSignIn in
  *   services/pins.ts and its copies).
- * - session: a person's browser session alone (requireSession).
+ * - session: a person's browser session alone (requireSession, or a service that
+ *   answers anyone else as if nothing were there, assistant-requests.ts).
  * - session_or_app_profile: a browser session, or a declared app's token that
  *   holds profile and the resource's read scope (viaAppWithProfile in
  *   services/preferences.ts; authenticate asks every token for the scope).

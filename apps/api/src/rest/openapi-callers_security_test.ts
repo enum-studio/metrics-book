@@ -161,6 +161,12 @@ type Route = {
   body?: unknown;
   /** The route ends the person's sessions and connections: each credential gets a person of its own. */
   destructive?: boolean;
+  /**
+   * The code everybody the route lets in gets here, since nobody made the thing asked
+   * for. It tells a caller it is not for the same as one with nothing there, so no answer
+   * says who may call it: the service's own test does (assistant-requests.test.ts).
+   */
+  hides?: string;
 };
 // One route of each declared kind, and the three the document left unchecked.
 const ROUTES: Route[] = [
@@ -225,11 +231,13 @@ const ROUTES: Route[] = [
     method: "POST",
     path: `/requests/${randomUUID()}/approve`,
     body: { digest: "0".repeat(64) },
+    hides: "request_not_found",
   },
   {
     id: "decline_request",
     method: "POST",
     path: `/requests/${randomUUID()}/decline`,
+    hides: "request_not_found",
   },
   {
     id: "sign_out_everywhere",
@@ -565,6 +573,17 @@ describe("the credentials an operation lists are the credentials that get throug
         });
         const passed = response.status !== 401 && response.status !== 403;
         const claimed = lists(requirements ?? [], kind);
+        if (route.hides !== undefined) {
+          // A declared app's token changes nothing, so it is turned away before.
+          if (passed)
+            expect(await body(response), kind.name).toMatchObject({
+              error: route.hides,
+            });
+          expect(claimed, `${route.id} lists ${kind.name}`).toBe(
+            kind.scheme === "sessionCookie",
+          );
+          continue;
+        }
         if (passed !== claimed)
           mismatches.push(
             `${route.id} with ${kind.name}: answered ${String(response.status)} ${passed ? "" : await response.clone().text()}, the document ${claimed ? "lists" : "does not list"} it`,

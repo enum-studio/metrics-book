@@ -12,9 +12,10 @@ import {
 import type { AssistantRequests } from "../services/assistant-requests.js";
 import { callers } from "./validation.js";
 
-// Who may call these: any credential. To all but the person's own browser, and the
-// assistant that asked where it only reads, a request is as one that is not there.
-callers("any", "get_request", "approve_request", "decline_request");
+// The assistant that asked may read how its request stands, and only the person's own
+// browser session answers one. To anybody else a request is as one that is not there.
+callers("any", "get_request");
+callers("session", "approve_request", "decline_request");
 
 const approval = z.strictObject({
   digest: z
