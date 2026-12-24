@@ -301,8 +301,6 @@ export const SERVICE_CODES = [
   "invalid_body",
   "warehouse_resources.admin_required",
   "warehouse_resources.changed",
-  "warehouse_resources.unsupported",
-  "warehouse_resources.unbounded",
   "invalid_cursor",
   "invalid_dataset",
   "invalid_decision",

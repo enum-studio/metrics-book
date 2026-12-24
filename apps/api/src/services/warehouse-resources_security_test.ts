@@ -8,7 +8,6 @@ import { createApp } from "../app.js";
 import { createAuth, sessionCookieName } from "../auth/auth.js";
 import { logger } from "../../test/log-sink.js";
 import { createAuditLog } from "../audit/audit-log.js";
-import { cloudQueryAdmission } from "./cloud-query-admission.js";
 import {
   resourceWarehouses,
   warehouseResourceMetadata,
@@ -16,11 +15,10 @@ import {
 } from "./warehouse-resource-metadata.js";
 import { createWarehouseResources } from "./warehouse-resources.js";
 
-function warehouseFor(unit: (typeof resourceUnits)[number], supported = true) {
-  const warehouse = resourceWarehouses.find((id) => {
-    const metadata = warehouseResourceMetadata(id);
-    return metadata.unit === unit && metadata.policy_supported === supported;
-  });
+function warehouseFor(unit: (typeof resourceUnits)[number]) {
+  const warehouse = resourceWarehouses.find(
+    (id) => warehouseResourceMetadata(id).unit === unit,
+  );
   if (warehouse === undefined)
     throw new Error(`Missing ${unit} policy fixture`);
   return warehouse;
@@ -89,13 +87,12 @@ async function reserve(profiling: boolean, amount: number, id = randomUUID()) {
 }
 
 it.each([
-  [warehouseFor("none"), "none", true, 5],
-  [byteWarehouse, "bytes", true, 30],
-  [secondsWarehouse, "warehouse_seconds", true, 30],
-  [warehouseFor("none", false), "none", false, 5],
+  [warehouseFor("none"), "none", 5],
+  [byteWarehouse, "bytes", 30],
+  [secondsWarehouse, "warehouse_seconds", 30],
 ] as const)(
   "serves %s defaults and the existing ledger unit",
-  async (warehouse, unit, supported, timeout) => {
+  async (warehouse, unit, timeout) => {
     const service = createWarehouseResources({
       warehouse,
       pool,
@@ -109,10 +106,7 @@ it.each([
       configured: false,
       policy: { profile_timeout_seconds: timeout },
     });
-    expect(cloudQueryAdmission(warehouse, pool) !== undefined).toBe(
-      unit !== "none",
-    );
-    if (unit === "none" && supported)
+    if (unit === "none")
       await expect(
         service.set(
           admin,
@@ -124,12 +118,6 @@ it.each([
         code: "invalid_body",
         message: `${warehouseResourceMetadata(warehouse).name} profiling can run for at most 30 seconds.`,
       });
-    if (!supported)
-      await expect(
-        service.reset(admin, randomUUID(), "0"),
-      ).rejects.toMatchObject({
-        code: "warehouse_resources.unsupported",
-      });
   },
 );
 
@@ -140,9 +128,6 @@ it("atomically enforces both ceilings, records soft crossings and retains consum
     unit: "bytes",
     usage: { overall: 0, profiling: 0 },
   });
-  const admission = cloudQueryAdmission(byteWarehouse, pool);
-  if (admission === undefined) throw new Error("Cloud admission missing");
-  await expect(admission()).resolves.toBeUndefined();
   expect(await reserve(false, 100)).toBe(true);
   expect(await reserve(true, 1)).toBe(false);
   const oldKey = randomUUID();
@@ -158,9 +143,6 @@ it("atomically enforces both ceilings, records soft crossings and retains consum
     configured: true,
     revision: "1",
     policy: original,
-  });
-  await expect(admission()).rejects.toMatchObject({
-    code: "warehouse_resources.unbounded",
   });
   const audit = await owner.query<{ after: unknown }>(
     `select "after" from audit_event where request_id=$1 and action='set_warehouse_resources' and status='ok'`,
@@ -208,7 +190,6 @@ it("atomically enforces both ceilings, records soft crossings and retains consum
     usage: { overall: 90, profiling: 60 },
   });
   expect(await reserve(true, 1)).toBe(false);
-  await expect(admission()).resolves.toBeUndefined();
   await expect(
     resources.set(admin, randomUUID(), testPolicy, "0"),
   ).rejects.toMatchObject({

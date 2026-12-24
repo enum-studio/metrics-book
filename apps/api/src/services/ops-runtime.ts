@@ -56,7 +56,6 @@ export function createOpsRuntime(deps: {
   audit: AuditLog;
   limiter: RateLimiter;
   catalog: DatasetCatalog;
-  admitWarehouseQuery?: () => Promise<void>;
   /** Derived from AUTH_SECRET: without it no stored compiled SQL is read back. */
   maskingKey?: Buffer | undefined;
   /** Readers' anfra admission, which compiles ahead wait behind. */
@@ -107,7 +106,6 @@ export function createOpsRuntime(deps: {
   // Each anfra call is a span of its request (http/timing.ts).
   const engine = timeEngine(
     createSemanticEngine({
-      admitWarehouseQuery: deps.admitWarehouseQuery,
       anfraUrl: deps.anfraUrl,
       weekStarts: deps.weekStarts,
       timeoutMs: ANFRA_TIMEOUT_MS,

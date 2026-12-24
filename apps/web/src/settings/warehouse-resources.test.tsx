@@ -11,11 +11,9 @@ type Resources = ComponentProps<typeof WarehouseResourceForm>["resources"];
 
 const { warehouses, defaults } = resourceMetadata;
 
-function resourcesFor(unit: Resources["unit"], supported = true): Resources {
+function resourcesFor(unit: Resources["unit"]): Resources {
   const warehouse = (Object.keys(warehouses) as Resources["warehouse"][]).find(
-    (id) =>
-      warehouses[id].unit === unit &&
-      warehouses[id].policy_supported === supported,
+    (id) => warehouses[id].unit === unit,
   );
   if (warehouse === undefined)
     throw new Error(`Missing ${unit} policy fixture`);
@@ -218,24 +216,6 @@ it("edits local profiler controls and enforces their shorter timeout", () => {
     profile_threads: 2,
     profile_timeout_seconds: 30,
   });
-});
-
-it("shows unavailable controls even for a user who can save or reset", () => {
-  const resources = resourcesFor("none", false);
-  root = createRoot(container);
-  act(() =>
-    root?.render(
-      <WarehouseResourceForm
-        resources={resources}
-        onSave={vi.fn()}
-        onReset={vi.fn()}
-      />,
-    ),
-  );
-  expect(container.textContent).toContain(
-    `Resource controls are unavailable for ${warehouses[resources.warehouse].name}.`,
-  );
-  expect(container.querySelector("fieldset, input, button")).toBeNull();
 });
 
 it("shows local defaults without editing in the demo", () => {

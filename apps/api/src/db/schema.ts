@@ -4085,9 +4085,6 @@ export const deliveryConfiguration = pgTable(
   ],
 );
 
-const POLICY_WAREHOUSES = resourceWarehouses.filter(
-  (warehouse) => warehouseResourceMetadata(warehouse).policy_supported,
-);
 const METERED_WAREHOUSES = resourceWarehouses.filter(warehouseIsMetered);
 
 // CHECK definitions need escaped literals from the shipped descriptor.
@@ -4096,12 +4093,12 @@ const warehouseLiterals = (warehouses: readonly string[]) =>
     warehouses.map((warehouse) => sql`${warehouse}`.inlineParams()),
     sql`,`,
   );
-const policyWarehouseLiterals = warehouseLiterals(POLICY_WAREHOUSES);
+const policyWarehouseLiterals = warehouseLiterals(resourceWarehouses);
 const meteredWarehouseLiterals = warehouseLiterals(METERED_WAREHOUSES);
 
 function warehouseProfileTimeoutLimit(warehouseColumn: AnyPgColumn): SQL {
   const maximum = resourceLimits.profile_timeout_seconds.max;
-  const overrides = POLICY_WAREHOUSES.flatMap((warehouse) => {
+  const overrides = resourceWarehouses.flatMap((warehouse) => {
     const limit =
       warehouseResourceMetadata(warehouse).profile_timeout_max_seconds;
     return limit === null
