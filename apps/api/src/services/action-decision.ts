@@ -42,11 +42,14 @@ import {
   limitsReading,
   type SaidLimits,
 } from "./action-limits-shown.js";
+import { keysMayLeave } from "./part-keys.js";
 import {
   type DatasetCatalog,
   type QueryService,
   ServiceError,
+  unavailable,
 } from "./query.js";
+import type { ReadPool } from "./catalog.js";
 import { leftInTotals } from "./action-totals.js";
 import { recordDatasets } from "./records.js";
 
@@ -121,7 +124,7 @@ export function createActionDecision({
   catalog,
   queries,
 }: {
-  pool: Pick<Pool, "query">;
+  pool: Pick<Pool, "query"> & ReadPool;
   authorizer: Authorizer;
   catalog: DatasetCatalog;
   queries: Pick<QueryService, "queryDataset"> | undefined;
@@ -260,7 +263,43 @@ export function createActionDecision({
       return found;
     };
 
+  /**
+   * The refusal of a key that may not leave for an app, or null. An operation with an
+   * `entity` takes a key of governed data, and nobody can tell here whether a press took
+   * it from a table, so this holds for every press of it: each tag the column carries now
+   * stands under `unmask`, and the person sees it in the clear. It is asked of the column
+   * and never of the key, so it says nothing of whether there is such a row.
+   */
+  async function keyHeld(
+    principal: Principal,
+    { target, entity }: CatalogAction,
+  ): Promise<ServiceError | null> {
+    if (!("app" in target) || entity === undefined) return null;
+    const may = await keysMayLeave({ pool, authorizer }, principal, {
+      by: entity,
+      unmask: target.unmask,
+    }).catch((cause: unknown) => {
+      throw cause instanceof ServiceError ? cause : unavailable(cause);
+    });
+    if (may) return null;
+    return new ServiceError(
+      403,
+      "actions.key_held",
+      `The key of this row may not be sent to ${target.label} for you.`,
+      undefined,
+      {
+        field: "entity_key",
+        value: entity,
+        rule: "a key with a policy tag leaves only where unmask names the tag, for a person who may see it",
+        suggestion:
+          "Open the app and act there, or ask whoever manages access whether you may see this column.",
+      },
+    );
+  }
+
   return {
+    keyHeld,
+
     /** May this person use the action at all, and query what it is about? */
     mayRun: (press: Press, target: Target) =>
       mayRun(press, { datasets: datasetsOf(press, target) }, authorizer),

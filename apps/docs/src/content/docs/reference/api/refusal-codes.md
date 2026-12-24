@@ -35,14 +35,16 @@ An ambiguous name lists only visible candidates.
 | `access.stale_revision` | 409 | Read the alert editors again and send their current revision. |
 | `access.target_unavailable` | 404 | Uses `field: "person"` and a null value. Read the access assignments or people available to you. |
 | `action_not_found` | 404 | List the actions with `mb actions list`, then run one of them. |
+| `actions.app_changed` | 409 | Nothing was sent. Read the shell again, show the person what it says of the app, and send its `version` as `app_version`. |
 | `actions.batch_duplicate` | 400 | Remove one of the two indexed items, or choose a different period or split value. |
 | `actions.batch_size` | 400 | Send between 1 and 400 items; split larger inputs into separate batches. |
 | `actions.connection_not_yet` | 501 | Run an action that writes records until connections are sent. |
 | `actions.field_required` | 400 | Send a value for every field the action requires. |
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
+| `actions.key_held` | 403 | Nothing was sent. The key's column has a policy tag that the app's operation does not unmask, or that this person sees masked. Act in the app instead. |
 | `actions.outcome_unknown` | 500 | The record write may have been saved. Look at the row and its history before you send it again. |
 | `actions.outside_within` | 403 | Send one of your own values, which `rule` lists. When you have none, ask whoever manages access for one. |
-| `actions.paused` | 409 | Nothing was sent. Ask whoever manages access when the connection in `value` is resumed, then press again. |
+| `actions.paused` | 409 | Nothing was sent. Ask whoever manages access when the app or the connection in `value` is resumed, then press again. |
 | `actions.press_id_required` | 400 | Send `press_id`, a new UUID for each press, and the same one when you repeat it. |
 | `actions.press_reused` | 409 | Look at the send of the first press, then use a new `press_id` for another. |
 | `actions.refused` | 403 | Send other values, or ask someone who may run it with these. The message is the policy's own sentence where it has one. |

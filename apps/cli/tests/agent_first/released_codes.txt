@@ -50,6 +50,7 @@ actions.handler_invalid
 actions.handler_missing
 actions.handler_untested
 actions.invalid
+actions.key_held
 actions.no_button
 actions.outcome_unknown
 actions.outside_within
@@ -138,6 +139,9 @@ apps.name_taken
 apps.not_answering
 apps.not_found
 apps.not_https
+apps.open_conflict
+apps.open_entity
+apps.open_key
 apps.open_not_entity_key
 apps.origin_invalid
 apps.origin_not_bare
@@ -149,6 +153,12 @@ apps.permission_unheld
 apps.policies_outdated
 apps.policy_invalid
 apps.policy_untested
+apps.preview_font_missing
+apps.preview_no_address
+apps.preview_no_frame
+apps.preview_no_holder
+apps.preview_not_installed
+apps.preview_not_local
 apps.provides_key
 apps.redirect_invalid
 apps.scope_not_allowed
@@ -166,6 +176,7 @@ apps.unknown_app
 apps.unknown_column
 apps.unknown_dimension
 apps.unknown_metric
+apps.unknown_open
 apps.unknown_page
 apps.unknown_part
 apps.unknown_permission
@@ -534,6 +545,7 @@ pages.about_unknown_section
 pages.action_needs_row
 pages.app_action
 pages.app_guide_too_long
+pages.app_open
 pages.applies_when
 pages.area_too_long
 pages.block_export_off

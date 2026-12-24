@@ -9,7 +9,9 @@ import { Presenting, PreviewIdentity } from "../preview-context";
 export const FullFigures = createContext(false);
 
 /** The page a table's row opens as a whole, for the numbers in it. */
-export const RowPage = createContext<string | null>(null);
+export const RowPage = createContext<RowTarget | null>(null);
+/** An entity page's path, or our address of an app's entry. */
+export type RowTarget = string | { href: string };
 
 /**
  * A number in a grid of them, short enough to compare at a glance, with the
@@ -41,7 +43,7 @@ export function Figure({
     <span title={rows === null ? full : `${full}. ${rows}`}>
       {page === null ? (
         <span aria-hidden="true">{short}</span>
-      ) : (
+      ) : typeof page === "string" ? (
         <Link
           to="/pages/$"
           params={{ _splat: page }}
@@ -51,6 +53,10 @@ export function Figure({
         >
           {short}
         </Link>
+      ) : (
+        <a href={page.href} tabIndex={-1} aria-hidden="true">
+          {short}
+        </a>
       )}
       {/* Left out of a copied selection, which takes what is seen. */}
       <span className="sr-only select-none">{full}</span>

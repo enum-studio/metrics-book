@@ -1,7 +1,8 @@
 """mb apps: the project's apps with their own backend, as apps/<name>.yml
 declares them. list, show and new read and write the checkout alone. verify asks
-a running app (metrics_book.app_backends.verify), and try sends one of its
-operations to it on this machine (metrics_book.app_backends.try_operation)."""
+a running app (metrics_book.app_backends.verify), try sends one of its
+operations to it on this machine (metrics_book.app_backends.try_operation), and
+preview takes pictures of it there (metrics_book.app_backends.preview)."""
 
 import difflib
 import json
@@ -68,6 +69,7 @@ CONTRACTS = {
 # The contracts this version runs. A step that serves another one adds it here.
 SERVED = (
     "screens",
+    "opens",
     "operations",
     "actions",
     "records",
@@ -880,4 +882,89 @@ def try_command(
             f"{each['status']} {each['answer']}"
             for each in made["cases"]
         ),
+    )
+
+
+@app.command("preview")
+@refusing(
+    "apps preview",
+    (
+        *CODES,
+        codes.APPS_NOT_ANSWERING,
+        codes.APPS_PREVIEW_NOT_INSTALLED,
+        codes.APPS_PREVIEW_NO_ADDRESS,
+        codes.APPS_PREVIEW_NOT_LOCAL,
+        codes.APPS_PREVIEW_NO_HOLDER,
+        codes.APPS_PREVIEW_NO_FRAME,
+        codes.APPS_PREVIEW_FONT_MISSING,
+        codes.DEV_REFUSED,
+        codes.DEV_REMOTE_TARGET,
+        codes.DEV_STACK_STOPPED,
+        codes.KIT_RENDER_CONTRAST,
+        codes.KIT_RENDER_OVERFLOW,
+        codes.KIT_RENDER_ERROR,
+        codes.USAGE_CONFLICT,
+    ),
+)
+def preview_command(
+    name: str,
+    role: Annotated[
+        str | None,
+        typer.Option(
+            "--role",
+            help="Look as a dev person who holds this role. Left out: the dev admin.",
+        ),
+    ] = None,
+    path: Annotated[
+        str | None,
+        typer.Option(
+            "--path",
+            help="Another of the app's addresses, such as /orders/PO-1042.",
+        ),
+    ] = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Take pictures of an app in the shell, at four sizes, light and dark.
+
+    It opens /apps/<app> on this checkout's running development stack at 1920x1080,
+    1280x800, 768x1024 and 375x812, in each mode the project offers, once the app
+    has said hello and settled. The app is the one the stack was started with:
+    mb dev up --app NAME=http://NAME.localhost:PORT. The pictures land in
+    .metrics_book/state/app-preview/<app>/, and the earlier ones are removed.
+
+    The browser is one on this machine, and reaches the stack and the app alone.
+    Whatever else a page asks for is refused and listed under blocked. It signs in
+    with the dev sign-in and changes no access.
+
+    findings says what mb page preview says of a page: content wider than the
+    screen or the app's frame, and contrast. Also an app that does not answer, a
+    font its page did not get, and a class starting mb- that /brand/app.css does
+    not promise, which is a warning.
+    The app's and the frame's errors exit 1; the shell's own are information.
+
+    It needs Playwright and its Chromium; without them it refuses with the command
+    that installs both, about 200 MB.
+
+    Example: mb apps preview purchasing --json
+
+    Example: mb apps preview purchasing --role viewer --path /orders/PO-1042
+    """
+    from metrics_book.app_backends.preview import preview, refusals, text
+    from metrics_book.commands.dev import executor, workspace_here
+
+    root = _root()
+    declared = _named(root, name)
+    made = preview(root, declared, workspace_here(), executor, role=role, path=path)
+    said = text(made)
+    emit(
+        "apps preview",
+        Result(
+            changed=tuple(str(each["file"]) for each in made.pictures),
+            refusals=refusals(made.findings),
+            details={"app": name, "role": role, **made.details()},
+        ),
+        json_output=json_output,
+        text=said,
+        # A preview that found something still says where its pictures are.
+        complaint=said,
     )

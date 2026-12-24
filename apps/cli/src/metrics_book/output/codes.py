@@ -1009,6 +1009,7 @@ PAGES_UNKNOWN_DIMENSION: Final = "pages.unknown_dimension"
 PAGES_HIDDEN_DIMENSION: Final = "pages.hidden_dimension"
 PAGES_APP_ACTION: Final = "pages.app_action"
 PAGES_ACTION_NEEDS_ROW: Final = "pages.action_needs_row"
+PAGES_APP_OPEN: Final = "pages.app_open"
 PAGES_UNKNOWN_PAGE: Final = "pages.unknown_page"
 PAGES_LINK_SPELLING: Final = "pages.link_spelling"
 PAGES_UNKNOWN_FILTER: Final = "pages.unknown_filter"
@@ -1194,6 +1195,15 @@ APPS_PERMISSION_UNHELD: Final = "apps.permission_unheld"
 APPS_POLICIES_OUTDATED: Final = "apps.policies_outdated"
 APPS_POLICY_INVALID: Final = "apps.policy_invalid"
 APPS_POLICY_UNTESTED: Final = "apps.policy_untested"
+# mb apps preview: no browser to take the pictures with, no app on this machine to
+# take them of, nobody who holds the role, and a shell that drew no frame.
+APPS_PREVIEW_NOT_INSTALLED: Final = "apps.preview_not_installed"
+APPS_PREVIEW_NO_ADDRESS: Final = "apps.preview_no_address"
+APPS_PREVIEW_NOT_LOCAL: Final = "apps.preview_not_local"
+APPS_PREVIEW_NO_HOLDER: Final = "apps.preview_no_holder"
+APPS_PREVIEW_NO_FRAME: Final = "apps.preview_no_frame"
+# A font the app's page asked for did not load there.
+APPS_PREVIEW_FONT_MISSING: Final = "apps.preview_font_missing"
 APPS_SCREEN_UNREACHABLE: Final = "apps.screen_unreachable"
 APPS_SECRET_MISSING: Final = "apps.secret_missing"
 APPS_SENSITIVE_FOR_EVERYONE: Final = "apps.sensitive_for_everyone"
@@ -1233,6 +1243,10 @@ APPS_VIEW_ENTITY: Final = "apps.view_entity"
 APPS_VIEW_KEY: Final = "apps.view_key"
 APPS_VIEW_LIMIT: Final = "apps.view_limit"
 APPS_VIEW_TAKES: Final = "apps.view_takes"
+APPS_UNKNOWN_OPEN: Final = "apps.unknown_open"
+APPS_OPEN_ENTITY: Final = "apps.open_entity"
+APPS_OPEN_KEY: Final = "apps.open_key"
+APPS_OPEN_CONFLICT: Final = "apps.open_conflict"
 
 ACTION_NOT_FOUND: Final = "action_not_found"
 ACTIONS_BATCH_DUPLICATE: Final = "actions.batch_duplicate"
@@ -1245,6 +1259,7 @@ ACTIONS_PRESS_REUSED: Final = "actions.press_reused"
 ACTIONS_OUTCOME_UNKNOWN: Final = "actions.outcome_unknown"
 ACTIONS_REFUSED: Final = "actions.refused"
 ACTIONS_PAUSED: Final = "actions.paused"
+ACTIONS_KEY_HELD: Final = "actions.key_held"
 ACTIONS_OUTSIDE_WITHIN: Final = "actions.outside_within"
 ACTIONS_UNCONFIRMED: Final = "actions.unconfirmed"
 ACTIONS_CONNECTION_NOT_YET: Final = "actions.connection_not_yet"
@@ -1295,6 +1310,7 @@ ACTIONS_CODES: Final = (
     ACTIONS_OUTCOME_UNKNOWN,
     ACTIONS_OUTSIDE_WITHIN,
     ACTIONS_PAUSED,
+    ACTIONS_KEY_HELD,
     ACTIONS_UNCONFIRMED,
     RECORDS_FIELD_UNKNOWN,
     RECORDS_FIELD_REQUIRED,

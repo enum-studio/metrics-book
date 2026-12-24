@@ -440,8 +440,8 @@
             "not": { "required": ["roles"] }
           },
           {
-            "errorMessage": "an action on an app's operation has no entity: its key names an object of the app",
-            "suggestion": "Remove entity.",
+            "errorMessage": "an action on an app's operation has no entity: the operation in the app's file says what a row's key is",
+            "suggestion": "Remove entity. For a button on a table's row, write it on the operation in apps/<app>.yml.",
             "not": { "required": ["entity"] }
           },
           {

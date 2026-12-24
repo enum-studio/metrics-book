@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   appAddress,
   drawableOrigin,
+  keyAddress,
   localOrigin,
   openedApp,
   shellAddress,
@@ -129,4 +130,20 @@ describe("an app on the developer's own machine", () => {
   ])("%s", (origin, local) => {
     expect(localOrigin(origin)).toBe(local);
   });
+});
+
+it("writes a row's key as one segment of an entry, and none that moves the path", () => {
+  const written = (key: string, path = "/orders/{key}") =>
+    keyAddress("purchasing", path, key);
+  expect(written("PO 1/(a)'")).toBe(
+    "/apps/purchasing/orders/PO%201%2F%28a%29%27",
+  );
+  for (const key of ["", ".", "..", "a/../b", "%2e%2e", "/a", "a\\b", "\ud800"])
+    expect(written(key), key).toBeNull();
+  // In the query a key is data, so it may hold what a path may not.
+  expect(written("..", "/orders?id={key}")).toBe(
+    "/apps/purchasing/orders?id=..",
+  );
+  expect(written("a".repeat(3000))).toBeNull();
+  expect(written("PO-1", "/orders")).toBeNull();
 });

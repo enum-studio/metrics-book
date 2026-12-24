@@ -22,7 +22,10 @@ from metrics_book.project.app_files import (
     compiled_app,
     load_app_files,
 )
-from metrics_book.project.app_operations import compiled_app_target
+from metrics_book.project.app_operations import (
+    app_operation_entity,
+    compiled_app_target,
+)
 from metrics_book.project.connection_operations import operation_digest
 from metrics_book.project.connection_sign_in import refresh_token_problem
 from metrics_book.project.goals import GoalNode, load_goal_plans
@@ -908,9 +911,13 @@ def page_catalog_json(project_root: Path) -> str:
             if "app" in document["target"]:
                 # No role of its own: the api asks who holds the permission.
                 compiled["roles"] = []
-                compiled["target"] = compiled_app_target(
-                    document["target"], {app.name: app.document for app in apps}
-                )
+                declared = {app.name: app.document for app in apps}
+                compiled["target"] = compiled_app_target(document["target"], declared)
+                # The entity is the operation's word, and the api holds each press to
+                # the person's rows by it, as any action on an entity.
+                entity = app_operation_entity(document["target"], declared)
+                if entity is not None:
+                    compiled["entity"] = entity
         if (
             definition.folder == "records"
             and compiled["edit"] == "owner"

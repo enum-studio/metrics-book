@@ -9,15 +9,22 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
   declared reads, the listed record types, actions and pages, sends an action to the
   operation it targets, and shows the columns
   of `provides` in a page's table or tiles and its `views` as `app` blocks
-  (`mb help mixing`), and loads its `feeds` each hour. It takes the `work` that waits
+  (`mb help mixing`), links a table's row into an entry of `opens` (`open:`,
+  `.metrics_book/agents/page-tables.md`), lets a row press an action on an operation with an `entity`
+  (`mb help actions`), and loads its `feeds` each hour. It takes the `work` that waits
   for its people from the app's server, lists, counts and messages it, and answers the
   server who holds a permission.
-  It checks every other contract and does not run it: `mb apps show <name>` marks
-  those "not served yet".
+  `mb apps show <name>` lists each part of the file and who may use it.
   Do not tell a person that an app works because `mb check` passes: only
   `mb apps verify <name>` asks the app.
   `mb apps try <name>` sends one of its operations to the app on this machine,
   signed with the local key; it says nothing about who may run it.
+  `mb apps preview <name> --json` takes pictures of the app in the shell of your own
+  development stack, at four sizes, light and dark: read the PNGs it lists, `findings`
+  and `blocked`. It needs the stack started with `mb dev up --app`, and Playwright,
+  which its refusal says how to install: run that command, mb downloads nothing
+  itself. `--role` looks as a dev person who holds the role. Where nobody does, ask
+  the person before you run the `mb access` command the refusal prints.
   On a development stack a press reaches that app only while
   `mb apps try <name> --queued --watch` runs, which delivers it (`mb help apps`, also
   for `--app`, which a file that names a deployed origin needs).

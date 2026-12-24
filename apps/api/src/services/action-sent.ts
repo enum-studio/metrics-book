@@ -202,7 +202,7 @@ export function createSentList({
         });
         continue;
       }
-      if ("app" in action.target) {
+      if ("app" in action.target && action.entity === undefined) {
         // No warehouse row stands behind it: who may run it may read its key.
         names.set(row.id, {
           label: `${action.target.label} ${row.entity_key}`,

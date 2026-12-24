@@ -85,7 +85,7 @@
             "description": "Whether it shows what most colleagues should not see."
           },
           "policy": {
-            "description": "The permission's own Cerbos policy, access/policies/actions/<policy>.yaml, asked submit on top of the roles. It can only narrow who holds the permission.",
+            "description": "The permission's own Cerbos policy, access/policies/actions/<policy>.yaml, asked submit on top of the roles. It can only narrow who holds the permission. The app's backend decides for each object, such as whether this buyer may approve this order.",
             "type": "string",
             "pattern": "^(?!default$)[a-z][a-z0-9_]{0,62}(?<!_test)$",
             "patternErrorMessage": "policy is a name in snake_case, like own_desk; not default, and not ending in _test, which Cerbos reads as a test",
@@ -192,6 +192,20 @@
           },
           "permission": {
             "$ref": "#/$defs/name"
+          },
+          "entity": {
+            "$ref": "#/$defs/field",
+            "description": "The unique key of a model, when the object's key is one. A page's table whose rows are this entity may then offer the action from a row, and each press is held to the rows the person may see. Without it the action is for the app's own page alone."
+          },
+          "unmask": {
+            "description": "Policy tags whose keys may leave for the app, for a person who may see them. Without it a tagged entity is refused.",
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/name"
+            },
+            "suggestion": "Write a list of policy tags, like [personal]."
           }
         },
         "suggestion": "Write it as {path: /api/receive, object: order, permission: edit_orders}."

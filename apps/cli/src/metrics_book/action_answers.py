@@ -62,7 +62,7 @@ from metrics_book.project.action_questions import (
     submit_question,
     unit_columns,
 )
-from metrics_book.project.app_operations import app_documents, compiled_app_target
+from metrics_book.project.app_operations import app_documents, permission_action
 from metrics_book.project.policy_reads import CORE_ATTRIBUTES, policy_attributes
 from metrics_book.project.writes import SCHEMAS, read_writes
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
@@ -144,8 +144,7 @@ def load_action(root: Path, name: str) -> tuple[dict[str, Any], Does | None]:
         built = json.loads(page_catalog_json(root))["actions"]
         action["roles"] = next(e["roles"] for e in built if e["name"] == name)
     if runs_by_permission(action):
-        target = compiled_app_target(action["target"], app_documents(root))
-        action |= {"roles": [], "target": target}
+        action |= permission_action(action["target"], app_documents(root))
     connections = {e.name: e.document for e in read_writes(root, "connections")}
     return action, action_facts(action, connections).get("does")
 

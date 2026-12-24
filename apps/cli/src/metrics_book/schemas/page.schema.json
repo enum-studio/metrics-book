@@ -1057,6 +1057,25 @@
           "description": "The name of a filter of shell.yml that the page lists, on the dimension of rows. A press on a row's name sets that filter to the row's value, so every block of the page narrows to it, and a second press takes it off. It is the filter bar's own value: the chip shows it, Back undoes it. A row without a value is not pressable. Not with link. A drawn table (draw) does not offer it yet. mb check refuses a filter the page does not list, one on another dimension, and one beside link.",
           "examples": ["market"]
         },
+        "open": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "app": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "description": "An app of apps/<app>.yml."
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "description": "An entry under opens of that app."
+            }
+          },
+          "required": ["app", "name"],
+          "description": "A press on a row's name opens this entry of an app, with the row's key in the entry's path. The entry's entity is what the table's rows are. A reader without the entry's permission gets no link, nor does a masked or empty key, a paused app or a printed, PDF or preview view. Not with link, filter, draw or a list of rows.",
+          "examples": [{ "app": "purchasing", "name": "supplier" }]
+        },
         "actions": {
           "type": "array",
           "items": {

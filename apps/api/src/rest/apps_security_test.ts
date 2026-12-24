@@ -44,6 +44,7 @@ import {
 import { appTokenLimiter, createApps, servedApps } from "../services/apps.js";
 import { liveColumns } from "../services/live-columns.js";
 import { notInTheFile, viewNotInTheFile } from "../services/live-files.js";
+import { heldOpens } from "../services/part-keys.js";
 import { createPageService } from "../services/pages.js";
 import { DEFAULT_UI, type Ui } from "../services/ui.js";
 import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
@@ -1515,6 +1516,69 @@ describe("a key column a run has tagged since the build", () => {
     });
   });
 
+  it("leaves out what a table's row opens where its key may not leave", async () => {
+    const opening = (unmask?: string[]): ProjectApp[] => [
+      {
+        ...purchasing,
+        opens: {
+          product: {
+            path: "/products/{key}",
+            permission: "see_orders",
+            entity: "products.product_sku",
+            ...(unmask && { unmask }),
+          },
+        },
+      },
+    ];
+    const open = { app: "purchasing", name: "product" };
+    const table = { rows: "products.product_sku", columns: [], open };
+    const shown = async (apps: ProjectApp[], roles: string[]) => {
+      const [section] = await heldOpens(
+        unlinked(),
+        { ...reader, roles },
+        apps,
+        [{ blocks: [{ table }] }],
+      );
+      return section?.blocks[0]?.table;
+    };
+    const both = ["buyer", "pii_reader"];
+    expect(await shown(opening(["pii"]), both)).toHaveProperty("open", open);
+    expect(await shown(opening(), both)).not.toHaveProperty("open");
+    expect(await shown(opening(["pii"]), ["buyer"])).not.toHaveProperty("open");
+    expect(await shown([], both)).not.toHaveProperty("open");
+  });
+
+  it("tells nothing of a table's open to a person without the entry's permission", async () => {
+    const apps: ProjectApp[] = [
+      {
+        ...purchasing,
+        opens: {
+          product: {
+            path: "/products/{key}",
+            permission: "see_cost",
+            entity: "products.product_sku",
+            unmask: ["pii"],
+          },
+        },
+      },
+    ];
+    const open = { app: "purchasing", name: "product" };
+    const table = { rows: "products.product_sku", columns: [], open };
+    const shown = async (principal: Principal) => {
+      const [section] = await heldOpens(unlinked(), principal, apps, [
+        { blocks: [{ table }] },
+      ]);
+      return section?.blocks[0]?.table;
+    };
+    // A buyer opens the app and may send the key, and does not hold see_cost.
+    expect(await shown(reader)).not.toHaveProperty("open");
+    const finance = { ...reader, roles: [...reader.roles, "finance_lead"] };
+    expect(await shown(finance)).toHaveProperty("open", open);
+    // The menu shows an app to a person's own browser alone, and so does this.
+    for (const [, stranger] of strangers(finance))
+      expect(await shown(stranger)).not.toHaveProperty("open");
+  });
+
   it("holds a tile's keyed part as a table's, and not a part that takes no key", async () => {
     const [app] = tagged();
     const apps: ProjectApp[] = [
@@ -1914,6 +1978,49 @@ describe("what a view's address holds, tagged by a run since the build", () => {
       expect((await token(unmasking(["pii"]), roles)).status).toBe(200);
     });
   });
+});
+
+it("holds a press to the version that the person's own menu shows", async () => {
+  const service = createPageService({
+    pages: catalog,
+    pool,
+    authorizer: counting,
+    catalog: { names: () => [], attributes: () => Promise.resolve(null) },
+    catalogService: {} as unknown as Parameters<
+      typeof createPageService
+    >[0]["catalogService"],
+    audit,
+  });
+  const person: Principal = {
+    kind: "person",
+    id: buyer.id,
+    roles: ["buyer"],
+    attributes: { markets: ["DK"] },
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s1" },
+  };
+  const shown = async (who: Principal) =>
+    (await service.getWebShell(who)).apps?.find(
+      ({ name }) => name === "purchasing",
+    )?.version;
+  const now = (who: Principal, name = "purchasing") =>
+    service.appVersion(who, name);
+  const version = await now(person);
+  expect(version).toBeDefined();
+  expect(await shown(person)).toBe(version);
+  // Other permissions, values or another person: another menu.
+  for (const other of [
+    { ...person, roles: ["viewer"] },
+    { ...person, attributes: { markets: ["SE"] } },
+    { ...person, id: outsider.id },
+  ])
+    expect(await now(other)).not.toBe(version);
+  // Whoever is shown no app has no version to press with.
+  expect(await now({ ...person, roles: ["sales_viewer"] })).toBeUndefined();
+  expect(await now({ ...person, via: "cli" })).toBeUndefined();
+  expect(await now(person, "payroll")).toBeUndefined();
+  expect(await now(person, "nowhere")).toBeUndefined();
 });
 
 describe("a paused app", () => {

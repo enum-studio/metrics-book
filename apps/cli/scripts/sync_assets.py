@@ -107,6 +107,13 @@ COPIED_FILES = (
     # The design kit's stylesheet and manifest, which mb fmt writes into reports.
     ("packages/kit/kit.css", ASSETS / "kit/kit.css"),
     ("packages/kit/components.yml", ASSETS / "kit/components.yml"),
+    # What mb apps preview holds an app's page to: the classes /brand/app.css
+    # promises, and the render's measuring script.
+    ("packages/kit/promise.yml", ASSETS / "kit/promise.yml"),
+    (
+        "stack/runner/src/metrics_book_runner/kit_measure.js",
+        ASSETS / "kit/kit_measure.js",
+    ),
     # The navigation's settings and rules, which mb check and mb help parts read.
     ("packages/parts/nav.yml", ASSETS / "parts/nav.yml"),
     ("packages/parts/nav.schema.json", ASSETS / "parts/nav.schema.json"),

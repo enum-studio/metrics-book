@@ -740,16 +740,30 @@ of an app in `apps/` (`mb help apps`, "A write that matters").
 - It has no `roles:`: who holds the operation's permission in the app's file runs it, and only
   a person.
 - It starts from the object's key, which the app knows and the warehouse may not. Give it with
-  `--entity-key`. No row is read, so `entity`, `decide_on.row`, `uses`, `limits`, `result` and
-  `handler` are refused.
+  `--entity-key`. The action's file takes no `entity`, `decide_on.row`, `uses`, `limits`,
+  `result` or `handler`.
 - `fields`, `confirm`, `done`, `totals`, and `decide_on.fields` with a `policy:` work as for
   any action. The policy hears the app's name as `R.attr.app`.
 - The app's file lists the action when it has an `actions:` list (`actions.app_unlisted`).
-- A page block and an HTML app do not offer one yet: `mb check` refuses it in their `actions:`
-  (`pages.app_action`).
+- **A page's table offers it from a row** when the operation has an `entity` in the app's
+  file and the table's `rows` are that entity. List it under `actions:` of the table. The
+  button opens the same panel as any action, which says "Goes to Purchasing" and always asks
+  once more before it sends. The row gives the key alone; the person types the fields.
+- With an `entity`, each press is held to the rows the person may see, from the app's own page
+  and `mb actions run` too, and they need the right to query the entity's datasets. A key
+  column with a policy tag leaves only where the operation's `unmask` names the tag and the
+  person sees it in the clear. Otherwise the row says so in place of the button, and a press
+  is refused (`actions.key_held`).
+- A press from a row carries the app's version from the person's menu. When the app, or what
+  they may do in it, has changed since, nothing is sent and they are told to reload
+  (`actions.app_changed`). `mb actions run` sends no version.
+- `mb check` and `mb build` refuse it anywhere else (`pages.app_action`): on a table with
+  other rows, with a list of rows or with `draw`, in a `custom` block and in an HTML app. An
+  operation without `entity` is for the app's own page alone.
 - `mb actions can` asks `hold` on the permission in place of `run`, then the permission's
   own `policy:` where it has one, and says `decided_by: permission`.
-- A test in `tests/actions/` gives `row: {key: PO-1042}` and no columns.
+- A test in `tests/actions/` gives `row: {key: PO-1042}` and no columns. Where the operation
+  has an `entity`, the person of the test also needs a role that may query its datasets.
 
 ## Several calls: a handler
 

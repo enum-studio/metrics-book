@@ -475,6 +475,32 @@ it("keeps the project's apps, and reads a catalog without any as before", () => 
     rmSync(root, { recursive: true, force: true });
   }
 });
+it("keeps what a table's row opens in an app, and nothing beside its app and name", () => {
+  const withOpen = (open: object) =>
+    load({
+      ...empty,
+      shell: {
+        ...empty.shell,
+        groups: [{ name: "Metrics Book", book: true, pages: ["guides/start"] }],
+      },
+      pages: [
+        {
+          ...guide,
+          sections: [{ blocks: [{ table: { rows: "shop.customer", open } }] }],
+        },
+      ],
+    });
+  const open = { app: "purchasing", name: "customer" };
+  expect(withOpen(open).pages[0]?.sections[0]?.blocks[0]?.table?.open).toEqual(
+    open,
+  );
+  for (const refused of [
+    { app: "purchasing" },
+    { name: "customer" },
+    { ...open, path: "//evil.example.com" },
+  ])
+    expect(() => withOpen(refused)).toThrow("rebuild the api image");
+});
 it("keeps an app's entries out of the shell's pages, and their places beside", () => {
   const root = mkdtempSync(join(tmpdir(), "mb_apps_shell_"));
   const load = (pages: unknown[]) => {
@@ -1554,6 +1580,36 @@ it("takes an action on an app only as the app's file has its permission", () => 
       },
     ])
       expect(() => load(refused)).toThrow("rebuild the api image");
+    // The entity and what it unmasks are the operation's words, and no other's.
+    const { approve_order } = declared.operations;
+    const keyed = {
+      ...declared,
+      operations: {
+        approve_order: {
+          ...approve_order,
+          entity: "orders.order_id",
+          unmask: ["pii"],
+        },
+      },
+    };
+    const row = {
+      ...approve,
+      entity: "orders.order_id",
+      target: { ...target, unmask: ["pii"] },
+    };
+    expect(load(row, keyed).actions).toEqual([row]);
+    expect(offeredAction.strip().parse(row).target).not.toHaveProperty(
+      "unmask",
+    );
+    for (const refused of [
+      approve,
+      { ...row, entity: "orders.reference" },
+      { ...row, entity: undefined },
+      { ...row, target },
+      { ...row, target: { ...target, unmask: ["pii", "pay"] } },
+      { ...row, policy: "own", decide_on: { row: ["orders.amount"] } },
+    ])
+      expect(() => load(refused, keyed)).toThrow("rebuild the api image");
     // Nor may the action leave out the policy that narrows its permission.
     const { edit_orders } = declared.permissions;
     const narrowed = {

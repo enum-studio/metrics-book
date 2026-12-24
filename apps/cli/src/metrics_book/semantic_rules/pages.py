@@ -106,7 +106,10 @@ from metrics_book.semantic_rules.apps import (
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.live_columns import (
     drop_live_sort,
+    live_apps,
     live_problems,
+    open_problems,
+    row_action_problem,
     view_problems,
     written_elsewhere,
 )
@@ -582,21 +585,22 @@ def check_pages(
                     )
 
     def app_action(
-        document: Document, where: tuple[str | int, ...], name: object
+        document: Document,
+        where: tuple[str | int, ...],
+        name: object,
+        block: str,
+        inputs: Mapping[str, Any],
     ) -> bool:
-        """Refuses an action of an app, which no page offers yet."""
-        if name not in for_apps:
+        """Whether it is an action of an app; refused where this place, a block or the
+        page itself, may not offer one."""
+        target = for_apps.get(str(name))
+        if target is None:
             return False
-        refuse_at(
-            document,
-            where,
-            codes.PAGES_APP_ACTION,
-            name,
-            f"{name} is on an app's operation, and a page "
-            "cannot offer an app's action yet",
-            f"Remove {name} from actions: the app's own page "
-            "calls mb.action, and `mb actions run` works",
+        problem = row_action_problem(
+            str(name), target, block, inputs, live_apps(home) or {}, rows_named
         )
+        if problem is not None:
+            refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
         return True
 
     def needs_row(
@@ -639,7 +643,7 @@ def check_pages(
 
     def check_page_actions(document: Document) -> None:
         for at, name in enumerate(document.value.get("actions", [])):
-            if app_action(document, ("actions", at), name):
+            if app_action(document, ("actions", at), name, "page", {}):
                 continue
             reference(
                 document,
@@ -2974,14 +2978,15 @@ def check_pages(
                     + free_path(page_path.rsplit("/", 1)[-1], pages),
                 )
         elsewhere = [] if path == shell_path else written_elsewhere(document.value)
-        live = []
+        live, opening = [], []
         if path != shell_path:
             parameter = page_parameter(page_path, pages)
             entities = {
                 f"{f.owner}.{f.name}" for f in dimensions if f.name == parameter
             }
             live = live_problems(document.value, home, metrics, rows_named, entities)
-        for wrong in (*elsewhere, *live):
+            opening = open_problems(document.value, home, rows_named)
+        for wrong in (*elsewhere, *live, *opening):
             refuse_at(document, *wrong)
         # A from in the wrong place is said once, not as a schema error too.
         problems = (
@@ -3701,7 +3706,9 @@ def check_pages(
                                 else f"Add a {operator} edge for {bare} "
                                 "to metric_tree.yml",
                             )
-                        if key == "actions" and app_action(document, location, value):
+                        if key == "actions" and app_action(
+                            document, location, value, name, inputs
+                        ):
                             continue
                         if key == "actions" and name == "records":
                             needs_row(document, location, value, inputs["type"])

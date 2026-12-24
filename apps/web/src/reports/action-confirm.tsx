@@ -15,7 +15,18 @@ type Declaration = {
   label: string;
   confirm?: boolean;
   target?: object;
+  /** The labels of where a page's action goes, by name. */
+  services?: Record<string, string>;
   to?: string;
+};
+
+/** The app a declaration goes to, by the label it came with. */
+const destination = (action: Declaration | undefined) => {
+  if (action?.to !== undefined) return action.to;
+  const { target, services } = action ?? {};
+  if (target === undefined || !("app" in target)) return undefined;
+  const app = String(target.app);
+  return services?.[app] ?? app;
 };
 
 type Pending = Save & {
@@ -82,7 +93,7 @@ export function useActionConfirm(
         ...save,
         label: hide ? "Hide record" : (action?.label ?? save.name),
         asker: asking.current,
-        to: action?.to,
+        to: destination(action),
         answer,
       });
     });

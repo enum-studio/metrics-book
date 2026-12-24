@@ -15212,12 +15212,37 @@ sync lane signs and sends it. None of the three trusts the one before it for all
 - **A person alone.** The api refuses every other kind of caller in code before it asks
   Cerbos, so no policy can let one in. The child reads the kind from the row and refuses
   again.
+- **The key of a governed row.** An operation with an `entity` may be pressed from a page's table,
+  so a value of the warehouse leaves for another server, signed. `mb check` and `mb build` let only
+  a table whose rows are that entity list the action, but the api trusts no page: it cannot tell
+  where a key came from, so each rule holds for every press, dry run and question about limits.
+  - *The row.* The person may query every dataset of the entity and sees the row under their row
+    rules (`actionRowVisible`), as for an action on a connection. A row that is not theirs
+    answers like one that is not there. The status and the Sent list check it again.
+  - *The column.* Every tag it carries now stands under the operation's `unmask`, and the person
+    sees each in the clear (`keyHeld` in `services/action-decision.ts`, on `keysMayLeave`). It is
+    asked of the column before the row, so the refusal is the same for every key and tells
+    nothing of one. A lineage flag, or a column that cannot be decided, holds the key back. A send
+    that waits for a release is asked again. One without a `policy:` or `within` is not: a tag
+    added in the ten minutes it may wait does not stop it, as for a connection.
+  - *What was shown.* A press from a row carries the `version` of the app in the person's menu, a
+    digest of the app's file, the person, what they hold and what each action on the app sends
+    (its digest and entity), so a deploy that points an action elsewhere refuses a menu drawn
+    before it. The api works out the version now
+    with the code that draws the menu (`appVersion` in `services/pages.ts`) and refuses another
+    one. It is a guard against acting on an old screen and no right: a caller may leave it out,
+    and every check above still holds.
+  - *The page.* Its answer marks an action whose key is held back, and the table then draws words
+    and no button, as for a masked key and a paused app. The browser decides nothing.
+  - *Blocks' scripts.* A `custom` block or a drawn block is given no name of an action whose
+    target is an app, and the host refuses a call of one, also where a table on the same page
+    offers it (`pages/content.tsx`): a script would choose the key itself.
 - **What the api believes of an app.** The compiled action copies the operation's permission,
-  its roles and its object. The api refuses to start when the copy differs from the app's
+  its roles, its object, its `entity` and its `unmask`. The api refuses to start when the copy differs from the app's
   file in the same build.
 - **After the click.** `action_send_take` refuses a suspended person, a role or an assigned
   value that is gone, another operation digest and a send older than ten minutes. The digest covers the
-  app, the operation, its path, permission, contract, origin and attributes, and the
+  app, the operation, its path, permission, contract, origin, attributes, `entity` and `unmask`, and the
   permission's roles (in any order), `writes` and `sensitive`, so narrowing who holds it
   stops a queued send. The child reads the
   files again and works the digest out itself. An action with a `policy:` also waits for
@@ -15241,7 +15266,7 @@ Residual risks:
 - We cannot see whether an app checks the signature, the claims or a repeated id.
   `@metrics-book/app/server` does. The send leaves here once; the app must refuse a copy.
 - The app decides whether this person may touch this object. We check that they hold the
-  permission, not the key they give.
+  permission, and the key they give only where the operation names an `entity`.
 - Whoever holds an app's signing key can state any person to that app's operations.
 - A right taken away after the take, while the request is on its way, does not stop it.
 
@@ -15300,11 +15325,62 @@ both a loopback `PUBLIC_BASE_URL` and `MB_DEV_STACK=1`, which the dev overlay of
 alone sets: a deployed stack may have a loopback address, behind a tunnel. Every other
 stack is held to the sender's startup checks.
 
-Proof: `services/app-actions_security_test.ts`, `access/page-catalog.test.ts`,
+Proof: `services/app-actions_security_test.ts`, `services/app-row-press_security_test.ts`,
+`rest/apps_security_test.ts` (the version), `access/page-catalog.test.ts`,
+`pages/blocks/table/row-press_security_test.tsx` (the scripts),
 `app_action_security_test.py`, `test_apps_try_security.py` and
 `apps_try_queued_security_test.py` (CLI), `app_action_lane_security_test.py`,
 `app_local_delivery_security_test.py` and `sync_dev_sender_security_test.py` (runner), and one
 press on a running development stack in `stack/e2e/test_app_press.py`.
+
+**`mb apps preview`** takes pictures of an app in the shell, with a browser on the
+developer's machine: Playwright, which the person or their agent installs. `mb` downloads
+nothing. The preview job and its sealed browser take no part and gain no network.
+
+- **Which stack and app.** The checkout's own running `mb dev up` stack, checked as for
+  `mb apps try --queued`, and the app at the address the stack was started with
+  (`APP_ORIGINS` of its `jobs` container): `localhost`, `127.0.0.1`, `[::1]` or a name
+  under `.localhost`, and never the stack's own host, since a browser sends a host's
+  cookies to every port of it. No flag names another address.
+- **What the browser may reach.** Those two origins. It is started with a proxy of the
+  CLI's own (`app_backends/preview_proxy.py`, standard library), bound to `127.0.0.1` on a
+  port of its own for the run, with loopback sent through it too
+  (`--proxy-bypass-list=<-loopback>`). The proxy forwards plain HTTP and `CONNECT` to
+  exactly the two host and port pairs, dials literal loopback addresses, so it looks no
+  name up, and refuses all else. It judges one request a connection and closes, and
+  follows no redirect, so each hop is judged as a request. A request with a chunked or
+  doubled length is refused. Beside it, `--host-resolver-rules` maps every name to
+  nothing, QUIC and WebRTC over UDP outside the proxy are off, and service workers and
+  downloads are blocked. Route interception is not relied on, since it sees no redirect
+  hop.
+- **The session.** It signs in through the dev sign-in, which only a development stack
+  has, as the dev admin, or with `--role` as a dev person whom an assignment already gives
+  that role. It reads the assignments as the dev admin and changes none. The session
+  cookie is held in the CLI's process and the browser, is never printed or written, and is
+  signed out when the run ends. The browser is a fresh one each run, with nothing of the
+  person's own profile. The theme of a shot is put over `/api/v1/me` by a script in the
+  shell's own window alone, so nothing is stored and nothing of the profile reaches the
+  app's frame. No request is intercepted, so the browser asks the stack every question
+  itself, preflights included.
+- **What the app can put into the answer.** An agent reads it, and the measuring script
+  runs in the app's own world, so nothing from it is trusted: facts that are no facts are
+  one finding that nothing was checked, a class name is kept only as `mb-` and lower case
+  letters, and every text is cut and holds no control character, in lists with a most.
+  A picture that does not finish within two minutes ends the run.
+- **What it writes.** PNGs under `.metrics_book/state/app-preview/<app>/`, files `0600` in
+  folders `0700`, following no link. They show what the dev person may see on the
+  development stack. The output lists what was blocked as scheme, host, port and path,
+  never a query, header or body, and console lines with queries and tokens cut.
+
+Residual risk: the proxy and the switches bound what a page can ask for, not what code
+that has taken the browser over can do. Chromium runs without its own sandbox, which is
+Playwright's default, and the page it draws is the app the developer already runs
+unconfined on the same machine. While a run lasts, any local process can use the proxy,
+and reaches through it only two loopback ports it can reach anyway. A path of a blocked
+address can itself hold a value the app put there.
+
+Proof: `apps_preview_proxy_security_test.py` and `apps_preview_security_test.py` (CLI),
+and with the real browser `stack/e2e/apps_preview_security_test.py`.
 
 ### The feeds an app gives back
 
@@ -15434,6 +15510,17 @@ reach an app's server (`apps/api/src/services/app-work.ts`, `app-holders.ts`).
   characters, marks that turn the direction of text, `://` or `www.`, beside the app's name. It names an entry of the app's
   `opens` and a key, never an address. Our link is built from the reviewed path. A
   key that could leave that path, however often it is decoded, is refused.
+- **A row that opens an app.** A table's `open` puts the row's key, one value of the entry's
+  `entity`, into our address of the app, which the shell then gives the app's page: the key
+  reaches the app's origin when the person presses the link, and not before. The path is the
+  reviewed file's, the key is one encoded segment, and one that could leave the path, however
+  often it is decoded, draws no link. The browser draws it for who holds the entry's
+  permission, never for a masked or empty key or a paused app. A tagged column leaves only
+  where `unmask` lists each tag and the reader sees it in the clear: `mb check` holds the
+  file to that, and the page's answer drops `open` where the tags the column carries now
+  say otherwise or cannot be read, and for who does not hold the entry's permission, asked as
+  for the menu, so they are not told the entry (`heldOpens`). The link gives no right: the app's backend
+  decides on the token what that person may see of that key.
 - **How much.** 10,000 open pieces an app (`MB_APP_OPEN_WORK`), held by one lock an app, 600
   sets and ends a minute (`MB_APP_WORK_PER_MINUTE`) and 60 reads of the people. Refused calls
   count too, and are counted before what they sent is read. `where` holds at most 2 KiB. Cerbos is asked about at most 1,000 people, 8 at a time, once a minute an app.

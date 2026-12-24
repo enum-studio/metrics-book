@@ -3,8 +3,7 @@
 An app is a tool with its own page and backend, declared in `apps/<name>.yml`.
 The project says which screens it has, what a person can do there and which roles
 may. An app opens in the web app, in a frame on its own origin. `mb apps show`
-marks each contract below that this version checks and does not run as "not
-served yet".
+lists each contract below with who may use it.
 
 `mb apps new purchasing --starter ../purchasing` writes the file below and a
 working app beside the project: a server that checks the person, a page with one
@@ -94,8 +93,8 @@ A person holds the permission only when a role in `roles` gives it and the polic
 allows `submit`. So the file narrows and never widens. It may read `P.id`,
 `P.roles`, `P.attr.principal_kind`, the values assigned to the person, `R.attr.app`,
 `R.attr.permission`, `R.attr.roles`, `R.attr.writes` and `R.attr.sensitive`. It is
-told no typed field, no row, no email and no door: what is inside the app is its
-backend's to decide. A value the person lacks refuses.
+told no typed field, no row, no email and no door. The app's backend decides for each
+object, such as whether this buyer may approve this order. A value the person lacks refuses.
 
 `mb access policies new own_desk` writes the file and a test to change into your
 rule. `mb check` refuses a `policy:` with no file (`apps.unknown_policy`), a file
@@ -115,7 +114,7 @@ permission it needs:
 | `service_account` | the account in `access/service_accounts.yml` the backend signs in as, for this app alone |
 | `attributes` | the assigned row values the app receives about the person, like `[markets]`. Lists of text alone: a value that is a number arrives as an empty list |
 | `opens` | what a page or another app may open here: a `path` with `{key}`, and an `entity` that is a model's unique key |
-| `operations` | what the backend accepts from an action: `path`, `object`, and a permission with `writes: true` |
+| `operations` | what the backend accepts from an action: `path`, `object`, and a permission with `writes: true`. With `entity`, a model's unique key, a page's table may offer the action from a row; `unmask` lists the tags that key may leave with |
 | `actions`, `records`, `links` | the actions, record types and pages the app's page may ask for |
 | `reads` | governed numbers: `permission`, `rows`, `metrics`, `filters` and `unmask` |
 | `provides` | live columns and figures for a page: `path`, `by` and typed `columns`. A table or a `kpi_tiles` block takes one as `{from: <app>.<part>, column: <name>}`; a part without `by` is one figure for a tile (mb help mixing) |
@@ -144,8 +143,9 @@ live columns in a page's table and live figures in its tiles for `provides`, and
 views as blocks (`mb help mixing`); and `mb.can`, `mb.title`, `mb.path`,
 `mb.unsaved` and `mb.notice`; and `feeds`, from the app to a dataset. The app's server can
 set `work`, which the web app lists and counts, and read its people. An action can call the
-app's `operations`, and the page may ask for the listed `actions` with `mb.action`. A person
-can pause the app ("Stop it at once" below). Not yet: `opens`.
+app's `operations`, the page may ask for the listed `actions` with `mb.action`, and a table's
+row can offer one (below) or open an entry of `opens` (`open:` on the table). A person can pause
+the app ("Stop it at once" below).
 
 ## A write that matters
 
@@ -185,6 +185,33 @@ confirm: true
 - **Where it runs:** on public `https`. A stack's sender never reaches an app on
   `http://<name>.localhost`. There `mb apps try <name> --queued` delivers what was
   pressed, below.
+
+### Offer it from a table's row
+
+Name what the key is, and list the action on a page's table whose `rows` are that:
+
+```yaml
+# apps/purchasing.yml
+operations:
+  approve_order:
+    path: /metrics-book/operations/approve_order
+    object: purchase_order
+    permission: edit_orders
+    entity: purchase_orders.order_id    # a model's unique key
+```
+
+```yaml
+# a page
+- table:
+    rows: purchase_orders.order_id
+    columns: [purchase_value]
+    actions: [approve_order]
+```
+
+Each press is then held to the rows the person may see. A row whose key is masked for them,
+or whose app is paused, says so in place of the button. Cerbos is asked once for the list and
+again at the press, never once a row: the app's backend decides for each object, such as
+refusing an order that is already closed.
 
 `mb help actions` says what else such an action takes.
 
@@ -522,6 +549,25 @@ stopped: revoke its key for that.
   Add `--url http://purchasing.localhost:5174` for the one on this machine. A pass
   shows that the app checks the signature. The audience and the time of a well signed
   token are proven by the app's own tests on `vectors.json`.
+
+### See it at every size
+
+`mb apps preview purchasing --json` takes pictures of the app in the shell of this
+checkout's own development stack, at 1920x1080, 1280x800, 768x1024 and 375x812, light
+and dark, or in the one theme the project offers. Read the PNGs it lists and:
+
+- `findings`, in the words of `mb page preview`: `kit.render.overflow` (wider than the
+  screen or the app's frame), `kit.render.contrast`, `apps.not_answering`,
+  `apps.preview_font_missing` (a font the page asked for did not load, which a browser
+  hides by drawing another) and `styles.class_unknown` (an `mb-` class that
+  `/brand/app.css` does not promise, a warning). What is wrong in the app exits 1.
+- `blocked`: its browser reaches the stack and the app alone, and lists what else was
+  asked for. `console_errors` lists what the pages logged.
+
+It needs the stack started with `mb dev up --app`, and Playwright with its Chromium,
+about 200 MB: without them it refuses and prints the one command that installs both.
+`--role viewer` looks as a dev person who holds the role, `--path` opens another of the
+app's addresses. It changes no access.
 
 ### Try an operation on your machine
 

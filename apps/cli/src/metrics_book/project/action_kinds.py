@@ -130,7 +130,8 @@ def action_facts(
     if "records" in document["target"]:
         return {}
     if "app" in document["target"]:
-        # It starts from the key of an object the app has, which no mart may hold.
+        # It starts from the key of an object the app has. That is a key of ours
+        # only where the operation names an `entity`, and a mart need not hold it.
         return {
             "does": "update",
             "starts_from": "key",

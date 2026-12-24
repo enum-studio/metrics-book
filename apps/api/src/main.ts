@@ -593,6 +593,7 @@ const actionService = createActionService({
   audit,
   records: createRecordStore(pool, authorizer, pages),
   limiter,
+  appVersion: pageService.appVersion,
 });
 // Asks again before a send leaves, for the actions that need it. A send of an
 // action that no longer does may still wait, so any action that sends starts it.

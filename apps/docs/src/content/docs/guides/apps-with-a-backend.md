@@ -9,20 +9,19 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 
 ## What works in this version
 
-| Works now | Checked, but not run yet |
-|---|---|
-| The app's screens in the sidebar and on the home | An action that writes to the app (`operations`, `actions`) |
-| A token that says who the person is, what they may do and the `attributes` you list | Opening the app from a page (`opens`) |
-| Governed numbers under `reads`, for the app's page and its server | |
-| [What waits for people](#tell-people-what-waits) (`work`): under Waiting for you on the inbox page and as a number beside the app's entry | |
-| The record types under `records` | |
-| Tables the app gives back (`feeds`), loaded each hour into `raw_<app>`, and [the models and dataset](#make-metrics-of-a-feed) of each | |
-| Opening the pages under `links`, for a person who may see them | |
-| [Live columns and figures](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table or tiles (`provides`) | |
-| [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`) | |
-| Pausing the app for everyone at once, without a deployment: **Apps** in Access, or `mb access pause app purchasing` | |
+- The app's screens in the sidebar and on the home
+- An action that writes to the app (`operations`, `actions`), from its own page, with `mb actions run` or [from a table's row](/docs/guides/pages/#act-in-an-app-from-a-table-row)
+- A token that says who the person is, what they may do and the `attributes` you list
+- Governed numbers under `reads`, for the app's page and its server
+- [What waits for people](#tell-people-what-waits) (`work`): under Waiting for you on the inbox page and as a number beside the app's entry
+- The record types under `records`
+- Tables the app gives back (`feeds`), loaded each hour into `raw_<app>`, and [the models and dataset](#make-metrics-of-a-feed) of each
+- Opening the pages under `links`, for a person who may see them
+- [Live columns and figures](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table or tiles (`provides`)
+- [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`)
+- [A table's row that opens the app](/docs/guides/pages/#open-an-app-from-a-table-row) (`opens`)
+- Pausing the app for everyone at once, without a deployment: **Apps** in Access, or `mb access pause app purchasing`
 
-`mb apps show` marks the second column.
 
 ## Start from a working app
 
@@ -74,7 +73,7 @@ When somebody gains a sensitive permission, by an assignment, a team's group, a 
 
 A person who holds none of an app's permissions cannot open it. [Access policies](/docs/guides/access-policies/) decide this in Cerbos, with the policies `app.yaml`, `app_permission.yaml` and `app_service.yaml`.
 
-Roles are not always fine enough, such as when only one desk may approve. Give the permission a policy of your own with `policy: own_desk`, in `access/policies/actions/own_desk.yaml`. It is asked on top of the roles, so it can only narrow who holds the permission. It reads the person, the values assigned to them and the app, and nothing of the app's rows. `mb access policies new own_desk` writes a start, and `mb check` asks for a test that allows and one that refuses. While the file is missing, nobody holds the permission. `mb help apps` shows the file.
+Roles are not always fine enough, such as when only one desk may approve. Give the permission a policy of your own with `policy: own_desk`, in `access/policies/actions/own_desk.yaml`. It is asked on top of the roles, so it can only narrow who holds the permission. It reads the person, the values assigned to them and the app. Your app's backend decides for each object, such as whether this buyer may approve this order. `mb access policies new own_desk` writes a start, and `mb check` asks for a test that allows and one that refuses. While the file is missing, nobody holds the permission. `mb help apps` shows the file.
 
 ## Show it in the sidebar
 
@@ -533,6 +532,33 @@ Set `data-theme` on the page's root element to the theme you are told. Until you
 
 The frame is as wide as the space beside the sidebar, about 1010 pixels in a window of 1280. A width in the app's CSS is the frame's and never the window's. Show rows from the width at which they fit, 920 pixels in the starter, and a card for each row below it.
 
+## See it at every size
+
+With the app running and the stack started with `--app`, one command takes pictures of it in the shell:
+
+```bash
+MB_DEV_PORT=8787 mb apps preview purchasing --json
+MB_DEV_PORT=8787 mb apps preview purchasing --role viewer --path /orders/PO-1042
+```
+
+It opens `/apps/purchasing` at 1920x1080, 1280x800, 768x1024 and 375x812, light and dark, or in the one theme your project offers, once the app has said hello and settled. The pictures land in `.metrics_book/state/app-preview/purchasing/`, readable by you alone, and each run removes the earlier ones.
+
+`findings` says it in the words and codes of `mb page preview`:
+
+- `kit.render.overflow`: something is wider than the screen, in the shell or inside your app's frame.
+- `kit.render.contrast`: text too faint for its ground.
+- `apps.not_answering`: your app said no hello within 10 seconds.
+- `apps.preview_font_missing`: a font your page asked for did not load in its frame, with the file and why. A browser draws another font without a word, so this is where you see it.
+- `styles.class_unknown`: a class starting `mb-` that `/brand/app.css` does not promise, with the nearest one. A warning, never a refusal.
+
+What is wrong in your app exits 1. What the shell itself shows is information. `console_errors` lists what the pages logged.
+
+The browser is a Chromium on your machine, started for the run, with nothing of your own browser's profile. It reaches the development stack and your app and nothing else. A font, script or image from anywhere else is missing from the pictures and listed under `blocked`, as scheme, host, port and path. It works on the running `mb dev up` stack of this checkout alone, and only with an app on this machine under a name that is not the stack's own, such as `purchasing.localhost`.
+
+It needs Playwright and its Chromium, a download of about 200 MB. Without them the command refuses and prints the one command that installs both; `mb` downloads nothing itself. The package's `preview` extra pins the Playwright it uses.
+
+It looks as the dev admin. `--role viewer` signs in as a dev person who already holds that role. Where nobody does, the refusal prints the `mb access assignments create` command for the development stack. The preview itself changes no access.
+
 ## Give a staging stack its own app
 
 The file names the production origin. Another deployment, such as staging, names its own in `APP_ORIGINS`, beside `PUBLIC_BASE_URL`:
@@ -550,7 +576,7 @@ mb apps list
 mb apps show purchasing
 ```
 
-`mb apps show` lists each permission with its roles, then each part of the file. It marks what this version does not run yet.
+`mb apps show` lists each permission with its roles, then each part of the file.
 
 ## Add it to an existing project
 

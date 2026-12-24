@@ -7,7 +7,7 @@ each lists the apps of its own folder, an app is an .html file there, and every
 import base64
 import binascii
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from difflib import get_close_matches
 from html.parser import HTMLParser
@@ -26,6 +26,7 @@ from metrics_book.project.inputs import definition_inputs
 from metrics_book.project.pages import page_parameter
 from metrics_book.semantic_roots import APPS_FOLDER, META_FILE, REPORT_SUFFIX
 from metrics_book.semantic_rules.aml import AmlBlock, files_under
+from metrics_book.semantic_rules.live_columns import WHERE_IT_WORKS
 from metrics_book.semantic_rules.rules import (
     Problem,
     template_key_problem,
@@ -97,12 +98,12 @@ def valid_integrity(value: str) -> bool:
 
 class Declarable(NamedTuple):
     """What a report may declare: the project's actions, the record types on an
-    entity and the entity pages. An action on an app's operation is none yet."""
+    entity and the entity pages. An action on an app's operation is none of them."""
 
     actions: list[str]
     records: list[str]
     pages: list[str]
-    app_actions: set[str]
+    app_actions: Mapping[str, Mapping[str, Any]]
 
 
 def entity_record_types(home: Path) -> list[str]:
@@ -126,7 +127,7 @@ def entity_record_types(home: Path) -> list[str]:
 
 
 def _action_files(home: Path) -> dict[str, dict[str, Any]]:
-    found = {}
+    found: dict[str, dict[str, Any]] = {}
     for path in definition_inputs(home, "actions"):
         try:
             action = parse_yaml(path.relative_to(home).as_posix(), path.read_text())
@@ -137,10 +138,11 @@ def _action_files(home: Path) -> dict[str, dict[str, Any]]:
     return found
 
 
-def app_actions(home: Path) -> set[str]:
-    """The actions on an app's operation, which no page or report offers yet."""
+def app_actions(home: Path) -> dict[str, Mapping[str, Any]]:
+    """The target of each action on an app's operation. A page's table may offer one
+    (`row_action_problem`), and nothing else of ours does."""
     return {
-        name
+        name: target
         for name, action in _action_files(home).items()
         if isinstance(target := action.get("target"), dict) and "app" in target
     }
@@ -312,7 +314,12 @@ def meta_problems(
         meta = read_document(path, path.read_text())
     except yaml.YAMLError as error:
         return [invalid_yaml(path, error, path.read_text(), "document")], []
-    found = meta.schema_problems("apps_meta")
+    # A report's open is refused below, with its own words.
+    found = [
+        problem
+        for problem in meta.schema_problems("apps_meta")
+        if not problem.field.endswith(".open")
+    ]
     apps = meta.value.get("apps") if isinstance(meta.value, dict) else None
     entries = (
         {str(key): entry for key, entry in apps.items()}
@@ -397,13 +404,26 @@ def declaration_problems(
             where = ("apps", key, field, *(() if field == "link" else (index,)))
             named.append((where, value, allowed, code, rule))
     found = []
+    if "open" in entry:
+        opened = entry["open"]
+        rule = "a report cannot open an app's entry from a row"
+        found.append(
+            replace(
+                meta.problem(("apps", key, "open"), f"app {key}: {rule}"),
+                code=codes.PAGES_APP_OPEN,
+                value=opened.get("app") if isinstance(opened, dict) else opened,
+                rule=rule,
+                suggestion="Remove open: a page's table has it, and a report's "
+                "link opens an entity page",
+            )
+        )
     offered = entry.get("actions")
     for index, value in enumerate(offered if isinstance(offered, list) else []):
         if not isinstance(value, str) or value not in choices.app_actions:
             continue
         rule = (
             f"{value} is on an app's operation, and a report cannot offer "
-            "an app's action yet"
+            "an app's action"
         )
         found.append(
             replace(
@@ -411,8 +431,7 @@ def declaration_problems(
                 code=codes.PAGES_APP_ACTION,
                 value=value,
                 rule=rule,
-                suggestion=f"Remove {value} from actions: the app's own page calls "
-                "mb.action, and `mb actions run` works",
+                suggestion=f"Remove {value} from actions: {WHERE_IT_WORKS}",
             )
         )
     for where, value, allowed, code, rule in named:
