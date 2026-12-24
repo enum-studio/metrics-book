@@ -6,6 +6,7 @@ the shape of the running stack. Needs Docker and takes many minutes.
 """
 
 import json
+import re
 import subprocess
 import time
 from collections.abc import Callable, Mapping
@@ -14,7 +15,15 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from e2e_support import MB, E2eStack, JobRun, make_project, run, running_stack
+from e2e_support import (
+    MB,
+    OUTSIDE_BUILD_LANE,
+    E2eStack,
+    JobRun,
+    make_project,
+    run,
+    running_stack,
+)
 
 from metrics_book.commands.budgets import budget_item
 
@@ -642,6 +651,86 @@ def test_every_metric_of_every_dataset_answers_by_month_with_a_value(
         f"of {count}, in {len(metrics)} datasets"
     )
     assert problems == []
+
+
+# Moves the file anfra serves aside, or back, and prints its path. The worker owns
+# the sealed folder it lies in.
+MOVE_SERVED_FILE = """
+import json, os, stat, sys, yaml
+from pathlib import Path
+manifest = Path.from_uri(os.environ["ANFRA_CONFIG_URI"]) / "data_sources.yml"
+source = yaml.safe_load(manifest.read_text())["data_sources"]["serve"]
+served = Path(source["connection"]["path"].split("?")[0])
+aside = served.with_name("aside.duckdb")
+folder = served.parent
+mode = stat.S_IMODE(folder.stat().st_mode)
+folder.chmod(mode | stat.S_IWUSR)
+try:
+    if sys.argv[1] == "aside":
+        served.rename(aside)
+    elif aside.exists():
+        aside.rename(served)
+finally:
+    folder.chmod(mode)
+print(json.dumps(str(served)))
+"""
+ASK_ANFRA = """
+import json, sys, urllib.error, urllib.request
+request = urllib.request.Request(
+    "http://anfra:7878/api/core.query",
+    data=sys.argv[1].encode(),
+    headers={"Content-Type": "application/json", "Accept": "application/json"},
+    method="POST",
+)
+try:
+    with urllib.request.urlopen(request, timeout=300) as response:
+        print(json.dumps([response.status, response.read().decode()]))
+except urllib.error.HTTPError as error:
+    print(json.dumps([error.code, error.read().decode()]))
+"""
+
+
+def reopen_marts(stack: E2eStack) -> None:
+    """A new anfra, since an open connection still reads a file that was moved."""
+    stack.compose("restart", "anfra")
+    stack.compose("up", "--detach", "--wait", "--no-deps", "--no-recreate", "anfra")
+
+
+def test_a_missing_marts_file_gives_the_engines_error_without_its_path(
+    stack: E2eStack, first_run: JobRun
+) -> None:
+    client = stack.signed_in_client("dev@metrics-book.test")
+    # No other test asks this, so no kept answer hides the missing file.
+    aql = "explore { measures { number_of_orders, total_net_sales_excl_vat } }"
+    question = {"dataset": "ecommerce_sales", "aql": aql, "limit": 7}
+    try:
+        served = stack.jobs_python(MOVE_SERVED_FILE, "aside", user=OUTSIDE_BUILD_LANE)
+        reopen_marts(stack)
+        status, raw = stack.probe(
+            ASK_ANFRA,
+            json.dumps({"dataset": "ecommerce_sales", "query": aql, "page_size": 7}),
+            network=stack.networks()["query"]["Name"],
+        )
+        answer = client.post("/api/v1/query", json=question)
+    finally:
+        stack.jobs_python(MOVE_SERVED_FILE, "back", user=OUTSIDE_BUILD_LANE)
+        reopen_marts(stack)
+    # The engine itself names the file, so there is something to leave out.
+    assert status == 422 and served in raw, raw
+    assert answer.status_code == 400, answer.text
+    refused = answer.json()
+    assert (refused["error"], refused["field"]) == ("engine_query_failed", "dataset")
+    assert refused["suggestion"].startswith("Check the warehouse")
+    detail = refused["detail"]
+    assert detail["code"] == "query_failed", detail
+    # What went wrong stays; where the marts live, and who reads them, does not.
+    assert re.search("does not exist|No such file", detail["message"]), detail
+    assert re.search(r"\[(path|redacted)\]", detail["message"]), detail
+    for private in ("/data/", "/srv/", "/var/", "serve.duckdb", first_run.id, "anfra:"):
+        assert private not in answer.text, private
+    again = client.post("/api/v1/query", json=question)
+    assert again.status_code == 200, again.text
+    assert int(again.json()["result"]["records"][0][0]) > 0
 
 
 # Measured on the example on a shared test server, 22 December 2026: 133 s
