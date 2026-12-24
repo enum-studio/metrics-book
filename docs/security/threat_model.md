@@ -15235,10 +15235,13 @@ sync lane signs and sends it. None of the three trusts the one before it for all
     with the code that draws the menu (`appVersion` in `services/pages.ts`) and refuses another
     one. It is a guard against acting on an old screen and no right: a caller may leave it out,
     and every check above still holds.
-  - *Fields from the row.* A table's `fill` is prefill in the browser of what the person already
+  - *Fields from the row.* A table's `fill` is prefill in the browser, for an action on an
+    app's operation or with a handler, of what the person already
     sees, never of a masked value; the api trusts only what is sent, and is not told where it
     came from. A value a person may see is still not one the app may have: a column fills only
-    where every tag it carries stands under the operation's `unmask`, as for the key. `mb check`
+    where every tag it carries stands under the operation's `unmask`, as for the key. A handler's
+    action leaves for its connections and has no reviewed place that names tags, so none of its
+    fields starts from a tagged column, whoever asks. `mb check`
     holds the file to the tags the project declares (`semantic_rules/row_fill.py`), and the
     page's answer holds each field to the tags the column carries now and to this person
     (`heldFill` in `services/part-keys.ts`: a dimension by `keysMayLeave`, a metric by
