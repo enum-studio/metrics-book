@@ -867,8 +867,9 @@ script that failed or was cancelled after a billed step each have their number a
   snapshot table with 249,510 rows were copied and billed 307 MB. Every value was equal.
   The first chain on `duckdb` passed all 521 nodes. A source with a cursor loaded the one
   new event and no other, the snapshot kept its history, and no amount in the shop's marts
-  differed by more than 0.0006. A rollback then served the last run from BigQuery. The first
-  attempt had failed: the shop's largest mart refused BigQuery's type for money.
+  differed by more than 0.0006. A rollback then served the last run from BigQuery. It
+  passed twice, the second time on commit `2be9f921`. The first attempt had failed: the
+  shop's largest mart refused BigQuery's type for money.
 
 The first test last ran with the side by side copies, but before the test's marts declared
 their types and before the fixes of 24 December. The second passed twice, the last time on

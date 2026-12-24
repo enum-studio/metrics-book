@@ -2021,7 +2021,7 @@ class DuckdbWarehouse(PruningWarehouse):
         if arguments.get("full_refresh") is True and whole and not kept and not half:
             return
         delete = (
-            f"delete {self.build_path} and the files beside it, then " if half else ""
+            f"delete {self.build_path} and {self.build_path}.*, then " if half else ""
         )
         raise WarehouseRefusal(
             COPY_RAW_OUTDATED,

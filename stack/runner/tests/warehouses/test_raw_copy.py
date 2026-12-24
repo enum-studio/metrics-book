@@ -352,7 +352,8 @@ def test_a_later_copy_that_stopped_refuses_the_first_chain(shop: RawShop) -> Non
         context.args = arguments
         with pytest.raises(WarehouseRefusal, match=r"copy\.raw_outdated") as refused:
             context.warehouse.refuse_unreadable_served_generation(context)
-        assert f"delete {shop.build_file}" in refused.value.suggestion
+        deletes = f"delete {shop.build_file} and {shop.build_file}.*, then"
+        assert deletes in refused.value.suggestion
     shop.build_file.unlink()
     context.warehouse.refuse_unreadable_served_generation(context)
 

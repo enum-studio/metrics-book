@@ -8725,7 +8725,10 @@ reads anywhere.
   The first chain on `duckdb` refuses with `copy.raw_outdated` when the served run was
   built in the cloud after the last whole copy, or a later copy did not finish, since its
   newest rows could count twice. It trusts the run records, not the file: a person who
-  deletes the file copies again before a move.
+  deletes the file after a whole copy copies again before a move. After half a copy it
+  also reads `mb_copy_raw.copied`, to refuse a whole rebuild until the file is deleted.
+  Project code can empty that table and lose this refusal. Its numbers could then double,
+  and no access changes.
   dlt parses the schemas it stored in BigQuery in a child without a credential. Names
   reach SQL only as quoted identifiers, and types only through the core's type table.
   Each table and its record in `mb_copy_raw.copied` are committed together after a count

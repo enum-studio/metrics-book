@@ -169,6 +169,11 @@ class Comparison:
             else:
                 others[unique_id] = name
         self.others = frozenset(others)
+        # Where the run before built in another warehouse, dbt's own macros for it are
+        # other ones. A project's or a package's code that calls them has not changed.
+        self.moved = not any(
+            name.startswith(f"macro.dbt_{adapter}.") for name in built["macros"]
+        )
         # A package's name holds its macros too: shop['mask_' ~ kind]. It counts
         # wherever it is not the start of shop.mask, nor in quotes or a path.
         packages = "|".join(
@@ -245,12 +250,7 @@ class Comparison:
             else set()
         )
         changed = (edited or differ) | read
-        # Where the run before built in another warehouse, dbt's own macros for it are
-        # other ones. A project's or a package's that calls them has not changed.
-        adapter = f"macro.dbt_{self.parsed['metadata']['adapter_type']}."
-        if not any(name.startswith(adapter) for name in self.built["macros"]):
-            changed &= self.others
-        return sorted(changed)
+        return sorted(changed & self.others if self.moved else changed)
 
     def same(
         self,
@@ -270,11 +270,18 @@ class Comparison:
         ]
         names = (before | calls).union(*(self.mentioned(text) for text in own))
         macros = self.reached(self.built, names)
+        now_macros = self.reached(self.parsed, names)
         code = [*own, *macros.values(), *overrides]
+        if self.moved and unique_id.startswith("operation."):
+            # A model of that run has another name in the warehouse. A hook has none.
+            macros, now_macros = (
+                {name: sql for name, sql in found.items() if name in self.others}
+                for found in (macros, now_macros)
+            )
         return (
             calls <= before
             and node.get("relation_name") == now.get("relation_name")
-            and macros == self.reached(self.parsed, names)
+            and macros == now_macros
             and self.same_sources(node)
             and (self.same_columns(unique_id, node) or not names_in(code, COLUMNS_READ))
             and not (self.built["vars_changed"] and self.reads_var(node, code))

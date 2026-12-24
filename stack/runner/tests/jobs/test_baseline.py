@@ -226,6 +226,8 @@ def test_the_macros_of_the_warehouse_a_project_left_are_no_override(shop: Shop) 
     name = "macro.shop.get_incremental_shop_sql"
     calls = "{{ get_columns_in_relation(text) }}"
     shop.write("macros/override.sql", macro(name.rsplit(".", 1)[-1], calls))
+    hook = "select {{ dbt.current_timestamp() }}"
+    shop.write("dbt_project.yml", PROJECT.replace("{{ started() }}", hook))
     shop.answer()
     parsed = shop.manifest()
     served = copy.deepcopy(parsed)
@@ -238,7 +240,7 @@ def test_the_macros_of_the_warehouse_a_project_left_are_no_override(shop: Shop) 
     assert "macro.dbt_bigquery.bigquery__get_columns_in_relation" in served["macros"]
     assert "macro.dbt_bigquery.materialization_table_bigquery" in served["macros"]
     failed = baseline.compose(saved("first", served), saved("second", parsed), [], "v1")
-    assert compared(failed, parsed)[2] == []
+    assert compared(failed, parsed)[1:] == (False, [])
     # The project's own still counts.
     edited = copy.deepcopy(parsed)
     edited["macros"][name]["macro_sql"] += " "
