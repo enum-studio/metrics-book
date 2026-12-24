@@ -1,7 +1,9 @@
 """A `list` field holds several choices: what `mb check` holds it to, what `mb`
 sends for it, and what a handler's call may carry of it."""
 
+import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -9,6 +11,7 @@ from testkit.projects import project
 from writes_support import declarations, write
 
 from metrics_book.commands.actions import fields_from_options
+from metrics_book.handlers.host import CallRefusedError, check_scope
 from metrics_book.output.refusal import RefusalError
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.rules import Problem
@@ -93,3 +96,30 @@ def test_a_lists_field_is_given_once_for_each_choice() -> None:
 def test_a_name_is_not_given_both_ways(field: list[str], json_field: list[str]) -> None:
     with pytest.raises(RefusalError):
         fields_from_options(field, json_field, {"days"})
+
+
+@pytest.mark.parametrize(
+    ("body", "narrowed"),
+    [
+        ({"markets": ["DK", "SE"]}, True),
+        ({"markets": "DK"}, True),
+        ({"q": "SE"}, True),
+        ({"markets": ["DK", "NO"]}, False),
+        ({"markets": []}, False),
+        ({}, False),
+    ],
+)
+def test_a_handlers_call_carries_only_the_chosen_values_of_a_list(
+    body: dict[str, object], narrowed: bool
+) -> None:
+    declared = SimpleNamespace(scope=[["markets"]])
+    action = {"entity_key": None, "fields": {"markets": ["DK", "SE"]}}
+    call = SimpleNamespace(
+        path={}, query=(), content="json", body=json.dumps(body).encode()
+    )
+
+    if narrowed:
+        check_scope(declared, action, call)  # type: ignore[arg-type]
+    else:
+        with pytest.raises(CallRefusedError):
+            check_scope(declared, action, call)  # type: ignore[arg-type]
