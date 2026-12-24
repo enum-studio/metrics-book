@@ -263,7 +263,7 @@ mb access assignments create [OPTIONS]
 - `--attributes VALUE`: JSON file of attributes, each a string array or one number, the most the person may, like {"markets": ["DK"], "refund_limit": 1000}; default is an empty object.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
-- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Default: `false`.
+- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Not with --dry-run. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
 **Example**
@@ -274,7 +274,7 @@ mb access assignments create --domain x.io --provider oidc --role viewer
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
 
 #### `mb access assignments edit`
 
@@ -293,7 +293,7 @@ mb access assignments edit [OPTIONS] IDENTIFIER
 - `--attributes VALUE`: JSON file of attributes, each a string array or one number, the most the person may, like {"markets": ["DK"], "refund_limit": 1000}; default is an empty object.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
-- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Default: `false`.
+- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Not with --dry-run. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
 **Example**
@@ -304,7 +304,7 @@ mb access assignments edit ID --revision 1 --role viewer --dry-run
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
 
 #### `mb access assignments list`
 
@@ -348,7 +348,7 @@ mb access assignments revoke [OPTIONS] IDENTIFIER
 - `--revision VALUE`: Current displayed revision; stale revisions refuse. Required.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
-- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Default: `false`.
+- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Not with --dry-run. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
 **Example**
@@ -359,7 +359,7 @@ mb access assignments revoke ID --revision 1 --dry-run --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
 
 #### `mb access assignments view`
 
@@ -434,7 +434,7 @@ mb access invitations create [OPTIONS]
 - `--attributes VALUE`: JSON file of attributes, each a string array or one number, the most the person may, like {"markets": ["DK"], "refund_limit": 1000}; default is an empty object.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
-- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Default: `false`.
+- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Not with --dry-run. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
 **Example**
@@ -445,7 +445,7 @@ mb access invitations create --email a@x.test --provider oidc --role viewer
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
 
 #### `mb access invitations list`
 
@@ -489,7 +489,7 @@ mb access invitations revoke [OPTIONS] IDENTIFIER
 - `--revision VALUE`: Current displayed revision; stale revisions refuse. Required.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
-- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Default: `false`.
+- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Not with --dry-run. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
 **Example**
@@ -500,7 +500,7 @@ mb access invitations revoke ID --revision 1 --dry-run --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
 
 #### `mb access invitations view`
 
@@ -699,7 +699,7 @@ mb access people suspend [OPTIONS] IDENTIFIER
 - `--reason VALUE`: Audit reason for suspension. Required.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
-- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Default: `false`.
+- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Not with --dry-run. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
 **Example**
@@ -710,7 +710,7 @@ mb access people suspend person_id --reason "Operator request" --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
 
 #### `mb access people unsuspend`
 
@@ -726,7 +726,7 @@ mb access people unsuspend [OPTIONS] IDENTIFIER
 
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
-- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Default: `false`.
+- `--preview`: Ask the deployment what the change would open in the project's apps, for whom, and who is told; change nothing. Needs a login, not access:write. Not with --dry-run. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
 **Example**
@@ -737,7 +737,7 @@ mb access people unsuspend person_id --dry-run --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.sensitive_self`, `access.invitation_expired`, `access.target_unavailable`, `access.pause_not_found`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
 
 #### `mb access people view`
 

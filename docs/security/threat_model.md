@@ -14987,7 +14987,7 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   parts, work, the people list, messages and the Access tab all decide through that one
   function. An action on the app's operation asks the same two questions (`runResources` in
   `access/action-runs.ts`), and the digest of its send holds the policy's name. Every role of a
-  sensitive permission with a policy is guarded, whoever the policy lets in now. The file is reviewed with `access/`, `mb check` holds it to what Cerbos is
+  sensitive permission is guarded, whoever the policy lets in now. The file is reviewed with `access/`, `mb check` holds it to what Cerbos is
   told and asks for a test of both answers, and it refuses a principal policy that could
   answer `submit` in its place.
 - **How often.** A person's apps get 120 tokens a minute together
@@ -15478,7 +15478,9 @@ themselves while another administrator could (`access-sensitive.ts` and `app-rig
 - **What it trusts.** The api says which roles give the permission, from Cerbos. A taken-over api could
   say nothing, as it could skip Cerbos. It cannot write the audit row, the notice or the tables:
   `access_owner`'s functions do. It can no longer call the change without the rule, since
-  `access_apply_change` is granted to nobody.
+  `access_apply_change` is granted to nobody. What the maker of a change holds before and after it is
+  the api's word as well, from Cerbos. The database takes it only for exactly the roles and values it
+  finds itself, and refuses every possible gain without it.
 - **What leaves.** Nothing. The owner of the app reads names in their own inbox, never an address. The
   refusal and the preview name administrators and people to an administrator alone, who can list them.
 - **The preview** needs what a change needs in Cerbos and in the database, and no `access:write`,
@@ -15492,6 +15494,12 @@ Residual risks:
   a rule names. Both are recorded and told, and neither is refused.
 - The owner is told, not asked. An owner without an account is not told, which the change's answer
   and the audit say.
+- With password sign-in an administrator can issue a password link for another administrator, open it
+  and set the password, and then act as them. The owner and the audit are then told the wrong
+  name for the change. The link itself is in the audit under the name of who issued it, and the other
+  administrator's own password stops working.
+- A change that only takes away passes where every other administrator would gain a sensitive
+  permission by it too. It is recorded and told.
 - Which roles give a permission is read, not proven. What the reading misses is in
   `docs/decisions/apps.md`.
 

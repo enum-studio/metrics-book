@@ -204,16 +204,37 @@ accepts is checked and not run.
   assignment or of what a sign-in proved.
 - **It would sooner tell too much.** `sure` marks a role that gives the permission to all who hold
   it and to somebody without values. Without it, any change of the person's roles or values is a
-  gain. So an owner can hear of somebody whom a rule of the project still refuses, and an
-  administrator with such a role needs another one for each change of their own access.
+  gain. So an owner can hear of somebody whom a rule of the project still refuses.
+- **It refuses on what its maker really holds.** Before a change the api has the database make it
+  and take it back (`access_change_standing`). It then asks Cerbos, as the token route does, what
+  the maker holds with their real roles and values before and after, and after a sign-in through the
+  rule's provider. `access_apply_answered` takes an answer only for exactly the roles and values
+  that it finds itself, and refuses each permission that is there after and was not before. So an
+  administrator may edit, narrow or revoke a rule that they are under themselves. Without an
+  answer, such as when another change came between, every possible gain is refused.
+- **A revoke or a narrowing passes where every other administrator would gain one by it too.** A
+  rule may refuse a role, so that losing the role gives the permission. If all administrators have
+  that role from one rule, nobody else could take it away. Then the change is made, recorded and
+  told. Narrowing means that no role and no value is new. Cerbos is asked about 20 other
+  administrators, and one not asked about counts as able to make it. A change that adds something is
+  always refused, since another administrator can give the permission directly.
 - **What it misses** is what the reading of Access misses, above, less the values that a live rule,
   an open invitation or the change itself holds: those are asked. Also: a rule that reads the
-  clock, one person's id or a value only the identity provider would bring. A policy whose
+  clock, one person's id or a value only the identity provider would bring. A role that the file does
+  not name, and that a policy lets in only with a value from another rule, is asked with the values
+  of each rule alone and never with both. A policy whose
   refusal ends when a person loses another role is seen only for a role that is not `sure`. More
-  than 200 rules with values are not all asked. What it misses is told at the next reading that sees it.
-- **A permission with `policy:` guards every role of its `roles:`.** The policy may turn on a
-  value that nobody holds yet, and then no reading would find the role. A role is `sure` only
-  where the policy lets in everyone who holds it, and somebody without values too.
+  than 200 rules with values are not all asked. What it misses is told at the next reading that sees
+  it. The refusal misses less, since it asks about the maker as they are: only the clock, and what
+  the identity provider brings later.
+- **Every role under `roles:` is guarded,** whoever holds the permission now. A rule of the project
+  or the permission's `policy:` may turn on a value that nobody holds yet, or that comes from another
+  rule than the role, and then no reading would find the role. A role is `sure` only where
+  everyone who holds it has the permission, and somebody without values too. With the shipped
+  policies that is each of them, unless more people hold it than one reading asks about.
+- **A suspension and a revoke wait on no reading of the roles.** They are often urgent and give no
+  role, so what the database was last told stands. A revoke of a rule that its own maker is under
+  still asks Cerbos about that one person.
 - **A deployed file or policy counts,** with the cause `reading` and nobody as its maker. Nobody is
   refused then: the change was reviewed in git.
 - **The inbox alone.** The notice names a colleague and what they may see, so it does not leave the
@@ -224,7 +245,7 @@ accepts is checked and not run.
 - **The preview makes the change and takes it back,** in one function, so it refuses for the same
   reasons. Cerbos is asked after that, with no lock held.
 - **`--dry-run` stays local.** It makes no request, as in every command, so `--preview` is an
-  option of its own.
+  option of its own. Both together are refused.
 - **A rollback stops while a permission is guarded.** The older version would let it pass unseen.
 
 ## Telling people about work

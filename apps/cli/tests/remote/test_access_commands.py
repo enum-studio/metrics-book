@@ -68,6 +68,16 @@ def test_access_write_preview_needs_no_login_or_connection(
     assert not store.credentials_path().parent.exists()
 
 
+def test_preview_and_dry_run_together_are_refused_before_any_request() -> None:
+    result = CliRunner().invoke(
+        app,
+        ["access", "people", "unsuspend", "one", "--preview", "--dry-run", "--json"],
+    )
+    assert result.exit_code == 2, result.stdout
+    [refusal] = json.loads(result.stdout)["refusals"]
+    assert (refusal["code"], refusal["field"]) == ("usage", "--preview")
+
+
 def test_access_preview_redacts_address_reason_and_attributes(tmp_path: Path) -> None:
     attributes = tmp_path / "attributes.json"
     attributes.write_text('{"regions": ["sensitive-region"]}')

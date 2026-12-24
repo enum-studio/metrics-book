@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from "node:util";
 import { sentence } from "@metrics-book/charts";
 import type { Pool } from "pg";
+import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import { grantShape } from "../access/database-access.js";
 import type { ProjectApp } from "../access/page-catalog.js";
@@ -13,6 +15,8 @@ import { CHUNK } from "./visibility.js";
 const CHECKS_MOST = 2000;
 /** The most rules and open invitations whose values the guard's reading asks about. */
 const RULES_MOST = 200;
+/** The most other administrators asked about where a change's maker may gain by it. */
+const ADMINS_MOST = 20;
 
 type Grant = Pick<Principal, "roles" | "attributes">;
 /** One role that gives a sensitive permission: a row of the table `sensitive_role`. */
@@ -25,6 +29,19 @@ export type SensitiveRole = {
   permission_label: string;
   owner: string;
 };
+
+/** By person: what they have, and what they would have after a sign-in elsewhere. */
+const standings = z.record(
+  z.string(),
+  z.object({ now: grantShape, next: grantShape.nullable() }),
+);
+/** What access_change_standing answers. */
+export const changeStandings = z.object({
+  before: standings,
+  after: standings,
+});
+/** What one person holds of the sensitive permissions with exactly this grant. */
+type Answer = Grant & { id: string; held: string[] };
 
 /** Which roles give what in the project's apps, as Cerbos decides it. */
 export function createAppRights({
@@ -218,11 +235,30 @@ export function createAppRights({
   const guarded = declared.filter(({ permissions }) =>
     Object.values(permissions).some(({ sensitive }) => sensitive === true),
   );
+  /** Each sensitive permission, as app.permission. */
+  const byKey = new Map<
+    string,
+    {
+      app: ProjectApp;
+      name: string;
+      permission: ProjectApp["permissions"][string];
+    }
+  >(
+    guarded.flatMap((app) =>
+      Object.entries(app.permissions)
+        .filter(([, permission]) => permission.sensitive === true)
+        .map(
+          ([name, permission]) =>
+            [`${app.name}.${name}`, { app, name, permission }] as const,
+        ),
+    ),
+  );
   /**
    * Which roles give a sensitive permission, for the database, which refuses and
    * records on it (access_sensitive_set). Every role of the reading above is in it,
    * and every role that gives one with the values of a live rule, an open invitation
-   * or this change, though nobody holds it yet. `sure` says that everyone who holds
+   * or this change, though nobody holds it yet, and every role its file names, whoever a
+   * policy lets in now. `sure` says that everyone who holds
    * the role has the permission through it and that it needs no assigned value;
    * otherwise the database takes any other change of the person's grant for a gain.
    */
@@ -232,28 +268,12 @@ export function createAppRights({
       read(guarded),
       pool.query<Grant>(
         `select distinct roles, attributes from access_assignment
-          where state<>'revoked' and attributes<>'{}'::jsonb limit $1`,
+          where state<>'revoked' and attributes<>'{}'::jsonb
+          order by roles, attributes limit $1`,
         [RULES_MOST],
       ),
     ]);
     const grants = [...rows, ...(change === undefined ? [] : [change])];
-    const byKey = new Map<
-      string,
-      {
-        app: ProjectApp;
-        name: string;
-        permission: ProjectApp["permissions"][string];
-      }
-    >(
-      guarded.flatMap((app) =>
-        Object.entries(app.permissions)
-          .filter(([, permission]) => permission.sensitive === true)
-          .map(
-            ([name, permission]) =>
-              [`${app.name}.${name}`, { app, name, permission }] as const,
-          ),
-      ),
-    );
     /** By permission, its roles, and whether each gives it to all its holders. */
     const found = new Map<string, Map<string, boolean>>(
       [...byKey].map(([key, { app, name }]) => [
@@ -286,12 +306,12 @@ export function createAppRights({
         for (const role of named.length > 0 ? named : roles) also(key, role);
       }
     });
-    // The policy of a permission narrows what its roles give, by a value that nobody
-    // may hold yet. So each of its roles is guarded, and the database takes any change
-    // of whoever holds one for a gain.
+    // A rule of the project or the permission's own policy may narrow what a role gives,
+    // by a value that nobody may hold yet, or hold only from another rule. So each role
+    // the file names is guarded, and where it was not found above, the database takes any
+    // change of whoever holds it for a gain.
     for (const [key, { permission }] of byKey)
-      if (permission.policy !== undefined)
-        for (const role of permission.roles) also(key, role);
+      for (const role of permission.roles) also(key, role);
     const bare = new Map<string, ReadonlySet<string>>();
     await inBatches(
       [
@@ -321,6 +341,54 @@ export function createAppRights({
       })),
     );
   };
-  return { read, sensitive, heldBy };
+  /**
+   * What the maker of a change holds of the sensitive permissions before and after it,
+   * each grant asked as themselves with all their roles and values, so that the database
+   * refuses what they gain and nothing else (access_sensitive_gained). Where they may gain
+   * one, the other administrators are asked about too, since a change that only takes away
+   * passes where each of them would be refused as well.
+   */
+  const answers = async (
+    maker: string,
+    { before, after }: z.infer<typeof changeStandings>,
+  ): Promise<Answer[]> => {
+    const of = async (id: string): Promise<Answer[]> => {
+      const was = before[id];
+      const becomes = after[id];
+      if (
+        was === undefined ||
+        becomes === undefined ||
+        isDeepStrictEqual(was, becomes)
+      )
+        return [];
+      const grants = [was.now, was.next, becomes.now, becomes.next]
+        .filter((grant) => grant !== null)
+        .filter(
+          (grant, index, all) =>
+            all.findIndex((each) => isDeepStrictEqual(each, grant)) === index,
+        );
+      return Promise.all(
+        grants.map(async ({ roles, attributes }) => ({
+          id,
+          roles,
+          attributes,
+          held:
+            roles.length === 0
+              ? []
+              : [...(await heldBy({ id, roles, attributes }, guarded))].filter(
+                  (key) => byKey.has(key),
+                ),
+        })),
+      );
+    };
+    const own = await of(maker);
+    const any = new Set(own.flatMap(({ held }) => held));
+    if (own.every(({ held }) => held.length === any.size)) return own;
+    const others = Object.keys(before)
+      .filter((id) => id !== maker)
+      .slice(0, ADMINS_MOST);
+    return [...own, ...(await inBatches(others, of)).flat()];
+  };
+  return { read, sensitive, heldBy, answers, guards: guarded.length > 0 };
 }
 export type AppRights = ReturnType<typeof createAppRights>;

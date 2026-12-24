@@ -13,7 +13,8 @@ import { ServiceError } from "./service-error.js";
  * What a change of access opens in the project's apps, and the rule on `sensitive`
  * permissions (docs/specs/2026-12-23-apps-and-their-contracts.md, D2). The database
  * decides the rule, in the transaction of the change, on the roles the api read from
- * Cerbos (app-rights.ts). What stands here only asks and words it.
+ * Cerbos and on what Cerbos says its maker holds before and after (app-rights.ts). What
+ * stands here only asks and words it.
  */
 
 /** The database refused a change that gives its own maker a sensitive permission. */
@@ -234,7 +235,7 @@ export function createAccessPreview({
     parameters: readonly unknown[],
   ): Promise<{ drawn: Drawn; owners: ReadonlyMap<string, string | null> }> => {
     const { rows } = await client.query<{ preview: unknown }>(
-      "select access_change_preview($1,$2,$3,$4,$5,$6,$7) as preview",
+      "select access_change_preview($1,$2,$3,$4,$5,$6,$7,$8) as preview",
       [...parameters],
     );
     const owners = await client.query<{ owner: string; name: string }>(

@@ -655,8 +655,14 @@ def _rules(
     return tuple(found)
 
 
+def _names(questions: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Each question by its place: two may ask the same action, as `submit` of an
+    action's own policy and of its permission's."""
+    return [f"question{place}" for place in range(1, len(questions) + 1)]
+
+
 def _suite(questions: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    named = {each["action"]: each for each in questions}
+    named = dict(zip(_names(questions), questions, strict=True))
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
         "name": "Question",
@@ -670,13 +676,17 @@ def _suite(questions: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 "input": {
                     "principals": [name],
                     "resources": [name],
-                    "actions": [name],
+                    "actions": [each["action"]],
                 },
                 "expected": [
-                    {"principal": name, "resource": name, "actions": {name: effect}}
+                    {
+                        "principal": name,
+                        "resource": name,
+                        "actions": {each["action"]: effect},
+                    }
                 ],
             }
-            for name in named
+            for name, each in named.items()
             for effect in (ALLOW, DENY)
         ],
     }
@@ -731,19 +741,19 @@ def _read_answers(
 ) -> list[tuple[bool, list[dict[str, Any]]]]:
     found: dict[str, tuple[bool, list[dict[str, Any]]]] = {}
     errors = [str(s["error"]) for s in report.get("suites", []) if s.get("error")]
-    for _, _, _, _, action in report_actions({"suites": [], **report}):
+    for _, _, _, resource, action in report_actions({"suites": [], **report}):
         details = action["details"]
         if "error" in details:
             errors.append(str(details["error"]))
         if details["result"] == PASSED:
             success = details["success"]
-            found[action["name"]] = (
+            found[resource["name"]] = (
                 success["effect"] == ALLOW,
                 success.get("outputs", []),
             )
     if errors or len(found) != len(questions):
         raise _unavailable("cerbos gave no answer: " + ("; ".join(errors) or "none"))
-    return [found[each["action"]] for each in questions]
+    return [found[name] for name in _names(questions)]
 
 
 def _unavailable(said: str) -> RefusalError:

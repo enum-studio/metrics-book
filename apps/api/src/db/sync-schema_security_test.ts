@@ -1206,7 +1206,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
             const { rows } = await upgrade.query(
               `select to_regclass('public.sensitive_role') as roles,to_regclass('public.sensitive_holder') as holders,
                   (select array_agg(proname::text order by proname) from pg_proc where pronamespace='public'::regnamespace
-                    and (starts_with(proname,'access_apply') or proname in ('access_other_admins','access_change_people','access_change_preview')
+                    and (starts_with(proname,'access_apply') or starts_with(proname,'access_change_') or proname in ('access_other_admins','access_standing')
                       or prosrc like '%sensitive%')) as functions,
                   has_function_privilege('api_rw','public.access_apply(text,text,text,text,uuid,jsonb)','EXECUTE') as applies,
                   (select count(*)::int from pg_trigger where starts_with(tgname,'access_sensitive')) as triggers,

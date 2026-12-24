@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from metrics_book.output import codes
+from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.remote import JsonObject
 from metrics_book.remote.access import (
@@ -83,10 +84,12 @@ PreviewOption = Annotated[
     typer.Option(
         "--preview",
         help="Ask the deployment what the change would open in the project's apps, for "
-        "whom, and who is told; change nothing. Needs a login, not access:write.",
+        "whom, and who is told; change nothing. Needs a login, not access:write. "
+        "Not with --dry-run.",
     ),
 ]
 ACCESS_CODES = (*codes.REMOTE_CODES, *codes.ACCESS_CODES)
+CHANGE_CODES = (codes.USAGE, *ACCESS_CODES)
 
 
 class Pausable(StrEnum):
@@ -120,6 +123,16 @@ def write(
     json_output: bool,
     preview: bool,
 ) -> None:
+    if preview and dry_run:
+        raise refuse(
+            codes.USAGE,
+            "--preview asks the deployment and --dry-run makes no request, so only "
+            "one of them",
+            field="--preview",
+            suggestion="Keep --preview to see what the change opens, or --dry-run to "
+            "see the request.",
+            exit_code=2,
+        )
     if preview:
         result = preview_change(change, url=url)
         data = result.details["data"]
@@ -221,7 +234,7 @@ def actions_of(
 
 
 @people.command("suspend")
-@refusing("access people suspend", ACCESS_CODES)
+@refusing("access people suspend", CHANGE_CODES)
 def suspend(
     identifier: str,
     reason: Annotated[
@@ -247,7 +260,7 @@ def suspend(
 
 
 @people.command("unsuspend")
-@refusing("access people unsuspend", ACCESS_CODES)
+@refusing("access people unsuspend", CHANGE_CODES)
 def unsuspend(
     identifier: str,
     url: UrlOption = None,
@@ -340,7 +353,7 @@ def view_invitation(
 
 
 @assignments.command("create")
-@refusing("access assignments create", ACCESS_CODES)
+@refusing("access assignments create", CHANGE_CODES)
 def create_assignment(
     provider: Annotated[
         str, typer.Option("--provider", help="Provider that proves the identity.")
@@ -386,7 +399,7 @@ def create_assignment(
 
 
 @invitations.command("create")
-@refusing("access invitations create", ACCESS_CODES)
+@refusing("access invitations create", CHANGE_CODES)
 def create_invitation(
     email: Annotated[
         str, typer.Option("--email", help="Address that must prove provider ownership.")
@@ -422,7 +435,7 @@ def create_invitation(
 
 
 @assignments.command("edit")
-@refusing("access assignments edit", ACCESS_CODES)
+@refusing("access assignments edit", CHANGE_CODES)
 def edit_assignment(
     identifier: str,
     revision: RevisionOption,
@@ -456,7 +469,7 @@ def edit_assignment(
 
 
 @assignments.command("revoke")
-@refusing("access assignments revoke", ACCESS_CODES)
+@refusing("access assignments revoke", CHANGE_CODES)
 def revoke_assignment(
     identifier: str,
     revision: RevisionOption,
@@ -480,7 +493,7 @@ def revoke_assignment(
 
 
 @invitations.command("revoke")
-@refusing("access invitations revoke", ACCESS_CODES)
+@refusing("access invitations revoke", CHANGE_CODES)
 def revoke_invitation(
     identifier: str,
     revision: RevisionOption,

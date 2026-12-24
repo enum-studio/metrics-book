@@ -124,6 +124,13 @@ const create = (over: Record<string, unknown>) => ({
 });
 const apply = (change: unknown, using = service, request = randomUUID()) =>
   using.change(actor, request, change);
+/** An edit of the administrator's own assignment. */
+const grown = async (roles: string[]) => {
+  const { rows } = await owner.query<{ id: string; revision: string }>(
+    "select id,revision::text from access_assignment where accepted_user_id='admin'",
+  );
+  return { kind: "update", ...rows[0], roles, attributes: {} };
+};
 const gains = async () =>
   (
     await owner.query<Record<string, unknown>>(
@@ -175,6 +182,7 @@ afterEach(async () => {
   await owner.query(
     `update access_assignment set roles=case when accepted_user_id='supply' then '{viewer}' else '{admin}' end::text[],attributes='{}'`,
   );
+  await owner.query(`update "user" set groups='{}'`);
   await owner.query(
     `update "user" set banned=false,ban_reason=null,provider='dev' where id='second'`,
   );
@@ -384,13 +392,6 @@ describe("whoever gains a sensitive permission", () => {
 });
 
 describe("giving one to yourself", () => {
-  const grown = async (roles: string[]) => {
-    const { rows } = await owner.query<{ id: string; revision: string }>(
-      "select id,revision::text from access_assignment where accepted_user_id='admin'",
-    );
-    return { kind: "update", ...rows[0], roles, attributes: {} };
-  };
-
   it("is refused with a second administrator, by an edit, a team, a rule and an edited rule", async () => {
     await owner.query(
       `update "user" set groups='{staff,crew}' where id='admin'`,
@@ -555,6 +556,25 @@ resourcePolicy:
         [randomUUID(), JSON.stringify(await grown(["admin", "lead"]))],
       ),
     ).rejects.toMatchObject({ constraint: "access_sensitive_self_check" });
+    // An answer for other roles or values than the change leaves proves nothing.
+    await expect(
+      pool.query(
+        "select access_apply_answered('admin','admin-session','web',null,$1,$2,$3)",
+        [
+          randomUUID(),
+          JSON.stringify(await grown(["admin", "lead"])),
+          JSON.stringify([
+            { id: "admin", roles: ["admin"], attributes: {}, held: [] },
+            {
+              id: "admin",
+              roles: ["admin", "lead"],
+              attributes: { desk: ["south"] },
+              held: [],
+            },
+          ]),
+        ],
+      ),
+    ).rejects.toMatchObject({ constraint: "access_sensitive_self_check" });
     for (const [text, values] of [
       ["select * from sensitive_role", []],
       ["delete from sensitive_holder", []],
@@ -563,7 +583,7 @@ resourcePolicy:
         [randomUUID()],
       ],
       [
-        "select access_sensitive_settle(null,'reading',null,null,'api',null,$1,false)",
+        "select access_sensitive_settle(null,'reading',null,null,'api',null,$1)",
         [randomUUID()],
       ],
       [
@@ -575,6 +595,151 @@ resourcePolicy:
         code: "42501",
       });
   });
+});
+
+describe("under a rule of the project's own", () => {
+  /** Who shows no desk in the north is refused, and so is every trainee. */
+  let policy: ReturnType<typeof startCerbosPolicy>;
+  let ruled: typeof service;
+  beforeAll(() => {
+    policy = startCerbosPolicy({
+      "app_permission.yaml": `
+    - actions: [hold]
+      effect: EFFECT_DENY
+      roles: ["*"]
+      condition:
+        match:
+          any:
+            of:
+              - expr: R.attr.sensitive && "trainee" in P.roles
+              - expr: R.attr.sensitive && !(has(P.attr.desk) && "north" in P.attr.desk)
+`,
+    });
+    ruled = managing([app()], createAuthorizer(policy.url));
+  }, 120_000);
+  afterAll(() => {
+    policy.close();
+  });
+  const north = { desk: ["north"] };
+  /** Both administrators as leads, and a rule for everyone in the staff group. */
+  const leads = async (
+    direct: Record<string, unknown>,
+    rule: { roles: string[]; attributes: Record<string, unknown> },
+  ) => {
+    await owner.query(`update "user" set groups='{staff}' where id<>'supply'`);
+    await owner.query(
+      `update access_assignment set roles='{admin,lead}',attributes=$1 where accepted_user_id in ('admin','second')`,
+      [JSON.stringify(direct)],
+    );
+    const { rows } = await owner.query<{ id: string }>(
+      `insert into access_assignment(idp_group,provider,roles,attributes,created_by)
+        values('staff','dev',$1,$2,'test') returning id`,
+      [rule.roles, JSON.stringify(rule.attributes)],
+    );
+    await ruled.readSensitive();
+    await owner.query("delete from audit_event");
+    return rows[0]?.id;
+  };
+
+  it("refuses the role that a value from an earlier change of one's own completes", async () => {
+    await owner.query(`update "user" set groups='{staff}' where id='admin'`);
+    await ruled.readSensitive();
+    expect(
+      (await owner.query("select role,sure from sensitive_role")).rows,
+    ).toEqual([{ role: "lead", sure: false }]);
+    await apply(
+      create({ idp_group: "staff", roles: ["viewer"], attributes: north }),
+      ruled,
+    );
+    expect(await gains()).toEqual([]);
+    const second = await grown(["admin", "lead"]);
+    await expect(apply(second, ruled)).rejects.toMatchObject(self);
+    expect(await ruled.preview(actor, randomUUID(), second)).toMatchObject({
+      refused: { administrators: ["Example second"] },
+    });
+    expect(await gains()).toEqual([]);
+  });
+
+  it("lets one of two administrators under one rule narrow and revoke it, and gain nothing by it", async () => {
+    const id = await leads(
+      {},
+      { roles: ["viewer"], attributes: { desk: ["north", "south"] } },
+    );
+    const edit = (revision: string, desk: string[]) =>
+      apply(
+        {
+          kind: "update",
+          id,
+          revision,
+          roles: ["viewer"],
+          attributes: { desk },
+        },
+        ruled,
+      );
+    // They hold it before and after, then lose it.
+    await edit("1", ["north"]);
+    await edit("2", ["south"]);
+    // To have it back is a gain, though the other would gain it too.
+    await expect(edit("3", ["north"])).rejects.toMatchObject(self);
+    await apply({ kind: "revoke", id, revision: "3" }, ruled);
+    for (const change of [
+      create({ idp_group: "staff", roles: ["viewer"], attributes: north }),
+      // They have the role already, and through another provider the value too.
+      create({
+        email: "admin@example.com",
+        provider: "oidc",
+        roles: ["lead"],
+        attributes: north,
+      }),
+    ])
+      await expect(
+        apply(change, ruled),
+        JSON.stringify(change),
+      ).rejects.toMatchObject(self);
+  });
+
+  it("lets a revoke that gives it to every administrator pass, and no other", async () => {
+    const id = await leads(north, {
+      roles: ["viewer", "trainee"],
+      attributes: {},
+    });
+    const revoke = { kind: "revoke", id, revision: "1" };
+    // The other one has it already, so they could make the change.
+    await owner.query(`update "user" set groups='{}' where id='second'`);
+    await expect(apply(revoke, ruled)).rejects.toMatchObject(self);
+    await owner.query(`update "user" set groups='{staff}' where id='second'`);
+    await owner.query("delete from audit_event");
+    await apply(revoke, ruled);
+    expect(await gains()).toMatchObject([
+      { who: "admin", by: "admin", cause: "change", told: ["supply"] },
+      { who: "second", by: "admin", cause: "change", told: ["supply"] },
+    ]);
+  });
+});
+
+it("suspends and revokes while the roles cannot be read, and gives nothing then", async () => {
+  await person("buyer");
+  const made = await apply(
+    create({ email: "buyer@example.com", roles: ["lead"] }),
+  );
+  const unread = managing([app(), payroll], {
+    ...authorizer,
+    authorize: (who, action, resources) =>
+      resources.some(({ kind }) => kind === "app")
+        ? Promise.reject(new Error("Not read"))
+        : authorizer.authorize(who, action, resources),
+  });
+  await apply(
+    { kind: "suspend", person_id: "buyer", reason: "Access review" },
+    unread,
+  );
+  await apply(
+    { kind: "revoke", id: made.assignment?.id, revision: "1" },
+    unread,
+  );
+  await expect(
+    apply(create({ idp_group: "late", roles: ["lead"] }), unread),
+  ).rejects.toMatchObject({ status: 503 });
 });
 
 describe("the preview", () => {
@@ -696,13 +861,15 @@ it("follows a rule of the project's own that needs an assigned value", async () 
   try {
     const ruled = managing([app()], createAuthorizer(policy.url));
     await person("buyer");
-    // Without the value the role gives it to nobody.
+    // Without the value the role gives it to nobody, but a value may come from
+    // anywhere, so the owner hears of the role already.
     const made = await apply(
       create({ email: "buyer@example.com", roles: ["lead"] }),
       ruled,
     );
-    expect(await gains()).toEqual([]);
-    // The change that brings the value is read with it.
+    const gained = { who: "buyer", what: "purchasing.see_cost" };
+    expect(await gains()).toMatchObject([gained]);
+    // The change that brings the value is a gain of its own.
     await apply(
       {
         kind: "update",
@@ -713,9 +880,7 @@ it("follows a rule of the project's own that needs an assigned value", async () 
       },
       ruled,
     );
-    expect(await gains()).toMatchObject([
-      { who: "buyer", what: "purchasing.see_cost" },
-    ]);
+    expect(await gains()).toMatchObject([gained, gained]);
   } finally {
     policy.close();
   }

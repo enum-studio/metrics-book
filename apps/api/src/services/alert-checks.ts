@@ -241,7 +241,7 @@ function gainMessage(told: {
   const how = {
     change: `${told.by ?? "An administrator"} changed their access.`,
     sign_in: "They signed in, and a rule or an invitation gives it.",
-    reading: "A change to the project's files or policies gives it.",
+    reading: "The project's files and policies give it.",
   }[told.cause];
   return `${who} can now do this in ${told.app_label}: ${told.permission_label}. ${how}`;
 }

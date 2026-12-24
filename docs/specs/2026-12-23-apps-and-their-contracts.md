@@ -232,7 +232,8 @@ each person can do before and after it. So a team's group, a sign-in rule, an ed
 invitation are caught as a direct assignment is.
 
 - **What the database goes by.** It cannot ask Cerbos, so the api tells it which roles give each
-  sensitive permission: at start, and again with every access change, before the change is made.
+  sensitive permission: at start, and again with every access change but a suspension and a revoke,
+  before the change is made. Every role under the permission's `roles:` is one of them.
   That reading is the one Access shows, with the roles of the change and the values of every live
   rule asked as well. A role that gives the permission to some of its holders, or only with another
   role, counts as giving it, and any other change of such a person's roles or values counts as a
@@ -250,7 +251,10 @@ invitation are caught as a direct assignment is.
 - **Giving it to yourself** is refused with `access.sensitive_self`, which names who could do it.
   It is what a change gives the person who makes it, in the browser or with `mb` under
   `access:write`. A rule for one's own address or domain through another sign-in provider is
-  refused too, since it is one sign-in away.
+  refused too, since it is one sign-in away. Here Cerbos decides: the api asks what the person really
+  holds before and after the change, and the database refuses what is new. So who holds one
+  may change, narrow and revoke the rule it comes from. A change that only takes away passes also
+  where every other administrator would gain one by it as well, since nobody else could then make it.
 - **Another administrator could do it** means another person who, before the change, holds `admin`
   through a live assignment, is not suspended, and has an account, which only a sign-in makes. One
   who signs in with a password must have one set. Whether they are signed in now does not matter,

@@ -16,7 +16,7 @@ import {
   selfRefusal,
   untold,
 } from "./access-sensitive.js";
-import { createAppRights } from "./app-rights.js";
+import { changeStandings, createAppRights } from "./app-rights.js";
 
 const fields = grantShape.shape;
 export const accessChange = z
@@ -678,19 +678,68 @@ export function createAccessManagement(
     return parsed.data;
   };
   /**
-   * The change, and which roles give a sensitive permission, read now and with the
-   * change's own roles and values. Null where the caller declares no project: then
-   * what the database was last told stands.
+   * What the person who makes the change, and where they gain by it each other
+   * administrator, may do before and after it. Null where nothing is guarded, or where the
+   * database would not make the change: it then refuses the change itself in its own words.
    */
-  const prepared = async (body: unknown) => {
+  const answered = async (
+    principal: Principal,
+    requestId: string,
+    change: z.infer<typeof accessChange>,
+  ) => {
+    // Nobody suspends themselves, and who is suspended makes no change.
+    if (
+      !rights.guards ||
+      change.kind === "suspend" ||
+      change.kind === "unsuspend"
+    )
+      return null;
+    const found = await deps.pool
+      .query<{ standing: unknown }>(
+        "select access_change_standing($1,$2,$3,$4,$5,$6) as standing",
+        [
+          principal.id,
+          session(principal),
+          principal.connection?.kind === "session" ? "web" : "cli",
+          principal.client_id,
+          requestId,
+          JSON.stringify(change),
+        ],
+      )
+      .catch(() => null);
+    return found === null
+      ? null
+      : JSON.stringify(
+          await rights.answers(
+            principal.id,
+            changeStandings.parse(found.rows[0]?.standing),
+          ),
+        );
+  };
+  /**
+   * The change, what it does to its maker, and which roles give a sensitive permission,
+   * read now and with the change's own roles and values. That is null, and what the
+   * database was last told stands, where the caller declares no project, and for a
+   * suspension and a revoke: they give no role, are often urgent, and must not wait on
+   * a reading of every role and holder.
+   */
+  const prepared = async (
+    principal: Principal,
+    requestId: string,
+    body: unknown,
+  ) => {
     const change = parsedChange(body);
-    const sensitive =
-      deps.pausable === undefined
+    const [sensitive, answers] = await Promise.all([
+      deps.pausable === undefined ||
+      change.kind === "suspend" ||
+      change.kind === "revoke"
         ? null
-        : JSON.stringify(
-            await rights.sensitive("roles" in change ? change : undefined),
-          );
-    return { change, sensitive };
+        : rights
+            .sensitive("roles" in change ? change : undefined)
+            .then((read) => JSON.stringify(read)),
+      answered(principal, requestId, change),
+    ]);
+    return { change, sensitive, answers };
   };
   return {
     ...createPauses(
@@ -711,13 +760,13 @@ export function createAccessManagement(
           principal,
           requestId,
           "change_preview",
-          () => prepared(body),
+          () => prepared(principal, requestId, body),
           async (
             client,
             _person,
             sessionId,
             channel,
-            { change, sensitive },
+            { change, sensitive, answers },
           ) => {
             const found = await preview.draw(client, [
               principal.id,
@@ -727,6 +776,7 @@ export function createAccessManagement(
               requestId,
               JSON.stringify(change),
               sensitive,
+              answers,
             ]);
             await client.query("select access_read($1,$2,$3,$4,$5,$6)", [
               principal.id,
@@ -749,8 +799,14 @@ export function createAccessManagement(
         principal,
         requestId,
         "change",
-        () => prepared(body),
-        async (client, _person, sessionId, channel, { change, sensitive }) => {
+        () => prepared(principal, requestId, body),
+        async (
+          client,
+          _person,
+          sessionId,
+          channel,
+          { change, sensitive, answers },
+        ) => {
           const read = async (everyone: boolean) =>
             (
               await client.query<{ fresh: boolean }>(
@@ -760,7 +816,7 @@ export function createAccessManagement(
             ).rows[0]?.fresh === true;
           const fresh = sensitive !== null && (await read(false));
           const { rows } = await client.query<{ result: unknown }>(
-            "select access_apply($1,$2,$3,$4,$5,$6) as result",
+            "select access_apply_answered($1,$2,$3,$4,$5,$6,$7) as result",
             [
               principal.id,
               sessionId,
@@ -768,6 +824,7 @@ export function createAccessManagement(
               principal.client_id,
               requestId,
               JSON.stringify(change),
+              answers,
             ],
           );
           // What the change brought is recorded as its own by now; the rest is the reading's.

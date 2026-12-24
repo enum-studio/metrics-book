@@ -88,7 +88,7 @@ GRANT CREATE ON SCHEMA public TO access_owner;
 --> statement-breakpoint
 SET LOCAL ROLE access_owner;
 --> statement-breakpoint
--- The change itself, as 0035 made it. access_apply below runs it and then decides.
+-- The change itself, as 0035 made it. access_apply_answered below runs it and then decides.
 ALTER FUNCTION public.access_apply(text,text,text,text,uuid,jsonb) RENAME TO access_apply_change;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.access_apply_change(text,text,text,text,uuid,jsonb) FROM PUBLIC,api_rw;
@@ -111,10 +111,9 @@ REVOKE ALL ON FUNCTION public.access_other_admins(text) FROM PUBLIC;
 -- records it, and answers the gains. Each gain has an audit row, and each owner with an
 -- account gets one inbox notice for a permission, whoever many people gained it at once.
 -- cause: change (an administrator's, by actor), sign_in (the person's own facts or an
--- invitation) or reading (a deployed file or policy). A change by which the actor gains
--- one is refused while others is true.
+-- invitation) or reading (a deployed file or policy). It refuses nothing.
 CREATE FUNCTION public.access_sensitive_settle(people text[],cause text,actor text,actor_session text,
-  channel text,client text,request uuid,others boolean) RETURNS jsonb
+  channel text,client text,request uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE gains jsonb;
 BEGIN
@@ -149,9 +148,6 @@ BEGIN
       'owners',(SELECT coalesce(jsonb_agg(o.id ORDER BY o.id),'[]') FROM owners o WHERE o.app=g.app))
       ORDER BY g.app,g.permission,g.id) INTO gains FROM gained g;
   IF gains IS NULL THEN RETURN '[]'; END IF;
-  IF others AND EXISTS(SELECT FROM jsonb_array_elements(gains) g WHERE g->>'person_id'=actor) THEN
-    RAISE EXCEPTION 'Another administrator must give you this' USING ERRCODE='23514',CONSTRAINT='access_sensitive_self_check';
-  END IF;
   INSERT INTO public.audit_event(principal_kind,principal_id,via,client_id,session_id,request_id,
       action,resource_kind,resource_id,decision,status,roles,actor_person_id,actor_session_id,"after")
     SELECT CASE WHEN cause='reading' THEN 'system' ELSE 'person' END,
@@ -173,7 +169,7 @@ BEGIN
   RETURN gains;
 END $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.access_sensitive_settle(text[],text,text,text,text,text,uuid,boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.access_sensitive_settle(text[],text,text,text,text,text,uuid) FROM PUBLIC;
 --> statement-breakpoint
 -- Which roles give which sensitive permission, as the api read it from Cerbos:
 -- [{app, permission, role, sure, app_label, permission_label, owner}]. It answers whether
@@ -198,7 +194,7 @@ BEGIN
     INSERT INTO public.sensitive_role SELECT * FROM jsonb_populate_recordset(NULL::public.sensitive_role,rights);
   END IF;
   IF everyone THEN
-    PERFORM public.access_sensitive_settle(NULL,'reading',NULL,NULL,'api',NULL,gen_random_uuid(),false);
+    PERFORM public.access_sensitive_settle(NULL,'reading',NULL,NULL,'api',NULL,gen_random_uuid());
   END IF;
   RETURN fresh;
 END $$;
@@ -215,56 +211,152 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.access_change_people(jsonb) FROM PUBLIC;
 --> statement-breakpoint
--- What follows a change that access_apply_change made, before it is committed.
+-- What each of these people has: `now`, and `next`, with what waits for their address once
+-- they sign in through the provider `via`.
+CREATE FUNCTION public.access_standing(people text[],via text) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+  SELECT coalesce(jsonb_object_agg(u.id,jsonb_build_object('now',public.access_person(u.id)-'assignments',
+      'next',CASE WHEN via IS NOT NULL
+        THEN public.access_person(u.email,via,true,true,u.groups,false,true)-'assignments' END)),'{}')
+    FROM public."user" u WHERE u.id=ANY(people)
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.access_standing(text[],text) FROM PUBLIC;
+--> statement-breakpoint
+-- What must be read before a change is made, so that no change can first take the other
+-- administrators away: what its maker and each other administrator have, the provider of the
+-- rule it touches, and whether it only takes away.
+CREATE FUNCTION public.access_change_before(person_id text,change jsonb) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+  SELECT jsonb_build_object('via',rule.via,'narrows',coalesce(rule.narrows,false),'people',public.access_standing(
+      ARRAY(SELECT access_change_before.person_id UNION SELECT o.id FROM public.access_other_admins(access_change_before.person_id) o),
+      rule.via))
+    FROM (SELECT CASE WHEN change->>'kind'='create' THEN change->>'provider' ELSE held.provider END AS via,
+        change->>'kind'='revoke' OR (held.roles @> ARRAY(SELECT jsonb_array_elements_text(change->'roles'))
+          AND held.attributes @> (change->'attributes')) AS narrows
+      FROM (SELECT) one LEFT JOIN public.access_assignment held
+        ON CASE WHEN change->>'kind' IN ('update','revoke') THEN held.id=(change->>'id')::uuid END) rule
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.access_change_before(text,jsonb) FROM PUBLIC;
+--> statement-breakpoint
+-- The sensitive permissions one person gains between two standings, each as app.permission.
+-- Null says that it is not known. The answers are Cerbos's, as the api asked it:
+-- [{id, roles, attributes, held}]. One counts only for exactly the roles and values it was
+-- given for, so an answer that another change made stale proves nothing.
+CREATE FUNCTION public.access_sensitive_gained(who text,was jsonb,becomes jsonb,answers jsonb) RETURNS text[]
+LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS $$
+  WITH asked AS MATERIALIZED (
+    SELECT s.moment,(SELECT e->'held' FROM jsonb_array_elements(answers) e
+        WHERE e->>'id'=who AND e->'roles'=s.standing->'roles' AND e->'attributes'=s.standing->'attributes' LIMIT 1) AS held
+      FROM (VALUES ('was_now',was->'now'),('was_next',was->'next'),('now',becomes->'now'),('next',becomes->'next')) AS s(moment,standing)
+      WHERE jsonb_typeof(s.standing)='object'
+  )
+  SELECT CASE WHEN was=becomes THEN '{}'
+    WHEN EXISTS(SELECT FROM asked a WHERE a.held IS NULL) THEN NULL
+    ELSE ARRAY(SELECT DISTINCT h.permission FROM asked a,LATERAL jsonb_array_elements_text(a.held) AS h(permission)
+      WHERE a.moment IN ('now','next') AND NOT EXISTS(SELECT FROM asked b
+        WHERE (b.moment='was_now' OR (b.moment='was_next' AND a.moment='next')) AND b.held ? h.permission)
+      ORDER BY 1) END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.access_sensitive_gained(text,jsonb,jsonb,jsonb) FROM PUBLIC;
+--> statement-breakpoint
+-- What follows a change that access_apply_change made, before it is committed: the record,
+-- and the refusal of a sensitive permission for its own maker. earlier is what
+-- access_change_before answered; without it nothing is refused.
 CREATE FUNCTION public.access_sensitive_change(result jsonb,person_id text,session_id text,channel text,client text,
-  request uuid,others boolean) RETURNS jsonb
+  request uuid,earlier jsonb,answers jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-DECLARE gains jsonb; rule public.access_assignment;
+DECLARE gains jsonb; was jsonb=earlier->'people'; becomes jsonb; own text[]; refused boolean;
 BEGIN
   IF NOT EXISTS(SELECT FROM public.sensitive_role) THEN RETURN '[]'; END IF;
-  gains=public.access_sensitive_settle(public.access_change_people(result),'change',person_id,session_id,channel,client,request,others);
-  rule=jsonb_populate_record(NULL::public.access_assignment,result->'assignment');
-  -- A rule for one's own address or domain through another provider is one sign-in away
-  -- from an assignment to oneself, so it is refused as one.
-  IF others AND rule.state<>'revoked' AND EXISTS(SELECT FROM public.sensitive_role r JOIN public."user" u ON u.id=person_id
-      WHERE r.role=ANY(rule.roles) AND public.access_matches(rule,u.email,rule.provider,true,true,u.groups)
-        AND NOT EXISTS(SELECT FROM public.sensitive_holder h
-          WHERE (h.person_id,h.app,h.permission)=(u.id,r.app,r.permission))) THEN
+  gains=public.access_sensitive_settle(public.access_change_people(result),'change',person_id,session_id,channel,client,request);
+  IF was IS NULL OR was-person_id='{}' THEN RETURN gains; END IF;
+  becomes=public.access_standing(ARRAY(SELECT jsonb_object_keys(was)),earlier->>'via');
+  own=public.access_sensitive_gained(person_id,was->person_id,becomes->person_id,answers);
+  IF own IS NULL THEN
+    -- Nobody asked Cerbos about exactly this, so whatever may be a gain is one. That holds
+    -- for a rule for one's own address or domain through another provider too, which is one
+    -- sign-in away from an assignment to oneself.
+    refused=EXISTS(SELECT FROM jsonb_array_elements(gains) g WHERE g->>'person_id'=person_id)
+      OR (was->person_id->'next' IS DISTINCT FROM becomes->person_id->'next'
+        AND EXISTS(SELECT FROM public.sensitive_role r WHERE becomes->person_id->'next'->'roles' ? r.role
+          AND NOT EXISTS(SELECT FROM public.sensitive_holder h WHERE h.sure
+            AND (h.person_id,h.app,h.permission)=(access_sensitive_change.person_id,r.app,r.permission))));
+  ELSE
+    -- What only takes away must stay possible for somebody: it passes where each other
+    -- administrator is known to gain one by it too, and would be refused as well.
+    refused=own<>'{}' AND NOT ((earlier->>'narrows')::boolean AND NOT EXISTS(
+      SELECT FROM jsonb_object_keys(was) AS o(id) WHERE o.id<>person_id
+        AND coalesce(public.access_sensitive_gained(o.id,was->o.id,becomes->o.id,answers),'{}')='{}'));
+  END IF;
+  IF refused THEN
     RAISE EXCEPTION 'Another administrator must give you this' USING ERRCODE='23514',CONSTRAINT='access_sensitive_self_check';
   END IF;
   RETURN gains;
 END $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.access_sensitive_change(jsonb,text,text,text,text,uuid,boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.access_sensitive_change(jsonb,text,text,text,text,uuid,jsonb,jsonb) FROM PUBLIC;
 --> statement-breakpoint
-CREATE FUNCTION public.access_apply(person_id text,session_id text,channel text,client text,
-  request uuid,change jsonb) RETURNS jsonb
+-- A change with what Cerbos says its maker, and where they gain by it each other
+-- administrator, may do before and after it (access_sensitive_gained).
+CREATE FUNCTION public.access_apply_answered(person_id text,session_id text,channel text,client text,
+  request uuid,change jsonb,answers jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-DECLARE others boolean; result jsonb;
+DECLARE earlier jsonb; result jsonb;
 BEGIN
   PERFORM public.lock_access_state();
-  -- Before the change, so no change can first take the other administrators away.
-  others=EXISTS(SELECT FROM public.sensitive_role) AND EXISTS(SELECT FROM public.access_other_admins(person_id));
+  IF EXISTS(SELECT FROM public.sensitive_role) THEN earlier=public.access_change_before(person_id,change); END IF;
   result=public.access_apply_change(person_id,session_id,channel,client,request,change);
-  PERFORM public.access_sensitive_change(result,person_id,session_id,channel,client,request,others);
+  PERFORM public.access_sensitive_change(result,person_id,session_id,channel,client,request,earlier,answers);
   RETURN result;
 END $$;
 --> statement-breakpoint
+REVOKE ALL ON FUNCTION public.access_apply_answered(text,text,text,text,uuid,jsonb,jsonb) FROM PUBLIC;
+--> statement-breakpoint
+-- Without an answer of Cerbos, so every change that may be a gain of its maker is one.
+CREATE FUNCTION public.access_apply(person_id text,session_id text,channel text,client text,
+  request uuid,change jsonb) RETURNS jsonb
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+  SELECT public.access_apply_answered(person_id,session_id,channel,client,request,change,NULL)
+$$;
+--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.access_apply(text,text,text,text,uuid,jsonb) FROM PUBLIC;
+--> statement-breakpoint
+-- The standings of a change's maker and of each other administrator before and after it, by
+-- making it and taking it back, for the api to ask Cerbos about. It refuses what the change does.
+CREATE FUNCTION public.access_change_standing(person_id text,session_id text,channel text,client text,
+  request uuid,change jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE earlier jsonb; becomes jsonb;
+BEGIN
+  PERFORM FROM public.access_state WHERE id FOR UPDATE;
+  BEGIN
+    earlier=public.access_change_before(person_id,change);
+    PERFORM public.access_apply_change(person_id,session_id,channel,client,request,change);
+    becomes=public.access_standing(ARRAY(SELECT jsonb_object_keys(earlier->'people')),earlier->>'via');
+    RAISE EXCEPTION 'Taken back' USING ERRCODE='MB001';
+  EXCEPTION WHEN SQLSTATE 'MB001' THEN NULL; END;
+  RETURN jsonb_build_object('before',earlier->'people','after',becomes);
+END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.access_change_standing(text,text,text,text,uuid,jsonb) FROM PUBLIC;
 --> statement-breakpoint
 -- What a change would do, by making it and taking it back: the same refusals, and the
 -- roles and values before and after of each person it touches, for the api to ask Cerbos
 -- about. A change it refuses for oneself is answered as refused, with who could make it.
 CREATE FUNCTION public.access_change_preview(person_id text,session_id text,channel text,client text,
-  request uuid,change jsonb,rights jsonb) RETURNS jsonb
+  request uuid,change jsonb,rights jsonb,answers jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-DECLARE result jsonb; admins jsonb='[]'; gains jsonb='[]'; refused boolean=false; hit text;
+DECLARE result jsonb; earlier jsonb; admins jsonb='[]'; gains jsonb='[]'; refused boolean=false; hit text;
   rule public.access_assignment; people text[]; afterwards jsonb; invited jsonb;
 BEGIN
   PERFORM FROM public.access_state WHERE id FOR UPDATE;
   BEGIN
     IF rights IS NOT NULL THEN PERFORM public.access_sensitive_set(rights,false); END IF;
     SELECT coalesce(jsonb_agg(o.name ORDER BY o.name),'[]') INTO admins FROM public.access_other_admins(person_id) o;
+    earlier=public.access_change_before(person_id,change);
     result=public.access_apply_change(person_id,session_id,channel,client,request,change);
     people=public.access_change_people(result);
     SELECT coalesce(jsonb_object_agg(p.id,public.access_person(p.id)-'assignments'),'{}') INTO afterwards
@@ -274,12 +366,12 @@ BEGIN
       invited=public.access_person(rule.email,rule.provider,true,false,ARRAY[]::text[],false,true)-'assignments';
     END IF;
     BEGIN
-      gains=public.access_sensitive_change(result,person_id,session_id,channel,client,request,admins<>'[]');
+      gains=public.access_sensitive_change(result,person_id,session_id,channel,client,request,earlier,answers);
     EXCEPTION WHEN check_violation THEN
       GET STACKED DIAGNOSTICS hit=CONSTRAINT_NAME;
       IF hit<>'access_sensitive_self_check' THEN RAISE; END IF;
       refused=true;
-      gains=public.access_sensitive_change(result,person_id,session_id,channel,client,request,false);
+      gains=public.access_sensitive_change(result,person_id,session_id,channel,client,request,NULL,NULL);
     END;
     -- The last administrator and the like, which a commit would refuse.
     SET CONSTRAINTS ALL IMMEDIATE;
@@ -292,10 +384,10 @@ BEGIN
       WHERE u.id=ANY(people) AND was.held IS DISTINCT FROM afterwards->u.id));
 END $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.access_change_preview(text,text,text,text,uuid,jsonb,jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.access_change_preview(text,text,text,text,uuid,jsonb,jsonb,jsonb) FROM PUBLIC;
 --> statement-breakpoint
 -- Every other way to gain one: an invitation accepted or a rule met at sign-in, a claim
--- of the operator. It runs at the commit and finds nothing left where access_apply decided.
+-- of the operator. It runs at the commit and finds nothing left where access_apply_answered decided.
 CREATE FUNCTION public.access_sensitive_follow() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE people text[];
@@ -312,14 +404,16 @@ BEGIN
       people=people||public.access_change_people(jsonb_build_object('assignment',to_jsonb(old)));
     END IF;
   END IF;
-  PERFORM public.access_sensitive_settle(people,'sign_in',NULL,NULL,'web',NULL,gen_random_uuid(),false);
+  PERFORM public.access_sensitive_settle(people,'sign_in',NULL,NULL,'web',NULL,gen_random_uuid());
   RETURN NULL;
 END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.access_sensitive_follow() FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.access_apply(text,text,text,text,uuid,jsonb),public.access_sensitive_set(jsonb,boolean),
-  public.access_other_admins(text),public.access_change_preview(text,text,text,text,uuid,jsonb,jsonb) TO api_rw;
+GRANT EXECUTE ON FUNCTION public.access_apply(text,text,text,text,uuid,jsonb),
+  public.access_apply_answered(text,text,text,text,uuid,jsonb,jsonb),
+  public.access_change_standing(text,text,text,text,uuid,jsonb),public.access_sensitive_set(jsonb,boolean),
+  public.access_other_admins(text),public.access_change_preview(text,text,text,text,uuid,jsonb,jsonb,jsonb) TO api_rw;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.access_sensitive_follow() TO migrator;
 --> statement-breakpoint
