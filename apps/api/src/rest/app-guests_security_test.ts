@@ -2,7 +2,15 @@ import { randomInt, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import {
@@ -277,6 +285,7 @@ const ask = (
     headers?: Record<string, string>;
     address?: string;
     person?: string;
+    origin?: string;
     visit?: string;
     part?: string;
   } = {},
@@ -363,11 +372,18 @@ async function signIn(target: Demo, roles: string[]) {
   ).json()) as { id: string };
   return { cookie, id: me.id };
 }
-/** The guests' one count is the database's, so each test starts its own. */
+/** The guests' counts are the database's, so each test starts its own. */
 const forgetCount = () =>
   migrator.query(
-    "delete from query_rate where principal_kind='anonymous' and principal_id='app_token:anonymous'",
+    "delete from query_rate where principal_kind='anonymous' and principal_id in ('app_token:anonymous','app_refused:anonymous')",
   );
+/** The minute the database counts in: it can turn while the asks are made. */
+const minute = async () =>
+  (
+    await migrator.query<{ at: string }>(
+      "select date_trunc('minute',now())::text as at",
+    )
+  ).rows[0]?.at;
 
 beforeAll(() => {
   cerbos = startCerbosPolicy(
@@ -653,6 +669,73 @@ describe("what a visitor is shown", () => {
     expect((await html(target, "/apps/payroll/pay")).status).toBe(302);
   });
 
+  it("waits for a Cerbos that hangs once in ten seconds, and lets no cache keep the page", async () => {
+    let asked = 0;
+    let answer: (allowed: boolean[] | Error) => void = () => undefined;
+    const target = demo({
+      over: {
+        authorizer: {
+          hasAdminPermission: () => Promise.resolve(false),
+          authorize: () => {
+            asked += 1;
+            return new Promise((resolve, reject) => {
+              answer = (allowed) => {
+                if (allowed instanceof Error) reject(allowed);
+                else resolve(allowed);
+              };
+            });
+          },
+        },
+      },
+    });
+    const pages = () =>
+      Promise.all(
+        ["/", "/catalog", "/apps/app_starter/orders", "/"].map((path) =>
+          html(target, path),
+        ),
+      );
+    const each = async (found: Promise<Response[]>) =>
+      (await found).map(({ status, headers }) => [
+        status,
+        headers.get("cache-control"),
+        headers.get("content-security-policy"),
+      ]);
+    const undecided = Array(4).fill([200, "no-store", CONTENT_SECURITY_POLICY]);
+    const decided = Array(4).fill([
+      200,
+      "public, max-age=60",
+      shellPolicy([ORDERS]),
+    ]);
+    const began = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(began);
+    try {
+      // All that open while nobody has answered wait for the one question.
+      const first = pages();
+      await vi.waitFor(() => {
+        expect(asked).toBe(1);
+      });
+      answer(new Error("Cerbos hangs"));
+      expect(await each(first)).toEqual(undecided);
+      // Nor does the failure make the next page ask, for as long as it is kept.
+      clock.mockReturnValue(began + 9_999);
+      expect(await each(pages())).toEqual(undecided);
+      expect(asked).toBe(1);
+      clock.mockReturnValue(began + 10_000);
+      const second = pages();
+      await vi.waitFor(() => {
+        expect(asked).toBe(2);
+      });
+      // The app, and the two permissions open to guests.
+      answer([true, true, true]);
+      expect(await each(second)).toEqual(decided);
+      clock.mockReturnValue(began + 19_999);
+      expect(await each(pages())).toEqual(decided);
+      expect(asked).toBe(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("asks Cerbos with the guest policies, for the one shared visitor", async () => {
     const target = demo();
     await tokenOf(await ask(target));
@@ -737,6 +820,91 @@ describe("every other door", () => {
     await from(target, "/api/v1/shell");
     expect(target.asked.filter(({ kind }) => kind.startsWith("app"))).toEqual(
       [],
+    );
+  });
+
+  it("answers with the very bytes and headers it had before there were guests", async () => {
+    const always = {
+      "content-security-policy": CONTENT_SECURITY_POLICY,
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+    };
+    const json = {
+      ...always,
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      vary: "Accept-Encoding",
+    };
+    const refused = {
+      status: 401,
+      headers: json,
+      body: '{"error":"unauthorized"}',
+    };
+    const signIn = (path: string) => ({
+      status: 302,
+      headers: { ...always, location: `/sign-in?return=${path}` },
+      body: "",
+    });
+    const visitor = {
+      ...json,
+      "x-answered-for": "anonymous:anonymous:<version>",
+    };
+    // Read off this api as it was, and not made by the code under test.
+    const before = {
+      closed: {
+        "the token": refused,
+        "a screen of the app": signIn("%2Fapps%2Fapp_starter%2Forders"),
+        home: signIn("%2F"),
+        "the shell": refused,
+        "the account": refused,
+      },
+      open: {
+        "the token": refused,
+        "a screen of the app": signIn("%2Fapps%2Fapp_starter%2Forders"),
+        home: {
+          status: 200,
+          headers: {
+            ...always,
+            "cache-control": "public, max-age=60",
+            "content-type": "text/html; charset=utf-8",
+            "cross-origin-opener-policy": "same-origin",
+            vary: "Accept-Encoding",
+          },
+          body: "<!doctype html><html></html>",
+        },
+        "the shell": {
+          status: 200,
+          headers: visitor,
+          body: '{"groups":[],"guides":[],"guide_jobs":[],"filters":[],"exports":[],"csv":true,"ui":{"enabled":true,"sections":{"off":[]},"links":{}}}',
+        },
+        "the account": {
+          status: 200,
+          headers: visitor,
+          body: '{"kind":"anonymous","id":"anonymous","email":"","name":"Public demo","theme":"system","may_admin":false,"may_open_secrets":false,"access_version":"<version>"}',
+        },
+      },
+    };
+    const answers = async (settings: Settings) => {
+      const found: Record<string, unknown> = {};
+      for (const [says, request] of REQUESTS)
+        // The version is a digest of what the visitor may see.
+        found[says] = JSON.parse(
+          JSON.stringify(await whole(await request(demo(settings)))).replaceAll(
+            /(?<![0-9a-f])[0-9a-f]{16}(?![0-9a-f])/gu,
+            "<version>",
+          ),
+        );
+      return found;
+    };
+    // The word in the file changes nothing while access is off.
+    for (const apps of [
+      [orders, payroll],
+      [withoutGuests(orders), payroll],
+    ])
+      expect(await answers({ anonymous: null, apps })).toEqual(before.closed);
+    expect(await answers({ apps: [withoutGuests(orders), payroll] })).toEqual(
+      before.open,
     );
   });
 
@@ -942,14 +1110,34 @@ describe("the audit of a guest's visit", () => {
 });
 
 describe("the caps", () => {
+  it("counts only a token that would be signed, and records no more refusals than that", async () => {
+    const attempt = async () => {
+      await forgetCount();
+      const recorded: AuditEvent[] = [];
+      const target = demo({ perMinute: 2, recorded });
+      const started = await minute();
+      const refused = [];
+      for (let at = 0; at < 3; at += 1)
+        for (const wrong of [
+          { person: "somebody" },
+          { origin: "https://elsewhere.example.com" },
+          { part: "on_order" },
+        ])
+          refused.push((await ask(target, wrong)).status);
+      const signed = [];
+      for (let at = 0; at < 3; at += 1) signed.push((await ask(target)).status);
+      return (await minute()) === started
+        ? { refused, signed, recorded: recorded.map(({ status }) => status) }
+        : undefined;
+    };
+    expect((await attempt()) ?? (await attempt())).toEqual({
+      refused: [409, 409, 404, 409, 409, 404, 409, 409, 404],
+      signed: [200, 200, 429],
+      recorded: ["app_changed", "app_changed", "rate_limited"],
+    });
+  });
+
   it("counts all guests together in the database, whatever their cookies and addresses", async () => {
-    /** The minute the database counts in: it can turn while the asks are made. */
-    const minute = async () =>
-      (
-        await migrator.query<{ at: string }>(
-          "select date_trunc('minute',now())::text as at",
-        )
-      ).rows[0]?.at;
     const attempt = async () => {
       await forgetCount();
       const recorded: AuditEvent[] = [];

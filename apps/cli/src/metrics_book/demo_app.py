@@ -20,6 +20,8 @@ FILES: Final = (
     "access/policies/app_permission_guest.yaml",
     "access/tests/app_guest_test.yaml",
 )
+# What works together, so a demo has all of it or none.
+WHOLE: Final = FILES[:3]
 # The app's own entry in the sidebar, beside the sample's groups and not in them.
 _GROUP: Final = (
     "    # prettier-ignore\n"

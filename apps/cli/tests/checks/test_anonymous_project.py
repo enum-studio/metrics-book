@@ -6,7 +6,7 @@ import yaml
 from metrics_book.checks.access import check_root
 from metrics_book.checks.apps import app_file_findings
 from metrics_book.checks.registry import checks_for, invocations
-from metrics_book.demo_app import APP, FILES, add_demo_app
+from metrics_book.demo_app import APP, FILES, WHOLE, add_demo_app
 from metrics_book.dev.images import CoreImages, project_build_commands
 from metrics_book.dev.workspace import locate
 from metrics_book.init import MODEL_READMES
@@ -225,6 +225,24 @@ def test_the_demo_may_hold_its_one_app_byte_for_byte(sample_project: Path) -> No
         path.write_text(text + "# Changed.\n")
         assert relative in refused_files(sample_project)
         path.write_text(text)
+
+
+@pytest.mark.parametrize("kept", range(1, 2 ** len(WHOLE) - 1))
+def test_the_demo_holds_its_app_whole_or_not_at_all(
+    sample_project: Path, kept: int
+) -> None:
+    before = (sample_project / "shell.yml").read_text()
+    add_demo_app(sample_project)
+    gone = [each for at, each in enumerate(WHOLE) if not kept >> at & 1]
+    for relative in gone:
+        (sample_project / relative).unlink()
+    # Its sidebar entry goes with its file, which is a finding of its own.
+    if f"apps/{APP}.yml" in gone:
+        (sample_project / "shell.yml").write_text(before)
+
+    assert {(f["field"], f["value"]) for f in check_root(sample_project)} == {
+        (relative, "missing") for relative in gone
+    }
 
 
 @pytest.mark.parametrize(

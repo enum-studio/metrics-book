@@ -378,6 +378,10 @@ What it means for an app:
   of the team's. So no list, column, feed or operation can mix them, and a restart ends them.
   A guest sees the sent orders of the first start, made anew for each answer, and not what
   people did with them.
+- **A full store drops the order left alone the longest** and refuses nobody. With a refusal, one
+  stranger could fill it in minutes and close the demo for a day.
+- **The image is the demo's and not the starter's.** `stack/dev/demo_orders.Dockerfile` builds
+  it, since everybody who copies the starter would get its files.
 - **A guest types no text.** The note is refused, so nobody can leave words for another reader
   or in a log.
 - **An open demo has the pretend supplier alone.** `src/demo.ts` starts it in the same process and

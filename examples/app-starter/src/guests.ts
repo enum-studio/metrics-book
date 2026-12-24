@@ -13,7 +13,7 @@ const MOST_DRAFTS = 3;
 /**
  * The most orders of all guests. Over it the one that was left alone the longest
  * goes, and nobody is refused. At ALL_CHANGES a minute that takes about ten
- * minutes, so nobody loses an order they are working on.
+ * minutes, so what a guest saved in the last few is safe.
  */
 const MOST = 6000;
 /** The most changes a minute, of one guest and of all of them. */

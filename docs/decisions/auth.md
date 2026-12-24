@@ -728,8 +728,15 @@ does not. Nothing else needs it, so only the app's token says it.
   after a day.
 - **All guests share one count of tokens,** 600 a minute, in the database
   (`MB_APP_GUEST_TOKENS_PER_MINUTE`). It stands behind the demo's limits by address, and no
-  cookie, address or restart starts it again. There is no count for each guest: whoever drops
-  the cookie is a new one.
+  cookie, address or restart starts it again. It counts a token that is about to be signed, so
+  wrong requests use up none. There is no count for each guest: whoever drops the cookie is a
+  new one.
+- **The word in the app's file opens the door, and the policies open the app.** With
+  `guests: true` and no policy of the version `guest`, a visitor gets no app and no token, but
+  two answers differ from a project without the word: the app's screen is the web app's page
+  (200) and not the way to sign-in (302), and the token route says 404 and not 401 and records the
+  refusal. The gate reads files alone, and asks Cerbos nothing. `mb check` refuses that state: the
+  demo's app file and its two policies are there together or not at all.
 
 A user row for each visitor was the other way. It would fill the tables of people, access and
 sessions with strangers, and every list of people would have to leave them out.

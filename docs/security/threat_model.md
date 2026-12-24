@@ -16116,18 +16116,36 @@ sign-in. It says that they are a guest, and nothing about a person.
   page elsewhere, the app's own page included, gets no token and sets no cookie.
 - **A cache.** The demo's pages are public for a minute. They name the apps that take guests and
   no guest, and are the same to the byte with a guest's cookie. The token's answer is `no-store`.
+  Which apps they name is kept for ten seconds and asked by one page at a time, a failure too. So
+  a Cerbos that hangs holds the pages up once in ten seconds, and a page it could not decide for is
+  `no-store`.
 - **What it costs.** Making an id stores nothing. One audit row for each opening is written
   before the token is signed and goes a day later. All guests together get 600 tokens a minute,
-  counted in the database, behind the demo's limits of requests, bodies and slots by address. A
-  flood of 600 a minute keeps other guests out of the app and nobody out of the pages.
+  counted in the database, behind the demo's limits of requests, bodies and slots by address. Only
+  a token that would be signed counts: a request with the wrong person, origin or app uses up none.
+  Refusals get as many audit rows a minute as there are tokens, and no more.
 - **In the app.** The starter keeps a guest's orders in memory for that id alone, and another's
-  order is not there in any route or operation. It takes no text, three open orders a guest,
-  2,000 in all, 30 changes a minute a guest and 600 in all. Its demo start has the pretend
-  supplier alone.
+  order is not there in any route or operation. It takes no text, three drafts a guest, 30 changes
+  a minute a guest and 600 in all, and counts only a change that is made. It keeps 6,000 orders.
+  When it is full the order left alone the longest goes, and nobody is refused. At 600 changes a
+  minute that takes ten minutes, and never under eight, so what a visitor saved in that time is
+  safe. Its demo start has the pretend supplier alone.
+- **Memory of the app's server.** It checks the token before it reads a body. The demo start takes
+  50 connections, 16 KiB a request, three seconds for the headers and five for the whole request,
+  in a container of 256 MiB.
 
-Residual risks: a stranger can use up the 2,000 orders or the 600 tokens, and others then read
-that the demo is busy, for the orders up to a day or until the app starts again. Whoever drops the
-cookie is a new guest with three more orders. The app's server is as open as the demo is.
+Residual risks:
+
+- A stranger who asks well can still use up the 600 tokens or the app's 600 changes of a minute.
+  Others then read that the demo is busy until the minute is over, and again for as long as the
+  flood lasts. The pages stay open. Whoever drops the cookie is a new guest, so no count for each
+  guest prevents it: the demo's limits by address do, once the edge passes on each visitor's own
+  address. That comes before the live demo gets the app
+  (`docs/operations/public-demo.md`, "Harden the edge").
+- A flood that takes every change for ten minutes pushes out the drafts of everyone else, also of
+  a visitor who is still there: their saves are among those that read that the demo is busy.
+- A stranger can hold the app server's 50 connections, each for some seconds at a time.
+- The app's server is as open as the demo is.
 
 Tests: `rest/app-guests_security_test.ts`, `auth/anonymous_security_test.ts` and
 `db/grants_security_test.ts` (api), `app_files_security_test.py` and `test_anonymous_project.py`

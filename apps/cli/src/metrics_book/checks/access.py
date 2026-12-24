@@ -16,6 +16,7 @@ from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.dbt_packages import pinned_lock
 from metrics_book.demo_app import APP as DEMO_APP
+from metrics_book.demo_app import WHOLE as DEMO_APP_FILES
 from metrics_book.demo_app import demo_app_files, with_demo_app
 from metrics_book.init import COPIED, FOLDERS, MODEL_READMES, access_files
 from metrics_book.output import codes
@@ -276,6 +277,17 @@ def check_root(root: Path) -> list[dict[str, object]]:
         expected.update(demo_app_files())
         if (root / f"apps/{DEMO_APP}.yml").is_file():
             expected[SHELL] = with_demo_app(expected[SHELL].decode()).encode()
+        lacking = [each for each in DEMO_APP_FILES if not (root / each).is_file()]
+        if len(lacking) < len(DEMO_APP_FILES):
+            for relative in lacking:
+                refuse(
+                    "anonymous_not_sample_project",
+                    relative,
+                    "missing",
+                    "The demo's app must be whole: its file and both of its policies",
+                    "Restore the file as mb ships it, or remove the app, its sidebar "
+                    "entry and its policies.",
+                )
         for block in (LABELS_BLOCK, DOMAINS_BLOCK):
             expected[block.file] = installed_block(
                 (ASSETS / "project" / COPIED[block.file]).read_bytes(), templates, block

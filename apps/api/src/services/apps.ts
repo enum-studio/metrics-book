@@ -632,6 +632,17 @@ export function createApps({
     );
   }
 
+  /**
+   * Whether a guest's refusal gets a row: as many a minute as there are tokens,
+   * counted apart from them, so that no flood of refusals fills the log. The
+   * tokens' own count has recorded its refusal (admit).
+   */
+  const recordsRefusal = async (principal: Principal, refused: ServiceError) =>
+    refused.code !== "demo_busy" &&
+    guests !== undefined &&
+    (await guests.take({ ...principal, id: `app_refused:${principal.id}` }))
+      .allowed;
+
   async function issue(
     principal: Principal,
     requestId: string,
@@ -659,6 +670,10 @@ export function createApps({
     await refusePausedApp(pool, app);
     if (shown.origin !== app.origin) throw changed("origin");
     const permissions = granted(opened, shown.part);
+    // Last, so that only a token that would be signed is counted: a stranger's
+    // wrong requests use up nobody's.
+    if (guest !== undefined && guests !== undefined)
+      await admit(principal, requestId, name, guests);
     // Asked again at each token: a tab left open holds rows, not the right.
     const found =
       shown.part === undefined ? undefined : partOf(app, shown.part);
@@ -765,14 +780,17 @@ export function createApps({
             ? shown.part
             : invalidName(shown.part);
       try {
-        if (visiting !== undefined && guests !== undefined)
-          await admit(principal, requestId, recorded, guests);
-        else if (ownBrowserSession(principal))
+        if (ownBrowserSession(principal))
           await admit(principal, requestId, recorded, limiter);
         return await issue(principal, requestId, name, shown, visiting).catch(
           async (cause: unknown) => {
             const refused =
               cause instanceof ServiceError ? cause : unavailable(cause);
+            if (
+              visiting !== undefined &&
+              !(await recordsRefusal(principal, refused))
+            )
+              throw refused;
             await audit.record({
               principal,
               requestId,
