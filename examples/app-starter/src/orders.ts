@@ -41,6 +41,8 @@ export type Order = {
   number?: string;
   /** The id of a send that the supplier may have got. The next one uses it again. */
   attempt?: string;
+  /** When that send was last tried. */
+  tried?: string;
   /** Why the last send did nothing, in words. */
   problem?: string;
   /** Grows with every change of any order: what the feed goes on from. */
@@ -95,6 +97,7 @@ export function shown(order: Order, now: number) {
     events: order.events,
     problem: order.problem ?? null,
     unsure: order.attempt !== undefined,
+    tried: order.attempt === undefined ? null : (order.tried ?? null),
     /** A draft is saved over this version alone. */
     version: order.change,
   };

@@ -2,7 +2,7 @@
  * Where nobody can tell whether the supplier got an order: the person asks them
  * and says here what they found, so a locked order does not stay locked.
  */
-import { el, type Page } from "./page-dom.ts";
+import { el, moment, type Page } from "./page-dom.ts";
 import type { Shown } from "./orders.ts";
 
 export function checkedBox(page: Page, order: Shown) {
@@ -44,6 +44,12 @@ export function checkedBox(page: Page, order: Shown) {
     "section",
     { class: "mb-card checked" },
     el("h2", {}, "I checked with the supplier"),
+    order.tried !== null &&
+      el(
+        "p",
+        { class: "quiet small" },
+        `Last tried to send: ${moment(page.lang(), order.tried)}`,
+      ),
     el(
       "div",
       { class: "field" },

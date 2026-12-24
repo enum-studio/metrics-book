@@ -209,6 +209,7 @@ type Seen = {
   total: string;
   problem: string | null;
   unsure: boolean;
+  tried: string | null;
   expected: string | null;
   version: number;
   lines: { product: string; units: number }[];
@@ -358,7 +359,11 @@ it("says it cannot tell, locks the order and uses the same key again", async () 
   const { url, keys } = await supplierThat(lost);
   app = started(undefined, url);
   expect((await app(sendDraft("send-1"))).status).toBe(502);
-  expect(await seen("PO-1052")).toMatchObject({ state: "draft", unsure: true });
+  expect(await seen("PO-1052")).toMatchObject({
+    state: "draft",
+    unsure: true,
+    tried: new Date(now()).toISOString(),
+  });
   expect((await save(DRAFT, "PO-1052")).status).toBe(409);
   // The answer is not kept, so another send asks again, with the first key.
   expect((await app(sendDraft("send-2"))).status).toBe(502);
