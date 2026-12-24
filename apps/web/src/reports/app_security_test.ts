@@ -156,7 +156,7 @@ it("lets an HTML app save only what it declares, from a click, after the person 
             response.end(
               JSON.stringify({
                 allowed: key !== "P-8",
-                text: "You cannot run Flag product on this row.",
+                text: "You may not use Flag product on this row.",
                 fields: [],
                 ...(key === "P-2" && { row: NAMED }),
               }),
@@ -280,7 +280,7 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     await dialog.waitFor();
     await page.waitForTimeout(700);
     const never = await dialog.textContent();
-    expect(never).toContain("You cannot run Flag product on this row.");
+    expect(never).toContain("You may not use Flag product on this row.");
     expect(never).not.toContain("Broken");
     expect(
       await dialog.getByRole("button", { name: "Confirm" }).isDisabled(),

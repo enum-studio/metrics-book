@@ -363,8 +363,8 @@ it("says one thing to who may not do it on this row, and sends nothing", async (
   expect(
     document.querySelector("[name=note]")?.closest("[class~=hidden]"),
   ).not.toBeNull();
-  expect(button().disabled).toBe(true);
-  await press();
+  // No button to send with, greyed or not.
+  expect(document.querySelector("dialog button[type=submit]")).toBeNull();
   act(() => {
     document
       .querySelector("form")
@@ -506,13 +506,16 @@ const called = (text: string | null, digest: string, hidden = false) => ({
   columns: [],
 });
 const title = () => document.querySelector("dialog h2");
+/** The line under the title: the key, where the title has the name. */
+const under = () => title()?.parentElement?.querySelector("p")?.textContent;
 
-it("heads the panel with the row's name and its key, and confirms that name", async () => {
+it("heads the panel with the row's name, its key below, and confirms that name", async () => {
   server({ readings: [[200, { ...LIMITS, row: called("Red mug", "one") }]] });
   show(HOLD);
   await until(() => {
-    expect(title()?.textContent).toBe("Hold · Red mug (P-1)");
+    expect(title()?.textContent).toBe("Hold · Red mug");
   });
+  expect(under()).toBe("P-1 · Goes to Example Shop");
   // Nothing of the row leaves, so nothing says so.
   expect(place()).toBe("");
   await press();
@@ -542,7 +545,7 @@ it("shows the new name after a rename, and asks again", async () => {
   await press();
   await press();
   await until(() => {
-    expect(title()?.textContent).toBe("Hold · Blue mug (P-1)");
+    expect(title()?.textContent).toBe("Hold · Blue mug");
   });
   expect(said()).toContain('is called "Blue mug" now, and nothing was done');
   await ready();
@@ -553,12 +556,26 @@ it("shows the new name after a rename, and asks again", async () => {
   expect(posted[1]).toMatchObject({ row_digest: "two" });
 });
 
+it("keeps a name that reads as a key apart from the key", async () => {
+  server({
+    readings: [[200, { ...LIMITS, row: called("P-2 \u202E(P-3)", "one") }]],
+  });
+  show(HOLD);
+  await until(() => {
+    expect(title()?.textContent).toBe("Hold · P-2 <U+202E>(P-3)");
+  });
+  expect(under()).toBe("P-1 · Goes to Example Shop");
+  expect(title()?.querySelector("bdi")?.textContent).toBe("P-2 <U+202E>(P-3)");
+});
+
 it("says that a name is hidden, beside the key alone", async () => {
   server({ readings: [[200, { ...LIMITS, row: called(null, "one", true) }]] });
   show(HOLD);
   await until(() => {
     expect(title()?.textContent).toBe("Hold · P-1 name hidden from you");
   });
+  // The title has the key, so it is not said again.
+  expect(under()).toBe("Goes to Example Shop");
 });
 
 it("asks nothing of a row the person may not see", async () => {

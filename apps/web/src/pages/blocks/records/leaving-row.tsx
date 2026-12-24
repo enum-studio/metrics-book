@@ -90,9 +90,11 @@ function changed(was: Column, now: Column): ReactNode {
     typeof was.value === "string" &&
     typeof now.value === "string" &&
     written(was.value, "timestamp") === written(now.value, "timestamp");
-  const end = (column: Column) =>
-    column.value === null ? (
-      "no value"
+  // One word for a side with nothing, as for a filled field. Where nothing became
+  // an empty text, or the other way, the text keeps its own word: they differ there.
+  const end = (column: Column, other: Column) =>
+    column.value === null || (column.value === "" && other.value !== null) ? (
+      "empty"
     ) : seconds ? (
       <Said text={spelled(String(column.value))} />
     ) : (
@@ -100,7 +102,7 @@ function changed(was: Column, now: Column): ReactNode {
     );
   return (
     <>
-      {end(was)} to {end(now)}
+      {end(was, now)} to {end(now, was)}
     </>
   );
 }

@@ -149,7 +149,9 @@ it("has nothing to confirm where the person may not do it on this row", async ()
   expect(said()).toContain("Not on this row.");
   expect(said()).not.toContain("Stock level");
   await new Promise((resolve) => setTimeout(resolve, 700));
-  expect(button("Confirm")?.disabled).toBe(true);
+  // No greyed-out button stands for what may not be done: only Close.
+  expect(button("Confirm")).toBeUndefined();
+  expect(button("Delete")).toBeUndefined();
   await press("Close");
   expect(given.answer).toBe(false);
 });
@@ -165,6 +167,36 @@ it("shows what a value was beside what it is, and who the row was", async () => 
   expect(said()).toContain("Price1,249.5 to 1,399");
   expect(said()).toContain("SeasonAutumn");
   expect(said()).toContain("ForRed mug to Blue mug (P-1)");
+});
+
+it.each([
+  ["got a value", null, "2026-12-01", "Listedempty to 1 Dec 2026"],
+  ["lost its value", "100", null, "Listed100 to empty"],
+  ["became an empty text", "100", "", "Listed100 to empty"],
+  // Nothing and an empty text differ for the service, so both are still told apart.
+  ["was nothing and is an empty text", null, "", "Listedempty to (empty)"],
+])("says empty of a value that %s", async (_, was, is, words) => {
+  const listed = (value: string | null, digest: string): LeavingRow => ({
+    ...row("10", digest),
+    columns: [
+      {
+        name: "products.listed",
+        label: "Listed",
+        value,
+        type: typeof is === "string" && is !== "" ? "date" : "text",
+      },
+    ],
+  });
+  await ask({
+    ...SAVE,
+    row: {
+      values: listed(is, "two"),
+      before: listed(was, "one"),
+      said: "It changed.",
+    },
+  });
+  expect(said()).toContain(words);
+  expect(said()).not.toContain("no value");
 });
 
 it("says that it deletes, on a button that looks like it", async () => {
@@ -189,6 +221,11 @@ it.each([
     "an edit",
     { record_id: ID, fields: { note: "Repaired" } },
     "NoteBroken to Repaired",
+  ],
+  [
+    "an edit that empties a field",
+    { record_id: ID, fields: { note: "" } },
+    "NoteBroken to empty",
   ],
 ])("names the row of %s, and never the record's id", async (_, body, note) => {
   vi.stubGlobal("fetch", (request: Request) =>

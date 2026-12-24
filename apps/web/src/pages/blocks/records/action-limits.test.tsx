@@ -483,8 +483,8 @@ it("says the api's no alone at the top, with nothing to fill in or to press", as
   expect(text().split(said)).toHaveLength(2);
   expect(text()).not.toContain("Up to");
   expect(input().closest("[class~=hidden]")).not.toBeNull();
-  expect(button().disabled).toBe(true);
-  expect(described(button())).toBe(said);
+  expect(() => button()).toThrow();
+  expect(button("Close")).toBeDefined();
 });
 
 it("says that other rules apply where there is no figure", async () => {
@@ -693,8 +693,8 @@ it("says a used-up count before the press where no field is a number", async () 
   await until(() => {
     expect(text()).toContain(said);
   });
-  expect(button().disabled).toBe(true);
-  expect(described(button())).toBe(said);
+  expect(() => button()).toThrow();
+  expect(button("Close")).toBeDefined();
 });
 
 it("heads a done press with the action's own line", async () => {

@@ -268,16 +268,18 @@ function SaveDialog(pending: Pending) {
       }}
       footer={
         <>
-          <button
-            type="button"
-            className={`mb-button ${deletes ? "destructive" : "primary"}`}
-            disabled={!ready || refused !== undefined}
-            onClick={(event) => {
-              if (event.detail <= 1) answer(true);
-            }}
-          >
-            {deletes ? "Delete" : "Confirm"}
-          </button>
+          {refused === undefined && (
+            <button
+              type="button"
+              className={`mb-button ${deletes ? "destructive" : "primary"}`}
+              disabled={!ready}
+              onClick={(event) => {
+                if (event.detail <= 1) answer(true);
+              }}
+            >
+              {deletes ? "Delete" : "Confirm"}
+            </button>
+          )}
           <button
             type="button"
             className="mb-button"

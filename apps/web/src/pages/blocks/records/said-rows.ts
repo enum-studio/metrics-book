@@ -31,15 +31,18 @@ export const fieldRows = (
   Object.entries(values).map(([name, value]) => {
     const type = fields.find((field) => field.name === name)?.type;
     const said = saidValue(value, type, unitOf(name));
+    const before = held?.[name];
+    // In a change, a side with nothing in it is said in one word.
     const was =
       held === undefined
         ? said
-        : held[name] == null
+        : before == null || before === ""
           ? "empty"
-          : saidValue(held[name], type, unitOf(name));
+          : saidValue(before, type, unitOf(name));
+    const now = held !== undefined && value === "" ? "empty" : said;
     return [
       spelled(sentence(name)),
-      was === said ? said : `${was} to ${said}`,
+      was === now ? said : `${was} to ${now}`,
       spelled(name),
     ] as const;
   });

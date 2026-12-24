@@ -97,7 +97,8 @@ product`, and put the rest in `summary:`.
 
 Whoever confirms an action reads what it is for: the row's name first and its key beside it,
 such as `For Purchase order 7 (7)`. The panel, our dialog for an app's page, an HTML report or
-a `custom` block, and the page Sent all say it. An action on an app's operation has it where the
+a `custom` block, and the page Sent all say it. The panel's title holds the name alone, with
+the key on the line below. An action on an app's operation has it where the
 operation names an `entity`. There is no key for it: the name is the `label:` of the entity's
 page, as `entity_label` in `mb page list --json` gives it, else the one `label:` that the tables
 with `rows: <the entity>` have. `mb check` warns where no block has one (`actions.row_unnamed`)
@@ -759,7 +760,8 @@ on it and see its key. Then `on.label` holds its key, and `on.name` what it is c
 something names these rows. Otherwise the list says "A row you can no longer see", or, where the action
 is another one now, "The action has changed since, so its row is not named", which the page puts
 as "No longer known". With `--json`, `on.unnamed` says why as `hidden`, `changed` or `unread`. No
-field holds the key. What was typed is in no list, and a handler's own sentence is there for 24
+field holds the key. The name shown on the page Sent is today's, looked up for whoever reads it;
+the key is what was sent, and the audit keeps the key alone. What was typed is in no list, and a handler's own sentence is there for 24
 hours, for whoever asked. The page is in the navigation of whoever may run an action that sends,
 or has sent something before. An administrator who may read everyone's has it as soon as the
 project has an action that sends, and with no sends of their own it opens on everyone's. Each read

@@ -33,7 +33,8 @@ import {
   windowWords,
 } from "./action-limits";
 import { type Leaving, LeavingValues } from "./leaving-row";
-import { RowName } from "./row-name";
+import { calledBy, RowName } from "./row-name";
+import { spelled } from "../../../reports/unseen";
 import {
   askedAgain,
   asksForRow,
@@ -349,6 +350,12 @@ export function ActionDrawer({
             limits.error.kind === "action_not_found"
           ? "You may not see this row, or it is not in our data yet, so nothing can be sent."
           : undefined;
+  const rowName = readByAnother ? undefined : heldRow?.name;
+  // Where the row has a name, the title holds it alone and the key stands below.
+  const keyBelow =
+    entityKey !== null && calledBy(rowName, entityKey) !== undefined
+      ? entityKey
+      : undefined;
   const values = useRef<HTMLElement>(null);
   // What is about to be confirmed, or why a press sent nothing, is in view, also
   // under many fields.
@@ -380,10 +387,7 @@ export function ActionDrawer({
   );
   const amount =
     // Nothing is spent by a lookup, so its button names no figure.
-    counted !== undefined &&
-    others.length === 0 &&
-    !reads &&
-    refused === undefined
+    counted !== undefined && others.length === 0 && !reads
       ? typed[counted.name]
       : "";
   const unit = counted && unitOf(counted.name);
@@ -563,54 +567,61 @@ export function ActionDrawer({
         {!hide && refused === undefined && action.summary !== undefined && (
           <p className="text-ink-secondary">{action.summary}</p>
         )}
-        <button
-          key="act"
-          form={formId}
-          // Over a limit it looks quiet and still sends: the api says why not.
-          className={`mb-button h-auto min-h-11 w-full py-2 whitespace-normal ${over.length > 0 ? "border-transparent bg-sunken text-ink-secondary" : deletes ? "destructive" : "primary"}`}
-          type="submit"
-          aria-describedby={
-            refused !== undefined
-              ? `${formId}-refused`
-              : over.length > 0
-                ? overId
-                : unseen
-                  ? `${formId}-row`
-                  : undefined
-          }
-          disabled={
-            asking ||
-            unread ||
-            stopped !== undefined ||
-            barred !== undefined ||
-            refused !== undefined ||
-            unseen
-          }
-          // A double click confirms nothing, and does not send again what
-          // "Change and try again" has only just brought back.
-          onClick={(event) => {
-            if (event.detail > 1) event.preventDefault();
-          }}
-        >
-          {asking
-            ? reads
-              ? "Asking"
-              : "Saving"
-            : unconfirmed !== undefined
-              ? "Delete"
-              : // The warnings of a lost answer say Save.
-                unanswered && !reads
-                ? hide
-                  ? "Hide record"
-                  : "Save"
-                : confirmed
-                  ? `Confirm ${act}`
-                  : hide
+        {refused !== undefined ? (
+          // Nothing may be sent, so there is no button for it: only the way out.
+          <button
+            key="close"
+            type="button"
+            className="mb-button h-11 w-full"
+            onClick={(event) => {
+              if (event.detail <= 1) close();
+            }}
+          >
+            Close
+          </button>
+        ) : (
+          <button
+            key="act"
+            form={formId}
+            // Over a limit it looks quiet and still sends: the api says why not.
+            className={`mb-button h-auto min-h-11 w-full py-2 whitespace-normal ${over.length > 0 ? "border-transparent bg-sunken text-ink-secondary" : deletes ? "destructive" : "primary"}`}
+            type="submit"
+            aria-describedby={
+              over.length > 0 ? overId : unseen ? `${formId}-row` : undefined
+            }
+            disabled={
+              asking ||
+              unread ||
+              stopped !== undefined ||
+              barred !== undefined ||
+              unseen
+            }
+            // A double click confirms nothing, and does not send again what
+            // "Change and try again" has only just brought back.
+            onClick={(event) => {
+              if (event.detail > 1) event.preventDefault();
+            }}
+          >
+            {asking
+              ? reads
+                ? "Asking"
+                : "Saving"
+              : unconfirmed !== undefined
+                ? "Delete"
+                : // The warnings of a lost answer say Save.
+                  unanswered && !reads
+                  ? hide
                     ? "Hide record"
-                    : record !== undefined
-                      ? "Save"
-                      : act}
-        </button>
+                    : "Save"
+                  : confirmed
+                    ? `Confirm ${act}`
+                    : hide
+                      ? "Hide record"
+                      : record !== undefined
+                        ? "Save"
+                        : act}
+          </button>
+        )}
       </div>
     ) : (
       <div key="result" className="flex w-full flex-wrap gap-2 px-1">
@@ -656,17 +667,15 @@ export function ActionDrawer({
             {entityKey !== null && (
               <>
                 {" "}
-                ·{" "}
-                <RowName
-                  name={readByAnother ? undefined : heldRow?.name}
-                  entityKey={entityKey}
-                />
+                · <RowName name={rowName} entityKey={entityKey} alone />
               </>
             )}
           </h2>
-          {services !== "" && (
+          {(keyBelow !== undefined || services !== "") && (
             <p className="text-meta break-words text-ink-secondary">
-              Goes to {services}
+              {keyBelow !== undefined && <bdi>{spelled(keyBelow)}</bdi>}
+              {keyBelow !== undefined && services !== "" && " · "}
+              {services !== "" && `Goes to ${services}`}
             </p>
           )}
         </div>
@@ -685,7 +694,6 @@ export function ActionDrawer({
     >
       {refused !== undefined && (state === undefined || reads) && (
         <p
-          id={`${formId}-refused`}
           role="status"
           className="mb-6 max-w-md font-semibold break-words last:mb-0"
         >

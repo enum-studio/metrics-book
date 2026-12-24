@@ -341,7 +341,9 @@ export const cannotRun = (
   usedUp.length > 0
     ? // A total is a person's or everyone's, so no other row would help.
       `You cannot run ${label}: ${usedUp.join("; ")}.`
-    : `You cannot run ${label}${onRow ? " on this row" : ""}.`;
+    : onRow
+      ? `You may not use ${label} on this row.`
+      : `You cannot run ${label}.`;
 
 /** The no of an action's policy, where no rule of it has words of its own. */
 export const mayNotRun = (label: string) =>
