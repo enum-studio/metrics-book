@@ -10,7 +10,8 @@ import {
   runAction,
   type Confirm,
 } from "../reports/calls";
-import { forbidden } from "../reports/host";
+import { forbidden, refusal } from "../reports/host";
+import { UNSEEN } from "../reports/unseen";
 import { appAddress } from "./address";
 import { bucket, CallRefused, type Call } from "./bridge";
 import type { ShellApp } from "./contract";
@@ -18,10 +19,6 @@ import type { ShellApp } from "./contract";
 /** The longest title and notice the shell draws; more is cut. */
 export const MAX_TITLE = 120;
 export const MAX_NOTICE = 200;
-
-/** Marks that turn the direction of the text around them, or draw nothing. */
-const UNSEEN =
-  /[\p{Cc}\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]+/gu;
 
 /**
  * A string of the app's as one line of plain text. React draws it as text, so
@@ -161,6 +158,52 @@ async function followed(
   return { id, action: line.action, status: line.status };
 }
 
+/**
+ * Refuses to send where the person on this screen is no longer the one signed
+ * in. A dialog can stand open while another tab signs in as someone else, and
+ * the post would be theirs.
+ */
+async function stillSignedIn(judge: (answer: Response) => void) {
+  try {
+    await answered(
+      api.GET("/api/v1/me", { signal: standing }).then((answer) => {
+        judge(answer.response);
+        return answer;
+      }),
+    );
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    throw new CallRefused(error.kind, error.message);
+  }
+}
+
+/** All the app is told of the api's refusal, beside its code. */
+const NOT_CONFIRMED =
+  "Metrics Book did not confirm this action. The person reads why on the screen.";
+
+/**
+ * The api's refusal of an action, split: its sentence can name a limit of the
+ * person's own, so the shell shows it to them, and the app gets the code.
+ */
+const toPerson =
+  (show: (message: string) => void) =>
+  async <T>(call: Promise<T>): Promise<T> => {
+    let said: string | undefined;
+    try {
+      return await refusal(
+        call.catch((error: unknown) => {
+          if (error instanceof ApiError) said = error.message;
+          throw error;
+        }),
+      );
+    } catch (error) {
+      if (said === undefined) throw error;
+      show(said);
+      const code = (error as { code: string }).code;
+      throw new CallRefused(code, NOT_CONFIRMED);
+    }
+  };
+
 const notYet: Call = () => {
   throw new CallRefused(
     "not_available",
@@ -186,6 +229,7 @@ export function appCalls({
   token,
   confirm = () => Promise.resolve(false),
   onSent = () => undefined,
+  onRefused = () => undefined,
 }: {
   app: Pick<
     ShellApp,
@@ -208,6 +252,8 @@ export function appCalls({
   confirm?: Confirm;
   /** A send was queued. */
   onSent?: (send: AppSend) => void;
+  /** The api refused an action: its own sentence, for the person alone. */
+  onRefused?: (label: string, message: string) => void;
 }): Readonly<Record<string, Call>> {
   const openPage = pageOpener(
     undefined,
@@ -232,7 +278,10 @@ export function appCalls({
   const mayFollow = bucket(5, 0.2);
   const mine = answeredFor(person);
   const asks: Confirm = async (save, signal) => {
-    if (await confirm(save, signal)) return true;
+    if (await confirm(save, signal)) {
+      await stillSignedIn(mine);
+      return true;
+    }
     throw new CallRefused(
       "cancelled",
       "The person closed the dialog. Nothing was sent.",
@@ -326,6 +375,9 @@ export function appCalls({
         asks,
         () => forbidden("This action is not listed for this app"),
         arrived,
+        toPerson((message) => {
+          onRefused(action.label, message);
+        }),
       );
       const id = answer.send_id;
       // A record write is done; a send is still on its way.

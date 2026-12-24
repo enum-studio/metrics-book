@@ -195,9 +195,11 @@ function OpenApp({
   // An app's page is not reviewed in this project's git, so each action asks.
   const { confirm, dialog } = useActionConfirm(
     app.actions.map((action) => ({ ...action, confirm: true })),
+    app.label,
   );
   const { watch, watched } = useSendWatch();
   const [sent, setSent] = useState<AppSend>();
+  const [refused, setRefused] = useState<Refused>();
 
   // Another declaration, or other permissions: the frame is thrown away and
   // loaded again (its key), and the person is told, with what it cost them.
@@ -273,6 +275,9 @@ function OpenApp({
                 watch(send.id);
                 setSent(send);
               }}
+              onRefused={(label, message) => {
+                setRefused({ label, message });
+              }}
               onPath={(next) => {
                 const { location } = router.history;
                 const written = location.pathname + location.search;
@@ -330,6 +335,14 @@ function OpenApp({
       </div>
       {dialog}
       {watched}
+      {refused && (
+        <RefusedPanel
+          refused={refused}
+          close={() => {
+            setRefused(undefined);
+          }}
+        />
+      )}
       {sent && (
         <SentPanel
           key={sent.id}
@@ -348,6 +361,40 @@ function OpenApp({
         }}
       />
     </Sheet>
+  );
+}
+
+type Refused = { label: string; message: string };
+
+/** The api's own words on an action it refused, which the app is not told. */
+function RefusedPanel({
+  refused: { label, message },
+  close,
+}: {
+  refused: Refused;
+  close: () => void;
+}) {
+  return (
+    <SideSheet
+      label={label}
+      heading={
+        <h2 className="text-heading font-semibold break-words text-ink">
+          {label}
+        </h2>
+      }
+      opener={null}
+      onClose={close}
+      width="sm:max-w-md"
+      footer={
+        <button type="button" className="mb-button w-full" onClick={close}>
+          Close
+        </button>
+      }
+    >
+      <p role="alert" className="break-words text-ink">
+        <bdi>{message}</bdi>
+      </p>
+    </SideSheet>
   );
 }
 

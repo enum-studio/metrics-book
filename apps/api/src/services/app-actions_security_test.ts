@@ -28,6 +28,7 @@ import { createApp } from "../app.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createActionReleases } from "./action-release.js";
 import { createActionService } from "./actions.js";
+import { shellApp } from "./apps.js";
 import { deliveryDeclaration } from "./delivery-configuration.js";
 import { createRecordStore } from "./record-store.js";
 import { mayRunEach } from "./visibility.js";
@@ -446,4 +447,33 @@ it("a sent line names the app and the key to who may still run it, and opens", a
   expect(after).toMatchObject({ opens: false });
   expect(JSON.stringify(after)).not.toContain("PO-1042");
   expect((await status()).status).toBe(404);
+});
+
+it("tells the shell the app an action is sent to, so its dialog can name it", () => {
+  const app = {
+    name: "stockroom",
+    label: "Stockroom",
+    origin: "https://stockroom.example.com",
+    owner: "ops@example.com",
+    contract: "1",
+    screens: {},
+    permissions: {},
+    actions: ["approve_order", "add_note"],
+  };
+  const shown = shellApp(
+    { app, held: [] },
+    { id: "p-1", attributes: {} } as unknown as Principal,
+    new Set(),
+    new Map<string, { label: string; target?: object }>([
+      ["approve_order", approve],
+      [
+        "add_note",
+        { label: "Add a note", target: { records: "product_note" } },
+      ],
+    ]),
+  );
+  expect(shown.actions).toEqual([
+    { name: "approve_order", label: "Approve order", to: "Purchasing" },
+    { name: "add_note", label: "Add a note" },
+  ]);
 });

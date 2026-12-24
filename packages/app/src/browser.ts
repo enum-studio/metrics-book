@@ -140,7 +140,8 @@ export type ReadAnswer = {
  *
  * `action` also: `cancelled` (the person closed the dialog), and `forbidden`,
  * `unauthenticated`, `query_failed`, `internal_server_error` and
- * `connection_failed`, with the message of what refused it. `forbidden` also
+ * `connection_failed`. Where the API refused it, the message is one fixed
+ * sentence: the person reads the API's own on the screen. `forbidden` also
  * covers an action that is not listed and a call without the person's press.
  *
  * `sent` also: `not_found` (no send of this person's for an action of this app)

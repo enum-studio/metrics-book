@@ -228,13 +228,20 @@ export function shellApp(
   principal: Principal,
   visible: ReadonlySet<string>,
   /** The project's actions this person may run now, by name. */
-  runnable: ReadonlyMap<string, { label: string }>,
+  runnable: ReadonlyMap<string, { label: string; target?: object }>,
 ) {
   const { app, held } = opened;
   const pages = (app.links ?? []).filter((path) => visible.has(path));
   const actions = (app.actions ?? []).flatMap((name) => {
     const found = runnable.get(name);
-    return found === undefined ? [] : [{ name, label: found.label }];
+    if (found === undefined) return [];
+    // The app an action is sent to, so the shell's dialog can name it.
+    const { target } = found;
+    const to =
+      target !== undefined && "app" in target && "label" in target
+        ? String(target.label)
+        : undefined;
+    return [{ name, label: found.label, ...(to !== undefined && { to }) }];
   });
   return {
     name: app.name,

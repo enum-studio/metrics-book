@@ -133,6 +133,8 @@ export type FrameEvents = {
   confirm: Confirm;
   /** The app queued a send. */
   onSent: (send: AppSend) => void;
+  /** The api refused an action of the app's, in words for the person. */
+  onRefused: (label: string, message: string) => void;
 };
 
 /** What one frame's port answers, as whoever opens the frame builds it. */
@@ -315,6 +317,9 @@ export function AppFrame({
         confirm: (save, signal) => tell().confirm(save, signal),
         onSent: (sent) => {
           tell().onSent(sent);
+        },
+        onRefused: (label, message) => {
+          tell().onRefused(label, message);
         },
         token: tokenCall({
           name: app.name,

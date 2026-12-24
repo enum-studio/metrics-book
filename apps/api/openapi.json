@@ -60409,6 +60409,9 @@
                                 },
                                 "name": {
                                   "type": "string"
+                                },
+                                "to": {
+                                  "type": "string"
                                 }
                               },
                               "required": ["name", "label"],

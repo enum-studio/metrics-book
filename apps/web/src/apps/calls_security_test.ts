@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api/client";
 import { appCalls, MAX_NOTICE, MAX_TITLE, plainText } from "./calls";
 import { tokenCall } from "./token";
+import { spelled } from "../reports/unseen";
 
 const signal = new AbortController().signal;
 let pressed = false;
@@ -45,6 +46,7 @@ function calls({ arrived = true } = {}) {
     onUnsaved: vi.fn(),
     onNotice: vi.fn(),
     onSent: vi.fn(),
+    onRefused: vi.fn(),
     confirm: vi.fn(() => Promise.resolve(true)),
   };
   const made = appCalls({
@@ -72,6 +74,15 @@ function calls({ arrived = true } = {}) {
 }
 
 const refused = (code: string) => expect.objectContaining({ code }) as Error;
+
+/** What `GET /api/v1/me` answers before a confirmed action is posted. */
+const signedInAs = (person: string) =>
+  vi.spyOn(api, "GET").mockResolvedValue({
+    data: { id: person },
+    response: new Response(null, {
+      headers: { "x-answered-for": `person:${person}:v1` },
+    }),
+  } as never);
 
 it("keeps a text of the app's to one bounded line that cannot turn the words around it", () => {
   expect(plainText("  Order\n\t1042 ", 50)).toBe("Order 1042");
@@ -180,6 +191,7 @@ const receive = { name: "receive_order", key: "PO-1042" };
 
 it("runs a listed action only on a press and after the shell's dialog", async () => {
   const post = queued();
+  signedInAs("p-1");
   const { run, confirm, onSent } = calls();
   await expect(run("actions")).resolves.toEqual([
     { name: "receive_order", label: "Receive order" },
@@ -236,7 +248,43 @@ it("sends nothing when the person closes the dialog, and says so", async () => {
   expect(onSent).not.toHaveBeenCalled();
 });
 
+it("sends nothing where another person signed in while the dialog stood open", async () => {
+  const post = queued();
+  const get = signedInAs("p-2");
+  const { run, confirm, onSent } = calls();
+  await expect(run("action", receive)).rejects.toEqual(refused("app_changed"));
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(get.mock.calls[0]?.[0]).toBe("/api/v1/me");
+  expect(post).not.toHaveBeenCalled();
+  expect(onSent).not.toHaveBeenCalled();
+});
+
+it("shows the api's refusal to the person, and tells the app its code alone", async () => {
+  signedInAs("p-1");
+  const said = "Refused: your limit is 500 a day";
+  vi.spyOn(api, "POST").mockRejectedValue(
+    new ApiError(403, "actions.refused", said),
+  );
+  const { run, onRefused } = calls();
+  const error = await run("action", receive).then(
+    () => undefined,
+    (thrown: unknown) => thrown as { code: string; message: string },
+  );
+  expect(error?.message).toBe(
+    "Metrics Book did not confirm this action. The person reads why on the screen.",
+  );
+  expect(typeof error?.code).toBe("string");
+  expect(onRefused).toHaveBeenCalledWith("Receive order", said);
+});
+
+it("writes out the marks that would hide or reorder what a person confirms", () => {
+  expect(spelled("a\u202eb\u200bc\u0000")).toBe("a<U+202E>b<U+200B>c<U+0000>");
+  expect(spelled("one\ntwo")).toBe("one<U+000A>two");
+  expect(spelled("one\ntwo", true)).toBe("one\ntwo");
+});
+
 it("says a record write is done", async () => {
+  signedInAs("p-1");
   vi.spyOn(api, "POST").mockResolvedValue({
     data: { status: "done", record: { id: "r1", version: 1 } },
     response: new Response(null),

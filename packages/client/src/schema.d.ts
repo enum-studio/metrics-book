@@ -31742,6 +31742,7 @@ export interface operations {
               actions: {
                 label: string;
                 name: string;
+                to?: string;
               }[];
               label: string;
               labels: {
