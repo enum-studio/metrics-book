@@ -163,6 +163,31 @@
     border-radius: var(--radius-none);
   }
 
+  /* The day its changes run to takes one slim line under the map, which takes
+     the rest, so the page still does not scroll. */
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]:has(> .city):has(
+      > :is([data-change-until], [data-nothing-complete])
+    ) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]:has(> .city):has(
+      > :is([data-change-until], [data-nothing-complete])
+    )
+    > .city:not([data-fills-screen]) {
+    flex: 1 1 0;
+    min-block-size: 0;
+  }
+
   /* What stands in the block's place: its loading line, a refusal, the plain
      map where a browser cannot draw streets. */
   .fill-page
@@ -179,6 +204,18 @@
     > .block-titled
     > :not(iframe, dialog, .city) {
     margin: var(--space-4) var(--sheet-pad-x);
+  }
+
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]:has(> .city):has(
+      > :is([data-change-until], [data-nothing-complete])
+    )
+    > :is([data-change-until], [data-nothing-complete]) {
+    flex: none;
+    margin: var(--space-1) var(--sheet-pad-x);
   }
 
   /* On a phone the buttons share the title's line while both fit, else they
