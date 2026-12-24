@@ -170,6 +170,21 @@ const page: Page = {
   },
 };
 
+/** Whether the reader is a guest of an open demo, as this server last said. */
+let guest = false;
+/** What Metrics Book refuses of an action it has told the reader itself. */
+const TOLD = /^(?:actions\.|action_|demo_)/u;
+
+/** While a guest's order is on its way this screen says so, and nothing on it changes the order. */
+function underWay() {
+  for (const each of screen.querySelectorAll<HTMLInputElement>(
+    "button, input, select, textarea",
+  ))
+    each.disabled = true;
+  const badge = screen.querySelector(".mb-status");
+  if (badge) badge.textContent = "Sending";
+}
+
 /** Where a send ends up. */
 async function followed(id: string) {
   for (let asked = 0; asked < FOLLOW_TIMES; asked += 1) {
@@ -191,22 +206,40 @@ function act(
   action: string,
   order: Shown,
   fields: Record<string, string | number> | undefined,
-  said: { done: string; failed: () => string; unknown: () => string },
+  said: {
+    done: string;
+    /** The same on this screen, for a guest: Metrics Book shows them no panel. */
+    here?: string;
+    failed: () => string;
+    unknown: () => string;
+  },
 ) {
   button.disabled = true;
   const path = `/orders/${order.id}`;
   mb.action(action, { key: order.id, ...(fields && { fields }) })
-    .then((ran) => (ran.id === undefined ? ran.status : followed(ran.id)))
+    .then((ran) => {
+      if (ran.id === undefined) return ran.status;
+      if (guest) underWay();
+      return followed(ran.id);
+    })
     .then(async (came) => {
+      // They went on to another screen meanwhile: it shows where the order is.
+      if (guest && shown !== path && shown !== "/orders/new")
+        return draw(shown);
       // Read again first: the order may be why it failed.
       await draw(path);
+      if (came === "done" && guest && said.here)
+        return void (status.textContent = said.here);
       if (came === "done") return mb.notice(said.done);
       status.textContent = came === "failed" ? said.failed() : said.unknown();
     })
     .catch(async (error: unknown) => {
       await draw(path);
       // Closing the dialog is the person's own answer.
-      if (!(error instanceof CallRefused && error.code === "cancelled"))
+      if (!(
+        error instanceof CallRefused &&
+        (error.code === "cancelled" || (guest && TOLD.test(error.code)))
+      ))
         status.textContent = words(error);
     });
 }
@@ -232,11 +265,12 @@ const send = (order: Shown, button: HTMLButtonElement) =>
   // What the person reads and confirms. The server checks it against the draft.
   act(button, SEND, order, sendFields(order), {
     done: `${order.id} is sent to ${order.supplier.name}`,
+    here: `Sent to ${order.supplier.name}`,
     failed: () => notSent(order),
     unknown: () =>
       read?.id === order.id && read.state !== "draft"
         ? `${order.id} is sent.`
-        : `It is not known whether ${order.id} was sent. Look under Sent in Metrics Book.`,
+        : `It is not known whether ${order.id} was sent. Look ${guest ? "at the order" : "under Sent in Metrics Book"}.`,
   });
 
 let shown = location.pathname;
@@ -249,6 +283,10 @@ let read: Shown | undefined;
 let drawn = "";
 /** Saves the draft on the screen. */
 let leave: (() => Promise<unknown>) | undefined;
+
+/** A guest does only what is open to guests, which their list of actions says. */
+const offered = async (action: string) =>
+  !guest || (await mb.actions()).some(({ name }) => name === action);
 
 /** A sample never moves, so nobody asks after it again and again. */
 const moving = (order: Shown) =>
@@ -270,27 +308,27 @@ async function draw(path: string, quiet = false) {
     page.mayEdit = await mb.can("edit_orders");
     let watch: boolean;
     if (id === undefined) {
-      const { orders, guest } = await ask<{ orders: Shown[]; guest?: Guest }>(
+      const answer = await ask<{ orders: Shown[]; guest?: Guest }>(
         "/api/orders",
       );
+      const { orders } = answer;
       if (mine !== turn) return;
       // Drawn again only when something is new, so the keyboard keeps its place.
       if (!quiet || drawn !== JSON.stringify(orders))
-        drawList(page, screen, orders, guest);
+        drawList(page, screen, orders, answer.guest);
       drawn = JSON.stringify(orders);
       watch = orders.some(moving);
     } else {
-      const order =
+      const answer =
         id === "new"
           ? undefined
-          : (await ask<{ order: Shown }>(`/api/orders/${id}`)).order;
+          : await ask<{ order: Shown; guest?: true }>(`/api/orders/${id}`);
+      const order = answer?.order;
       read = order;
       if (order === undefined || order.state === "draft") {
         const catalog = await ask<Catalog>("/api/catalog");
-        // A guest sends only where the action is open to guests too.
-        const sends =
-          !catalog.guest ||
-          (await mb.actions()).some(({ name }) => name === SEND);
+        ({ guest } = catalog);
+        const sends = await offered(SEND);
         if (mine !== turn) return;
         leave = drawDraft(
           page,
@@ -301,9 +339,14 @@ async function draw(path: string, quiet = false) {
         );
         watch = false;
       } else {
+        guest = answer?.guest === true;
+        const receives = await offered(RECEIVE);
         if (mine !== turn) return;
-        if (!quiet || drawn !== JSON.stringify(order))
-          drawOrder(page, screen, order, receive(order));
+        if (!quiet || drawn !== JSON.stringify(order)) {
+          // What was said is of the order as it was.
+          status.textContent = "";
+          drawOrder(page, screen, order, receives ? receive(order) : undefined);
+        }
         drawn = JSON.stringify(order);
         watch = moving(order);
       }

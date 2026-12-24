@@ -16310,7 +16310,8 @@ sign-in. It says that they are a guest, and nothing about a person.
 - **Where it can happen.** Only with `ALLOW_ANONYMOUS_ACCESS=1`, `access/anonymous.yml` and a
   permission that says `guests: true`. Without all three the token route, the screens, the
   shell and the page's policy answer as before. `mb check` and `mb build` refuse the word
-  without the file, and the file lets the project hold the shipped Orders app and no other.
+  without the file, and the file lets the project hold the shipped Orders app with its one action
+  and no other. The key its calls are signed with is the one secret such a project may name.
 - **Who decides.** Cerbos, asked for the shared visitor with the policy version `guest`. Only
   the demo's sample has policies of that version, and both name that one app. No policy is a no.
 - **What a guest's id is worth.** It tells two visitors apart and proves nothing else. It is a
@@ -16354,11 +16355,12 @@ sign-in. It says that they are a guest, and nothing about a person.
   a token that would be signed counts: a request with the wrong person, origin or app uses up none.
   Refusals get as many audit rows a minute as there are tokens, and no more: 1,200 rows in all.
 - **In the app.** The starter keeps a guest's orders in memory for that id alone, and another's
-  order is not there in any route or operation. It takes no text, three drafts a guest, 30 changes
-  a minute a guest and 600 in all, and counts only a change that is made. It keeps 6,000 orders.
+  order is not there in any route or operation. It takes no text, three drafts and ten sent orders
+  a guest, 30 changes a minute a guest and 600 in all, and counts only a change that is made. It keeps 6,000 orders.
   When it is full the order left alone the longest goes, and nobody is refused. At 600 changes a
   minute that takes ten minutes, and never under eight, so what a visitor saved in that time is
-  safe. Its demo start has the pretend supplier alone.
+  safe. An order is sent by the signed call alone, whose fields have to be the draft's. Its demo start
+  has the pretend supplier alone, in the same process and on loopback, so no order can leave it.
 - **Memory of the app's server.** It checks the token before it reads a body. The demo start takes
   50 connections, 16 KiB a request, three seconds for the headers and five for the whole request,
   in a container of 256 MiB.

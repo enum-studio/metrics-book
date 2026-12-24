@@ -65,13 +65,16 @@ When visitors see "Demo temporarily busy", check `df`, and let `stack/dev/test-v
 
 ## The Orders app
 
-The sample may hold one app that a visitor opens as a guest and drafts orders in
+The sample may hold one app that a visitor opens as a guest, where they draft orders and send them to a pretend supplier
 ([why](../decisions/auth.md#give-a-visitor-of-the-demo-an-id-of-their-own-in-an-app)).
 `stack/dev/demo.sh` does not start it yet, so the live demo has none. It needs:
 
 - `add_demo_app` of `metrics_book.demo_app` on the project, after the sample is installed.
+- A value for `CONNECTION__APP_STARTER__SIGNING_KEY`, which that writes in `secrets.yml`. The jobs
+  service has it, and the app has the same one as `METRICS_BOOK_SIGNING_KEY`. Without it an order is
+  not sent.
 - The image of `stack/dev/demo_orders.Dockerfile`, on an origin of its own over `https`, with
-  `METRICS_BOOK_URL` and `APP_ORIGIN`. It needs no secret and no volume. Run it with a read-only
+  `METRICS_BOOK_URL`, `APP_ORIGIN` and `METRICS_BOOK_SIGNING_KEY`. It needs no volume. Run it with a read-only
   file system, no capabilities, a memory limit of 256 MiB and one copy: its orders are in its
   memory. It takes 50 connections, 16 KiB a request and five seconds to send one.
 - `APP_ORIGINS` on the api with that origin.

@@ -698,14 +698,16 @@ issue; this change does not claim to make the instance flood resistant.
 
 ## Give a visitor of the demo an id of their own in an app
 
-A visitor of the open demo may try one app, Orders, and see only the orders they made.
+A visitor of the open demo may try one app, Orders, send an order to a pretend supplier, and see
+only the orders they made.
 So an app needs to tell two visitors apart, which the one shared `anonymous` principal
 does not. Nothing else needs it, so only the app's token says it.
 
 - **A permission says it is open:** `guests: true` in `apps/<name>.yml`. `mb check` and
   `mb build` refuse it without `access/anonymous.yml`, and that file holds a project to the
-  shipped sample. The sample may add the Orders app, its sidebar entry and its two policies,
-  byte for byte (`metrics_book/demo_app.py`), and no other app, action or guest policy.
+  shipped sample. The sample may add the Orders app, its one action, its sidebar entry and its two
+  policies, byte for byte (`metrics_book/demo_app.py`), and no other app, action or guest policy.
+  `secrets.yml` may then name the key the app's calls are signed with, and nothing else.
 - **Both switches still have to be on.** Without `ALLOW_ANONYMOUS_ACCESS=1` and
   `access/anonymous.yml` the api knows no guest app, and each route answers as it did.
 - **Cerbos decides, by policies of the version `guest`.** The api asks `open` and `hold`

@@ -384,11 +384,17 @@ What it means for an app:
   it, since everybody who copies the starter would get its files.
 - **A guest types no text.** The note is refused, so nobody can leave words for another reader
   or in a log.
+- **A guest's order is sent as a person's is:** the shell's dialog, the queue and one signed call.
+  No faked answer on the screen, and no second way in. The app holds a guest to ten sent orders, on
+  top of the five a day of Metrics Book, since it cannot see that count.
+- **The app's page tells a guest where the order is,** and no panel of the shell's does. The panel
+  points to Sent, which a guest has none of, and two that ask after one send use up what the demo
+  lets a visitor ask. What the api refuses the shell still shows, as for a person.
 - **An open demo has the pretend supplier alone.** `src/demo.ts` starts it in the same process and
   refuses a `SUPPLIER_URL`, so no setting can turn a stranger's order into a real one.
 
-Stops being right when a guest may send an order: the starter then needs a limit for each
-guest's sent orders, and the shell an action that is open to guests.
+Stops being right when a second action takes guests: the caps count sends of any action, and their
+words on the screen say orders.
 
 ## Left for a later step
 

@@ -336,7 +336,7 @@ it("keeps the supplier's words when it refuses, and sends nothing", async () => 
     }),
   );
   expect(answer.status).toBe(409);
-  const words = "We cannot deliver more than 1,000 of one product";
+  const words = "We cannot deliver more than 1,000 of one product.";
   expect(await answer.json()).toEqual({ message: words });
   expect(await seen("PO-1052")).toMatchObject({
     state: "draft",
@@ -809,6 +809,10 @@ const [ONE, OTHER] = [
   "3f0e6f43-1f3f-4a57-9d2c-0d7a3c1d5b11",
   "8c2f4a86-6f55-4c1e-8c0e-5a1f2f7f3c22",
 ];
+/** Who a call is from, as Metrics Book signs it of a guest. */
+const byGuest = (id: string) => ({
+  person: { id: `guest:${id}`, name: "Guest", guest: true, attributes: {} },
+});
 const FULL = "You have 3 drafts. Delete one first.";
 const BUSY = "The demo is busy. Try again in a moment.";
 type Listed = {
@@ -858,20 +862,25 @@ it("keeps a guest's order from everybody else, on every route and in both operat
     amount: 190,
   };
   for (const [at, operation] of ["send_order", "receive_order"].entries())
-    for (const person of [`guest:${OTHER}`, "person-1", "guest:", "guest"])
+    for (const from of [
+      byGuest(OTHER),
+      byGuest(""),
+      { person: { id: "person-1", attributes: {} } },
+      { person: { id: "guest", attributes: {} } },
+    ])
       expect(
         (
           await app(
             call(
               id,
-              `other-${String(at)}-${person}`,
-              { person: { id: person, attributes: {} } },
+              `other-${String(at)}-${from.person.id}`,
+              from,
               operation,
               fields,
             ),
           )
         ).status,
-        `${operation} ${person}`,
+        `${operation} ${from.person.id}`,
       ).toBe(404);
   // Nothing of it leaves for a page or the warehouse either.
   const feed = await app(
@@ -929,7 +938,7 @@ it("shows a guest the first orders to look at, whatever your people did", async 
           call(
             "PO-1042",
             `sample-${operation}`,
-            { person: { id: `guest:${ONE}`, attributes: {} } },
+            byGuest(ONE),
             operation,
             CONFIRMED,
           ),
@@ -1022,16 +1031,8 @@ it("takes 30 changes a minute of one guest, and 600 of all of them", async () =>
     return answers;
   };
   const operation = async (key: string, id: string) =>
-    (
-      await app(
-        call(
-          key,
-          `limit-${key}-${id}`,
-          { person: { id: `guest:${id}`, attributes: {} } },
-          "receive_order",
-        ),
-      )
-    ).status;
+    (await app(call(key, `limit-${key}-${id}`, byGuest(id), "receive_order")))
+      .status;
   await changes(ONE, 1);
   const { id, version } = latest.get(ONE)!;
   /** Changes that are refused for what they ask. */
@@ -1094,6 +1095,104 @@ it("ends a guest's orders after a day, or when the server starts again", async (
   expect(next.id).not.toBe(id);
   app = start();
   expect((await ask(`/api/orders/${next.id}`, guest(ONE))).status).toBe(404);
+});
+
+/** What a guest confirms of DRAFT, or of it as `fields` says it has become. */
+const sendOf = (key: string, id: string, by = ONE, fields: object = {}) =>
+  app(
+    call(key, id, byGuest(by), "send_order", {
+      supplier: "Nordic Knit",
+      products: "2 Aske Merino Vest",
+      wanted_by: "2027-02-01",
+      amount: 190,
+      ...fields,
+    }),
+  );
+
+it("sends a guest's order once Metrics Book calls, and follows it for them alone", async () => {
+  open();
+  const { id } = await drafted(guest(ONE));
+  // The words that were confirmed have to be the draft's.
+  expect((await sendOf(id, "one", ONE, { amount: 1 })).status).toBe(409);
+  expect((await sendOf(id, "two", OTHER)).status).toBe(404);
+  expect((await sendOf(id, "three")).status).toBe(200);
+  // The same call again orders nothing, and another finds it sent.
+  expect((await sendOf(id, "three")).status).toBe(200);
+  expect((await sendOf(id, "four")).status).toBe(409);
+  const mine = async () =>
+    (await (await ask(`/api/orders/${id}`, guest(ONE))).json()) as {
+      order: Seen & { events: object[] };
+      guest?: true;
+    };
+  const sent = await mine();
+  expect(sent.guest).toBe(true);
+  // Nobody is named on it.
+  expect(sent.order.events).toEqual([
+    { what: "sent", at: new Date(clock).toISOString() },
+  ]);
+  expect(sent.order.state).toBe("sent");
+  clock += 10_000;
+  expect((await mine()).order.state).toBe("confirmed");
+  clock += 30_000;
+  expect((await mine()).order.state).toBe("on_its_way");
+  expect((await ask(`/api/orders/${id}`, guest(OTHER))).status).toBe(404);
+  expect(
+    (await listed(holding("see_orders"))).orders.map((each) => each.id),
+  ).not.toContain(id);
+});
+
+it("keeps a guest's draft and the supplier's words when it refuses", async () => {
+  open();
+  const { id, version } = await drafted(guest(ONE));
+  const lines = [{ product: "aske_vest", units: 1001 }];
+  await change(
+    "PUT",
+    `/api/orders/${id}`,
+    { ...DRAFT, version, lines },
+    guest(ONE),
+  );
+  const refused = await sendOf(id, "one", ONE, {
+    products: "1001 Aske Merino Vest",
+    amount: 95095,
+  });
+  const words = "We cannot deliver more than 1,000 of one product.";
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toEqual({ message: words });
+  const { order } = (await (
+    await ask(`/api/orders/${id}`, guest(ONE))
+  ).json()) as { order: Seen };
+  expect(order).toMatchObject({ state: "draft", problem: words });
+});
+
+it("takes ten sent orders of one guest, beside the three drafts", async () => {
+  open();
+  for (let at = 0; at < 10; at += 1) {
+    clock += 60_000;
+    const { id } = await drafted(guest(ONE));
+    expect((await sendOf(id, `sent-${String(at)}`)).status).toBe(200);
+  }
+  const { id } = await drafted(guest(ONE));
+  expect((await sendOf(id, "one-more")).status).toBe(429);
+  const { order } = (await (
+    await ask(`/api/orders/${id}`, guest(ONE))
+  ).json()) as { order: Seen };
+  expect(order.state).toBe("draft");
+  await drafted(guest(ONE));
+  await drafted(guest(ONE));
+  // Another guest's are their own.
+  const other = await drafted(guest(OTHER));
+  expect((await sendOf(other.id, "other", OTHER)).status).toBe(200);
+});
+
+it("takes a guest's call only where guests are let in, and only as one", async () => {
+  const wrong = [
+    { person: { id: `guest:${ONE}`, attributes: {} } },
+    { person: { id: "person-1", guest: true, attributes: {} } },
+  ];
+  expect((await app(call("PO-1042", "closed", byGuest(ONE)))).status).toBe(400);
+  open();
+  for (const from of wrong)
+    expect((await app(call("PO-1042", "wrong", from))).status).toBe(400);
 });
 
 it("takes no text a guest typed", async () => {

@@ -20,6 +20,14 @@ permissions:
     writes: true
     guests: true
 
+# What a guest may send, and nothing beside it: receiving is not among them.
+operations:
+  send_order:
+    path: /metrics-book/operations/send_order
+    object: purchase_order
+    permission: edit_orders
+actions: [app_starter_send_order]
+
 screens:
   orders:
     { label: Orders, path: /orders, icon: package, permission: see_orders }

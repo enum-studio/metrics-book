@@ -16,6 +16,7 @@ from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.dbt_packages import pinned_lock
 from metrics_book.demo_app import APP as DEMO_APP
+from metrics_book.demo_app import SIGNING_SECRET as DEMO_APP_SECRET
 from metrics_book.demo_app import WHOLE as DEMO_APP_FILES
 from metrics_book.demo_app import demo_app_files, with_demo_app
 from metrics_book.init import COPIED, FOLDERS, MODEL_READMES, access_files
@@ -284,7 +285,8 @@ def check_root(root: Path) -> list[dict[str, object]]:
                     "anonymous_not_sample_project",
                     relative,
                     "missing",
-                    "The demo's app must be whole: its file and both of its policies",
+                    "The demo's app must be whole: its file, its action and both of "
+                    "its policies",
                     "Restore the file as mb ships it, or remove the app, its sidebar "
                     "entry and its policies.",
                 )
@@ -477,7 +479,10 @@ def check_root(root: Path) -> list[dict[str, object]]:
                 "Fix the secrets manifest.",
             )
             return findings
-        # A name cannot prove a provider is free. Demo projects declare no keys.
+        # What signs the calls to the demo's own app pays for nothing.
+        if (root / f"apps/{DEMO_APP}.yml").is_file():
+            names = [name for name in names if name != DEMO_APP_SECRET]
+        # A name cannot prove a provider is free. Demo projects declare no other keys.
         if names:
             refuse(
                 "anonymous_paid_key",

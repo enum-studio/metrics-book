@@ -65,17 +65,18 @@ When the time is up, or sending does not get through, ask the supplier. Under **
 
 ## Guests of an open demo
 
-The public demo of Metrics Book has no sign-in. There a visitor opens this app as a guest and drafts orders that nobody else sees. An app for your own people has no guests: `npm run dev` and `npm start` refuse them, and `mb check` refuses `guests: true` in your project. Take `src/guests.ts`, `src/demo.ts` and their lines in `src/app.ts` away, or leave them.
+The public demo of Metrics Book has no sign-in. There a visitor opens this app as a guest, drafts orders that nobody else sees and sends them to the pretend supplier. An app for your own people has no guests: `npm run dev` and `npm start` refuse them, and `mb check` refuses `guests: true` in your project. Take `src/guests.ts`, `src/demo.ts` and their lines in `src/app.ts` away, or leave them.
 
 `person` gives a guest as a person with `guest: true`, no address and an id that lasts a day. From there:
 
 - **Each guest has their own orders.** `ordersOf(who.id)` in `src/app.ts` gives a guest theirs and your people the shared ones. Another guest's order answers 404 in every route and both operations.
+- **An order is sent by the signed call alone,** as a person's is. Metrics Book calls `send_order` with `guest: true` on the person, and `operations` takes that because `src/app.ts` passes `guests`. The page says "Sending" until it has ended, since Metrics Book shows a guest no panel. A guest is offered no action that is not open to guests, so nobody receives an order there.
 - **They are kept in memory,** for a day at most, and no longer than the server runs.
 - **The sent orders of the first start are there to look at.** Nobody changes them, and a guest does not see what your people did.
 - **A guest types no text.** The note is not on their screen, and the server refuses one.
-- **There are limits.** Three drafts a guest and 6,000 orders in all, 30 changes a minute a guest and 600 in all. Over the 6,000 the order left alone the longest goes, and nobody is refused. Only a change that is made counts. The limits are at the top of `src/guests.ts`.
+- **There are limits.** Three drafts and ten sent orders a guest, 6,000 orders in all, 30 changes a minute a guest and 600 in all. Over the 6,000 the order left alone the longest goes, and nobody is refused. Only a change that is made counts. The limits are at the top of `src/guests.ts`.
 
-`node src/demo.ts` starts the app for an open demo, with `METRICS_BOOK_URL` and `APP_ORIGIN`. It runs the pretend supplier in the same process and does not start where `SUPPLIER_URL` is set, so nobody can order anything real. It takes 50 connections, 16 KiB a request and five seconds to send one.
+`node src/demo.ts` starts the app for an open demo, with `METRICS_BOOK_URL`, `APP_ORIGIN` and `METRICS_BOOK_SIGNING_KEY`. It runs the pretend supplier in the same process and does not start where `SUPPLIER_URL` is set, so nobody can order anything real. It takes 50 connections, 16 KiB a request and five seconds to send one.
 
 ## Get the package
 
