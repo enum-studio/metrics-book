@@ -23,6 +23,7 @@ from urllib.parse import urlencode
 from metrics_book.handlers.confine import confine
 from metrics_book.handlers.modules import ALLOWED, INTERNAL, importable
 from metrics_book.handlers.protocol import (
+    MAX_STATE_BYTES,
     HandlerGoneError,
     read_blocking,
     write_blocking,
@@ -38,14 +39,7 @@ class HandlerError(Exception):
 
 # What the specs name and this process does not do yet, with what to do instead.
 # Only words: nothing here gives a handler anything.
-_NO_WAIT = (
-    "A run does not wait and come back: wait with time.sleep and call again in "
-    "this run, within limits.timeout_seconds"
-)
 _UNBUILT_ON_ACTION = {
-    "again": _NO_WAIT,
-    "state": "A run does not wait and come back, so keep it in a variable",
-    "chain_id": "Use action.id, which is the same for the whole run",
     "save": "Write the record with an action of its own, and give back what to "
     "keep with action.done(...)",
 }
@@ -82,7 +76,8 @@ class _Row(dict[str, Any]):
 
 @dataclass(frozen=True)
 class Action:
-    """What the person asked for. `id` is this run's own, the same at every call."""
+    """What the person asked for. `id` is the send's own, the same at every call and in
+    every run of it."""
 
     id: str
     entity_key: str | None
@@ -92,6 +87,16 @@ class Action:
     # person. None is an empty value, and a number is exact decimal text.
     row: Mapping[str, Any] = field(default_factory=_Row, repr=False)
     _steps: tuple[str, ...] = field(default=(), repr=False)
+    # What the run before this one gave to `again`. Empty in the first.
+    state: dict[str, Any] = field(default_factory=dict, repr=False)
+    # `waits` of the action's file, for the words of a refusal. The host holds it.
+    _waits: Mapping[str, int] | None = field(default=None, repr=False)
+
+    @property
+    def chain_id(self) -> str:
+        """The first send's id, through every wait: the key for a service that knows
+        a request by one."""
+        return self.id
 
     def __getattr__(self, name: str) -> NoReturn:
         if name in _UNBUILT_ON_ACTION:
@@ -107,6 +112,40 @@ class Action:
                 f"{', '.join(self._steps) or 'nothing'}"
             )
         write_blocking(_OUT, {"type": "step", "step": self._steps.index(name) + 1})
+
+    def again(self, *, after: int, state: Mapping[str, Any]) -> _Ending:
+        """End this run and be run again in `after` seconds, with `action.state`."""
+        if self._waits is None:
+            raise HandlerError(
+                "The action's file allows no wait. Add waits: {pause_seconds: 30, "
+                "wakes: 20} to it"
+            )
+        least, most = self._waits["pause_seconds"], self._waits["total_seconds"]
+        if type(after) is not int or not least <= after <= most:
+            raise HandlerError(
+                f"action.again waits a whole number of seconds from {least} to {most}, "
+                f"as waits in the action's file says, and not {after!r}"
+            )
+        try:
+            if not isinstance(state, dict):
+                raise TypeError
+            size = len(_json_text(state).encode())
+        except (TypeError, ValueError, RecursionError):
+            raise HandlerError(
+                "state is a dict of JSON values: text, numbers, true, false, None, "
+                "lists and dicts"
+            ) from None
+        if not state:
+            raise HandlerError(
+                "state is empty, which is how a handler knows its first run, so it "
+                "would start over. Keep what this run did, such as the id it got"
+            )
+        if size > MAX_STATE_BYTES:
+            raise HandlerError(
+                f"state holds {size} bytes as JSON, and at most {MAX_STATE_BYTES} are "
+                "kept. Keep an id, and read the rest again"
+            )
+        return _Ending({"type": "again", "after": after, "state": state})
 
     def done(self, **values: Any) -> _Ending:
         return _Ending({"type": "done", "values": values})
@@ -265,6 +304,8 @@ def _run(start: Mapping[str, Any]) -> Mapping[str, Any]:
         Person(person["id"], person["email"], tuple(person["roles"])),
         _Row(given.get("row", {})),
         tuple(start["steps"]),
+        given.get("state", {}),
+        start.get("waits"),
     )
     try:
         # The project's own reviewed code, in the process made for it.
@@ -275,7 +316,8 @@ def _run(start: Mapping[str, Any]) -> Mapping[str, Any]:
         ending = run(action, _call)
         if not isinstance(ending, _Ending):
             raise HandlerError(
-                "run returns action.done(...) or action.fail(...), with return"
+                "run returns action.done(...), action.fail(...) or "
+                "action.again(...), with return"
             )
         # Read here, so a value that is no JSON names the handler's own mistake.
         _json_text(ending.message)

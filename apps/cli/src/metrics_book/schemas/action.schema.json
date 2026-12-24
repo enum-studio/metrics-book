@@ -389,6 +389,34 @@
         "patternErrorMessage": "from_row lists <model>.<dimension> in snake_case, each of at most 63 characters, like products.product_name"
       }
     },
+    "waits": {
+      "description": "Lets the handler end a run with action.again and be run again later. No process and no place in the queue is held meanwhile. The limits count over all runs together.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pause_seconds", "wakes"],
+      "suggestion": "waits: {pause_seconds: 30, wakes: 20}",
+      "properties": {
+        "pause_seconds": {
+          "description": "The shortest wait the handler may ask for.",
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 3600
+        },
+        "wakes": {
+          "description": "How often it is run again, at most.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "total_seconds": {
+          "description": "From the start of the first run: no run begins later than this. One hour at most.",
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 3600,
+          "default": 600
+        }
+      }
+    },
     "steps": {
       "description": "What the run of the handler can be on, in the words the person reads. The handler names one with action.step, and a send keeps the words it was queued with.",
       "type": "array",
@@ -568,6 +596,18 @@
           "target": {
             "errorMessage": "steps are what a handler says it is on, so they need target.handler: any other action is one call",
             "suggestion": "Remove steps, or write target: {connection: <connection>, handler: <name>}.",
+            "required": ["handler"]
+          }
+        }
+      }
+    },
+    {
+      "if": { "required": ["waits"] },
+      "then": {
+        "properties": {
+          "target": {
+            "errorMessage": "waits is what a handler may ask for, so it needs target.handler: any other action is one call",
+            "suggestion": "Remove waits, or write target: {connection: <connection>, handler: <name>}.",
             "required": ["handler"]
           }
         }

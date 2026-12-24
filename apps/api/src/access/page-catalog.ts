@@ -1444,6 +1444,14 @@ export const declaredAction = action.extend({
       request_bytes: z.number().int(),
     })
     .optional(),
+  /** How its handler may be run again later: read by the sender, not here. */
+  waits: z
+    .strictObject({
+      pause_seconds: z.number().int().min(5).max(3600),
+      wakes: z.number().int().min(1).max(60),
+      total_seconds: z.number().int().min(5).max(3600),
+    })
+    .optional(),
   /** What a queued run of the handler is bound to, in place of the operation's. */
   handler_digest: z
     .string()
@@ -1523,6 +1531,7 @@ const catalog = z
               each.result === undefined &&
               each.limits === undefined &&
               each.handler_digest === undefined &&
+              each.waits === undefined &&
               (each.decide_on?.row ?? []).length === 0),
           "An action on an app's operation has a key, its entity and fields, and nothing else",
         )
