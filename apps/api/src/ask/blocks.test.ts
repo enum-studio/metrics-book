@@ -50,6 +50,27 @@ const pages = {
 } as unknown as Parameters<typeof listBlocks>[1];
 
 describe("listBlocks", () => {
+  it("sends none of the author's words of a block with a withheld number", () => {
+    const [block] = listBlocks(
+      [
+        {
+          ...seen[0],
+          block: { table: { ...seen[0]?.block.table, title: "Net by market" } },
+        },
+      ] as unknown as SeenBlock[],
+      pages,
+      new Map([
+        ["orders.channel", node("Channel")],
+        ["orders.country", node("Country")],
+      ]),
+      (metric) => metric === "sales.net",
+    );
+    expect(block).toMatchObject({ page: { path: "sales" }, questions: [] });
+    expect(JSON.stringify(block)).not.toMatch(
+      /Net by market|Market"|Where do/u,
+    );
+  });
+
   it("names a block, what it asks and how it splits and narrows", () => {
     const [block] = listBlocks(
       seen,

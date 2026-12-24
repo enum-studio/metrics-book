@@ -314,6 +314,12 @@ export type AskDependencies = {
   ledger?: AskLedger;
 };
 
+/**
+ * What a provider answers before a model runs, and so never bills. A 408 or
+ * another 4xx can come from its edge after one ran.
+ */
+const UNBILLED = new Set([400, 401, 403, 404, 413, 422, 429]);
+
 export function createAsk(deps: AskDependencies) {
   const { pool, authorizer, audit, logger, pages, view, settings } = deps;
   const dataDays = deps.days ?? clockDays(deps.now);
@@ -477,12 +483,12 @@ export function createAsk(deps: AskDependencies) {
       })
       .catch(() => ({ why: "unavailable" }));
     const durationMs = Math.round(performance.now() - started);
-    // A provider bills no request it refused outright. Anything else without
-    // usage keeps the hold, which counts as spent.
+    // A request without usage keeps its hold, which counts as spent, unless the
+    // provider refused it outright.
     const status = "why" in got ? got.status : undefined;
     const cost = got.usage
       ? costMicroUsd(price, got.usage)
-      : status !== undefined && status >= 400 && status < 500
+      : status !== undefined && UNBILLED.has(status)
         ? 0
         : null;
     if (cost !== null && cost > hold)
