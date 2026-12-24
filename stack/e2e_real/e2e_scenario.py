@@ -25,7 +25,7 @@ from google.api_core.exceptions import BadRequest
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project import Project
 from metrics_book_runner.context import JobContext, StepFailed
-from metrics_book_runner.jobs import load, transform
+from metrics_book_runner.jobs import copy_raw, load, transform
 from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.warehouses import WarehouseRefusal
 from metrics_book_runner.warehouses.cloud_build import PREPARE_STEP
@@ -196,7 +196,9 @@ class Scenario:
         today: date,
         save: Callable[[], None],
         policy_limit: int | None,
+        moves: bool,
     ) -> None:
+        self.moves = moves
         self.stack, self.cloud, self.today = stack, cloud, today
         self.evidence, self.save = evidence, save
         self.policy_limit = stack.load_limit = policy_limit
@@ -222,6 +224,9 @@ class Scenario:
             self.refusals,
             self.kept_views,
             self.prune,
+            # The stand-in's raw data is not in its folder. The runner's own
+            # test_raw_copy makes the same move with real dlt and dbt.
+            *([self.move_to_duckdb] if self.moves else []),
         ):
             name = getattr(step, "__name__", "")
             name = "first_run" if name == "<lambda>" else name
@@ -493,3 +498,93 @@ class Scenario:
         assert before - after <= {*planned.orphans} and planned == pruned
         assert {DECOY, foreign, "staging", *staying} <= after
         found["dropped"], found["left"] = len(before - after), len(after)
+
+    # The way out of BigQuery.
+
+    def copy_raw(self, **arguments: object) -> dict[str, Any]:
+        """Runs the job, and returns what it says it did with each table."""
+        context = self.stack.context(**arguments)
+        copy_raw.run(context)
+        return dict(self.stack.step(context, "copy_raw")["detail"])
+
+    def built(self, sql: str) -> list[tuple[Any, ...]]:
+        """What the build file on the server answers."""
+        path = self.stack.folder / "build/build.duckdb"
+        with duckdb.connect(str(path), read_only=True) as opened:
+            opened.execute("set TimeZone = 'UTC'")
+            return opened.execute(sql).fetchall()
+
+    def built_table(self, schema: str, name: str) -> Rows:
+        columns = self.built(
+            "select column_name, data_type from duckdb_columns() where "
+            f"schema_name = '{schema}' and table_name = '{name}' order by column_index"
+        )
+        return Rows(
+            tuple(column for column, _ in columns),
+            self.built(f'select * from {schema}."{name}"'),
+            frozenset(column for column, kind in columns if kind == "JSON"),
+        )
+
+    def move_to_duckdb(self, found: dict[str, Any]) -> None:
+        """copy_raw, then the project on `type: duckdb`. Its first run goes on from the
+        copied positions, the served marts and the snapshots."""
+        plan = self.copy_raw(plan=True)
+        assert not (self.stack.folder / "build/build.duckdb").exists()
+        said = self.copy_raw()
+        assert {table["result"] for table in said["tables"]} == {"copied"}
+        assert said["snapshots_not_built"] == []
+        found["plan"] = {
+            key: plan[key] for key in ("billed_bytes", "needed_disk_bytes")
+        }
+        found["copied"] = {table["table"]: table["rows"] for table in said["tables"]}
+        source, copied = {}, {}
+        for table in said["tables"]:
+            dataset, name = table["table"].split(".")
+            source[table["table"]] = self.cloud.rows(dataset, name)
+            copied[table["table"]] = self.built_table(*table["into"].split("."))
+        problems = all_equal(copied, source)
+        assert not problems, "\n".join(problems)
+        # Nothing changed since, so there is nothing left to copy.
+        again = self.copy_raw()
+        assert {table["result"] for table in again["tables"]} == {"skipped"}
+
+        before, served = self.stack.served_tables(), self.stack.warehouse.current_run()
+        history = self.built("select count(*) from main.e2e_event_history")[0][0]
+        log = self.built("select count(*) from raw_e2e_events.event_log")[0][0]
+        earlier = set(self.events_in(MERGED))
+        event = self.one_more(7)
+        for path in e2e_project.LATER.rglob("*.sql"):
+            (self.root / path.relative_to(e2e_project.LATER)).unlink()
+        self.stack.project = e2e_project.on_duckdb(
+            self.root, {"path": str(self.stack.folder / "build/build.duckdb")}
+        )
+        self.stack.warehouse = self.stack.fresh()
+        context = self.stack.chain()
+
+        assert self.stack.warehouse.current_run() == context.run_id
+        after = self.stack.served_tables()
+        assert after.keys() == before.keys()
+        # The shop did not change, so its marts are those that BigQuery built.
+        rounded = {}
+        for name in sorted(before.keys() - self.own):
+            difference = close(after[name], before[name])
+            problems += [f"{name}: {each}" for each in difference.problems]
+            if difference.rounded:
+                rounded[name] = difference.rounded
+        found["equal_but_for_rounding"] = rounded
+        assert not problems, "\n".join(problems)
+        # One event came, and no row that only a mart, the log or the snapshot has went.
+        assert set(self.events_in(MERGED)) == {
+            event,
+            *earlier,
+        }
+        assert self.built("select count(*) from raw_e2e_events.event_log") == [
+            (log + 1,)
+        ]
+        assert self.built(
+            "select count(*), count(*) filter (dbt_valid_to is not null) > 0 "
+            "from main.e2e_event_history"
+        ) == [(history + 1, True)]
+        found["step_seconds"] = self.stack.steps(context)
+        assert self.stack.roll_back() == served
+        assert not all_equal(self.stack.served_tables(), before)

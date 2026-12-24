@@ -83,9 +83,9 @@ if TYPE_CHECKING:
     from metrics_book_runner.warehouses.model_profile import ModelProfile
     from metrics_book_runner.warehouses.raw_copy import Part
 
-# The step that says what a build started from, or why it could not start.
 # Where dbt-duckdb builds what has no schema of its own: the profile names none.
 DUCKDB_TARGET_SCHEMA = "main"
+# The step that says what a build started from, or why it could not start.
 PREPARE_STEP = "start from served marts"
 NO_RUN = str(UUID(int=0))
 # The newest build of a commit that kept its manifest, whatever became of the run.
