@@ -24,6 +24,9 @@ READERS: dict[str, tuple[str, ...]] = {
     "where dbt builds: the dialect of sqlfluff and dbt_dialect": (
         "cli/checks/registry.py::_with_sql_dialect",
     ),
+    "where dbt builds: the words an app's feed model may not use as a column": (
+        "cli/app_backends/feed_models.py::_warehouse",
+    ),
     "where dbt builds: the adapter whose columns and keys the rules read": (
         "cli/dbt_rules/rules.py::_warehouse",
     ),
