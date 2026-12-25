@@ -360,6 +360,7 @@ it.each([
       ...person,
       via: "api",
       client_id: "mb-cli",
+      sid: session,
       connection: {
         kind: "oauth",
         id: "mb-cli",
