@@ -36,7 +36,7 @@ def test_step_interpreter_selector(
     assert command[command.index("--") + 1 :] == [expected, "-I"]
 
 
-@pytest.mark.parametrize("uid", [1000, 1002, 1003, 1004, 1005])
+@pytest.mark.parametrize("uid", [1000, 1002, 1003, 1004, 1005, 1006])
 def test_lane_keeps_the_protected_interpreter(worker_identity: None, uid: int) -> None:
     command = identity.lane_command(uid, [sys.executable, "-I"])
     assert command[command.index("--") + 1 :] == [sys.executable, "-I"]
@@ -70,7 +70,7 @@ def test_a_sender_runs_as_the_action_lanes_user_and_a_sync_as_its_own(
         )
 
 
-@pytest.mark.parametrize("uid", [0, 999, 1001, 1006, 10001])
+@pytest.mark.parametrize("uid", [0, 999, 1001, 1007, 10001])
 def test_no_other_user_is_a_lanes(worker_identity: None, uid: int) -> None:
     with pytest.raises(ValueError, match="lane_identity"):
         identity.lane_command(uid, [sys.executable])
@@ -81,6 +81,7 @@ def test_no_user_is_in_two_lanes() -> None:
         "build": {1000, 1002},
         "sync": {1003},
         "actions": {1004, 1005},
+        "feeds": {1006},
     } == descendants.LANE_UIDS
 
 

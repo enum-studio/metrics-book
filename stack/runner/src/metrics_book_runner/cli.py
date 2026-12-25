@@ -976,6 +976,8 @@ def worker(
 def feeds_worker() -> None:
     """Run the feeds job's requests, beside the builds and never in their way."""
     enter_lane("feeds-worker")
+    from metrics_book_runner.feed_fetch import is_stuck
+
     project = load_project()
     git_sha = required("GIT_SHA")
     with (
@@ -985,6 +987,10 @@ def feeds_worker() -> None:
         while True:
             if not take_and_run(connection, project, git_sha, feeds=True):
                 time.sleep(IDLE_SECONDS)
+            if is_stuck():
+                # The supervisor starts another, which reads nothing until it has
+                # stopped what this one could not.
+                raise typer.Exit(code=1)
 
 
 @app.command("jobs")

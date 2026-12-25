@@ -37,6 +37,8 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   selection names; it imports dbt only where the child runs it.
 - `src/metrics_book_runner/feed_read.py`, `feed_load.py` and `jobs/feeds.py`: the feeds
   of the project's apps: reading and checking them, loading them, and the job.
+  `feed_child.py` fetches the pages as a user of its own, `feed_fetch.py` holds that
+  process, and `feed_page.py` is what the two say to each other.
 - `src/metrics_book_runner/catalog/`: graph readers, column lineage, search text,
   embeddings and the transactional graph store, called by `jobs/catalog.py`.
 - `Dockerfile`: the jobs image, also used by `serve_init`.
@@ -93,7 +95,10 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   No redirect, proxy, SDK socket or additional jobs-to-api route is permitted.
   Existing renderer and fixed-host embedding/monitoring transports retain their
   own controls. Python confinement does not weaken the TypeScript API guard.
-- **An app's feed is read only by `FeedReader`** in `sync_sender.py`, for `feed_read.py`.
+- **An app's feed is read only by `FeedReader`** in `sync_sender.py`, for `feed_child.py`:
+  uid 1006, started only by `identity.start_feed_child`, one for each feed read, with that
+  app's token over its stdin. `feed_fetch.py` trusts nothing it says and kills all of its
+  uid afterwards. Never fetch a page in the worker, which can read the provider key.
   The feeds worker (`mbr feeds-worker`, only where an app declares a feed) holds a lock of
   its own while it reads, so no build waits for an app. Each load of rows already read takes
   the build lock for itself. Every value is checked before dlt sees a row. The load child
@@ -157,7 +162,8 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   destination names to that sync; other kinds and syncs receive none.
   dlt owns checkpoints and pending state, never a second delivery ledger.
 - Cleanup targets descendants, then uses capability-free per-uid reapers:
-  build 1000 and renderer 1002, sync 1003, actions 1005 and handler 1004. No uid is
+  build 1000 and renderer 1002, sync 1003, actions 1005 and handler 1004, and a feed's
+  page child 1006. No uid is
   in two lanes. Only those reapers may broadcast
   inside the container, with the initial-host-PID-namespace guard. A failed lane
   retains its locks until quiescent and alerts; supervisor recovery preserves

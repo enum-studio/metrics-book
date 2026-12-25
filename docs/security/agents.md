@@ -165,7 +165,7 @@ networks, database roles, guarded fetchers and the authorized export path:
 | export authorization and verification | `apps/api/src/services/sync*.ts`, `apps/api/src/access/sync-principal.ts`, `apps/api/src/rest/sync.ts`, `apps/api/src/rest/verify.ts`; `apps/api/src/db/sync*.ts`, migrations 0038-0041 and the down migrations for 0038, 0040 and 0041; `apps/cli/src/metrics_book/verify/` |
 | published export readers | `stack/runner/src/metrics_book_runner/warehouses/`, including `export.py`, run grants and prune lease coordination |
 | sync delivery and confinement | runner `sync_destination.py`, `sync_worker.py`, `sync_control.py`, `jobs/sync.py`; `.semgrep/rules/sync_sender_confined.yml` and fixtures; `stack/tests/fixtures/public_addresses.json` and both language consumers |
-| process identity and cleanup | runner `identity.py`, `protection.py`, `descendants.py`, `lane_reaper.py`, `lane_environment.py`, `context.py`, `entry.py`, `cli.py`: build uids 1000 and 1002 (renderer), sync 1003, actions 1005 (sender) and 1004 (handler) |
+| process identity and cleanup | runner `identity.py`, `protection.py`, `descendants.py`, `lane_reaper.py`, `lane_environment.py`, `context.py`, `entry.py`, `cli.py`: build uids 1000 and 1002 (renderer), sync 1003, actions 1005 (sender) and 1004 (handler), feeds 1006 (`feed_child.py`, which `feed_fetch.py` holds) |
 | sync policy, role setup and catalog | `apps/cli/src/metrics_book/assets/stack/postgres/init/03_sync_roles.sql`, `apps/cli/src/metrics_book/assets/project/access/policies/sync.yaml`, `apps/cli/src/metrics_book/sync_catalog.py` |
 | sync preview and monitoring | `stack/runner/src/metrics_book_runner/sync_preview.py`, `stack/runner/src/metrics_book_runner/sync_monitoring.py` |
 
@@ -187,7 +187,8 @@ agent. It answers these, in writing, in the pull request:
    single-use grants, insert-only results and a separate SELECT-only export login?
 7. Does a new container have the full hardening (rule 4)? Do uid-1003 sync state
    and credentials resist uid-1000 steps, uid-1002 renderers and the action
-   lane's uids 1005 and 1004, and the uid-1005 sender every other one? Does no
+   lane's uids 1005 and 1004, and the uid-1005 sender every other one? Does the uid-1006
+   child of a feed reach nothing but its pipes and the network? Does no
    uid belong to two lanes, and no lane hold another's secrets? Does cleanup
    prove lane quiescence before releasing locks or restarting only that lane,
    keeping the peer lanes alive without a privileged broadcast?
@@ -248,7 +249,8 @@ agent. It answers these, in writing, in the pull request:
     `.semgrep-exceptions.yml`; a second call from a page to an app is a new decision.
   - The feeds job reads what an app of `apps/<name>.yml` declares under `feeds`. It is the
     Python guard's one read that no grant issues: `FeedReader` in `sync_sender.py`, which only
-    `stack/runner/src/metrics_book_runner/feed_read.py` may use (`feed-reader-confined`). GET
+    `stack/runner/src/metrics_book_runner/feed_child.py` may use (`feed-reader-confined`), in a
+    process of its own as uid 1006 that holds the app's token and nothing else. GET
     alone, to the declared path at the app's origin or the operator's `APP_ORIGINS`, with
     `SOURCES__<APP>__TOKEN` as a Bearer token. https on port 443, a public address checked and
     dialled for each page, no redirect, no proxy, 5 MiB and 30 seconds a page, 5 minutes an

@@ -39,6 +39,7 @@ from metrics_book.project.notification_operations import (
 )
 from metrics_book.project.sync_adapters import ADAPTERS, AdapterDescriptor
 from metrics_book.project.syncs import public_origin
+from metrics_book_runner.feed_page import FEED_PAGE_BYTES, FEED_SECONDS, FeedPage
 
 Reason = Literal[
     "ok",
@@ -539,19 +540,6 @@ class SyncSender:
             int((time.monotonic() - started) * 1000),
             answer.began,
         )
-
-
-# One page of an app's feed, decoded, and the longest one request may take.
-FEED_PAGE_BYTES = 5 * 1024 * 1024
-FEED_SECONDS = 30.0
-
-
-@dataclass(frozen=True)
-class FeedPage:
-    reason: Reason
-    status: int | None
-    # What the app sent. The reader checks it and nothing prints it.
-    body: bytes = field(default=b"", repr=False)
 
 
 class FeedReader:

@@ -7144,7 +7144,7 @@ DuckDB external access is not a sandbox against a malicious catalog.
   step and run, so no other runner starts a step beside the survivors. It then
   targets descendants with pidfds, then invokes separate unprivileged reapers
   as uid 1000 and uid 1002. Only those reapers broadcast `SIGKILL`; they cannot
-  signal sync uid 1003, the action lane's uids 1005 and 1004 or the uid-1001
+  signal sync uid 1003, the action lane's uids 1005 and 1004, a feed's uid 1006 or the uid-1001
   supervisors. Quiescence is checked from
   live process credentials. Unproved cleanup parks the failed lane with its
   locks, even in a project without syncs. After proven cleanup the failed
@@ -7374,7 +7374,7 @@ Private state validation rejects links, peer-owned ancestors and writable
 ancestors. A bounded observer runs as 1003 and returns counts from dlt and fresh
 run outcomes, with no package paths or contents. It saves no projection.
 Build cleanup uses separate capability-free reapers as 1000 and 1002. Sync
-cleanup uses 1003, and action cleanup 1005 and 1004. UID 1001 never broadcasts. Cleanup returns lane quiescence;
+cleanup uses 1003, action cleanup 1005 and 1004, and a feed read's 1006. UID 1001 never broadcasts. Cleanup returns lane quiescence;
 parallel dispatch must retain locks until quiescence is proved. After proof,
 the failed interpreter exits for lane-specific supervisor recovery.
 Build admission rechecks live credentials under the lock after session loss.
@@ -7456,8 +7456,8 @@ replace or forge its pending dlt package. Failure refuses sync startup.
 
 Contain cleanup within each lane. Targeted descendant cleanup may fall back
 to a core reaper running as that lane's uid with all capabilities empty:
-1000 and 1002 for build, 1003 for sync, and 1005 and 1004 for actions, the
-latter left out only after a send that had no handler.
+1000 and 1002 for build, 1003 for sync, 1006 for the page child of a feed, and 1005
+and 1004 for actions, the latter left out only after a send that had no handler.
 Only this unprivileged reaper may call `kill(-1)` inside the jobs PID namespace, and only after the own-namespace
 guard proves every process there shares the jobs container's cgroup. No uid is in two lanes, so kernel signal permissions exclude the other lanes and supervisors.
 A privileged uid-1001 process may not broadcast for lane cleanup. The shared
@@ -16318,6 +16318,23 @@ here wrote. The app is as little trusted as above.
   key. The feeds worker holds the apps' own and no other source's secret. Of the
   warehouse's logins it holds the one its load uses, and none that publishes, prunes or
   reads for others. The child that loads the rows gets none of the apps' credentials.
+- **Who makes the call.** A child for each feed read (`feed_child.py`), as uid and gid 1006,
+  which nothing else in the container runs as. It has no capability, no other group, no new
+  privileges, an empty environment, and its two pipes open. The origin, the path and the
+  app's token come over its stdin, never in an argument. It looks up the name and does the
+  TLS, the HTTP and the gzip. A feed is never read in the worker's own process: without this
+  child it is refused.
+- **What a break-in there reaches.** The one app's token, which that app knows already, and
+  the network the `jobs` container has, without the guard. It can leave files of its own in
+  `/tmp`, which every user of the container shares. Not the provider key, the marts,
+  the build folder, the database, or another process's environment or memory: the uid opens
+  none of them. It can hand the worker any page, as the app itself can.
+- **What the worker takes from it.** One of the guard's reasons, a status in range and at
+  most 5 MiB, with the length checked before it is read and a body only with a whole page
+  (`feed_fetch.py`). Anything else, or silence past the worker's own deadline, fails the
+  feed in fixed words. However the read ends, every process of uid 1006 is killed and
+  reaped. If that cannot be shown, the feed fails, the worker reads no further one, and it
+  ends for the supervisor to start another.
 - **What comes back.** At most 5 MiB decoded and 30 seconds a page; 2,000 pages, 1,000,000
   rows and 5 minutes an app. The worker parses the JSON and compares each value with the
   declared type, without changing it to fit. One wrong value, or a limit reached, fails that
@@ -16338,8 +16355,12 @@ Residual risks:
   the models that read them. It reaches no other table.
 - A text column can hold instructions to an assistant that reads it later. It is data, as
   every source is.
-- The worker, which holds the app database's login, parses the answers' TLS, HTTP and JSON.
-  It does so in Python alone, within the limits above.
+- The feeds worker is uid 1001. It can read the secrets provider's key, and through it every
+  secret of `jobs`, and it holds the tokens of all apps with feeds, the app database's login
+  and the warehouse login of its load.
+  It still parses the JSON of every page, with Python's `json`, whose scanner is C, and
+  keeps the rows with SQLite, within the limits above. TLS and gzip are C libraries too
+  (OpenSSL and zlib), and run in the child alone.
 - A feed's `policy_tags` protect a column once the dbt source and models carry them.
 
 ### The reads an app declares

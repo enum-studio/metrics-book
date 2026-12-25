@@ -1,13 +1,18 @@
 """An app that serves a feed over real HTTPS, reached through the real reader: only
-the name lookup, the numeric dial and the CA are the tests' own."""
+the name lookup, the numeric dial and the CA are the tests' own.
+
+The worker talks to its page child as it does in the image, over two pipes. The child's
+code runs in a thread here, where those three can be replaced; the process and its user
+are feed_image_security_test.py's."""
 
 import asyncio
 import json
+import os
 import ssl
 import subprocess
 import threading
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -16,7 +21,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 import yaml
 
-from metrics_book_runner import sync_sender
+from metrics_book_runner import feed_child, feed_fetch, sync_sender
+from metrics_book_runner.descendants import LaneCleanup
 
 HOST = "purchasing.example.com"
 TOKEN_NAME = "SOURCES__PURCHASING__TOKEN"
@@ -72,6 +78,50 @@ def page(rows: list[Any], after: str = "1", more: bool = False, **extra: Any) ->
     return 200, {}, json.dumps({**document, **extra}).encode()
 
 
+class ThreadChild:
+    """What start_feed_child gives, with the child's own loop in a thread."""
+
+    def __init__(self) -> None:
+        asked, stdin = os.pipe()
+        stdout, answers = os.pipe()
+        self.stdin = os.fdopen(stdin, "wb", buffering=0)
+        self.stdout = os.fdopen(stdout, "rb", buffering=0)
+        self.returncode: int | None = None
+
+        def run() -> None:
+            # A process that fails says nothing and closes its pipes.
+            with (
+                suppress(Exception),
+                os.fdopen(asked, "rb") as source,
+                os.fdopen(answers, "wb") as out,
+            ):
+                feed_child.serve(source, out)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def kill(self) -> None:
+        self.returncode = -9
+
+    def wait(self, timeout: float) -> int | None:
+        return self.returncode
+
+
+def stand_in(monkeypatch: pytest.MonkeyPatch, start: Callable[[], Any]) -> list[str]:
+    """Lets this process hold a page child of the test's own. The lanes it cleaned."""
+    cleaned: list[str] = []
+
+    def stop(*, lane: str) -> LaneCleanup:
+        cleaned.append(lane)
+        return LaneCleanup("feeds", True, ())
+
+    monkeypatch.setattr(feed_fetch, "is_worker", lambda: True)
+    monkeypatch.setattr(feed_fetch, "lane_processes", lambda lane: set())
+    monkeypatch.setattr(feed_fetch, "start_feed_child", start)
+    monkeypatch.setattr(feed_fetch, "stop_other_processes", stop)
+    monkeypatch.setattr(feed_fetch, "_stuck", threading.Event())
+    return cleaned
+
+
 @contextmanager
 def served(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FeedApp]:
     private, certificate = folder / "private.pem", folder / "certificate.pem"
@@ -113,6 +163,7 @@ def served(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FeedApp]:
         lambda: ssl.create_default_context(cafile=str(certificate)),
     )
     monkeypatch.setattr(asyncio, "open_connection", open_connection)
+    stand_in(monkeypatch, ThreadChild)
     try:
         yield app
     finally:

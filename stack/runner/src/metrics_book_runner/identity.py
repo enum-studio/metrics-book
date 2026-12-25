@@ -14,6 +14,7 @@ from socket import AF_UNIX, socket, socketpair
 from metrics_book.output.codes import MAX_CREDENTIAL_BYTES
 from metrics_book_runner.descendants import (
     ACTION_UID,
+    FEED_UID,
     HANDLER_UID,
     SYNC_UID,
     lane_processes,
@@ -218,7 +219,7 @@ def lane_command(uid: int, argv: Sequence[str]) -> list[str]:
     status = process_status()
     if int(status[b"CapBnd"], 16):
         raise ValueError("lane_worker_bounding_set")
-    if uid not in (1000, 1002, SYNC_UID, HANDLER_UID, ACTION_UID):
+    if uid not in (1000, 1002, SYNC_UID, HANDLER_UID, ACTION_UID, FEED_UID):
         raise ValueError("lane_identity")
     return [
         "/usr/bin/setpriv",
@@ -440,6 +441,27 @@ def start_handler(stdin: int, stdout: int) -> subprocess.Popen[bytes]:
         stdin=stdin,
         stdout=stdout,
         stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def start_feed_child() -> subprocess.Popen[bytes]:
+    """The process that fetches one feed's pages: a user of its own, an empty
+    environment and two pipes. What it asks, and with which token, comes over stdin."""
+    return subprocess.Popen(
+        # The kernel takes it before the worker when memory runs out, as a step.
+        step_command(
+            lane_command(
+                FEED_UID,
+                [sys.executable, "-I", "-m", "metrics_book_runner.feed_child"],
+            )
+        ),
+        env={},
+        cwd="/",
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        bufsize=0,
         start_new_session=True,
     )
 
