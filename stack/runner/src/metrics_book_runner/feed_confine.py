@@ -2,8 +2,8 @@
 
 It needs sockets, threads for the name lookup and files to read, so the filter of an
 action's handler does not fit. This one lets every call through but those that start
-another process or program, signal one, or change one from outside. So the worker ends
-all of it by ending one process, and nothing here can hold up the cleanup.
+another process or program, signal one, or change one from outside, and those that leave
+memory, a folder or a link behind. So the worker ends all of it by ending one process.
 """
 
 import ctypes
@@ -19,7 +19,7 @@ from metrics_book.handlers.confine import (
     install_filter,
 )
 
-# x86_64 and aarch64 numbers. aarch64 has no fork and no vfork.
+# x86_64 and aarch64 numbers. aarch64 does without some of the older calls.
 _REFUSED: Final[dict[str, tuple[int | None, int | None]]] = {
     "fork": (57, None),
     "vfork": (58, None),
@@ -35,6 +35,17 @@ _REFUSED: Final[dict[str, tuple[int | None, int | None]]] = {
     "process_vm_readv": (310, 270),
     "process_vm_writev": (311, 271),
     "prlimit64": (302, 261),
+    # Kernel memory that outlives the process.
+    "shmget": (29, 194),
+    "semget": (64, 190),
+    "msgget": (68, 186),
+    "mq_open": (240, 180),
+    "mkdir": (83, None),
+    "mkdirat": (258, 34),
+    "symlink": (88, None),
+    "symlinkat": (266, 36),
+    "mknod": (133, None),
+    "mknodat": (259, 33),
 }
 _CLONE: Final = (56, 220)
 _CLONE3: Final = 435

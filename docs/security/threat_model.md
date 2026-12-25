@@ -16329,9 +16329,10 @@ here wrote. The app is as little trusted as above.
   `/tmp`, which every user of the container shares. Not the provider key, the marts,
   the build folder, the database, or another process's environment or memory: the uid opens
   none of them. It can hand the worker any page, as the app itself can. Before it hears of
-  the app it gives up starting a process or a program, sending a signal and writing a file,
-  for good (`feed_confine.py`, a seccomp filter and limits), and holds at most 1 GiB. So it
-  is one process, which the worker ends, and it cannot stop its own cleanup.
+  the app it gives up starting a process or a program, the calls that signal one, shared
+  memory that would outlive it, folders, links and writing a file, for good
+  (`feed_confine.py`, a seccomp filter and limits), and may map at most 1 GiB. So it is one
+  process, and the worker ends that before anything else runs as its user.
 - **What the worker takes from it.** One of the guard's reasons, a status in range and at
   most 5 MiB, with the length checked before it is read and a body only with a whole page
   (`feed_fetch.py`). Anything else, or silence past the worker's own deadline, fails the
@@ -16347,9 +16348,9 @@ here wrote. The app is as little trusted as above.
   column's name is said only when it reads as a name. No answer, value, `after` or
   credential is in a step, a log or an error. The load child silences dlt and the
   drivers and gives error types, since a warehouse quotes the value it refused.
-- **What it can hold up.** Nothing that builds: reading holds the feeds lane's lock alone.
-  A child that was taken over can use the container's processor, memory and thread numbers
-  until its page's time is up, at most 5 minutes an app.
+- **What it can hold up.** Reading holds the feeds lane's lock alone, so no build waits for
+  an app. A child that was taken over can use the container's processor, memory and thread
+  numbers until its time is up, at most 5 minutes an app, and a build may fail or wait then.
   One load holds the build lock for at most 30 minutes, for rows on disk already.
 - **State.** What the next read goes on from is stored in the warehouse with the rows. The
   worker's note of it is its own, mode 0700. When the two differ, as after a restore, the

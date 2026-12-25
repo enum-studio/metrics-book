@@ -156,6 +156,9 @@ attempt("signal", lambda: os.kill(os.getpid(), signal.SIGCONT))
 attempt("thread signal", lambda: signal.pthread_kill(threading.get_ident(), 0))
 attempt("trace", lambda: by_call("ptrace", 0, 0, 0, 0))
 attempt("write", write)
+attempt("shared memory", lambda: by_call("shmget", 0, 4096, 0o1600))
+attempt("folder", lambda: os.mkdir("/tmp/feed_child_made"))
+attempt("link", lambda: os.symlink("x", "/tmp/feed_child_linked"))
 looked = []
 def look():
     looked.extend(socket.getaddrinfo("localhost", 443))
@@ -175,7 +178,8 @@ kept = json.loads(said)
 assert kept["found"] == {
     "fork": "refused", "vfork": "refused", "exec": "refused", "spawn": "refused",
     "signal": "refused", "thread signal": "refused", "trace": "refused",
-    "write": "OSError"}, kept
+    "write": "OSError", "shared memory": "refused", "folder": "refused",
+    "link": "refused"}, kept
 assert kept["looked"] and kept["authorities"] > 50 and kept["page"], kept
 assert child.returncode == 0 and not lane_processes("feeds")
 
@@ -215,8 +219,19 @@ for ends in ("time.sleep(300)", "os.wait(); os._exit(0)"):
 feed_fetch.start_feed_child = start_feed_child
 feed_fetch.GRACE_SECONDS = 20.0
 
-# What a killed worker left behind goes before the next feed is read.
-left = started_with("__import__('time').sleep(300)")
+# What a killed worker left behind goes before the next feed is read, also one that ends
+# every other process of its user, the cleanup's own among them.
+FIGHTS = """
+import os, signal
+while True:
+    for name in os.listdir('/proc'):
+        if name.isdecimal() and int(name) != os.getpid():
+            try:
+                os.kill(int(name), signal.SIGKILL)
+            except OSError:
+                pass
+"""
+left = started_with(FIGHTS)
 until = time.monotonic() + 20
 while process_uid(left.pid) != FEED_UID:
     assert time.monotonic() < until

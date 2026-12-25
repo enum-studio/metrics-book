@@ -16,7 +16,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from typing import Final
 
-from metrics_book_runner.descendants import lane_processes, stop_other_processes
+from metrics_book_runner.descendants import (
+    kill_lane_process,
+    lane_processes,
+    stop_other_processes,
+)
 from metrics_book_runner.feed_page import (
     FEED_PAGE_BYTES,
     FEED_SECONDS,
@@ -55,10 +59,14 @@ _stuck = threading.Event()
 
 
 def clear() -> bool:
-    """Ends what a worker before this one left behind; whether nothing of it runs."""
+    """Ends what a worker before this one left behind; whether nothing of it runs. It
+    asks for no lock, so a read that somebody started by hand fails if it runs just
+    then: its last good tables stay."""
     if is_worker() and lane_processes("feeds"):
-        with suppress(FeedError):
+        try:
             _stop(None)
+        except FeedError as error:
+            print(f"mbr: {error}", file=sys.stderr)
     return not is_stuck()
 
 
@@ -187,6 +195,10 @@ def _stop(process: ChildProcess | None) -> None:
             for stream in (process.stdin, process.stdout):
                 if stream is not None:
                     stream.close()
+        # The worker itself, before a cleanup that runs as their user: one of them could
+        # stop that, and none can start another.
+        for pid in lane_processes("feeds"):
+            kill_lane_process(pid, "feeds")
         gone = stop_other_processes(lane="feeds").quiescent
         if process is not None and process.returncode is None:
             gone = False
