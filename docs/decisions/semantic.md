@@ -1506,7 +1506,9 @@ with the total and nothing else. Two totals share that query.
 It fills them by the breakdowns that split it, which the SQL names, and not by the whole
 row. Spend by month and order fills by month. A total asked alone can lack a row the
 others have, such as orders whose customer is not in the customer table, or orders of
-another period. It holds for those rows too. Should a total differ between two rows that
+another period. It holds for those rows too. A month without spend stays empty: asked
+alone, spend has a row for every month it holds, even one without orders (four questions
+over 62 days, by day). Should a total differ between two rows that
 these breakdowns say are one, the rows are not joined and the refusal stands.
 
 The other measures go into as few queries as keep every value. The rule works out
