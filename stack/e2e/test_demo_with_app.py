@@ -54,11 +54,10 @@ def remove_images(project: Path) -> None:
 @pytest.fixture
 def folder(docker_engine: None) -> Iterator[Path]:
     """What demo.sh try makes for a commit: its settings, the core and an mb."""
-    state = CORE_ROOT / ".metrics_book/state/e2e"
-    state.mkdir(parents=True, exist_ok=True)
-    root = Path(
-        tempfile.mkdtemp(prefix=e2e_name("test_demo_with_app") + "_", dir=state)
-    )
+    # Outside this checkout, as on a host: inside it mb init makes no repository of
+    # its own, and the demo's commit would be one of the checkout's.
+    root = Path(tempfile.mkdtemp(prefix=e2e_name("test_demo_with_app") + "_")).resolve()
+    assert not root.is_relative_to(CORE_ROOT)
     project = root / "project"
     try:
         (root / "stack.env").write_text(
