@@ -255,6 +255,16 @@ const patient: CatalogAction = {
   handler_digest: "c".repeat(64),
   waits: { pause_seconds: 5, wakes: 3, total_seconds: 600 },
 };
+/** The same for an action that picks a row. */
+const patientPicking: CatalogAction = {
+  ...picking,
+  name: "pick_patiently",
+  target: { connection: "shop", handler: "pick_patiently" },
+  uses: patient.uses,
+  limits: patient.limits,
+  handler_digest: patient.handler_digest,
+  waits: patient.waits,
+};
 const actions = [
   picking,
   lists,
@@ -273,6 +283,7 @@ const actions = [
   tagged,
   fromTagged,
   patient,
+  patientPicking,
 ];
 const READS = [lists.name, ofRow.name, echoing.name, tagged.name];
 const connections = [
@@ -931,10 +942,31 @@ describe("before the send leaves", () => {
     expect(await stateOf(id)).toEqual(ENDED);
   });
 
-  it("a send that has left and waited is not held to its choices again", async () => {
+  it("a choice of a read on a row leaves it waiting until that row's rules are published", async () => {
     const cookie = await person();
-    await fetched(cookie, ["a"]);
-    const id = await chosen(cookie, patient.name);
+    await fetched(cookie, ["a"], ofRow.name, { entity_key: "SKU-1" });
+    const id = await sent(
+      await press(cookie, onRow.name, {
+        entity_key: "SKU-1",
+        fields: { list: "a" },
+      }),
+    );
+
+    expect(
+      await asked(
+        actions,
+        {},
+        {
+          rowRules: () => [{ field: "picked.country", attribute: "markets" }],
+          semanticSourceDigest: "f".repeat(64),
+        },
+      ),
+    ).toMatchObject({ outcome: ["undecided"] });
+    expect(await stateOf(id)).toEqual(WAITS);
+  });
+
+  /** It leaves, its handler asks to be run again, and that time has come. */
+  const waited = async (id: string) => {
     expect((await asked()).outcome).toEqual(["released"]);
     await database.consumer.query(
       "select public.action_send_take(p.id,p.connection,p.operation,p.body_digest,p.operation_digest) from public.action_send_pending p where p.id=$1",
@@ -954,12 +986,31 @@ describe("before the send leaves", () => {
         }),
       ],
     );
-    await fetched(cookie, ["b"]);
     await migrator.query(
       `update action_send set requested_at=requested_at-d,started_at=started_at-d,woken_at=woken_at-d,
          wakes_at=wakes_at-d,waits_until=waits_until-d from (select interval '6 seconds' as d) gone where id=$1`,
       [id],
     );
+  };
+
+  it("a key whose column gets a tag while its handler waits ends it", async () => {
+    const id = await picked(
+      await person(["DK"], "pii_reader"),
+      patientPicking.name,
+    );
+    await waited(id);
+    await tag(["pii"]);
+
+    expect(await asked()).toEqual({ outcome: ["refused"], reason: "key_held" });
+    expect(await stateOf(id)).toEqual(ENDED);
+  });
+
+  it("a send that has left and waited is not held to its choices again", async () => {
+    const cookie = await person();
+    await fetched(cookie, ["a"]);
+    const id = await chosen(cookie, patient.name);
+    await waited(id);
+    await fetched(cookie, ["b"]);
 
     expect((await asked()).outcome).toEqual(["released"]);
     expect(await stateOf(id)).toEqual(WAITS);

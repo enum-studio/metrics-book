@@ -1,7 +1,13 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import pg from "pg";
 import { afterAll, expect, it } from "vitest";
 import { roleUrl, superuserUrl } from "../../test/database.js";
+import { deployedConnections } from "../access/connection-origins.js";
+import { loadPageCatalog } from "../access/page-catalog.js";
+import { deliveryDeclaration } from "../services/delivery-configuration.js";
 import { deployProjectConfiguration } from "./migrate.js";
 
 const admin = new pg.Pool({ connectionString: superuserUrl() });
@@ -625,12 +631,26 @@ it("bounds one pass to 100 actions and keeps the remaining rows pending for the 
   });
 });
 
-it("deploys cancellation authority atomically and refuses a different project's identity", async () => {
+/** Runs work on a database without a configuration, and puts back the one it had. */
+async function undeployed(work: (client: pg.PoolClient) => Promise<void>) {
   const client = await admin.connect();
   const original = (await client.query("select * from delivery_configuration"))
     .rows;
   try {
     await client.query("delete from delivery_configuration");
+    await work(client);
+  } finally {
+    await client.query("delete from delivery_configuration");
+    await client.query(
+      "insert into delivery_configuration select * from jsonb_populate_recordset(null::delivery_configuration,$1)",
+      [JSON.stringify(original)],
+    );
+    client.release();
+  }
+}
+
+it("deploys cancellation authority atomically and refuses a different project's identity", async () => {
+  await undeployed(async (client) => {
     const configuration = {
       project: "delivery_test",
       digest: DIGEST,
@@ -656,12 +676,83 @@ it("deploys cancellation authority atomically and refuses a different project's 
         )
       ).rows,
     ).toEqual([{ project_name: "delivery_test", digest: DIGEST }]);
-  } finally {
-    await client.query("delete from delivery_configuration");
-    await client.query(
-      "insert into delivery_configuration select * from jsonb_populate_recordset(null::delivery_configuration,$1)",
-      [JSON.stringify(original)],
-    );
-    client.release();
-  }
+  });
 });
+
+it("deploys the bindings of the origins that CONNECTION_ORIGINS gives, as the api binds a send", async () => {
+  const api = resolve(import.meta.dirname, "../..");
+  const state = resolve(api, "../../.metrics_book/state");
+  mkdirSync(state, { recursive: true });
+  const root = mkdtempSync(join(state, "migrate-origins-"));
+  const action = {
+    name: "create_task",
+    label: "Create a task",
+    entity: "shop.order",
+    fields: [],
+    roles: ["viewer"],
+    target: { connection: "crm", operation: "create_task" },
+  };
+  const connection = {
+    name: "crm",
+    kind: "http",
+    origin: "https://crm.example.com",
+    secret_names: ["CONNECTION__CRM__TOKEN"],
+    allow: [{ operation: "create_task", method: "POST", path: "/tasks" }],
+  };
+  try {
+    writeFileSync(join(root, "stack.yml"), "name: delivery_test\n");
+    mkdirSync(join(root, "catalog"));
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({
+        shell: { groups: [], filters: [], exports: ["present"], csv: true },
+        pages: [],
+        actions: [action],
+        record_types: [],
+        connections: [connection],
+        alert_rules: [],
+      }),
+    );
+    const files = loadPageCatalog(root);
+    await undeployed(async (client) => {
+      const deployed: string[][] = [];
+      for (const origins of ["", "crm=https://crm.staging.example.com"]) {
+        // The command itself, since it is what reads the variable.
+        const run = spawnSync(
+          process.execPath,
+          ["--import", "tsx", "src/db/migrate.ts"],
+          {
+            cwd: api,
+            encoding: "utf8",
+            env: {
+              PATH: process.env.PATH,
+              MIGRATOR_DATABASE_URL: roleUrl("migrator"),
+              PROJECT_ROOT: root,
+              CONNECTION_ORIGINS: origins,
+            },
+          },
+        );
+        expect(run.status, run.stderr).toBe(0);
+        const { rows } = await client.query<{ action_bindings: string[] }>(
+          "select action_bindings from delivery_configuration",
+        );
+        const bound = rows[0]?.action_bindings ?? [];
+        expect(bound).toEqual(
+          deliveryDeclaration(
+            "delivery_test",
+            {
+              actions: files.actions,
+              connections: deployedConnections(files.connections, origins),
+            },
+            [],
+          ).actions,
+        );
+        deployed.push(bound);
+      }
+      expect(deployed[0]).toHaveLength(1);
+      expect(deployed[1]).not.toEqual(deployed[0]);
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 120_000);

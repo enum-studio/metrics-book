@@ -1039,10 +1039,16 @@ describe("a send that waits", () => {
       ...each,
       origin: "https://elsewhere.example.test",
     }));
+    // The files are the same, and CONNECTION_ORIGINS gives another origin.
+    const moved = connections.map((each) => ({
+      ...each,
+      deployed_origin: "https://elsewhere.example.test",
+    }));
     // Its fields are looked at last, once the dataset is known.
     for (const [changed, dataset] of [
       [serve(authorizer, []), null],
       [serve(authorizer, actions, elsewhere), null],
+      [serve(authorizer, actions, moved), null],
       [
         serve(
           authorizer,
@@ -2600,13 +2606,17 @@ describe("a handler that waits", () => {
     target: { connections: ["crm", "erp"], handler: "later_deal" },
   };
   const declared = [...actions, label, later];
-  const wide = (over: Partial<CatalogAction> = {}, by = authorizer) =>
+  const wide = (
+    over: Partial<CatalogAction> = {},
+    by = authorizer,
+    via: typeof connections = [...connections, erp],
+  ) =>
     serve(
       by,
       declared.map((each) =>
         "handler" in each.target ? { ...each, ...over } : each,
       ),
-      [...connections, erp],
+      via,
     );
   const appOf = (over: Partial<CatalogAction> = {}) =>
     createApp({
@@ -2795,6 +2805,18 @@ describe("a handler that waits", () => {
       "connection_changed",
       CHANGED,
       () => Promise.resolve(serve(authorizer, actions, [...connections, erp])),
+    ],
+    [
+      "CONNECTION_ORIGINS gives a connection it calls another origin",
+      "connection_changed",
+      CHANGED,
+      () =>
+        Promise.resolve(
+          wide({}, authorizer, [
+            ...connections,
+            { ...erp, ...{ deployed_origin: "https://erp.elsewhere.test" } },
+          ]),
+        ),
     ],
     [
       "a connection it calls is paused",

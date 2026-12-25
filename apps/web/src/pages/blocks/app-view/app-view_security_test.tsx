@@ -392,7 +392,8 @@ it.each([
   expect(vi.mocked(api.POST).mock.calls.length).toBe(asked);
 });
 
-it("waits until the person scrolls near it", async () => {
+/** Holds a view far from the screen until the answer is called. */
+function scrolled() {
   let near: (() => void) | undefined;
   vi.stubGlobal(
     "IntersectionObserver",
@@ -413,9 +414,17 @@ it("waits until the person scrolls near it", async () => {
       }
     },
   );
+  return {
+    seen: () => near !== undefined,
+    near: () => near?.(),
+  };
+}
+
+it("waits until the person scrolls near it", async () => {
+  const scroll = scrolled();
   await show();
   await shows(() => {
-    expect(near).toBeDefined();
+    expect(scroll.seen()).toBe(true);
   });
   expect(frame()).toBeNull();
   expect(box()?.style.height).toBe("300px");
@@ -427,7 +436,7 @@ it("waits until the person scrolls near it", async () => {
       press();
       await vi.advanceTimersByTimeAsync(10);
     });
-  await answered(() => near?.());
+  await answered(scroll.near);
   await answered(() => undefined);
   expect(frame()).not.toBeNull();
   expect(said()).not.toContain("Loading Order timeline");
@@ -544,6 +553,46 @@ it("gives the frame no address while the api signs nothing for it", async () => 
   expect(frame()).toBeNull();
   // The page's own account of this reader is read again.
   expect(invalidated).toHaveBeenCalledWith({ queryKey: ["pages", "page"] });
+});
+
+it("asks the api for 10 seconds, then says so and offers to try again", async () => {
+  let signal: AbortSignal | undefined;
+  vi.mocked(api.POST).mockImplementation(((
+    _: string,
+    asked: { signal: AbortSignal },
+  ) => {
+    signal = asked.signal;
+    return new Promise((__, reject) => {
+      asked.signal.addEventListener("abort", () => {
+        reject(new DOMException("Aborted", "AbortError"));
+      });
+    });
+  }) as never);
+  const scroll = scrolled();
+  await show();
+  await shows(() => {
+    expect(scroll.seen()).toBe(true);
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const passes = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  await act(async () => {
+    scroll.near();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  await passes(9_900);
+  expect(signal?.aborted).toBe(false);
+  expect(said()).not.toContain("isn't answering");
+  await passes(200);
+  expect(signal?.aborted).toBe(true);
+  expect(said()).toContain("Purchasing isn't answering");
+  expect(block()?.querySelector("[role=alert] button")?.textContent).toBe(
+    "Try again",
+  );
+  // Without a yes the frame never had the address, which holds the row's key.
+  expect(frame()).toBeNull();
 });
 
 it("reads the page again when the api refuses the view's own token later", async () => {

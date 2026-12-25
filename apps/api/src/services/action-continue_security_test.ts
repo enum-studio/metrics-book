@@ -135,6 +135,7 @@ const queryDataset = vi.fn(
 const pressing = (
   declared: CatalogAction[] = actions,
   assistants: ActionDeps["assistants"] = "run_at_once",
+  via: typeof connections = connections,
 ) =>
   createActionService({
     assistants,
@@ -143,7 +144,7 @@ const pressing = (
     authorizer,
     audit,
     actions: declared,
-    connections,
+    connections: via,
     recordTypes: [],
     records: createRecordStore(pool, authorizer, {
       actions: declared,
@@ -162,13 +163,14 @@ const pressing = (
 const serve = (
   declared?: CatalogAction[],
   assistants?: ActionDeps["assistants"],
+  via?: typeof connections,
 ) =>
   createApp({
     pool,
     auth: built.auth,
     logger,
     gitSha: "test",
-    actionService: pressing(declared, assistants),
+    actionService: pressing(declared, assistants, via),
   });
 let app: ReturnType<typeof createApp>;
 
@@ -815,12 +817,17 @@ describe("a Continue is refused", () => {
   it("where its action, its handler or its connection is another one now", async () => {
     const cookie = await person();
     const id = await stopped(cookie);
-    for (const over of [
+    const others = [
       { handler_digest: "b".repeat(64) },
       { steps: [...STEPS, "Tell the team"] },
       { target: { connection: "shop", handler: "other_product" } },
-    ]) {
-      const other = serve([{ ...launch, ...over }, pay]);
+    ].map((over) => serve([{ ...launch, ...over }, pay]));
+    // The files are the same, and CONNECTION_ORIGINS gives another origin.
+    const moved = connections.map((each) => ({
+      ...each,
+      deployed_origin: "https://shop.elsewhere.test",
+    }));
+    for (const other of [...others, serve(undefined, undefined, moved)]) {
       expect(await read(cookie, id, other)).not.toHaveProperty(
         "continue_until",
       );
