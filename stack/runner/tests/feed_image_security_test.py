@@ -83,8 +83,10 @@ found = {}
 def attempt(name, action):
     try:
         action()
-    except OSError:
+    except PermissionError:
         found[name] = "refused"
+    except OSError as error:
+        found[name] = type(error).__name__
     else:
         found[name] = "reached"
 for pid in asked["processes"]:
@@ -120,6 +122,62 @@ assert set(reached["found"].values()) == {"refused"}, reached
 assert set(reached["environment"]) <= {"LC_CTYPE"} and reached["cwd"] == "/", reached
 assert reached["descriptors"] == {"0": True, "1": True, "2": False}, reached
 assert reached["stderr"], reached
+
+# What the child gives up before it hears of the app. Name lookup, TLS and gzip work.
+gives_up = r"""
+import ctypes, gzip, json, os, signal, socket, ssl, sys, threading
+import certifi
+from metrics_book_runner.feed_confine import confine
+from metrics_book_runner.protection import protect_feed_child
+protect_feed_child()
+libc = ctypes.CDLL(None, use_errno=True)
+confine()
+found = {}
+def attempt(name, action):
+    try:
+        action()
+    except PermissionError:
+        found[name] = "refused"
+    except OSError as error:
+        found[name] = type(error).__name__
+    else:
+        found[name] = "reached"
+def by_call(name, *arguments):
+    if libc[name](*arguments) == -1:
+        raise OSError(ctypes.get_errno(), name)
+def write():
+    with open("/tmp/feed_child_wrote", "wb") as file:
+        file.write(b"x")
+attempt("fork", os.fork)
+attempt("vfork", lambda: by_call("vfork"))
+attempt("exec", lambda: os.execv("/bin/true", ["true"]))
+attempt("spawn", lambda: os.posix_spawn("/bin/true", ["true"], {}))
+attempt("signal", lambda: os.kill(os.getpid(), signal.SIGCONT))
+attempt("thread signal", lambda: signal.pthread_kill(threading.get_ident(), 0))
+attempt("trace", lambda: by_call("ptrace", 0, 0, 0, 0))
+attempt("write", write)
+looked = []
+def look():
+    looked.extend(socket.getaddrinfo("localhost", 443))
+thread = threading.Thread(target=look)
+thread.start()
+thread.join(10)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+context.load_verify_locations(cafile=certifi.where())
+page = os.urandom(1) * (5 * 1024 * 1024)
+print(json.dumps({"found": found, "looked": bool(looked),
+                  "authorities": context.cert_store_stats()["x509_ca"],
+                  "page": gzip.decompress(gzip.compress(page)) == page}), flush=True)
+"""
+child = started_with(gives_up)
+said, _ = child.communicate(timeout=60)
+kept = json.loads(said)
+assert kept["found"] == {
+    "fork": "refused", "vfork": "refused", "exec": "refused", "spawn": "refused",
+    "signal": "refused", "thread signal": "refused", "trace": "refused",
+    "write": "OSError"}, kept
+assert kept["looked"] and kept["authorities"] > 50 and kept["page"], kept
+assert child.returncode == 0 and not lane_processes("feeds")
 
 # Whatever it starts and ignores is gone when the read ends. The build's step stays.
 ESCAPES = """

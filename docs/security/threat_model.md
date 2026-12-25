@@ -16325,16 +16325,20 @@ here wrote. The app is as little trusted as above.
   TLS, the HTTP and the gzip. A feed is never read in the worker's own process: without this
   child it is refused.
 - **What a break-in there reaches.** The one app's token, which that app knows already, and
-  the network the `jobs` container has, without the guard. It can leave files of its own in
+  the network the `jobs` container has, without the guard. It can leave empty files in
   `/tmp`, which every user of the container shares. Not the provider key, the marts,
   the build folder, the database, or another process's environment or memory: the uid opens
-  none of them. It can hand the worker any page, as the app itself can.
+  none of them. It can hand the worker any page, as the app itself can. Before it hears of
+  the app it gives up starting a process or a program, sending a signal and writing a file,
+  for good (`feed_confine.py`, a seccomp filter and limits), and holds at most 1 GiB. So it
+  is one process, which the worker ends, and it cannot stop its own cleanup.
 - **What the worker takes from it.** One of the guard's reasons, a status in range and at
   most 5 MiB, with the length checked before it is read and a body only with a whole page
   (`feed_fetch.py`). Anything else, or silence past the worker's own deadline, fails the
-  feed in fixed words. However the read ends, every process of uid 1006 is killed and
+  feed in fixed words. When the read ends, every process of uid 1006 is killed and
   reaped. If that cannot be shown, the feed fails, the worker reads no further one, and it
-  ends for the supervisor to start another.
+  ends for the supervisor to start another. A worker that is itself killed leaves its child
+  behind for the seconds until the next worker starts, which ends it before it takes work.
 - **What comes back.** At most 5 MiB decoded and 30 seconds a page; 2,000 pages, 1,000,000
   rows and 5 minutes an app. The worker parses the JSON and compares each value with the
   declared type, without changing it to fit. One wrong value, or a limit reached, fails that
@@ -16344,6 +16348,8 @@ here wrote. The app is as little trusted as above.
   credential is in a step, a log or an error. The load child silences dlt and the
   drivers and gives error types, since a warehouse quotes the value it refused.
 - **What it can hold up.** Nothing that builds: reading holds the feeds lane's lock alone.
+  A child that was taken over can use the container's processor, memory and thread numbers
+  until its page's time is up, at most 5 minutes an app.
   One load holds the build lock for at most 30 minutes, for rows on disk already.
 - **State.** What the next read goes on from is stored in the warehouse with the rows. The
   worker's note of it is its own, mode 0700. When the two differ, as after a restore, the

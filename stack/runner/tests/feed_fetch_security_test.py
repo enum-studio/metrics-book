@@ -5,6 +5,7 @@ What the user of its own keeps out is feed_image_security_test.py's."""
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -17,7 +18,8 @@ import pytest
 import typer
 from feed_support import TOKEN, ThreadChild, stand_in
 
-from metrics_book_runner import cli, feed_child, feed_fetch, identity
+from metrics_book.handlers.confine import ConfinementError, Program
+from metrics_book_runner import cli, feed_child, feed_confine, feed_fetch, identity
 from metrics_book_runner.descendants import LaneCleanup
 from metrics_book_runner.feed_page import FEED_PAGE_BYTES, HEAD, REASONS, FeedPage
 from metrics_book_runner.feed_read import FeedError
@@ -315,7 +317,13 @@ def test_the_child_itself_says_nothing_of_a_configuration_it_refuses(
 ) -> None:
     given = {"origin": "https://10.0.0.1", "path": "/feeds", "token": TOKEN}
     ran = subprocess.run(
-        [sys.executable, "-I", "-m", "metrics_book_runner.feed_child"],
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import sys; from metrics_book_runner.feed_child import serve; "
+            "serve(sys.stdin.buffer, sys.stdout.buffer)",
+        ],
         input=json.dumps(given).encode() + b"\n",
         capture_output=True,
         env={"PATH": os.defpath},
@@ -326,3 +334,125 @@ def test_the_child_itself_says_nothing_of_a_configuration_it_refuses(
     assert ran.returncode != 0 and ran.stdout == b""
     # identity.start_feed_child gives it no stderr; even there it names no token.
     assert TOKEN.encode() not in ran.stderr
+
+
+def test_the_child_reads_nothing_as_a_user_that_is_not_its_own() -> None:
+    ran = subprocess.run(
+        [sys.executable, "-I", "-m", "metrics_book_runner.feed_child"],
+        input=b"{}\n",
+        capture_output=True,
+        env={},
+        timeout=60,
+        check=False,
+    )
+    assert ran.returncode != 0 and ran.stdout == b""
+    assert b"sync_identity" in ran.stderr
+
+
+def test_a_stop_during_the_cleanup_waits_until_the_child_is_gone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    happened: list[str] = []
+
+    def stopped(*_: object) -> None:
+        happened.append("stop")
+        raise KeyboardInterrupt
+
+    def clean(*, lane: str) -> LaneCleanup:
+        os.kill(os.getpid(), signal.SIGTERM)
+        happened.append("clean")
+        return LaneCleanup("feeds", True, ())
+
+    stand_in(monkeypatch, hostile(answer(OK, 200, b"{}")))
+    monkeypatch.setattr(feed_fetch, "stop_other_processes", clean)
+    before = signal.signal(signal.SIGTERM, stopped)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            read()
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    assert happened == ["clean", "stop"]
+
+
+def test_a_worker_clears_what_the_one_before_it_left_before_it_takes_work(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def survives(*, lane: str) -> LaneCleanup:
+        return LaneCleanup("feeds", False, (4711,))
+
+    def never(*_: object, **__: object) -> None:
+        raise AssertionError("it took work")
+
+    cleaned = stand_in(monkeypatch, hostile(""))
+    assert feed_fetch.clear() and cleaned == []
+    monkeypatch.setattr(feed_fetch, "lane_processes", lambda lane: {4711})
+    assert feed_fetch.clear() and cleaned == ["feeds"]
+    monkeypatch.setattr(feed_fetch, "stop_other_processes", survives)
+    monkeypatch.setattr(cli, "enter_lane", lambda *_: None)
+    monkeypatch.setattr(cli, "load_project", never)
+    monkeypatch.setattr(cli, "take_and_run", never)
+    with pytest.raises(typer.Exit) as ended:
+        cli.feeds_worker()
+    assert ended.value.exit_code == 1
+
+
+def verdict(program: Program, machine: int, call: int, flags: int = 0) -> int:
+    """What the kernel answers: the filter's few instructions, read as it does."""
+    at = accumulator = 0
+    while True:
+        code, if_true, if_false, value = program[at]
+        if code == 0x20:
+            accumulator = {0: call, 4: machine, 16: flags}[value]
+        elif code in (0x15, 0x35, 0x45):
+            holds = {
+                0x15: accumulator == value,
+                0x35: accumulator >= value,
+                0x45: bool(accumulator & value),
+            }[code]
+            at += if_true if holds else if_false
+        else:
+            assert code == 0x06
+            return value
+        at += 1
+
+
+@pytest.mark.parametrize(
+    ("machine", "name", "refused", "clone"),
+    [
+        (
+            0xC000003E,
+            "x86_64",
+            {57, 58, 59, 62, 101, 129, 200, 234, 297, 302, 310, 311, 322, 424},
+            56,
+        ),
+        (
+            0xC00000B7,
+            "aarch64",
+            {117, 129, 130, 131, 138, 221, 240, 261, 270, 271, 281, 424},
+            220,
+        ),
+    ],
+)
+def test_the_filter_lets_a_thread_start_and_no_process(
+    machine: int, name: str, refused: set[int], clone: int
+) -> None:
+    program = feed_confine.filter_program(name)
+    allow, eperm, no_such_call, kill = 0x7FFF0000, 0x00050001, 0x00050026, 0x80000000
+    answers = {call: verdict(program, machine, call) for call in range(1024)}
+    assert {call for call, said in answers.items() if said != allow} == {
+        *refused,
+        clone,
+        435,
+    }
+    assert {answers[call] for call in refused} == {eperm}
+    # The flags of a fork, of a thread as glibc starts one, and of a hidden vfork.
+    assert verdict(program, machine, clone, 0x01200011) == eperm
+    assert verdict(program, machine, clone, 0x003D0F00) == allow
+    assert verdict(program, machine, clone, 0x00004111) == eperm
+    # clone3 keeps its flags where no filter can read them, so glibc uses clone.
+    assert answers[435] == no_such_call
+    # x32's second numbering, and another machine's calls.
+    assert verdict(program, machine, 0x40000000 + 57) == kill
+    assert verdict(program, 0x40000003, 2) == kill
+    with pytest.raises(ConfinementError):
+        feed_confine.filter_program("riscv64")

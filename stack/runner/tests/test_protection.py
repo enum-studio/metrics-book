@@ -600,6 +600,17 @@ def test_no_other_user_counts_as_a_protected_sender(
             protection.protect_sync_process(asked)
 
 
+@pytest.mark.parametrize("uid", [0, 1000, 1001, 1002, 1003, 1004, 1005])
+def test_no_other_user_fetches_a_feed(
+    monkeypatch: pytest.MonkeyPatch, uid: int
+) -> None:
+    monkeypatch.setattr(protection.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(protection.os, "getuid", lambda: uid)
+    monkeypatch.setattr(protection.os, "getgid", lambda: uid)
+    with pytest.raises(ValueError, match="sync_identity"):
+        protection.protect_feed_child()
+
+
 @pytest.mark.parametrize("uid,asked", [(1003, 1005), (1005, 1003)])
 def test_one_senders_user_never_passes_for_the_other(
     monkeypatch: pytest.MonkeyPatch, uid: int, asked: int

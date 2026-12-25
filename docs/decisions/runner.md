@@ -1719,7 +1719,10 @@ read as busy for as long as an app hangs, and no build starts in a busy lane. Ui
 1005 would let one lane's cleanup kill the other's work. The worker checks the form of every
 answer, then parses the JSON and checks the values itself: the rows, the budget, the pause
 and the locks stay in one place. One child a feed costs the start of an interpreter, and means
-no app's token is ever beside another's. There is no way to fetch without the child, on a
+no app's token is ever beside another's. It gives up starting processes before it hears of the
+app (`feed_confine.py`), so ending one process ends all of it, and a child that was taken over
+cannot fork faster than the cleanup counts. The handler's filter would not do: this child needs
+sockets, files and a thread for the name lookup. There is no way to fetch without the child, on a
 developer's machine either: a second path would be the one that is not tested in the image.
 
 Where a feed goes on from lands in dlt's state with the rows, in one load. Reading it back

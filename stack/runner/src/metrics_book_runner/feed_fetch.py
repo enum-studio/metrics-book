@@ -54,6 +54,14 @@ STUCK: Final = (
 _stuck = threading.Event()
 
 
+def clear() -> bool:
+    """Ends what a worker before this one left behind; whether nothing of it runs."""
+    if is_worker() and lane_processes("feeds"):
+        with suppress(FeedError):
+            _stop(None)
+    return not is_stuck()
+
+
 def _failed(words: str) -> FeedError:
     return FeedError("feeds.failed", words)
 

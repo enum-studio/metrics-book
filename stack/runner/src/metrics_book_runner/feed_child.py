@@ -9,8 +9,9 @@ import json
 import sys
 from typing import BinaryIO
 
+from metrics_book_runner.feed_confine import confine
 from metrics_book_runner.feed_page import HEAD, REASONS
-from metrics_book_runner.protection import protect_process
+from metrics_book_runner.protection import protect_feed_child
 from metrics_book_runner.sync_sender import FeedReader
 
 
@@ -26,5 +27,6 @@ def serve(source: BinaryIO, out: BinaryIO) -> None:
 
 
 if __name__ == "__main__":
-    protect_process()
+    protect_feed_child()
+    confine()
     serve(sys.stdin.buffer, sys.stdout.buffer)
