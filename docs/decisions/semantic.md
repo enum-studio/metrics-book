@@ -1562,6 +1562,11 @@ from two lists and a total, and can lose the total even when it is asked alone. 
 split helps. It is answered as anfra answers it, as before, and without a warning: a
 known fault, named in the changelog.
 
+**Not done: totals alone that different breakdowns split.** A count of all shops, then spend,
+by day and order, with nothing the order splits: the count is empty on a day with spend and
+no orders, in one query and after the join. Asked alone, it has no row for that day, and no
+query is there to say which rows it should fill. Named after spend, it is right in one query.
+
 **How it was checked.** 1,137 questions of the sample shop were asked whole, apart and
 joined, and every value was compared with the measure asked alone. No value was lost or
 changed in a query the rule let through, nor in a joined answer. Of the 344 it
