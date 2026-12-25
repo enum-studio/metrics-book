@@ -378,6 +378,12 @@ it("says a name search failed, and finds an exact key where the names are masked
   let refusal = { error: "query_failed", message: "No answer", status: 400 };
   const keys = [["P-77", null]];
   vi.stubGlobal("fetch", async (request: Request) => {
+    // The queries run here, so the shell asks for its own things too.
+    if (!request.url.endsWith("/api/v1/query"))
+      return Response.json(
+        { error: "unavailable", message: "Not here" },
+        { status: 503 },
+      );
     const body = (await request.json().catch(() => null)) as {
       input?: { filters: { operator: string }[] };
     } | null;
