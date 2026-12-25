@@ -727,6 +727,7 @@ it("deploys the bindings of the origins that CONNECTION_ORIGINS gives, as the ap
             env: {
               PATH: process.env.PATH,
               MIGRATOR_DATABASE_URL: roleUrl("migrator"),
+              DATABASE_ALLOWED_HOSTS: new URL(roleUrl("migrator")).hostname,
               PROJECT_ROOT: root,
               CONNECTION_ORIGINS: origins,
             },
