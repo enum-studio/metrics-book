@@ -57,6 +57,8 @@ CONTAINERS = (
     "alertmanager",
     *POSTGRES_SERVERS,
 )
+# Where OpenSSL finds its settings, and the code it loads by them.
+OPENSSL_NAMES = ("OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES")
 # Names that change how a program loads or runs, so a manifest never gives one
 # to a container: whoever can write the folder behind it would run code there.
 # One list: stack/secrets/with_secrets.sh drops the same ones (between the
@@ -75,8 +77,7 @@ RESERVED_NAMES = (
     "BUILDKIT_*",
     *("NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS"),
     *("NODE_TLS_REJECT_UNAUTHORIZED", "LD_*", "DYLD_*", "PYTHON*"),
-    # Where OpenSSL finds its settings, and the code it loads by them.
-    *("OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES"),
+    *OPENSSL_NAMES,
     *("BASH_ENV", "ENV", "PATH", "HOME", "IFS", "TMOUT", "SHELLOPTS", "BASHOPTS"),
     *("PS4", "CDPATH", "GLOBIGNORE", "SSL_CERT_FILE", "SSL_CERT_DIR"),
     *("SSLKEYLOGFILE", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"),
@@ -684,9 +685,10 @@ def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
                         path,
                         number,
                         rule,
-                        # An exact pattern is the name, and the rule says it anyway.
+                        # The rule names a reserved one, and its refusal says no more.
+                        # OpenSSL's are the operator's to set, which it does say.
                         name=None
-                        if pattern in RESERVED_NAMES and pattern.endswith("*")
+                        if pattern in RESERVED_NAMES and pattern not in OPENSSL_NAMES
                         else name,
                     )
     error = jsonschema.exceptions.best_match(
