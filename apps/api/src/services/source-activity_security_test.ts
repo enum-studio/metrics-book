@@ -32,7 +32,7 @@ async function seeded() {
   });
   const runId = randomUUID();
   await fixture.db.query(
-    "update run set job='noop' where job in ('load','chain','transform','publish','rollback')",
+    "update run set job='noop' where job in ('load','chain','feeds','transform','publish','rollback')",
   );
   await fixture.db.query(
     "insert into run(id,job,trigger,git_sha,status,started_at,finished_at) values($1,'chain','schedule',$2,'passed','2026-12-18T02:00:10Z','2026-12-18T02:10:00Z')",

@@ -58,6 +58,7 @@ GOALS: Final = "goals"
 CORE_NAMES: Final = {
     GOALS: "the core's own screen",
     "records": "the core's published records",
+    "feed_tables": "the core's step that makes the feeds' tables",
 }
 # Words of a column's name that say it holds personal data.
 PERSONAL_WORDS: Final = frozenset({"email", "phone", "address", "name"})

@@ -1579,3 +1579,13 @@ Stops being right when the build worker runs jobs side by side, or when an app's
 to load more often than the hour. The split between child and worker stops being right when
 a feed's body needs a parser with a worse record than `json`: then the parsing moves into
 the child too, and the worker takes checked rows.
+
+**Open: feeds on BigQuery.** Rule 11 of `AGENTS.md` is not met for feeds. Every test that loads
+one runs on DuckDB. For BigQuery the tests cover the SQL and types `mb apps feed` writes, the
+key the worker gets and the order of the calls, and no load. On the real account dlt has
+replaced a table and read a cursor back for a pipeline (24 December 2026), but it has never
+made a feed's tables or merged a feed's rows there. Nobody would notice a merge that passes and
+leaves wrong rows, so the guide and the changelog say that feeds there are untried. This closes
+when a test loads a feed on BigQuery, merge and deletion included, and compares it row by row
+with the same load on DuckDB. If the rows differ, the merge is repaired. Refusing feeds there
+instead would break a project that already has one, so it needs a minor version (rule 16).

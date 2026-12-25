@@ -1,5 +1,5 @@
 {
-  "note": "An invented shop whose measures count days and shops through different facts. `together` is whether anfra answers them in one query as it does alone, in every order; `cautious` marks what it answers right by the way it writes its SQL, such as two conditions with different text, which the api's rule does not rely on. shared-lists.test.ts holds the api's rule to it and test_shared_lists_against_anfra.py the pinned anfra.",
+  "note": "An invented shop whose measures count days and shops through different facts. `together` is whether anfra answers them in one query as it does alone, in every order; `cautious` marks what it answers right by the way it writes its SQL, such as two conditions with different text, which the api's rule does not rely on. shared-lists.test.ts holds the api's rule to it and test_shared_lists_against_anfra.py the pinned anfra. `totals` are measures a breakdown need not split, each with the SQL that anfra compiles; lost-totals.test.ts holds the api's rule to that SQL.",
   "dates": {
     "from": "2026-11-01",
     "to": "2026-11-30"
@@ -138,7 +138,12 @@
     "every_shop": "count_distinct(shops.shop)",
     "sales_and_rent": "sales_to_date + rent",
     "rent_a": "rent | where(shops.shop == 'A')",
-    "sales_a": "sales_to_date | where(shops.shop == 'A')"
+    "sales_a": "sales_to_date | where(shops.shop == 'A')",
+    "big_sales": "sum(orders.amount) | where(orders.amount > 50)",
+    "small_orders": "count(orders.id) | where(orders.amount < 50)",
+    "spend_in_a": "sum(ad_spend.spend) | where(ad_spend.shop == 'A')",
+    "big_sales_per_spend": "big_sales / spend",
+    "spend_per_small_order": "spend / small_orders"
   },
   "cases": [
     {
@@ -380,6 +385,71 @@
       "filter": null,
       "breakdown": null,
       "together": true
+    }
+  ],
+  "totals": [
+    {
+      "why": "a total beside two lists of orders",
+      "measures": ["spend", "big_sales", "small_orders"],
+      "breakdowns": ["orders.id"],
+      "together": false,
+      "sql": "WITH \"aql__t1\" AS ( SELECT \"orders\".\"id\" AS \"orders->id\", SUM(\"orders\".\"amount\") AS \"m1\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" > 50) GROUP BY 1 ), \"aql__t2\" AS ( SELECT SUM(\"ad_spend\".\"spend\") AS \"m0\" FROM main.ad_spend \"ad_spend\" INNER JOIN main.dates \"dates\" ON \"ad_spend\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) ), \"aql__t3\" AS ( SELECT \"orders\".\"id\" AS \"orders->id\", COUNT(\"orders\".\"id\") AS \"m2\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" < 50) GROUP BY 1 ) SELECT COALESCE(\"aql__t1\".\"orders->id\", \"aql__t3\".\"orders->id\") AS \"part0\", MAX(\"aql__t2\".\"m0\") AS \"m0\", MAX(\"aql__t1\".\"m1\") AS \"m1\", MAX(\"aql__t3\".\"m2\") AS \"m2\" FROM \"aql__t1\" CROSS JOIN \"aql__t2\" FULL JOIN \"aql__t3\" ON \"aql__t1\".\"orders->id\" = \"aql__t3\".\"orders->id\" GROUP BY 1 HAVING (MAX(\"aql__t2\".\"m0\") IS NOT NULL) OR (MAX(\"aql__t1\".\"m1\") IS NOT NULL) OR (MAX(\"aql__t3\".\"m2\") IS NOT NULL)"
+    },
+    {
+      "why": "two ratios of one total, each with a list of its own",
+      "measures": ["big_sales_per_spend", "spend_per_small_order"],
+      "breakdowns": ["orders.id"],
+      "together": false,
+      "sql": "WITH \"aql__t1\" AS ( SELECT \"orders\".\"id\" AS \"orders->id\", SUM(\"orders\".\"amount\") AS \"big_sales\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" > 50) GROUP BY 1 ), \"aql__t2\" AS ( SELECT SUM(\"ad_spend\".\"spend\") AS \"spend\" FROM main.ad_spend \"ad_spend\" INNER JOIN main.dates \"dates\" ON \"ad_spend\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) ), \"aql__t3\" AS ( SELECT \"orders\".\"id\" AS \"orders->id\", COUNT(\"orders\".\"id\") AS \"small_orders\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" < 50) GROUP BY 1 ) SELECT COALESCE(\"aql__t1\".\"orders->id\", \"aql__t3\".\"orders->id\") AS \"part0\", (MAX(\"aql__t1\".\"big_sales\") / MAX(\"aql__t2\".\"spend\")) AS \"m0\", (MAX(\"aql__t2\".\"spend\") / MAX(\"aql__t3\".\"small_orders\")) AS \"m1\" FROM \"aql__t1\" CROSS JOIN \"aql__t2\" FULL JOIN \"aql__t3\" ON \"aql__t1\".\"orders->id\" = \"aql__t3\".\"orders->id\" GROUP BY 1 HAVING ((MAX(\"aql__t1\".\"big_sales\") / MAX(\"aql__t2\".\"spend\")) IS NOT NULL) OR ((MAX(\"aql__t2\".\"spend\") / MAX(\"aql__t3\".\"small_orders\")) IS NOT NULL)"
+    },
+    {
+      "why": "two totals beside two lists of orders",
+      "measures": ["spend", "spend_in_a", "big_sales", "small_orders"],
+      "breakdowns": ["orders.id"],
+      "together": false,
+      "sql": "WITH \"aql__t1\" AS ( SELECT \"orders\".\"id\" AS \"orders->id\", SUM(\"orders\".\"amount\") AS \"m2\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" > 50) GROUP BY 1 ), \"aql__t2\" AS ( SELECT SUM(\"ad_spend\".\"spend\") AS \"m0\" FROM main.ad_spend \"ad_spend\" INNER JOIN main.dates \"dates\" ON \"ad_spend\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) ), \"aql__t3\" AS ( SELECT SUM(\"ad_spend\".\"spend\") AS \"m1\" FROM main.ad_spend \"ad_spend\" INNER JOIN main.dates \"dates\" ON \"ad_spend\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"ad_spend\".\"shop\" = 'A') ), \"aql__t4\" AS ( SELECT \"orders\".\"id\" AS \"orders->id\", COUNT(\"orders\".\"id\") AS \"m3\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" < 50) GROUP BY 1 ) SELECT COALESCE(\"aql__t1\".\"orders->id\", \"aql__t4\".\"orders->id\") AS \"part0\", MAX(\"aql__t2\".\"m0\") AS \"m0\", MAX(\"aql__t3\".\"m1\") AS \"m1\", MAX(\"aql__t1\".\"m2\") AS \"m2\", MAX(\"aql__t4\".\"m3\") AS \"m3\" FROM \"aql__t1\" CROSS JOIN \"aql__t2\" CROSS JOIN \"aql__t3\" FULL JOIN \"aql__t4\" ON \"aql__t1\".\"orders->id\" = \"aql__t4\".\"orders->id\" GROUP BY 1 HAVING (MAX(\"aql__t2\".\"m0\") IS NOT NULL) OR (MAX(\"aql__t3\".\"m1\") IS NOT NULL) OR (MAX(\"aql__t1\".\"m2\") IS NOT NULL) OR (MAX(\"aql__t4\".\"m3\") IS NOT NULL)"
+    },
+    {
+      "why": "a total split by the first of two breakdowns",
+      "measures": ["spend", "big_sales", "small_orders"],
+      "breakdowns": ["dates.day", "orders.id"],
+      "together": false,
+      "sql": "WITH \"aql__t1\" AS ( SELECT \"dates\".\"day\" AS \"dates->day\", \"orders\".\"id\" AS \"orders->id\", SUM(\"orders\".\"amount\") AS \"m1\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" > 50) GROUP BY 1, 2 ), \"aql__t2\" AS ( SELECT \"dates\".\"day\" AS \"dates->day\", SUM(\"ad_spend\".\"spend\") AS \"m0\" FROM main.ad_spend \"ad_spend\" INNER JOIN main.dates \"dates\" ON \"ad_spend\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) GROUP BY 1 ), \"aql__t3\" AS ( SELECT \"dates\".\"day\" AS \"dates->day\", \"orders\".\"id\" AS \"orders->id\", COUNT(\"orders\".\"id\") AS \"m2\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" < 50) GROUP BY 1, 2 ) SELECT COALESCE(\"aql__t1\".\"dates->day\", \"aql__t2\".\"dates->day\", \"aql__t3\".\"dates->day\") AS \"part0\", COALESCE(\"aql__t1\".\"orders->id\", \"aql__t3\".\"orders->id\") AS \"part1\", MAX(\"aql__t2\".\"m0\") AS \"m0\", MAX(\"aql__t1\".\"m1\") AS \"m1\", MAX(\"aql__t3\".\"m2\") AS \"m2\" FROM \"aql__t1\" FULL JOIN \"aql__t2\" ON \"aql__t1\".\"dates->day\" = \"aql__t2\".\"dates->day\" FULL JOIN \"aql__t3\" ON (COALESCE(\"aql__t1\".\"dates->day\", \"aql__t2\".\"dates->day\") = \"aql__t3\".\"dates->day\") AND (\"aql__t1\".\"orders->id\" = \"aql__t3\".\"orders->id\") GROUP BY 1, 2 HAVING (MAX(\"aql__t2\".\"m0\") IS NOT NULL) OR (MAX(\"aql__t1\".\"m1\") IS NOT NULL) OR (MAX(\"aql__t3\".\"m2\") IS NOT NULL)"
+    },
+    {
+      "why": "a total only its own list's rows need",
+      "measures": ["big_sales_per_spend", "small_orders"],
+      "breakdowns": ["orders.id"],
+      "together": true,
+      "sql": "WITH \"aql__t1\" AS ( SELECT \"orders\".\"id\" AS \"orders->id\", SUM(\"orders\".\"amount\") AS \"big_sales\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" > 50) GROUP BY 1 ), \"aql__t2\" AS ( SELECT SUM(\"ad_spend\".\"spend\") AS \"spend\" FROM main.ad_spend \"ad_spend\" INNER JOIN main.dates \"dates\" ON \"ad_spend\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) ), \"aql__t3\" AS ( SELECT \"orders\".\"id\" AS \"orders->id\", COUNT(\"orders\".\"id\") AS \"m1\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" < 50) GROUP BY 1 ) SELECT COALESCE(\"aql__t1\".\"orders->id\", \"aql__t3\".\"orders->id\") AS \"part0\", (MAX(\"aql__t1\".\"big_sales\") / MAX(\"aql__t2\".\"spend\")) AS \"m0\", MAX(\"aql__t3\".\"m1\") AS \"m1\" FROM \"aql__t1\" CROSS JOIN \"aql__t2\" FULL JOIN \"aql__t3\" ON \"aql__t1\".\"orders->id\" = \"aql__t3\".\"orders->id\" GROUP BY 1 HAVING ((MAX(\"aql__t1\".\"big_sales\") / MAX(\"aql__t2\".\"spend\")) IS NOT NULL) OR (MAX(\"aql__t3\".\"m1\") IS NOT NULL)"
+    },
+    {
+      "why": "a total after both lists",
+      "measures": ["big_sales", "small_orders", "spend"],
+      "breakdowns": ["orders.id"],
+      "together": true,
+      "sql": "WITH \"aql__t1\" AS ( SELECT \"orders\".\"id\" AS \"orders->id\", SUM(\"orders\".\"amount\") AS \"m0\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" > 50) GROUP BY 1 ), \"aql__t2\" AS ( SELECT \"orders\".\"id\" AS \"orders->id\", COUNT(\"orders\".\"id\") AS \"m1\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" < 50) GROUP BY 1 ), \"aql__t3\" AS ( SELECT SUM(\"ad_spend\".\"spend\") AS \"m2\" FROM main.ad_spend \"ad_spend\" INNER JOIN main.dates \"dates\" ON \"ad_spend\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) ) SELECT COALESCE(\"aql__t1\".\"orders->id\", \"aql__t2\".\"orders->id\") AS \"part0\", MAX(\"aql__t1\".\"m0\") AS \"m0\", MAX(\"aql__t2\".\"m1\") AS \"m1\", MAX(\"aql__t3\".\"m2\") AS \"m2\" FROM \"aql__t1\" FULL JOIN \"aql__t2\" ON \"aql__t1\".\"orders->id\" = \"aql__t2\".\"orders->id\" CROSS JOIN \"aql__t3\" GROUP BY 1 HAVING (MAX(\"aql__t1\".\"m0\") IS NOT NULL) OR (MAX(\"aql__t2\".\"m1\") IS NOT NULL) OR (MAX(\"aql__t3\".\"m2\") IS NOT NULL)"
+    },
+    {
+      "why": "a total beside one list",
+      "measures": ["spend", "sales"],
+      "breakdowns": ["orders.id"],
+      "together": true,
+      "sql": "WITH \"aql__t1\" AS ( SELECT \"orders\".\"id\" AS \"orders->id\", SUM(\"orders\".\"amount\") AS \"m1\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) GROUP BY 1 ), \"aql__t2\" AS ( SELECT SUM(\"ad_spend\".\"spend\") AS \"m0\" FROM main.ad_spend \"ad_spend\" INNER JOIN main.dates \"dates\" ON \"ad_spend\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) ) SELECT \"aql__t1\".\"orders->id\" AS \"part0\", \"aql__t2\".\"m0\" AS \"m0\", \"aql__t1\".\"m1\" AS \"m1\" FROM \"aql__t1\" CROSS JOIN \"aql__t2\" WHERE (\"aql__t2\".\"m0\" IS NOT NULL) OR (\"aql__t1\".\"m1\" IS NOT NULL)"
+    },
+    {
+      "why": "totals alone",
+      "measures": ["spend", "spend_in_a"],
+      "breakdowns": ["orders.id"],
+      "together": true,
+      "sql": "WITH \"aql__t1\" AS ( SELECT \"orders\".\"id\" AS \"orders->id\" FROM main.orders \"orders\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) GROUP BY 1 ), \"aql__t2\" AS ( SELECT SUM(\"ad_spend\".\"spend\") AS \"m0\" FROM main.ad_spend \"ad_spend\" INNER JOIN main.dates \"dates\" ON \"ad_spend\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) ), \"aql__t3\" AS ( SELECT SUM(\"ad_spend\".\"spend\") AS \"m1\" FROM main.ad_spend \"ad_spend\" INNER JOIN main.dates \"dates\" ON \"ad_spend\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"ad_spend\".\"shop\" = 'A') ) SELECT \"aql__t1\".\"orders->id\" AS \"part0\", \"aql__t2\".\"m0\" AS \"m0\", \"aql__t3\".\"m1\" AS \"m1\" FROM \"aql__t1\" CROSS JOIN \"aql__t2\" CROSS JOIN \"aql__t3\" WHERE (\"aql__t2\".\"m0\" IS NOT NULL) OR (\"aql__t3\".\"m1\" IS NOT NULL)"
+    },
+    {
+      "why": "measures the breakdown splits",
+      "measures": ["spend", "big_sales", "small_orders"],
+      "breakdowns": ["shops.shop"],
+      "together": true,
+      "sql": "WITH \"aql__t1\" AS ( SELECT \"shops\".\"shop\" AS \"shops->shop\", SUM(\"ad_spend\".\"spend\") AS \"m0\" FROM main.ad_spend \"ad_spend\" LEFT JOIN main.shops \"shops\" ON \"ad_spend\".\"shop\" = \"shops\".\"shop\" INNER JOIN main.dates \"dates\" ON \"ad_spend\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) GROUP BY 1 ), \"aql__t2\" AS ( SELECT \"shops\".\"shop\" AS \"shops->shop\", SUM(\"orders\".\"amount\") AS \"m1\" FROM main.orders \"orders\" LEFT JOIN main.shops \"shops\" ON \"orders\".\"shop\" = \"shops\".\"shop\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" > 50) GROUP BY 1 ), \"aql__t3\" AS ( SELECT \"shops\".\"shop\" AS \"shops->shop\", COUNT(\"orders\".\"id\") AS \"m2\" FROM main.orders \"orders\" LEFT JOIN main.shops \"shops\" ON \"orders\".\"shop\" = \"shops\".\"shop\" INNER JOIN main.dates \"dates\" ON \"orders\".\"day\" = \"dates\".\"day\" WHERE (\"dates\".\"day\" >= CAST ( '2026-11-01' AS date )) AND (\"dates\".\"day\" <= CAST ( '2026-11-30' AS date )) AND (\"orders\".\"amount\" < 50) GROUP BY 1 ) SELECT COALESCE(\"aql__t1\".\"shops->shop\", \"aql__t2\".\"shops->shop\", \"aql__t3\".\"shops->shop\") AS \"part0\", MAX(\"aql__t1\".\"m0\") AS \"m0\", MAX(\"aql__t2\".\"m1\") AS \"m1\", MAX(\"aql__t3\".\"m2\") AS \"m2\" FROM \"aql__t1\" FULL JOIN \"aql__t2\" ON \"aql__t1\".\"shops->shop\" = \"aql__t2\".\"shops->shop\" FULL JOIN \"aql__t3\" ON COALESCE(\"aql__t1\".\"shops->shop\", \"aql__t2\".\"shops->shop\") = \"aql__t3\".\"shops->shop\" GROUP BY 1 HAVING (MAX(\"aql__t1\".\"m0\") IS NOT NULL) OR (MAX(\"aql__t2\".\"m1\") IS NOT NULL) OR (MAX(\"aql__t3\".\"m2\") IS NOT NULL)"
     }
   ],
   "mixed": {

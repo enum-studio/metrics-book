@@ -13,6 +13,7 @@ import {
 import { dateTimeFormat, numberFormat } from "./intl.js";
 import { heldDays } from "./page-filters.js";
 
+export { joinApart } from "./apart.js";
 export { dateTimeFormat, numberFormat } from "./intl.js";
 export { namedReferences, sentence, spelled } from "./references.js";
 export {

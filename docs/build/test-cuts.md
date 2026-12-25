@@ -868,24 +868,6 @@ compared with its total, alone, and a combined answer where the field's value
 selects rows still fails. A one-row breakdown proves nothing about splitting,
 so it still fails.
 
-## Warning sweep approves three plan variance breakdowns by name
-
-`stack/e2e/test_semantic_filters.py::test_warning_oracle` passes three pairs
-as `target_not_split`: `plan_variance_of_number_of_new_customers` in
-`ecommerce_customers` broken down by
-`fct_ecommerce_high_level__customer_lifetimes.has_finished_90_days`,
-`has_finished_365_days` and `lifecycle_stage` (`APPROVED_TARGET_BREAKDOWNS` in
-`stack/e2e/warning_sweep.py`). Plan variance is new customers less the daily
-target, and no customer lifetime field reaches the target. A breakdown splits
-new customers and repeats the whole target on every row, so the numbers move,
-and `breakdown_not_applied` names the field for the part it cannot split. The
-other lifetime fields repeat one value beside the other metrics and pass as
-`scope_context`; these three do not. The pairs are already among the 7,789
-warned pairs the sweep pins. What it no longer measures: that these three
-warnings leave the metric's numbers unchanged. Each pair must still be
-observed warned and moved in every full sweep, so the approval fails once the
-warning or the split changes.
-
 ## Own-font proof serves a stand-in api (design kit, step 6)
 
 `stack/runner/tests/jobs/test_report_own_fonts.py::test_a_report_and_a_custom_block_draw_the_projects_own_font`

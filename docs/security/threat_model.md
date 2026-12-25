@@ -3336,7 +3336,9 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   anonymous access on, for the anonymous roles, and stops with
   `domains.policies_outdated` unless both are denied. A Cerbos image built
   from older policies, or a project rule that opens every restricted domain to
-  `viewer`, stops the start instead of opening a restricted domain. Only
+  `viewer`, stops the start instead of opening a restricted domain. A Cerbos
+  that cannot decide yet is asked again for up to 20 seconds, and without both
+  answers the api does not start. Only
   compose's `restart: true` reruns the probe, so a Cerbos container replaced
   outside a compose `up`, by hand or by a tool that redeploys one service, is
   not rechecked until the api restarts.
@@ -6516,6 +6518,34 @@ still run on anfra's compiled SQL for every query it lets through or splits.
   another show that a row rule applies, and trying more pairs narrows down the
   model it is on. No rule value and no row shows.
   `row_scoped_expression` already says that a rule applies.
+  This refusal, with the queries to send instead (`apart`), comes before masking, which
+  shows nothing new: `apart` holds the places of the caller's own measures, in the groups
+  `suggestion` already listed.
+- **A total the breakdown does not split, 25 December 2026.** The same refusal
+  comes when anfra's compiled SQL would leave such a total out of some rows
+  (`lost-totals.ts`). It is read last: after the row, masking and function proofs
+  passed on that SQL, and after masking decided what each measure and step may show.
+  So a reader whom one of them refuses gets that refusal, and does not learn which
+  measures share a list. Where anfra described no columns with the SQL, masking
+  decides on the answer's header, and this check follows it there, after the query
+  ran and before its first row. It walks the parse
+  tree they read, under a budget of 500,000 steps. The refusal also names the
+  queries by the places of the caller's own measures (`apart`), for the web app's
+  own blocks. A page, a Markdown export and a
+  goal then ask the queries the refusal names (`apart-answer.ts`). Each is a query
+  of the same reader through the query service: decided, masked, proved, run and
+  audited by itself, and a page export's carries the export's own bounds. They
+  count toward the 120 of a page, the cap of a goals read and the anonymous
+  export's work. Apart from the case above, the refused query is compiled and does not
+  run. A bridge in a page export is never split: its grant is for the text of the whole
+  query, and a part would get the export's pinned days instead. Rows are joined only
+  where that is certain: no cut answer,
+  no masked breakdown and no two rows that read the same, since two people can
+  read the same once masked. Under row rules nothing is split for this: the row
+  proof refuses SQL with a full join first. So does the masking proof where a masked
+  breakdown joins two lists. The joined answer has no stored result and no link.
+  `totalsFromAnyRow` leaves the check out for a metric's own page, which reads
+  each total from any row that has it. No route or tool sets it.
 - **A failed lookup.** A page whose lookup fails or takes over 5 s keeps the figures
   together, and the query service checks each query again. If only the joins are
   still unread by then, a figure that switches a join gets a query of its own.

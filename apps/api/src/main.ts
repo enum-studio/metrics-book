@@ -412,6 +412,11 @@ const authorizer = timeMethods(
 await assertRestrictedClosed(
   authorizer,
   config.anonymous === null ? null : config.anonymous.roles,
+  () => {
+    logger.warn(
+      "Cerbos has not answered yet; the api asks again before it serves",
+    );
+  },
 ).catch(refuseToStart);
 const audit = timeMethods(createAuditLog(auditPool, limiterPool), "audit", [
   "record",

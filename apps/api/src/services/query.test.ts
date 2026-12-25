@@ -48,6 +48,7 @@ import {
   type QueryInput,
   wholeAnswersHeld,
 } from "./query.js";
+import { answerApart } from "./apart-answer.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { successfulToolResult } from "../mcp/result.js";
 import { QUERY_MCP_MAX_BYTES } from "../semantic/engine.js";
@@ -122,6 +123,11 @@ writeProjectCatalog(
       {
         name: "ecommerce_operations",
         tags: ["domain:operations"],
+        template: "ecommerce@1",
+      },
+      {
+        name: "ecommerce_marketing",
+        tags: ["domain:marketing"],
         template: "ecommerce@1",
       },
       {
@@ -1568,44 +1574,39 @@ it(`identifies ignored filters and breakdowns with real metric scopes ${rotation
     });
     expect(empty.result.records).toEqual([]);
     expect(empty.warnings).toEqual([]);
-    const { object: customerMetadata } = await fixture.engine.show({
-      dataset: "ecommerce_customers",
-    });
-    if (customerMetadata.kind !== "dataset" || !customerMetadata.metrics)
-      throw new Error("Expected customer metrics");
-    const customerMetrics = customerMetadata.metrics
-      .filter((metric) => metric.name !== "number_of_active_customers")
-      .map((metric) => metric.name)
-      .join(", ");
     const nulls = await completedQuery(queries, {
       dataset: "ecommerce_customers",
-      aql: `explore { dimensions { fct_ecommerce_high_level__customer_lifetimes.customer_id } measures { ${customerMetrics} } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }`,
+      aql: "explore { dimensions { fct_orders_base__orders.order_id } measures { number_of_ordering_customers, repeat_purchase_rate_within_90_days } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }",
     });
     expect(nulls.result.records.length).toBeGreaterThan(0);
-    const newCustomers = nulls.result.fields.indexOf("number_of_new_customers");
-    expect(
-      nulls.result.records.every((row) => row[newCustomers] === null),
-    ).toBe(true);
+    const repeatRate = nulls.result.fields.indexOf(
+      "repeat_purchase_rate_within_90_days",
+    );
+    expect(nulls.result.records.every((row) => row[repeatRate] === null)).toBe(
+      true,
+    );
     expect(
       nulls.warnings.some(
         (warning) =>
           warning.code === "breakdown_not_applied" &&
           "metric" in warning &&
-          warning.metric === "number_of_new_customers",
+          warning.metric === "repeat_purchase_rate_within_90_days",
       ),
     ).toBe(false);
-    const varies = await completedQuery(queries, {
+    // One rate, whatever day a customer was created: it keeps its value in
+    // every row beside other measures, so the reader is told.
+    const repeated = await completedQuery(queries, {
       dataset: "ecommerce_customers",
-      aql: `explore { dimensions { dim_customers_base__customers.customer_created_date } measures { ${customerMetadata.metrics.map((metric) => metric.name).join(", ")} } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }`,
+      aql: "explore { dimensions { dim_customers_base__customers.customer_created_date } measures { number_of_ordering_customers, cohort_retention_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }",
     });
     expect(
-      varies.warnings.some(
+      repeated.warnings.some(
         (warning) =>
           warning.code === "breakdown_not_applied" &&
           "metric" in warning &&
           warning.metric === "cohort_retention_rate",
       ),
-    ).toBe(false);
+    ).toBe(true);
     const cohort = await completedQuery(queries, {
       dataset: "ecommerce_customers",
       aql: "explore { dimensions { dim_customers_base__customers.customer_created_date } measures { cohort_net_sales_retention_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }",
@@ -1997,6 +1998,282 @@ it("refuses measures one query would answer wrong, and says when it cannot tell"
     fixture.close();
   }
 }, 300_000);
+
+describe("a total the breakdown does not split", () => {
+  // Ad spend has no order. anfra joins its one total to the first list of
+  // orders alone, so an order only a later list holds had none.
+  const spend = "total_marketing_spend_excl_vat";
+  const efficiency = "acquisition_marketing_efficiency_ratio";
+  const cost = "customer_acquisition_cost_excl_vat";
+  const variance = `plan_variance_of_${spend}`;
+  const four = [spend, efficiency, cost, variance];
+  const order = "fct_orders_base__orders.order_id";
+  // A month whose orders fit one page, with one that has no net sales.
+  const date = "dim_ecommerce_high_level__dates.calendar_date";
+  const ask = (measures: readonly string[], by: readonly string[] = [order]) =>
+    `explore { dimensions { ${by.map((field, at) => `by${String(at)}: ${field}`).join(", ")} } measures { ${measures.join(", ")} } filters { ${date} | month() == @2026-08-01 } }`;
+  /** Each measure's values by its row's breakdowns, without the empty ones. */
+  const valuesOf = ({
+    columns,
+    result: { fields, records },
+  }: Pick<QueryResult, "columns" | "result">): Record<
+    string,
+    Record<string, unknown>
+  > => {
+    const by = columns.filter(({ isMeasure }) => !isMeasure).length;
+    return Object.fromEntries(
+      columns
+        .filter(({ isMeasure }) => isMeasure)
+        .map(({ name }) => [
+          name,
+          Object.fromEntries(
+            records
+              .map((row): [string, unknown] => [
+                JSON.stringify(row.slice(0, by)),
+                row[fields.indexOf(name)],
+              ])
+              .filter(([, value]) => value !== null),
+          ),
+        ]),
+    );
+  };
+
+  it("is there in every order, asked beside others as alone", async () => {
+    const fixture = queryFixture();
+    const queries = service(fixture.engine);
+    const run = (aql: string) =>
+      completedQuery(queries, {
+        dataset: "ecommerce_marketing",
+        aql,
+        page_size: 1000,
+      });
+    try {
+      const alone: ReturnType<typeof valuesOf> = {};
+      for (const measure of four)
+        Object.assign(alone, valuesOf(await run(ask([measure]))));
+      // What anfra answers when nothing stops it, so the case stays a real one.
+      const wrong = valuesOf(
+        await fixture.engine.query(person(["admin"]), {
+          dataset: "ecommerce_marketing",
+          aql: ask(four),
+          answerMaxBytes: 16_000_000,
+        }),
+      );
+      const orders = Object.keys(wrong[variance] ?? {});
+      expect(orders.length).toBeGreaterThan(
+        Object.keys(wrong[spend] ?? {}).length,
+      );
+      expect(new Set(Object.values(wrong[variance] ?? {})).size).toBe(2);
+
+      const refused = await run(ask(four)).catch((error: unknown) => error);
+      expect(refused).toMatchObject({
+        code: "measures_not_together",
+        status: 400,
+        suggestion: expect.stringContaining(`(3) ${spend}`) as string,
+      });
+      expect((refused as ServiceError).rule).toContain("does not split");
+      // A page asks the queries the refusal names, and joins their rows.
+      const asked: string[] = [];
+      const whole = await answerApart(ask(four), (aql) => {
+        asked.push(aql);
+        return run(aql);
+      });
+      expect(asked).toHaveLength(4);
+      expect(whole.columns.map(({ name }) => name)).toEqual(["by0", ...four]);
+      const together = valuesOf(whole);
+      for (const measure of four)
+        for (const [row, value] of Object.entries(together[measure] ?? {}))
+          expect([measure, row, value]).toEqual([
+            measure,
+            row,
+            alone[measure]?.[row],
+          ]);
+      // Every order the answer shows has the total, and no cost is missing.
+      expect(Object.keys(together[spend] ?? {})).toHaveLength(
+        whole.result.records.length,
+      );
+      expect(together[cost]).toEqual(alone[cost]);
+      expect(together[efficiency]).toEqual(alone[efficiency]);
+      expect(Object.keys(together[spend] ?? {})).toEqual(
+        expect.arrayContaining(orders),
+      );
+    } finally {
+      fixture.close();
+    }
+  }, 300_000);
+
+  it("fills a row the total alone does not have", async () => {
+    // Orders whose customer's consent nobody knows. The plan lists the values
+    // of the customer table, and they are not among them.
+    const fixture = queryFixture();
+    const queries = service(fixture.engine);
+    const plan = "plan_number_of_new_customers";
+    const returning = "number_of_returning_customers";
+    const run = (aql: string) =>
+      completedQuery(queries, {
+        dataset: "ecommerce_customers",
+        aql,
+        page_size: 1000,
+      });
+    const consent = "dim_customers_base__customers.has_marketing_consent";
+    const unknown = JSON.stringify([null]);
+    try {
+      const alone = valuesOf(await run(ask([plan], [consent])))[plan] ?? {};
+      const [total] = new Set(Object.values(alone));
+      expect(total).toBeDefined();
+      expect(alone).not.toHaveProperty([unknown]);
+      const measures = [
+        "repeat_purchase_rate_within_90_days",
+        "average_365_day_net_sales_per_new_customer_excl_vat",
+        plan,
+        returning,
+      ];
+      const asked: string[] = [];
+      const together = valuesOf(
+        await answerApart(ask(measures, [consent]), (aql) => {
+          asked.push(aql);
+          return run(aql);
+        }),
+      );
+      expect(asked.length).toBeGreaterThan(1);
+      expect(together[returning]).toHaveProperty([unknown]);
+      expect(together[plan]).toHaveProperty([unknown], total);
+      expect(new Set(Object.values(together[plan] ?? {}))).toEqual(
+        new Set([total]),
+      );
+    } finally {
+      fixture.close();
+    }
+  }, 300_000);
+
+  it.each(["person", "anonymous"] as const)(
+    "is asked apart for the %s reader as queries of that reader, each audited",
+    async (kind) => {
+      const fixture = queryFixture();
+      const principal: Principal = { ...person(["viewer"]), kind };
+      try {
+        const queries = service(fixture.engine);
+        const measures = [spend, efficiency, cost];
+        const answer = await answerApart(ask(measures), (aql) =>
+          queries.queryDataset(principal, {
+            dataset: "ecommerce_marketing",
+            aql,
+            page_size: 1000,
+          }),
+        );
+        expect(answer.result.records.filter((row) => row[1] === null)).toEqual(
+          [],
+        );
+        const { rows } = await migrator.query<{ kind: string; status: string }>(
+          "select principal_kind as kind, status from audit_event where principal_id = $1 and action = 'query' and status <> 'decided' order by at",
+          [principal.id],
+        );
+        expect(rows).toEqual(
+          ["measures_not_together", ...measures.map(() => "ok")].map(
+            (status) => ({ kind, status }),
+          ),
+        );
+      } finally {
+        fixture.close();
+      }
+    },
+    300_000,
+  );
+
+  it("stands beside measures of one list, and beside other totals, in one query", async () => {
+    const fixture = queryFixture();
+    const queries = service(fixture.engine);
+    try {
+      for (const measures of [
+        [spend, efficiency],
+        [spend, cost],
+        [spend, variance],
+        [spend, variance, efficiency],
+        // The breakdown splits all three.
+        [spend, "average_cost_per_click_excl_vat", "click_through_rate"],
+      ]) {
+        const by =
+          measures.length === 3 && measures[1] !== variance
+            ? "fct_marketing_base__ad_spend.platform"
+            : order;
+        const together = await completedQuery(queries, {
+          dataset: "ecommerce_marketing",
+          aql: ask(measures, [by]),
+        });
+        expect(together.total_rows).toBeGreaterThan(0);
+      }
+    } finally {
+      fixture.close();
+    }
+  }, 300_000);
+
+  it("varies by the breakdown that splits it, and no warning says otherwise", async () => {
+    const fixture = queryFixture();
+    try {
+      const answer = await completedQuery(service(fixture.engine), {
+        dataset: "ecommerce_marketing",
+        aql: `explore { dimensions { ${date} | month(), ${order} } measures { ${spend}, ${efficiency} } filters { ${date} >= @2026-07-01, ${date} <= @2026-08-31 } }`,
+        page_size: 1000,
+      });
+      const values = Object.values(valuesOf(answer)[spend] ?? {});
+      expect(values.length).toBeGreaterThan(2);
+      expect(new Set(values).size).toBe(2);
+      expect(answer.warnings.map(({ code }) => code)).not.toContain(
+        "breakdown_not_applied",
+      );
+    } finally {
+      fixture.close();
+    }
+  }, 300_000);
+
+  it("is told apart from SQL that cannot be read, which the answer says", async () => {
+    const sql =
+      "select a.x, max(a.y) as m, max(b.y) as n from a full join (select 1 as x, 2 as y) b on a.x = b.x group by 1";
+    const answers = engineAnswering(
+      answerOf(
+        [column("x", false), column("m", true), column("n", true)],
+        ["x", "m", "n"],
+        [["1", "2", "3"]],
+        sql,
+      ),
+    );
+    const answer = await service({
+      ...answers,
+      compile: () => Promise.resolve({ sql, sql_hash: "hash" }),
+      queryRows: async (principal, input, onBatch) => {
+        await input.verifyPlan?.(sql);
+        return answers.queryRows(principal, input, onBatch);
+      },
+    }).queryDataset(person(["admin"]), {
+      dataset: "open_sales",
+      aql: "explore { dimensions { x: a.x } measures { m, n } }",
+    });
+    expect(
+      answer.warnings.filter(
+        (warning) =>
+          warning.code === "warnings_not_checked" &&
+          warning.suggestion.includes("total the breakdown does not split"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("is kept where one of two breakdowns splits it", async () => {
+    // Spend has a month and no order.
+    const fixture = queryFixture();
+    const queries = service(fixture.engine);
+    const month = `${date} | month()`;
+    try {
+      await expect(
+        completedQuery(queries, {
+          dataset: "ecommerce_marketing",
+          aql: ask([spend, efficiency, cost], [month, order]),
+        }),
+      ).rejects.toMatchObject({ code: "measures_not_together" });
+    } finally {
+      fixture.close();
+    }
+  }, 300_000);
+});
 
 it("reads whether a join the catalog leaves out is on", async () => {
   // Off in the dataset, as the catalog job writes it, the join carries nothing.

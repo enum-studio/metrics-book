@@ -80,6 +80,7 @@ from metrics_book_runner.artifacts import (
 from metrics_book_runner.artifacts import directory as open_directory
 from metrics_book_runner.context import (
     JobContext,
+    StepFailed,
     remove_as_child,
     validate_pipeline_packages,
 )
@@ -242,6 +243,10 @@ def load_packages(
         if definitions:
             packages.append("records")
         fed = [app.name for app in apps_with_feeds(root)] if feeds else []
+        if fed and FEED_TABLES_STEP in packages:
+            raise PipelineError(
+                f"pipelines.reserved_name: rename pipelines/{FEED_TABLES_STEP}"
+            )
         context.warehouse.prepare_load([f"raw_{name}" for name in (*packages, *fed)])
         for package in packages:
             result = work / f"{package}.json"
@@ -376,23 +381,73 @@ def load_packages(
                     rows=report.rows,
                     detail=detail,
                 )
-        if feeds:
-            ensure_feed_tables(context, work, work_fd, floor, pinned)
+        if fed:
+            ensure_feed_tables(context, fed, (work, work_fd), floor, pinned)
 
 
 def ensure_feed_tables(
-    context: JobContext, work: Path, work_fd: int, floor: int, pinned: int | None
+    context: JobContext,
+    apps: Sequence[str],
+    folder: tuple[Path, int],
+    floor: int,
+    pinned: int | None,
 ) -> None:
     """A table for every declared feed, empty until the feeds job loads it, so a
-    model on a feed builds before the app has answered once. Asks no app anything."""
+    model on a feed builds before the app has answered once. Asks no app anything.
+
+    What goes wrong while they are made stops neither the next app nor the run: the
+    tables that were there still are, and the build says so where one it reads is not.
+    What the warehouse refuses stops the run, for a build could then read tables that
+    are not this app's."""
     context.warehouse.refuse_unsafe_build_file()
-    run_load_child(
-        context,
-        FEED_TABLES_STEP,
-        (work, work_fd),
-        ["--feed-tables"],
-        floor=floor,
-        ceiling=scratch_ceiling(work_fd, floor, pinned),
+    started, tick = datetime.now(UTC), time.monotonic()
+    try:
+        result = run_load_child(
+            context,
+            FEED_TABLES_STEP,
+            folder,
+            ["--feed-tables", *apps],
+            floor=floor,
+            ceiling=scratch_ceiling(folder[1], floor, pinned),
+        )
+    except (StepFailed, StepRefusal, TimeoutError) as error:
+        # Its own step says how it ended.
+        failed = dict.fromkeys(apps, f"feeds.tables_failed: {type(error).__name__}")
+    else:
+        made = fields(read_json(result), {"failed": dict, "refused": list})
+        if made["refused"]:
+            said = str(made["refused"][0])
+            # The child ended well, and the run stops here: this step says so.
+            record_feed_tables(context, FEED_TABLES_STEP, started, tick, said)
+            raise PipelineError(said)
+        failed = made["failed"]
+    for app in apps:
+        if app in failed:
+            said = str(failed[app])
+            print(
+                f"mbr: the tables of the feeds of {app} could not be made ready, and "
+                f"the run goes on without: {said}",
+                file=sys.stderr,
+            )
+            step = f"{FEED_TABLES_STEP}.{app}"
+            record_feed_tables(context, step, started, tick, said)
+
+
+def record_feed_tables(
+    context: JobContext, step: str, started: datetime, tick: float, said: str
+) -> None:
+    """A failed step. One named after an app says that the run went on: whoever asks
+    where a run stopped passes over it, and over the child's own beside it."""
+    context.record_step(
+        step,
+        "ops",
+        started_at=started,
+        wall_ms=round((time.monotonic() - tick) * 1000),
+        status="failed",
+        detail={
+            "error": "feeds.tables_failed",
+            "said": said,
+        },
     )
 
 
@@ -509,7 +564,8 @@ def read_record_versions(
     )
 
 
-# The load step that makes the feeds' tables. No pipeline or app is named so.
+# The load step that makes the feeds' tables. No app takes the name (CORE_NAMES), and
+# no pipeline of a project with a feed.
 FEED_TABLES_STEP = "feed_tables"
 # How long rows already read may take to load, while no build can start.
 FEED_LOAD_SECONDS = 1800
@@ -1162,14 +1218,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--records-input", type=Path)
     parser.add_argument("--records-type", action="append", default=[])
     parser.add_argument("--feeds-input", type=Path)
-    parser.add_argument("--feed-tables", action="store_true")
+    parser.add_argument("--feed-tables", nargs="+", metavar="APP")
     arguments = parser.parse_args(argv)
-    if arguments.feeds_input is not None or arguments.feed_tables:
+    if arguments.feeds_input is not None or arguments.feed_tables is not None:
         from metrics_book_runner import feed_load
 
         raise SystemExit(
             feed_load.child(
-                arguments.project_root, arguments.result, arguments.feeds_input
+                arguments.project_root,
+                arguments.result,
+                arguments.feeds_input,
+                arguments.feed_tables or (),
             )
         )
     try:

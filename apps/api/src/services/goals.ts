@@ -44,6 +44,7 @@ import { csvLine, type ResultColumn } from "./query-results-store.js";
 import type { RecordService } from "./records.js";
 import type { createMetricOwnerReader } from "./metric-owners.js";
 import { visibleDatasets } from "./visibility.js";
+import { answerApart } from "./apart-answer.js";
 import { metricsTogether } from "./shared-lists.js";
 
 export { goalsAnswer, goalsInput } from "./goals-shapes.js";
@@ -336,9 +337,9 @@ export function createGoalsService(deps: {
         }
         const maxQueries = deps.maxQueries ?? MAX_GOAL_QUERIES;
         let queriesRun = 0;
-        async function query(group: QueryGroup, aql: string) {
-          // Refuse before the query past the cap runs, so a read is bounded whatever the plan.
-          if (queriesRun >= maxQueries)
+        /** Refuses before the query past the cap runs, so a read is bounded whatever the plan. */
+        function takeSlots(queries: number) {
+          if (queriesRun + queries > maxQueries)
             throw new ServiceError(
               400,
               "goals.too_many_queries",
@@ -346,7 +347,7 @@ export function createGoalsService(deps: {
               undefined,
               {
                 field: "split",
-                value: queriesRun + 1,
+                value: queriesRun + queries,
                 rule: `A goals read runs at most ${String(maxQueries)} queries.`,
                 suggestion:
                   "Omit some splits or choose a plan with fewer goals.",
@@ -354,13 +355,23 @@ export function createGoalsService(deps: {
             );
           // Take the slot before any await: sibling goals build concurrently and
           // would all pass the check while the first payment is pending.
-          queriesRun += 1;
+          queriesRun += queries;
+        }
+        async function query(group: QueryGroup, aql: string) {
+          takeSlots(1);
           await payPrepaidBatch(prepaid, principal, group.key);
           const { dataset } = group;
-          const result = await unstoredQuery(deps.queries)(
-            principal,
-            { dataset, aql, limit: MAX_ROWS, page_size: MAX_ROWS },
-            { responseSignal, requestId, prepaid },
+          // A window or goal whose total the split does not follow is asked
+          // apart, and each query more takes a slot of the read's own.
+          const result = await answerApart(
+            aql,
+            (asked) =>
+              unstoredQuery(deps.queries)(
+                principal,
+                { dataset, aql: asked, limit: MAX_ROWS, page_size: MAX_ROWS },
+                { responseSignal, requestId, prepaid },
+              ),
+            takeSlots,
           );
           if (result.has_more || result.next_cursor !== null)
             throw new ServiceError(

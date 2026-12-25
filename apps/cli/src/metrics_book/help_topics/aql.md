@@ -184,12 +184,15 @@ A refusal carries a `code`, the `field`, the `rule` and a `suggestion`.
 - `unrelated_dimensions`: the dimensions share no relationship, such as
   `fct_orders_base__returns.return_reason` with
   `fct_orders_base__order_costs.order_cost_type`. Query each separately.
-- `measures_not_together`: these measures count the same thing, such as days or
-  shops, by different joins, and one query would answer some of them wrong. Send
-  the queries `suggestion` lists, with the same filters and breakdowns, and join
-  their rows yourself. Two conditions written differently, such as
-  `a | where(shops.shop == 'A')` beside `b | where(shops.shop == 'B')`, are refused
-  too.
+- `measures_not_together`: one query would answer some of these measures wrong.
+  `rule` says which of two causes it is. Send the queries `suggestion` lists, with
+  the same filters and breakdowns, and join their rows yourself.
+  - They count the same thing, such as days or shops, by different joins. Two
+    conditions written differently, such as `a | where(shops.shop == 'A')` beside
+    `b | where(shops.shop == 'B')`, are refused too.
+  - The breakdown does not split one of them, as ad spend by order, and two or
+    more others have rows of their own. Its total would be missing in the rows
+    only a later one has, and anything worked out from it would be wrong there.
 - `measure_counts_two_ways`: one measure is built from two such parts. Ask for
   the metrics it is built from, each in a query of its own, and combine them.
 - `masked_field_filter`: a policy tag hides this field from you, so you cannot
