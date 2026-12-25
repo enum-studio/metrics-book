@@ -678,7 +678,7 @@ def test_a_copy_that_fails_says_why(
     assert result.exit_code == 1, result.output
     (refusal,) = json.loads(result.stdout)["refusals"]
     assert refusal["code"] == "kit.preview.failed"
-    assert why in refusal["message"]
+    assert why in refusal["rule"]
     assert list(host.iterdir()) == []
 
 
