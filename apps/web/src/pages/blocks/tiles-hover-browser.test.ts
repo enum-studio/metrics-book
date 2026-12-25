@@ -29,7 +29,12 @@ beforeAll(async () => {
     },
   });
   browser = await chromium.launch();
-}, 60_000);
+  // The page's code is compiled on its first visit, which no test should pay.
+  const page = await browser.newPage();
+  await page.goto(`${vite.origin}${path}`);
+  await page.locator("[data-line-chart] svg").first().waitFor();
+  await page.close();
+}, 120_000);
 afterAll(async () => {
   await browser?.close();
   await vite?.close();
