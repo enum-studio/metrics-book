@@ -7,7 +7,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Project format 5. DuckDB serves every project. This is a breaking change.
+Nothing yet.
+
+## 0.6.0 (2026-12-25)
+
+Project format 5. To upgrade: `mb upgrade 0.6.0`, then the steps below. This is a breaking change.
+
+Apps of your own run inside Metrics Book, with their own backend, screens and permissions. People act on what they see, assistants ask before they change anything, and a project can build in BigQuery. DuckDB serves every project.
 
 There are database migrations, which the api applies when it starts. They add two indexes to the audit log, so with a long audit log the first start takes longer.
 
