@@ -3,14 +3,17 @@ The stack here is made up in this process: nothing is started."""
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs
 
 import httpx
 import pytest
 
 from metrics_book.app_backends import try_assistant
+from metrics_book.app_backends.preview import ADMIN
 from metrics_book.app_backends.try_assistant import made_up, refusals, try_tools
+from metrics_book.dev.process import Executor
+from metrics_book.dev.workspace import Workspace
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project.assistant_tools import assistant_tools
 
@@ -56,7 +59,12 @@ class Stack:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path == "/api/auth/dev/sign-in":
+            return httpx.Response(200, json={})
         if path == "/api/auth/oauth2/register":
+            # The api takes an address of the person's own machine from no other type.
+            if json.loads(request.content).get("application_type") != "native":
+                return httpx.Response(400, json={"error": "invalid_redirect_uri"})
             return httpx.Response(201, json={"client_id": "c1"})
         if path == "/api/auth/oauth2/authorize":
             assert request.url.params["resource"] == f"{URL}/api/mcp"
@@ -155,6 +163,32 @@ def test_it_calls_a_look_with_the_values_of_its_test_and_disconnects(
     assert stack.consent["decision"] == ["allow"]
     # Its own token and no cookie of the person's; and only its own connection ends.
     assert set(stack.cookies) == {None}
+    assert stack.ended == ["mine"]
+
+
+@pytest.mark.parametrize("role", [None, "support"])
+def test_the_command_signs_in_and_connects_with_the_clients_it_opens(
+    project: Path, stack: Stack, monkeypatch: pytest.MonkeyPatch, role: str | None
+) -> None:
+    # Below httpx.Client, so that its own rules on opening and closing hold.
+    monkeypatch.setattr(
+        httpx.HTTPTransport, "handle_request", lambda _, request: stack(request)
+    )
+    monkeypatch.setattr(try_assistant, "stack_address", lambda *_: URL)
+    monkeypatch.setattr(try_assistant, "holder", lambda *_: "support@example.com")
+
+    email, found = try_assistant.try_app(
+        project,
+        "shop",
+        cast(Workspace, None),
+        cast(Executor, None),
+        role=role,
+        key=None,
+        changes=False,
+    )
+
+    assert email == (ADMIN if role is None else "support@example.com")
+    assert [each.outcome for each in found] == ["not_called", "answered"]
     assert stack.ended == ["mine"]
 
 

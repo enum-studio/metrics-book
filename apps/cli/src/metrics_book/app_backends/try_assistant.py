@@ -10,7 +10,7 @@ import hashlib
 import json
 import secrets
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -131,6 +131,9 @@ def _registered(person: httpx.Client) -> str:
                 "token_endpoint_auth_method": "none",
                 "grant_types": ["authorization_code"],
                 "response_types": ["code"],
+                # What a client on this machine is: a web client may not name an
+                # address of the machine to come back to.
+                "application_type": "native",
             },
         ),
         200,
@@ -428,10 +431,11 @@ def try_app(
     url = stack_address(workspace, executor)
     email = ADMIN
     if role is not None:
-        with sign_in(url, ADMIN) as admin:
+        with closing(sign_in(url, ADMIN)) as admin:
             email = holder(admin, role, url)
     with (
-        sign_in(url, email) as person,
+        # It has signed in already, and httpx opens a used client no second time.
+        closing(sign_in(url, email)) as person,
         # No cookie of the person's: a client has its token alone.
         httpx.Client(base_url=url, timeout=60, trust_env=False) as assistant,
     ):
