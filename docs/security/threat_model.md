@@ -1657,13 +1657,13 @@ file and grants no read or write operation.
   new press counts in the drawing, or Tab is pressed. A pointer that comes over another frame
   of the page counts as such a move, as the page hears no more of it. So a script that asks on
   a timer and takes the focus back gets no box over the page's controls once the mouse is among
-  them. Only the browser's own events count, each by when it happened. A press that a frame a script held
-  up tells late does not bring the reader back if the mouse has moved on the page or the page
-  was pressed since, and once the pointer has come over the page since, it does not make a box
-  that a click passes through. The box also closes when the pointer leaves the frame, the focus
-  moves to the page, the page scrolls or changes size, a dialog the drawing is not in opens,
-  or the drawing fails, starts again or goes. It takes no place from a hint or a card that is
-  open. It is never drawn in an export, a print, Present or a preview.
+  them. Only the browser's own events count, each by when it happened. A press that a frame a
+  script held up tells late does not bring the reader back if the mouse has moved on the page or
+  the page was pressed since, and once the pointer has come over the page since, it does not
+  make a box that a click passes through. The box also closes when the pointer leaves the frame,
+  the focus moves to the page, the page scrolls or changes size, a dialog the drawing is not in
+  opens, or the drawing fails, starts again or goes. It takes no place from a hint or a card
+  that is open. It is never drawn in an export, a print, Present or a preview.
   A mouse over the drawing passes through its box, so the box does not get in the way of the
   marks. A box shown for a finger or the keyboard takes the press on it: from the press to half
   a second after its click, or for a second without one, a script can neither close nor move the
