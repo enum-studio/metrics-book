@@ -64,6 +64,7 @@ const AT_ONCE = 3;
 
 /** The address each route is shot at: a sample from the template wherever the route takes a parameter. */
 const SAMPLES: Readonly<Record<string, string>> = {
+  "/goals": "/goals?period=2026-Q4",
   "/catalog/metrics/$dataset/$metric":
     "/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat",
   "/catalog/metrics/$dataset/$metric/values":
@@ -84,7 +85,8 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "/questions/$id": "/questions/00000000-0000-4000-8000-000000000000",
   "/search": "/search?q=net%20sales",
   "/reports/$": "/reports/fixtures/ecommerce/executive/flash.html",
-  "/pages/$": "/pages/operations/orders",
+  // "This year" holds no sample day once 2027 has begun; last year does.
+  "/pages/$": "/pages/operations/orders?period=last_year",
   "/book/areas/$area": "/book/areas/sales",
 };
 
@@ -237,7 +239,7 @@ if (!existsSync(join(WEB, "dist/index.html"))) {
 // The stack imports the api's sources, whose .js paths only tsx resolves. Only
 // it goes through tsx: tsx's renaming helper would break the functions this
 // file hands page.evaluate.
-const { seedRuns, startStack } = (await tsImport(
+const { seedRuns, seedSampleRead, startStack } = (await tsImport(
   "./check-ui-stack.ts",
   import.meta.url,
 )) as typeof StackModule;
@@ -275,6 +277,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
     });
   });
 const stack = await startingStack;
+await seedSampleRead();
 if (routes.some((path) => path.startsWith("/catalog/data-sources"))) seedRuns();
 if (
   anonymous &&
@@ -616,7 +619,7 @@ const shots = routes.flatMap((route) =>
     ...(route === "/catalog" ? ["/catalog?area=sales"] : []),
     ...(route === "/pages/$"
       ? [
-          "/pages/management/overview",
+          "/pages/management/overview?period=last_year",
           `/pages/operations/${String(stack.orderKey)}`,
           "/pages/guides/how-the-shop-makes-money",
         ]
