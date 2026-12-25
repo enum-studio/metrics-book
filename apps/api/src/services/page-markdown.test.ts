@@ -111,7 +111,7 @@ import { createPageMarkdown } from "./page-markdown.js";
 import { metricAnswer } from "./catalog-shapes.js";
 import type { PageAnswer } from "./pages.js";
 import type { Principal } from "../access/principal.js";
-import type { QueryInput, QueryAnswer } from "./query.js";
+import { measuresApart, type QueryInput, type QueryAnswer } from "./query.js";
 import type { RecordAnswer } from "./records.js";
 import type { MetricEdges } from "./catalog.js";
 import type { PageRead, PageReadOptions } from "./page-read.js";
@@ -2779,6 +2779,75 @@ it("reads every row of a table sorted by a field with a declared order, then cut
   expect(text.indexOf("Cedar")).toBeGreaterThan(-1);
   expect(text.indexOf("Cedar")).toBeLessThan(text.indexOf("Birch"));
   expect(text.indexOf("Birch")).toBeLessThan(text.indexOf("Aspen"));
+});
+
+it("joins a table one query would answer wrong, sorted by a metric and longer than its page", async () => {
+  const { dependencies, table } = labelledTable();
+  const partners = Array.from({ length: 120 }, (_, at) => `p-${String(at)}`);
+  const answer = await dependencies.queries.queryDataset(principal, {
+    dataset: "second",
+    aql: "",
+  });
+  const asked: { page_size: number | undefined; sorted: boolean }[] = [];
+  dependencies.queries.queryDataset = (_as, { aql, page_size }) => {
+    const measures = [
+      ...aql.matchAll(/(column_\d): (net_sales|gross_sales)/gu),
+    ].map(([text, alias = "", metric = ""]) => ({ text, alias, metric }));
+    const [spend, sales] = measures;
+    if (spend && sales)
+      return Promise.reject(
+        measuresApart([[sales.text], [spend.text]], {}, aql, "Why.", [[]]),
+      );
+    asked.push({ page_size, sorted: aql.includes("sorts") });
+    const records = partners.map((partner, at) => [
+      partner,
+      spend?.metric === "net_sales" ? "9" : String(at),
+    ]);
+    return Promise.resolve({
+      ...answer,
+      columns: ["column_0", spend?.alias ?? ""].map((name, at) => ({
+        name,
+        isMeasure: at > 0,
+      })) as QueryAnswer["columns"],
+      result: {
+        fields: ["column_0", spend?.alias ?? ""],
+        records: records.slice(0, page_size),
+      },
+      total_rows: records.length,
+      next_cursor: (page_size ?? 100) < records.length ? "more" : null,
+    });
+  };
+  const text = await createPageMarkdown(dependencies)(principal, {
+    ...table,
+    sections: [
+      {
+        blocks: [
+          {
+            table: {
+              rows: "partners.id",
+              dataset: "second",
+              columns: [ref, { dataset: "sales", metric: "gross_sales" }].map(
+                (column) => ({ ...column, dataset: "second" }),
+              ),
+              sort: "gross_sales",
+              direction: "desc",
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(asked).toEqual([
+    { page_size: 1000, sorted: false },
+    { page_size: 1000, sorted: false },
+  ]);
+  const shown = [...text.matchAll(/\| (p-\d+) \| 9 \| (\d+) \|/gu)];
+  expect(shown.map(([, partner]) => partner)).toEqual(
+    partners.slice(70).reverse(),
+  );
+  // It links no CSV, which would hold one of the two metrics.
+  expect(text).toContain("First 50 of 120 rows");
+  expect(text).not.toContain(".csv");
 });
 
 it("writes a pivot's labels with one escape, and no value as its own label", async () => {

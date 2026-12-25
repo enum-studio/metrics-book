@@ -17,6 +17,7 @@ import {
 import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { SemanticEngine } from "../semantic/engine.js";
+import { answerApart } from "./apart-answer.js";
 import { createPageRead, type PageReadLine } from "./page-read.js";
 import { createPageService } from "./pages.js";
 import { createQueryResultStore } from "./query-results-store.js";
@@ -24,6 +25,7 @@ import { compiledSqlCache } from "./compiled-sql.js";
 import { queryAnswerCache } from "./query-answers.js";
 import {
   createQueryService,
+  measuresApart,
   type DatasetCatalog,
   type QueryDeps,
 } from "./query.js";
@@ -272,6 +274,56 @@ describe("AQL under a row rule, from every source", () => {
       { requestId: randomUUID() },
     );
     expect(answer.result.records).toHaveLength(1);
+  }, 60_000);
+
+  it("splits no query for a total under the rule: the row proof refuses its SQL first", async () => {
+    // The plan has no order, so one query would leave its total out of some
+    // rows. This reader hears of the rule, not of the measures.
+    const aql = `explore { dimensions { k: ${order}.order_id } measures { plan: plan_total_net_sales_excl_vat, net: total_net_sales_excl_vat, placed: number_of_orders } }`;
+    const asked: string[] = [];
+    const { queries } = services();
+    const principal = { ...denmark, id: `rule-${randomUUID()}` };
+    expect(
+      await outcome(
+        answerApart(aql, (each) => {
+          asked.push(each);
+          return queries.queryDataset(principal, { dataset, aql: each });
+        }),
+      ),
+    ).toMatchObject({ status: 403, code: "forbidden", field: "row_rules" });
+    expect(asked).toEqual([aql]);
+    const { rows } = await migrator.query<{ status: string }>(
+      "select status from audit_event where principal_id=$1 and action='query' order by at",
+      [principal.id],
+    );
+    expect(rows).toEqual([{ status: "decided" }, { status: "forbidden" }]);
+  }, 60_000);
+
+  it("holds each query asked apart to the rule, and audits each", async () => {
+    // The refusal is made here: no two metrics of this dataset count one thing
+    // by different joins. The queries it names run for real, under the rule.
+    const measures = [`v: ${GROSS.metric}`, "n: number_of_orders"];
+    const aql = `explore { dimensions { c: ${COUNTRY.field} } measures { ${measures.join(", ")} } }`;
+    const { queries } = services();
+    const principal = { ...denmark, id: `rule-${randomUUID()}` };
+    const answer = await answerApart(aql, (each) =>
+      each === aql
+        ? Promise.reject(
+            measuresApart(
+              measures.map((measure) => [measure]),
+              {},
+              aql,
+            ),
+          )
+        : queries.queryDataset(principal, { dataset, aql: each }),
+    );
+    expect(answer.result.records.map(([country]) => country)).toEqual(["DK"]);
+    expect(answer.result.records[0]).not.toContain(null);
+    const { rows } = await migrator.query<{ status: string }>(
+      "select status from audit_event where principal_id=$1 and action='query' and status<>'decided'",
+      [principal.id],
+    );
+    expect(rows).toEqual([{ status: "ok" }, { status: "ok" }]);
   }, 60_000);
 
   it("answers an or filter inside the rule, and reads its values as data", async () => {

@@ -2129,6 +2129,56 @@ describe("a total the breakdown does not split", () => {
     }
   }, 300_000);
 
+  it("varies by the breakdown that splits it, and no warning says otherwise", async () => {
+    const fixture = queryFixture();
+    try {
+      const answer = await completedQuery(service(fixture.engine), {
+        dataset: "ecommerce_marketing",
+        aql: `explore { dimensions { ${date} | month(), ${order} } measures { ${spend}, ${efficiency} } filters { ${date} >= @2026-07-01, ${date} <= @2026-08-31 } }`,
+        page_size: 1000,
+      });
+      const values = Object.values(valuesOf(answer)[spend] ?? {});
+      expect(values.length).toBeGreaterThan(2);
+      expect(new Set(values).size).toBe(2);
+      expect(answer.warnings.map(({ code }) => code)).not.toContain(
+        "breakdown_not_applied",
+      );
+    } finally {
+      fixture.close();
+    }
+  }, 300_000);
+
+  it("is told apart from SQL that cannot be read, which the answer says", async () => {
+    const sql =
+      "select a.x, max(a.y) as m, max(b.y) as n from a full join (select 1 as x, 2 as y) b on a.x = b.x group by 1";
+    const answers = engineAnswering(
+      answerOf(
+        [column("x", false), column("m", true), column("n", true)],
+        ["x", "m", "n"],
+        [["1", "2", "3"]],
+        sql,
+      ),
+    );
+    const answer = await service({
+      ...answers,
+      compile: () => Promise.resolve({ sql, sql_hash: "hash" }),
+      queryRows: async (principal, input, onBatch) => {
+        await input.verifyPlan?.(sql);
+        return answers.queryRows(principal, input, onBatch);
+      },
+    }).queryDataset(person(["admin"]), {
+      dataset: "open_sales",
+      aql: "explore { dimensions { x: a.x } measures { m, n } }",
+    });
+    expect(
+      answer.warnings.filter(
+        (warning) =>
+          warning.code === "warnings_not_checked" &&
+          warning.suggestion.includes("total the breakdown does not split"),
+      ),
+    ).toHaveLength(1);
+  });
+
   it("is kept where one of two breakdowns splits it", async () => {
     // Spend has a month and no order.
     const fixture = queryFixture();

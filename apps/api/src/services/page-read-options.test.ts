@@ -586,6 +586,82 @@ describe("a table whose measures one query answers wrong", () => {
   });
 });
 
+it("asks an export's bridge whole or not at all, since its grant is for the whole query", async () => {
+  const range = { start: "2026-10-01", end: "2026-10-31" };
+  const reading = read(
+    {
+      ...reader,
+      page_export: {
+        id: "export-1",
+        catalog_datasets: ["sales"],
+        query_datasets: ["sales"],
+        row_scopes: {},
+        alert_sources: {},
+        record_sources: {},
+        alert_rules: [],
+        reference_date: "2026-11-15",
+        format: "pdf",
+        conditions: [
+          {
+            dataset: "sales",
+            condition: "orders.date >= @2026-10-10",
+            waterfall: [
+              { date: DATE, range, metrics: ["net_sales", "orders"] },
+            ],
+          },
+          { dataset: "sales", condition: "orders.date <= @2026-10-20" },
+        ],
+        filters: [{ field: MARKET, operator: "is", values: ["DK"] }],
+      },
+    },
+    {},
+    {},
+    {
+      sections: [
+        {
+          title: "Bridge",
+          blocks: [
+            {
+              waterfall: {
+                count: ORDERS,
+                steps: [
+                  { label: "New", terms: [SALES] },
+                  { label: "Lost", terms: [ORDERS] },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    },
+    (aql) => {
+      const measures =
+        /measures \{ (.*?) \}/u.exec(aql)?.[1]?.split(", ") ?? [];
+      if (measures.length < 2) return answerTo(aql);
+      throw measuresApart(
+        measures.map((measure) => [measure]),
+        {},
+        aql,
+      );
+    },
+  );
+  const { lines } = await reading.run(undefined, { compare: "none" });
+  // A part of the query is not the granted one, so the export's own days
+  // would narrow it: the block shows the refusal instead of those figures.
+  expect(
+    lines.flatMap((line) =>
+      "block" in line &&
+      "error" in line &&
+      line.error.code === "measures_not_together"
+        ? [line.part]
+        : [],
+    ),
+  ).toEqual(["waterfall:current:0:0", "waterfall:current:1:0"]);
+  expect(
+    reading.sent.filter(({ aql }) => aql.includes(range.start)),
+  ).toHaveLength(1);
+});
+
 describe("stores", () => {
   it("stores only the queries whose parts are kept", async () => {
     const reading = read();
