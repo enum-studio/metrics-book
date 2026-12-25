@@ -1662,16 +1662,19 @@ describe("Key numbers", () => {
       "/",
       true,
     );
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    const values = () =>
+      [
+        ...document.querySelectorAll(
+          "[data-home-section=key-numbers] [data-home-value]",
+        ),
+      ].map((value) => value.getAttribute("data-home-value"));
+    // Each figure reads its metric first, then the values that are refused.
+    await act(() =>
+      vi.waitFor(() => {
+        expect(values()).toEqual(Array.from({ length: 8 }, () => "failed"));
+      }),
+    );
     expect(sections()).toEqual(["key-numbers", "team"]);
-    const values = [
-      ...document.querySelectorAll(
-        "[data-home-section=key-numbers] [data-home-value]",
-      ),
-    ].map((value) => value.getAttribute("data-home-value"));
-    expect(values).toEqual(Array.from({ length: 8 }, () => "failed"));
     const section = document.querySelector("[data-home-section=key-numbers]");
     expect(section?.textContent).toContain("Refused.");
     expect(section?.querySelector("button")).toBeNull();

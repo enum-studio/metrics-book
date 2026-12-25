@@ -136,7 +136,7 @@
   writing-mode: horizontal-tb;
   text-indent: 0;
   text-shadow: none;
-  letter-spacing: var(--label-tracking);
+  letter-spacing: var(--text-tracking);
   line-height: 1.5;
   white-space: nowrap;
   text-decoration-line: none;
