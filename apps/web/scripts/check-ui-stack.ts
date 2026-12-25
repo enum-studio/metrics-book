@@ -22,6 +22,8 @@ import {
   sampleOrderKey,
   sampleQueryRequest,
 } from "./records-sample.ts";
+import { SAMPLE_DAY } from "./sample-day.ts";
+import { serveFlaggedRun } from "../../api/test/lineage-flags.ts";
 import { isObject } from "../../api/src/semantic/parse.ts";
 import {
   CLEANUP_DEADLINE_MS,
@@ -109,10 +111,29 @@ export const seedRuns = () => {
   python("runs");
 };
 
-/** The run that read the sample, the morning after its last day. */
-export const seedSampleRead = () => {
-  python("sample-read");
-};
+/**
+ * Serves the sample as the chain that read it the morning after its last day.
+ * The api takes the last complete day from that build, so a guide and the book
+ * end where the sample does, whatever day the shots are taken.
+ */
+export async function seedSampleRead(): Promise<void> {
+  const migrator = deadlinedPool(roleUrl("migrator"), 5000);
+  try {
+    const { run } = await serveFlaggedRun(migrator);
+    // 24:00 is the first moment after the day.
+    const read = new Date(`${SAMPLE_DAY}T24:00:00Z`);
+    await migrator.query("update run_step set started_at=$2 where run_id=$1", [
+      run,
+      read,
+    ]);
+    await migrator.query(
+      "insert into run_step(run_id,kind,name,started_at,wall_ms,status) values($1,'dbt_build','dbt build',$2,1,'passed')",
+      [run, read],
+    );
+  } finally {
+    await migrator.end();
+  }
+}
 
 function gitSha(): string {
   return execFileSync("git", ["rev-parse", "HEAD"], {

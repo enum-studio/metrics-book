@@ -277,7 +277,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
     });
   });
 const stack = await startingStack;
-seedSampleRead();
+await seedSampleRead();
 if (routes.some((path) => path.startsWith("/catalog/data-sources"))) seedRuns();
 if (
   anonymous &&

@@ -556,28 +556,6 @@ def seed_runs(owner: psycopg.Connection[tuple[object, ...]]) -> None:
             )
 
 
-def seed_sample_read(owner: psycopg.Connection[tuple[object, ...]]) -> None:
-    """The chain that read and published what the stack serves, on the morning
-    after the sample's last day (sample-day.ts). The api takes the last complete
-    day from it, so a guide and the book end where the sample does, whatever day
-    the shots are taken."""
-    run = owner.execute(
-        "insert into run(job,trigger,git_sha,status,started_at,finished_at) "
-        "values('chain','schedule',%s,'passed',%s,%s) returning id",
-        (os.environ["GIT_SHA"], "2026-10-25T02:00:00Z", "2026-10-25T02:05:00Z"),
-    ).fetchone()
-    assert run is not None
-    for kind, name, at in (
-        ("dbt_build", "dbt build", "2026-10-25T02:01:00Z"),
-        ("publish", "publish", "2026-10-25T02:04:00Z"),
-    ):
-        owner.execute(
-            "insert into run_step(run_id,kind,name,started_at,wall_ms,status) "
-            "values(%s,%s,%s,%s,30000,'passed')",
-            (run[0], kind, name, at),
-        )
-
-
 def seed_key(inputs: tuple[Path, ...] = SEED_INPUTS) -> str:
     testkit_on_path()
     from testkit.semantic import visible_key
@@ -737,10 +715,6 @@ if __name__ == "__main__":
             require_loopback()
             with psycopg.connect(os.environ["MIGRATOR_DATABASE_URL"]) as owner:
                 seed_runs(owner)
-        case ["sample-read"]:
-            require_loopback()
-            with psycopg.connect(os.environ["MIGRATOR_DATABASE_URL"]) as owner:
-                seed_sample_read(owner)
         case ["inbox", person]:
             require_loopback("API_DATABASE_URL")
             with (
@@ -753,5 +727,5 @@ if __name__ == "__main__":
             raise SystemExit(
                 "usage: check_ui_project.py api-semantic | stage <dir> | "
                 "seed <dir> <cache> <client> | seed-records <dir> <entity-key> | "
-                "inbox <person> (inbox and team alerts) | runs | sample-read"
+                "inbox <person> (inbox and team alerts) | runs"
             )
