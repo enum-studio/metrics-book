@@ -265,18 +265,22 @@ it("refuses a preview digest that does not describe its PNG", async () => {
   ).rejects.toMatchObject({ constraint: "report_preview_digest_check" });
 });
 it("places pg_temp last on every access_owner function", async () => {
+  // These two name every table with its schema, so their path leaves public out.
   const functions = await owner.query<{
-    resource_policy: boolean;
+    without_public: boolean;
     proconfig: string[];
   }>(
-    `select oid = 'public.warehouse_resource_apply(text,text,text,text,uuid,text,bigint,jsonb)'::regprocedure as resource_policy,
+    `select oid = any(array[
+              'public.warehouse_resource_apply(text,text,text,text,uuid,text,bigint,jsonb)',
+              'public.ask_in_search_limit_apply(text,text,text,text,uuid,jsonb)'
+            ]::regprocedure[]) as without_public,
             proconfig from pg_proc where proowner='access_owner'::regrole
             and pronamespace='public'::regnamespace`,
   );
-  expect(functions.rows.filter((fn) => fn.resource_policy)).toHaveLength(1);
-  for (const { proconfig, resource_policy } of functions.rows)
+  expect(functions.rows.filter((fn) => fn.without_public)).toHaveLength(2);
+  for (const { proconfig, without_public } of functions.rows)
     expect(proconfig).toContain(
-      resource_policy
+      without_public
         ? "search_path=pg_catalog, pg_temp"
         : "search_path=pg_catalog, public, pg_temp",
     );
