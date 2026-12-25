@@ -190,6 +190,7 @@ def test_no_published_type_needs_no_database(
     steps: list[dict[str, object]] = []
     run(
         SimpleNamespace(
+            args={},
             project=SimpleNamespace(root=tmp_path),
             warehouse=SimpleNamespace(clear_stale_build=lambda: None),
             record_step=lambda *args, **kwargs: steps.append(kwargs),

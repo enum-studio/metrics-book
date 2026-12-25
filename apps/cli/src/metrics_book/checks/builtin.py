@@ -671,6 +671,7 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
             (
                 "src/access/",
                 "src/admin/",
+                "src/ask/",
                 "src/audit/",
                 "src/auth/",
                 "src/brand/",

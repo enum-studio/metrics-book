@@ -203,11 +203,18 @@ const press = async (name: string) => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 };
-const says = (words: string) =>
-  vi.waitFor(async () => {
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(text()).toContain(words);
-  });
+/**
+ * Waits for these words, one act() at a time. vi.waitFor() gives up while its
+ * callback's act() still runs, and every later test then fails on that act().
+ * The first answer drawn loads the blocks, which takes over a second on a busy
+ * machine.
+ */
+const says = async (words: string) => {
+  const end = Date.now() + 20_000;
+  do await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+  while (!text().includes(words) && Date.now() < end);
+  expect(text()).toContain(words);
+};
 async function asked(options?: Parameters<typeof open>[0]) {
   const opened = await open(options);
   await says("Ask AI");

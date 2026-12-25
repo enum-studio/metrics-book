@@ -49,6 +49,13 @@ Agents do not run curation-changing commands unless a person tells them to.
 Curation writes use the same explicit access:write grant and local dry-run.
 Restore requires fresh sign-in and resolves curation against served definitions.
 
+Where `stack.yml` turns Ask AI in search on (`ask_in_search`),
+`mb ask limits show --json` reads what Ask AI and search may spend on AI and
+what has been spent, for an admin. `mb ask limits set` changes the limits, only
+when a person tells the agent to, with their own one-hour grant:
+`mb login --scopes limits:write --url <origin>`. Preview with `--dry-run`, which
+reads the current limits and shows each before and after.
+
 `mb secrets status --url <origin> --json` reads what a deployment's containers
 report of their own secrets: names, states, dates and uses, never a value or a
 hint. It needs the person's explicit one-hour grant,

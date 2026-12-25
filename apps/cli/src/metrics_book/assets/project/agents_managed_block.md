@@ -69,6 +69,7 @@ The rest of what mb knows is in `.metrics_book/agents/`, one file per topic. The
 | add or change a report, a brand, a theme or any screen people see | `.metrics_book/agents/reports.md` |
 | tag a column, choose a mask, declassify a value or decide who may see a column | `.metrics_book/agents/policy-tags.md` |
 | add or change a page, a sub page, a filter, a trend or a hint | `.metrics_book/agents/pages.md` |
+| add a data block to a page, change what one shows, or write its title or its questions | `.metrics_book/agents/block-questions.md` |
 | change the sidebar, the home, a team's key numbers, the web app's sections or how long it keeps an answer | `.metrics_book/agents/sidebar-and-home.md` |
 | add or change a `kpi_tiles` block, a tile's `link`, a figure limited with `where`, or a value's name, order, tone or meaning | `.metrics_book/agents/page-tiles.md` |
 | add or change a table, a row split, a row's click filter or an opened row | `.metrics_book/agents/page-tables.md` |
