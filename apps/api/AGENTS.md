@@ -31,9 +31,10 @@ Standards: `docs/standards/typescript.md`. Boundaries B1 to B3 and B6 of
   new tag. In a check with more than one condition, write a range as two
   comparisons (`x >= 0 and x <= 3`), never `between`: the restore test compares
   the schema text, and a restored database writes `between` with other brackets.
-  A function or view a migration creates also goes in restore's `FUNCTIONS`
-  or `VIEWS` (`stack/runner/src/metrics_book_runner/restore.py`), or restore
-  refuses every later backup; `stack/runner/tests/restore_inventory_security_test.py`
+  Every table, index, constraint, function and view a migration creates also
+  goes in restore's `TABLES`, `INDEXES`, `CONSTRAINTS`, `FUNCTIONS` or `VIEWS`
+  (`stack/runner/src/metrics_book_runner/restore.py`), or restore refuses every
+  later backup; `stack/runner/tests/restore_inventory_security_test.py`
   checks that in the light gate, from the migration files alone.
 - Tests beside the code (`*.test.ts`). Security tests too, named
   `*_security_test.ts` (`public-paths_security_test.ts`).
