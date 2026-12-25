@@ -148,6 +148,7 @@ Allowed through a route out:
 | Configured upstream DNS resolver, including Docker's DNS forwarding path                                                                                | `apps/api/src/http/guarded-fetch.ts`, `resolveAll` uses Node's `Resolver`; `apps/api/src/semantic/engine.ts`, `resolveEvery` uses Node's `lookup` for ANFRA_URL's own host only |
 | Operator-configured public monitoring origin, only if used and accepted by B6's host-name checks                                                        | `apps/api/src/config.ts`, `readVictoriaMetricsUrl`; `apps/api/src/ops/monitoring-client.ts`, `createMonitoringClient` |
 | Selected embeddings host: `api.openai.com` or `generativelanguage.googleapis.com`                                                                       | `apps/api/src/embedding/embedder.ts`, `createQueryEmbedder`                                                           |
+| Selected Ask AI host, only where `ask_in_search` is on: `api.anthropic.com`, `api.openai.com` or `generativelanguage.googleapis.com` | `apps/api/src/ask/claude.ts`, `openai.ts` and `gemini.ts` |
 | Replies on established connections from the trusted reverse proxy, including Traefik on a shared network                                                | `stack/compose.yml`, `services.api.ports`; `apps/docs/src/content/docs/deploy/dokploy-coolify.md`, step 5             |
 
 Google and Microsoft key endpoints are excluded because `socialProvidersFor`
