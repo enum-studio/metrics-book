@@ -16,7 +16,9 @@ for folder in ("stack/e2e", "stack/runner/tests", "stack/runner/tests/warehouses
 
 def pytest_configure(config: pytest.Config) -> None:
     STATE.mkdir(parents=True, exist_ok=True)
-    config.option.basetemp = str(STATE / "pytest")
+    # A folder for each worker of pytest -n: a session clears its own as it starts.
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "")
+    config.option.basetemp = str(STATE / f"pytest{worker}")
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

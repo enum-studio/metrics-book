@@ -371,7 +371,7 @@ def test_the_apps_subnet_is_none_of_the_stacks_own() -> None:
         for network in overlay["networks"].values()
         for config in network["ipam"]["config"]
     }
-    assert len(taken) == 13
+    assert len(taken) == len(overlay["networks"]) > 0
     [last] = re.findall(r"subnet=10\..*(\.\d+/28)$", DEMO_SH.read_text(), flags=re.M)
     assert last not in taken
 
