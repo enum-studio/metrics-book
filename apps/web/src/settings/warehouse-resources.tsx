@@ -324,114 +324,106 @@ export function WarehouseResourceForm({
           <p className="section-title">{metadata.name}</p>
         </div>
       </div>
-      {!metadata.policy_supported ? (
-        <p className="resource-help">
-          Resource controls are unavailable for {metadata.name}.
-        </p>
-      ) : (
-        <fieldset disabled={saving} className="resource-settings">
-          <legend className="sr-only">Warehouse resource policy</legend>
-          {budget && (
-            <section
-              className="resource-section"
-              aria-labelledby="daily-budget"
-            >
-              <header>
-                <h2 className="section-title" id="daily-budget">
-                  Daily budgets
-                </h2>
-                <p className="resource-help">
-                  Budgets reset at midnight UTC. A saved limit of zero blocks
-                  work covered by that budget.
-                </p>
-                <p className="resource-help">
-                  {budget.usageDescription(metadata.name)}
-                </p>
-              </header>
-              <p className="resource-note">
-                {configured
-                  ? "dbt and dlt jobs can run while usage is below the limit and monitoring is available. Metrics Book stops the job and requests warehouse cancellation at the hard limit. Usage can rise while the warehouse reports and cancels work."
-                  : "Enabling a budget monitors new dbt and dlt jobs and stops them at the hard limit. Usage can rise while the warehouse reports and cancels work."}
-              </p>
-              <p className="resource-help">
-                Interactive queries, publication and rollback pause while a
-                cloud budget is enabled.
-              </p>
-              {configured && (
-                <div className="resource-usage-list">
-                  <BudgetUsage
-                    label="Warehouse today"
-                    used={usage.overall}
-                    limit={policy.overall_daily_limit}
-                    unit={budget.unit}
-                    softPercent={policy.soft_percent}
-                  />
-                  <BudgetUsage
-                    label="Profiling today"
-                    used={usage.profiling}
-                    limit={policy.profile_daily_limit}
-                    unit={budget.unit}
-                    softPercent={policy.soft_percent}
-                  />
-                </div>
-              )}
-              <div className="resource-fields">
-                {dailyFields.map(renderField)}
-              </div>
-            </section>
-          )}
-          <section
-            className="resource-section"
-            aria-labelledby="profiling-budget"
-          >
+      <fieldset disabled={saving} className="resource-settings">
+        <legend className="sr-only">Warehouse resource policy</legend>
+        {budget && (
+          <section className="resource-section" aria-labelledby="daily-budget">
             <header>
-              <h2 className="section-title" id="profiling-budget">
-                Profiling
+              <h2 className="section-title" id="daily-budget">
+                Daily budgets
               </h2>
               <p className="resource-help">
-                {budget
-                  ? "Cloud profiling is unavailable. Save limits for when profiling becomes available."
-                  : "Limits apply to each profiler run. The profiler uses no temporary disk space."}
+                Budgets reset at midnight UTC. A saved limit of zero blocks work
+                covered by that budget.
+              </p>
+              <p className="resource-help">
+                {budget.usageDescription(metadata.name)}
               </p>
             </header>
+            <p className="resource-note">
+              {configured
+                ? "dbt and dlt jobs can run while usage is below the limit and monitoring is available. Metrics Book stops the job and requests warehouse cancellation at the hard limit. Usage can rise while the warehouse reports and cancels work."
+                : "Enabling a budget monitors new dbt and dlt jobs and stops them at the hard limit. Usage can rise while the warehouse reports and cancels work."}
+            </p>
+            <p className="resource-help">
+              The limit covers loads, builds, the copy of finished tables to
+              this server and the checks after it. Pages, questions, publication
+              and rollback never use it.
+            </p>
+            {configured && (
+              <div className="resource-usage-list">
+                <BudgetUsage
+                  label="Warehouse today"
+                  used={usage.overall}
+                  limit={policy.overall_daily_limit}
+                  unit={budget.unit}
+                  softPercent={policy.soft_percent}
+                />
+                <BudgetUsage
+                  label="Profiling today"
+                  used={usage.profiling}
+                  limit={policy.profile_daily_limit}
+                  unit={budget.unit}
+                  softPercent={policy.soft_percent}
+                />
+              </div>
+            )}
             <div className="resource-fields">
-              {profileFields.map(renderField)}
+              {dailyFields.map(renderField)}
             </div>
           </section>
-          {error && (
-            <p className="text-worse" role="alert">
-              {error}
+        )}
+        <section
+          className="resource-section"
+          aria-labelledby="profiling-budget"
+        >
+          <header>
+            <h2 className="section-title" id="profiling-budget">
+              Profiling
+            </h2>
+            <p className="resource-help">
+              {budget
+                ? "Cloud profiling is unavailable. Save limits for when profiling becomes available."
+                : "Limits apply to each profiler run. The profiler uses no temporary disk space."}
             </p>
-          )}
-          {onSave && (
-            <div className="resource-actions">
-              <button
-                type="submit"
-                className="mb-button primary"
-                disabled={saving || !changed}
-              >
-                {saving
-                  ? "Working…"
-                  : budget && !configured
-                    ? "Enable budgets"
-                    : "Save limits"}
-              </button>
-              {configured && onReset && (
-                <ConfirmButton
-                  label="Use project defaults"
-                  question={
-                    budget
-                      ? "Remove these daily limits and return to the project defaults? Today’s usage will still count if you set limits again."
-                      : "Return these profiler settings to the project defaults?"
-                  }
-                  confirm="Restore defaults"
-                  onConfirm={onReset}
-                />
-              )}
-            </div>
-          )}
-        </fieldset>
-      )}
+          </header>
+          <div className="resource-fields">
+            {profileFields.map(renderField)}
+          </div>
+        </section>
+        {error && (
+          <p className="text-worse" role="alert">
+            {error}
+          </p>
+        )}
+        {onSave && (
+          <div className="resource-actions">
+            <button
+              type="submit"
+              className="mb-button primary"
+              disabled={saving || !changed}
+            >
+              {saving
+                ? "Working…"
+                : budget && !configured
+                  ? "Enable budgets"
+                  : "Save limits"}
+            </button>
+            {configured && onReset && (
+              <ConfirmButton
+                label="Use project defaults"
+                question={
+                  budget
+                    ? "Remove these daily limits and return to the project defaults? Today’s usage will still count if you set limits again."
+                    : "Return these profiler settings to the project defaults?"
+                }
+                confirm="Restore defaults"
+                onConfirm={onReset}
+              />
+            )}
+          </div>
+        )}
+      </fieldset>
     </form>
   );
 }

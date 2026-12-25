@@ -1023,7 +1023,7 @@ def test_a_rollback_whose_copy_fails_before_the_switch_clears_its_intent(
 
 
 # What BigQuery's driver raises for a view job past its deadline.
-VIEW_TIMED_OUT = WarehouseRefusal(
+QUERY_TIMED_OUT = WarehouseRefusal(
     "warehouse_query_timeout",
     field="warehouse.settings.job_timeout_seconds",
     value=300,
@@ -1036,9 +1036,14 @@ VIEW_TIMED_OUT = WarehouseRefusal(
     "failure",
     [
         SwitchOutcomeUnknownError("prune_locks"),
-        SwitchOutcomeUnknownError.after(VIEW_TIMED_OUT),
+        SwitchOutcomeUnknownError(
+            "switch_outcome_unknown: OSError",
+            field="served_run",
+            rule="A switch that failed part way may have landed.",
+            suggestion="Read the served run before another switch.",
+        ),
     ],
-    ids=["lock_between_views_and_marker", "view_timed_out"],
+    ids=["lock_lost", "write_failed"],
 )
 @pytest.mark.usefixtures("rollback_runs")
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
@@ -1048,8 +1053,8 @@ def test_a_rollback_that_failed_part_way_through_its_switch_keeps_its_intent(
     monkeypatch: pytest.MonkeyPatch,
     failure: SwitchOutcomeUnknownError,
 ) -> None:
-    """A warehouse that switches view by view (BigQuery) can serve the target
-    while it still reports the current run. Its intent stays pending."""
+    """A switch that failed part way can serve the target while the warehouse
+    still reports the current run. Its intent stays pending."""
     _, target, current = three_runs(runs)
 
     def fail(warehouse: Warehouse, **kwargs: object) -> str:
@@ -1071,7 +1076,7 @@ def test_a_rollback_refused_before_its_switch_never_says_it_may_have_landed(
     _, target, current = three_runs(runs)
 
     def refuse(warehouse: Warehouse, **kwargs: object) -> str:
-        raise VIEW_TIMED_OUT
+        raise QUERY_TIMED_OUT
 
     monkeypatch.setattr(type(runs.warehouse), "rollback", refuse)
     status, _, _ = attempt(runs, current)

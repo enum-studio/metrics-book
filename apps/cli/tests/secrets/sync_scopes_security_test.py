@@ -16,7 +16,6 @@ def test_review_token_is_optional_and_api_only(tmp_path: Path) -> None:
     for name in (
         "SYNC_GRANT_DATABASE_URL",
         "SYNC_RESULT_WRITER_DATABASE_URL",
-        "WAREHOUSE_EXPORT_READER_DATABASE_URL",
     ):
         secret = manifest.get(name)
         assert secret is not None

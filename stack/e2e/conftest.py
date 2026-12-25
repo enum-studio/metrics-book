@@ -223,15 +223,15 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     ):
         if fixture in metafunc.fixturenames:
             module, test = metafunc.module.__name__, metafunc.function.__name__
-            choices = warehouses(module, test)
+            choices = warehouses(module)
             params: list[Any] = list(choices)
             if fixture in {"phase_7", "sync_stack"}:
                 params = [
                     pytest.param(
                         (
-                            operations_group(test, warehouse)
+                            operations_group(test)
                             if fixture == "phase_7"
-                            else reverse_etl_sync_group(test, warehouse),
+                            else reverse_etl_sync_group(test),
                             warehouse,
                         ),
                         id=warehouse,

@@ -77,7 +77,7 @@
       "additionalProperties": false,
       "properties": { "previews": { "type": "boolean", "default": true } }
     },
-    "format": { "type": "integer", "const": 4 },
+    "format": { "type": "integer", "const": 5 },
     "name": {
       "description": "The project's name, independent of the folder a checkout sits in. Names the project's images and its secrets keys.",
       "type": "string",
@@ -159,7 +159,7 @@
       "additionalProperties": false,
       "properties": {
         "type": {
-          "enum": ["duckdb", "postgres", "bigquery", "snowflake"]
+          "enum": ["duckdb", "bigquery", "snowflake"]
         },
         "settings": {
           "description": "Settings of the warehouse type. Secrets come from the environment, never this file.",
@@ -181,7 +181,6 @@
                 "required": [
                   "project",
                   "location",
-                  "reader_service_account",
                   "max_bytes_billed_per_query",
                   "max_chain_runs_per_day"
                 ],
@@ -197,11 +196,6 @@
                     "minLength": 1,
                     "$ref": "#/$defs/plain_setting"
                   },
-                  "reader_service_account": {
-                    "type": "string",
-                    "minLength": 1,
-                    "pattern": "^[A-Za-z0-9_.:@-]+(?![\\s\\S])"
-                  },
                   "max_bytes_billed_per_query": {
                     "type": "integer",
                     "minimum": 1,
@@ -214,6 +208,13 @@
                     "maximum": 1440,
                     "description": "Budget for scheduled billable jobs per UTC day, at most 1440."
                   },
+                  "max_copy_bytes_per_run": {
+                    "type": "integer",
+                    "minimum": 1073741824,
+                    "maximum": 10995116277760,
+                    "default": 53687091200,
+                    "description": "The most bytes of marts one run copies from BigQuery into DuckDB, from 1 GiB to 10 TiB. A run over it is refused before a row is read. Defaults to 50 GiB."
+                  },
                   "job_timeout_seconds": {
                     "type": "integer",
                     "minimum": 1,
@@ -224,14 +225,6 @@
                   "threads": {
                     "type": "integer",
                     "minimum": 1
-                  },
-                  "extra_outbound_hosts": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "maxLength": 253,
-                      "$ref": "#/$defs/outbound_host"
-                    }
                   }
                 }
               }
@@ -255,8 +248,6 @@
                   "warehouse",
                   "owner_user",
                   "owner_role",
-                  "reader_user",
-                  "reader_role",
                   "statement_timeout_seconds",
                   "max_chain_runs_per_day"
                 ],
@@ -287,16 +278,6 @@
                     "minLength": 1,
                     "$ref": "#/$defs/warehouse_identifier"
                   },
-                  "reader_user": {
-                    "type": "string",
-                    "minLength": 1,
-                    "$ref": "#/$defs/warehouse_user"
-                  },
-                  "reader_role": {
-                    "type": "string",
-                    "minLength": 1,
-                    "$ref": "#/$defs/warehouse_identifier"
-                  },
                   "statement_timeout_seconds": {
                     "type": "integer",
                     "minimum": 1,
@@ -311,14 +292,6 @@
                   "threads": {
                     "type": "integer",
                     "minimum": 1
-                  },
-                  "extra_outbound_hosts": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "maxLength": 253,
-                      "$ref": "#/$defs/outbound_host"
-                    }
                   }
                 }
               }
@@ -818,9 +791,6 @@
     },
     "plain_setting": {
       "pattern": "^[A-Za-z0-9_.:-]+(?![\\s\\S])"
-    },
-    "outbound_host": {
-      "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
     },
     "warehouse_identifier": {
       "pattern": "^[A-Za-z_][A-Za-z0-9_$]*$"

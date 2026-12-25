@@ -52,27 +52,12 @@ import { migrateDatabase } from "../src/db/migrate.js";
  * comes from the variable the init script reads (MIGRATOR_PASSWORD and so on).
  */
 
-export const ROLES = [
-  "migrator",
-  "api_rw",
-  "audit_writer",
-  "jobs_rw",
-  "warehouse",
-] as const;
+export const ROLES = ["migrator", "api_rw", "audit_writer", "jobs_rw"] as const;
 export type Role = (typeof ROLES)[number];
 
-export type OpsRole =
-  | "warehouse_diagnostics"
-  | "warehouse_publisher"
-  | "benchmark_owner"
-  | "restore_owner"
-  | "backup_reader"
-  | "postgres_exporter";
+export type OpsRole = "restore_owner" | "backup_reader" | "postgres_exporter";
 
 const OPS_DATABASES: Record<OpsRole, string> = {
-  warehouse_diagnostics: "warehouse",
-  warehouse_publisher: "warehouse",
-  benchmark_owner: "warehouse_benchmark",
   restore_owner: "restore_sandbox",
   backup_reader: "metrics_book",
   postgres_exporter: "metrics_book",
@@ -84,7 +69,6 @@ const COMPOSE_PASSWORDS: Record<Role, string> = {
   api_rw: "api_rw_test",
   audit_writer: "audit_writer_test",
   jobs_rw: "jobs_rw_test",
-  warehouse: "warehouse_test",
 };
 
 export const SYNC_WORKER_PASSWORD = "sync_worker_test";
@@ -321,19 +305,6 @@ export async function removeIsolatedDatabase(): Promise<void> {
   } finally {
     await admin.end();
   }
-}
-
-export function warehouseReaderUrl(): string {
-  const url = new URL(roleUrl("warehouse"));
-  url.pathname = "warehouse";
-  url.username = "warehouse_reader";
-  const password = process.env.DATABASE_URL
-    ? process.env.WAREHOUSE_READER_PASSWORD
-    : "warehouse_reader_test";
-  if (!password)
-    throw new Error("WAREHOUSE_READER_PASSWORD must be set with DATABASE_URL");
-  url.password = password;
-  return url.href;
 }
 
 /** vitest.config.ts sets it from --maxWorkers; any other consumer is one worker. */

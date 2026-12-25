@@ -6,6 +6,9 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type AnfraFixture,
   fixtureSemanticDigest,
+  SOURCE_READER,
+  createSourceReader,
+  startDuckdbWarehouseAnfraFixture,
   startPostgresWarehouseAnfraFixture,
   warmAnfraFixture,
 } from "../../test/anfra-fixture.js";
@@ -233,6 +236,170 @@ it("holds a table's opened rows to the assigned rows, and refuses them over a on
     message: "The semantic query could not prove every row restriction.",
   });
 });
+// Two countries' orders and plans, and a plan with no country. Both warehouses
+// read these statements alike.
+const FACTS = [
+  "create schema marts",
+  "create table marts.fct_orders_base__orders (order_id int primary key, shipping_country_code text, is_cancelled_order boolean default false, order_created_date date default '2027-01-01', channel text default 'paid_search')",
+  "create table marts.fct_orders_base__order_lines (order_id int, quantity integer)",
+  "insert into marts.fct_orders_base__orders (order_id, shipping_country_code) values (1,'DK'),(2,'SE')",
+  "insert into marts.fct_orders_base__order_lines values (1,5),(1,7),(2,3)",
+  "create table marts.dim_ecommerce_high_level__countries (shipping_country_code text primary key)",
+  "insert into marts.dim_ecommerce_high_level__countries values ('DK'),('SE')",
+  "create table marts.dim_ecommerce_high_level__channels (channel text primary key)",
+  "insert into marts.dim_ecommerce_high_level__channels values ('paid_search')",
+  "create table marts.dim_ecommerce_high_level__dates (calendar_date date primary key, is_within_order_history boolean)",
+  "insert into marts.dim_ecommerce_high_level__dates values ('2027-01-01',true)",
+  "create table marts.fct_planning_base__daily_targets (daily_target_sk text primary key, metric_name text, series text, target_date date, shipping_country_code text, channel text, target_value decimal(18,4), dimension_name text, dimension_value text)",
+  "insert into marts.fct_planning_base__daily_targets values ('dk','number_of_orders','budget','2027-01-01','DK',null,100,'country','DK'),('se','number_of_orders','budget','2027-01-01','SE',null,200,'country','SE'),('unallocated','number_of_orders','budget','2027-01-01',null,'paid_search',300,'channel','paid_search')",
+];
+
+async function filtersRelatedFacts(serving: AnfraFixture) {
+  const { queries } = await services([country], serving);
+  const amount = `amount: sum(${line}.quantity)`;
+  const count = `line_count: count(${line}.quantity)`;
+  for (const [market, otherMarket, total, lines] of [
+    ["DK", "SE", "12", "2"],
+    ["SE", "DK", "3", "1"],
+  ] as const) {
+    const principal = reader({ markets: [market] });
+    const byCountry = await queries.queryDataset(principal, {
+      dataset,
+      aql: `explore { dimensions { country: ${country.field} } measures { ${amount} } }`,
+    });
+    expect(byCountry.result.records.map((row) => row.map(String))).toEqual([
+      [market, total],
+    ]);
+    const query = (measures: string) =>
+      queries.queryDataset(principal, {
+        dataset,
+        aql: `explore { measures { ${measures} } }`,
+      });
+    const singleAmount = await query(amount);
+    const singleCount = await query(count);
+    const grouped = await query(`${amount}, ${count}`);
+    expect(grouped.result.fields).toEqual(["amount", "line_count"]);
+    expect(grouped.result.records.map((row) => row.map(String))).toEqual([
+      [total, lines],
+    ]);
+    expect(grouped.result.records).toEqual([
+      [singleAmount.result.records[0]?.[0], singleCount.result.records[0]?.[0]],
+    ]);
+    await expect(
+      queries.readQueryPage(
+        reader({ markets: [otherMarket] }),
+        grouped.result_id,
+        {},
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+  }
+  const countryModel = "dim_ecommerce_high_level__countries";
+  const planModel = "fct_planning_base__daily_targets";
+  const sharedRule = {
+    ...country,
+    field: `${countryModel}.shipping_country_code`,
+    table: `marts.${countryModel}`,
+  };
+  const scoped = await services([sharedRule], serving, [
+    ...joins,
+    ...[order, planModel].map((model) => ({
+      from_table: `marts.${model}`,
+      from_column: "shipping_country_code",
+      to_table: `marts.${countryModel}`,
+      to_column: "shipping_country_code",
+    })),
+    ...[order, planModel].map((model) => ({
+      from_table: `marts.${model}`,
+      from_column: model === order ? "order_created_date" : "target_date",
+      to_table: "marts.dim_ecommerce_high_level__dates",
+      to_column: "calendar_date",
+    })),
+    {
+      from_table: `marts.${planModel}`,
+      from_column: "channel",
+      to_table: "marts.dim_ecommerce_high_level__channels",
+      to_column: "channel",
+    },
+  ]);
+  const principal = reader({ markets: ["DK"] });
+  // The conformed country rule proves actuals read through the dimension.
+  const actualByCountry = await scoped.queries.queryDataset(principal, {
+    dataset,
+    aql: `explore { dimensions { country: ${sharedRule.field} } measures { n: count(${order}.order_id) } }`,
+  });
+  expect(actualByCountry.result.records.map((row) => row.map(String))).toEqual([
+    ["DK", "1"],
+  ]);
+  // An undated plan scans only daily targets, which reach the country
+  // dimension, so the verifier proves it. SE's plan (200) and the plan
+  // with no country (300) never reach the DK reader, in total or by country.
+  const planByCountry = await scoped.queries.queryDataset(principal, {
+    dataset,
+    aql: `explore { dimensions { country: ${sharedRule.field} } measures { plan_number_of_orders } }`,
+  });
+  expect(
+    planByCountry.result.records.map(([key, value]) => [key, Number(value)]),
+  ).toEqual([["DK", 100]]);
+  const planTotal = await scoped.queries.queryDataset(principal, {
+    dataset,
+    aql: "explore { measures { plan_number_of_orders } }",
+  });
+  expect(planTotal.result.records.map(([value]) => Number(value))).toEqual([
+    100,
+  ]);
+  // Three more accepted shapes are pinned, because a compile change in anfra
+  // or the verifier would otherwise go unseen. Each stays inside the DK scope.
+  const plan = planModel;
+  const planNullCountry = await scoped.queries.queryDataset(principal, {
+    dataset,
+    aql: `explore { measures { n: sum(${plan}.target_value) | where(${plan}.shipping_country_code is null) } }`,
+  });
+  // The 300 plan has no country, so a DK reader gets 0 or nothing, never it.
+  expect(
+    planNullCountry.result.records.map(([value]) => Number(value ?? 0)),
+  ).not.toContain(300);
+  expect(
+    planNullCountry.result.records.every(([value]) => Number(value ?? 0) === 0),
+  ).toBe(true);
+  const planByValue = await scoped.queries.queryDataset(principal, {
+    dataset,
+    aql: `explore { dimensions { value: ${plan}.dimension_value } measures { plan_number_of_orders } }`,
+  });
+  expect(
+    planByValue.result.records.map(([key, value]) => [key, Number(value)]),
+  ).toEqual([["DK", 100]]);
+  const planByTargetDate = await scoped.queries.queryDataset(principal, {
+    dataset,
+    aql: `explore { dimensions { day: ${plan}.target_date } measures { plan_number_of_orders } }`,
+  });
+  expect(
+    planByTargetDate.result.records.map(([key, value]) => [
+      (key as string).slice(0, 10),
+      Number(value),
+    ]),
+  ).toEqual([["2027-01-01", 100]]);
+  // The calendar and channel dimensions do not reach the country dimension,
+  // and actual and plan aggregates in one plan are unproven, so the verifier
+  // refuses these before any row is read. Widening it needs its own review.
+  for (const aql of [
+    `explore { dimensions { country: ${sharedRule.field} } measures { number_of_orders, plan_number_of_orders } }`,
+    "explore { dimensions { channel: dim_ecommerce_high_level__channels.channel } measures { plan_number_of_orders } }",
+    "explore { dimensions { day: dim_ecommerce_high_level__dates.calendar_date } measures { plan_number_of_orders } }",
+    "explore { dimensions { day: dim_ecommerce_high_level__dates.calendar_date } measures { number_of_orders } }",
+  ])
+    await expect(
+      scoped.queries.queryDataset(principal, { dataset, aql }),
+    ).rejects.toMatchObject({ status: 403 });
+}
+
+it("filters related facts before independent and grouped measures in DuckDB", async () => {
+  const serving = await startDuckdbWarehouseAnfraFixture(FACTS);
+  try {
+    await filtersRelatedFacts(serving);
+  } finally {
+    serving.close();
+  }
+}, 120_000);
 it("filters related facts before independent and grouped measures in a real PostgreSQL warehouse", async () => {
   const owner = new pg.Client({ connectionString: superuserUrl() });
   const dbname = new URL(roleUrl("api_rw")).pathname.slice(1);
@@ -247,192 +414,17 @@ it("filters related facts before independent and grouped measures in a real Post
       connected.rows[0]?.name !== dbname
     )
       throw new Error("Requires the isolated API worker database");
+    await owner.query(createSourceReader);
     await owner.query(
-      "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
+      `do $$ begin execute format('grant connect on database %I to ${SOURCE_READER}', current_database()); end $$`,
     );
-    await owner.query("create schema marts");
+    for (const statement of FACTS) await owner.query(statement);
+    await owner.query(`grant usage on schema marts to ${SOURCE_READER}`);
     await owner.query(
-      "create table marts.fct_orders_base__orders (order_id int primary key, shipping_country_code text, is_cancelled_order boolean default false)",
-    );
-    await owner.query(
-      "create table marts.fct_orders_base__order_lines (order_id int, quantity integer)",
-    );
-    await owner.query(
-      "insert into marts.fct_orders_base__orders values (1,'DK'),(2,'SE')",
-    );
-    await owner.query(
-      "insert into marts.fct_orders_base__order_lines values (1,5),(1,7),(2,3)",
-    );
-    await owner.query(
-      "alter table marts.fct_orders_base__orders add column order_created_date date default '2027-01-01', add column channel text default 'paid_search'",
-    );
-    await owner.query(
-      "create table marts.dim_ecommerce_high_level__countries (shipping_country_code text primary key)",
-    );
-    await owner.query(
-      "insert into marts.dim_ecommerce_high_level__countries values ('DK'),('SE')",
-    );
-    await owner.query(
-      "create table marts.dim_ecommerce_high_level__channels (channel text primary key)",
-    );
-    await owner.query(
-      "insert into marts.dim_ecommerce_high_level__channels values ('paid_search')",
-    );
-    await owner.query(
-      "create table marts.dim_ecommerce_high_level__dates (calendar_date date primary key, is_within_order_history boolean)",
-    );
-    await owner.query(
-      "insert into marts.dim_ecommerce_high_level__dates values ('2027-01-01',true)",
-    );
-    await owner.query(
-      "create table marts.fct_planning_base__daily_targets (daily_target_sk text primary key, metric_name text, series text, target_date date, shipping_country_code text, channel text, target_value decimal(18,4), dimension_name text, dimension_value text)",
-    );
-    await owner.query(
-      "insert into marts.fct_planning_base__daily_targets values ('dk','number_of_orders','budget','2027-01-01','DK',null,100,'country','DK'),('se','number_of_orders','budget','2027-01-01','SE',null,200,'country','SE'),('unallocated','number_of_orders','budget','2027-01-01',null,'paid_search',300,'channel','paid_search')",
-    );
-    await owner.query("grant usage on schema marts to warehouse_reader");
-    await owner.query(
-      "grant select on all tables in schema marts to warehouse_reader",
+      `grant select on all tables in schema marts to ${SOURCE_READER}`,
     );
     serving = await startPostgresWarehouseAnfraFixture(dbname);
-    const { queries } = await services([country], serving);
-    const amount = `amount: sum(${line}.quantity)`;
-    const count = `line_count: count(${line}.quantity)`;
-    for (const [market, otherMarket, total, lines] of [
-      ["DK", "SE", "12", "2"],
-      ["SE", "DK", "3", "1"],
-    ] as const) {
-      const principal = reader({ markets: [market] });
-      const byCountry = await queries.queryDataset(principal, {
-        dataset,
-        aql: `explore { dimensions { country: ${country.field} } measures { ${amount} } }`,
-      });
-      expect(byCountry.result.records).toEqual([[market, total]]);
-      const query = (measures: string) =>
-        queries.queryDataset(principal, {
-          dataset,
-          aql: `explore { measures { ${measures} } }`,
-        });
-      const singleAmount = await query(amount);
-      const singleCount = await query(count);
-      const grouped = await query(`${amount}, ${count}`);
-      expect(grouped.result.fields).toEqual(["amount", "line_count"]);
-      expect(grouped.result.records.map((row) => row.map(String))).toEqual([
-        [total, lines],
-      ]);
-      expect(grouped.result.records).toEqual([
-        [
-          singleAmount.result.records[0]?.[0],
-          singleCount.result.records[0]?.[0],
-        ],
-      ]);
-      await expect(
-        queries.readQueryPage(
-          reader({ markets: [otherMarket] }),
-          grouped.result_id,
-          {},
-        ),
-      ).rejects.toMatchObject({ status: 404 });
-    }
-    const countryModel = "dim_ecommerce_high_level__countries";
-    const planModel = "fct_planning_base__daily_targets";
-    const sharedRule = {
-      ...country,
-      field: `${countryModel}.shipping_country_code`,
-      table: `marts.${countryModel}`,
-    };
-    const scoped = await services([sharedRule], serving, [
-      ...joins,
-      ...[order, planModel].map((model) => ({
-        from_table: `marts.${model}`,
-        from_column: "shipping_country_code",
-        to_table: `marts.${countryModel}`,
-        to_column: "shipping_country_code",
-      })),
-      ...[order, planModel].map((model) => ({
-        from_table: `marts.${model}`,
-        from_column: model === order ? "order_created_date" : "target_date",
-        to_table: "marts.dim_ecommerce_high_level__dates",
-        to_column: "calendar_date",
-      })),
-      {
-        from_table: `marts.${planModel}`,
-        from_column: "channel",
-        to_table: "marts.dim_ecommerce_high_level__channels",
-        to_column: "channel",
-      },
-    ]);
-    const principal = reader({ markets: ["DK"] });
-    // The conformed country rule proves actuals read through the dimension.
-    const actualByCountry = await scoped.queries.queryDataset(principal, {
-      dataset,
-      aql: `explore { dimensions { country: ${sharedRule.field} } measures { n: count(${order}.order_id) } }`,
-    });
-    expect(
-      actualByCountry.result.records.map((row) => row.map(String)),
-    ).toEqual([["DK", "1"]]);
-    // An undated plan scans only daily targets, which reach the country
-    // dimension, so the verifier proves it. SE's plan (200) and the plan
-    // with no country (300) never reach the DK reader, in total or by country.
-    const planByCountry = await scoped.queries.queryDataset(principal, {
-      dataset,
-      aql: `explore { dimensions { country: ${sharedRule.field} } measures { plan_number_of_orders } }`,
-    });
-    expect(
-      planByCountry.result.records.map(([key, value]) => [key, Number(value)]),
-    ).toEqual([["DK", 100]]);
-    const planTotal = await scoped.queries.queryDataset(principal, {
-      dataset,
-      aql: "explore { measures { plan_number_of_orders } }",
-    });
-    expect(planTotal.result.records.map(([value]) => Number(value))).toEqual([
-      100,
-    ]);
-    // Three more accepted shapes are pinned, because a compile change in anfra
-    // or the verifier would otherwise go unseen. Each stays inside the DK scope.
-    const plan = planModel;
-    const planNullCountry = await scoped.queries.queryDataset(principal, {
-      dataset,
-      aql: `explore { measures { n: sum(${plan}.target_value) | where(${plan}.shipping_country_code is null) } }`,
-    });
-    // The 300 plan has no country, so a DK reader gets 0 or nothing, never it.
-    expect(
-      planNullCountry.result.records.map(([value]) => Number(value ?? 0)),
-    ).not.toContain(300);
-    expect(
-      planNullCountry.result.records.every(
-        ([value]) => Number(value ?? 0) === 0,
-      ),
-    ).toBe(true);
-    const planByValue = await scoped.queries.queryDataset(principal, {
-      dataset,
-      aql: `explore { dimensions { value: ${plan}.dimension_value } measures { plan_number_of_orders } }`,
-    });
-    expect(
-      planByValue.result.records.map(([key, value]) => [key, Number(value)]),
-    ).toEqual([["DK", 100]]);
-    const planByTargetDate = await scoped.queries.queryDataset(principal, {
-      dataset,
-      aql: `explore { dimensions { day: ${plan}.target_date } measures { plan_number_of_orders } }`,
-    });
-    expect(
-      planByTargetDate.result.records.map(([key, value]) => [
-        (key as string).slice(0, 10),
-        Number(value),
-      ]),
-    ).toEqual([["2027-01-01", 100]]);
-    // The calendar and channel dimensions do not reach the country dimension,
-    // and actual and plan aggregates in one plan are unproven, so the verifier
-    // refuses these before any row is read. Widening it needs its own review.
-    for (const aql of [
-      `explore { dimensions { country: ${sharedRule.field} } measures { number_of_orders, plan_number_of_orders } }`,
-      "explore { dimensions { channel: dim_ecommerce_high_level__channels.channel } measures { plan_number_of_orders } }",
-      "explore { dimensions { day: dim_ecommerce_high_level__dates.calendar_date } measures { plan_number_of_orders } }",
-      "explore { dimensions { day: dim_ecommerce_high_level__dates.calendar_date } measures { number_of_orders } }",
-    ])
-      await expect(
-        scoped.queries.queryDataset(principal, { dataset, aql }),
-      ).rejects.toMatchObject({ status: 403 });
+    await filtersRelatedFacts(serving);
   } finally {
     try {
       serving?.close();

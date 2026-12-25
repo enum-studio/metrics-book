@@ -10,10 +10,8 @@ from runner_support import REPOSITORY
 from testkit.postgres import Database, container_name
 
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
 if TYPE_CHECKING:
-    import psycopg
     from jobs.snapshot_support import Snapshot
 
 
@@ -27,59 +25,30 @@ def test_built_snapshot_copies_are_isolated(
     built_runs: Runs,
     canary_value: int,
     project_snapshots: dict[str, "Snapshot"],
-    snapshot_operator: "psycopg.Connection",
     tmp_path: Path,
 ) -> None:
     import shutil
     from decimal import Decimal
 
     import duckdb
-    import psycopg
-    from jobs.snapshot_support import clone_database
-    from psycopg.conninfo import make_conninfo
-    from psycopg.sql import SQL, Identifier
 
     warehouse = built_runs.warehouse
     assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
     snapshot = project_snapshots[built_runs.project.stack.warehouse.type + "-snapshot"]
-    if isinstance(warehouse, DuckdbWarehouse):
-        with duckdb.connect(str(warehouse.build_path)) as connection:
-            connection.execute("create table snapshot_canary(value integer)")
-            connection.execute("insert into snapshot_canary values (?)", [canary_value])
-            assert connection.execute(
-                "select value from snapshot_canary"
-            ).fetchone() == (canary_value,)
-        second_build = tmp_path / "second.duckdb"
-        shutil.copy2(snapshot.root / "build/build.duckdb", second_build)
-        with duckdb.connect(str(second_build)) as connection:
-            assert connection.execute(
-                "select count(*) from information_schema.tables "
-                "where table_name = 'snapshot_canary'"
-            ).fetchone() == (0,)
-    else:
-        assert isinstance(warehouse, PostgresWarehouse)
-        with psycopg.connect(warehouse.url) as connection:
-            connection.execute("create table public.snapshot_canary(value integer)")
-            connection.execute(
-                "insert into public.snapshot_canary values (%s)", (canary_value,)
-            )
-            assert connection.execute(
-                "select value from public.snapshot_canary"
-            ).fetchone() == (canary_value,)
-        assert snapshot.template is not None
-        second_name = container_name() + "_copy" + str(canary_value)
-        clone_database(snapshot_operator, second_name, snapshot.template)
-        try:
-            with psycopg.connect(
-                make_conninfo(warehouse.url, dbname=second_name)
-            ) as connection:
-                assert connection.execute(
-                    "select to_regclass('public.snapshot_canary')"
-                ).fetchone() == (None,)
-        finally:
-            snapshot_operator.execute(
-                SQL("drop database {} with (force)").format(Identifier(second_name))
-            )
+    assert isinstance(warehouse, DuckdbWarehouse)
+    with duckdb.connect(str(warehouse.build_path)) as connection:
+        connection.execute("create table snapshot_canary(value integer)")
+        connection.execute("insert into snapshot_canary values (?)", [canary_value])
+        assert connection.execute("select value from snapshot_canary").fetchone() == (
+            canary_value,
+        )
+    second_build = tmp_path / "second.duckdb"
+    shutil.copy2(snapshot.root / "build/build.duckdb", second_build)
+    with duckdb.connect(str(second_build)) as connection:
+        assert connection.execute(
+            "select count(*) from information_schema.tables "
+            "where table_name = 'snapshot_canary'"
+        ).fetchone() == (0,)
     transform = built_runs.project.root / "transform"
     assert (transform / "target/partial_parse.msgpack").is_file()
     assert (transform / "dbt_packages").is_dir()
@@ -110,8 +79,7 @@ def test_workers_cannot_see_each_others_rows(server: Database) -> None:
 import os, secrets
 import psycopg
 from testkit.postgres import PASSWORDS, docker, start_database
-for role in ('warehouse_diagnostics', 'benchmark_owner', 'restore_owner',
-             'backup_reader', 'postgres_exporter', 'warehouse_publisher'):
+for role in ('restore_owner', 'backup_reader', 'postgres_exporter'):
     PASSWORDS[role] = secrets.token_hex(24)
 server = start_database()
 try:

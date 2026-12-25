@@ -97,7 +97,7 @@ models:
         data_tests:
           - not_null
       - name: stock_received_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the delivery arrived, in UTC.
         tags: ["template:ecommerce"]
         data_tests:

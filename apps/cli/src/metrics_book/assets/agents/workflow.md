@@ -34,11 +34,9 @@ separate compose names and ports.
 Startup runs `mb access bootstrap --if-needed` locally under both dev sign-in
 locks to stage a pending dev admin. Initialized state requires an existing
 live dev admin claim. Startup never invokes recovery.
-A warehouse requiring outbound queries uses `compose.warehouse_gateway.yml`.
-`mb build` prints the required COMPOSE_FILE beside its four image values.
+`mb build` prints four image values.
 Commit before `mb build`: it refuses a file that goes into an image and is not as
 the commit has it (`build.uncommitted_files`). `mb dev up` runs the files as they are.
-`mb dev` adds the overlay at every stage. Other warehouses do not need that file.
 Default `mb dev up` leaves monitoring disabled. The private credential file
 and profile metadata stay under `.metrics_book/state/dev/`. Down and logs
 recover the profile from metadata without reading credential values.

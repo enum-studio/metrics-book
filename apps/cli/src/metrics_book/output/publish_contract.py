@@ -2,4 +2,4 @@
 
 from typing import Final
 
-PUBLISH_MATERIALIZATIONS: Final = (None, "table", "external", "unsupported")
+PUBLISH_MATERIALIZATIONS: Final = (None, "table", "external")

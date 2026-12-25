@@ -5,10 +5,17 @@ from uuid import UUID
 
 import pytest
 from dlt.destinations.impl.bigquery.sql_client import BigQuerySqlClient
-from google.api_core.exceptions import NotFound
+from google.api_core.exceptions import (
+    Forbidden,
+    GatewayTimeout,
+    NotFound,
+    ServiceUnavailable,
+)
 from google.auth.credentials import AnonymousCredentials
+from google.auth.exceptions import RefreshError
 from google.cloud import bigquery
 from google.cloud.bigquery.enums import QueryApiMethod
+from requests.exceptions import ReadTimeout
 
 from metrics_book_runner.warehouses import (
     bigquery_pipeline,
@@ -189,6 +196,7 @@ def test_bigquery_recovery_reuses_every_verified_terminal_receipt(
 
         monkeypatch.setattr(client, "get_job", completed)
         monkeypatch.setattr(bigquery_pipeline, "REQUEST_SECONDS", 0)
+        monkeypatch.setattr(bigquery_pipeline, "PATIENCE_SECONDS", 0)
         meter = bigquery_pipeline.BigQueryPipeline(
             lambda: client,
             "offline",
@@ -202,6 +210,185 @@ def test_bigquery_recovery_reuses_every_verified_terminal_receipt(
         final = meter.observe(final=True)
     assert final.settled
     assert final.units == 6 * 42
+
+
+@pytest.mark.parametrize(
+    ("status", "kind", "cap", "units"),
+    [
+        ({"state": "DONE", "errorResult": {"reason": "notFound"}}, "SELECT", 70, 0),
+        # They may have read something before, so they count as the most they may.
+        ({"state": "DONE", "errorResult": {"reason": "stopped"}}, "SELECT", 70, 70),
+        ({"state": "DONE", "errorResult": {"reason": "notFound"}}, "SCRIPT", 70, 70),
+        ({"state": "DONE", "errorResult": {"reason": "stopped"}}, "SELECT", None, None),
+        ({"state": "DONE"}, "SELECT", 70, None),
+        ({"state": "RUNNING"}, "SELECT", 70, None),
+    ],
+)
+def test_a_query_that_failed_without_a_billed_number_settles(
+    monkeypatch: pytest.MonkeyPatch,
+    status: dict[str, Any],
+    kind: str,
+    cap: int | None,
+    units: int | None,
+) -> None:
+    """dlt asks for its own tables before a first load makes them."""
+    with bigquery.Client(
+        project="offline", credentials=AnonymousCredentials()
+    ) as client:
+        job = bigquery.QueryJob.from_api_repr(
+            {
+                "jobReference": {
+                    "projectId": "offline",
+                    "jobId": "ours",
+                    "location": LOCATION,
+                },
+                "configuration": {
+                    "query": {
+                        "query": "SELECT 1",
+                        **({} if cap is None else {"maximumBytesBilled": str(cap)}),
+                    },
+                    "labels": {bigquery_pipeline.LABEL: INVOCATION.hex},
+                },
+                "statistics": {"creationTime": "1", "query": {"statementType": kind}},
+                "status": status,
+            },
+            client,
+        )
+        monkeypatch.setattr(client, "get_job", lambda name, **_: job)
+        monkeypatch.setattr(client, "cancel_job", lambda name, **_: None)
+        monkeypatch.setattr(bigquery_pipeline, "PATIENCE_SECONDS", 0.1)
+
+        def meter() -> bigquery_pipeline.BigQueryPipeline:
+            return bigquery_pipeline.BigQueryPipeline(
+                lambda: client,
+                "offline",
+                LOCATION,
+                INVOCATION,
+                100,
+                lambda: [Submission("ours", "offline", LOCATION, None)],
+            )
+
+        observed = meter().observe(final=True)
+        assert (observed.units, observed.settled) == (units or 0, units is not None)
+        recovered = meter()
+        recovered.cancel()
+        assert ("ours" in recovered.terminal) is (units is not None)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ServiceUnavailable("offline"),
+        GatewayTimeout("offline"),
+        ReadTimeout("offline"),
+        RefreshError("offline", retryable=True),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+def test_one_lost_answer_does_not_end_a_load(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    error: Exception,
+) -> None:
+    with bigquery.Client(
+        project="offline", credentials=AnonymousCredentials()
+    ) as client:
+        answers: list[Any] = []
+
+        def details(name: str, **_: Any) -> Any:
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        job = bigquery.LoadJob.from_api_repr(
+            {
+                "jobReference": {
+                    "projectId": "offline",
+                    "jobId": "ours",
+                    "location": LOCATION,
+                },
+                "configuration": {
+                    "load": {
+                        "destinationTable": {
+                            "projectId": "offline",
+                            "datasetId": "raw",
+                            "tableId": "t",
+                        }
+                    },
+                    "labels": {bigquery_pipeline.LABEL: INVOCATION.hex},
+                },
+                "status": {"state": "DONE"},
+            },
+            client,
+        )
+        monkeypatch.setattr(client, "get_job", details)
+        meter = bigquery_pipeline.BigQueryPipeline(
+            lambda: client,
+            "offline",
+            LOCATION,
+            INVOCATION,
+            100,
+            lambda: [Submission("ours", "offline", LOCATION, None)],
+        )
+        answers[:] = [error, error, job]
+        assert not meter.observe(final=False).settled
+        assert meter.observe(final=True).settled
+        assert capsys.readouterr().err.count("offline") == 0
+
+        # An answer starts the count again: two hiccups far apart are not one.
+        now = [1e9]
+        monkeypatch.setattr(bigquery_pipeline, "monotonic", lambda: now[0])
+        running = bigquery.LoadJob.from_api_repr(
+            {**job.to_api_repr(), "status": {"state": "RUNNING"}}, client
+        )
+        meter.terminal.clear()
+        for answer in (error, running, error):
+            answers[:] = [answer]
+            assert not meter.observe(final=False).settled
+            now[0] += bigquery_pipeline.PATIENCE_SECONDS
+        meter.unanswered.clear()
+        meter.silent_since = None
+
+        # Nothing for too long, or an answer that is no hiccup, still ends it.
+        answers[:] = [error, error]
+        assert not meter.observe(final=False).settled
+        monkeypatch.setattr(bigquery_pipeline, "PATIENCE_SECONDS", -1)
+        with pytest.raises(type(error)):
+            meter.observe(final=False)
+        answers[:] = [Forbidden("offline")]
+        with pytest.raises(Forbidden):
+            meter.observe(final=False)
+
+
+@pytest.mark.parametrize(("pending", "every"), [(1, None), (20, None), (1, 3)])
+def test_a_silent_bigquery_ends_the_load_however_many_jobs_wait(
+    monkeypatch: pytest.MonkeyPatch, pending: int, every: int | None
+) -> None:
+    """Each question uses up a sample, so the jobs are asked in turn."""
+    now = [0.0]
+    monkeypatch.setattr(bigquery_pipeline, "monotonic", lambda: now[0])
+
+    def details(name: str, *, timeout: float, **_: Any) -> Any:
+        now[0] += timeout
+        raise ReadTimeout("offline")
+
+    def submitted() -> list[Submission]:
+        count = pending + (int(now[0]) // every if every else 0)
+        return [Submission(f"{i}", "offline", LOCATION, None) for i in range(count)]
+
+    with bigquery.Client(
+        project="offline", credentials=AnonymousCredentials()
+    ) as client:
+        monkeypatch.setattr(client, "get_job", details)
+        meter = bigquery_pipeline.BigQueryPipeline(
+            lambda: client, "offline", LOCATION, INVOCATION, 100, submitted
+        )
+        with pytest.raises(ReadTimeout):
+            while now[0] < 60:
+                meter.observe(final=False)
+                now[0] += 1
+    assert now[0] < 60
 
 
 def test_snowflake_missing_receipt_requires_exact_marker_and_terminal_status() -> None:

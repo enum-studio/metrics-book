@@ -28,7 +28,6 @@ def test_project_import_and_build_step_have_only_lane_secrets(
         "AUTH_SECRET",
         "SYNC_GRANT_DATABASE_URL",
         "SYNC_RESULT_WRITER_DATABASE_URL",
-        "WAREHOUSE_EXPORT_READER_DATABASE_URL",
         "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET",
     )
     check = (

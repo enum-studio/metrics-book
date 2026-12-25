@@ -10,9 +10,10 @@ import snowflake.connector
 import sqlglot
 from psycopg.sql import SQL, Identifier
 from psycopg.types.json import Jsonb
-from snowflake_support import SETTINGS, SwapStandInDriver
+from snowflake_support import SETTINGS, FakesnowDriver
 from snowflake_support import fakesnow as fakesnow
 from testkit.postgres import Database
+from warehouses_support import ServesNothing
 
 from metrics_book.project.warehouse_drops import DropEntry, write_drops
 from metrics_book_runner import artifacts, records
@@ -34,7 +35,7 @@ OPAQUE = (
 )
 
 
-class PruneDriver(SwapStandInDriver):
+class PruneDriver(FakesnowDriver):
     opaque = ""
     drop_error: int | None = None
     fail_drop_number: int | None = None
@@ -125,17 +126,12 @@ class PruneDriver(SwapStandInDriver):
         return rows
 
 
-class PruneWarehouse(SnowflakeWarehouse):
+class PruneWarehouse(ServesNothing, SnowflakeWarehouse):
     def __init__(self, connection: Any) -> None:
         super().__init__(**SETTINGS)
         self.driver = PruneDriver(connection)
 
-    def driver_for(self, user: str, role: str, key_variable: str) -> PruneDriver:
-        assert (user, role, key_variable) == (
-            self.owner_user,
-            self.owner_role,
-            "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY",
-        )
+    def _driver(self) -> PruneDriver:
         return self.driver
 
 

@@ -219,18 +219,16 @@ class SnowflakePipeline:
 def monitor_snowflake_child(
     warehouse: "SnowflakeWarehouse", kind: str
 ) -> "WarehouseChildMonitor | None":
-    from metrics_book_runner.warehouses.snowflake import (
+    from metrics_book_runner.warehouses.snowflake import private_key
+    from metrics_book_runner.warehouses.snowflake_login import (
         OWNER_VARIABLE,
         PLATFORM_DETECTION,
-        private_key,
-        refuse_shared_keys,
     )
 
     def connect() -> SnowflakeConnection:
         import os
 
         os.environ[PLATFORM_DETECTION] = "true"
-        refuse_shared_keys()
         return snowflake.connector.connect(
             account=warehouse.account,
             user=warehouse.owner_user,

@@ -15,11 +15,6 @@
 # starts the way the other containers do. BASE_IMAGE and JOBS_IMAGE have no
 # default on purpose, so a build without them stops at FROM; the check that
 # flags an empty default is off for that.
-# --target compose keeps the shared manifest link. --target railway copies a
-# password-free, root-owned reader file; PGPASSWORD arrives through runtime
-# variables. Railway has no read-only root, so /repo and its semantic files
-# stay root-owned and read-only in the image. A maintainer must verify Railway's
-# volume ownership, RAILWAY_RUN_UID, VOLUME and USER handling, and private names.
 ARG JOBS_IMAGE
 ARG BASE_IMAGE
 FROM ${JOBS_IMAGE} AS jobs
@@ -27,16 +22,6 @@ FROM ${JOBS_IMAGE} AS jobs
 FROM jobs AS semantic_source
 COPY --chown=1000:1000 --chmod=u=rwX,go=rX semantic/ /tmp/semantic/
 RUN python -m metrics_book.semantic_source prepare /tmp/semantic
-
-FROM jobs AS data_source
-# The base jobs image points PROJECT_ROOT at /project; provide only the
-# project's non-secret config so the warehouse dispatch uses its real type.
-COPY stack.yml /project/stack.yml
-# mbr drops a root invocation to worker uid 1001, so jobs uid 1000 writes under
-# /tmp instead of trying to create a root-owned /out directory.
-RUN WAREHOUSE_READER_DATABASE_URL=postgres://warehouse_reader@postgres.railway.internal:5432/warehouse \
-    mbr write-data-source --out /tmp/out \
-    && find /tmp/out -type f -exec chmod 0444 {} +
 
 # Extract the pinned helpers on an empty project with no network or project
 # credentials. Copy only the executables into the serving image.
@@ -78,7 +63,7 @@ ENV MB_SECRETS_PROVIDER=${SECRETS_PROVIDER}
 COPY --from=jobs /usr/local/bin/sops /usr/local/bin/with_secrets.sh /usr/local/bin/anfra_render.sh /usr/local/bin/
 COPY --from=semantic_source --chown=0:0 /tmp/semantic/ /repo/
 # The pinned anfra base gives /repo to uid 1000. Keep served definitions and
-# their parent read-only because Railway does not make the image root read-only.
+# their parent read-only in the image too.
 # .anfra/config.yml holds the core's anfra settings, AQL compiler v2, as
 # CORE_ANFRA_SETTINGS in metrics_book.anfra_check.check; a project cannot set them.
 # Debian security fixes checked 2026-12-16; the upstream anfra pin stays owned
@@ -105,8 +90,7 @@ RUN --mount=type=bind,from=jobs,source=/etc/ssl/certs/ca-certificates.crt,target
   && chown -R 0:0 /repo && chmod -R a-w /repo
 USER 1000:1000
 # anfra's encrypted secrets (the dockerignore lets no other file in), which
-# with_secrets.sh decrypts at start under the sops provider. A reader credential
-# reaches the renderer through the environment and stays on anfra's private tmpfs.
+# with_secrets.sh decrypts at start under the sops provider.
 # anfra's user owns the encrypted file, so mode 0600 is still readable to it.
 COPY --chown=1000:1000 secrets /project/secrets
 ENTRYPOINT ["with_secrets.sh", "anfra", "--", "anfra_render.sh", "/usr/bin/tini", "--", "anfra"]
@@ -120,13 +104,8 @@ ENV ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust ANFRA_NODE_ENV_TMPDIR=/opt/anfra-rust
 CMD ["serve", "--no-apps", "--no-mcp", "--addr", "0.0.0.0:7878"]
 
 # /repo/.anfra is root-owned and 0555 from the project stage, so UID 1000 can
-# traverse to the read-only files it holds.
-FROM project AS railway
-COPY --from=data_source --chown=0:0 /tmp/out/ /repo/.anfra/
-
-# Keep compose last so a build without --target still uses the shared manifest.
-# Docker gives a new volume the owner and mode of the image's folder it covers,
-# so anfra's user owns its scratch volume.
+# traverse to the read-only files it holds. Docker gives a new volume the owner
+# and mode of the image's folder it covers, so anfra's user owns its scratch volume.
 FROM project AS compose
 COPY --from=sidecars --chown=0:0 --chmod=0555 \
   /tmp/anfra-unpack/sidecars/anfra-node-* \

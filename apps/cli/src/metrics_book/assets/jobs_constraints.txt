@@ -20,7 +20,6 @@ dbt-core==1.12.6
 dbt-core-experimental-parser==2.0.8
 dbt-duckdb==1.11.0
 dbt-extractor==0.6.0
-dbt-postgres==1.11.0
 dbt-protos==1.0.615
 deepdiff==8.6.2
 defusedxml==0.7.1

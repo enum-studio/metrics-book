@@ -258,7 +258,10 @@ def test_every_e2e_check_carries_its_stack_cpus() -> None:
     checks, _ = e2e_checks(ROOT, {}, 12)
     cpus = {each.name: each.container_cpus for each in checks}
     monitored = compose_cpus(ROOT / "stack/compose.yml", ("restarts_only",))
-    assert (cpus["e2e main_duckdb"], cpus["e2e sample_postgres"]) == (9.5, 7.5)
+    assert (cpus["e2e main_duckdb"], cpus["e2e reverse_etl_legacy_duckdb"]) == (
+        9.5,
+        7.5,
+    )
     assert cpus["e2e main_duckdb"] == monitored
     assert cpus["e2e test_upgrade_from_wheel"] == compose_cpus(
         ROOT / "apps/api/test/compose.yml"

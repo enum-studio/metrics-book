@@ -77,7 +77,8 @@ def test_failed_inspection_preserves_known_worker_refusal() -> None:
     for code, expected in [
         ("sync.state_lost", "sync.state_lost"),
         ("sync.limit_exceeded", "sync.limit_exceeded"),
-        ("sync_warehouse_unsupported", "sync_warehouse_unsupported"),
+        # A run of an earlier release recorded it.
+        ("sync_warehouse_unsupported", "sync.unavailable"),
         ("unknown", "sync.unavailable"),
     ]:
         failure = inspection_failure({"status": "failed", "code": code})

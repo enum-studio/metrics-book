@@ -29,10 +29,9 @@ Jinja comments are normalized in one linear pass. Each file is limited to
 UTF-16 text is decoded by its byte-order mark. Other text is decoded as UTF-8
 with replacement characters for invalid bytes. A NUL without a UTF-16 mark
 identifies binary files, which are skipped and named in the plan. dbt core
-macros and the active adapter's macros are excluded. A string-body Postgres
-function or any DuckDB macro holds every entry even without a name match.
+macros and the active adapter's macros are excluded. Any DuckDB macro holds every entry even without a name match.
 U& SQL forms and an actual E-string opener plus a backslash anywhere in that
-text keep entries waiting for a person, including escaped Postgres E strings
+text keep entries waiting for a person, including escaped E strings
 with doubled quotes or continued literals. Openers require a token boundary;
 quoted words, `'-e'`, `'%e'`, `'Entrée'` and `"menu&"` are not openers.
 Model configuration is read from the manifest, so an unused project alias
@@ -53,8 +52,7 @@ pipeline and model definitions and run `mbr run chain` to reload and rebuild;
 the applied entry does not run again. Rows the source no longer holds, and rows
 a person added, are lost for good.
 Prune does not read semantic models: anfra cannot reach raw or staging schemas
-(`warehouse_reader` is denied access to `staging` and `raw_probe`, and
-the worker's serving files hold only the marts, as tables and as views).
+(the worker's serving files hold only the marts, as tables and as views).
 
 When syncs are enabled, `mb check` compares CODEOWNERS with the protected base,
 using origin's default branch or `--protected-base BRANCH`. Missing base evidence

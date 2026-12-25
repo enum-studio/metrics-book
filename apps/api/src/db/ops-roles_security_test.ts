@@ -13,7 +13,6 @@ import {
   postgresExporterUrl,
   preparePostgresExporter,
   roleUrl,
-  warehouseReaderUrl,
 } from "../../test/database.js";
 
 beforeAll(preparePostgresExporter, 60_000);
@@ -38,12 +37,7 @@ function databaseUrl(connectionString: string, database: string): string {
 }
 
 it("dev passwords and production compose include every maintenance password", () => {
-  const names = [
-    "WAREHOUSE_DIAGNOSTICS_PASSWORD",
-    "BENCHMARK_OWNER_PASSWORD",
-    "BACKUP_READER_PASSWORD",
-    "POSTGRES_EXPORTER_PASSWORD",
-  ];
+  const names = ["BACKUP_READER_PASSWORD", "POSTGRES_EXPORTER_PASSWORD"];
   const root = new URL("../../../../", import.meta.url);
   const python = spawnSync(
     "uv",
@@ -116,71 +110,6 @@ it.each(["api_rw", "jobs_rw", "audit_writer", "backup_reader"] as const)(
     });
   },
 );
-
-it("benchmark owner cannot connect to live databases", async () => {
-  const url = opsRoleUrl("benchmark_owner");
-  await connect(url, async (client) => {
-    await client.query("begin");
-    await client.query("create table public.benchmark_probe (amount integer)");
-    await client.query("insert into public.benchmark_probe values (42)");
-    expect(
-      (await client.query("select * from public.benchmark_probe")).rows,
-    ).toEqual([{ amount: 42 }]);
-    await client.query("drop table public.benchmark_probe");
-    await client.query("rollback");
-  });
-  for (const database of ["metrics_book", "warehouse"]) {
-    await expect(
-      connect(databaseUrl(url, database), (client) => client.query("select 1")),
-    ).rejects.toMatchObject({ code: "42501" });
-  }
-});
-
-it("diagnostics reads future tables without write or owner rights", async () => {
-  const ownerUrl = databaseUrl(roleUrl("warehouse"), "warehouse");
-  await connect(ownerUrl, async (owner) => {
-    try {
-      await owner.query("create schema diagnostics_future");
-      await owner.query(
-        "create table diagnostics_future.orders (amount integer)",
-      );
-      await owner.query("insert into diagnostics_future.orders values (42)");
-      await owner.query(
-        "create view diagnostics_future.order_totals as select sum(amount)::int as amount from diagnostics_future.orders",
-      );
-      await connect(opsRoleUrl("warehouse_diagnostics"), async (reader) => {
-        for (const query of [
-          "select amount from diagnostics_future.orders",
-          "select amount from diagnostics_future.order_totals",
-        ])
-          expect((await reader.query(query)).rows).toEqual([{ amount: 42 }]);
-        for (const query of [
-          "insert into diagnostics_future.orders values (99)",
-          "alter table diagnostics_future.orders add column forbidden integer",
-          "create table diagnostics_future.forbidden (id integer)",
-          "set role warehouse",
-        ])
-          await expect(reader.query(query)).rejects.toMatchObject({
-            code: "42501",
-          });
-        expect(
-          (
-            await reader.query(
-              "select nspname from pg_namespace where nspowner = current_user::regrole union all select relname from pg_class where relowner = current_user::regrole",
-            )
-          ).rows,
-        ).toEqual([]);
-      });
-      await expect(
-        connect(warehouseReaderUrl(), (reader) =>
-          reader.query("select * from diagnostics_future.orders"),
-        ),
-      ).rejects.toMatchObject({ code: "42501" });
-    } finally {
-      await owner.query("drop schema if exists diagnostics_future cascade");
-    }
-  });
-});
 
 it("backup reader dumps noncredential app data but cannot read credentials or write", async () => {
   await connect(roleUrl("migrator"), async (owner) => {
@@ -350,12 +279,7 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
 });
 
 it("stock exporter role has exactly pg_monitor membership", async () => {
-  const roles: OpsRole[] = [
-    "warehouse_diagnostics",
-    "benchmark_owner",
-    "backup_reader",
-    "postgres_exporter",
-  ];
+  const roles: OpsRole[] = ["backup_reader", "postgres_exporter"];
   await connect(roleUrl("migrator"), async (client) => {
     expect(
       (
@@ -438,15 +362,11 @@ it("stock exporter role has exactly pg_monitor membership", async () => {
 it("maintenance roles connect only to their designated database", async () => {
   const databases = [
     "metrics_book",
-    "warehouse",
-    "warehouse_benchmark",
     "restore_sandbox",
     "postgres",
     "template1",
   ];
   for (const role of [
-    "warehouse_diagnostics",
-    "benchmark_owner",
     "restore_owner",
     "backup_reader",
     "postgres_exporter",
@@ -481,108 +401,76 @@ it("maintenance roles connect only to their designated database", async () => {
 });
 
 it("scratch logins create schemas and trusted extensions only in their own database", async () => {
-  for (const role of ["benchmark_owner", "restore_owner"] as const) {
-    await connect(opsRoleUrl(role), async (client) => {
-      expect(
-        (
-          await client.query(
-            "select pg_get_userbyid(datdba) as owner, has_database_privilege(current_user, oid, 'CREATE') as extension_create from pg_database where datname = current_database()",
-          )
-        ).rows,
-      ).toEqual([
-        {
-          owner: role === "restore_owner" ? "restore_admin" : role,
-          extension_create: role === "benchmark_owner",
-        },
-      ]);
-      if (role === "restore_owner") {
-        await expect(
-          client.query("create schema scratch_probe"),
-        ).rejects.toMatchObject({ code: "42501" });
-        await expect(
-          client.query("create extension hstore"),
-        ).rejects.toMatchObject({ code: "42501" });
-        await client.query("begin");
-        await client.query("create table drizzle.orders(amount integer)");
-        await client.query("insert into drizzle.orders values (42)");
-        expect(
-          (await client.query("select amount from drizzle.orders")).rows,
-        ).toEqual([{ amount: 42 }]);
-        await client.query("rollback");
-      } else {
-        await client.query("begin");
-        await client.query("create schema scratch_probe");
+  await connect(opsRoleUrl("restore_owner"), async (client) => {
+    expect(
+      (
         await client.query(
-          "create table scratch_probe.orders (amount integer)",
-        );
-        await client.query("insert into scratch_probe.orders values (42)");
-        expect(
-          (await client.query("select amount from scratch_probe.orders")).rows,
-        ).toEqual([{ amount: 42 }]);
-        await client.query("create extension hstore schema scratch_probe");
-        expect(
-          (
-            await client.query(
-              "select 'key=>value'::scratch_probe.hstore operator(scratch_probe.->) 'key' as value",
-            )
-          ).rows,
-        ).toEqual([{ value: "value" }]);
-        await client.query("rollback");
-      }
-      for (const query of [
-        "create extension dblink",
-        "create extension postgres_fdw",
-        "create extension file_fdw",
-        "set role warehouse",
-        "set role migrator",
-      ])
-        await expect(client.query(query)).rejects.toMatchObject({
-          // The sandbox server has neither live role, so the name itself fails.
-          code:
-            role === "restore_owner" && query.startsWith("set role")
-              ? "22023"
-              : "42501",
-        });
-      if (role === "restore_owner") {
-        for (const query of [
-          "set role restore_admin",
-          "set role restore_sandbox_access",
-          "set role postgres",
-        ])
-          await expect(client.query(query)).rejects.toMatchObject({
-            code: "42501",
-          });
-        expect(
-          (
-            await client.query(
-              "select extname, pg_get_userbyid(extowner) as owner from pg_extension where extname in ('vector', 'pg_stat_statements') order by extname",
-            )
-          ).rows,
-        ).toEqual([
-          { extname: "pg_stat_statements", owner: "postgres" },
-          { extname: "vector", owner: "postgres" },
-        ]);
+          "select pg_get_userbyid(datdba) as owner, has_database_privilege(current_user, oid, 'CREATE') as extension_create from pg_database where datname = current_database()",
+        )
+      ).rows,
+    ).toEqual([
+      {
+        owner: "restore_admin",
+        extension_create: false,
+      },
+    ]);
+    await expect(
+      client.query("create schema scratch_probe"),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(client.query("create extension hstore")).rejects.toMatchObject(
+      { code: "42501" },
+    );
+    await client.query("begin");
+    await client.query("create table drizzle.orders(amount integer)");
+    await client.query("insert into drizzle.orders values (42)");
+    expect(
+      (await client.query("select amount from drizzle.orders")).rows,
+    ).toEqual([{ amount: 42 }]);
+    await client.query("rollback");
+    for (const query of [
+      "create extension dblink",
+      "create extension postgres_fdw",
+      "create extension file_fdw",
+      "set role migrator",
+    ])
+      await expect(client.query(query)).rejects.toMatchObject({
+        // The sandbox server has neither live role, so the name itself fails.
+        code: query.startsWith("set role") ? "22023" : "42501",
+      });
+    for (const query of [
+      "set role restore_admin",
+      "set role restore_sandbox_access",
+      "set role postgres",
+    ])
+      await expect(client.query(query)).rejects.toMatchObject({
+        code: "42501",
+      });
+    expect(
+      (
         await client.query(
-          "create extension if not exists pg_stat_statements with schema public",
-        );
-        await client.query(
-          "create extension if not exists vector with schema public",
-        );
-        await expect(
-          client.query("drop extension pg_stat_statements"),
-        ).rejects.toMatchObject({ code: "42501" });
-        await expect(
-          client.query("create extension pg_stat_statements"),
-        ).rejects.toMatchObject({ code: "42710" });
-        expect(
-          (await client.query("select '[1,2,3]'::vector::text as value")).rows,
-        ).toEqual([{ value: "[1,2,3]" }]);
-      } else
-        await expect(
-          client.query("create extension pg_stat_statements"),
-        ).rejects.toMatchObject({ code: "42501" });
-    });
-  }
+          "select extname, pg_get_userbyid(extowner) as owner from pg_extension where extname in ('vector', 'pg_stat_statements') order by extname",
+        )
+      ).rows,
+    ).toEqual([
+      { extname: "pg_stat_statements", owner: "postgres" },
+      { extname: "vector", owner: "postgres" },
+    ]);
+    await client.query(
+      "create extension if not exists pg_stat_statements with schema public",
+    );
+    await client.query(
+      "create extension if not exists vector with schema public",
+    );
+    await expect(
+      client.query("drop extension pg_stat_statements"),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      client.query("create extension pg_stat_statements"),
+    ).rejects.toMatchObject({ code: "42710" });
+    expect(
+      (await client.query("select '[1,2,3]'::vector::text as value")).rows,
+    ).toEqual([{ value: "[1,2,3]" }]);
+  });
 });
 
 it("sandbox roles retain the non-owner privilege boundary and are absent on live", async () => {

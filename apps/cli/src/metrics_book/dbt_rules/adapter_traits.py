@@ -32,6 +32,6 @@ def adapter_traits() -> Mapping[str, Mapping[str, bool]]:
 
 
 def lake_marts(adapter: object) -> bool:
-    """Whether a mart built with this adapter is a DuckLake table."""
+    """Whether dbt builds a mart with this adapter as a DuckLake table."""
     entry = adapter_traits().get(adapter) if isinstance(adapter, str) else None
     return bool(entry and entry["lake_marts"])

@@ -265,7 +265,6 @@ function anfraResponseCap(answerMaxBytes?: number): number {
 }
 
 export type EngineOptions = {
-  admitWarehouseQuery?: () => Promise<void>;
   /** A compile's reference time (SemanticEngine.compile), never a query's. */
   referenceTime?: string;
   anfraUrl: URL;
@@ -846,7 +845,6 @@ async function withAnfraResponse<T>(
       // nothing, so the request may go to another process.
       const sent = { refused: false };
       try {
-        if (operation === "/core.query") await options.admitWarehouseQuery?.();
         let response: Response;
         try {
           // anfra uses HTTP on private query, which guarded fetch refuses; ANFRA_URL's scheme, port and path at one of its service's addresses, plus one allowlisted operation (AGENTS.md rule 4; threat model B3).

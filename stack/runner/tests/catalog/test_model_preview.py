@@ -112,12 +112,12 @@ def test_unknown_input_denies_private_preview_and_downstream_models() -> None:
             },
         },
     }
-    assert reviewed_preview_scope(manifest, graph, "postgres", functions=()) == {
+    assert reviewed_preview_scope(manifest, graph, "duckdb", functions=()) == {
         MODEL: ("sales",),
         leaf: ("sales",),
     }
     model["raw_code"] = model["compiled_code"] = 'select status from "private"."orders"'
-    assert reviewed_preview_scope(manifest, graph, "postgres", functions=()) == {}
+    assert reviewed_preview_scope(manifest, graph, "duckdb", functions=()) == {}
 
 
 def seeded_project() -> tuple[dict[str, Any], Graph]:
@@ -688,12 +688,12 @@ def test_the_versions_of_one_model_get_no_preview_scope() -> None:
         "sources": {secret_id: source("secret"), public_id: source("public")},
         "nodes": nodes,
     }
-    assert reviewed_preview_scope(manifest, graph, "postgres", functions=()) == {}
+    assert reviewed_preview_scope(manifest, graph, "duckdb", functions=()) == {}
     v1["compiled_code"] = "select status from"
-    assert reviewed_preview_scope(manifest, graph, "postgres", functions=()) == {}
+    assert reviewed_preview_scope(manifest, graph, "duckdb", functions=()) == {}
     # One version alone keeps its preview scope.
     del nodes["model.project.orders.v1"]
-    assert reviewed_preview_scope(manifest, graph, "postgres", functions=())[MODEL] == (
+    assert reviewed_preview_scope(manifest, graph, "duckdb", functions=())[MODEL] == (
         "pub",
         "sales",
     )

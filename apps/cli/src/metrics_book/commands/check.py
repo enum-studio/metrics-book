@@ -130,6 +130,7 @@ END_TO_END = Path("stack/e2e")
         codes.ANONYMOUS_NOT_SAMPLE_PROJECT,
         codes.ANONYMOUS_SCHEMA,
         codes.WAREHOUSE_DROPS_INVALID,
+        codes.WAREHOUSE_BUILD_NOT_READY,
         codes.CHECK_REQUIRED,
         codes.SYNC_REVIEW_REQUIRED,
         codes.SYNC_REVIEW_UNVERIFIED,
@@ -212,8 +213,8 @@ def command(
         typer.Option(
             "--e2e",
             help=(
-                "Also run the end-to-end test: mb dev up on examples/ecommerce, on "
-                "duckdb and on postgres. Needs Docker and the core's checkout."
+                "Also run the end-to-end test: mb dev up on examples/ecommerce. "
+                "Needs Docker and the core's checkout."
             ),
         ),
     ] = False,

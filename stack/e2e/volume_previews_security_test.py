@@ -1,10 +1,10 @@
-"""Read production volume renders from the existing chain on both warehouses."""
+"""Read production volume renders from the existing chain."""
 
 from pathlib import Path
 
 import pytest
 from e2e_support import SUMMARY, E2eStack, JobRun
-from full_template_previews_security_test import assert_previews
+from template_previews_security_test import assert_previews
 
 
 def prepare(root: Path) -> None:

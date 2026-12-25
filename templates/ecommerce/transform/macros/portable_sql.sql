@@ -83,3 +83,14 @@
 {% macro duckdb__order_by_date(column) -%} {%- endmacro %}
 {% macro bigquery__order_by_date(column) -%} {%- endmacro %}
 {% macro snowflake__order_by_date(column) -%} {%- endmacro %}
+
+{# The Monday of the date's week. BigQuery's "week" starts on a Sunday. #}
+{% macro monday_of_week(column) -%}
+    {{ return(adapter.dispatch("monday_of_week")(column)) }}
+{%- endmacro %}
+{% macro default__monday_of_week(column) -%}
+    {{ dbt.date_trunc("week", column) }}
+{%- endmacro %}
+{% macro bigquery__monday_of_week(column) -%}
+    {{ dbt.date_trunc("isoweek", column) }}
+{%- endmacro %}

@@ -65,7 +65,7 @@ CACHE_ROUNDS = 5
 # name has a registry or no such tag.
 BUILT_TAG = re.compile(
     r"metrics-book-(api|jobs):mb_[0-9a-f]{8}(-[a-z0-9_-]+)?"
-    r"|[a-z0-9][a-z0-9_-]*-(api|jobs|anfra|cerbos|postgres):[0-9a-f]{40}"
+    r"|[a-z0-9][a-z0-9_-]*-(api|jobs|anfra|cerbos):[0-9a-f]{40}"
 )
 
 Kind = Literal["container", "network", "volume", "image", "build_cache", "checkout"]

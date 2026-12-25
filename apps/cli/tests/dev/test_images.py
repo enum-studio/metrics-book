@@ -211,10 +211,7 @@ def test_the_pinned_bases_are_read_from_the_compose_file_never_repeated(
 ) -> None:
     stack = yaml.safe_load((repo_root / "stack/compose.yml").read_text())
 
-    assert base_images(repo_root / "stack/compose.yml") == {
-        **stack["x-base-images"],
-        "postgres": stack["services"]["postgres"]["image"],
-    }
+    assert base_images(repo_root / "stack/compose.yml") == stack["x-base-images"]
     for service in ("anfra", "cerbos"):
         dockerfile = (repo_root / f"stack/project/{service}.Dockerfile").read_text()
         assert "@sha256" not in dockerfile.partition("\n")[2]
@@ -233,26 +230,6 @@ def test_a_compose_file_without_a_pinned_base_is_refused(tmp_path: Path) -> None
 
     with pytest.raises(DevError, match=r"no x-base-images for cerbos"):
         base_images(tmp_path / "compose.yml")
-
-
-@pytest.mark.parametrize(
-    "document",
-    [
-        "x-base-images:\n  anfra: a@sha256:0\n  cerbos: c@sha256:0\nservices: {}\n",
-        "x-base-images:\n  anfra: a@sha256:0\n  cerbos: c@sha256:0\n"
-        "services:\n  postgres: {}\n",
-        "x-base-images:\n  anfra: a@sha256:0\n  cerbos: c@sha256:0\n"
-        "services:\n  postgres:\n    image: postgres:18\n",
-    ],
-)
-def test_a_missing_or_unpinned_postgres_base_is_refused(
-    tmp_path: Path, document: str
-) -> None:
-    compose = tmp_path / "compose.yml"
-    compose.write_text(document)
-
-    with pytest.raises(DevError, match=r"no pinned services\.postgres\.image"):
-        base_images(compose)
 
 
 def test_a_missing_compose_file_is_refused(tmp_path: Path) -> None:

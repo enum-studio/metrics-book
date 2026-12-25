@@ -60,24 +60,16 @@ def enqueue_publish(
 def child_environment(
     context: "JobContext", name: str, *, destination: bool = True
 ) -> dict[str, str]:
-    from metrics_book.secrets import load_manifest
     from metrics_book_runner.context import (
         SYNC_ACCESS_NAMES,
         SYNC_MASKING_NAMES,
-        SYNC_READER_NAMES,
         SyncEnvironmentPolicy,
     )
-    from metrics_book_runner.warehouses import (
-        child_environment as warehouse_environment,
-    )
 
-    declared = {s.name for s in load_manifest(context.project.root).secrets}
-    reader = warehouse_environment(context.project.stack.warehouse, "sync", declared)
     # The masking key reaches the sync child only when it is set: a sync
     # without a keyed mask needs none, and one with it refuses without it.
     context.sync_environment = SyncEnvironmentPolicy(
         SYNC_ACCESS_NAMES,
-        reader.inherited & SYNC_READER_NAMES,
         frozenset(name for name in SYNC_MASKING_NAMES if os.environ.get(name)),
     )
     environment = context._step_environment(

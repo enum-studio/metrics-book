@@ -17,7 +17,6 @@ from testkit.dbt import run_dbt
 
 from metrics_book.assets import ASSETS
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
 ORDERS = [
     {
@@ -82,8 +81,6 @@ from raw_shop.orders
 """,
 }
 
-Warehouse = DuckdbWarehouse | PostgresWarehouse
-
 # The schema and database macros mb init writes, which the transform fixture of
 # the job tests links to: dbt attaches the lake the runner prepared and sends only
 # models of a marts folder to it (docs/specs/2026-12-09-ducklake-marts.md, D8).
@@ -97,12 +94,10 @@ def start_build(warehouse: DuckdbWarehouse) -> None:
     prepare(warehouse)
 
 
-@pytest.fixture(params=["duckdb_warehouse", "postgres_warehouse"])
-def warehouse(request: pytest.FixtureRequest) -> Warehouse:
-    value: Warehouse = request.getfixturevalue(request.param)
-    if isinstance(value, DuckdbWarehouse):
-        start_build(value)
-    return value
+@pytest.fixture
+def warehouse(duckdb_warehouse: DuckdbWarehouse) -> DuckdbWarehouse:
+    start_build(duckdb_warehouse)
+    return duckdb_warehouse
 
 
 def write_project(
@@ -134,7 +129,7 @@ def write_project(
     return project
 
 
-def dbt(warehouse: Warehouse, project: Path, *arguments: str) -> Any:
+def dbt(warehouse: DuckdbWarehouse, project: Path, *arguments: str) -> Any:
     return run_dbt(
         *arguments,
         "--project-dir",
@@ -149,7 +144,9 @@ def dbt(warehouse: Warehouse, project: Path, *arguments: str) -> Any:
     )
 
 
-def dbt_rows(warehouse: Warehouse, project: Path, model: str) -> list[dict[str, Any]]:
+def dbt_rows(
+    warehouse: DuckdbWarehouse, project: Path, model: str
+) -> list[dict[str, Any]]:
     """The model's rows, by dbt show on the warehouse's own dbt target."""
     completed = dbt(
         warehouse,
@@ -171,7 +168,7 @@ def dbt_rows(warehouse: Warehouse, project: Path, model: str) -> list[dict[str, 
 
 
 def test_json_macros_unpack_lists_and_objects_dlt_loads_as_json(
-    warehouse: Warehouse, tmp_path: Path
+    warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:
     @dlt.source(name="shop", max_table_nesting=0)
     def shop() -> Any:
@@ -248,7 +245,7 @@ def test_json_value_text_refuses_a_path_it_cannot_read_alike_everywhere(
     ids=["object", "string", "number", "json_null"],
 )
 def test_unnest_json_array_fails_on_json_that_is_not_an_array(
-    warehouse: Warehouse, tmp_path: Path, raw_json: str
+    warehouse: DuckdbWarehouse, tmp_path: Path, raw_json: str
 ) -> None:
     """A SQL null or an empty array gives no rows (o2 and o3 above); JSON that
     is not an array fails the query and names the problem on every warehouse.
@@ -270,11 +267,10 @@ def test_unnest_json_array_fails_on_json_that_is_not_an_array(
         pipelines_dir=str(tmp_path / "dlt"),
     )
     pipeline.run(shop()).raise_on_failed_jobs()
-    json_type = "jsonb" if isinstance(warehouse, PostgresWarehouse) else "json"
     with pipeline.sql_client() as client:
         client.execute_sql(
             "update raw_shop.orders set discount_codes = "
-            f"cast('{raw_json}' as {json_type}) where order_id = 'o2'"
+            f"cast('{raw_json}' as json) where order_id = 'o2'"
         )
     project = write_project(
         tmp_path, warehouse.dbt_target(), {"codes": MODELS["discount_codes"]}

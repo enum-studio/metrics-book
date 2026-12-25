@@ -14,9 +14,7 @@
 #
 # BASE_IMAGE has no default on purpose, so a build without it stops at FROM;
 # the check that flags an empty default is off for that.
-# The config is in the image for Railway. Compose's bind mount overrides it.
-# The Railway deploy test must still prove volume ownership, RAILWAY_RUN_UID,
-# VOLUME handling, image USER handling and private network names.
+# The config is in the image too. Compose's bind mount overrides it.
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 # The upstream image runs as root. This is the user compose runs it as, stated

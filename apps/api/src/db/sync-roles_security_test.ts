@@ -10,15 +10,13 @@ import {
   startDatabase,
   superuserUrl,
   useOwnServer,
-  warehouseReaderUrl,
 } from "../../test/database.js";
 import { migrateDatabase } from "./migrate.js";
 
-const SYNC_ROLES = [
-  "sync_grant_consumer",
-  "sync_result_writer",
-  "warehouse_export_reader",
-] as const;
+const SYNC_ROLES = ["sync_grant_consumer", "sync_result_writer"] as const;
+// Nothing uses it: migration 0038 needs the name.
+const EXPORT_READER = "warehouse_export_reader";
+const PROVISIONED = [...SYNC_ROLES, EXPORT_READER] as const;
 const admin = new pg.Client({ connectionString: superuserUrl() });
 const script = new URL(
   "../../../../stack/postgres/init/03_sync_roles.sql",
@@ -30,8 +28,7 @@ beforeAll(() => admin.connect());
 afterAll(async () => {
   try {
     await admin.query(`alter role sync_grant_consumer nologin password null;
-      alter role sync_result_writer nologin password null;
-      alter role warehouse_export_reader nologin password null`);
+      alter role sync_result_writer nologin password null`);
   } finally {
     await admin.end();
   }
@@ -50,7 +47,7 @@ async function connect<T>(
   }
 }
 
-function syncUrl(role: (typeof SYNC_ROLES)[number], database: string): string {
+function syncUrl(role: (typeof PROVISIONED)[number], database: string): string {
   const url = new URL(superuserUrl());
   url.username = role;
   url.password = password;
@@ -84,11 +81,11 @@ it("the real first-start chain creates three inert identities with no membership
         `select rolname, rolcanlogin, rolinherit, rolsuper, rolcreatedb,
        rolcreaterole, rolreplication, rolbypassrls
      from pg_roles where rolname = any($1) order by rolname`,
-        [SYNC_ROLES],
+        [PROVISIONED],
       )
     ).rows,
   ).toEqual(
-    SYNC_ROLES.map((rolname) => ({
+    PROVISIONED.map((rolname) => ({
       rolname,
       rolcanlogin: false,
       rolinherit: false,
@@ -105,7 +102,7 @@ it("the real first-start chain creates three inert identities with no membership
         `select count(*) from pg_auth_members
      where member = any(select oid from pg_roles where rolname = any($1))
         or roleid = any(select oid from pg_roles where rolname = any($1))`,
-        [SYNC_ROLES],
+        [PROVISIONED],
       )
     ).rows,
   ).toEqual([{ count: "0" }]);
@@ -113,11 +110,11 @@ it("the real first-start chain creates three inert identities with no membership
     (
       await admin.query(
         "select count(*) from pg_authid where rolname = any($1) and rolpassword is not null",
-        [SYNC_ROLES],
+        [PROVISIONED],
       )
     ).rows,
   ).toEqual([{ count: "0" }]);
-  for (const role of SYNC_ROLES)
+  for (const role of PROVISIONED)
     await expect(
       connect(syncUrl(role, "metrics_book"), (client) =>
         client.query("select 1"),
@@ -191,7 +188,6 @@ it("replays as an operator without changing any role, password or membership", a
       input: `\\getenv password SYNC_TEST_PASSWORD
 alter role sync_grant_consumer login password :'password';
 alter role sync_result_writer login password :'password';
-alter role warehouse_export_reader login password :'password';
 `,
     },
   );
@@ -226,7 +222,7 @@ it("does not rewrite database ACLs when CONNECT is already present", async () =>
   const snapshot = () =>
     admin.query(
       "select xmin from pg_database where datname = any($1) order by datname",
-      [["metrics_book", "warehouse"]],
+      [["metrics_book"]],
     );
   const before = (await snapshot()).rows;
   provision();
@@ -242,15 +238,7 @@ it("CONNECT permits only the intended database and no database or schema creatio
     "restore_sandbox",
   );
   for (const role of SYNC_ROLES) {
-    const intended =
-      role === "warehouse_export_reader" ? "warehouse" : "metrics_book";
-    for (const database of [
-      "metrics_book",
-      "warehouse",
-      "warehouse_benchmark",
-      "postgres",
-      "template1",
-    ]) {
+    for (const database of ["metrics_book", "postgres", "template1"]) {
       const attempt = connect(syncUrl(role, database), async (client) => {
         expect((await client.query("select current_user")).rows).toEqual([
           { current_user: role },
@@ -262,8 +250,6 @@ it("CONNECT permits only the intended database and no database or schema creatio
           "create database sync_forbidden",
           "create role sync_forbidden",
           "set role migrator",
-          "set role warehouse",
-          "set role warehouse_reader",
           "set role jobs_rw",
           "set role audit_writer",
           "set role api_rw",
@@ -276,12 +262,87 @@ it("CONNECT permits only the intended database and no database or schema creatio
           });
         }
       });
-      if (database === intended) await attempt;
+      if (database === "metrics_book") await attempt;
       else
         await expect(attempt, `${role} on ${database}`).rejects.toMatchObject({
           code: "42501",
         });
     }
+  }
+});
+
+it("the export reader is a name alone: no login, no right on any database or relation, and nothing owned", async () => {
+  expect(
+    (
+      await admin.query(
+        `select datname from pg_database
+         where datname in ('metrics_book', 'postgres', 'template1')
+           and has_database_privilege($1, oid, 'CONNECT,CREATE,TEMPORARY')`,
+        [EXPORT_READER],
+      )
+    ).rows,
+  ).toEqual([]);
+  expect(
+    (
+      await admin.query(
+        `select n.nspname, c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname !~ '^pg_' and n.nspname != 'information_schema'
+           and c.relkind in ('r','p','v','m','S')
+           and (has_table_privilege($1, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+                or has_any_column_privilege($1, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))`,
+        [EXPORT_READER],
+      )
+    ).rows,
+  ).toEqual([]);
+  // pg_shdepend covers every database: owned objects and granted rights alike.
+  expect(
+    (
+      await admin.query(
+        `select classid::regclass::text, deptype from pg_shdepend
+         where refclassid = 'pg_authid'::regclass and refobjid = $1::regrole`,
+        [EXPORT_READER],
+      )
+    ).rows,
+  ).toEqual([]);
+});
+
+it("an old volume's export reader loses its login and password at the next start", async () => {
+  const roles = () =>
+    admin.query<{ rolcanlogin: boolean; has_password: boolean }>(
+      `select rolcanlogin, rolpassword is not null as has_password
+       from pg_authid where rolname = $1`,
+      [EXPORT_READER],
+    );
+  const lock = "hashtextextended('metrics_book.provision.sync_roles',0)";
+  try {
+    // The server's healthcheck replays the script too; it waits until the login
+    // has been seen to work.
+    await admin.query(`select pg_advisory_lock(${lock})`);
+    try {
+      // The password is this run's random hex, so it needs no quoting.
+      await admin.query(
+        `alter role ${EXPORT_READER} login password '${password}'`,
+      );
+      // The login works: only the missing CONNECT stops it.
+      await expect(
+        connect(syncUrl(EXPORT_READER, "metrics_book"), (client) =>
+          client.query("select 1"),
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await admin.query(`select pg_advisory_unlock(${lock})`);
+    }
+    provision();
+    expect((await roles()).rows).toEqual([
+      { rolcanlogin: false, has_password: false },
+    ]);
+    await expect(
+      connect(syncUrl(EXPORT_READER, "metrics_book"), (client) =>
+        client.query("select 1"),
+      ),
+    ).rejects.toMatchObject({ code: "28P01" });
+  } finally {
+    await admin.query(`alter role ${EXPORT_READER} nologin password null`);
   }
 });
 
@@ -336,80 +397,10 @@ it("the consumer can read only the pending actions view and neither app identity
   }
 });
 
-it("the export reader has no raw, retained-run or served-view access and owns nothing", async () => {
-  const ownerUrl = new URL(roleUrl("warehouse"));
-  ownerUrl.pathname = "warehouse";
-  await connect(ownerUrl.href, async (owner) => {
-    try {
-      await owner.query(
-        "create schema sync_raw_probe; create schema sync_run_probe; create schema sync_served_probe",
-      );
-      await owner.query(
-        "create table sync_raw_probe.orders (id integer); create table sync_run_probe.orders (id integer)",
-      );
-      await owner.query(
-        "create view sync_served_probe.orders as select * from sync_run_probe.orders",
-      );
-      await owner.query(
-        "grant usage on schema sync_served_probe to warehouse_reader; grant select on sync_served_probe.orders to warehouse_reader",
-      );
-      await connect(warehouseReaderUrl(), async (reader) => {
-        expect(
-          (await reader.query("select * from sync_served_probe.orders")).rows,
-        ).toEqual([]);
-      });
-      await connect(
-        syncUrl("warehouse_export_reader", "warehouse"),
-        async (reader) => {
-          for (const query of [
-            "select * from sync_raw_probe.orders",
-            "select * from sync_run_probe.orders",
-            "select * from sync_served_probe.orders",
-            "insert into sync_run_probe.orders values (1)",
-            "alter table sync_run_probe.orders add column forbidden integer",
-            "drop schema sync_raw_probe cascade",
-            "create table sync_run_probe.forbidden (id integer)",
-          ])
-            await expect(reader.query(query), query).rejects.toMatchObject({
-              code: "42501",
-            });
-          expect(
-            (
-              await reader.query(
-                `select nspname as name from pg_namespace where nspowner = current_user::regrole
-           union all select relname from pg_class where relowner = current_user::regrole
-           union all select datname from pg_database where datdba = current_user::regrole`,
-              )
-            ).rows,
-          ).toEqual([]);
-          expect(
-            (
-              await reader.query(
-                `select count(*) from pg_class inner join pg_namespace on pg_namespace.oid = pg_class.relnamespace
-         where pg_namespace.nspname !~ '^pg_' and pg_namespace.nspname != 'information_schema'
-         and pg_class.relkind in ('r','p','v','m','S') and (
-           has_table_privilege(current_user, pg_class.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
-           or has_any_column_privilege(current_user, pg_class.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))`,
-              )
-            ).rows,
-          ).toEqual([{ count: "0" }]);
-        },
-      );
-    } finally {
-      await owner.query(
-        "drop schema if exists sync_raw_probe, sync_run_probe, sync_served_probe cascade",
-      );
-    }
-  });
-});
-
-it.each([
-  ["metrics_book", "sync_grant_consumer"],
-  ["warehouse", "warehouse_export_reader"],
-] as const)(
-  "no default ACL names any sync identity in %s",
-  async (database, role) => {
-    await connect(syncUrl(role, database), async (client) => {
+it("no default ACL names any sync identity in metrics_book", async () => {
+  await connect(
+    syncUrl("sync_grant_consumer", "metrics_book"),
+    async (client) => {
       expect(
         (
           await client.query(
@@ -418,19 +409,19 @@ it.each([
              or exists (select from aclexplode(defaclacl) as acl
                inner join pg_roles on pg_roles.oid in (acl.grantee, acl.grantor)
                where pg_roles.rolname = any($1))`,
-            [SYNC_ROLES],
+            [PROVISIONED],
           )
         ).rows,
       ).toEqual([{ count: "0" }]);
-    });
-  },
-);
+    },
+  );
+});
 
 it.each([
   "alter role sync_owner login",
   "alter role sync_owner superuser",
   "alter role sync_owner inherit",
-  "alter role sync_owner in database warehouse set search_path=pg_catalog",
+  "alter role sync_owner in database metrics_book set search_path=pg_catalog",
   "grant sync_owner to api_rw",
   "grant api_rw to sync_owner",
   "grant sync_owner to migrator with admin true",
@@ -448,12 +439,17 @@ it.each([
   "alter role sync_result_writer bypassrls",
   "alter role sync_result_writer inherit",
   "alter role sync_result_writer set search_path = pg_catalog",
-  "alter role sync_result_writer in database warehouse set search_path = pg_catalog",
+  "alter role sync_result_writer in database metrics_book set search_path = pg_catalog",
   "alter role sync_grant_consumer bypassrls",
   "alter role warehouse_export_reader superuser",
-  "grant warehouse to sync_result_writer",
+  "alter role warehouse_export_reader inherit",
+  "alter role warehouse_export_reader set search_path = pg_catalog",
+  "grant jobs_rw to warehouse_export_reader",
+  "grant warehouse_export_reader to jobs_rw",
+  "create schema sync_owned_probe authorization warehouse_export_reader",
+  "grant jobs_rw to sync_result_writer",
   "grant sync_result_writer to jobs_rw",
-  "alter database warehouse_benchmark owner to sync_result_writer",
+  "alter database postgres owner to sync_result_writer",
   "create schema sync_owned_probe authorization sync_result_writer",
   "create table public.sync_owned_probe (id integer); alter table public.sync_owned_probe owner to sync_result_writer",
 ])(

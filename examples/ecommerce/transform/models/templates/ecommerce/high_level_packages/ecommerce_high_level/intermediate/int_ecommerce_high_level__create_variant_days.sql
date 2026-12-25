@@ -87,8 +87,7 @@ with
             on variant_warehouse_days.variant_id = stock_snapshots.variant_id
             and variant_warehouse_days.warehouse_id = stock_snapshots.warehouse_id
             and cast(
-                {{ dbt.date_trunc("week", "variant_warehouse_days.calendar_date") }}
-                as date
+                {{ monday_of_week("variant_warehouse_days.calendar_date") }} as date
             )
             = stock_snapshots.stock_snapshot_date
     ),

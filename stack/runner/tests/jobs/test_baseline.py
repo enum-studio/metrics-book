@@ -219,6 +219,34 @@ def test_a_macro_override_counts_against_the_run_that_built_each_node(
     assert left_out(after(overridden), parsed) == expected
 
 
+def test_the_macros_of_the_warehouse_a_project_left_are_no_override(shop: Shop) -> None:
+    """The first run on DuckDB failed after one in BigQuery was served, so half of
+    what is known was built with the other adapter's macros. The project overrides one
+    of dbt's that both adapters have their own version of behind it."""
+    name = "macro.shop.get_incremental_shop_sql"
+    calls = "{{ get_columns_in_relation(text) }}"
+    shop.write("macros/override.sql", macro(name.rsplit(".", 1)[-1], calls))
+    hook = "select {{ dbt.current_timestamp() }}"
+    shop.write("dbt_project.yml", PROJECT.replace("{{ started() }}", hook))
+    shop.answer()
+    parsed = shop.manifest()
+    served = copy.deepcopy(parsed)
+    served["macros"] = {
+        name.replace("duckdb", "bigquery"): {**macro, "macro_sql": "select 1"}
+        if name.startswith("macro.dbt_duckdb.")
+        else macro
+        for name, macro in served["macros"].items()
+    }
+    assert "macro.dbt_bigquery.bigquery__get_columns_in_relation" in served["macros"]
+    assert "macro.dbt_bigquery.materialization_table_bigquery" in served["macros"]
+    failed = baseline.compose(saved("first", served), saved("second", parsed), [], "v1")
+    assert compared(failed, parsed)[1:] == (False, [])
+    # The project's own still counts.
+    edited = copy.deepcopy(parsed)
+    edited["macros"][name]["macro_sql"] += " "
+    assert compared(failed, edited)[2] == [name]
+
+
 def left_out(start: Baseline, manifest: Manifest) -> set[str]:
     """What one half was built from and this run's manifest says otherwise."""
     state, hooks, overrides = compared(start, manifest)
@@ -921,6 +949,14 @@ def test_only_a_view_the_warehouse_may_still_have_is_left_out_with_other_sql(
     assert baseline.left_out_views(start, seeded, {STG_ORDERS}, None) == [
         "seed.shop.stg_items"
     ]
+    # A function keeps its SQL as a view does.
+    function = "function.shop.newest"
+    seeded["functions"] = {function: {"config": {"materialized": "function"}}}
+    assert baseline.left_out_views(start, seeded, {STG_ORDERS}, {function}) == [
+        function
+    ]
+    assert baseline.left_out_views(start, seeded, {function}, {function}) == []
+    assert baseline.left_out_views(start, seeded, set(), set()) == []
     # Without an answer or a baseline every view is in doubt.
     assert baseline.left_out_views(None, now, set(), None) == [STG_ORDERS]
 

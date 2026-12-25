@@ -122,7 +122,7 @@ def baseline(tmp_path_factory: pytest.TempPathFactory) -> DbtRead:
     return compiled_lineage(tmp_path_factory.mktemp("lineage") / "baseline", "duckdb")
 
 
-@pytest.mark.parametrize("dialect", ["snowflake", "bigquery", "postgres"])
+@pytest.mark.parametrize("dialect", ["snowflake", "bigquery"])
 def test_compiled_manifest_and_catalog_trace_the_same_columns(
     tmp_path: Path, dialect: str, baseline: DbtRead
 ) -> None:

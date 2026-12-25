@@ -51,7 +51,7 @@ it.each(["report_preview", "page_preview"])(
   async (table) => {
     await asRole("migrator", async (session) => {
       const rights = await session.query(
-        `select role, privilege from unnest(array['api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader','backup_reader']) role cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privilege where has_table_privilege(role,$1,privilege) or case when privilege in ('SELECT','INSERT','UPDATE','REFERENCES') then has_any_column_privilege(role,$1,privilege) else false end order by role, privilege`,
+        `select role, privilege from unnest(array['api_rw','jobs_rw','audit_writer','backup_reader']) role cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privilege where has_table_privilege(role,$1,privilege) or case when privilege in ('SELECT','INSERT','UPDATE','REFERENCES') then has_any_column_privilege(role,$1,privilege) else false end order by role, privilege`,
         [table],
       );
       expect(rights.rows).toEqual([
@@ -72,7 +72,7 @@ it("lets the jobs replace the map tile set, the api read it and no one change a 
       (
         await session.query<{ right: string }>(
           `select role || ' ' || privilege as right
-             from unnest(array['api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader','backup_reader','access_owner']) role
+             from unnest(array['api_rw','jobs_rw','audit_writer','backup_reader','access_owner']) role
              cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privilege
              where has_table_privilege(role,$1,privilege) order by 1`,
           [table],
@@ -457,7 +457,7 @@ it("lets api_rw insert and update theme_chosen and gives no role a privilege on 
   ).rejects.toMatchObject({ code: "23502" });
   const { rows } = await asRole("api_rw", (session) =>
     session.query(
-      `select role, privilege from unnest(array['api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader','backup_reader']) role
+      `select role, privilege from unnest(array['api_rw','jobs_rw','audit_writer','backup_reader']) role
         cross join unnest(array['SELECT','INSERT','UPDATE','REFERENCES']) privilege
         where has_column_privilege(role, 'public."user"', 'theme_chosen', privilege)
           is distinct from has_column_privilege(role, 'public."user"', 'theme', privilege)`,
@@ -611,7 +611,7 @@ describe("the roles on the OAuth provider's tables", () => {
   it("leaves the other roles nothing on them", async () => {
     const held = await asRole("migrator", async (session) => {
       const found: string[] = [];
-      for (const role of ["jobs_rw", "audit_writer", "warehouse"]) {
+      for (const role of ["jobs_rw", "audit_writer"]) {
         for (const table of Object.keys(OAUTH_GRANTS)) {
           const { rows } = await session.query<{ privilege: string }>(HELD, [
             table,
@@ -1268,24 +1268,6 @@ describe("the other roles", () => {
     }
   });
 
-  it("keeps the warehouse role out of the app database", async () => {
-    await expect(
-      asRole("warehouse", (session) => session.query("select 1")),
-    ).rejects.toMatchObject(INSUFFICIENT_PRIVILEGE);
-    // The worker clone's permissions come from test/database.ts. The database
-    // the init script made is where its revoke from public has to hold.
-    const url = new URL(roleUrl("warehouse"));
-    url.pathname = "/metrics_book";
-    const client = new pg.Client({ connectionString: url.href });
-    try {
-      await expect(client.connect()).rejects.toMatchObject(
-        INSUFFICIENT_PRIVILEGE,
-      );
-    } finally {
-      await client.end();
-    }
-  });
-
   it("makes every role a login and none a superuser", async () => {
     const { rows } = await asRole("migrator", (session) =>
       session.query(
@@ -1364,7 +1346,7 @@ describe("audit_event", () => {
   it("leaves every other role nothing on it, and holds exactly these rights", async () => {
     const held = await asRole("migrator", async (session) => {
       const found: string[] = [];
-      for (const role of ["api_rw", "audit_writer", "jobs_rw", "warehouse"])
+      for (const role of ["api_rw", "audit_writer", "jobs_rw"])
         for (const table of ["audit_event", "query_rate"]) {
           const { rows } = await session.query<{ privilege: string }>(HELD, [
             table,
@@ -1384,8 +1366,6 @@ describe("audit_event", () => {
       "audit_writer query_rate ",
       "jobs_rw audit_event ",
       "jobs_rw query_rate ",
-      "warehouse audit_event ",
-      "warehouse query_rate ",
     ]);
   });
 
@@ -1689,13 +1669,46 @@ describe("catalog_dbt_test and dbt_test_result", () => {
     ]);
   });
 
+  // The id that says which cloud datasets are this stack's to drop.
+  it("lets jobs_rw read the installation id and no role write it", async () => {
+    expect(await rights("installation")).toEqual([
+      "backup_reader SELECT",
+      "jobs_rw SELECT",
+    ]);
+    await asRole("jobs_rw", async (session) => {
+      expect(
+        (await session.query("select id from installation")).rows,
+      ).toHaveLength(1);
+      for (const statement of [
+        "insert into installation default values",
+        "update installation set id = gen_random_uuid()",
+        "delete from installation",
+        "truncate installation",
+      ])
+        expect(await refused(session, statement), statement).toMatchObject(
+          INSUFFICIENT_PRIVILEGE,
+        );
+    });
+    await asRole("migrator", async (session) => {
+      expect(
+        await refused(session, "insert into installation default values"),
+      ).toMatchObject({ code: "23505" });
+      expect(
+        await refused(
+          session,
+          "insert into installation(singleton) values (false)",
+        ),
+      ).toMatchObject({ code: "23514" });
+    });
+  });
+
   it("finds a right a role is given beyond those, by table or by column", async () => {
     const found = await asRole("migrator", async (session) => {
       await session.query(
         "grant update (severity) on catalog_dbt_test to jobs_rw",
       );
       await session.query("grant insert on dbt_test_result to api_rw");
-      await session.query("grant select on catalog_dbt_test to warehouse");
+      await session.query("grant select on catalog_dbt_test to audit_writer");
       return [
         ...(
           await session.query<{ role: string; privilege: string }>(PRIVILEGES, [
@@ -1713,7 +1726,7 @@ describe("catalog_dbt_test and dbt_test_result", () => {
       expect.arrayContaining([
         "jobs_rw UPDATE",
         "api_rw INSERT",
-        "warehouse SELECT",
+        "audit_writer SELECT",
       ]),
     );
   });
@@ -2234,7 +2247,7 @@ describe("the catalog tables and embedding_usage", () => {
     expect(found.sequence).toEqual(["UPDATE", "USAGE"]);
   });
 
-  it.each(["audit_writer", "warehouse"] as const)(
+  it.each(["audit_writer"] as const)(
     "leaves %s nothing on them, the sequence included",
     async (role) => {
       const held = await everyRight(role, CATALOG_TABLES, [...PRIVILEGES]);
@@ -2246,13 +2259,13 @@ describe("the catalog tables and embedding_usage", () => {
     },
   );
 
-  it("finds a right the warehouse role is given on the count's sequence", async () => {
+  it("finds a right another role is given on the count's sequence", async () => {
     const { rows } = await asRole("migrator", async (session) => {
       await session.query(
-        "grant usage on sequence embedding_usage_id_seq to warehouse",
+        "grant usage on sequence embedding_usage_id_seq to audit_writer",
       );
       return session.query<{ privilege: string }>(SEQUENCE_RIGHTS, [
-        "warehouse",
+        "audit_writer",
       ]);
     });
     expect(rows).toEqual([{ privilege: "USAGE" }]);
@@ -2285,7 +2298,7 @@ describe("query result grants and database invariants", () => {
         table: string;
         privilege: string;
       }>(
-        `select role, tables as table, privilege from unnest(array['api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader']) role cross join unnest(array['query_result','query_result_row','query_result_link']) tables cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privilege where has_table_privilege(role, tables, privilege) or case when privilege in ('SELECT','INSERT','UPDATE','REFERENCES') then has_any_column_privilege(role, tables, privilege) else false end order by role, tables, privilege`,
+        `select role, tables as table, privilege from unnest(array['api_rw','jobs_rw','audit_writer']) role cross join unnest(array['query_result','query_result_row','query_result_link']) tables cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privilege where has_table_privilege(role, tables, privilege) or case when privilege in ('SELECT','INSERT','UPDATE','REFERENCES') then has_any_column_privilege(role, tables, privilege) else false end order by role, tables, privilege`,
       );
       expect(rights.rows).toEqual([
         ...["DELETE", "INSERT", "SELECT"].map((privilege) => ({
@@ -2386,7 +2399,7 @@ describe("query result grants and database invariants", () => {
       expect(
         (
           await session.query(
-            `select rolname from pg_roles where rolname in ('api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader') and has_schema_privilege(oid,'public','CREATE')`,
+            `select rolname from pg_roles where rolname in ('api_rw','jobs_rw','audit_writer') and has_schema_privilege(oid,'public','CREATE')`,
           )
         ).rows,
       ).toEqual([]);
@@ -3868,8 +3881,6 @@ describe("the policy tag lineage records and publish intents (wave 4c round 5)",
     "api_rw",
     "jobs_rw",
     "audit_writer",
-    "warehouse",
-    "warehouse_reader",
     "sync_grant_consumer",
     "sync_result_writer",
   ];

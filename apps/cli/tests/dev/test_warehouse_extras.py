@@ -32,7 +32,7 @@ def test_jobs_image_rebuilds_both_local_packages_after_source_changes(
 
 
 @pytest.mark.parametrize(
-    "warehouse", ["bigquery", "snowflake", "duckdb", "postgres", "future_warehouse"]
+    "warehouse", ["bigquery", "snowflake", "duckdb", "future_warehouse"]
 )
 @pytest.mark.parametrize("checkout", [False, True])
 def test_jobs_image_selects_the_warehouse_extra(
@@ -135,6 +135,8 @@ def test_cloud_dependencies_are_optional_and_pinned(repo_root: Path) -> None:
             "metrics-book[bigquery]",
             "dlt[bigquery]==1.31.0",
             "google-cloud-bigquery==3.47.2",
+            "google-cloud-bigquery-storage==2.44.0",
+            "pyarrow==26.0.1",
         ],
         "snowflake": [
             "metrics-book[snowflake]",

@@ -72,18 +72,17 @@ def test_production_timeouts_reach_metadata_updates_and_table_reads(
         emulator.create_table(
             Table("test.source.fct", schema=[SchemaField("value", "INT64")])
         )
-        driver.label_dataset("source", {"mb_run": "true"})
         driver.dataset_labels("source")
-        driver.authorize_dataset("source", "marts")
-        driver.grant_reader("marts", "reader@test")
         assert driver.dataset_exists("source")
         assert driver.list_datasets()
         assert driver.list_tables("source")
-        driver.query(cloud_sql.bigquery_view("source", "fct", "marts"))
+        assert driver.table_names("source") == {"fct"}
+        assert driver.table("source", "fct") is not None
+        assert driver.query(cloud_sql.bigquery_read("source", "fct")) == []
         assert driver.dataset_owned("marts")
         driver.delete_dataset("marts")
         driver.delete_dataset("source")
-    assert len(timeouts) >= 17
+    assert len(timeouts) >= 13
     assert all(timeout == 2 for timeout in timeouts), timeouts
 
 
@@ -131,14 +130,15 @@ CALLS = [
     "dataset_exists('marts')",
     "create_dataset('marts', 'EU', {})",
     "dataset_labels('marts')",
-    "label_dataset('marts', {})",
     "delete_dataset('marts')",
     "list_datasets()",
     "list_tables('marts')",
+    "table_names('marts')",
+    "table('marts', 'fct')",
+    "copy_table('fct', 'marts', 'other', 'EU')",
+    "conflict:copy_table('fct', 'marts', 'other', 'EU')",
     "dataset_owned('marts')",
     "dry_run('select 1')",
-    "authorize_dataset('marts', 'serving')",
-    "grant_reader('marts', 'r@test')",
     "list_routines('marts')",
     "list_models('marts')",
     "query('select 1')",

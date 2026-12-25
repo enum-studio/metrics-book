@@ -13,6 +13,8 @@ from typing import NotRequired, TypedDict
 import pytest
 from secrets_support import Mb, Start, Terminal, stack_yml
 
+from metrics_book.monitoring_config import render_monitoring
+from metrics_book.monitoring_paths import RUNTIME
 from metrics_book.project import ProjectError, load_project, parse_stack
 from metrics_book.secrets import CONTAINERS, SecretsError, load_manifest, provider_for
 from metrics_book.secrets.manifest import RESERVED_NAMES
@@ -238,9 +240,10 @@ def test_exec_env_argv_signs_in_and_runs_the_containers_folder_alone(
     mb: Mb,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    infisical.hold("/serve_init", WAREHOUSE_READER_DATABASE_URL="postgres://reader")
-    infisical.hold("/jobs", WAREHOUSE_READER_DATABASE_URL="postgres://jobs_only")
-    identity = {CREDENTIALS[0]: "serve-init", CREDENTIALS[1]: "serve_init_secret_77"}
+    render_monitoring(project, project / RUNTIME)
+    infisical.hold("/postgres_exporter", DATA_SOURCE_NAME="postgres://exporter")
+    infisical.hold("/jobs", BACKUP_DATABASE_URL="postgres://jobs_only")
+    identity = {CREDENTIALS[0]: "exporter", CREDENTIALS[1]: "exporter_secret_77"}
     for name, value in identity.items():
         monkeypatch.setenv(name, value)
     binary = project / "bin"
@@ -249,13 +252,14 @@ def test_exec_env_argv_signs_in_and_runs_the_containers_folder_alone(
     script = binary / "docker"
     script.write_text(
         f"#!{sys.executable}\nimport os, pathlib\n"
-        "assert os.environ['WAREHOUSE_READER_DATABASE_URL'] == 'postgres://reader'\n"
+        "assert os.environ['DATA_SOURCE_NAME'] == 'postgres://exporter'\n"
+        "assert 'BACKUP_DATABASE_URL' not in os.environ\n"
         f"assert not set({[*CREDENTIALS, 'INFISICAL_TOKEN']!r}) & set(os.environ)\n"
         f"pathlib.Path({str(marker)!r}).touch()\n"
     )
     script.chmod(0o755)
     monkeypatch.setenv("PATH", str(binary) + os.pathsep + os.environ["PATH"])
-    started = mb("start", "--container", "serve_init", "--json")
+    started = mb("start", "--container", "postgres_exporter", "--json")
     assert started.exit_code == 0, started.output
     assert marker.is_file()
     login, export = infisical.calls()
@@ -268,8 +272,13 @@ def test_exec_env_argv_signs_in_and_runs_the_containers_folder_alone(
         SETTINGS["domain"],
         *FLAGS,
     ]
-    assert export["argv"] == ["export", *scope("/serve_init"), "--format=json", *FLAGS]
-    assert export["environment"]["INFISICAL_TOKEN"] == "token-for-serve-init"
+    assert export["argv"] == [
+        "export",
+        *scope("/postgres_exporter"),
+        "--format=json",
+        *FLAGS,
+    ]
+    assert export["environment"]["INFISICAL_TOKEN"] == "token-for-exporter"
     assert set(CREDENTIALS) & set(login["environment"]) == set(CREDENTIALS)
     assert not set(CREDENTIALS) & set(export["environment"])
     assert "token-for" not in infisical.given() + started.output

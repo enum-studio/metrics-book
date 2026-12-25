@@ -10,7 +10,7 @@ A sync is declared in `syncs.yml` and changes through review, like any definitio
 ## Know what ships today
 
 - The core ships no adapter, so `mb check` refuses an enabled sync with `sync.adapter_unregistered`. Declaring one and previewing its counts work today.
-- Syncs run on DuckDB and Postgres.
+- Syncs run on every project.
 - A person with permission to operate the stack runs a sync. A failed delivery resumes with `--resume`, and a recipient must accept the same upsert twice.
 
 ## Learn more

@@ -140,11 +140,15 @@ def main(
         print(json.dumps({"could_not_run": "\n".join(errors)}))
         return 1
     for failure in failures:
-        print(
-            json.dumps({**asdict(failure), "name": failure.subject})
-            if house_style
-            else str(failure)
-        )
+        record = asdict(failure)
+        refusal = record.pop("refusal")
+        if refusal:
+            finding = {"file": failure.file, "line": 0, "what": str(failure)}
+            print(json.dumps(finding | refusal))
+        elif house_style:
+            print(json.dumps({**record, "name": failure.subject}))
+        else:
+            print(failure)
     if house_style:
         for line in dict.fromkeys(matches):
             print(line)

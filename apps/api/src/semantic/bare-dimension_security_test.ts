@@ -1,13 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type AnfraFixture,
   startAnfraFixtureWithSemantics,
-  startPostgresWarehouseAnfraFixture,
 } from "../../test/anfra-fixture.js";
-import { roleUrl, superuserUrl } from "../../test/database.js";
 
 // The catalog gives a dimension written without a `definition` the policy
 // tags of the column of its own name (stack/runner catalog/policy_tags.py).
@@ -53,37 +50,10 @@ function changeOrders(root: string) {
   );
 }
 
-/**
- * The worker's own database: anfra connects to Postgres as it starts, and the
- * fixture's first answer counts the one table made here.
- */
-async function onPostgres(semanticRoot: string) {
-  const name = new URL(roleUrl("api_rw")).pathname.slice(1);
-  const owner = new pg.Client({ connectionString: superuserUrl() });
-  await owner.connect();
-  try {
-    for (const statement of [
-      "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
-      "create schema marts",
-      "create table marts.fct_orders_base__orders (order_id int primary key, is_cancelled_order boolean default false, order_created_date date default '2027-01-01')",
-      "insert into marts.fct_orders_base__orders (order_id) values (1)",
-      "grant usage on schema marts to warehouse_reader",
-      "grant select on all tables in schema marts to warehouse_reader",
-    ])
-      await owner.query(statement);
-  } finally {
-    await owner.end();
-  }
-  return startPostgresWarehouseAnfraFixture(name, semanticRoot);
-}
-
-describe.each(["duckdb", "postgres"])("on %s", (warehouse) => {
+describe("on duckdb", () => {
   let anfra: AnfraFixture;
   beforeAll(async () => {
-    anfra = await startAnfraFixtureWithSemantics(
-      changeOrders,
-      warehouse === "postgres" ? onPostgres : undefined,
-    );
+    anfra = await startAnfraFixtureWithSemantics(changeOrders);
   }, 240_000);
   afterAll(() => {
     anfra.close();

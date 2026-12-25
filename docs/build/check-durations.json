@@ -70,7 +70,6 @@
   "site_pages": 20.233,
   "sqlfluff_lint": 62.118,
   "sqlfmt": 2.79,
-  "stack_tests: gateways": 474.739,
   "stack_tests: images": 446.703,
   "stack_tests: other": 108.88,
   "stack_tests: packages": 1014.8,

@@ -1,14 +1,12 @@
 import { DEFAULT_UI } from "./ui.js";
-import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type AnfraFixture,
   fixtureSemanticDigest,
-  startPostgresWarehouseAnfraFixture,
   warmAnfraFixture,
 } from "../../test/anfra-fixture.js";
 import { alertFixture } from "../../test/alerts-fixture.js";
-import { roleUrl, superuserUrl } from "../../test/database.js";
+
 import {
   BASE,
   pool,
@@ -212,60 +210,13 @@ it("refuses a passthrough under a row rule on the queried or a joined model on D
   );
 });
 
-it("refuses a passthrough under a row rule on the queried or a joined model on Postgres, and keeps a stored value with anfra's words a data source error", async () => {
-  const owner = new pg.Client({ connectionString: superuserUrl() });
-  const dbname = new URL(roleUrl("api_rw")).pathname.slice(1);
-  let serving: AnfraFixture | undefined;
-  await owner.connect();
-  try {
-    const connected = await owner.query<{ name: string }>(
-      "select current_database() as name",
-    );
-    if (
-      !/^api_[a-f0-9]{32}_worker_\d+$/u.test(dbname) ||
-      connected.rows[0]?.name !== dbname
-    )
-      throw new Error("Requires the isolated API worker database");
-    await owner.query(
-      "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
-    );
-    await owner.query("create schema marts");
-    await owner.query(
-      "create table marts.fct_orders_base__orders (order_id int primary key, shipping_country_code text, is_cancelled_order boolean default false, order_created_date date default '2027-01-01', channel text default 'paid_search')",
-    );
-    await owner.query(
-      "insert into marts.fct_orders_base__orders (order_id, shipping_country_code) values (1,'DK'),(2,'SE')",
-    );
-    await owner.query(
-      "create table marts.dim_ecommerce_high_level__countries (shipping_country_code text primary key)",
-    );
-    await owner.query(
-      "insert into marts.dim_ecommerce_high_level__countries values ('DK'),('SE')",
-    );
-    await owner.query("grant usage on schema marts to warehouse_reader");
-    await owner.query(
-      "grant select on all tables in schema marts to warehouse_reader",
-    );
-    serving = await startPostgresWarehouseAnfraFixture(dbname);
-    await refusesEveryPassthrough(await service([country], serving), [country]);
-    await refusesEveryPassthrough(
-      await service([joinedRule], serving, joinedRelationships),
-      [joinedRule],
-    );
-    // Without row rules the passthrough runs. Postgres quotes the stored
-    // value it could not read, which now holds anfra's words: it stays the
-    // data source's error, never unrelated_dimensions, and the value goes.
-    const error = await refusal([], {}, quotingAql, await service([], serving));
-    expect(error).toMatchObject({ status: 400, code: "engine_query_failed" });
-    const message = error.detail?.message ?? "";
-    expect(message).toContain("invalid input syntax for type date");
-    expect(message).toContain("SQLSTATE 22007");
-    expect(message).not.toMatch(/\b(?:DK|SE)\b|Relationship/u);
-  } finally {
-    try {
-      serving?.close();
-    } finally {
-      await owner.end();
-    }
-  }
-}, 180_000);
+it("keeps a stored value with anfra's words a data source error, and withholds it", async () => {
+  // Without row rules the passthrough runs. DuckDB quotes the stored value it
+  // could not read, which now holds anfra's words: it stays the data source's
+  // error, never unrelated_dimensions, and the value goes.
+  const error = await refusal([], {}, quotingAql, await service([]));
+  expect(error).toMatchObject({ status: 400, code: "engine_query_failed" });
+  const message = error.detail?.message ?? "";
+  expect(message).toContain('invalid date field format: "[value]"');
+  expect(message).not.toMatch(/\b(?:DK|SE)\b|Relationship/u);
+});

@@ -46,8 +46,8 @@ template's sample data, and every project's `pipelines/` and `jobs/`.
 - Every function signature is typed.
 - Values passed between modules are `@dataclass(frozen=True)`, like
   `StackConfig` and `StepResult`.
-- `Protocol` when there are two implementations, like `Warehouse` (duckdb
-  and postgres). A test double counts as the second.
+- `Protocol` when there are two implementations, like `Warehouse` (one
+  that builds on the server and one in the cloud). A test double counts as the second.
 - `Literal` for a closed set of strings, matching the database's CHECK
   constraint where one exists:
   `Literal["schedule", "manual", "deploy", "bench"]`.

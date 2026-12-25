@@ -234,6 +234,7 @@ def load_packages(
             }
         if definitions:
             packages.append("records")
+        context.warehouse.prepare_load([f"raw_{package}" for package in packages])
         for package in packages:
             result = work / f"{package}.json"
             source_path = f"pipelines/{package}/__init__.py"

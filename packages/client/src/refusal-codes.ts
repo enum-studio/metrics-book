@@ -157,8 +157,6 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "ask_in_search.person_unknown",
     "warehouse_resources.admin_required",
     "warehouse_resources.changed",
-    "warehouse_resources.unsupported",
-    "warehouse_resources.unbounded",
     "invalid_cursor",
     "invalid_dataset",
     "invalid_decision",

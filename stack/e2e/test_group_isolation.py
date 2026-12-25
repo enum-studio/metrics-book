@@ -86,14 +86,14 @@ def test_sha_checkout_names_fit_and_keep_run_ownership(
     monkeypatch.setattr(e2e_support, "CORE_ROOT", checkout)
     monkeypatch.setenv("MB_TEST_DOCKER_RUN_ID", run_id)
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw11")
-    receiver = e2e_name("reverse_etl_sync", "postgres", "reverse_etl_receiver")
-    network = e2e_name("railway") + "_network"
+    receiver = e2e_name("reverse_etl_sync", "duckdb", "reverse_etl_receiver")
+    network = e2e_name("main") + "_network"
     assert max(len(receiver), len(network)) <= DNS_LABEL
     assert run_id in receiver and run_id in network
-    assert receiver == e2e_name("reverse_etl_sync", "postgres", "reverse_etl_receiver")
-    assert receiver != e2e_name("reverse_etl_sync", "duckdb", "reverse_etl_receiver")
-    assert receiver != e2e_name("reverse_etl_sync", "postgres", "phase_7_probe")
+    assert receiver == e2e_name("reverse_etl_sync", "duckdb", "reverse_etl_receiver")
+    assert receiver != e2e_name("reverse_etl_sync", "bigquery", "reverse_etl_receiver")
+    assert receiver != e2e_name("reverse_etl_sync", "duckdb", "phase_7_probe")
     monkeypatch.setattr(
         e2e_support, "CORE_ROOT", checkout.with_name(checkout.name + "2")
     )
-    assert receiver != e2e_name("reverse_etl_sync", "postgres", "reverse_etl_receiver")
+    assert receiver != e2e_name("reverse_etl_sync", "duckdb", "reverse_etl_receiver")
