@@ -247,7 +247,8 @@ it("keeps audit filters in the URL, sends them to the API, and restores them on 
   await page.getByLabel("Result", { exact: true }).selectOption("allow");
   await page.getByLabel("Source", { exact: true }).selectOption("browser");
   await page.getByLabel("From").fill("2026-01-01");
-  await page.getByLabel("Before").fill("2027-01-01");
+  // Far ahead, so the run's own events are in the range whatever day it is.
+  await page.getByLabel("Before").fill("2100-01-01");
   const response = page.waitForResponse(
     (response) =>
       response.url().includes("/api/v1/admin/audit?") &&
@@ -262,7 +263,7 @@ it("keeps audit filters in the URL, sends them to the API, and restores them on 
     decision: "allow",
     via: "browser",
     from: "2026-01-01T00:00:00Z",
-    to: "2027-01-01T00:00:00Z",
+    to: "2100-01-01T00:00:00Z",
   });
   await page.reload();
   await check(page.getByLabel("Source", { exact: true })).toHaveValue(

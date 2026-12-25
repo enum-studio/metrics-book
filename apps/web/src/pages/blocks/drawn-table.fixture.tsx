@@ -27,7 +27,8 @@ import { STANDARD_LAYOUT } from "../test-layouts";
  * guide shows: bars for a column that adds up, words for one that does not.
  * The address's hash picks another script, below.
  */
-const TODAY = new Date().toISOString().slice(0, 10);
+// Fixed, so the month has complete days to compare: on a first of a month it has none.
+const TODAY = "2026-11-24";
 const DAYS = { today: TODAY, through: lastCompleteDay({ today: TODAY }) };
 const VIEWER = "person:viewer";
 const SHELL: Shell = {

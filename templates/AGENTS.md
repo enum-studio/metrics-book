@@ -43,6 +43,9 @@ For AML and AQL syntax, use the [AML reference](https://amql.org/docs/reference/
   run `mb templates install ecommerce` in `examples/ecommerce`: it copies each
   changed file the example has not edited and updates `templates.lock.yml`.
   `mb templates install ecommerce --check` exits 1 while they differ.
+- **Goals needs a plan for the year it is.** `/goals` reads the plan of today's
+  year and is empty without one. Ship the next year's `goals/<year>.yml` and
+  `goals/<year>/marketing.yml` in a release before that year begins.
 - **The look is put on, not installed.** `mb templates look ecommerce` writes
   `look/` into a project. After changing a file there, copy the same change to
   `examples/ecommerce`; a test compares the two.

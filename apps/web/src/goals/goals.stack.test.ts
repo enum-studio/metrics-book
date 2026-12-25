@@ -19,6 +19,9 @@ afterAll(async () => {
   await stack?.close();
 });
 
+// The sample's days and its plan are those of 2026, whatever year it is now.
+const GOALS = "/goals?period=2026-Q4";
+
 it("fits the goals table in its card from 1024 up, the level goal's row included", async () => {
   if (!stack || !browser) throw new Error("Goals stack did not start");
   // 2560 is a wide monitor: the line under the chips and the columns after
@@ -32,7 +35,7 @@ it("fits the goals table in its card from 1024 up, the level goal's row included
     try {
       const page = await context.newPage();
       // The signed-in person's own plan, Marketing, opens first.
-      await page.goto("/goals");
+      await page.goto(GOALS);
       // The first row waits out the cold read; the named row is then there.
       // A refused read shows its alert instead, and the test names it.
       await page
@@ -86,7 +89,7 @@ it("sorts an opened split by a heading, keeps the choice in the address and retu
   });
   try {
     const page = await context.newPage();
-    await page.goto("/goals");
+    await page.goto(GOALS);
     await page
       .locator(".goal-row")
       .or(page.getByRole("alert"))
