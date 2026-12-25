@@ -117,7 +117,11 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      # A busy or slow machine, or a migration over a long audit log, takes the api
+      # past a minute. Healthy comes with the first check that passes, so the time
+      # costs a quick start nothing. With the retries it stays under the 180 seconds
+      # the VM guide waits.
+      start_period: 120s
     depends_on:
       postgres:
         condition: service_healthy
