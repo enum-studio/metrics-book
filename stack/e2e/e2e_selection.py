@@ -32,6 +32,8 @@ MODULE_WAREHOUSES = {
     "test_navigation_preview": ("duckdb",),
     # No row of the warehouse stands behind an app's action.
     "test_app_press": ("duckdb",),
+    # It stops before the sample data.
+    "test_demo_with_app": ("duckdb",),
     # An app's page is drawn from no row of the warehouse either.
     "apps_preview_security_test": ("duckdb",),
 }
@@ -182,6 +184,9 @@ GROUP_SECONDS = {
     # Planned, not measured: one stack that runs no chain, and six runs of
     # mb apps try --queued.
     "test_app_press": 500,
+    # Planned, not measured: one stack that runs no chain, and its api, anfra and
+    # jobs started a second time.
+    "test_demo_with_app": 600,
     # Planned, not measured: one stack that runs one small chain, a second mb dev
     # up and eight shots of one app.
     "apps_preview_security_test": 500,
@@ -225,6 +230,7 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "test_upgrade_from_wheel": ("apps/api/test/compose.yml", ()),
     "test_navigation_preview": (PROJECT_COMPOSE, ()),
     "test_app_press": (PROJECT_COMPOSE, ()),
+    "test_demo_with_app": (PROJECT_COMPOSE, MONITORING),
     "apps_preview_security_test": (PROJECT_COMPOSE, ()),
     "format_upgrade_duckdb": (PROJECT_COMPOSE, ()),
     # Each case builds on the shared testkit Postgres; no stack of its own.
