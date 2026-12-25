@@ -2,8 +2,8 @@ import { expect, it } from "vitest";
 import { fieldSchema } from "./assistant-fields.js";
 
 type Field = Parameters<typeof fieldSchema>[0];
-const field = (given: Partial<Field>) =>
-  fieldSchema({ name: "it", required: true, ...given } as Field);
+const field = (given: Partial<Field>, source?: string) =>
+  fieldSchema({ name: "it", required: true, ...given } as Field, source);
 
 it("takes a choice from the declared ones alone", () => {
   const choice = field({ type: "choice", options: ["DK", "SE"] });
@@ -12,7 +12,7 @@ it("takes a choice from the declared ones alone", () => {
 });
 
 it("takes any text for a choice of a read, which the press holds to its answer", () => {
-  const choice = field({
+  const read: Partial<Field> = {
     type: "choice",
     options_from: {
       action: "list_lists",
@@ -21,10 +21,15 @@ it("takes any text for a choice of a read, which the press holds to its answer",
       label: "title",
       row: false,
     },
-  });
+  };
+  const choice = field(read, "list_lists");
   expect(choice.safeParse("c1").success).toBe(true);
   expect(choice.safeParse("").success).toBe(false);
   expect(choice.description).toBe("One of the values list_lists gives back.");
+  // An assistant without that tool is not told its name.
+  expect(field(read).description).toBe(
+    "One of a list of values, checked when it is used.",
+  );
 });
 
 it("takes several choices as a list, as many as the file says", () => {

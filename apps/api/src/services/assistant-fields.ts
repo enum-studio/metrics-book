@@ -3,8 +3,11 @@ import type { CatalogAction } from "../access/page-catalog.js";
 
 type Field = CatalogAction["fields"][number];
 
-/** What one field takes. The action's own checks come after it, and say more. */
-export function fieldSchema(field: Field): z.ZodType {
+/**
+ * What one field takes. The action's own checks come after it, and say more. `source` is the
+ * tool that gives the choices back, where the assistant has it: one it has not is not named.
+ */
+export function fieldSchema(field: Field, source?: string): z.ZodType {
   const {
     type,
     min,
@@ -23,7 +26,11 @@ export function fieldSchema(field: Field): z.ZodType {
     ...(type === "person" ? ["The email address of a person here."] : []),
     ...(of !== undefined ? [`The key of a row, in ${of}.`] : []),
     ...(from !== undefined
-      ? [`One of the values ${from.action} gives back.`]
+      ? [
+          source === undefined
+            ? "One of a list of values, checked when it is used."
+            : `One of the values ${source} gives back.`,
+        ]
       : []),
   ].join(" ");
   // What a read gives back is known at the press alone, and is held to it there.

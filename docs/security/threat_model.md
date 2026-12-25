@@ -16713,8 +16713,10 @@ connector causes a call to an outside service, and reads what an app's page read
   `GET /admin/people/{id}/assistants` need a person with `read_access`, are counted and audited, and
   name no row, value or call. They ask what a list asks (`services/assistant-rights.ts`).
 - **How much.** Every list and call is counted for the person, at ten times
-  `MB_APP_READS_PER_MINUTE`, refused ones too. A call then counts against the limits a person's own
-  press or read counts against. A list holds at most `MB_ASSISTANT_TOOLS`.
+  `MB_APP_READS_PER_MINUTE`, refused ones too, and each call of a batch by itself, also beside a
+  list. A call then counts against the limits a person's own press or read counts against. A list
+  holds at most `MB_ASSISTANT_TOOLS`. A call whose client left before the answer is in `audit_event`
+  as any other, as `interrupted`.
 
 - **An assistant changes something by itself.** The action service asks who is calling from the
   sign-in alone. A change from anything but the person's own browser session, a service account or a

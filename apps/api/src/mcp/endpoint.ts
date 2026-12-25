@@ -260,13 +260,16 @@ export function mcpEndpoint(
         responseSignal,
       };
       for (const register of TOOL_REGISTRARS) register(server, context);
-      // The list alone holds the project's own; a call asks for the one it names.
+      // The list alone holds the project's own. A call asks for the one it names, also
+      // beside a list in one batch, so each is counted and answered as one sent alone.
+      const listed = new Set<string>();
       if (c.req.header("host") === host && asksForList(parsedBody))
         for (const tool of (await services.assistantCalls?.list(
           principal,
           context.requestId,
         )) ?? [])
-          if (!context.tools.has(tool.name))
+          if (!context.tools.has(tool.name)) {
+            listed.add(tool.name);
             registerTool(
               server,
               context,
@@ -279,6 +282,7 @@ export function mcpEndpoint(
               },
               (input) => tool.run(input, responseSignal),
             );
+          }
       // The SDK's default handler discards structured validation refusals.
       server.server.setRequestHandler(
         CallToolRequestSchema,
@@ -289,7 +293,9 @@ export function mcpEndpoint(
               "These tools do not support tasks.",
             );
           const execute =
-            context.tools.get(request.params.name) ??
+            (listed.has(request.params.name)
+              ? undefined
+              : context.tools.get(request.params.name)) ??
             (await projectTool(context, request.params.name));
           if (execute === undefined)
             throw new McpError(

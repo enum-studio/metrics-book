@@ -94,8 +94,9 @@ refused with `assistants.answer_late`, and the assistant may ask again: it only 
 
 One list holds at most 40 tools of the project (`MB_ASSISTANT_TOOLS`, which the operator
 sets). An app whose tools do not all fit is left out whole. `tools_left_out` then tells the
-assistant which app that is and where the person switches another one off. An app or a
-service that is paused lists nothing.
+assistant which app that is and where the person switches another one off, or, for an app that
+has more tools than that alone, that the operator can allow more. An app or a service that is
+paused lists nothing.
 
 ## Asking for a change
 

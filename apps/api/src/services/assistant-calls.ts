@@ -55,8 +55,16 @@ export type ProjectTool = {
   ) => Promise<Record<string, unknown>>;
 };
 
-function inputOf(tool: AssistantTool): z.ZodObject {
+/** What a tool takes. Of `listed`, the tools beside it, it names the one with its choices. */
+function inputOf(
+  tool: AssistantTool,
+  listed: readonly AssistantTool[],
+): z.ZodObject {
   if (tool.kind === "action") {
+    const source = (action: string | undefined) =>
+      listed.find(
+        (each) => each.kind === "action" && each.action.name === action,
+      )?.name;
     const { entity, fields, starts_from, target } = tool.action;
     const about = entity ?? ("app" in target ? target.object : undefined);
     return z.strictObject({
@@ -69,7 +77,10 @@ function inputOf(tool: AssistantTool): z.ZodObject {
           ),
       }),
       ...Object.fromEntries(
-        fields.map((field) => [field.name, fieldSchema(field)]),
+        fields.map((field) => [
+          field.name,
+          fieldSchema(field, source(field.options_from?.action)),
+        ]),
       ),
     });
   }
@@ -184,11 +195,12 @@ export function createAssistantCalls(deps: {
       groups.set(key, [...(groups.get(key) ?? []), tool]);
     }
     const listed: AssistantTool[] = [];
-    const left = new Set<string>();
+    /** By what they are in, and whether they would fit with everything else off. */
+    const left = new Map<string, boolean>();
     for (const group of groups.values())
       if (listed.length + group.length <= most) listed.push(...group);
-      else for (const { about } of group) left.add(about);
-    return { listed, left: [...left], open, running, refuser };
+      else for (const { about } of group) left.set(about, group.length <= most);
+    return { listed, left, open, running, refuser };
   }
 
   const recorded = (
@@ -374,6 +386,7 @@ export function createAssistantCalls(deps: {
     principal: Principal,
     requestId: string,
     tool: AssistantTool,
+    listed: readonly AssistantTool[],
   ): ProjectTool {
     return {
       name: tool.name,
@@ -383,7 +396,7 @@ export function createAssistantCalls(deps: {
           ? `${tool.description} Asks this person to approve it in ${tool.about}: nothing changes until they press in their own browser.`
           : `${tool.description} Reads from ${tool.about} as this person, and changes nothing.`,
       reads: tool.level !== "ask",
-      inputSchema: inputOf(tool),
+      inputSchema: inputOf(tool, listed),
       run: async (input, signal) => {
         try {
           const answer =
@@ -406,22 +419,50 @@ export function createAssistantCalls(deps: {
           );
           return answer;
         } catch (cause) {
-          if (cause instanceof ServiceError && !unrecorded.has(cause))
-            await recorded(principal, requestId, tool.name, tool, cause.code);
+          const status =
+            cause instanceof ServiceError
+              ? unrecorded.has(cause)
+                ? null
+                : cause.code
+              : // Whoever asked is gone. The call was made all the same.
+                signal?.aborted === true
+                ? "interrupted"
+                : "error";
+          if (status !== null)
+            await recorded(principal, requestId, tool.name, tool, status);
           throw cause;
         }
       },
     };
   }
 
-  const leftOut = (labels: readonly string[]): ProjectTool => ({
-    name: TOOLS_LEFT_OUT,
-    title: "Tools that are left out",
-    reads: true,
-    description: `This list holds at most ${String(most)} tools of the person's apps, so those of ${labels.join(", ")} are left out. To use them, the person switches off another app for this assistant under Settings, My connected apps. Tell them so if they ask for something in ${labels.join(" or ")}.`,
-    inputSchema: z.strictObject({}),
-    run: () => Promise.resolve({ left_out: labels, most }),
-  });
+  const leftOut = (left: ReadonlyMap<string, boolean>): ProjectTool => {
+    const labels = [...left.keys()];
+    const those = (fit: boolean) =>
+      labels.filter((label) => left.get(label) === fit);
+    const [fits, large] = [those(true), those(false)];
+    const help = [
+      ...(fits.length > 0
+        ? [
+            `To use those of ${fits.join(", ")}, the person switches off another app for this assistant under Settings, My connected apps.`,
+          ]
+        : []),
+      // Nothing the person switches off makes room for these.
+      ...(large.length > 0
+        ? [
+            `${large.join(", ")} ${large.length === 1 ? "has" : "each have"} more tools than that alone, so switching off another app does not help: whoever runs this server can allow more in a list (MB_ASSISTANT_TOOLS).`,
+          ]
+        : []),
+    ];
+    return {
+      name: TOOLS_LEFT_OUT,
+      title: "Tools that are left out",
+      reads: true,
+      description: `This list holds at most ${String(most)} tools of the person's apps, so those of ${labels.join(", ")} are left out. ${help.join(" ")} Tell them so if they ask for something in ${labels.join(" or ")}.`,
+      inputSchema: z.strictObject({}),
+      run: () => Promise.resolve({ left_out: labels, most }),
+    };
+  };
 
   const counted = (principal: Principal) =>
     count(
@@ -443,14 +484,17 @@ export function createAssistantCalls(deps: {
         await counted(principal);
         const { listed, left } = await stand(principal, grant);
         return [
-          ...listed.map((tool) => offered(principal, requestId, tool)),
+          ...listed.map((tool) => offered(principal, requestId, tool, listed)),
           ...(listed.some(({ level }) => level === "ask")
             ? [outcome(principal, requestId)]
             : []),
-          ...(left.length > 0 ? [leftOut(left)] : []),
+          ...(left.size > 0 ? [leftOut(left)] : []),
         ];
       } catch (cause) {
-        // The connector's own tools are listed all the same.
+        // The connector's own tools are listed all the same. Asking too often is refused
+        // as anything else is, and no fault of ours.
+        if (cause instanceof ServiceError && cause.code === "rate_limited")
+          return [];
         deps.logger.error("tools of a person's apps not listed", {
           request_id: requestId,
           ...describeError(
@@ -474,12 +518,12 @@ export function createAssistantCalls(deps: {
       if (name === GET_REQUEST && asking) return outcome(principal, requestId);
       const tool = named.get(name);
       const now = await stand(principal, grant, tool);
-      if (name === TOOLS_LEFT_OUT && now.left.length > 0)
+      if (name === TOOLS_LEFT_OUT && now.left.size > 0)
         return leftOut(now.left);
       if (tool !== undefined && now.open.includes(tool))
         // What is paused says so itself, to who may use it.
         if (now.listed.includes(tool) || !now.running.includes(tool))
-          return offered(principal, requestId, tool);
+          return offered(principal, requestId, tool, now.listed);
       await recorded(
         principal,
         requestId,

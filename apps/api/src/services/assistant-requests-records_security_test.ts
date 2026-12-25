@@ -134,6 +134,17 @@ it("shows each target with what it holds now, and saves the batch once", async (
   expect(await fixture.count()).toBe(before + 2);
 });
 
+it("answers the same command again with the request that waits, which has no press_id", async () => {
+  const item = fixture.item("500", "02");
+  const id = await asked(item);
+  expect(await asked(item)).toBe(id);
+  expect(await asked(fixture.item("501", "02"))).not.toBe(id);
+  const { rows } = await fixture.owner.query<{ waiting: number }>(
+    "select count(*)::int as waiting from assistant_request where state='waiting'",
+  );
+  expect(rows[0]?.waiting).toBe(2);
+});
+
 it("saves nothing where a target was set by somebody else meanwhile", async () => {
   const id = await asked({ items: [fixture.item("100", "05")] });
   const { shown } = await shownOf(id);
@@ -584,7 +595,7 @@ describe("what the page says of a record", () => {
       },
       choices: { switches: () => Promise.resolve([]) },
       catalog: { forPrincipal: () => ({}) as never },
-      pages: { pages: [], actions },
+      pages: { pages: [], actions, connections: [] },
       openPages: () => Promise.resolve(new Set()),
       requests: all,
       logger,

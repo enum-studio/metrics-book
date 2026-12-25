@@ -139,6 +139,21 @@ it("asks which there are for the list alone, and never of a caller at another Ho
   expect(listings).toBe(0);
 });
 
+it("counts and answers each call of a batch as one sent alone, also beside a list", async () => {
+  const answers = await send([
+    rpc("tools/list"),
+    ...[2, 3, 4].map((id) => ({
+      ...rpc("tools/call", { name: "find_order", arguments: { number: "1" } }),
+      id,
+    })),
+  ]);
+  expect(answers).toHaveLength(4);
+  expect(listings).toBe(1);
+  // What opens a tool counts the call and asks who may use it.
+  expect(opened).toEqual(["find_order", "find_order", "find_order"]);
+  expect(given).toHaveLength(3);
+});
+
 it("calls one with what its file declares, and refuses the rest before it", async () => {
   expect((await call("find_order", { number: "1001" })).result).toMatchObject({
     structuredContent: { from: "The shop", result: { state: "open" } },

@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
@@ -343,6 +344,75 @@ it("lists whole apps up to the most, and says which are left out", async () => {
   expect(await calls().open(assistant, "r-1", TOOLS_LEFT_OUT)).toBeNull();
 });
 
+it("says what helps where one app alone has more tools than a list holds", async () => {
+  const description = async (most: number) =>
+    (await calls({ most }).list(assistant, "r-1")).at(-1)?.description ?? "";
+  choices = { purchasing: "look" };
+  const alone = await description(1);
+  expect(alone).toContain("Purchasing has more tools than that alone");
+  expect(alone).toContain("MB_ASSISTANT_TOOLS");
+  expect(alone).not.toContain("switches off another app for");
+  choices = { purchasing: "look", returns: "look", shop: "look" };
+  const both = await description(1);
+  expect(both).toContain("To use those of Returns, the person switches off");
+  expect(both).toContain("Purchasing has more tools than that alone");
+});
+
+it("logs no error where somebody asks for the list too often", async () => {
+  const logged: string[] = [];
+  const log = (level: string) => (message: string) => {
+    logged.push(`${level} ${message}`);
+  };
+  const logger = {
+    debug: log("debug"),
+    info: log("info"),
+    warn: log("warn"),
+    error: log("error"),
+  };
+  const often = {
+    logger,
+    calls: { take: () => Promise.resolve({ allowed: false, retryAfter: 9 }) },
+  };
+  expect(await names(assistant, often)).toEqual([]);
+  expect(logged.filter((line) => !/^(?:debug|info) /u.test(line))).toEqual([]);
+  // What is broken is said as before.
+  const down = { logger, calls: { take: () => Promise.reject(new Error()) } };
+  expect(await names(assistant, down)).toEqual([]);
+  expect(logged).toEqual(["error tools of a person's apps not listed"]);
+});
+
+it("names the action behind a choice only to an assistant that has it", async () => {
+  const withChoice = assistantTools({
+    ...catalog,
+    actions: [
+      action({ name: "list_reasons", label: "List reasons" }),
+      action({
+        name: "find_by_reason",
+        label: "Find by reason",
+        fields: [
+          {
+            name: "reason",
+            type: "choice",
+            required: true,
+            options_from: { action: "list_reasons" },
+          },
+        ],
+      }),
+    ],
+  });
+  const over = { access: { ...access, tools: withChoice } };
+  const said = async () => {
+    const list = await calls(over).list(assistant, "r-1");
+    const schema = list.find(({ name }) => name === "find_by_reason");
+    return JSON.stringify(z.toJSONSchema(schema?.inputSchema ?? z.never()));
+  };
+  expect(await said()).toContain("One of the values list_reasons gives back.");
+  refusals = { list_reasons: "ceiling" };
+  const without = await said();
+  expect(without).toContain("checked when it is used");
+  expect(without).not.toContain("list_reasons");
+});
+
 it("keeps the connector's own tools where nobody can say what is allowed", async () => {
   const down = {
     calls: { take: () => Promise.reject(new Error("database down")) },
@@ -501,6 +571,31 @@ describe("a call", () => {
     await expect(
       (await open("find_order")).run({ number: "1001" }),
     ).rejects.toMatchObject({ code: "assistants.answer_late" });
+  });
+
+  it("records a call whose caller left before the answer, or that broke", async () => {
+    sent = { status: "sending" };
+    const left = new AbortController();
+    const running = (await open("find_order")).run(
+      { number: "1001" },
+      left.signal,
+    );
+    left.abort();
+    await expect(running).rejects.toThrow(/abort/u);
+    expect(rows.at(-1)).toMatchObject({
+      action: "use_assistant_tool",
+      resource: { id: "find_order" },
+      decision: "allow",
+      status: "interrupted",
+    });
+    const broken = await open("purchasing_stock", {
+      reads: { read: () => Promise.reject(new TypeError("a fault of ours")) },
+    });
+    await expect(broken.run({})).rejects.toThrow(TypeError);
+    expect(rows.at(-1)).toMatchObject({
+      resource: { id: "purchasing_stock" },
+      status: "error",
+    });
   });
 
   it("records what refused it", async () => {
