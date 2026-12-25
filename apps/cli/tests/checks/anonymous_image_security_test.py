@@ -8,6 +8,8 @@ import pytest
 import testkit
 from cli_support import resource_prefix
 
+from metrics_book.definition_digest import definition_digest
+from metrics_book.demo_app import add_demo_app
 from metrics_book.dev.images import (
     CoreImages,
     project_build_commands,
@@ -173,6 +175,53 @@ def test_closed_jobs_image_has_no_empty_access_file(
         "-c",
         "from pathlib import Path; "
         "assert not Path('/project/access/anonymous.yml').exists()",
+    )
+
+
+def test_an_open_project_with_a_sending_app_builds_its_jobs_image(
+    sample_project_snapshot: Path,
+    tmp_path: Path,
+    repo_root: Path,
+    image_scope: str,
+    built_core: CoreImages,
+    request: pytest.FixtureRequest,
+) -> None:
+    """The sender's build compares every definition with the checkout's, byte for byte,
+    and access/anonymous.yml is the one file the image does not copy from there."""
+    project = Path(shutil.copytree(sample_project_snapshot, tmp_path / "demo"))
+    add_demo_app(project)
+    command = service_command(
+        project_build_commands(
+            locate(project, core=repo_root),
+            image_scope + "-" + uuid4().hex,
+            built_core,
+            {"anfra": "unused", "cerbos": "unused"},
+        ),
+        "jobs",
+    )
+    # As above, without dbt, so what is expected is counted again without it.
+    (project / "transform/dbt_project.yml").unlink()
+    given = "SYNC_DEFINITION_DIGEST="
+    assert sum(part.startswith(given) for part in command) == 1
+    command = [
+        given + definition_digest(project) if part.startswith(given) else part
+        for part in command
+    ]
+
+    run(command, project)
+
+    image = tag_of(command)
+    request.addfinalizer(lambda: run(["docker", "image", "rm", image], project))
+    checked = (project / "access/anonymous.yml").read_bytes()
+    run_image(
+        project,
+        image,
+        "python",
+        "-c",
+        "from pathlib import Path; "
+        "path = Path('/project/access/anonymous.yml'); "
+        f"assert path.read_bytes() == {checked!r}; "
+        "found = path.stat(); assert (found.st_uid, found.st_mode & 0o022) == (0, 0)",
     )
 
 

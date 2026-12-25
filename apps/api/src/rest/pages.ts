@@ -132,6 +132,19 @@ const shellProjectApp = z.object({
       /** Present where it starts from no object, so it takes no key. */
       starts_from: z.literal("nothing").optional(),
       to: z.string().optional(),
+      /**
+       * Its dates and its numbers with a unit, so that the dialog which asks before
+       * a press writes 245 DKK and 22 Jan 2027. Absent where it has neither.
+       */
+      fields: z
+        .array(
+          z.object({
+            name: z.string(),
+            type: z.enum(["number", "date"]),
+            unit: z.string().optional(),
+          }),
+        )
+        .optional(),
     }),
   ),
   /** The record types and addresses the app's file lists, and those of its pages this person may open. */

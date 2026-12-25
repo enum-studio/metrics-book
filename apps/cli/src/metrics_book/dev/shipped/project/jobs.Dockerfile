@@ -255,11 +255,12 @@ COPY --chown=1000:1000 secrets /project/secrets
 ARG ANONYMOUS_ACCESS
 # The runner reads the same project format: no search provider requires this
 # checked file. A closed project's image has no file, including an empty one.
-COPY --chown=1000:1000 <<EOF /project/access/anonymous.yml
-${ANONYMOUS_ACCESS}
-EOF
-
-RUN if [ -z "$ANONYMOUS_ACCESS" ]; then rm /project/access/anonymous.yml; fi
+# Byte for byte as checked: a heredoc adds a line, and the definition digest refuses it.
+RUN set -e; \
+  rm -f /project/access/anonymous.yml; \
+  if [ -n "$ANONYMOUS_ACCESS" ]; then \
+    printf '%s' "$ANONYMOUS_ACCESS" > /project/access/anonymous.yml; \
+  fi
 USER 0:0
 RUN chown -R 0:0 /project/access && chmod -R go-w /project/access
 USER 1000:1000

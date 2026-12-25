@@ -68021,6 +68021,26 @@
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "fields": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "type": {
+                                        "enum": ["number", "date"],
+                                        "type": "string"
+                                      },
+                                      "unit": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["name", "type"],
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
                                 "label": {
                                   "type": "string"
                                 },

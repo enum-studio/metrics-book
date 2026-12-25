@@ -688,14 +688,33 @@ it("tells the shell the app an action is sent to, so its dialog can name it", ()
     contract: "1",
     screens: {},
     permissions: {},
-    actions: ["approve_order", "add_note"],
+    actions: ["approve_order", "add_note", "send_order"],
   };
   const shown = shellApp(
     { app, held: [] },
     { id: "p-1", attributes: {} } as unknown as Principal,
     new Set(),
-    new Map<string, { label: string; target?: object }>([
+    new Map<
+      string,
+      { label: string; target?: object; fields?: CatalogAction["fields"] }
+    >([
       ["approve_order", approve],
+      [
+        "send_order",
+        {
+          label: "Send order",
+          target: { app: "purchasing", label: "Purchasing" },
+          fields: [
+            { name: "supplier", type: "text" },
+            { name: "wanted_by", type: "date" },
+            {
+              name: "amount",
+              type: "number",
+              unit: "DKK",
+            },
+          ],
+        },
+      ],
       [
         "add_note",
         { label: "Add a note", target: { records: "product_note" } },
@@ -707,6 +726,16 @@ it("tells the shell the app an action is sent to, so its dialog can name it", ()
   expect(shown.actions).toEqual([
     { name: "approve_order", label: "Approve order", to: "Purchasing" },
     { name: "add_note", label: "Add a note" },
+    // And what a date and an amount need to be written out. A text needs nothing.
+    {
+      name: "send_order",
+      label: "Send order",
+      to: "Purchasing",
+      fields: [
+        { name: "wanted_by", type: "date" },
+        { name: "amount", type: "number", unit: "DKK" },
+      ],
+    },
   ]);
 });
 

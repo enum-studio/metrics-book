@@ -13,6 +13,7 @@ from typing import Final
 import yaml
 
 from metrics_book.assets import ASSETS
+from metrics_book.init.compose import project_compose
 
 SOURCE: Final = ASSETS / "demo_app"
 APP: Final = "app_starter"
@@ -64,11 +65,16 @@ def add_demo_app(root: Path) -> None:
     """Writes the app into a demo's project, as stack/dev/demo_stack.py makes one."""
     shell = root / "shell.yml"
     text = with_demo_app(shell.read_text())
+    name = yaml.safe_load((root / "stack.yml").read_text())["name"]
     for relative, content in demo_app_files().items():
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
     shell.write_text(text)
+    # As mb apps new writes it: with what jobs needs to send an action.
+    (root / "compose.yml").write_text(
+        project_compose(name, connection_actions_enabled=True)
+    )
     # An open demo's project names no other secret, so its list is empty before.
     secrets = root / SECRETS
     head = secrets.read_text().rstrip().removesuffix("[]")

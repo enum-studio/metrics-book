@@ -17,7 +17,10 @@ const root = document.documentElement;
 /** `unseen`: the screen below already shows it, so the line is only read out. */
 function tell(text: string, unseen = false) {
   status.classList.toggle("unseen", unseen);
+  status.classList.toggle("mb-notice", text !== "" && !unseen);
   status.textContent = text;
+  // On a phone the button is at the bottom and the line above the first field.
+  if (text && !unseen) status.scrollIntoView({ block: "nearest" });
 }
 /** The actions of the project that call this app's two operations. */
 const RECEIVE = "app_starter_receive_order";
@@ -258,15 +261,18 @@ const receive = (order: Shown) => (button: HTMLButtonElement) =>
       `It is not known yet whether ${order.id} is received. Look under Sent in Metrics Book before you try again.`,
   });
 /** What is true of a send that failed, from the order as it was read after. */
-function notSent({ id, supplier }: Shown) {
+function notSent({ id, supplier, problem }: Shown) {
   if (read?.id !== id)
     return `It is not known whether ${id} was sent. Look at the order.`;
   if (read.sending) return `${id} is being sent right now.`;
   if (read.unsure)
     return `It is not certain whether ${supplier.name} got ${id}.`;
-  return read.state === "draft"
+  if (read.state !== "draft") return `${id} is sent already.`;
+  // The supplier's reason is on the order, below. Without a new one the send never
+  // came that far, and Metrics Book tells the person why, not this app.
+  return read.problem && read.problem !== problem
     ? `${id} was not sent.`
-    : `${id} is sent already.`;
+    : `${id} was not sent. Your draft is saved, so you can send it again.${guest ? "" : " Sent in Metrics Book says why it failed."}`;
 }
 const send = (order: Shown, button: HTMLButtonElement) =>
   // What the person reads and confirms. The server checks it against the draft.
