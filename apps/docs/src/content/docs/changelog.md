@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **The api gets two minutes to start** before it counts as unhealthy, up from 30 seconds, so a slow machine or a long migration no longer ends a deploy that would have worked. A project that keeps its own copy of `compose.yml` gets this only by taking the value over: set `start_period: 120s` in the `healthcheck` of `api`.
 
 ## 0.6.0 (2026-12-25)
 

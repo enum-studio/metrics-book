@@ -225,7 +225,7 @@ prep exec jobs with_secrets.sh jobs -- mbr run chain --trigger deploy
 Expect `serve_init` to finish with exit 0, api and anfra to become healthy, and jobs to stay running.
 `serve_init` is a one-shot container; `Exited (0)` is success.
 Anfra waits for it to succeed.
-If the command says api is unhealthy, look again before you change anything: a slow machine or a large migration can outlast the wait, and api then becomes healthy by itself.
+If the command says api is unhealthy, or stops because it was not ready in time, look again before you change anything: a slow machine or a large migration can outlast the wait, and api then becomes healthy by itself.
 Run `prep ps --all` after a minute. If api is still not healthy, or keeps restarting, `prep logs api` says why.
 The entrypoint supplies secrets to this new process, including under sops; a plain `exec jobs mbr` would miss them.
 Under sops or Infisical, a plain `docker compose exec` in api or jobs can see the container's `configuration-only` placeholder while the main process has the real value, so use `with_secrets.sh`.
