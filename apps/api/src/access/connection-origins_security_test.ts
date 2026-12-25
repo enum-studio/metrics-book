@@ -56,6 +56,9 @@ it.each(shared)("finds the origins the sender finds: $name", (each) => {
       ),
     );
   if ("origins" in each) expect(find()).toEqual(each.origins);
+  // The sender names this one by its code, and the api says it in words.
+  else if (each.refused === "connection_token_url")
+    expect(find).toThrow("is on the host of its token address");
   else expect(find).toThrow(each.refused);
 });
 

@@ -50,7 +50,12 @@ type Options = {
   off?: string[];
   /** Page paths and app resources Cerbos refuses. */
   refused?: string[];
-  actions?: { name: string; roles: string[]; target: object }[];
+  actions?: {
+    name: string;
+    roles: string[];
+    target: object;
+    fields: object[];
+  }[];
   /** Whether the person has sent something before; asking is a failure without it. */
   sent?: boolean;
 };
@@ -264,11 +269,17 @@ it("serves no front screen of a section that is off, nor one it needs", async ()
 });
 
 it("says that a person has a list of what they sent where they may send or have sent", async () => {
-  const note = { name: "note", roles: ["viewer"], target: { records: "note" } };
+  const note = {
+    name: "note",
+    roles: ["viewer"],
+    target: { records: "note" },
+    fields: [],
+  };
   const task = {
     name: "task",
     roles: ["viewer"],
     target: { connection: "crm", operation: "create_task" },
+    fields: [],
   };
   const has = async (options: Options, who?: Principal) =>
     (await read(options, who)).sends === true;

@@ -49,6 +49,7 @@ const staleMenu = (): {
   } & Record<string, unknown>;
   pages: Page[];
   goals: unknown[];
+  actions: unknown[];
 } => ({
   shell: {
     groups: [
@@ -84,6 +85,7 @@ const staleMenu = (): {
     page("sales/overview/by-country", { parent: "sales/overview" }),
     page("guides/access", { kind: "guide" }),
   ],
+  actions: [],
   goals: [],
 });
 
