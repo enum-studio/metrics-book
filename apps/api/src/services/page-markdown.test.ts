@@ -111,7 +111,8 @@ import { createPageMarkdown } from "./page-markdown.js";
 import { metricAnswer } from "./catalog-shapes.js";
 import type { PageAnswer } from "./pages.js";
 import type { Principal } from "../access/principal.js";
-import { measuresApart, type QueryInput, type QueryAnswer } from "./query.js";
+import type { QueryInput, QueryAnswer } from "./query.js";
+import { MeasuresApart } from "./apart-answer.js";
 import type { RecordAnswer } from "./records.js";
 import type { MetricEdges } from "./catalog.js";
 import type { PageRead, PageReadOptions } from "./page-read.js";
@@ -2788,7 +2789,9 @@ it("joins a table one query would answer wrong, sorted by a metric and longer th
     dataset: "second",
     aql: "",
   });
-  const asked: { page_size: number | undefined; sorted: boolean }[] = [];
+  const asked: (number | undefined)[] = [];
+  const part = (aql: string, measure: string) =>
+    aql.replace(/measures \{.*/u, `measures { ${measure} } }`);
   dependencies.queries.queryDataset = (_as, { aql, page_size }) => {
     const measures = [
       ...aql.matchAll(/(column_\d): (net_sales|gross_sales)/gu),
@@ -2796,9 +2799,13 @@ it("joins a table one query would answer wrong, sorted by a metric and longer th
     const [spend, sales] = measures;
     if (spend && sales)
       return Promise.reject(
-        measuresApart([[sales.text], [spend.text]], {}, aql, "Why.", [[]]),
+        // As measuresApart writes them (lost-totals.test.ts): without the sort.
+        new MeasuresApart("Not together.", {}, [
+          { aql: part(aql, sales.text), places: [1] },
+          { aql: part(aql, spend.text), places: [0], repeats: [] },
+        ]),
       );
-    asked.push({ page_size, sorted: aql.includes("sorts") });
+    asked.push(page_size);
     const records = partners.map((partner, at) => [
       partner,
       spend?.metric === "net_sales" ? "9" : String(at),
@@ -2826,9 +2833,10 @@ it("joins a table one query would answer wrong, sorted by a metric and longer th
             table: {
               rows: "partners.id",
               dataset: "second",
-              columns: [ref, { dataset: "sales", metric: "gross_sales" }].map(
-                (column) => ({ ...column, dataset: "second" }),
-              ),
+              columns: [
+                { dataset: "second", metric: "net_sales" },
+                { dataset: "second", metric: "gross_sales" },
+              ],
               sort: "gross_sales",
               direction: "desc",
             },
@@ -2837,10 +2845,7 @@ it("joins a table one query would answer wrong, sorted by a metric and longer th
       },
     ],
   });
-  expect(asked).toEqual([
-    { page_size: 1000, sorted: false },
-    { page_size: 1000, sorted: false },
-  ]);
+  expect(asked).toEqual([1000, 1000]);
   const shown = [...text.matchAll(/\| (p-\d+) \| 9 \| (\d+) \|/gu)];
   expect(shown.map(([, partner]) => partner)).toEqual(
     partners.slice(70).reverse(),
