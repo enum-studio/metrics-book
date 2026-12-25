@@ -215,9 +215,10 @@ def lane_environment(
                     name for name in BUILD if name not in core or name in secrets
                 )
                 if project is not None:
-                    names.update(
-                        warehouse_build_names(project.stack.warehouse) & secrets
-                    )
+                    if lane == "build":
+                        names.update(
+                            warehouse_build_names(project.stack.warehouse) & secrets
+                        )
                     names.update(
                         child_environment(
                             project.stack.warehouse, "dlt_pipeline", secrets
@@ -230,8 +231,9 @@ def lane_environment(
                         if name.startswith(("SOURCES__", "DBT_ENV_SECRET_"))
                     )
                 else:
-                    # It loads, so it needs the warehouse. Of the other secrets it
-                    # holds the feeds' own.
+                    # It loads and does no more, so of the warehouse's logins it has the
+                    # one its load child gets: none that seals, prunes or reads for
+                    # others. Of the other secrets it holds the feeds' own.
                     names -= BUILD_SECRETS - {"DATABASE_URL"}
                     if project is not None:
                         names.update(

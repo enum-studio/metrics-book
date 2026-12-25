@@ -7849,7 +7849,7 @@ The jobs supervisor, the container's starting environment and a
 Trusted project `jobs/*.py` modules run inside the build worker or a one-off
 `mbr run` and can use its login to call freeze or prune, unlike dbt and dlt steps.
 See the trusted in-process jobs note in [B4](#b4-jobs-serve_init-and-postgres-data).
-The sync worker, action worker, observer and scheduler lane lists exclude it. Child steps
+The sync worker, action worker, feeds worker, observer and scheduler lane lists exclude it. Child steps
 build their own environment from the project and warehouse child allow lists,
 which exclude it even when the build worker holds it. `pg_hba.conf` gives the
 publisher a line of its own. Publish seals the
@@ -16314,8 +16314,9 @@ here wrote. The app is as little trusted as above.
   checked one dialled, for each page again, no redirect and no proxy. An app on a
   developer's machine is not called.
 - **The credential.** `SOURCES__<APP>__TOKEN`, one for each app and apart from every signing
-  key. The feeds worker holds the apps' own and no other source's secret. The child that
-  loads the rows gets none.
+  key. The feeds worker holds the apps' own and no other source's secret. Of the
+  warehouse's logins it holds the one its load uses, and none that publishes, prunes or
+  reads for others. The child that loads the rows gets none of the apps' credentials.
 - **What comes back.** At most 5 MiB decoded and 30 seconds a page; 2,000 pages, 1,000,000
   rows and 5 minutes an app. The worker parses the JSON and compares each value with the
   declared type, without changing it to fit. One wrong value, or a limit reached, fails that
