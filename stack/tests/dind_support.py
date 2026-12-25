@@ -1,11 +1,14 @@
 """A Docker daemon of a test's own (docker:dind), with a store of its own."""
 
+import subprocess
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from uuid import uuid4
 
 from testkit.postgres import container_name
+
+from metrics_book.dev.test_resources import owned_arguments
 
 # Privileged, as Docker in Docker needs, and limited in processes; it runs
 # nothing but what the test starts in it.
@@ -16,6 +19,19 @@ DIND = (
 WAIT_SECONDS = 90
 
 Docker = Callable[..., str]
+
+
+def run_docker(*args: str) -> str:
+    """One docker command. A failed one is an AssertionError, which `wait` retries."""
+    result = subprocess.run(
+        ["docker", *owned_arguments(args)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=90,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
 
 
 class Daemon:

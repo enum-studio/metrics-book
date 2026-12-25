@@ -1,6 +1,14 @@
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from dind_support import run_docker
+
+
+@pytest.fixture(name="docker")
+def docker_command(docker_engine: None) -> Callable[..., str]:
+    return run_docker
+
 
 HERE = Path(__file__).parent
 
