@@ -79,7 +79,7 @@ In this order:
    Where Cloudflare challenges them, let two callers through: the sender's `POST` to
    `/metrics-book/operations/send_order` at the app's host, and the app's reads of the demo's public keys at the demo's host.
 2. **Setting.** Put the app's origin in `DEMO_APP_ORIGIN`, from a checkout of the release with its tag.
-3. **Try.** The first time, and after a change to these scripts, run `stack/dev/demo.sh try 0.5.40` with the setting: the
+3. **Try.** The first time, and after a change to these scripts, run `stack/dev/demo.sh try 0.6.0` with the setting: the
    same stack and checks, never live. It needs no edge, so it can run on another host. `press` works on the live stack
    alone. Then `retire` it. Before there is a release, a full commit of this checkout in place of the version builds mb, the
    core's images and the app from that commit. `deploy` takes a release alone, and `switch` refuses a stack built from a
@@ -89,7 +89,7 @@ In this order:
 4. **Deploy.** It stops before the switch if the sender is not up, and says why.
 
    ```bash
-   DEMO_APP_ORIGIN=https://orders.example.com stack/dev/demo.sh deploy 0.5.40
+   DEMO_APP_ORIGIN=https://orders.example.com stack/dev/demo.sh deploy 0.6.0
    ```
 
 5. **Check.** Ask the live stack what a visitor gets:
