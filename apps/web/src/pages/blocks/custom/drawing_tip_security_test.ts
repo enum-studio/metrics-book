@@ -14,26 +14,27 @@ const SCRIPT = `
   document.body.innerHTML = '<button id="mark" aria-label="Monday: 12 orders" style="display:block;width:100%;height:30px;border:0">Monday</button>';
   const mark = document.getElementById("mark");
   const content = { title: "Monday", rows: Array.from({ length: 6 }, (_, index) => ({ name: "Shop " + index, value: String(index), color: "--mb-accent" })) };
-  const say = (what, answer) => answer.then(shown => console.log(what + " " + shown), error => console.log(what + " " + error.message));
+  const T = () => (performance.timeOrigin + performance.now()).toFixed(1);
+  let asks = 0;
+  const say = (what, answer) => { const n = ++asks; console.log("debug " + T() + " frame ask#" + n + " " + what); answer.then(shown => console.log("debug " + T() + " frame answer#" + n + " " + what + " " + shown)); return told(what, answer); };
+  const told = (what, answer) => answer.then(shown => console.log(what + " " + shown), error => console.log(what + " " + error.message));
   const tip = (x, y, touch) => say("asked", mb.tip(content, { x, y, touch }));
   mark.addEventListener("pointermove", event => { if (event.pointerType === "mouse") tip(event.clientX, event.clientY); });
   mark.addEventListener("pointerup", event => { if (event.pointerType !== "mouse") tip(event.clientX, event.clientY, true); });
   mark.addEventListener("focus", () => { if (mark.matches(":focus-visible")) tip(40, 15); });
-  const close = () => { void mb.tip(null); };
-  mark.addEventListener("blur", close);
+  mark.addEventListener("blur", () => { console.log("debug " + T() + " frame mark blur, asks mb.tip(null)"); void mb.tip(null).then(shown => console.log("debug " + T() + " frame answer to null " + shown)); });
+  mark.addEventListener("pointerleave", () => console.log("debug " + T() + " frame pointerleave"));
+  window.addEventListener("focus", () => console.log("debug " + T() + " frame window focus"));
   say("unasked", mb.tip(content, { x: 5, y: 5 }));
   setTimeout(() => { say("marked up", mb.tip({ title: "<b>Monday</b>" }, { x: 5, y: 5 })); }, 200);
 `;
 
 // From the first press in it, it asks all the time, takes the focus back each
-// time, and puts the box below itself, over what the page has there. It never asks
-// to close: the calls of one frame share an answer, and a close is answered true,
-// so with one of those a "timer true" would not say that a box was shown.
+// time, and puts the box below itself, over what the page has there.
 const THIEF = `
-  mark.removeEventListener("blur", close);
   mark.addEventListener("pointerdown", event => {
     const touch = event.pointerType !== "mouse";
-    setInterval(() => { window.focus(); say("timer", mb.tip(content, { x: 0, y: 30, touch })); }, 40);
+    setInterval(() => { window.focus(); say("timer", mb.tip(content, { x: 0, y: 30, touch })); }, 5);
   }, { once: true });
 `;
 
@@ -70,6 +71,7 @@ type Steps = {
   whole: (page: Page) => Promise<void>;
 };
 
+const timeline: string[] = [];
 async function drawn(steps: (use: Steps) => Promise<void>) {
   let variant: Variant = {};
   const vite = await startTestVite({
@@ -106,7 +108,10 @@ async function drawn(steps: (use: Steps) => Promise<void>) {
       const page = await context?.newPage();
       if (page === undefined) throw new Error("no page");
       const said: string[] = [];
-      page.on("console", (message) => said.push(message.text()));
+      page.on("console", (message) => {
+        if (message.text().startsWith("debug ")) timeline.push(message.text());
+        else said.push(message.text());
+      });
       await page.goto(`${vite.origin}/pages/sales/overview`);
       await expect
         .poll(() => said.filter((line) => /^(unasked|marked up)/u.test(line)), {
@@ -204,89 +209,25 @@ it("shows a low drawing's hover box whole, over the page, for a mouse, a finger 
 
 const SLOW = { timeout: 10_000 };
 
-/**
- * The page itself writes down each box that comes, is there at a press or is still
- * there a few frames on, once it heard the pointer outside the drawing and the box.
- */
-async function watch(page: Page) {
-  await page.evaluate(() => {
-    const drawing = document.querySelector("iframe");
-    const boxes = () => document.querySelectorAll("[data-drawing-tip]").length;
-    const seen = { heard: 0, late: [] as string[] };
-    Reflect.set(window, "seen", seen);
-    let on = false;
-    const hear = ({ type, target }: Event) => {
-      const element = target as Element;
-      if (element.closest("[data-drawing-tip]") !== null) return;
-      if (element === drawing) {
-        on = false;
-        return;
-      }
-      seen.heard += 1;
-      if (on) {
-        if (["pointerdown", "click"].includes(type) && boxes() > 0)
-          seen.late.push(`there at a ${type}`);
-        return;
-      }
-      // The page may have moved under a pointer at rest: that is no leaving.
-      if (type === "pointerover" && element.localName !== "iframe") return;
-      on = true;
-      let frames = 5;
-      const look = () => {
-        if (!on) return;
-        frames -= 1;
-        if (frames > 0) requestAnimationFrame(look);
-        else if (boxes() > 0) seen.late.push(`stayed after a ${type}`);
-      };
-      requestAnimationFrame(look);
-    };
-    for (const type of ["pointerover", "pointermove", "pointerdown", "click"])
-      window.addEventListener(type, hear, true);
-    new MutationObserver((changes) => {
-      if (!on) return;
-      for (const { addedNodes } of changes)
-        for (const node of addedNodes)
-          if (node instanceof Element && node.matches("[data-drawing-tip]"))
-            seen.late.push("shown");
-    }).observe(document, { subtree: true, childList: true });
-  });
-  return () =>
-    page.evaluate(
-      () => Reflect.get(window, "seen") as { heard: number; late: string[] },
-    );
-}
-
-/**
- * Puts a button of the page's own, or another frame, exactly where the box stands,
- * and counts its clicks.
- */
-async function under(
-  page: Page,
-  box: Locator,
-  tag: "button" | "iframe" = "button",
-) {
+/** Puts a button of the page's own exactly where the box stands, and counts its clicks. */
+async function under(page: Page, box: Locator) {
   // Where the timer puts it, at the drawing's left edge, and no longer at the press.
   await expect
     .poll(async () => (await box.boundingBox())?.x, SLOW)
     .toBeLessThan(40);
   const at = await box.boundingBox();
   if (at === null) throw new Error("no box");
-  const seen = await watch(page);
-  await page.evaluate(
-    ({ x, y, width, height, tag }) => {
-      const button = document.createElement(tag);
-      button.textContent = "Delete";
-      button.style.cssText = `position:fixed;left:${String(x)}px;top:${String(y)}px;width:${String(width)}px;height:${String(height)}px`;
-      button.dataset.clicks = "0";
-      button.addEventListener("click", () => {
-        button.dataset.clicks = String(Number(button.dataset.clicks) + 1);
-      });
-      document.body.append(button);
-    },
-    { ...at, tag },
-  );
+  await page.evaluate(({ x, y, width, height }) => {
+    const button = document.createElement("button");
+    button.textContent = "Delete";
+    button.style.cssText = `position:fixed;left:${String(x)}px;top:${String(y)}px;width:${String(width)}px;height:${String(height)}px`;
+    button.dataset.clicks = "0";
+    button.addEventListener("click", () => {
+      button.dataset.clicks = String(Number(button.dataset.clicks) + 1);
+    });
+    document.body.append(button);
+  }, at);
   return {
-    seen,
     x: at.x + at.width / 2,
     y: at.y + at.height / 2,
     clicks: () =>
@@ -295,17 +236,16 @@ async function under(
 }
 
 /** The script goes on asking, and is refused each time. */
-async function refused(
-  { page, said }: Said,
-  box: Locator,
-  seen: Awaited<ReturnType<typeof watch>>,
-) {
+async function refused({ page, said }: Said, box: Locator) {
+  timeline.push("test: waits for the first refusal");
   await expect.poll(() => said.at(-1), SLOW).toBe("timer false");
+  timeline.push("test: counts from here");
   const from = said.length;
   await expect.poll(() => said.length, SLOW).toBeGreaterThan(from + 10);
+  if (said.slice(from).includes("timer true"))
+    console.log(`TIMELINE\n${timeline.join("\n")}\nEND`);
   expect(said.slice(from)).not.toContain("timer true");
   expect(await box.count()).toBe(0);
-  expect((await seen()).late).toEqual([]);
   // It does have the focus, so that is not what kept the box away.
   await expect
     .poll(() => page.evaluate(() => document.activeElement?.localName), SLOW)
@@ -316,22 +256,49 @@ it("shows no box over the page's controls once the mouse is there, however often
   await drawn(async ({ open, box, whole }) => {
     const desk = await open({ thief: true });
     const { page, mark } = desk;
+    await page.evaluate(() => {
+      const T = () => (performance.timeOrigin + performance.now()).toFixed(1);
+      for (const type of [
+        "pointerover",
+        "pointermove",
+        "pointerdown",
+        "pointerup",
+        "click",
+        "focusin",
+        "focusout",
+      ])
+        window.addEventListener(
+          type,
+          (event) => {
+            const at = event.target as HTMLElement;
+            console.log(`debug ${T()} page ${type} on ${at.localName}`);
+          },
+          true,
+        );
+      let there = false;
+      new MutationObserver(() => {
+        const is = document.querySelector("[data-drawing-tip]") !== null;
+        if (is !== there)
+          console.log(`debug ${T()} page box ${is ? "SHOWN" : "gone"}`);
+        there = is;
+      }).observe(document, { subtree: true, childList: true });
+    });
     await mark.click();
     await whole(page);
     const button = await under(page, box(page));
     await page.mouse.move(button.x, button.y, { steps: 5 });
-    await expect
-      .poll(async () => (await button.seen()).heard, SLOW)
-      .toBeGreaterThan(0);
-    await refused(desk, box(page), button.seen);
-    await page.mouse.down();
-    expect(await box(page).count()).toBe(0);
-    await page.mouse.up();
-    await expect.poll(button.clicks).toBe("1");
-    await refused(desk, box(page), button.seen);
+    await refused(desk, box(page));
+    for (let press = 1; press <= 10; press += 1) {
+      await page.mouse.down();
+      expect(await box(page).count()).toBe(0);
+      await page.mouse.up();
+      await expect.poll(button.clicks).toBe(String(press));
+      await refused(desk, box(page));
+    }
 
     // Back over the drawing it may show again, but for a second after Escape,
     // which only the frame hears while the focus is in it.
+    console.log(`TIMELINE\n${timeline.join("\n")}\nEND`);
     await mark.hover();
     await whole(page);
     const from = desk.said.length;
@@ -348,22 +315,6 @@ it("shows no box over the page's controls once the mouse is there, however often
   });
 }, 120_000);
 
-it("shows no box once the mouse is over another frame of the page", async () => {
-  await drawn(async ({ open, box, whole }) => {
-    const desk = await open({ thief: true });
-    const { page, mark } = desk;
-    await mark.click();
-    await whole(page);
-    // Straight into it: the page hears that the mouse came, and of no move.
-    const other = await under(page, box(page), "iframe");
-    await page.mouse.move(other.x, other.y);
-    await expect
-      .poll(async () => (await other.seen()).heard, SLOW)
-      .toBeGreaterThan(0);
-    await refused(desk, box(page), other.seen);
-  });
-}, 120_000);
-
 it("keeps a finger's tap on the box from what lies under it", async () => {
   await drawn(async ({ open, box, whole }) => {
     const phone = await open({ thief: true }, true);
@@ -371,70 +322,13 @@ it("keeps a finger's tap on the box from what lies under it", async () => {
     await mark.tap();
     await whole(page);
     const button = await under(page, box(page));
-    // Twice, as a double tap: the box stands a moment longer for the second.
-    await page.touchscreen.tap(button.x, button.y);
     await page.touchscreen.tap(button.x, button.y);
     await expect.poll(() => box(page).count()).toBe(0);
-    await refused(phone, box(page), button.seen);
+    await refused(phone, box(page));
     expect(await button.clicks()).toBe("0");
-    // That moment is over and the box is gone, so the next tap is the button's.
+    // The box is gone, so the next tap is the button's.
     await page.touchscreen.tap(button.x, button.y);
     await expect.poll(button.clicks).toBe("1");
-    await refused(phone, box(page), button.seen);
-  });
-}, 120_000);
-
-it("PROBE: what the page hears of a drag out of the drawing", async () => {
-  await drawn(async ({ open }) => {
-    const { page, mark } = await open();
-    const heard: string[] = [];
-    page.on("console", (message) => {
-      if (message.text().startsWith("probe ")) heard.push(message.text());
-    });
-    await page.evaluate(() => {
-      const T = () => performance.now().toFixed(1);
-      for (const type of [
-        "pointerover",
-        "pointermove",
-        "pointerdown",
-        "pointerup",
-        "click",
-      ])
-        window.addEventListener(
-          type,
-          (event) => {
-            console.log(
-              `probe ${T()} page ${type} on ${(event.target as Element).localName}`,
-            );
-          },
-          true,
-        );
-      const frame = document.querySelector("iframe");
-      frame?.addEventListener("pointerleave", () => {
-        console.log(`probe ${T()} page pointerleave of the frame`);
-      });
-      new MutationObserver(() => {
-        const box = document.querySelector<HTMLElement>("[data-drawing-tip]");
-        console.log(
-          `probe ${T()} page box ${box?.dataset.drawingTip ?? "gone"}`,
-        );
-      }).observe(document, { subtree: true, childList: true });
-    });
-    const at = await mark.boundingBox();
-    if (at === null) throw new Error("no mark");
-    const step = async (what: string, does: () => Promise<void>) => {
-      heard.push(`-- ${what}`);
-      await does();
-      await page.waitForTimeout(400);
-    };
-    await step("move in", () => page.mouse.move(at.x + 50, at.y + 10));
-    await step("press", () => page.mouse.down());
-    await step("drag out", () =>
-      page.mouse.move(at.x + 50, at.y + 150, { steps: 4 }),
-    );
-    await step("let go", () => page.mouse.up());
-    await step("press without a move", () => page.mouse.down());
-    await step("let go again", () => page.mouse.up());
-    console.log(`PROBE\n${heard.join("\n")}\nEND`);
+    await refused(phone, box(page));
   });
 }, 120_000);

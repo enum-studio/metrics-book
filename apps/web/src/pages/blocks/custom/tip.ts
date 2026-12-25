@@ -140,16 +140,14 @@ export function tipReader(
   let out = false;
   /** When the reader was last on the page: a press told late counts for nothing. */
   let since = Number.NEGATIVE_INFINITY;
-  /** When the pointer was last over the page: an earlier press leaves it there. */
-  let over = Number.NEGATIVE_INFINITY;
   let quiet = Number.NEGATIVE_INFINITY;
   let pointing = false;
   return {
-    /** The pointer on the page: over the drawing's frame, its box, another frame, or elsewhere. */
+    /** The pointer on the page: over the drawing's frame, on its box, or elsewhere. */
     pointer: (
       { type, pointerType }: Pick<PointerEvent, "type" | "pointerType">,
       at: number,
-      place: "drawing" | "box" | "frame" | "page",
+      place: "drawing" | "box" | "page",
     ) => {
       if (place === "drawing") {
         if (pointerType === "touch") return;
@@ -158,12 +156,11 @@ export function tipReader(
         return;
       }
       pointing = false;
-      over = at;
-      // The page may have moved under a pointer at rest, as when Tab scrolls it.
-      // Another frame tells of nothing after this, so there it counts as a move.
-      if (type === "pointerover" && place !== "frame") return;
+      // The page moved under a pointer at rest, as when Tab scrolls it.
+      if (type === "pointerover") return;
       since = at;
       if (out) return;
+      out = true;
       // A tap on the box closes it once it is over (DrawingTip): closed now, the
       // click would land on what lies under it.
       if (place !== "box" || type !== "pointerdown") close();
@@ -177,9 +174,8 @@ export function tipReader(
       }
       if (at < since) return;
       out = false;
-      if (what === "mouse") {
-        if (at >= over) pointing = true;
-      } else if (what === "touch" || what === "pen") pointing = false;
+      if (what === "mouse") pointing = true;
+      else if (what === "touch" || what === "pen") pointing = false;
     },
     in: () => !out && now() >= quiet,
     pointing: () => pointing,

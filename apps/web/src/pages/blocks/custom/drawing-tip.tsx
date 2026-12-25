@@ -17,8 +17,6 @@ const FINGER = 28;
 const EDGE = 8;
 /** The longest a press on the box keeps it: past this a browser makes no tap of it. */
 const HELD_MS = 1000;
-/** How long after its click the box takes another: the second of a double click. */
-const AGAIN_MS = 0;
 
 const between = (value: number, least: number, most: number) =>
   Math.max(least, Math.min(value, most));
@@ -69,9 +67,9 @@ const inWindow = (at: DOMRect) =>
  * and nothing else: the page draws them as its own tooltip, takes no focus for
  * them, and closes the box once the reader has left the drawing. A mouse over the
  * drawing passes through the box. A box shown for a finger or the keyboard takes
- * the tap on it, and a double one, and closes, so neither reaches what it covers.
- * It holds its own state, as a pointer moving over a drawing asks for a new box each
- * frame and nothing around it changes.
+ * the tap on it and closes, so that tap does not reach what it covers. It holds its
+ * own state, as a pointer moving over a drawing asks for a new box each frame and
+ * nothing around it changes.
  *
  * A screen reader hears nothing here: the mark in the drawing has its own label.
  */
@@ -173,8 +171,7 @@ export function DrawingTip({
       childList: true,
     });
     check();
-    // A press on the box is over a moment after its click, which goes no further:
-    // the second click of a double one would land on what the box covers.
+    // A press on the box is over with its click, which goes no further.
     const box = panel.current;
     let over: number | undefined;
     const release = () => {
@@ -182,17 +179,14 @@ export function DrawingTip({
       held.current = false;
       close();
     };
-    const holdFor = (ms: number) => {
+    const hold = () => {
       window.clearTimeout(over);
       held.current = true;
-      over = window.setTimeout(release, ms);
-    };
-    const hold = () => {
-      holdFor(HELD_MS);
+      over = window.setTimeout(release, HELD_MS);
     };
     const tapped = (event: Event) => {
       event.stopPropagation();
-      holdFor(AGAIN_MS);
+      release();
     };
     box?.addEventListener("pointerdown", hold);
     box?.addEventListener("pointercancel", release);

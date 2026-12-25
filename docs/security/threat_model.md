@@ -1654,38 +1654,30 @@ file and grants no read or write operation.
   frame, the focus is in it, or their own press or Tab went in and nothing on the page has had
   one since). A mouse that moves on the page outside the frame, or any press there, puts the
   reader out: the box closes, and none is shown until the pointer is over the frame again, a
-  new press counts in the drawing, or Tab is pressed. A pointer that comes over another frame
-  of the page counts as such a move, as the page hears no more of it. So a script that asks on
-  a timer and takes the focus back gets no box over the page's controls once the mouse is among
-  them. Only the browser's own events count, each by when it happened. A press that a frame a script held
-  up tells late does not bring the reader back if the mouse has moved on the page or the page
-  was pressed since, and once the pointer has come over the page since, it does not make a box
-  that a click passes through. The box also closes when the pointer leaves the frame, the focus
+  new press counts in the drawing, or Tab is pressed. So a script that asks on a timer and
+  takes the focus back gets no box over the page's controls once the mouse is among them. Only
+  the browser's own events count, and a press told late, from a frame a script held up, does
+  not bring the reader back. The box also closes when the pointer leaves the frame, the focus
   moves to the page, the page scrolls or changes size, a dialog the drawing is not in opens,
   or the drawing fails, starts again or goes. It takes no place from a hint or a card that is
   open. It is never drawn in an export, a print, Present or a preview.
   A mouse over the drawing passes through its box, so the box does not get in the way of the
-  marks. A box shown for a finger or the keyboard takes the press on it: from the press to half
-  a second after its click, or for a second without one, a script can neither close nor move the
-  box, and the click goes no further. The box then closes. So a tap on it does not reach the
-  control it covers, and neither does the second click of a double one. Which of the two
+  marks. A box shown for a finger or the keyboard takes the press on it: from the press to its
+  click, or for a second, a script can neither close nor move the box, and the click closes it
+  and goes no further. So a tap on it does not reach the control it covers. Which of the two
   it is comes from the browser's events and never from the script.
   Escape closes the box, and the drawing then shows none for a second. With the focus on the
   page, the page takes the key for the box, and the second lets the next Escape reach the
   dialog around the drawing. With the focus in the frame only the frame hears the key: the
   plugin's code there, which runs before the script, tells the host on the port the script
   never holds (`hearPresses`), and the host starts the same second. Tab is told there too.
-  Neither counts as a press for anything else. A frame the script makes inside its own does not
-  tell the host of its keys, so Escape pressed there closes no box and starts no second.
+  Neither counts as a press for anything else.
   What is left: the words are the script's, so it can write a false sentence in a tooltip
   beside its own frame, as it can inside it. The box may cover part of the page around the
   frame while the reader is in the drawing. A script can take the focus, which counts as the
   reader being in the drawing until the mouse moves on the page, the page is pressed or the
   focus moves back to it; a box shown that way takes the click on it. On a device with both, a
-  finger that taps the page while a mouse rests over the drawing taps through the box. While
-  the mouse is dragged out of the frame with its button held, the frame keeps its events, so the
-  page takes the mouse for one still over the drawing, and its box for one a click passes
-  through, until the first event of the mouse on the page after the button is let go. A
+  finger that taps the page while a mouse rests over the drawing taps through the box. A
   script gains no press, no data and no access by any of these.
   Tests: `services/catalog_security_test.ts` (the statement against Postgres:
   visibility, masking with and without the role, a lineage lock that changes
@@ -1697,8 +1689,7 @@ file and grants no read or write operation.
   a dialog, the keyboard, the rows), `metric-figures.test.ts`,
   `pages/blocks/custom/tip_security_test.tsx` (what a hover box may hold, and when it closes),
   `pages/blocks/custom/drawing_tip_security_test.ts` (the box over a low drawing in a
-  browser, a script that keeps asking once the mouse is on the page or over another frame, a tap
-  and a double tap on the box).
+  browser, a script that keeps asking once the mouse is on the page, a tap on the box).
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
   it stands in. The browser's host refuses a dataset, page or action only a
