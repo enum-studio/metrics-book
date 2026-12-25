@@ -129,6 +129,8 @@ def test_dbts_documentation_step_shows_no_line_of_the_key(
         str(tmp_path),
         "--profiles-dir",
         str(tmp_path),
+        "--log-path",
+        str(tmp_path / "logs"),
         environment={**os.environ, **environment},
         check=False,
         timeout=100,
@@ -138,6 +140,7 @@ def test_dbts_documentation_step_shows_no_line_of_the_key(
     assert done.returncode != 0
     assert ("deserialize" if damaged else "invalid_grant") in output, output[-3000:]
     assert_no_key(key, output)
+    assert (tmp_path / "logs/dbt.log").stat().st_size > 0
     for path in tmp_path.rglob("*"):
         if path.is_file():
             assert_no_key(key, path.read_text(errors="replace"))
