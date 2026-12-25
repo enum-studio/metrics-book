@@ -73,6 +73,7 @@ def server():
 if words[0] == 'serve':
     assert words[1] == '--addr' and len(words) == 3
     assert os.environ['ANFRA_QUERY_CACHE_ENABLED'] == '0'
+    assert os.environ['ANFRA_NODE_ENV_ANFRA_WORKERS'] == '1'
     if mode == 'foreign':
         time.sleep(60)
     port = home / 'ports' / words[2]

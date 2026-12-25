@@ -12,7 +12,7 @@
 # digest; the services run the layered images from MB_ANFRA_IMAGE and
 # MB_CERBOS_IMAGE.
 x-base-images:
-  anfra: ghcr.io/holistics/anfra:0.28.0@sha256:88da7d340cbf904f5b84b11896b07b9abd5536ccd5926e31e29855e63d064160
+  anfra: ghcr.io/holistics/anfra:0.30.0@sha256:f9bfebe942040bd64d486aae4a28e17705b7035257e3e4c23400115915503c5e
   cerbos: ghcr.io/cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4
 
 # Every service starts from this and states its exceptions where it is defined.
@@ -347,7 +347,7 @@ services:
     cpu_shares: 2048
     deploy:
       # anfra compiles one query at a time in each process (its anfra-node runs
-      # one worker, 0.28.0), so mb sizing runs one per core of anfra's share (docs/decisions/anfra.md, "One anfra
+      # one worker), so mb sizing runs one per core of anfra's share (docs/decisions/anfra.md, "One anfra
       # process per core"). Each replica has the same image, hardening,
       # networks and mounts, and only the api reaches them.
       replicas: ${MB_HOST_ANFRA_PROCESSES:-1}

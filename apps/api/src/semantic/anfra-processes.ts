@@ -1,8 +1,8 @@
 /**
  * anfra compiles one query at a time in each process: the anfra-node it
- * starts runs one worker (0.28.0, ANFRA_WORKERS=1). So a host runs
- * several anfra processes: replicas of the one anfra service, which Docker's
- * DNS answers with one address each. The api sends each query to the process
+ * starts runs one worker (ANFRA_NODE_ENV_ANFRA_WORKERS=1 in the project's
+ * anfra image). So a host runs several anfra processes: replicas of the one
+ * anfra service, which Docker's DNS answers with one address each. The api sends each query to the process
  * with the fewest of its queries in flight. Only the address changes: the
  * scheme, port, path and the operation allowlist stay ANFRA_URL's
  * (AGENTS.md rule 4), and anfra serving on every interface checks no Host.

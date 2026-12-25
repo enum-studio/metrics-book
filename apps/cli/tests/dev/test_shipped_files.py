@@ -69,10 +69,10 @@ def test_project_anfra_image_serves_the_settings_mb_check_stages(
     assert yaml.safe_load(probe) == yaml.safe_load(CORE_ANFRA_SETTINGS)
 
 
-def test_checks_and_tests_compile_with_the_engine_the_stack_serves_with(
+def test_checks_and_tests_start_anfra_as_the_stack_does(
     repo_root: Path,
 ) -> None:
-    setting = "ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust"
+    settings = "ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust", "ANFRA_NODE_ENV_ANFRA_WORKERS=1"
     for starts_anfra in (
         "stack/project/anfra.Dockerfile",
         "apps/cli/src/metrics_book/anfra_check/container.py",
@@ -81,7 +81,8 @@ def test_checks_and_tests_compile_with_the_engine_the_stack_serves_with(
         "stack/probe/run_probe.py",
         "apps/api/test/anfra-fixture.ts",
     ):
-        assert setting in (repo_root / starts_anfra).read_text(), starts_anfra
+        text = (repo_root / starts_anfra).read_text()
+        assert all(setting in text for setting in settings), starts_anfra
 
 
 def test_anfra_security_pins_use_signed_immutable_sources(repo_root: Path) -> None:

@@ -90,6 +90,7 @@ def test_core_dbt_names_have_a_warehouse_refusal(tmp_path: Path, name: str) -> N
         "ANFRA_QUERY_CACHE_ENABLED",
         "ANFRA_AML_ENGINE",
         "ANFRA_NODE_ENV_ANFRA_AML_ENGINE",
+        "ANFRA_NODE_ENV_ANFRA_WORKERS",
         "ANFRA_NODE_ENV_TMPDIR",
         "PROJECT_ROOT",
         "MB_SECRETS_PROVIDER",

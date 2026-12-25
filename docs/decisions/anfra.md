@@ -1,9 +1,9 @@
-# anfra 0.28.0 on the Parquet hand-off
+# anfra 0.30.0 on the Parquet hand-off
 
-The core pins anfra 0.28.0. The image's multi-platform digest is
-`sha256:88da7d340cbf904f5b84b11896b07b9abd5536ccd5926e31e29855e63d064160`.
-Why 0.28.0, and what it and 0.27.0 change: [upgrade_0_28.md](anfra/upgrade_0_28.md).
-The SDK is at 0.28.0 too.
+The core pins anfra 0.30.0. The image's multi-platform digest is
+`sha256:f9bfebe942040bd64d486aae4a28e17705b7035257e3e4c23400115915503c5e`.
+Why 0.30.0, and what it and 0.29.0 change: [upgrade_0_30.md](anfra/upgrade_0_30.md).
+The SDK is at 0.30.0 too.
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
 ## Comparing the numbers across a pin change, 16 December 2026
@@ -39,7 +39,7 @@ the numbers were compared instead.
 
 anfra compiles in one Node sidecar per process, one compile at a time: three
 compiles at once each take about twice as long (holistics/anfra#199). That
-still holds on 0.28.0, whose anfra-node runs one worker. When this was decided, every `/core.query` compiled in
+still holds on 0.30.0, which the project image starts with one worker. When this was decided, every `/core.query` compiled in
 anfra, even when the api held its SQL. Since 14 December the api sends the SQL
 it compiled and proved
 ([the design](../specs/2026-12-13-run-compiled-sql.md)), so only first
@@ -123,7 +123,7 @@ own for a full one.
 ### One picked value goes to anfra as a condition
 
 23 December 2026. A page sends its filters beside the AQL, in `input.filters`. For a filter there,
-anfra 0.28.0 and 0.29.0 write `LEFT JOIN` all the way to the filtered field. The same filter as
+anfra 0.28.0 to 0.30.0 write `LEFT JOIN` all the way to the filtered field. The same filter as
 `==`, in the AQL or in `input.conditions`, gets `INNER JOIN`. The answers are the same, but with the
 first DuckDB joins and adds up the rows of every other value too, and drops them at the end.
 
@@ -159,9 +159,11 @@ On 15 December 2026 anfra's maintainers advised against running the compiler
 processes ourselves and asked us to wait for the pool. It shipped in 0.28.0,
 with one worker for the anfra-node that anfra starts
 ([upgrade_0_28.md](anfra/upgrade_0_28.md#the-worker-pool-one-worker-as-anfra-sets-it)),
-so each process still compiles one query at a time and the replicas stay. More
-workers take `ANFRA_NODE_ENV_ANFRA_WORKERS`, and each keeps its own copy of the
-program. With more workers, these go:
+so each process still compiles one query at a time and the replicas stay. Since
+0.29.0 anfra's default is half the container's cores, so the project image sets
+`ANFRA_NODE_ENV_ANFRA_WORKERS=1`
+([upgrade_0_30.md](anfra/upgrade_0_30.md#one-worker-now-set-by-the-core)). More
+workers take a higher number there, and each keeps its own copy of the program. With more workers, these go:
 - the replicas in `stack/compose.yml`, `MB_HOST_ANFRA_PROCESSES`, and the split
   of anfra's memory and cores between them in `mb sizing`;
 - `apps/api/src/semantic/anfra-processes.ts` and `anfra-process-count.ts`:
@@ -249,6 +251,11 @@ standard library findings came into trivy's database after the 0.26.0 scan, and
 are fixed in Go 1.26.12 and 1.27.5. The upstream image's Debian base had 9 fixable HIGH findings on 0.26.0
 and has none on 0.28.0. The rule above stands, and it now also waits for a
 build on Go 1.26.12 or 1.27.5 or later.
+
+On 25 December 2026 the pin moved to 0.30.0. Its `go.mod` still names
+`golang.org/x/net` v0.59.0 and Go 1.27.3, and anfra-canal is byte for byte the
+same, so the rule above stands. It now waits for `golang.org/x/net` 0.64.0 or later:
+GO-2026-7051 and GO-2026-7052 are fixed there, and in Go 1.26.12 and 1.27.5.
 
 ## Serve the sidecars from the image
 
@@ -1541,7 +1548,7 @@ What the core does:
 
    A failed check counts by what `anfra status --json` says:
 
-   | `server.state` | What anfra 0.28.0 says it for | Counts | Checks until the stop |
+   | `server.state` | What anfra 0.30.0 says it for | Counts | Checks until the stop |
    | --- | --- | --- | --- |
    | `degraded` | the server answers and a sidecar does not, such as a killed one | 3 | 4, about 20 seconds |
    | anything else, such as `not_running` | the server missed the 500 ms its `/health` gets, or is gone | 1 | 12, about a minute |

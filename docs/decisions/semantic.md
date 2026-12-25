@@ -729,7 +729,7 @@ reaches only such rows, on the metric's joins or on the dataset's, is left
 undecided.
 
 A metric that lists rows by fields of several models never says "no effect".
-anfra 0.28.0 joins those models through whatever model connects them, so a
+anfra 0.30.0 joins those models through whatever model connects them, so a
 filter on that one counts too. The models are counted over the whole metric:
 those one condition compares, as in `where(dates.month == 'a' and orders.channel
 == 'b')`, those a `group` or `unique` names, those beside an aggregate in a
@@ -782,7 +782,7 @@ every pair left settles as `warnings_not_checked` too. The limit holds the api
 for about a tenth of a second, and 64 metrics under 300 filters stay below half
 of it.
 
-How a metric switches its joins, each read as anfra 0.28.0 compiles it
+How a metric switches its joins, each read as anfra 0.30.0 compiles it
 (`query-filter-reach-joins.test.ts`):
 
 - `a.x > b.y`, a join's name in quotes, or `relationship(...)` around either with
@@ -810,7 +810,7 @@ is more than anfra carries: a field that does not reach the metric even so has n
 effect on it, and one that reaches it only so is undecided. A catalog without the
 states, written by an older runner, counts each join as on.
 
-anfra 0.28.0 works the days a filter selects out once per query. Where a dataset
+anfra 0.30.0 works the days a filter selects out once per query. Where a dataset
 has such a join and the metrics of one query are read under more than one set of
 joins, directions or excluded fields, a metric can read days a filter chose for the one beside it (`mayShareDays`). So
 `filter_not_applied` is not said there of a filter that reaches another metric
@@ -1362,7 +1362,7 @@ instead. The rows behind a number are then listed without a count beside the num
 
 **What goes wrong.** Rent is added up over the days a rent is in force. Sales up
 to the last day pick that day. Both look at the days, through different facts.
-Under a filter on one shop, anfra 0.28.0 works out once which days are left, by
+Under a filter on one shop, anfra 0.30.0 works out once which days are left, by
 the first measure's joins, and uses them for both:
 
 | Asked, for one shop | Rent | Sales to date |
@@ -1373,7 +1373,7 @@ the first measure's joins, and uses them for both:
 
 A shop with no sales gets no rent at all. No warning comes with it. Shops counted
 through orders and through ad spend do the same under a date filter alone. anfra
-0.29.0 gives the same wrong answers. It is reported as
+0.28.0 and 0.29.0 give the same wrong answers. It is reported as
 [holistics/anfra#267](https://github.com/holistics/anfra/issues/267), and the rule
 can go once a release with that fix is pinned.
 

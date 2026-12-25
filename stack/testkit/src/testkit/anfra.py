@@ -15,9 +15,12 @@ READY_SECONDS = 60
 # The tool container's CPU limit. mb check reads it to admit a suite by its
 # workers' containers (architecture D13).
 TOOL_CPUS = 1
-# The engine the stack serves with. It loads its library from the temp folder,
-# so that has to allow execution; a project image holds the library instead.
-RUST_ENGINE = ("--env", "ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust")
+# The engine and worker the stack serves with. The engine loads its library from the
+# temp folder, so that has to allow execution; a project image holds it instead.
+ENGINE = (
+    *("--env", "ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust"),
+    *("--env", "ANFRA_NODE_ENV_ANFRA_WORKERS=1"),
+)
 
 
 def remove(name: str) -> None:
@@ -54,7 +57,7 @@ def tool(
         *(("--workdir", str(workdir)) if workdir is not None else ()),
         "--env",
         "HOME=/tmp",
-        *RUST_ENGINE,
+        *ENGINE,
         "--entrypoint",
         "/bin/sh",
         image,
@@ -92,7 +95,7 @@ def server(
         "2",
         "--tmpfs",
         "/home/anfra/.anfra:size=512m,uid=1000,gid=1000,mode=0700,exec",
-        *RUST_ENGINE,
+        *ENGINE,
         *("--env", "ANFRA_NODE_ENV_TMPDIR=/home/anfra/.anfra"),
         "--volume",
         f"{repo}:/repo:ro",

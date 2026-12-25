@@ -33,11 +33,13 @@ import {
   parseStatusResult,
 } from "./parse.js";
 
-// Every operation of anfra 0.28.0's core API, and whether the api passes it.
+// Every operation of anfra 0.30.0's core API, and whether the api passes it.
 // An SDK bump that adds one fails to compile here until it is decided.
 const CORE_OPERATIONS = {
   "/core.cache.clean": false,
   "/core.cache.status": false,
+  "/core.experimental.observability.task.note": false,
+  "/core.experimental.observability.task.start": false,
   "/core.ingest": false,
   "/core.lineage": true,
   "/core.query": true,
@@ -301,7 +303,7 @@ test("the keys anfra 0.27 and 0.28 added never leave the api", async () => {
   expect(received).toEqual([]);
 });
 
-test("anfra 0.28's show digests and node pool never leave the parser", () => {
+test("show digests, the node pool and tracing never leave the parser", () => {
   const answer = recorded("core.show.json") as { object: object };
   const digests = { version: "1", resources: [], files: [] };
   const { object } = parseShowResult(
@@ -311,10 +313,13 @@ test("anfra 0.28's show digests and node pool never leave the parser", () => {
   expect(object).not.toHaveProperty("digests");
   const status = recorded("core.status.json") as {
     server: { sidecars: { node: { pool?: unknown } } };
+    observability?: unknown;
   };
+  expect(status.observability).toMatchObject({ state: "off" });
   expect(status.server.sidecars.node.pool).toBeDefined();
-  const { server } = parseStatusResult(status, "core.status");
-  expect(server.sidecars?.node).toEqual({ health: "ok" });
+  const parsed = parseStatusResult(status, "core.status");
+  expect(parsed.server.sidecars?.node).toEqual({ health: "ok" });
+  expect(parsed).not.toHaveProperty("observability");
 });
 
 test("a language other than AQL is refused before a request leaves", async () => {

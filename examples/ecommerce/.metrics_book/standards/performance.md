@@ -404,7 +404,7 @@ Only after the four layers above are done:
    source of truth. `modeling.md` (An aggregate mart, only when measured) holds
    the rules. It pays when a measured query's run is the cost, a coarser grain
    answers the question, and the fact is large enough that the scan shows in the
-   timing. Today no aggregate is added: the pinned anfra, 0.28.0, does not
+   timing. Today no aggregate is added: the pinned anfra, 0.30.0, does not
    route to a `PreAggregate`, so the aggregate would have no reader.
 2. **A cache of answers between page loads.** The API keeps answers in memory,
    keyed by the served run, the compiled query and the reader's mask set
