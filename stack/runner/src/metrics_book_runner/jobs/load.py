@@ -243,6 +243,10 @@ def load_packages(
         if definitions:
             packages.append("records")
         fed = [app.name for app in apps_with_feeds(root)] if feeds else []
+        if fed and FEED_TABLES_STEP in packages:
+            raise PipelineError(
+                f"pipelines.reserved_name: rename pipelines/{FEED_TABLES_STEP}"
+            )
         context.warehouse.prepare_load([f"raw_{name}" for name in (*packages, *fed)])
         for package in packages:
             result = work / f"{package}.json"
@@ -412,29 +416,35 @@ def ensure_feed_tables(
     else:
         made = fields(read_json(result), {"failed": dict, "refused": list})
         if made["refused"]:
-            raise PipelineError(str(made["refused"][0]))
+            said = str(made["refused"][0])
+            # The child ended well, and the run stops here: this step says so.
+            record_feed_tables(context, FEED_TABLES_STEP, started, tick, said)
+            raise PipelineError(said)
         failed = made["failed"]
     for app in apps:
         if app in failed:
-            feed_tables_failed(context, app, started, tick, str(failed[app]))
+            said = str(failed[app])
+            print(
+                f"mbr: the tables of the feeds of {app} could not be made ready, and "
+                f"the run goes on without: {said}",
+                file=sys.stderr,
+            )
+            step = f"{FEED_TABLES_STEP}.{app}"
+            record_feed_tables(context, step, started, tick, said)
 
 
-def feed_tables_failed(
-    context: JobContext, app: str, started: datetime, tick: float, said: str
+def record_feed_tables(
+    context: JobContext, step: str, started: datetime, tick: float, said: str
 ) -> None:
-    print(
-        f"mbr: the tables of the feeds of {app} could not be made ready, and the run "
-        f"goes on without: {said}",
-        file=sys.stderr,
-    )
+    """A failed step. One named after an app says that the run went on: whoever asks
+    where a run stopped passes over it, and over the child's own beside it."""
     context.record_step(
-        f"{FEED_TABLES_STEP}.{app}",
+        step,
         "ops",
         started_at=started,
         wall_ms=round((time.monotonic() - tick) * 1000),
         status="failed",
         detail={
-            "original_file_path": f"apps/{app}.yml",
             "error": "feeds.tables_failed",
             "said": said,
         },
@@ -554,8 +564,9 @@ def read_record_versions(
     )
 
 
-# The load step that makes the feeds' tables. No pipeline or app can have its name.
-FEED_TABLES_STEP = "feed tables"
+# The load step that makes the feeds' tables. No app takes the name (CORE_NAMES), and
+# no pipeline of a project with a feed.
+FEED_TABLES_STEP = "feed_tables"
 # How long rows already read may take to load, while no build can start.
 FEED_LOAD_SECONDS = 1800
 VERSIONS_DETAIL = "record_versions"

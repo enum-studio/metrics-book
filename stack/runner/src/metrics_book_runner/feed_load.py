@@ -210,21 +210,24 @@ def make_tables(root: Path, apps: Collection[str]) -> dict[str, object]:
     with rows keeps them, and one whose type changed is left for the feeds job to
     refuse: the rows it holds still fit the models.
 
-    Answers the apps where that failed, with why, and what the warehouse refused.
-    One stops no other."""
+    Answers the apps where that failed, with why: one stops no other. What the
+    warehouse refuses is asked first, for all, and then nothing is made."""
     warehouse = load_warehouse(load_project(root).stack.warehouse)
     failed: dict[str, str] = {}
-    refused: list[str] = []
-    for app in apps_with_feeds(root):
-        if app.name not in apps:
-            continue
-        try:
-            make_app_tables(warehouse, app)
-        except WarehouseRefusal as error:
-            refused.append(str(error))
-        except Exception as error:
-            failed[app.name] = failure_said(error, "feeds.tables_failed")
-    return {"failed": failed, "refused": refused}
+    chosen = [app for app in apps_with_feeds(root) if app.name in apps]
+    try:
+        for app in chosen:
+            warehouse.refuse_moved_raw(f"raw_{app.name}", in_lake=False)
+        for app in chosen:
+            try:
+                make_app_tables(warehouse, app)
+            except WarehouseRefusal:
+                raise
+            except Exception as error:
+                failed[app.name] = failure_said(error, "feeds.tables_failed")
+    except WarehouseRefusal as error:
+        return {"failed": {}, "refused": [str(error)]}
+    return {"failed": failed, "refused": []}
 
 
 def make_app_tables(warehouse: Warehouse, app: AppFile) -> None:

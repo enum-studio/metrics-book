@@ -6,7 +6,7 @@ last good table stays, and nothing it sent is repeated in the run."""
 import json
 import os
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -251,9 +251,9 @@ def test_one_apps_tables_stop_neither_the_next_app_nor_the_chain(
     said = {
         step.name: step.detail["error"]
         for step in steps(chain.run_id)
-        if step.name.startswith("feed tables.")
+        if step.name.startswith("feed_tables.")
     }
-    assert said == {f"feed tables.{name}": "feeds.tables_failed" for name in left_out}
+    assert said == {f"feed_tables.{name}": "feeds.tables_failed" for name in left_out}
     assert "4711" not in everything_recorded(chain.run_id)
     if where == "table":
         assert suppliers(warehouse, tmp_path) == []
@@ -286,7 +286,12 @@ def test_a_build_never_reads_a_feed_whose_place_the_warehouse_refused(
         raise refusal()
 
     if where == "place":
-        monkeypatch.setattr(DuckdbWarehouse, "prepare_load", refuse)
+
+        def prepare(_: Warehouse, schemas: Collection[str]) -> None:
+            if "raw_purchasing" in schemas:
+                raise refusal()
+
+        monkeypatch.setattr(DuckdbWarehouse, "prepare_load", prepare)
     else:
 
         def made(
@@ -307,6 +312,11 @@ def test_a_build_never_reads_a_feed_whose_place_the_warehouse_refused(
     assert "publish_foreign_marts" in chain.error
     assert "Name the app something else." in chain.error
     assert not [step for step in steps(chain.run_id) if step.kind == "dbt_build"]
+    if where == "tables":
+        # The step it stopped in, and none that says it went on.
+        assert [
+            step.name for step in steps(chain.run_id) if step.status == "failed"
+        ] == ["feed_tables"]
     assert warehouse.current_run() == served
 
 

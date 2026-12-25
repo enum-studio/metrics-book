@@ -675,14 +675,19 @@ with model as (
               and (r.error = %(stopped)s
                    -- dbt ran, and its step could not be saved. A raw lake's copy
                    -- or a feed's tables that failed stopped nothing, so they say
-                   -- nothing here.
+                   -- nothing here. A step named after the app says it went on.
                    or (exists (select from run_step s where s.run_id = r.id)
                        and not exists (select from run_step s
                                         where s.run_id = r.id
                                           and s.status = 'failed'
                                           and s.name <> 'lake_raw_copy'
-                                          and split_part(s.name, '.', 1)
-                                            <> 'feed tables')))))
+                                          and not (split_part(s.name, '.', 1)
+                                              = 'feed_tables'
+                                            and exists (select from run_step went
+                                              where went.run_id = r.id
+                                                and went.kind = 'ops'
+                                                and starts_with(went.name,
+                                                      'feed_tables.')))))))
 ), built as (
   select model.id as model, model."table", model.mart, model.never, model.named,
          a.run_id, a.git_sha,
