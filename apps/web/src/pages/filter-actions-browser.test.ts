@@ -434,6 +434,30 @@ it.each([640, 800, 1280])(
   60_000,
 );
 
+// The buttons stand in a dialog that is not open here, so the focus comes back only
+// because the stylesheet shows its box.
+it.each(["Save", "Set up alert", "Export"])(
+  "gives the focus back to %s when Escape closes what it opened",
+  async (name) => {
+    const page = await open(1280);
+    try {
+      const button = page.getByRole("button", { name, exact: true });
+      await button.click();
+      await expect
+        .poll(() => button.getAttribute("aria-expanded"))
+        .toBe("true");
+      await page.keyboard.press("Escape");
+      await expect
+        .poll(() => button.getAttribute("aria-expanded"))
+        .toBe("false");
+      expect(await focused(page)).toBe(name);
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
 it("focuses the first button when the window grows past a focused More button", async () => {
   const page = await open(375);
   try {
