@@ -1593,18 +1593,20 @@ it(`identifies ignored filters and breakdowns with real metric scopes ${rotation
           warning.metric === "repeat_purchase_rate_within_90_days",
       ),
     ).toBe(false);
-    const varies = await completedQuery(queries, {
+    // One rate, whatever day a customer was created: it keeps its value in
+    // every row beside other measures, so the reader is told.
+    const repeated = await completedQuery(queries, {
       dataset: "ecommerce_customers",
       aql: "explore { dimensions { dim_customers_base__customers.customer_created_date } measures { number_of_ordering_customers, cohort_retention_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }",
     });
     expect(
-      varies.warnings.some(
+      repeated.warnings.some(
         (warning) =>
           warning.code === "breakdown_not_applied" &&
           "metric" in warning &&
           warning.metric === "cohort_retention_rate",
       ),
-    ).toBe(false);
+    ).toBe(true);
     const cohort = await completedQuery(queries, {
       dataset: "ecommerce_customers",
       aql: "explore { dimensions { dim_customers_base__customers.customer_created_date } measures { cohort_net_sales_retention_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }",
