@@ -124,8 +124,8 @@ export default defineConfig({
           globalSetup: ["test/global-setup.ts"],
           include: [
             ...INCLUDE,
-            "test/worker-{a,b}.test.ts",
-            "test/cli-database-access.test.ts",
+            // Every test here, so a new file cannot be left out of all the lists.
+            "test/*.test.ts",
           ],
           exclude: [...SERIAL, ...UNIT, ...CLI_EXCLUDE],
           env: {
