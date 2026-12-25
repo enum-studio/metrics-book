@@ -79,6 +79,9 @@ it("keeps a heading with the block under it, and a block that cannot split whole
   expect(rule("[data-pdf] :is(.mb-section-title, .section-hinted)")).toContain(
     "break-after: avoid",
   );
+  expect(
+    rule("[data-pdf] .block-titled > :is([data-block-title], .title-hinted)"),
+  ).toContain("break-after: avoid");
   expect(exact("[data-pdf] .report-section-blocks")).toContain(
     "break-before: avoid",
   );

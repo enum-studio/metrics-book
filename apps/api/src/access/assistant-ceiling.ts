@@ -59,6 +59,9 @@ export const LEVELS: Record<
   },
   sync: { preview: "look", send: "ask" },
   secret: { open: "look", list: "look", hint: "look" },
+  // A person's own browser alone asks it (ask/allowed.ts), so no assistant gets here. It
+  // spends the project's money, so it is no look if that ever changes.
+  ask_in_search: { use: "ask" },
   ops: {
     read: "look",
     queue: "ask",

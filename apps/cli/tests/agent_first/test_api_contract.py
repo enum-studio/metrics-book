@@ -263,6 +263,18 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "reset_warehouse_resources",
     }
     assert warehouse_operations <= operations
+    # A person's own use of Ask AI is the web app's; mb reads and sets the
+    # limits, as an administrator.
+    ask_operations = {
+        "get_ask_use",
+        "get_ask_limits",
+        "set_ask_limits",
+        "ask",
+        "read_ask_block",
+        "rate_ask",
+    }
+    assert ask_operations <= operations
+    assert ask_operations & wire._ALLOWED == {"get_ask_limits", "set_ask_limits"}
     # The guides and quality reads are served to the web and MCP; the CLI
     # packages only get_quality, for mb quality.
     book_operations = {
@@ -328,6 +340,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         - map_operations
         - saved_view_operations
         - warehouse_operations
+        - ask_operations
         - model_operations
         - model_tree_operations
         - home_operations
@@ -361,6 +374,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         phase_6_operations
         | rows_operations
         | warehouse_operations
+        | {"get_ask_limits", "set_ask_limits"}
         | (ops_operations - {"ops_metrics"})
         | {"read_audit"}
         | access_operations
@@ -406,7 +420,8 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "device_code",
         "download_query_link",
         "ops_metrics",
-        *sorted(page_operations),
+        # mb quality --questions reads a page as its reader gets it.
+        *sorted(page_operations - {"get_page"}),
         *sorted(screen_operations),
     ):
         with pytest.raises(RefusalError) as caught:

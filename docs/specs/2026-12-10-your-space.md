@@ -100,7 +100,9 @@ readers who see different blocks. Each block item therefore stores:
 - `page_path`, and `block_place` as the reader saw it when they added it;
 - `block_key`: a digest of the block's kind and the metrics and datasets it
   reads, computed by the server from the page definition at that place.
-  Titles, widths and draw options are left out, so renaming a tile keeps it.
+  Titles, questions, widths, draw options and `template` are left out, so
+  renaming or redrawing a tile keeps it. `settings` counts on a `custom`
+  block alone, where it says what the block shows.
 
 The space's read (`GET /api/v1/me/saved`) resolves each block item through
 the reader's own visible pages (`linkPages`, Cerbos decided, audited):

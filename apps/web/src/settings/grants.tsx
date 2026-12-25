@@ -13,6 +13,7 @@ export const SCOPE_LABELS: Readonly<Record<string, string>> = {
   "apps:use": "Use apps",
   "access:write": "Manage access",
   "secrets:read": "Read secret names",
+  "limits:write": "Change AI spending limits",
   "ops:write": "Run operational jobs",
   profile: "See your name",
   offline_access: "Stay connected",

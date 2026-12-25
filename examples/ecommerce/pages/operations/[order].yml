@@ -16,6 +16,8 @@ sections:
   - title: Order
     blocks:
       - statement:
+          about:
+            - question: Which order is this document for?
           label: fct_orders_base__orders.order_number
           dataset: ecommerce_sales
           size: a4

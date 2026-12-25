@@ -18,6 +18,8 @@ import { treeQuery } from "../api/catalog";
 import { KindLink, type LinkKind } from "../shell/ui";
 import type { SearchState } from "../url-state";
 import { ShortText } from "../catalog/short-text";
+import { AskPanel } from "./ask/panel";
+import { blockLink, blockTarget } from "./block-link";
 
 type Answer =
   paths["/api/v1/search"]["get"]["responses"][200]["content"]["application/json"];
@@ -30,6 +32,7 @@ const FIELD_KINDS: readonly Hit["kind"][] = [
 const route = getRouteApi("/shell/notree/search");
 const TYPES = [
   { type: "name", label: "By name", kinds: "entity" },
+  { type: "block", label: "On your pages", kinds: "block" },
   { type: "report", label: "Reports", kinds: "page,report" },
   { type: "metric", label: "Metrics", kinds: "metric" },
   { type: "term", label: "Terms", kinds: "term" },
@@ -60,7 +63,15 @@ const searchQuery = (q: string, type?: SearchState["type"]) =>
       ),
   });
 
+/** A block's hit leads to its page at the block. */
+function blockDestination(hit: Hit) {
+  const target = hit.kind === "block" ? blockTarget(hit) : undefined;
+  return target && blockLink(target);
+}
+
 function destination(hit: Hit, term: boolean) {
+  const block = blockDestination(hit);
+  if (block !== undefined) return block;
   // Library nodes keep their namespace; an installed page may name another definition.
   if (hit.from_template)
     return linkOptions({
@@ -110,6 +121,8 @@ function linkOf(
   if (hit.kind === "report" || hit.kind === "page")
     return { kind: hit.kind, values: { path: name } };
   if (hit.kind === "entity") return { kind: "page", values: { path: name } };
+  if (hit.kind === "block" && hit.page)
+    return { kind: "page", values: { path: hit.page.path } };
   return { kind: "model", values: { name: hit.id } };
 }
 
@@ -134,6 +147,7 @@ function Result({
   const table = hit.id.replace(/^.*:/u, "").split(".").slice(0, -1).join(".");
   const context = [
     KIND_NAMES[hit.kind],
+    hit.kind === "block" ? hit.page?.title : undefined,
     FIELD_KINDS.includes(hit.kind) ? readable(table) : undefined,
     hit.from_template ? "From template" : undefined,
   ].filter((part) => part !== undefined);
@@ -278,7 +292,9 @@ export default function SearchPage() {
     }
     // A report's title is written for readers, not made from a key, and a
     // partner or a store is called what it is called.
-    if (hit.kind === "page" || hit.kind === "entity") return hit.name;
+    // A block is named by its title.
+    if (hit.kind === "page" || hit.kind === "entity" || hit.kind === "block")
+      return hit.name;
     if (hit.kind === "term") return sentence(hit.name);
     if (hit.kind === "dataset")
       return (
@@ -293,13 +309,25 @@ export default function SearchPage() {
   // Names stand first in a group of their own.
   const best =
     first !== undefined && !named && first.score >= 0.5 ? first : undefined;
-  // A question finds its report by what the report is for, not by name.
+  // A question finds its report by what the report is for, not by name. A
+  // chart is listed on one shared word, so only one that holds enough of the
+  // question counts as an answer.
   const weak =
     first !== undefined &&
     best === undefined &&
     !named &&
-    hits?.some((hit) => hit.kind === "page") !== true;
-  const others = hits?.filter((hit) => hit.id !== best?.id) ?? [];
+    hits?.some((hit) => hit.kind === "page" || hit.strong === true) !== true;
+  // In All, a chart that shares little is noise beside one that answers. Its
+  // own tab still lists it.
+  const answered =
+    type === undefined &&
+    hits?.some((hit) => hit.kind === "block" && hit.strong === true) === true;
+  const others =
+    hits?.filter(
+      (hit) =>
+        hit.id !== best?.id &&
+        !(answered && hit.kind === "block" && hit.strong !== true),
+    ) ?? [];
   const more = others.filter((hit) => MORE.includes(groupType(hit)));
   // Nothing is folded away from a reader who picked its type, or who has
   // nothing else to read.
@@ -343,6 +371,7 @@ export default function SearchPage() {
           }}
         />
       </label>
+      <AskPanel question={q.trim()} />
       <nav aria-label="Result type" className="tabs mt-3">
         {[{ type: undefined, label: "All" }, ...TYPES].map((item) => (
           <Link
@@ -361,7 +390,8 @@ export default function SearchPage() {
       <div className="mt-5 space-y-6">
         {q.trim() === "" ? (
           <EmptyState title="Search">
-            Find something by its name, a report, a metric or a term.
+            Find something by its name, a chart or table, a report, a metric or
+            a term.
           </EmptyState>
         ) : query !== q.trim() || result.isPending ? (
           <Loading what="search results" />

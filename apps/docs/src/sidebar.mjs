@@ -112,6 +112,7 @@ export const SIDEBAR = [
       "guides/pages",
       "guides/notifications",
       "guides/workspace-settings",
+      "guides/ask-ai",
     ],
   },
   {

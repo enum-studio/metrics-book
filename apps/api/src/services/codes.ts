@@ -32,6 +32,7 @@ export const NOT_FOUND_CODES = [
   "app_read_not_found",
   "app_part_not_found",
   "request_not_found",
+  "ask_question_not_found",
 ] as const;
 
 export type NotFoundCode = (typeof NOT_FOUND_CODES)[number];
@@ -58,6 +59,11 @@ export const NOT_FOUND_REFUSALS: Record<
     field: "target",
     suggestion:
       "Use a team role, dataset.metric, an area name or a report path available to you.",
+  },
+  ask_question_not_found: {
+    message: "No Ask AI question of yours with that id can be rated.",
+    field: "answer_id",
+    suggestion: "Use the id of an answer you got from Ask AI.",
   },
   question_not_found: {
     message: "No question or answer with that id is available to you.",
@@ -367,6 +373,10 @@ export const SERVICE_CODES = [
   "expiry_too_long",
   "forbidden",
   "invalid_body",
+  "ask_in_search.admin_required",
+  "ask_in_search.forbidden",
+  "ask_in_search.not_a_block",
+  "ask_in_search.person_unknown",
   "warehouse_resources.admin_required",
   "warehouse_resources.changed",
   "warehouse_resources.unsupported",

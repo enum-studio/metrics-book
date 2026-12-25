@@ -112,6 +112,8 @@ export function PagePreview({
       shown: page.filters,
     },
   );
+  const file =
+    parameters.exportFormat === "pdf" || parameters.exportFormat === "pptx";
   return (
     <PreviewFrame.Provider value="/report-preview-frame">
       <PreviewIdentity.Provider
@@ -122,6 +124,8 @@ export function PagePreview({
         <PreviewProse.Provider value={names}>
           <main
             data-mb-page=""
+            // Nothing on paper or a slide can be pressed (print.css).
+            data-picture={file ? "" : undefined}
             className={`preview-sheet min-h-screen bg-surface text-ink ${
               // A block's picture has its margin in its own frame (print.css).
               parameters.block === undefined ? "p-6" : ""

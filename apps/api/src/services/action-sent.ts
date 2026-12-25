@@ -580,7 +580,10 @@ export async function mayReadEveryones(
   if (principal.kind !== "person" || !principal.roles.includes("admin"))
     return false;
   try {
-    requireOAuthGrant(principal, forbidden, { write: false });
+    requireOAuthGrant(principal, forbidden, {
+      write: false,
+      scope: "access:write",
+    });
   } catch {
     return false;
   }

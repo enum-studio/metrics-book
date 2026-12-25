@@ -86,6 +86,7 @@ import {
 import { BlockIdContext, BlocksShownContext } from "./page-read";
 import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { PageFailureNotices } from "./failures";
+import "./block-title.css";
 import "./dashboard.css";
 import "./row-height.css";
 import "./guide.css";
@@ -354,6 +355,7 @@ function PageBlock({
   inputs,
   blocks,
   rowClassed = false,
+  namedAbove,
   ...shared
 }: Omit<BlockProps, "inputs" | "width"> & {
   name: string;
@@ -361,6 +363,8 @@ function PageBlock({
   blocks: Readonly<Record<string, Block>>;
   /** The row of tiles around the block carries its class. */
   rowClassed?: boolean;
+  /** The name what stands round the block already shows, which it does not repeat. */
+  namedAbove?: string;
 }) {
   const Block =
     blocks[
@@ -390,14 +394,14 @@ function PageBlock({
     [blockFilters, parameter, inputs],
   );
   const { hint, title, draw } = inputsOf(inputs);
-  // Titled tiles draw the (?) beside their title themselves.
-  const ownHint =
-    name === "kpi_tiles" && typeof title === "string" && draw === undefined;
+  // A block's title is drawn here, with its (?), whatever draws the block.
+  const heading =
+    typeof title === "string" && title !== namedAbove ? title : undefined;
   const about =
     typeof title === "string"
       ? title
       : (UNTITLED[name] ?? `this ${readable(name).toLowerCase()}`);
-  const inTools = HINT_IN_TOOLS.has(name);
+  const inTools = heading === undefined && HINT_IN_TOOLS.has(name);
   const page = useContext(PageDefinition);
   const guide = page?.kind === "guide";
   const id =
@@ -416,12 +420,66 @@ function PageBlock({
   const control =
     controls === undefined || id === undefined ? null : controls(id, name);
   const sectionTitle = useContext(PictureSection);
-  // Tiles that draw their own title show it once, not again above them.
-  const heading = ownHint
-    ? undefined
-    : typeof title === "string"
-      ? title
-      : sectionTitle;
+  const content =
+    Block === undefined ? (
+      <p
+        data-not-drawn
+        className="rounded border border-dashed border-border p-3 text-ink-secondary"
+      >
+        The {readable(name)} block is not drawn yet.
+      </p>
+    ) : (
+      <BlockBoundary asked={asked}>
+        <BlockIdContext.Provider value={id}>
+          <BlockSays.Provider value={says}>
+            <ReportRenderer what={readable(name)}>
+              <BlockCsv
+                name={typeof title === "string" ? title : readable(name)}
+                inputs={blockInputs}
+                picture={
+                  id !== undefined && picturable(page, name, inputs)
+                    ? {
+                        place: id,
+                        name:
+                          typeof title === "string" ? title : readable(name),
+                      }
+                    : undefined
+                }
+              >
+                <ToolsHint.Provider
+                  value={inTools ? { about, hint } : undefined}
+                >
+                  <BlockReachScope inputs={inputs}>
+                    <Block
+                      {...shared}
+                      filters={blockFilters}
+                      inputs={blockInputs}
+                      width={width}
+                    />
+                    {saysUntil(name, inputsOf(inputs)) && (
+                      <ChangesUntil filters={blockFilters} />
+                    )}
+                    {missesChange(
+                      name,
+                      inputsOf(inputs),
+                      blockFilters,
+                      filters,
+                    ) && (
+                      <p
+                        data-nothing-complete
+                        className="text-meta text-ink-muted"
+                      >
+                        {NOTHING_COMPLETE}
+                      </p>
+                    )}
+                  </BlockReachScope>
+                </ToolsHint.Provider>
+              </BlockCsv>
+            </ReportRenderer>
+          </BlockSays.Provider>
+        </BlockIdContext.Provider>
+      </BlockBoundary>
+    );
   const drawn = (
     <div
       data-block={name}
@@ -440,69 +498,27 @@ function PageBlock({
       className={`min-w-0 col-span-1 ${SPAN[width]} ${guide ? guideBlockClass(name) : ""} ${control === null ? "" : "block-host"}${classed === undefined ? "" : ` ${classed}`}`}
     >
       {control}
-      {!ownHint && !inTools && <BlockHint about={about} hint={hint} />}
-      {Block === undefined ? (
-        <p
-          data-not-drawn
-          className="rounded border border-dashed border-border p-3 text-ink-secondary"
-        >
-          The {readable(name)} block is not drawn yet.
-        </p>
+      {heading === undefined ? (
+        <>
+          {!inTools && <BlockHint about={about} hint={hint} />}
+          {content}
+        </>
       ) : (
-        <BlockBoundary asked={asked}>
-          <BlockIdContext.Provider value={id}>
-            <BlockSays.Provider value={says}>
-              <ReportRenderer what={readable(name)}>
-                <BlockCsv
-                  name={typeof title === "string" ? title : readable(name)}
-                  inputs={blockInputs}
-                  picture={
-                    id !== undefined && picturable(page, name, inputs)
-                      ? {
-                          place: id,
-                          name:
-                            typeof title === "string" ? title : readable(name),
-                        }
-                      : undefined
-                  }
-                >
-                  <ToolsHint.Provider
-                    value={inTools ? { about, hint } : undefined}
-                  >
-                    <BlockReachScope inputs={inputs}>
-                      <Block
-                        {...shared}
-                        filters={blockFilters}
-                        inputs={blockInputs}
-                        width={width}
-                      />
-                      {saysUntil(name, inputsOf(inputs)) && (
-                        <ChangesUntil filters={blockFilters} />
-                      )}
-                      {missesChange(
-                        name,
-                        inputsOf(inputs),
-                        blockFilters,
-                        filters,
-                      ) && (
-                        <p
-                          data-nothing-complete
-                          className="text-meta text-ink-muted"
-                        >
-                          {NOTHING_COMPLETE}
-                        </p>
-                      )}
-                    </BlockReachScope>
-                  </ToolsHint.Provider>
-                </BlockCsv>
-              </ReportRenderer>
-            </BlockSays.Provider>
-          </BlockIdContext.Provider>
-        </BlockBoundary>
+        <div className="block-titled">
+          <Hinted about={heading} hint={hint} className="title-hinted">
+            <h3 data-block-title>{heading}</h3>
+          </Hinted>
+          {content}
+        </div>
       )}
     </div>
   );
-  return <PictureFrame title={heading}>{drawn}</PictureFrame>;
+  // A picture is named above the block only where the block does not name itself.
+  return (
+    <PictureFrame title={typeof title === "string" ? undefined : sectionTitle}>
+      {drawn}
+    </PictureFrame>
+  );
 }
 
 /** The sections whose breakdowns the reader unfolded, so they stay so until the app is reloaded. */
@@ -1292,6 +1308,7 @@ export function PinnedBlock({
   theme,
   blocks,
   choices = NO_CHOICES,
+  namedAbove,
 }: {
   page: Page;
   place: string;
@@ -1299,6 +1316,8 @@ export function PinnedBlock({
   theme: Theme;
   blocks: Readonly<Record<string, Block>>;
   choices?: BlockChoices;
+  /** The name its card already shows, so the block's title is not drawn twice. */
+  namedAbove?: string;
 }) {
   const [section = -1, index = -1] = place.split(".").map(Number);
   const block = page.sections[section]?.blocks[index];
@@ -1317,6 +1336,7 @@ export function PinnedBlock({
               blocks={blocks}
               name={name}
               inputs={inputs}
+              namedAbove={namedAbove}
               place={{ section, block: index }}
               areas={page.areas}
               recordTypes={page.record_types}

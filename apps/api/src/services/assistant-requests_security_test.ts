@@ -1104,7 +1104,7 @@ it("ends each approved send that has not left where the api goes back to one tha
   });
   const { send_id } = (await own.json()) as { send_id: string };
   const down = await readFile(
-    new URL("../../drizzle/down/0177_assistant_request.sql", import.meta.url),
+    new URL("../../drizzle/down/0178_assistant_request.sql", import.meta.url),
     "utf8",
   );
   const db = await migrator.connect();

@@ -141,7 +141,7 @@ behave the same, and nothing of a browser's list is trusted.
   published yet, leave a send undecided, and it is asked about again.
 - Postgres holds only the shape: the api declares a row and such a choice to it as text. No
   migration was needed.
-- **A list** is an array Postgres holds to its shape, count and options (migration 0175). The
+- **A list** is an array Postgres holds to its shape, count and options (migration 0176). The
   api holds it to the same before `within`, a policy or a kept answer read it, and puts it in
   the order of `options`, so one set of choices is one value. A list from a read keeps the
   order it was sent in: the kept answer's order is nobody's to rely on.
@@ -440,7 +440,7 @@ roles and values of that moment, and releases the send for 30 seconds or ends it
 
 What remains: the thirty seconds between the release and the send, and the time a handler
 runs after it. A send queued before a deployment that gives its action a policy leaves
-without one. So does a send with a `within` field that was queued before migration 0158: it
+without one. So does a send with a `within` field that was queued before migration 0159: it
 leaves under the check in the database alone, within its ten minutes.
 
 This stops being right when several lanes send: five releases at a time is counted for one.

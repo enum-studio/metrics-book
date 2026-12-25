@@ -4,6 +4,9 @@ sections:
   - blocks:
       - map:
           class: quiet
+          title: A map
+          about:
+            - question: What does this map show?
           hint: The hint of a map.
           width: full
           points: dim_orders_base__shipping_cities.city
@@ -59,6 +62,9 @@ sections:
           ignores: { number_of_orders: [channel] }
       - custom:
           class: quiet
+          title: A custom
+          about:
+            - question: What does this custom show?
           hint: The hint of a script's block.
           script: every_key
           datasets: [ecommerce_sales, ecommerce_inventory]

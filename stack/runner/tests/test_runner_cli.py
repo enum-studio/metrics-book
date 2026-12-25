@@ -235,12 +235,20 @@ def test_worker_start_as_jobs_rw_runs_a_queued_job(
 
 @pytest.mark.parametrize("appears", [True, False])
 def test_migration_wait_is_bounded_and_has_no_traceback(
-    database: Database, appears: bool
+    database: Database, appears: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import typer
 
     from metrics_book_runner.cli import wait_for_migrations
 
+    said = threading.Event()
+    echo = typer.echo
+
+    def echo_and_say(message: object, *, err: bool = False) -> None:
+        echo(message, err=err)
+        said.set()
+
+    monkeypatch.setattr(typer, "echo", echo_and_say)
     with psycopg.connect(database.url("migrator"), autocommit=True) as owner:
         owner.execute("create schema migration_wait")
         owner.execute("grant usage on schema migration_wait to jobs_rw")
@@ -259,7 +267,8 @@ def test_migration_wait_is_bounded_and_has_no_traceback(
                 with ThreadPoolExecutor(max_workers=1) as threads:
                     future = threads.submit(CliRunner().invoke, probe, [])
                     if appears:
-                        time.sleep(0.2)
+                        # Only once it waits: on a busy host its first look is late.
+                        assert said.wait(timeout=10)
                         owner.execute(
                             "create table migration_wait.job_request(id integer)"
                         )

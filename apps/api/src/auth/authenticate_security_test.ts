@@ -559,7 +559,7 @@ describe("a bad token beside a valid cookie at the REST audience", () => {
   });
 });
 
-it.each(["ops:write", "access:write", "secrets:read"])(
+it.each(["ops:write", "access:write", "secrets:read", "limits:write"])(
   "refuses a real-key-signed %s token on an MCP client or without azp",
   async (restricted) => {
     const connection = await connect();

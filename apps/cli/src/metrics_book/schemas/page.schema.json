@@ -112,7 +112,9 @@
       "minProperties": 1,
       "description": "What an entity page says of the open entity on one line under its name, in place of a table with one row: its status as a chip and up to six facts. The page's tabs show it too. A dimension shows the entity's own value, with no period; a metric shows its value for the page's period and filters. A masked field shows masked.",
       "properties": {
-        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
+        "ignores": {
+          "$ref": "#/$defs/kpi_tiles/properties/ignores"
+        },
         "dataset": {
           "type": "string",
           "minLength": 1,
@@ -167,7 +169,10 @@
                 "additionalProperties": false,
                 "required": ["metric"],
                 "properties": {
-                  "metric": { "type": "string", "minLength": 1 },
+                  "metric": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "label": {
                     "type": "string",
                     "minLength": 1,
@@ -184,13 +189,19 @@
           "examples": [
             [
               "orders.sales_channel",
-              { "metric": "total_net_sales_excl_vat", "label": "Net sales" }
+              {
+                "metric": "total_net_sales_excl_vat",
+                "label": "Net sales"
+              }
             ]
           ]
         }
       },
       "examples": [
-        { "status": "orders.status", "facts": ["orders.sales_channel"] }
+        {
+          "status": "orders.status",
+          "facts": ["orders.sales_channel"]
+        }
       ]
     },
     "filters": {
@@ -198,22 +209,39 @@
       "type": "array",
       "items": {
         "oneOf": [
-          { "type": "string", "minLength": 1 },
+          {
+            "type": "string",
+            "minLength": 1
+          },
           {
             "type": "object",
             "additionalProperties": false,
             "required": ["name"],
             "properties": {
-              "name": { "type": "string", "minLength": 1 },
-              "show": { "const": "always" },
-              "needed": { "enum": ["one", "several"] }
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "show": {
+                "const": "always"
+              },
+              "needed": {
+                "enum": ["one", "several"]
+              }
             }
           }
         ]
       },
       "suggestion": "Use a filter's name, {name: market, show: always} or {name: customer, needed: one}.",
       "examples": [
-        ["period", { "name": "market", "show": "always" }, "channel"]
+        [
+          "period",
+          {
+            "name": "market",
+            "show": "always"
+          },
+          "channel"
+        ]
       ]
     },
     "exports": {
@@ -239,7 +267,10 @@
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]*$"
+      },
       "examples": [["by-market", "margin-bridge"]]
     },
     "search": {
@@ -275,14 +306,18 @@
             "type": "string",
             "minLength": 1
           },
-          "hint": { "$ref": "#/properties/hint" },
+          "hint": {
+            "$ref": "#/properties/hint"
+          },
           "in": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_-]{0,31}$(?!\\n)",
             "description": "The column of the page's layout this section stands in. Left out, the first.",
             "examples": ["summary"]
           },
-          "class": { "$ref": "#/properties/class" },
+          "class": {
+            "$ref": "#/properties/class"
+          },
           "tiles": {
             "type": "object",
             "additionalProperties": false,
@@ -390,7 +425,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "view": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
@@ -423,8 +460,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
-        "hint": { "$ref": "#/properties/hint" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
+        "hint": {
+          "$ref": "#/properties/hint"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -439,7 +480,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 32,
-          "description": "A small heading above these tiles, which then start a row of their own: a few words, at most 32 characters, on one line. What the tiles mean goes in hint.",
+          "description": "A small heading above these tiles, which the app's frame draws whatever draws the tiles; they then start a row of their own: a few words, at most 32 characters, on one line. What the tiles mean goes in hint.",
           "suggestion": "Shorten the title to a few words, at most 32 characters; put the rest in the block's hint.",
           "examples": ["Scale and usage"]
         },
@@ -486,7 +527,9 @@
                   "where": {
                     "type": "object",
                     "description": "Limit this tile to rows where a field has a value: a breakdown name the metric offers in semantic/metric_values.yml, and one value or a list meaning any of them. Several names must all hold. Give true or false, text or a number, as the field is; a date field is refused. Use it instead of a metric per value. Needs label.",
-                    "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+                    "propertyNames": {
+                      "pattern": "^[a-z][a-z0-9_]*$"
+                    },
                     "minProperties": 1,
                     "maxProperties": 3,
                     "additionalProperties": {
@@ -511,7 +554,11 @@
                         }
                       ]
                     },
-                    "examples": [{ "referral": true }]
+                    "examples": [
+                      {
+                        "referral": true
+                      }
+                    ]
                   },
                   "applies_when": {
                     "type": "object",
@@ -534,7 +581,11 @@
                       "maxItems": 20,
                       "uniqueItems": true
                     },
-                    "examples": [{ "products.is_shippable": [true] }]
+                    "examples": [
+                      {
+                        "products.is_shippable": [true]
+                      }
+                    ]
                   }
                 },
                 "required": ["metric"]
@@ -580,16 +631,89 @@
           "type": "object",
           "minProperties": 1,
           "description": "What a metric of this block does not follow, and is meant not to: each metric with the names it ignores, a page filter's name, the entity page's parameter or, on a table, pivot or map, the field its rows are, as model.field. mb check refuses a figure that a filter or the rows do not reach unless it is named here, and a name here that does reach it. The page still marks the figure.",
-          "examples": [{ "number_of_partners": ["market"] }],
+          "examples": [
+            {
+              "number_of_partners": ["market"]
+            }
+          ],
           "additionalProperties": {
             "type": "array",
             "minItems": 1,
             "uniqueItems": true,
-            "items": { "type": "string", "minLength": 1 }
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "exports": {
           "$ref": "#/properties/exports"
+        },
+        "about": {
+          "description": "The questions this block answers, as a colleague would type them, at most 5. Only question: is asked for; decision: and action: may be written, and a project adds sections of its own under documentation.block in conventions.yml. Search finds the block by them.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {
+              "$ref": "#/properties/about/items/propertyNames"
+            },
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^(?:[^\\s\\x00-\\x1f\\x7f-\\x9f][^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*)?\\?$(?!\\n)",
+                "patternErrorMessage": "a question is one line that ends with ?",
+                "suggestion": "Write the question a colleague would type, on one line, ending with ?."
+              },
+              "opens": {
+                "description": "The press the question needs: the split of a table's rows it is answered by, where that is not the one the table opens on. A period is never named: the reader picks those.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["split"],
+                "properties": {
+                  "split": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "One of the dimensions in the table's rows list, as written there.",
+                    "examples": ["products.brand"]
+                  }
+                },
+                "examples": [
+                  {
+                    "split": "products.brand"
+                  }
+                ]
+              }
+            },
+            "dependentRequired": {
+              "opens": ["question"]
+            },
+            "additionalProperties": {
+              "$ref": "#/properties/about/items/additionalProperties"
+            }
+          },
+          "allOf": [
+            {
+              "contains": {
+                "type": "object",
+                "required": ["question"]
+              },
+              "minContains": 0,
+              "maxContains": 5,
+              "errorMessage": "at most 5 rows of a block hold a question",
+              "suggestion": "Keep the 5 rows that differ most."
+            }
+          ],
+          "examples": [
+            [
+              {
+                "question": "Why are customers sending things back?"
+              }
+            ]
+          ]
         }
       },
       "required": ["metrics"],
@@ -614,7 +738,9 @@
             "number_of_orders",
             {
               "metric": "number_of_orders",
-              "where": { "country": "DK" },
+              "where": {
+                "country": "DK"
+              },
               "label": "Orders from Denmark"
             }
           ]
@@ -625,8 +751,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
-        "hint": { "$ref": "#/properties/hint" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
+        "hint": {
+          "$ref": "#/properties/hint"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -662,7 +792,9 @@
                   "where": {
                     "type": "object",
                     "description": "Limit this line to rows where a field has a value: a breakdown name the metric offers in semantic/metric_values.yml, and one value or a list meaning any of them. Several names must all hold. Give true or false, text or a number, as the field is; a date field is refused. Use it instead of a metric per value. Needs label.",
-                    "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+                    "propertyNames": {
+                      "pattern": "^[a-z][a-z0-9_]*$"
+                    },
                     "minProperties": 1,
                     "maxProperties": 3,
                     "additionalProperties": {
@@ -687,7 +819,11 @@
                         }
                       ]
                     },
-                    "examples": [{ "partner_status": ["In renewal", "Paused"] }]
+                    "examples": [
+                      {
+                        "partner_status": ["In renewal", "Paused"]
+                      }
+                    ]
                   }
                 },
                 "required": ["metric"]
@@ -721,13 +857,30 @@
           "type": "boolean",
           "default": true
         },
-        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
+        "ignores": {
+          "$ref": "#/$defs/kpi_tiles/properties/ignores"
+        },
         "exports": {
           "$ref": "#/properties/exports"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]+$(?!\\n)",
+          "patternErrorMessage": "a title is one line of text",
+          "description": "The block's name: a few words, at most 32 characters, on one line. The app's frame draws it as a heading above the block, whatever draws the block, and search and a person's space call the block by it. Leave it out where the section's title already names the block.",
+          "suggestion": "Shorten the title to a few words, at most 32 characters; put the rest in about: or hint:.",
+          "examples": ["Returns by reason"]
+        },
+        "about": {
+          "$ref": "#/$defs/kpi_tiles/properties/about"
         }
       },
       "required": ["metrics"],
-      "dependentRequired": { "window": ["grain"] },
+      "dependentRequired": {
+        "window": ["grain"]
+      },
       "description": "Metric lines over time and their comparison. A month grain compares with a year earlier, whatever the page's comparison; a draw: function reads what was compared in Anfra.block.data[i].comparison (start, end and name, or null). A draw: function reads the trend's notes in Anfra.block.data[i].annotations: each has id, date (its first day), to (its last, or null for one day), text and narrow.",
       "examples": [
         {
@@ -744,8 +897,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
-        "hint": { "$ref": "#/properties/hint" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
+        "hint": {
+          "$ref": "#/properties/hint"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -918,7 +1075,9 @@
                   "where": {
                     "type": "object",
                     "description": "Limit this column to rows where a field has a value: a breakdown name the metric offers in semantic/metric_values.yml, and one value or a list meaning any of them. Several names must all hold. Give true or false, text or a number, as the field is; a date field is refused. Use it instead of a metric per value. Needs label.",
-                    "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+                    "propertyNames": {
+                      "pattern": "^[a-z][a-z0-9_]*$"
+                    },
                     "minProperties": 1,
                     "maxProperties": 3,
                     "additionalProperties": {
@@ -943,7 +1102,11 @@
                         }
                       ]
                     },
-                    "examples": [{ "coverage": "no_terms" }]
+                    "examples": [
+                      {
+                        "coverage": "no_terms"
+                      }
+                    ]
                   }
                 },
                 "required": ["metric"]
@@ -990,7 +1153,9 @@
                   }
                 },
                 "required": ["dimension"],
-                "dependentRequired": { "key": ["link"] }
+                "dependentRequired": {
+                  "key": ["link"]
+                }
               },
               {
                 "type": "object",
@@ -1074,7 +1239,12 @@
           },
           "required": ["app", "name"],
           "description": "A press on a row's name opens this entry of an app, with the row's key in the entry's path. The entry's entity is what the table's rows are. A reader without the entry's permission gets no link, nor does a masked or empty key, a paused app or a printed, PDF or preview view. Not with link, filter, draw or a list of rows.",
-          "examples": [{ "app": "purchasing", "name": "supplier" }]
+          "examples": [
+            {
+              "app": "purchasing",
+              "name": "supplier"
+            }
+          ]
         },
         "actions": {
           "type": "array",
@@ -1086,15 +1256,28 @@
         },
         "fill": {
           "type": "object",
-          "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
           "additionalProperties": {
             "type": "object",
             "minProperties": 1,
-            "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
-            "additionalProperties": { "type": "string", "minLength": 1 }
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
           },
           "description": "What an action's fields start with when a row's button is pressed, for an action on an app's operation or with a handler: by action, then by field, a column as columns names it. A metric or dimension column only; a masked or empty value leaves its field empty, and the person may change each field. The api takes what is posted. mb check refuses an action not in actions, one that sends a single operation or writes a record, one no row offers, a field the action does not declare, a bool field, a number field fed by something not numeric, the row's key, a change, record, live or where column, segments that give a row several values of the column, and a column with a policy tag the operation's unmask does not name, which for a handler's action is every tag.",
-          "examples": [{ "approve_order": { "comment": "owner" } }]
+          "examples": [
+            {
+              "approve_order": {
+                "comment": "owner"
+              }
+            }
+          ]
         },
         "csv": {
           "type": "boolean",
@@ -1124,9 +1307,17 @@
           "default": false,
           "description": "Add a Total row, each metric its own query per dataset and never a sum of the rows. true: over everything the page's filters select, rows or not. rows: over the rows the table shows, at most 1,000, headed Total of N rows. Search does not change either, and a text or date metric has none. Not with segments."
         },
-        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
+        "ignores": {
+          "$ref": "#/$defs/kpi_tiles/properties/ignores"
+        },
         "exports": {
           "$ref": "#/properties/exports"
+        },
+        "title": {
+          "$ref": "#/$defs/trend/properties/title"
+        },
+        "about": {
+          "$ref": "#/$defs/kpi_tiles/properties/about"
         }
       },
       "required": ["rows"],
@@ -1147,7 +1338,10 @@
         },
         {
           "rows": [
-            { "dimension": "orders.country", "button": "Country" },
+            {
+              "dimension": "orders.country",
+              "button": "Country"
+            },
             {
               "dimension": "orders.customer",
               "button": "Customer",
@@ -1155,7 +1349,11 @@
             }
           ],
           "columns": [
-            { "metric": "net_sales", "change": "percent", "change_min": 1000 },
+            {
+              "metric": "net_sales",
+              "change": "percent",
+              "change_min": 1000
+            },
             "average_order_value"
           ],
           "sort": "net_sales.change"
@@ -1164,7 +1362,10 @@
           "rows": "partners.partner",
           "columns": [
             "number_of_new_partners",
-            { "metric": "number_of_visits", "dataset": "usage" }
+            {
+              "metric": "number_of_visits",
+              "dataset": "usage"
+            }
           ],
           "totals": "rows"
         }
@@ -1174,7 +1375,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1193,7 +1396,9 @@
           "type": "string",
           "minLength": 1
         },
-        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
+        "ignores": {
+          "$ref": "#/$defs/kpi_tiles/properties/ignores"
+        },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -1211,7 +1416,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1245,7 +1452,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1290,7 +1499,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1321,7 +1532,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1352,7 +1565,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "hint": {
           "$ref": "#/properties/hint"
         },
@@ -1479,9 +1694,17 @@
         "empty_start": {
           "const": "zero"
         },
-        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
+        "ignores": {
+          "$ref": "#/$defs/kpi_tiles/properties/ignores"
+        },
         "exports": {
           "$ref": "#/properties/exports"
+        },
+        "title": {
+          "$ref": "#/$defs/trend/properties/title"
+        },
+        "about": {
+          "$ref": "#/$defs/kpi_tiles/properties/about"
         }
       },
       "required": ["count", "steps"],
@@ -1503,7 +1726,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1520,6 +1745,12 @@
         },
         "exports": {
           "$ref": "#/properties/exports"
+        },
+        "title": {
+          "$ref": "#/$defs/trend/properties/title"
+        },
+        "about": {
+          "$ref": "#/$defs/kpi_tiles/properties/about"
         }
       },
       "required": ["metric"],
@@ -1534,7 +1765,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1551,6 +1784,12 @@
         },
         "exports": {
           "$ref": "#/properties/exports"
+        },
+        "title": {
+          "$ref": "#/$defs/trend/properties/title"
+        },
+        "about": {
+          "$ref": "#/$defs/kpi_tiles/properties/about"
         }
       },
       "required": ["metric"],
@@ -1565,7 +1804,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1594,7 +1835,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1631,7 +1874,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1654,6 +1899,12 @@
         },
         "exports": {
           "$ref": "#/properties/exports"
+        },
+        "title": {
+          "$ref": "#/$defs/trend/properties/title"
+        },
+        "about": {
+          "$ref": "#/$defs/kpi_tiles/properties/about"
         }
       },
       "required": ["metric"],
@@ -1668,7 +1919,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1690,7 +1943,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1716,7 +1971,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1748,7 +2005,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1787,6 +2046,12 @@
           },
           "description": "Dimensions of the entity model, printed under the period as \"Currency: BHD\"; each reads the entity's own value. Needs the label and dataset.",
           "examples": [["partners.currency_code"]]
+        },
+        "title": {
+          "$ref": "#/$defs/trend/properties/title"
+        },
+        "about": {
+          "$ref": "#/$defs/kpi_tiles/properties/about"
         }
       },
       "description": "A printable entity statement. A page with a statement leaves out each titled section with nothing to show, numbers the others without a gap and names the ones left out in one line at the end. A section that failed, that the reader may not see, that is empty while a filter other than the dates is set, or whose table reads all dates stays with its message. Exported as a PDF, the page prints as a document: its tables in order with no controls, empty columns and every section with nothing to print left out, no line at the end, and the brand's statement_footer on every page.",
@@ -1796,8 +2061,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
-        "hint": { "$ref": "#/properties/hint" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
+        "hint": {
+          "$ref": "#/properties/hint"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1945,10 +2214,26 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "west": { "type": "number", "minimum": -180, "maximum": 180 },
-                  "south": { "type": "number", "minimum": -85, "maximum": 85 },
-                  "east": { "type": "number", "minimum": -180, "maximum": 180 },
-                  "north": { "type": "number", "minimum": -85, "maximum": 85 }
+                  "west": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "south": {
+                    "type": "number",
+                    "minimum": -85,
+                    "maximum": 85
+                  },
+                  "east": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "north": {
+                    "type": "number",
+                    "minimum": -85,
+                    "maximum": 85
+                  }
                 },
                 "required": ["west", "south", "east", "north"],
                 "description": "The place's edges in degrees, west less than east and south less than north, each side 0.01 to 5 degrees."
@@ -2044,7 +2329,11 @@
           "required": ["metric", "label"],
           "description": "How much each point rests on, on a map with places: the count shows beside every point in the list. A point with fewer than at_least stays on the map in grey, last in the list, and reads Too few to compare where a rate, an average or the mix would stand; amounts always show.",
           "examples": [
-            { "metric": "number_of_orders", "label": "orders", "at_least": 30 }
+            {
+              "metric": "number_of_orders",
+              "label": "orders",
+              "at_least": 30
+            }
           ]
         },
         "opens": {
@@ -2061,9 +2350,17 @@
           "type": "boolean",
           "default": true
         },
-        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
+        "ignores": {
+          "$ref": "#/$defs/kpi_tiles/properties/ignores"
+        },
         "exports": {
           "$ref": "#/properties/exports"
+        },
+        "title": {
+          "$ref": "#/$defs/trend/properties/title"
+        },
+        "about": {
+          "$ref": "#/$defs/kpi_tiles/properties/about"
         }
       },
       "required": ["points", "latitude", "longitude", "metrics"],
@@ -2103,8 +2400,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
-        "hint": { "$ref": "#/properties/hint" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
+        "hint": {
+          "$ref": "#/properties/hint"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -2159,9 +2460,17 @@
           "type": "boolean",
           "default": true
         },
-        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
+        "ignores": {
+          "$ref": "#/$defs/kpi_tiles/properties/ignores"
+        },
         "exports": {
           "$ref": "#/properties/exports"
+        },
+        "title": {
+          "$ref": "#/$defs/trend/properties/title"
+        },
+        "about": {
+          "$ref": "#/$defs/kpi_tiles/properties/about"
         }
       },
       "required": ["rows", "columns", "metrics"],
@@ -2185,8 +2494,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
-        "hint": { "$ref": "#/properties/hint" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
+        "hint": {
+          "$ref": "#/properties/hint"
+        },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -2434,9 +2747,17 @@
           "default": true,
           "description": "Open with every group unfolded; false opens with groups folded to their totals."
         },
-        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
+        "ignores": {
+          "$ref": "#/$defs/kpi_tiles/properties/ignores"
+        },
         "exports": {
           "$ref": "#/properties/exports"
+        },
+        "title": {
+          "$ref": "#/$defs/trend/properties/title"
+        },
+        "about": {
+          "$ref": "#/$defs/kpi_tiles/properties/about"
         }
       },
       "required": ["lines"],
@@ -2482,8 +2803,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "class": { "$ref": "#/properties/class" },
-        "hint": { "$ref": "#/properties/hint" },
+        "class": {
+          "$ref": "#/properties/class"
+        },
+        "hint": {
+          "$ref": "#/properties/hint"
+        },
         "script": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$"
@@ -2593,9 +2918,17 @@
             "patternErrorMessage": "a record type is named by its file in records/, like customer_note"
           }
         },
-        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
+        "ignores": {
+          "$ref": "#/$defs/kpi_tiles/properties/ignores"
+        },
         "exports": {
           "$ref": "#/properties/exports"
+        },
+        "title": {
+          "$ref": "#/$defs/trend/properties/title"
+        },
+        "about": {
+          "$ref": "#/$defs/kpi_tiles/properties/about"
         }
       },
       "required": ["script", "datasets"],

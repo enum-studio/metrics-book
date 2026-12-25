@@ -492,7 +492,7 @@ describe("revoking a CLI sign-in", () => {
       person.email,
     );
 
-  it.each(["access:write", "ops:write", "secrets:read"])(
+  it.each(["access:write", "ops:write", "secrets:read", "limits:write"])(
     "lists a grant of %s until it ends, to an admin and to its person, and without its token",
     async (scope) => {
       const person = await signIn(["admin"]);
@@ -645,7 +645,7 @@ describe("revoking a CLI sign-in", () => {
     ).toEqual([]);
   });
 
-  it.each(["metrics:read access:write", SCOPE])(
+  it.each(["metrics:read access:write", "metrics:read limits:write", SCOPE])(
     "ends the session when its person signs out while a grant of %s is being issued",
     async (scope) => {
       const person = await signIn(["admin"]);

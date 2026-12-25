@@ -72,7 +72,7 @@ import {
   type PageFilters,
 } from "../filters";
 import { changeUntil, nothingOfItsOwn, NOTHING_COMPLETE } from "../ends-apart";
-import { Hinted, HintsDrawn } from "../hint";
+import { HintsDrawn } from "../hint";
 import { useMeanings } from "../meanings";
 import { useBlockViews, usePicturedViews } from "../block-choices";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
@@ -1128,7 +1128,6 @@ export default function KpiTiles(props: BlockProps) {
   if (viewer === null && viewerFailure !== null)
     return without(<BlockFailure error={viewerFailure} />);
   if (brand === undefined) return without(<Loading what="the tiles" />);
-  const title = props.inputs.title;
   const layout = brand.components.kpi_tiles.layout;
   const row = (
     <div
@@ -1196,11 +1195,9 @@ export default function KpiTiles(props: BlockProps) {
       {live.tiles}
     </div>
   );
-  // The heading stands above the row of tiles, not in it, so that a row made
-  // taller by its neighbour gives the room to the tiles; a joined look draws
-  // its frame round both (breakdown.css).
-  const line = (
+  return (
     <>
+      {row}
       {leftOut.size > 0 && (
         <p
           data-tiles-left-out
@@ -1212,24 +1209,6 @@ export default function KpiTiles(props: BlockProps) {
         </p>
       )}
       {live.under}
-    </>
-  );
-  if (typeof title !== "string")
-    return (
-      <>
-        {row}
-        {line}
-      </>
-    );
-  return (
-    <>
-      <div className="kpi-titled" data-layout={layout}>
-        <Hinted about={title} hint={props.inputs.hint} className="kpi-hinted">
-          <h3 data-kpi-title>{title}</h3>
-        </Hinted>
-        {row}
-      </div>
-      {line}
     </>
   );
 }

@@ -434,6 +434,11 @@ const adminScreens = [
   }),
   createRoute({
     getParentRoute: () => adminRoute,
+    path: "admin/ai-spending",
+    component: lazyRouteComponent(() => import("./settings/ai-spending")),
+  }),
+  createRoute({
+    getParentRoute: () => adminRoute,
     path: "admin/usage",
     validateSearch: usageReportSearch,
     component: lazyRouteComponent(() => import("./admin/usage")),

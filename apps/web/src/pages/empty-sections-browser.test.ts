@@ -165,3 +165,57 @@ it("moves nothing it has drawn while the sections answer in any order", async ()
   expect(before).not.toHaveProperty("Lane hire");
   await page.close();
 });
+
+/** The block titles the reader sees, in page order. */
+const titles = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("[data-block-title]")]
+      .filter((each) => each.checkVisibility())
+      .map((each) => each.textContent),
+  );
+
+it("keeps a block's title above what says there is nothing, on screen", async () => {
+  const page = await open([1280, 800], "?titled");
+  await page.locator("[data-sections-empty]").waitFor();
+  expect(await titles(page)).toEqual([
+    "Visits by month table",
+    "No rows table",
+    "No values table",
+    "Class bookings table",
+    "What we pay table",
+  ]);
+  await page.close();
+});
+
+it("prints no title over a drawing that gives nothing, and no section for one", async () => {
+  const page = await open([1280, 800], "?titled&pdf");
+  await page.getByText("Pool entry").waitFor();
+  expect(await titles(page)).toEqual([
+    "Visits by month table",
+    "Class bookings table",
+    "What we pay table",
+  ]);
+  // The two that give nothing take no room of their own.
+  expect(
+    await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("[data-block=table]")]
+        .slice(1, 3)
+        .map((each) => each.getBoundingClientRect().height),
+    ),
+  ).toEqual([0, 0]);
+  // A title alone fills no section.
+  expect(
+    await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>(".block-stack > section h2")]
+        .filter((each) => each.checkVisibility())
+        .map((each) => each.textContent),
+    ),
+  ).toEqual([
+    // The statement's own heading, then the sections that have something.
+    "harbour-baths",
+    "Visits by month",
+    "Class bookings",
+    "What we pay",
+  ]);
+  await page.close();
+});

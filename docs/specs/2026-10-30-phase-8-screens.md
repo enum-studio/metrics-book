@@ -96,6 +96,7 @@ doing. A company puts its own name, logo and colours on all of it with
 | `/settings/alerts`                                                                             | Visible alert rules and a draft for the project repository                                          |
 | `/admin/access`, `/admin/service-accounts`, `/admin/connections`, `/admin/audit`, `/admin/ops` | Admin                                                                                               |
 | `/admin/warehouse-resources`                                                                   | Warehouse budgets and profiling resources                                                           |
+| `/admin/ai-spending`                                                                           | Limits of AI spend and each person's use, where Ask AI is on                                        |
 | `/sign-in`, `/consent`, `/device`                                                              | Access                                                                                              |
 
 Every URL holds the screen's state (filters, ranges, depths, the query), so

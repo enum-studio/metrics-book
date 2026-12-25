@@ -1,3 +1,4 @@
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { pageFilters } from "@metrics-book/charts/page-filters";
 import { afterEach, expect, it } from "vitest";
 import type { Authorizer } from "../access/authorize.js";
@@ -5,12 +6,51 @@ import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { EntityKey, EntityLookup } from "./entity-lookup.js";
+import { createPageExports } from "./page-exports.js";
+import { createPageMarkdown } from "./page-markdown.js";
 import { createPageService } from "./pages.js";
+import { DEFAULT_UI } from "./ui.js";
 import { FILL_LAYOUT, STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 // The authorizer sends every question a request asks in one turn of the event
 // loop as one Cerbos check (access/authorize.ts). These tests record the turn
 // each question is asked in, so "the same turn" is "the same check".
+
+// Every number is the same, so only the blocks and their words can differ.
+const markdownDeps = {
+  ui: DEFAULT_UI,
+  brand: DEFAULT_NUMBER_BRAND,
+  queries: {
+    weekStarts: "monday",
+    queryDataset: () =>
+      Promise.resolve({
+        result_id: "result",
+        total_rows: 1,
+        next_cursor: null,
+        columns: [],
+        result: { fields: ["value"], records: [["1"]] },
+        has_more: false,
+        warnings: [],
+      }),
+  },
+  catalog: {
+    getMetric: (_who: Principal, { name }: { name: string }) =>
+      Promise.resolve({
+        id: `metric:${name}`,
+        name,
+        label: name,
+        dataset: name.split(".")[0],
+        definition: "Sales.",
+        format: "0",
+        values: { date: null, periods: [], breakdowns: {} },
+        where_it_sits: { parent: null, siblings: [], children: [] },
+      }),
+    metricEdges: () => Promise.resolve([]),
+    getDataset: () => Promise.resolve({ dimensions: [], metrics: [] }),
+  },
+  records: {},
+  alerts: {},
+} as unknown as Parameters<typeof createPageMarkdown>[0];
 
 const person = {
   kind: "person",
@@ -32,6 +72,7 @@ const overview = {
   parent: null,
   subpages: [],
   audience: "everyone",
+  exports: ["markdown"],
   sections: [],
   about: [
     [
@@ -1309,4 +1350,181 @@ it("names the page's own actions the reader may run, in the file's order, and no
   const answer = await pageService.getPage(person, "overview");
   expect(answer.page_actions).toEqual(["create", "look_up"]);
   expect(JSON.stringify(answer)).not.toContain("close_books");
+});
+
+const questions = [
+  [
+    {
+      section: "question",
+      name: "Question",
+      origin: "core",
+      text: "Why did takings fall?",
+    },
+  ],
+];
+const exporting = (query_datasets: string[]) =>
+  ({
+    ...person,
+    page_export: {
+      id: "print",
+      reference_date: "2026-12-16",
+      format: "pdf",
+      catalog_datasets: ["profit", "sales"],
+      query_datasets,
+      record_sources: {},
+      row_scopes: {},
+      alert_sources: {},
+      alert_rules: [],
+      conditions: [],
+      filters: [],
+    },
+  }) satisfies Principal;
+
+it("sends a block's questions to the screen, never to a print or a preview", async () => {
+  const inputs = {
+    title: "Takings",
+    about: questions,
+    metrics: [{ dataset: "sales", metric: "net_sales" }],
+  };
+  const { pageService } = service(
+    new Set(),
+    new Set(),
+    [],
+    [{ blocks: [{ trend: inputs }] }],
+  );
+  const read = async (who: Principal) =>
+    (await pageService.getPage(who, "overview")).sections[0]?.blocks[0]?.trend;
+  expect(await read(person)).toEqual(inputs);
+  const preview = {
+    ...person,
+    observePreviewCatalog: () => Promise.resolve(),
+  } satisfies Principal;
+  for (const who of [exporting(["sales"]), preview]) {
+    const shown = await read(who);
+    expect(shown).not.toHaveProperty("about");
+    expect(shown?.title).toBe("Takings");
+  }
+});
+
+it("cuts a printed block's title by what its reader sees, not by what the export pinned", async () => {
+  const first = { dataset: "sales", rows: "products.brand" };
+  const second = { dataset: "profit", rows: "products.category" };
+  const table = { ...first, title: "By product", splits: [first, second] };
+  const printed = async (refused: string[], pinned: string[]) =>
+    (
+      await service(
+        new Set(refused),
+        new Set(),
+        [],
+        [{ blocks: [{ table }] }],
+      ).pageService.getPage(exporting(pinned), "overview")
+    ).sections[0]?.blocks[0]?.table;
+  // The reader may query both, so the sheet has the screen's title.
+  const kept = await printed([], ["profit"]);
+  expect(kept?.splits).toEqual([second]);
+  expect(kept?.title).toBe("By product");
+  // Without one of them on screen, the print has no title either.
+  const cut = await printed(["query sales"], ["profit"]);
+  expect(cut?.splits).toEqual([second]);
+  expect(cut).not.toHaveProperty("title");
+});
+
+it("answers a reader without one dataset as a page without its block", async () => {
+  const block = (dataset: string, title: string) => ({
+    trend: {
+      title,
+      about: questions,
+      metrics: [{ dataset, metric: "net_sales" }],
+    },
+  });
+  const open = block("sales", "Takings");
+  const closed = block("profit", "Zephyr margin");
+  const read = async (refused: string[], blocks: unknown[]) =>
+    service(new Set(refused), new Set(), [], [{ blocks }]).pageService.getPage(
+      person,
+      "overview",
+    );
+  expect((await read([], [closed, open])).sections[0]?.blocks).toHaveLength(2);
+  // The whole answer, which the screen, MCP and the page's markdown are made of.
+  const answer = await read(["profit"], [closed, open]);
+  expect(answer).toEqual(await read(["profit"], [open]));
+  expect(JSON.stringify(answer)).not.toContain("Zephyr");
+});
+
+it("answers get_page without a trace of a block the reader does not get, and without the words of one that lost a figure", async () => {
+  const words = (title: string, question: string) => ({
+    title,
+    about: [
+      [
+        {
+          section: "question",
+          name: "Question",
+          origin: "core",
+          text: question,
+        },
+      ],
+    ],
+  });
+  const whole = { dataset: "sales", metric: "net_sales" };
+  const limited = {
+    ...whole,
+    label: "Web only",
+    where: [{ field: "orders.channel", label: "Channel", values: ["web"] }],
+  };
+  const open = {
+    kpi_tiles: {
+      ...words("All sales", "How much did we sell?"),
+      metrics: [whole],
+    },
+  };
+  const closed = {
+    kpi_tiles: {
+      ...words("Zephyr profit", "Where is the zephyr gap?"),
+      metrics: [{ dataset: "profit", metric: "margin" }],
+    },
+  };
+  const cut = {
+    kpi_tiles: {
+      ...words("Zorb split", "How much comes through zorb?"),
+      metrics: [whole, limited],
+    },
+  };
+  // What get_page runs: the export of a page to Markdown.
+  const read = async (blocks: object[], who: Principal) => {
+    // A dataset the reader may not query, and one a row rule protects, so the
+    // tile filtered over it is not theirs.
+    const { pageService } = service(
+      new Set(["describe profit", "query profit"]),
+      new Set(),
+      [],
+      [{ blocks }],
+      [],
+      undefined,
+      new Set(["sales"]),
+    );
+    const answer = await createPageExports({
+      ui: DEFAULT_UI,
+      gitSha: "abc",
+      pageService,
+      datasets: {
+        names: () => ["profit", "sales"],
+        attributes: () => Promise.resolve({}),
+      },
+      authorizer: {
+        authorize: (_who: Principal, _action: string, resources: unknown[]) =>
+          Promise.resolve(resources.map(() => true)),
+      } as unknown as Authorizer,
+      audit: { record: () => Promise.resolve() },
+      pageMarkdown: createPageMarkdown(markdownDeps),
+    }).export(who, "overview", { format: "markdown" }, "request");
+    return (answer as { markdown: string }).markdown;
+  };
+  const reader = { ...person, via: "mcp" } satisfies Principal;
+  const answer = await read([open, closed, cut], reader);
+  expect(answer).toBe(await read([open, cut], reader));
+  expect(answer).toContain("All sales");
+  expect(answer).toContain("How much did we sell?");
+  expect(answer).not.toMatch(/zephyr|zorb|Web only/iu);
+  // The block that lost a figure still shows the one that is left.
+  expect(answer.match(/\| net_sales \|/gu)).toHaveLength(2);
 });

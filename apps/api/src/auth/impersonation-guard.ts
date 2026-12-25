@@ -131,6 +131,7 @@ function operationName(method: string, path: string) {
     "me",
     "shell",
     "map-tiles",
+    "ask-in-search",
     "admin",
     "ops",
   ].find(

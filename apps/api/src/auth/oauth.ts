@@ -49,14 +49,19 @@ import {
   MCP_WRITE_SCOPES,
   requestedScope,
 } from "./requested-scope.js";
-import { ACCESS_WRITE_SCOPE, DATA_SCOPE, OPS_WRITE_SCOPE } from "./scopes.js";
+import {
+  ACCESS_WRITE_SCOPE,
+  DATA_SCOPE,
+  LIMITS_WRITE_SCOPE,
+  OPS_WRITE_SCOPE,
+} from "./scopes.js";
 
 // RFC 8628's device grant, written out: outbound-calls_security_test.ts lets a
 // package value appear only where it is called or compared, not as a key.
 export const DEVICE_CODE_GRANT_TYPE =
   "urn:ietf:params:oauth:grant-type:device_code";
 
-export { ACCESS_WRITE_SCOPE, DATA_SCOPE, OPS_WRITE_SCOPE };
+export { ACCESS_WRITE_SCOPE, DATA_SCOPE, LIMITS_WRITE_SCOPE, OPS_WRITE_SCOPE };
 
 /** What a client may ask for. */
 // No openid: MCP needs no ID token, and with it Better Auth would add the
@@ -70,11 +75,13 @@ export const RESTRICTED_SCOPES: readonly string[] = [
   OPS_WRITE_SCOPE,
   ACCESS_WRITE_SCOPE,
   SECRETS_READ_SCOPE,
+  LIMITS_WRITE_SCOPE,
 ];
 /** Those whose device grant gets DATA_SCOPE added, since the api refuses a token without it. */
 const GRANTED_WITH_DATA: readonly string[] = [
   ACCESS_WRITE_SCOPE,
   SECRETS_READ_SCOPE,
+  LIMITS_WRITE_SCOPE,
 ];
 const OAUTH_SCOPES = ["profile", "offline_access", DATA_SCOPE];
 

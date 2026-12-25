@@ -9,11 +9,17 @@ Add a page with `mb page add partners/overview --title "Partners overview"
 --question "..." --decision "..." --action "..."`: what a reader asks, what the
 answer helps them choose, and who does what next. Repeat the three for each
 question, at most four; a section the project added takes `--answer name=text`.
-They are the rows of `about:` in the page file. Never make an answer up: ask the
-person who wants the page. Anyone who may open the page may read them, so they
+They are the rows of `about:` in the page file. Never make up a page's answers:
+ask the person who wants the page. Anyone who may open the page may read them, so they
 hold no restricted figure. `mb check` warns with `pages.about_missing` where a
 page leaves one out. A guide (`--kind guide`) needs none, and a sub page without
 `about:` takes its parent's.
+
+A data block has an `about:` of its own: `.metrics_book/agents/block-questions.md`.
+
+Everyone who may open a page can read its title and its sections' titles,
+whatever figures of it they get. Put no limited figure's name or value in either.
+
 Use `mb blocks list --json` for the built-in inputs and examples.
 `mb check`'s required `definition_files` check refuses unselected files in pages,
 actions, records, connections and alerts with `project.definition_file`.

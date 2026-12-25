@@ -14,6 +14,7 @@ import {
 } from "./search-names.js";
 import type { SearchAnchor } from "./search-shapes.js";
 import { ServiceError } from "./service-error.js";
+import type { ValueNames } from "@metrics-book/charts";
 
 const reader = {
   kind: "person",
@@ -66,10 +67,12 @@ function search(
     lost,
     who = reader,
     before = () => Promise.resolve(),
+    valueNames = {},
   }: {
     allowed?: boolean;
     lost?: Error;
     who?: Principal;
+    valueNames?: ValueNames;
     before?: (signal: AbortSignal | undefined) => Promise<void>;
   } = {},
 ) {
@@ -128,7 +131,7 @@ function search(
         query,
         visible: pages,
         queryable: new Set(["network"]),
-        valueNames: {},
+        valueNames,
         limit,
         requestId: "r1",
         signal,
@@ -203,6 +206,27 @@ it("tells two of one name apart by their keys, and finds an exact key", async ()
   expect((await find("qa:2")).anchors.map(({ name }) => name)).toEqual([
     "QA:2",
   ]);
+});
+
+it("finds an entity by another word for its name, and still shows the name", async () => {
+  const { find } = search(
+    { "partners.partner": [["meta_ads", "meta_ads"]] },
+    [PARTNER],
+    undefined,
+    {
+      valueNames: {
+        "partners.partner_name": {
+          names: { meta_ads: "Meta Ads" },
+          also_called: { meta_ads: ["Facebook"] },
+        },
+      },
+    },
+  );
+  for (const query of ["facebook", "meta"])
+    expect((await find(query)).anchors.map(({ name }) => name)).toEqual([
+      "Meta Ads",
+    ]);
+  expect((await find("tiktok")).anchors).toEqual([]);
 });
 
 it("hands on only the rows that match, so a long list is never stored", async () => {

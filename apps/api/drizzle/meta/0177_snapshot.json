@@ -1,6 +1,6 @@
 {
-  "id": "b9b41b06-dd82-4da9-9f04-7af644cbf072",
-  "prevId": "c75b8704-e180-45f2-b30f-85af4e64699b",
+  "id": "c75b8704-e180-45f2-b30f-85af4e64699b",
+  "prevId": "4b91e5a8-8309-4e9f-bbfe-f0bb15cd029d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -647,12 +647,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "asked_via": {
-          "name": "asked_via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -946,10 +940,6 @@
         "action_send_waits_check": {
           "name": "action_send_waits_check",
           "value": "(\"action_send\".\"waits\" = 0 and \"action_send\".\"wakes_at\" is null and \"action_send\".\"waits_until\" is null and \"action_send\".\"woken_at\" is null) or (\"action_send\".\"waits\" >= 1 and \"action_send\".\"waits\" <= 60 and \"action_send\".\"started_at\" is not null and \"action_send\".\"wakes_at\" is not null and \"action_send\".\"waits_until\" is not null and \"action_send\".\"wakes_at\" > \"action_send\".\"started_at\" and \"action_send\".\"wakes_at\" <= \"action_send\".\"waits_until\" and \"action_send\".\"waits_until\" <= \"action_send\".\"started_at\" + interval '1 hour' and (\"action_send\".\"woken_at\" is null or (isfinite(\"action_send\".\"woken_at\") and \"action_send\".\"woken_at\" >= \"action_send\".\"started_at\")))"
-        },
-        "action_send_asked_via_check": {
-          "name": "action_send_asked_via_check",
-          "value": "\"action_send\".\"asked_via\" is null or (\"action_send\".\"asked_via\" in ('assistant','cli','api') and \"action_send\".\"requested_by_kind\" = 'person' and \"action_send\".\"needs_release\")"
         },
         "action_send_paused_name_check": {
           "name": "action_send_paused_name_check",
@@ -3058,304 +3048,6 @@
         "assistant_choice_level_check": {
           "name": "assistant_choice_level_check",
           "value": "\"assistant_choice\".\"level\" in ('look','ask')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.assistant_request": {
-      "name": "assistant_request",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_id": {
-          "name": "client_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "door": {
-          "name": "door",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "action": {
-          "name": "action",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "level": {
-          "name": "level",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "entity_key": {
-          "name": "entity_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "body": {
-          "name": "body",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "body_digest": {
-          "name": "body_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "shown": {
-          "name": "shown",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "press_id": {
-          "name": "press_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "request_id": {
-          "name": "request_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'waiting'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "answered_at": {
-          "name": "answered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "send_id": {
-          "name": "send_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "record_id": {
-          "name": "record_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "assistant_request_waiting_idx": {
-          "name": "assistant_request_waiting_idx",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "client_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "action",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "body_digest",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"assistant_request\".\"state\" = 'waiting'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "assistant_request_press_idx": {
-          "name": "assistant_request_press_idx",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "client_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "press_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"assistant_request\".\"press_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "assistant_request_send_idx": {
-          "name": "assistant_request_send_idx",
-          "columns": [
-            {
-              "expression": "send_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"assistant_request\".\"send_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "assistant_request_expires_idx": {
-          "name": "assistant_request_expires_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"assistant_request\".\"state\" = 'waiting'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "assistant_request_client_idx": {
-          "name": "assistant_request_client_idx",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "client_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "assistant_request_person_id_user_id_fk": {
-          "name": "assistant_request_person_id_user_id_fk",
-          "tableFrom": "assistant_request",
-          "tableTo": "user",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "assistant_request_send_id_action_send_id_fk": {
-          "name": "assistant_request_send_id_action_send_id_fk",
-          "tableFrom": "assistant_request",
-          "tableTo": "action_send",
-          "columnsFrom": [
-            "send_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "assistant_request_names_check": {
-          "name": "assistant_request_names_check",
-          "value": "\"assistant_request\".\"action\" ~ '^[a-z][a-z0-9_]{0,62}$' and length(\"assistant_request\".\"client_id\") >= 1 and length(\"assistant_request\".\"client_id\") <= 2048 and \"assistant_request\".\"door\" in ('assistant','cli','api') and (\"assistant_request\".\"level\" is null or \"assistant_request\".\"level\" = 'ask') and (\"assistant_request\".\"entity_key\" is null or (length(\"assistant_request\".\"entity_key\") >= 1 and length(\"assistant_request\".\"entity_key\") <= 1024))"
-        },
-        "assistant_request_state_check": {
-          "name": "assistant_request_state_check",
-          "value": "(\"assistant_request\".\"state\" = 'waiting' and \"assistant_request\".\"body\" is not null and \"assistant_request\".\"shown\" is not null and \"assistant_request\".\"answered_at\" is null) or (\"assistant_request\".\"state\" in ('approved','declined','expired','gone') and \"assistant_request\".\"body\" is null and \"assistant_request\".\"shown\" is null and \"assistant_request\".\"answered_at\" is not null)"
-        },
-        "assistant_request_became_check": {
-          "name": "assistant_request_became_check",
-          "value": "(\"assistant_request\".\"state\" = 'approved' or (\"assistant_request\".\"send_id\" is null and \"assistant_request\".\"record_id\" is null)) and (\"assistant_request\".\"send_id\" is null or \"assistant_request\".\"record_id\" is null)"
-        },
-        "assistant_request_size_check": {
-          "name": "assistant_request_size_check",
-          "value": "octet_length(\"assistant_request\".\"body\"::text) <= 262144 and octet_length(\"assistant_request\".\"shown\"::text) <= 524288"
-        },
-        "assistant_request_digest_check": {
-          "name": "assistant_request_digest_check",
-          "value": "\"assistant_request\".\"body_digest\" ~ '^[a-f0-9]{64}$'"
-        },
-        "assistant_request_times_check": {
-          "name": "assistant_request_times_check",
-          "value": "isfinite(\"assistant_request\".\"created_at\") and isfinite(\"assistant_request\".\"expires_at\") and \"assistant_request\".\"expires_at\" > \"assistant_request\".\"created_at\""
         }
       },
       "isRLSEnabled": false
@@ -8000,7 +7692,7 @@
         },
         "personal_alert_rule_condition": {
           "name": "personal_alert_rule_condition",
-          "value": "octet_length(\"personal_alert_rule\".\"condition\"::text)<=256 and (\n      (\n      jsonb_typeof(\"personal_alert_rule\".\"condition\"->'above')='number' and (\n        \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above') or\n        case when jsonb_typeof(\"personal_alert_rule\".\"condition\"->'at_most')='number' then\n          \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above','at_most',\"personal_alert_rule\".\"condition\"->'at_most') and\n          (\"personal_alert_rule\".\"condition\"->>'at_most')::numeric > (\"personal_alert_rule\".\"condition\"->>'above')::numeric\n        else false end)) or\n      (\n      jsonb_typeof(\"personal_alert_rule\".\"condition\"->'below')='number' and (\n        \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below') or\n        case when jsonb_typeof(\"personal_alert_rule\".\"condition\"->'at_least')='number' then\n          \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below','at_least',\"personal_alert_rule\".\"condition\"->'at_least') and\n          (\"personal_alert_rule\".\"condition\"->>'at_least')::numeric < (\"personal_alert_rule\".\"condition\"->>'below')::numeric\n        else false end)) or\n      (jsonb_typeof(\"personal_alert_rule\".\"condition\"->'change')='string' and \"personal_alert_rule\".\"condition\"->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and\n      \"personal_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"personal_alert_rule\".\"condition\"=jsonb_build_object('change',\"personal_alert_rule\".\"condition\"->'change','against',\"personal_alert_rule\".\"condition\"->'against'))\n    ) is true"
+          "value": "octet_length(\"personal_alert_rule\".\"condition\"::text)<=256 and (\n      (\n      jsonb_typeof(\"personal_alert_rule\".\"condition\"->'above')='number' and (\n        \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above') or\n        case when jsonb_typeof(\"personal_alert_rule\".\"condition\"->'at_most')='number' then\n          \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above','at_most',\"personal_alert_rule\".\"condition\"->'at_most') and\n          (\"personal_alert_rule\".\"condition\"->>'at_most')::numeric > (\"personal_alert_rule\".\"condition\"->>'above')::numeric\n        else false end)) or\n      (\n      jsonb_typeof(\"personal_alert_rule\".\"condition\"->'below')='number' and (\n        \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below') or\n        case when jsonb_typeof(\"personal_alert_rule\".\"condition\"->'at_least')='number' then\n          \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below','at_least',\"personal_alert_rule\".\"condition\"->'at_least') and\n          (\"personal_alert_rule\".\"condition\"->>'at_least')::numeric < (\"personal_alert_rule\".\"condition\"->>'below')::numeric\n        else false end)) or\n      (jsonb_typeof(\"personal_alert_rule\".\"condition\"->'change')='string' and \"personal_alert_rule\".\"condition\"->>'change' ~ '^[+\u00b1-][0-9]+([.][0-9]+)?%$' and\n      \"personal_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"personal_alert_rule\".\"condition\"=jsonb_build_object('change',\"personal_alert_rule\".\"condition\"->'change','against',\"personal_alert_rule\".\"condition\"->'against'))\n    ) is true"
         },
         "personal_alert_rule_filters": {
           "name": "personal_alert_rule_filters",
@@ -12654,7 +12346,7 @@
         },
         "team_alert_rule_condition": {
           "name": "team_alert_rule_condition",
-          "value": "octet_length(\"team_alert_rule\".\"condition\"::text)<=256 and (\n      (\n      jsonb_typeof(\"team_alert_rule\".\"condition\"->'above')='number' and (\n        \"team_alert_rule\".\"condition\"=jsonb_build_object('above',\"team_alert_rule\".\"condition\"->'above') or\n        case when jsonb_typeof(\"team_alert_rule\".\"condition\"->'at_most')='number' then\n          \"team_alert_rule\".\"condition\"=jsonb_build_object('above',\"team_alert_rule\".\"condition\"->'above','at_most',\"team_alert_rule\".\"condition\"->'at_most') and\n          (\"team_alert_rule\".\"condition\"->>'at_most')::numeric > (\"team_alert_rule\".\"condition\"->>'above')::numeric\n        else false end)) or\n      (\n      jsonb_typeof(\"team_alert_rule\".\"condition\"->'below')='number' and (\n        \"team_alert_rule\".\"condition\"=jsonb_build_object('below',\"team_alert_rule\".\"condition\"->'below') or\n        case when jsonb_typeof(\"team_alert_rule\".\"condition\"->'at_least')='number' then\n          \"team_alert_rule\".\"condition\"=jsonb_build_object('below',\"team_alert_rule\".\"condition\"->'below','at_least',\"team_alert_rule\".\"condition\"->'at_least') and\n          (\"team_alert_rule\".\"condition\"->>'at_least')::numeric < (\"team_alert_rule\".\"condition\"->>'below')::numeric\n        else false end)) or\n      (jsonb_typeof(\"team_alert_rule\".\"condition\"->'change')='string' and \"team_alert_rule\".\"condition\"->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and\n      \"team_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"team_alert_rule\".\"condition\"=jsonb_build_object('change',\"team_alert_rule\".\"condition\"->'change','against',\"team_alert_rule\".\"condition\"->'against'))\n    ) is true"
+          "value": "octet_length(\"team_alert_rule\".\"condition\"::text)<=256 and (\n      (\n      jsonb_typeof(\"team_alert_rule\".\"condition\"->'above')='number' and (\n        \"team_alert_rule\".\"condition\"=jsonb_build_object('above',\"team_alert_rule\".\"condition\"->'above') or\n        case when jsonb_typeof(\"team_alert_rule\".\"condition\"->'at_most')='number' then\n          \"team_alert_rule\".\"condition\"=jsonb_build_object('above',\"team_alert_rule\".\"condition\"->'above','at_most',\"team_alert_rule\".\"condition\"->'at_most') and\n          (\"team_alert_rule\".\"condition\"->>'at_most')::numeric > (\"team_alert_rule\".\"condition\"->>'above')::numeric\n        else false end)) or\n      (\n      jsonb_typeof(\"team_alert_rule\".\"condition\"->'below')='number' and (\n        \"team_alert_rule\".\"condition\"=jsonb_build_object('below',\"team_alert_rule\".\"condition\"->'below') or\n        case when jsonb_typeof(\"team_alert_rule\".\"condition\"->'at_least')='number' then\n          \"team_alert_rule\".\"condition\"=jsonb_build_object('below',\"team_alert_rule\".\"condition\"->'below','at_least',\"team_alert_rule\".\"condition\"->'at_least') and\n          (\"team_alert_rule\".\"condition\"->>'at_least')::numeric < (\"team_alert_rule\".\"condition\"->>'below')::numeric\n        else false end)) or\n      (jsonb_typeof(\"team_alert_rule\".\"condition\"->'change')='string' and \"team_alert_rule\".\"condition\"->>'change' ~ '^[+\u00b1-][0-9]+([.][0-9]+)?%$' and\n      \"team_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"team_alert_rule\".\"condition\"=jsonb_build_object('change',\"team_alert_rule\".\"condition\"->'change','against',\"team_alert_rule\".\"condition\"->'against'))\n    ) is true"
         },
         "team_alert_rule_filters": {
           "name": "team_alert_rule_filters",
@@ -15384,6 +15076,285 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ask_in_search_limit": {
+      "name": "ask_in_search_limit",
+      "schema": "",
+      "columns": {
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "micro_usd": {
+          "name": "micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "set_at": {
+          "name": "set_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ask_in_search_limit_default_key": {
+          "name": "ask_in_search_limit_default_key",
+          "columns": [
+            {
+              "expression": "scope",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"ask_in_search_limit\".\"person_id\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ask_in_search_limit_person_key": {
+          "name": "ask_in_search_limit_person_key",
+          "columns": [
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"ask_in_search_limit\".\"person_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ask_in_search_limit_person_id_user_id_fk": {
+          "name": "ask_in_search_limit_person_id_user_id_fk",
+          "tableFrom": "ask_in_search_limit",
+          "tableTo": "user",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ask_in_search_limit_scope_check": {
+          "name": "ask_in_search_limit_scope_check",
+          "value": "\"ask_in_search_limit\".\"scope\" in ('project_day', 'project_month', 'person_month')"
+        },
+        "ask_in_search_limit_person_check": {
+          "name": "ask_in_search_limit_person_check",
+          "value": "\"ask_in_search_limit\".\"person_id\" is null or \"ask_in_search_limit\".\"scope\" = 'person_month'"
+        },
+        "ask_in_search_limit_amount_check": {
+          "name": "ask_in_search_limit_amount_check",
+          "value": "\"ask_in_search_limit\".\"micro_usd\" >= 0 and \"ask_in_search_limit\".\"micro_usd\" <= '10000000000'::bigint"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ask_in_search_use": {
+      "name": "ask_in_search_use",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "purpose": {
+          "name": "purpose",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ask'"
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hold_micro_usd": {
+          "name": "hold_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_micro_usd": {
+          "name": "cost_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "input_tokens": {
+          "name": "input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cache_write_tokens": {
+          "name": "cache_write_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cache_read_tokens": {
+          "name": "cache_read_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "output_tokens": {
+          "name": "output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "whole": {
+          "name": "whole",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "marked_right": {
+          "name": "marked_right",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_ms": {
+          "name": "duration_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ask_in_search_use_at_idx": {
+          "name": "ask_in_search_use_at_idx",
+          "columns": [
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ask_in_search_use_person_at_idx": {
+          "name": "ask_in_search_use_person_at_idx",
+          "columns": [
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ask_in_search_use_provider_check": {
+          "name": "ask_in_search_use_provider_check",
+          "value": "\"ask_in_search_use\".\"provider\" in ('anthropic', 'openai', 'gemini')"
+        },
+        "ask_in_search_use_purpose_check": {
+          "name": "ask_in_search_use_purpose_check",
+          "value": "\"ask_in_search_use\".\"purpose\" = 'ask'"
+        },
+        "ask_in_search_use_money_check": {
+          "name": "ask_in_search_use_money_check",
+          "value": "\"ask_in_search_use\".\"hold_micro_usd\" >= 0 and \"ask_in_search_use\".\"cost_micro_usd\" >= 0"
+        },
+        "ask_in_search_use_tokens_check": {
+          "name": "ask_in_search_use_tokens_check",
+          "value": "\"ask_in_search_use\".\"input_tokens\" >= 0 and \"ask_in_search_use\".\"cache_write_tokens\" >= 0 and \"ask_in_search_use\".\"cache_read_tokens\" >= 0 and \"ask_in_search_use\".\"output_tokens\" >= 0 and \"ask_in_search_use\".\"duration_ms\" >= 0"
+        },
+        "ask_in_search_use_outcome_check": {
+          "name": "ask_in_search_use_outcome_check",
+          "value": "\"ask_in_search_use\".\"outcome\" in ('found', 'made', 'none', 'refused', 'cut_off', 'unreadable', 'unavailable')"
+        }
+      },
       "isRLSEnabled": false
     }
   },

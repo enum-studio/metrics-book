@@ -1672,7 +1672,7 @@ it("no-scope registration, consent, silent authorization, CIMD and refresh never
     ).toBe(true);
   }
 });
-it.each(["ops:write", "secrets:read"])(
+it.each(["ops:write", "secrets:read", "limits:write"])(
   "registration and CIMD cannot request the CLI's %s scope",
   async (restricted) => {
     const registration = await send("/api/auth/oauth2/register", {

@@ -14,6 +14,7 @@ import {
   type MaskingAudit,
 } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
+import { withoutWords } from "./block-about.js";
 import type { ReadPool } from "./catalog.js";
 import type { Queryable } from "./freshness.js";
 import { readRunsInForce } from "./lineage-flags.js";
@@ -142,11 +143,16 @@ const appliesOf = (entry: unknown): Applies | undefined =>
 
 /**
  * The tiles without what they apply to where `kept` says no. The tile itself
- * stays, as one that could not be decided does.
+ * stays, as one that could not be decided does. The block loses its title and
+ * questions with it, as they may name the field that is left out.
  */
 export const withoutApplies = (
   pages: readonly Sections[],
   kept: (rule: Applies) => boolean,
+  /** What becomes of a block that loses one. */
+  words: (
+    block: Sections[number]["blocks"][number],
+  ) => typeof block = withoutWords,
 ): readonly Sections[] =>
   pages.map((sections) =>
     sections.map((section) => ({
@@ -158,7 +164,7 @@ export const withoutApplies = (
           return rule !== undefined && !kept(rule);
         };
         if (!tiles?.metrics?.some(drops)) return block;
-        return {
+        return words({
           ...block,
           kpi_tiles: {
             ...tiles,
@@ -169,7 +175,7 @@ export const withoutApplies = (
               return plain;
             }),
           },
-        };
+        });
       }),
     })),
   );
@@ -502,11 +508,14 @@ const readableSections = (
         return [block];
       // Dropping just the hidden term would reveal its contribution in the residual.
       if (block.waterfall) return [];
-      const kept = Object.fromEntries(
-        Object.entries(block).map(([kind, inputs]) => [
-          kind,
-          withoutHidden(inputs, shown),
-        ]),
+      // It loses a figure here, so also the words written for all of them.
+      const kept = withoutWords(
+        Object.fromEntries(
+          Object.entries(block).map(([kind, inputs]) => [
+            kind,
+            withoutHidden(inputs, shown),
+          ]),
+        ),
       );
       return Object.values(kept).some(
         ({ metrics, columns }) =>

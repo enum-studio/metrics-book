@@ -219,6 +219,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.record_key` | current |
 | `pages.statement_fact` | current |
 | `pages.about_missing` | current |
+| `pages.about_opens_not_offered` | current |
 | `pages.block_part_dropped` | current |
 | `pages.about_unknown_section` | current |
 | `pages.about_repeated` | current |
@@ -226,6 +227,12 @@ and add a line under Changes. Do not delete the row.
 | `pages.action_needs_row` | current |
 | `pages.app_action` | current |
 | `pages.app_open` | current |
+| `pages.block_about_missing` | current |
+| `pages.block_question_repeated` | current |
+| `pages.block_question_stale` | current |
+| `pages.block_questions_not_compared` | current |
+| `pages.block_title_missing` | current |
+| `pages.block_title_repeated` | current |
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
 | `partial_build_unsupported` | current |
@@ -234,6 +241,8 @@ and add a line under Changes. Do not delete the row.
 | `quality.freshness_missing` | current |
 | `quality.manifest_unavailable` | current |
 | `quality.ownership_missing` | current |
+| `quality.questions_not_all_served` | current |
+| `quality.questions_not_local` | current |
 | `quality.response_invalid` | current |
 | `quality.tests_missing` | current |
 | `records.choice_count` | current |
@@ -1567,6 +1576,19 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-24: `actions.no_button` added, a warning: no screen has a button for an action.
   A connection with `auth: refresh_token` must now say `changes: false`
   (`connections.auth_incomplete`, `connections.auth_invalid`).
+- 2026-12-23: `quality.questions_not_local` and
+  `quality.questions_not_all_served` added. `mb quality --questions` asks only
+  `mb dev` on this machine, with a sign-in that gets every question.
+- 2026-12-23: `pages.block_question_stale` and
+  `pages.block_questions_not_compared` added. Both warn: what a block shows
+  changed and its questions did not, or the change base could not be read.
+- 2026-12-23: `pages.about_opens_not_offered` added. A question's `opens:` in a
+  block's `about:` names no split its table offers.
+- 2026-12-23: `pages.block_about_missing`, `pages.block_question_repeated`,
+  `pages.block_title_repeated` and `pages.block_title_missing` added for a data
+  block's `title` and `about:`. All warn; `pages.block_about_missing` refuses for
+  a section the project requires. `pages.about_unknown_section` and
+  `pages.about_repeated` also cover a block's `about:`.
 - 2026-12-24: `schedule_source_unknown`, `schedule_sources_job` and
   `load_sources_invalid` added. An entry of `schedules` in `stack.yml` may list
   `sources`: `mb check` refuses a name that is no package in `pipelines/`, and the

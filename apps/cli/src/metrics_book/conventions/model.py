@@ -265,6 +265,7 @@ MART_FILES = (("performance.md", "Storage: file count is read cost"),)
 SQL_STYLE = (("sql.md", "Writing the SQL"), ("sql.md", "Checks"))
 PAGE_TEXT = (("naming.md", "Text on pages"),)
 PAGE_LAYOUTS = (("naming.md", "Page layouts"),)
+BLOCK_TEXT = (("naming.md", "What a block answers"),)
 METRIC_NAMES = (("naming.md", "Metric names"),)
 LABELS = (("naming.md", "Labels and descriptions"),)
 COLUMN_NAMES = (("sql.md", "Columns"), ("naming.md", "Dimension names"))
@@ -537,6 +538,13 @@ RULES = (
         allowed_values=("anywhere", "guides_only"),
         exception_targets=("path",),
         overrides=PAGE_TEXT,
+    ),
+    Rule(
+        "pages.block_title_missing",
+        True,
+        "off_only",
+        exception_targets=("path",),
+        overrides=BLOCK_TEXT,
     ),
 )
 

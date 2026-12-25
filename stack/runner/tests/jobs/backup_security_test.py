@@ -118,6 +118,10 @@ BACKUP_IN = frozenset(
         "change_horizon",
         "dbt_test_result",
         "embedding_usage",
+        # The limits an admin set, and what is held against them: a restore
+        # that lost either would open spending again.
+        "ask_in_search_limit",
+        "ask_in_search_use",
         "job_request",
         "oauth_revocation",
         "query_rate",

@@ -602,7 +602,7 @@ everyone: `R.attr.fields.amount <= P.attr.refund_limit`, beside `min: 0` on the 
 - **A send that waits ends when its number is another one** at the moment it is
   taken (`action_send_take`), a higher one too, as for any other assigned value. The
   person presses again.
-- **Going back below migration 0159 takes the numbers off the assignments**, and a
+- **Going back below migration 0160 takes the numbers off the assignments**, and a
   notice names each assignment and what it loses. It refuses while a name is a number
   in one live assignment and a list in another, because the list would count again for
   whoever has both. It also refuses while an active assignment with a number has an

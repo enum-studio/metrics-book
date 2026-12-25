@@ -106,7 +106,8 @@ anything it reads to any internet host. This includes request data and process
 credentials (`apps/cli/src/metrics_book/secrets/core.yml`): `DATABASE_URL`,
 `AUDIT_DATABASE_URL` (forged audit rows), `AUTH_SECRET`, `GITHUB_REVIEW_TOKEN`,
 `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_SECRET`, `OIDC_CLIENT_SECRET`,
-`VICTORIAMETRICS_PASSWORD`, and the selected `OPENAI_API_KEY` or `GEMINI_API_KEY`.
+`VICTORIAMETRICS_PASSWORD`, the selected `OPENAI_API_KEY` or `GEMINI_API_KEY`,
+and, where Ask AI asks Claude, `ANTHROPIC_API_KEY`.
 `MIGRATOR_DATABASE_URL` permits schema changes during migration startup;
 the server starts without it (`apps/api/Dockerfile`, final `CMD`).
 Under Infisical, api's uid can still read the mounted machine identity after
@@ -2069,7 +2070,7 @@ file and grants no read or write operation.
   and `/ops/` stand in a list in that test, kept by hand.
   `grant-scopes_security_test` sends an admin's ordinary sign-in to every
   operation the contract keeps for `access:write` and expects the refusal.
-- A grant of `access:write`, `ops:write` or `secrets:read` lasts at most an hour
+- A grant of `access:write`, `ops:write`, `secrets:read` or `limits:write` lasts at most an hour
   and is a signed token with no refresh token. The transaction that issues it
   also writes a row in `oauth_access_token`, so an admin's list of connections
   and "My connected apps" show it until it or its browser session ends. A grant
@@ -8871,7 +8872,8 @@ Tests: compose's volumes (no volume shared by `api` and `jobs`).
 
 Crossing: CIMD documents, OIDC discovery, Better Auth generic OAuth token
 exchange and JWKS fetches, fixed-host Google and Microsoft sign-in,
-fixed-host embeddings, GitHub sync review and monitoring reads. The
+fixed-host embeddings, fixed-host model requests for Ask AI, GitHub sync review
+and monitoring reads. The
 entrypoint reaches Infisical when configured. Trust boundaries lists the
 callers, destinations and deploy decision; no host egress rule is built.
 
@@ -8917,6 +8919,15 @@ callers, destinations and deploy decision; no host egress rule is built.
   pinning. If an accepted name resolves publicly, plain HTTP permits forged
   numbers and exposure of the Basic credential. Operators must trust the
   configured origin and its transport.
+- Where `stack.yml` turns Ask AI on and the project holds the key, the api
+  sends each asked question with one request to a fixed host chosen by
+  `ask_in_search.provider`: `api.anthropic.com/v1/messages`,
+  `api.openai.com/v1/responses` or
+  `generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`,
+  through `guardedFetch` with a 20 s deadline, in one try and with no redirect
+  (`apps/api/src/ask/providers.ts`). The request holds the instructions, today's
+  date, the question and the list of pages, blocks, metrics and field names this
+  person may see; never a warehouse value. See "Ask AI".
 - Another exception is anfra, which is private by design: the api reaches
   it on the internal `query` network only through
   `apps/api/src/semantic/engine.ts`, under B3's controls.
@@ -12975,7 +12986,7 @@ else. A failure of Cerbos, anfra, the warehouse, Postgres or the audit releases 
 and ends nothing, and neither does an api whose row rules are not published yet: the
 sender asks again after ten seconds, and the grant runs out after ten minutes. The sender
 gives an older send three seconds a turn before it takes a younger one. What remains: a
-send with a `within` field queued before migration 0158, which leaves without a release,
+send with a `within` field queued before migration 0159, which leaves without a release,
 under the database's own check; what changes in the 30 seconds after a release, or while a
 handler runs; a send queued before the deployment that adds a policy to its action; and
 an api that is taken over can release what it could also have queued.
@@ -13015,7 +13026,7 @@ presses are found by action, total and unit, so a deployment that turns a count 
 changes a fixed unit, or renames the action or the total finds none of the earlier ones, and somebody
 who used up their day starts a fresh one. `mb check` warns about it on the branch that does so
 (`actions.total_restarts`), where git has the branch it merges into; nothing holds it back. After a restore
-a total lacks what was pressed since the backup, and migration 0160 down and up again empties every
+a total lacks what was pressed since the backup, and migration 0161 down and up again empties every
 total.
 Proof: `services/action-totals_security_test.ts`.
 
@@ -13804,7 +13815,7 @@ it is. `mb` removes unprintable characters from what it prints of them. A choice
 a picked key is, so `mb check` and `mb build` refuse one from a column with `policy_tags` that
 `unmask` does not name (`actions.options_from_tagged`); who sees it is held at every reading.
 Of a `list`, every choice is held to the same, and to `within`, at the press and again before the
-send first leaves; Postgres holds its shape, count and options (migration 0175). A handler's call
+send first leaves; Postgres holds its shape, count and options (migration 0176). A handler's call
 of a create or a read is narrowed by any one of the chosen values and may carry no other under
 the field's name, so one call for each choice passes.
 
@@ -14599,6 +14610,64 @@ MCP `ask_question` tool are added in later waves and extend this section.
   `search_miss` is decided per request in the services through Cerbos, not by
   these grants: `api_rw` can read every row of these tables.
 
+### Blocks in search
+
+Code: `services/search-blocks.ts`, `services/block-about.ts`, the block trimming
+in `services/pages.ts` and `services/page-figures.ts`. A block's title and
+questions name what it shows, so they could tell a reader of a metric they may
+not know exists.
+
+- **Only the reader's own view is searched.** Guides, entity pages and pages
+  with `search: false` are not searched. Cerbos decides `view` on each page
+  first (`visiblePages`), the view of each page is cut as `get_page` cuts it, and
+  only those blocks are handed to the statement. A block on a refused page, or
+  one left out, changes no hit, rank, count or `truncated`.
+- **A trimmed block goes without its title and questions.** A table that loses a
+  column or a split, a map that loses its heat layer and a tile row that loses a
+  limited figure or what a tile applies to are served without them, in the page
+  answer as in search. `get_page` and the Markdown export print a block's title
+  and `about` from that cut view only (`services/page-markdown-words.ts`). Where
+  a project marks a block documentation section `required`, a reader who sees a
+  block with no words can tell that something was cut from it.
+- **A block's key is of the view served.** A key is a hash of what the block
+  names, so a key of the whole block would let a reader test guesses about a
+  hidden metric. A search hit and the page answer's `block_keys` both hash the
+  cut block (`addressKey`), and a reader's key does not change when only the
+  hidden part does.
+- **A press names only what the reader is offered.** A question's `opens:`
+  names a table split. It is part of the block's words, so a trimmed block,
+  paper, a preview and a script get none. Search and the Markdown say it only
+  where the served table offers that split (`services/block-opens.ts`).
+- **What cannot be decided is left out.** When the policy tags cannot be read
+  or Cerbos cannot decide them, search answers without any limited figure or the
+  words of its block, logs a warning and records `figures_undecided` as the
+  audit row's reason. The row keeps the masking decision, on a search that
+  fails too.
+- **Kept stems hold no decision.** Stemming is the largest cost of the blocks,
+  so the api process keeps each text's stems between searches, by the exact text
+  and one language, at most 16 MiB. An entry holds no reader, page, result or
+  right, and what a person typed is never put in it. A search asks only for the
+  texts of the blocks its own reader's view holds, after the decisions above.
+  A reader can learn from how long a search takes only whether texts in their
+  own view were stemmed before.
+- **Words follow their own rules.** A field's value names and other words
+  (`also_called`) are read only where the page may send them (`readableValueNames`).
+  A metric's or field's label or alias that names something the reader may not
+  see is left out, as a catalog hit leaves it out.
+- **Paper, previews and scripts get no questions.** A print and a report preview
+  are answered without any block's `about`, and a custom block's script is never
+  handed it. A print keeps the title its reader's screen has, also where the
+  export's pins cut the block further.
+- **An id opens nothing by itself.** It holds the page's path, the block's place
+  in the reader's view and part of its key, and opening it reads the page under
+  the page's own decision.
+- No new route, stored data, outbound call or embedded text.
+
+Tests: `services/search-blocks_security_test.ts`,
+`services/search-blocks-pages_security_test.ts`,
+`services/search-words.test.ts`,
+`services/value-names_security_test.ts` (api).
+
 ### Usage reads, the Usage report and searches with no hit
 
 Wave A4, 30 November 2026. Code: `services/resource-usage.ts`,
@@ -15085,7 +15154,10 @@ hides are left out, as the catalog lists them. A page is no catalog node: the
 request asks Cerbos to `view` every page of the page catalog with
 `pageResourcesOf`, the page and, for a sub page, its parent, and the query reads
 only the paths it allowed. Cerbos failing answers 503, and a print or preview
-session reads no page's score. An invisible resource gives the
+session reads no page's score. A page's stored score counts no blocks: the check
+of a page's blocks (`block_about`) exists only in `mb quality --local`, which
+reads the project's files, so no served score, gap, rank or total differs by
+what a page holds that its reader may not get. An invisible resource gives the
 same `node_not_found` 404 as a missing one. A resource's `rank` and `of` count
 only the resources of its type the caller sees, so a hidden resource's score
 cannot be read off them. The project score, the type scores, counts and Poor
@@ -15545,6 +15617,121 @@ Tests: `map_tiles_security_test.py`, `map_tiles_fetch_security_test.py` and
 `access/map-tile-path.test.ts`, `http/anonymous-tiles_security_test.ts`,
 `http/anonymous-limits_security_test.ts`, `auth/impersonation_security_test.ts`
 and `db/grants_security_test.ts` (api).
+
+## AI spending limits, 23 December 2026
+
+A project that turns Ask AI on in `stack.yml` (`ask_in_search`) has limits on
+what it spends on AI (`docs/specs/2026-12-23-ask-in-search.md`, decision 10).
+This section covers the limits and what is held against them; "Ask AI" below
+covers the question and the call. Without the block, no route of Ask AI is mounted and search spends as
+before.
+
+- Spending money is the harm. The limits are the only brake a project has
+  inside the stack, so raising one is treated like an access change.
+- Who may change one: a person who manages access, in their own browser session
+  or through `mb` with a `limits:write` grant of at most one hour with no
+  refresh. A read login, an `access:write` grant, a connector, a declared app, a
+  service account and an admin viewing as someone else are refused, and the
+  refusal is audited. A process using that person's grant can raise a limit for
+  the grant's hour; the audit names the person.
+- The database decides, not only the api. `api_rw` reads the two tables and
+  writes neither. `ask_in_search_limit_apply`, owned by `access_owner`, checks a
+  live administrator session itself, refuses an amount outside 0 to USD 10,000
+  through the table's check, and writes the value before and after to
+  `audit_event` in the same transaction.
+- `ask_in_search_reserve` checks the person's limit and the project's month and
+  day and holds the most a call can cost, under one row lock, so calls at the
+  same time cannot pass a limit that one call alone could not. A call that
+  times out or reports no usage keeps its hold. A missing limit row refuses.
+- A person has one question in flight. The same function refuses a second one
+  while a row of theirs has no outcome and is younger than 30 seconds, so it
+  holds across api processes and restarts, and a process that died blocks its
+  person for no longer than that.
+- `ask_in_search_rate` writes Yes or No on the asker's own settled row and
+  nothing else.
+- What `api_rw` can still do: call reserve and settle with any person and any
+  amount. A compromised api can fill the ledger until everyone is refused, or
+  settle held calls at 0 and so spend past a limit; it also holds the provider
+  key, so the provider's own spend limit is the brake that does not depend on
+  it. `ask_in_search_limit_apply` asks for a live administrator session but
+  cannot tell who is at the other end, so a compromised api can change a limit
+  in the name of an administrator who is signed in; the audit shows the change.
+- A search embedding is checked against the project's limits and holds nothing,
+  so searches at the same moment can pass a limit by their own small cost. At a
+  limit a search matches on words and sends nothing. The index the `catalog` job
+  builds is counted and never stopped; `ops` budgets still cover it.
+- Anyone who may search can spend. So only the first 500 characters of a search
+  text are embedded, and search's embeddings get at most a fifth of the
+  project's day and month. What remains: one person searching at the rate limit
+  can use that fifth, in minutes with text that takes many tokens, and search
+  then matches by words for everyone until the day turns, or, after about ten
+  such days, until the month turns. Ask AI goes on.
+- The jobs role removes nothing from the ledger but through
+  `ask_in_search_forget`, which takes rows older than 90 days only, so it cannot
+  open a limit. `ask_in_search_reserve` refuses a transaction stricter than read
+  committed, which would not see what was held while it waited.
+- The key is the operator's own, and only the api container starts with it:
+  `ANTHROPIC_API_KEY` where Ask AI asks Claude; `OPENAI_API_KEY` or
+  `GEMINI_API_KEY` where it asks those, which `jobs` gets only for search
+  (`also_when` in `core.yml`). It is a named value in the api process, so a
+  compromised api holds it.
+- The model call may wait 20 seconds for its answer. The guarded fetcher takes
+  that deadline from its caller, up to 30 seconds; every other caller keeps 5,
+  and connecting has 5 whoever asks.
+- What is stored: per call the person's id, provider, model, token counts, cost,
+  purpose and request id, never the question's text, kept 90 days. A person
+  reads only their own total. An administrator reads totals per person, by
+  email.
+
+## Ask AI, 24 December 2026
+
+A person types a question and the api asks the project's model which block
+answers it (`docs/specs/2026-12-23-ask-in-search.md`). Off unless `stack.yml`
+has `ask_in_search`; the api refuses to start with it on beside anonymous
+access.
+
+- Who may ask: a person in their own browser session whom the policy
+  `ask_in_search/use` allows. A connector, `mb`, a service account, the export
+  renderer, an admin viewing as someone else and another origin are refused
+  before anything is read, and the refusal is audited. Without a policy nobody
+  may.
+- What leaves: the question, as typed, and a list built for this person from
+  what they may see (`apps/api/src/ask/view.ts`): blocks of pages they may open,
+  metrics of datasets they may query that are not withheld from them, and the
+  untagged fields that split them. A block that also shows a number withheld
+  from them is listed without its title, questions and button names. A typed
+  question can hold anything.
+- The question is in the request and nowhere else: no log line, error, audit
+  row or table. A provider's failure is logged as its kind and status, never its
+  text, which could repeat the question.
+- The model cannot act and writes no text the person reads. The api accepts one
+  fixed shape that refers to lines of the list; a reference that is not on it
+  gives no answer. A definition or a question that tells the model to misbehave
+  can at most pick a wrong block of things this person may see.
+- A new block is built again from names when it is read, from what the reader
+  may see, and its queries go through the page read: Cerbos for each, row rules,
+  masks and audit. A selection sent by hand gets nothing `/api/v1/query` would
+  refuse. No AQL or SQL comes from the model or the caller. A value in an
+  answer is one this person's own filter lists or one the project names; a
+  value in a selection sent by hand reaches a query only as an escaped literal
+  or a filter value, as a page's does.
+- A typed value is matched by the api, never by the model. The project's value
+  names are matched only for a reader who holds a dataset of the field without
+  row rules; the rest is the list of the reader's own filter, read through the
+  query service with its Cerbos decision, row rules, masks and audit row. So a
+  value the reader may not see is answered as one that does not exist. A reply
+  that gets no answer reads no list. All the lists of one question share 5 s, so
+  with the model's 20 s it is settled within the 30 s it counts as in flight.
+- Audit: every question that reaches the model has an `ask` row before it
+  leaves and one with its outcome; a refusal and a rate limit have one too.
+  None holds the question.
+- Money: the call is held for before it is sent and settled whether or not the
+  browser is still there. A refusal by the provider before a model runs
+  (400, 401, 403, 404, 413, 422 or 429) releases the hold; every other failure
+  keeps it, which counts as spent.
+- The provider keeps what it says it keeps (decision 12 of the spec); the api
+  asks OpenAI and Google to store nothing for the project.
+
 
 ## Apps with their own backend, 23 December 2026
 
@@ -16314,7 +16501,7 @@ Tests: `rest/app-work_security_test.ts`, `rest/app-work-messages_security_test.t
 
 A pause is the quick stop for an app or an outside service that may be taken over, without a
 deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migration
-`0164_paused.sql`).
+`0165_paused.sql`).
 
 - **Who may.** The credential rule of every access change: a person's own browser session, or
   their `mb` login with `access:write` for at most an hour. Not an assistant, a service account
@@ -16391,7 +16578,7 @@ Residual risks:
 An administrator can change anyone's access, their own as well. A permission marked `sensitive`
 holds what they have no reason to see, so gaining one is never silent, and nobody gives one to
 themselves while another administrator could (`access-sensitive.ts` and `app-rights.ts` in
-`apps/api/src/services`, migration `0166_sensitive_permissions.sql`).
+`apps/api/src/services`, migration `0167_sensitive_permissions.sql`).
 
 - **Who decides.** Postgres, in the transaction of the change. `access_apply` compares what each person
   the change touches held and holds. A deferred trigger does the same for each other write to

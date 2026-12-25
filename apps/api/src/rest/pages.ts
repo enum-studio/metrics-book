@@ -599,6 +599,12 @@ const pageAnswer = z.object({
       blocks: z.array(z.record(z.string(), z.json())),
     }),
   ),
+  block_keys: z
+    .array(z.array(z.string()))
+    .optional()
+    .describe(
+      "Each block's key, by section and block as `sections` lists them, as a search hit and an address carry it (`#block=<section>.<block>-<key>`). Made of the block as this reader is sent it. Absent in prints and previews.",
+    ),
 });
 
 const NDJSON = {

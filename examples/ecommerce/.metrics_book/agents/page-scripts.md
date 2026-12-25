@@ -104,6 +104,9 @@ with `textContent`.
 Keep only used, regular JavaScript files under `blocks/`, each at most 256 KiB.
 External scripts need SRI. External module imports are refused; use pinned
 script elements instead. Run `mb blocks list --json` for the exact inputs.
+A block's `title` and `about:` belong to the page, not to the drawing. The frame
+draws the title as a heading above the block, so a script draws none. A script
+may read `Anfra.block.inputs.title` and is never handed `about`.
 A `custom` block is 320 px high unless it sets `height` (160 to 2000). On a
 screen 1024 px wide or more, a drawing beside a taller block in the same row
 grows to the row's height, with `height` as its least; a PDF and a print keep

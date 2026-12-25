@@ -48,6 +48,7 @@ export function AddBlock({
   name,
   filters,
   needs = false,
+  inWords = false,
 }: {
   page: string;
   place: string;
@@ -56,6 +57,8 @@ export function AddBlock({
   filters: Record<string, string | string[]>;
   /** The page reads nothing without one of them, so the block always keeps them. */
   needs?: boolean;
+  /** A button that says what it does, where it stands under the block and not in its corner. */
+  inWords?: boolean;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const nameOf = useFilterNameOf();
@@ -100,11 +103,10 @@ export function AddBlock({
       <button
         ref={anchor}
         type="button"
-        className="space-add"
+        className={inWords ? "mb-button" : "space-add"}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={label}
-        title={label}
+        {...(!inWords && { "aria-label": label, title: label })}
         onClick={() => {
           addBlock.reset();
           createFolder.reset();
@@ -113,7 +115,11 @@ export function AddBlock({
           setOpen(!open);
         }}
       >
-        <SquarePlus size={15} strokeWidth={1.75} aria-hidden="true" />
+        {inWords ? (
+          `Add to ${SPACE_TITLE}`
+        ) : (
+          <SquarePlus size={15} strokeWidth={1.75} aria-hidden="true" />
+        )}
       </button>
       <Popover
         anchor={anchor}

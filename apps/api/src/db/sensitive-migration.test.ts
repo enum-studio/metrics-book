@@ -7,7 +7,7 @@ import { withMigrationDatabase } from "../../test/migration-database.js";
 it("does not go down while a role gives a sensitive permission, and goes down and up again after", async () => {
   await withMigrationDatabase(
     "sensitive_round_trip",
-    "0165_utc_zone",
+    "0166_utc_zone",
     async ({ owner, migrateUp }) => {
       await migrateUp();
       // In one transaction, as the migrator runs a file: it sets a role for it.
@@ -21,8 +21,8 @@ it("does not go down while a role gives a sensitive permission, and goes down an
           throw error;
         }
       };
-      const up = "drizzle/0166_sensitive_permissions.sql";
-      const down = "drizzle/down/0166_sensitive_permissions.sql";
+      const up = "drizzle/0167_sensitive_permissions.sql";
+      const down = "drizzle/down/0167_sensitive_permissions.sql";
       const declare = () =>
         owner.query(
           "insert into sensitive_role values('shop','see_cost','lead',true,'Shop','See costs','o@example.com')",

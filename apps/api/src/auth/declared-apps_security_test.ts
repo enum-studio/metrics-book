@@ -420,6 +420,7 @@ describe("a declared app's scopes", () => {
       "metrics:read access:write",
       "metrics:read ops:write",
       "metrics:read secrets:read",
+      "metrics:read limits:write",
       ...CONNECTOR_SCOPES.map((only) => `metrics:read ${only}`),
       "metrics:read profile",
     ]) {
@@ -440,6 +441,7 @@ describe("a declared app's scopes", () => {
       "metrics:read access:write",
       "metrics:read ops:write",
       "metrics:read secrets:read",
+      "metrics:read limits:write",
       ...CONNECTOR_SCOPES.map((only) => `metrics:read ${only}`),
     ]) {
       const refreshed = await tokenRequest({
@@ -465,6 +467,7 @@ describe("a declared app's scopes", () => {
       "metrics:read access:write",
       "metrics:read ops:write",
       "metrics:read secrets:read",
+      "metrics:read limits:write",
       ...CONNECTOR_SCOPES.map((only) => `metrics:read ${only}`),
       "metrics:read profile",
     ]) {
@@ -669,6 +672,7 @@ describe("registration", () => {
       { ...base, skip_consent: true },
       { ...base, require_pkce: false },
       { ...base, scopes: "{metrics:read,ops:write}" },
+      { ...base, scopes: "{metrics:read,limits:write}" },
       { ...base, grant_types: "{authorization_code,client_credentials}" },
     ]) {
       await expect(

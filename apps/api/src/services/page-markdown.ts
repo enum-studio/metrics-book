@@ -162,6 +162,7 @@ import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
 import { notInTheFile, viewNotInTheFile } from "./live-files.js";
+import { blockMarkdown } from "./page-markdown-words.js";
 import { MAP_CREDITS } from "./map-tiles.js";
 import { unappliedFigures } from "./page-unapplied.js";
 import { ServiceError } from "./service-error.js";
@@ -1200,8 +1201,8 @@ export function createPageMarkdown(deps: Deps) {
             : []),
         ]),
       );
-      const title =
-        typeof inputs.title === "string" ? inputs.title : spec.label;
+      // A block's own title heads it (page-markdown-words.ts).
+      const title = typeof inputs.title === "string" ? undefined : spec.label;
       return [
         ...(title ? [`### ${cell(title)}`] : []),
         table,
@@ -2113,8 +2114,6 @@ export function createPageMarkdown(deps: Deps) {
           named,
           checkPending,
         );
-        if (typeof inputs.title === "string")
-          text = `### ${cell(inputs.title)}\n\n${text}`;
         text = [text, ...parts].join("\n\n");
       } else if (kind === "kpi_tiles") {
         const tiles = await mapReads(named, async (ref): Promise<TileText> => {
@@ -2150,8 +2149,6 @@ export function createPageMarkdown(deps: Deps) {
           named,
           checkPending,
         );
-        if (typeof inputs.title === "string")
-          text = `### ${cell(inputs.title)}\n\n${text}`;
         text = [text, ...parts].join("\n\n");
       } else if (kind === "waterfall") {
         text = await waterfallTable(inputs);
@@ -3307,14 +3304,19 @@ export function createPageMarkdown(deps: Deps) {
         // A block that shows nothing now has nothing to explain. A refused
         // hint leaves the block's numbers standing.
         const hint = drawn === "" ? null : await readHint(inputs.hint);
-        return hint === null
-          ? { ...rendered, block }
-          : {
-              ...rendered,
-              block,
-              text: `${hint.text}\n\n${rendered.text}`,
-              definitions: [...hint.definitions, ...rendered.definitions],
-            };
+        return {
+          ...rendered,
+          block,
+          text:
+            drawn === ""
+              ? rendered.text
+              : blockMarkdown(
+                  inputs,
+                  { hint: hint?.text, body: rendered.text },
+                  { inline: cell, line: lineStart, code },
+                ),
+          definitions: [...(hint?.definitions ?? []), ...rendered.definitions],
+        };
       } catch (error) {
         // A limit, an outage or a failed audit ends the read: a page cut by
         // one is not an answer. Any other refusal is this block's alone. An

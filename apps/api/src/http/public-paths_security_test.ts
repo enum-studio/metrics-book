@@ -250,6 +250,8 @@ const deps = {
   },
   alertEditors: { list: unreachable, change: unreachable },
   alertPreview: { preview: unreachable },
+  askLimits: { ownUse: unreachable, get: unreachable, set: unreachable },
+  ask: { ask: unreachable, read: unreachable, rate: unreachable },
   personalAlerts: {
     admit: unreachable,
     recipients: unreachable,
@@ -884,6 +886,11 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/apps/:name/reads/:read",
   "/api/v1/apps/:name/token",
   "/api/v1/apps/:name/work/:work/:key",
+  "/api/v1/ask-in-search/:id/rating",
+  "/api/v1/ask-in-search/ask",
+  "/api/v1/ask-in-search/ask/read",
+  "/api/v1/ask-in-search/limits",
+  "/api/v1/ask-in-search/use",
   "/api/v1/book",
   "/api/v1/book/areas/:area",
   "/api/v1/brand.schema.json",
@@ -1135,7 +1142,13 @@ describe("every REST endpoint", () => {
     // a person's assistant asks of them. The walk above proves they refuse without a
     // credential, and services/assistant-requests_security_test.ts that only the person's
     // own browser session sees or answers one.
-    expect(paths.size).toBe(174);
+    // 176: the limits of Ask AI and your own use of it. The walk above proves
+    // they refuse without a credential, and
+    // rest/ask-in-search_security_test.ts who may read and change them.
+    // 179: a question to Ask AI, the read of its new block and its rating. The
+    // walk above proves they refuse without a credential, and
+    // ask/ask_security_test.ts who may ask.
+    expect(paths.size).toBe(179);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1290,6 +1303,7 @@ it("walks every route group mounted by app.ts", () => {
     reportRoutes: "/api/v1/reports",
     alertRoutes: "/api/v1/alerts",
     alertPreviewRoutes: "/api/v1/alerts/preview",
+    askInSearchRoutes: "/api/v1/ask-in-search/use",
     pageRoutes: "/api/v1/shell",
     recordRoutes: "/api/v1/records/:type",
     actionRoutes: "/api/v1/actions/:name",

@@ -7,7 +7,7 @@ import { withMigrationDatabase } from "../../test/migration-database.js";
 it("answers for a time zone what the view alone answers, before and after", async () => {
   await withMigrationDatabase(
     "utc_zone_round_trip",
-    "0164_paused",
+    "0165_paused",
     async ({ owner, migrateUp }) => {
       const zones = [
         "UTC",
@@ -41,12 +41,12 @@ it("answers for a time zone what the view alone answers, before and after", asyn
             "select prosrc from pg_proc where oid='public.notification_timezone_valid(text)'::regprocedure",
           )
         ).rows[0]?.prosrc;
-      // Through 0164: the helper hands over an empty database.
+      // Through 0165: the helper hands over an empty database.
       await migrateUp();
       const before = await source();
       for (const row of await asked())
         expect(row.said, String(row.zone)).toBe(row.held);
-      await owner.query(await readFile("drizzle/0165_utc_zone.sql", "utf8"));
+      await owner.query(await readFile("drizzle/0166_utc_zone.sql", "utf8"));
       for (const row of await asked())
         expect(row.said, String(row.zone)).toBe(row.held);
       expect((await asked())[0]).toEqual({
@@ -57,7 +57,7 @@ it("answers for a time zone what the view alone answers, before and after", asyn
       expect(await source()).toContain("zone='UTC'");
 
       await owner.query(
-        await readFile("drizzle/down/0165_utc_zone.sql", "utf8"),
+        await readFile("drizzle/down/0166_utc_zone.sql", "utf8"),
       );
       expect((await source())?.trim()).toBe(before?.trim());
       for (const row of await asked())

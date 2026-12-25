@@ -91,6 +91,8 @@ export function describeAdmin<Path extends string>(
   handler: (c: Context<AppEnv, Path>) => Promise<Response>,
   schemas?: {
     response: z.ZodType;
+    /** What the success answer is sent as, where it is not application/json. */
+    mediaType?: string;
     body?: z.ZodType;
     parameters?: Parameters<typeof describeRoute>[0]["parameters"];
     session?: boolean;
@@ -133,7 +135,9 @@ export function describeAdmin<Path extends string>(
             : "The authorized result.",
         ...(schemas?.response !== undefined && {
           content: {
-            "application/json": { schema: resolver(schemas.response) },
+            [schemas.mediaType ?? "application/json"]: {
+              schema: resolver(schemas.response),
+            },
           },
         }),
       },

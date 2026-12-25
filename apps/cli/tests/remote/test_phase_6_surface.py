@@ -58,6 +58,8 @@ REMOTE = {
     "sa api-key revoke",
     "connections list",
     "connections revoke",
+    "ask limits show",
+    "ask limits set",
 }
 REMOTE |= OPS
 CHANGING = {
@@ -76,6 +78,7 @@ CHANGING = {
     "sa api-key create",
     "sa api-key revoke",
     "connections revoke",
+    "ask limits set",
 }
 
 

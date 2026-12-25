@@ -14,6 +14,7 @@ from metrics_book.remote.key_material import client_assertion, read_private_key
 from metrics_book.remote.results import credential_forms, remote_refusal
 from metrics_book.remote.store import (
     LoginToken,
+    WriteScope,
     delete_login,
     login_lock,
     login_store_exists,
@@ -404,7 +405,11 @@ def secrets_credential(origin: str) -> Credential:
 
 
 def access_credential(
-    origin: str, *, area: str = "access", minimum_remaining_seconds: int = 30
+    origin: str,
+    *,
+    area: str = "access",
+    scope: WriteScope = "access:write",
+    minimum_remaining_seconds: int = 30,
 ) -> Credential:
     origin = normalize_origin(origin)
     if _source(origin) != "device":
@@ -417,17 +422,17 @@ def access_credential(
     token = read_write_token(
         origin,
         now=int(time.time()),
-        scope="access:write",
+        scope=scope,
         minimum_remaining_seconds=minimum_remaining_seconds,
     )
     if token is None:
         login = read_login(origin)
         raise refuse(
             codes.ACCESS_SCOPE_REQUIRED,
-            f"{area} changes require access:write",
+            f"{area} changes require {scope}",
             field="scope",
             value=login.scope if login else "",
-            suggestion=f"mb login --scopes access:write --url {origin}",
+            suggestion=f"mb login --scopes {scope} --url {origin}",
         )
     return Credential(
         "device",

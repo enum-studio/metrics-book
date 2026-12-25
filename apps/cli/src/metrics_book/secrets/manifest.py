@@ -346,6 +346,7 @@ STACK_SETTINGS: Mapping[str, Callable[[StackConfig], str | tuple[str, ...]]] = {
     "warehouse.type": lambda stack: stack.warehouse.type,
     "secrets.provider": lambda stack: stack.secrets_provider,
     "search.provider": lambda stack: stack.search_provider,
+    "ask_in_search.provider": lambda stack: stack.ask_provider,
     "sign_in.providers": lambda stack: (
         tuple(SIGN_IN_CLIENTS)
         if stack.sign_in_providers is None
@@ -392,6 +393,9 @@ class SecretSpec:
     # Empty for a secret every project needs; else the stack.yml settings, each
     # with the values for which it applies.
     only_when: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # Containers of used_by that also get it when these settings hold, whatever
+    # only_when says: the others never hold a key they would not use.
+    also_when: tuple[tuple[str, tuple[tuple[str, tuple[str, ...]], ...]], ...] = ()
     # Each container in used_by holds its own value, and no two the same.
     per_container: bool = False
     # "host": the host supplies the value through its reviewed startup mapping,
@@ -415,15 +419,31 @@ class SecretSpec:
     # What a core secret is for; empty for a project's own.
     area: str = ""
 
-    def applies_to(self, stack: StackConfig) -> bool:
-        return all(
-            not set(
-                (found,)
-                if isinstance(found := STACK_SETTINGS[setting](stack), str)
-                else found
-            ).isdisjoint(values)
-            for setting, values in self.only_when
+    def containers(self, stack: StackConfig) -> tuple[str, ...]:
+        """The containers of used_by that start with it for this stack.yml."""
+        everywhere = _holds(self.only_when, stack)
+        also = dict(self.also_when)
+        return tuple(
+            container
+            for container in self.used_by
+            if everywhere or (container in also and _holds(also[container], stack))
         )
+
+    def applies_to(self, stack: StackConfig) -> bool:
+        return bool(self.containers(stack))
+
+
+def _holds(
+    conditions: tuple[tuple[str, tuple[str, ...]], ...], stack: StackConfig
+) -> bool:
+    return all(
+        not set(
+            (found,)
+            if isinstance(found := STACK_SETTINGS[setting](stack), str)
+            else found
+        ).isdisjoint(values)
+        for setting, values in conditions
+    )
 
 
 @dataclass(frozen=True)
@@ -444,8 +464,13 @@ class SecretsManifest:
         )
 
     def applying_to(self, stack: StackConfig) -> "SecretsManifest":
+        """What this stack.yml needs, each secret with the containers it is for."""
         return SecretsManifest(
-            tuple(secret for secret in self.secrets if secret.applies_to(stack))
+            tuple(
+                replace(secret, used_by=containers)
+                for secret in self.secrets
+                if (containers := secret.containers(stack))
+            )
         )
 
 
@@ -504,7 +529,13 @@ def load_manifest(project_root: Path) -> SecretsManifest:
                 name=secret.name,
                 field="used_by",
             )
-        for core_only in ("only_when", "per_container", "held_by", "area"):
+        for core_only in (
+            "only_when",
+            "also_when",
+            "per_container",
+            "held_by",
+            "area",
+        ):
             if getattr(secret, core_only):
                 raise SecretsError(
                     f"{path}: item {number}: {core_only} is for the core's own "
@@ -675,6 +706,13 @@ def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
             only_when=tuple(
                 (setting, tuple(values))
                 for setting, values in entry.get("only_when", {}).items()
+            ),
+            also_when=tuple(
+                (
+                    container,
+                    tuple((name, tuple(found)) for name, found in settings.items()),
+                )
+                for container, settings in entry.get("also_when", {}).items()
             ),
             per_container=entry.get("per_container", False),
             held_by=entry.get("held_by", ""),

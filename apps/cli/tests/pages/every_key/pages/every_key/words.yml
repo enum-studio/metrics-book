@@ -53,6 +53,9 @@ sections:
           draw: every_key
       - bridge:
           class: quiet
+          title: A bridge
+          about:
+            - question: What does this bridge show?
           metric: total_net_sales_excl_vat
           width: half
           exports: [present]
@@ -61,6 +64,9 @@ sections:
           draw: every_key
       - drivers:
           class: quiet
+          title: A drivers
+          about:
+            - question: What does this drivers show?
           metric: total_net_sales_before_refunds_excl_vat
           width: half
           exports: [present]
@@ -87,6 +93,9 @@ sections:
           draw: every_key
       - metric_card:
           class: quiet
+          title: A metric card
+          about:
+            - question: What does this metric card show?
           metric: number_of_orders
           moves_with: 2
           width: half

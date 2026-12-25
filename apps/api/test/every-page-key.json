@@ -17,16 +17,25 @@
               "sticky": true,
               "scroll": "wrap",
               "class": [],
-              "start": ["filters", "views"],
+              "start": [
+                "filters",
+                "views"
+              ],
               "middle": [],
-              "end": ["freshness", "actions"]
+              "end": [
+                "freshness",
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title", "tabs"],
+              "start": [
+                "title",
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -40,7 +49,9 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
+          "below": [
+            "questions"
+          ],
           "top_bar": [],
           "settings": {
             "title": {
@@ -85,16 +96,24 @@
               "sticky": true,
               "scroll": "wrap",
               "class": [],
-              "start": ["filters", "views"],
+              "start": [
+                "filters",
+                "views"
+              ],
               "middle": [],
-              "end": ["freshness", "actions"]
+              "end": [
+                "freshness",
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title"],
+              "start": [
+                "title"
+              ],
               "middle": [],
               "end": []
             },
@@ -103,7 +122,9 @@
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["tabs"],
+              "start": [
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -117,8 +138,12 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
-          "top_bar": ["actions.save"],
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
           "settings": {
             "title": {
               "size": "title",
@@ -162,16 +187,24 @@
               "sticky": false,
               "scroll": "sideways",
               "class": [],
-              "start": ["filters", "views", "freshness"],
+              "start": [
+                "filters",
+                "views",
+                "freshness"
+              ],
               "middle": [],
-              "end": ["actions"]
+              "end": [
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title"],
+              "start": [
+                "title"
+              ],
               "middle": [],
               "end": []
             },
@@ -180,7 +213,9 @@
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["tabs"],
+              "start": [
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -194,8 +229,12 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
-          "top_bar": ["actions.save"],
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
           "settings": {
             "title": {
               "size": "title",
@@ -236,11 +275,15 @@
     },
     "parameter": "device",
     "dimension": "fct_web_analytics_base__daily_sessions.device",
-    "entity_datasets": ["ecommerce_site"],
+    "entity_datasets": [
+      "ecommerce_site"
+    ],
     "entity_label": {
       "dimension": "fct_web_analytics_base__daily_sessions.device",
       "dataset": "ecommerce_site",
-      "datasets": ["ecommerce_site"]
+      "datasets": [
+        "ecommerce_site"
+      ]
     },
     "header": {
       "dataset": "ecommerce_site",
@@ -263,8 +306,18 @@
         }
       ]
     },
-    "filters": ["period", "compare", "delivery"],
-    "exports": ["present", "markdown", "pdf", "pptx", "png"],
+    "filters": [
+      "period",
+      "compare",
+      "delivery"
+    ],
+    "exports": [
+      "present",
+      "markdown",
+      "pdf",
+      "pptx",
+      "png"
+    ],
     "csv": true,
     "audience": "everyone",
     "search": false,
@@ -274,30 +327,75 @@
         "blocks": [
           {
             "kpi_tiles": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
+              "title": "A kpi tiles",
               "metrics": [
                 {
                   "metric": "number_of_sessions",
                   "dataset": "ecommerce_site",
                   "applies_when": {
                     "field": "fct_web_analytics_base__daily_sessions.device",
-                    "values": ["mobile", "desktop"],
+                    "values": [
+                      "mobile",
+                      "desktop"
+                    ],
                     "source": "ecommerce_site"
                   }
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"]
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this kpi tiles show?"
+                  },
+                  {
+                    "section": "decision",
+                    "name": "Decision",
+                    "origin": "core",
+                    "text": "Which tile to open first."
+                  }
+                ]
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
             }
           },
           {
             "statement": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
+              "title": "A statement",
               "width": "half",
               "size": "letter",
               "label": "fct_web_analytics_base__daily_sessions.device",
               "dataset": "ecommerce_site",
-              "facts": ["fct_web_analytics_base__daily_sessions.device"],
-              "exports": ["present"]
+              "facts": [
+                "fct_web_analytics_base__daily_sessions.device"
+              ],
+              "exports": [
+                "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this statement show?"
+                  }
+                ]
+              ]
             }
           },
           {
@@ -305,7 +403,13 @@
               "draw": "every_key",
               "label": "fct_web_analytics_base__daily_sessions.device",
               "dataset": "ecommerce_site",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -335,16 +439,25 @@
               "sticky": true,
               "scroll": "wrap",
               "class": [],
-              "start": ["filters", "views"],
+              "start": [
+                "filters",
+                "views"
+              ],
               "middle": [],
-              "end": ["freshness", "actions"]
+              "end": [
+                "freshness",
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title", "tabs"],
+              "start": [
+                "title",
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -363,7 +476,9 @@
                 "name": "summary",
                 "span": 2,
                 "sticky": true,
-                "class": ["summary-panel"]
+                "class": [
+                  "summary-panel"
+                ]
               }
             ],
             "stack": [],
@@ -371,7 +486,9 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
+          "below": [
+            "questions"
+          ],
           "top_bar": [],
           "settings": {
             "title": {
@@ -416,16 +533,24 @@
               "sticky": true,
               "scroll": "wrap",
               "class": [],
-              "start": ["filters", "views"],
+              "start": [
+                "filters",
+                "views"
+              ],
               "middle": [],
-              "end": ["freshness", "actions"]
+              "end": [
+                "freshness",
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title"],
+              "start": [
+                "title"
+              ],
               "middle": [],
               "end": []
             },
@@ -434,7 +559,9 @@
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["tabs"],
+              "start": [
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -453,16 +580,25 @@
                 "name": "summary",
                 "span": 2,
                 "sticky": true,
-                "class": ["summary-panel"]
+                "class": [
+                  "summary-panel"
+                ]
               }
             ],
-            "stack": ["summary", "main"],
+            "stack": [
+              "summary",
+              "main"
+            ],
             "tiles": {
               "per_row": 4
             }
           },
-          "below": ["questions"],
-          "top_bar": ["actions.save"],
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
           "settings": {
             "title": {
               "size": "title",
@@ -506,16 +642,24 @@
               "sticky": false,
               "scroll": "sideways",
               "class": [],
-              "start": ["filters", "views", "freshness"],
+              "start": [
+                "filters",
+                "views",
+                "freshness"
+              ],
               "middle": [],
-              "end": ["actions"]
+              "end": [
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title"],
+              "start": [
+                "title"
+              ],
               "middle": [],
               "end": []
             },
@@ -524,7 +668,9 @@
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["tabs"],
+              "start": [
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -543,16 +689,25 @@
                 "name": "summary",
                 "span": 2,
                 "sticky": true,
-                "class": ["summary-panel"]
+                "class": [
+                  "summary-panel"
+                ]
               }
             ],
-            "stack": ["summary", "main"],
+            "stack": [
+              "summary",
+              "main"
+            ],
             "tiles": {
               "per_row": 4
             }
           },
-          "below": ["questions"],
-          "top_bar": ["actions.save"],
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
           "settings": {
             "title": {
               "size": "title",
@@ -591,10 +746,18 @@
         }
       }
     },
-    "class": ["quiet-page", "wide"],
+    "class": [
+      "quiet-page",
+      "wide"
+    ],
     "parameter": null,
     "dimension": null,
-    "filters": ["period", "compare", "channel", "delivery"],
+    "filters": [
+      "period",
+      "compare",
+      "channel",
+      "delivery"
+    ],
     "filter_options": {
       "channel": {
         "needed": "one",
@@ -609,7 +772,13 @@
         ]
       }
     },
-    "exports": ["present", "markdown", "pdf", "pptx", "png"],
+    "exports": [
+      "present",
+      "markdown",
+      "pdf",
+      "pptx",
+      "png"
+    ],
     "csv": true,
     "audience": "everyone",
     "labels": [],
@@ -617,7 +786,9 @@
       {
         "title": "Tiles and trends",
         "in": "summary",
-        "class": ["quiet-panel"],
+        "class": [
+          "quiet-panel"
+        ],
         "tiles": {
           "per_row": 3
         },
@@ -629,7 +800,9 @@
               "width": "full",
               "query_together": true,
               "sparkline": true,
-              "exports": ["present"],
+              "exports": [
+                "present"
+              ],
               "metrics": [
                 {
                   "metric": "number_of_orders",
@@ -646,7 +819,10 @@
                     {
                       "field": "fct_orders_base__orders.channel",
                       "label": "Channel",
-                      "values": ["Direct", "Email"]
+                      "values": [
+                        "Direct",
+                        "Email"
+                      ]
                     }
                   ],
                   "label": "Late from the web",
@@ -656,7 +832,10 @@
                     "filters": {
                       "period": [],
                       "compare": [],
-                      "channel": ["Direct", "Email"],
+                      "channel": [
+                        "Direct",
+                        "Email"
+                      ],
                       "delivery": []
                     }
                   }
@@ -682,7 +861,13 @@
                   "dataset": "ecommerce_inventory"
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -703,12 +888,21 @@
                   "column": "orders"
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"]
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
             }
           },
           {
             "trend": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
+              "title": "A trend",
               "hint": "The hint of a trend.",
               "width": "half",
               "grain": "month",
@@ -716,7 +910,9 @@
               "window": 12,
               "compare": true,
               "annotations": true,
-              "exports": ["present"],
+              "exports": [
+                "present"
+              ],
               "metrics": [
                 {
                   "metric": "number_of_orders",
@@ -729,11 +925,23 @@
                     {
                       "field": "dim_ecommerce_high_level__countries.shipping_country_code",
                       "label": "Shipping country code",
-                      "values": ["DK"]
+                      "values": [
+                        "DK"
+                      ]
                     }
                   ],
                   "label": "Danish sales"
                 }
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this trend show?"
+                  }
+                ]
               ]
             }
           },
@@ -746,7 +954,13 @@
                   "dataset": "ecommerce_inventory"
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -760,7 +974,10 @@
         "blocks": [
           {
             "waterfall": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
+              "title": "A waterfall",
               "hint": "The hint of a waterfall.",
               "width": "full",
               "label": "Units on hand",
@@ -769,7 +986,19 @@
               "empty_start": "zero",
               "compare": true,
               "completed_days": true,
-              "exports": ["present"],
+              "exports": [
+                "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this waterfall show?"
+                  }
+                ]
+              ],
               "count": {
                 "metric": "latest_number_of_units_on_hand",
                 "dataset": "ecommerce_inventory"
@@ -796,7 +1025,9 @@
                         {
                           "field": "dim_ecommerce_high_level__countries.shipping_country_code",
                           "label": "Shipping country code",
-                          "values": ["DK"]
+                          "values": [
+                            "DK"
+                          ]
                         }
                       ]
                     }
@@ -818,7 +1049,9 @@
                         {
                           "field": "dim_ecommerce_high_level__countries.shipping_country_code",
                           "label": "Shipping country code",
-                          "values": ["DK"]
+                          "values": [
+                            "DK"
+                          ]
                         }
                       ]
                     }
@@ -830,14 +1063,19 @@
           },
           {
             "profit_and_loss": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
+              "title": "A profit and loss",
               "hint": "The hint of a statement.",
               "width": "full",
               "grain": "month",
               "compare": true,
               "amounts": "short",
               "expanded": true,
-              "exports": ["present"],
+              "exports": [
+                "present"
+              ],
               "lines": [
                 {
                   "label": "Sales",
@@ -889,6 +1127,16 @@
                   },
                   "total": true
                 }
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this profit and loss show?"
+                  }
+                ]
               ]
             }
           },
@@ -951,7 +1199,13 @@
                   ]
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"]
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
             }
           },
           {
@@ -965,7 +1219,13 @@
                   }
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -994,16 +1254,25 @@
               "sticky": true,
               "scroll": "wrap",
               "class": [],
-              "start": ["filters", "views"],
+              "start": [
+                "filters",
+                "views"
+              ],
               "middle": [],
-              "end": ["freshness", "actions"]
+              "end": [
+                "freshness",
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title", "tabs"],
+              "start": [
+                "title",
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -1017,7 +1286,9 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
+          "below": [
+            "questions"
+          ],
           "top_bar": [],
           "settings": {
             "title": {
@@ -1062,16 +1333,24 @@
               "sticky": true,
               "scroll": "wrap",
               "class": [],
-              "start": ["filters", "views"],
+              "start": [
+                "filters",
+                "views"
+              ],
               "middle": [],
-              "end": ["freshness", "actions"]
+              "end": [
+                "freshness",
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title"],
+              "start": [
+                "title"
+              ],
               "middle": [],
               "end": []
             },
@@ -1080,7 +1359,9 @@
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["tabs"],
+              "start": [
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -1094,8 +1375,12 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
-          "top_bar": ["actions.save"],
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
           "settings": {
             "title": {
               "size": "title",
@@ -1139,16 +1424,24 @@
               "sticky": false,
               "scroll": "sideways",
               "class": [],
-              "start": ["filters", "views", "freshness"],
+              "start": [
+                "filters",
+                "views",
+                "freshness"
+              ],
               "middle": [],
-              "end": ["actions"]
+              "end": [
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title"],
+              "start": [
+                "title"
+              ],
               "middle": [],
               "end": []
             },
@@ -1157,7 +1450,9 @@
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["tabs"],
+              "start": [
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -1171,8 +1466,12 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
-          "top_bar": ["actions.save"],
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
           "settings": {
             "title": {
               "size": "title",
@@ -1213,8 +1512,18 @@
     },
     "parameter": null,
     "dimension": null,
-    "filters": ["period", "compare", "channel"],
-    "exports": ["present", "markdown", "pdf", "pptx", "png"],
+    "filters": [
+      "period",
+      "compare",
+      "channel"
+    ],
+    "exports": [
+      "present",
+      "markdown",
+      "pdf",
+      "pptx",
+      "png"
+    ],
     "csv": true,
     "audience": "everyone",
     "labels": [],
@@ -1223,7 +1532,10 @@
         "blocks": [
           {
             "map": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
+              "title": "A map",
               "hint": "The hint of a map.",
               "width": "full",
               "points": "dim_orders_base__shipping_cities.city",
@@ -1239,11 +1551,16 @@
                   "dataset": "ecommerce_sales"
                 }
               ],
-              "views": ["points", "clusters"],
+              "views": [
+                "points",
+                "clusters"
+              ],
               "compare": true,
               "link": "operations/city/[city]",
               "csv": true,
-              "exports": ["present"],
+              "exports": [
+                "present"
+              ],
               "heat": {
                 "points": "dim_orders_base__shipping_cities.city",
                 "latitude": "dim_orders_base__shipping_cities.latitude",
@@ -1254,7 +1571,17 @@
                   "dataset": "ecommerce_sales"
                 },
                 "dataset": "ecommerce_sales"
-              }
+              },
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this map show?"
+                  }
+                ]
+              ]
             }
           },
           {
@@ -1294,7 +1621,13 @@
                   }
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"]
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
             }
           },
           {
@@ -1310,7 +1643,13 @@
                   "dataset": "ecommerce_sales"
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -1329,19 +1668,33 @@
                   "dataset": "ecommerce_sales"
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"]
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
             }
           },
           {
             "custom": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
+              "title": "A custom",
               "hint": "The hint of a script's block.",
               "script": "every_key",
-              "datasets": ["ecommerce_sales", "ecommerce_inventory"],
+              "datasets": [
+                "ecommerce_sales",
+                "ecommerce_inventory"
+              ],
               "height": 200,
               "width": "half",
               "link": "products/[product]",
-              "links": ["operations/city/[city]"],
+              "links": [
+                "operations/city/[city]"
+              ],
               "metrics": [
                 {
                   "metric": "number_of_orders",
@@ -1359,12 +1712,31 @@
                 },
                 {
                   "name": "words",
-                  "value": ["a", "b"]
+                  "value": [
+                    "a",
+                    "b"
+                  ]
                 }
               ],
-              "actions": ["add_order_note"],
-              "records": ["order_note"],
-              "exports": ["present"],
+              "actions": [
+                "add_order_note"
+              ],
+              "records": [
+                "order_note"
+              ],
+              "exports": [
+                "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this custom show?"
+                  }
+                ]
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -1374,9 +1746,17 @@
           {
             "custom": {
               "script": "every_key",
-              "datasets": ["ecommerce_sales"],
+              "datasets": [
+                "ecommerce_sales"
+              ],
               "period": false,
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -1406,16 +1786,25 @@
               "sticky": true,
               "scroll": "wrap",
               "class": [],
-              "start": ["filters", "views"],
+              "start": [
+                "filters",
+                "views"
+              ],
               "middle": [],
-              "end": ["freshness", "actions"]
+              "end": [
+                "freshness",
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title", "tabs"],
+              "start": [
+                "title",
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -1429,7 +1818,9 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
+          "below": [
+            "questions"
+          ],
           "top_bar": [],
           "settings": {
             "title": {
@@ -1474,16 +1865,24 @@
               "sticky": true,
               "scroll": "wrap",
               "class": [],
-              "start": ["filters", "views"],
+              "start": [
+                "filters",
+                "views"
+              ],
               "middle": [],
-              "end": ["freshness", "actions"]
+              "end": [
+                "freshness",
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title"],
+              "start": [
+                "title"
+              ],
               "middle": [],
               "end": []
             },
@@ -1492,7 +1891,9 @@
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["tabs"],
+              "start": [
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -1506,8 +1907,12 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
-          "top_bar": ["actions.save"],
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
           "settings": {
             "title": {
               "size": "title",
@@ -1551,16 +1956,24 @@
               "sticky": false,
               "scroll": "sideways",
               "class": [],
-              "start": ["filters", "views", "freshness"],
+              "start": [
+                "filters",
+                "views",
+                "freshness"
+              ],
               "middle": [],
-              "end": ["actions"]
+              "end": [
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title"],
+              "start": [
+                "title"
+              ],
               "middle": [],
               "end": []
             },
@@ -1569,7 +1982,9 @@
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["tabs"],
+              "start": [
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -1583,8 +1998,12 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
-          "top_bar": ["actions.save"],
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
           "settings": {
             "title": {
               "size": "title",
@@ -1625,16 +2044,29 @@
     },
     "parameter": null,
     "dimension": null,
-    "filters": ["period", "compare", "channel", "delivery"],
+    "filters": [
+      "period",
+      "compare",
+      "channel",
+      "delivery"
+    ],
     "filter_options": {
       "delivery": {
         "show": "always"
       }
     },
-    "exports": ["present", "markdown", "pdf", "pptx", "png"],
+    "exports": [
+      "present",
+      "markdown",
+      "pdf",
+      "pptx",
+      "png"
+    ],
     "csv": true,
     "audience": "everyone",
-    "labels": ["reviewed"],
+    "labels": [
+      "reviewed"
+    ],
     "sections": [
       {
         "title": "Tables",
@@ -1642,7 +2074,10 @@
         "blocks": [
           {
             "table": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
+              "title": "A table",
               "rows": "dim_products_base__products.product",
               "dataset": "ecommerce_sales",
               "columns": [
@@ -1652,7 +2087,26 @@
                   "follows_period": true
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this table show?",
+                    "opens": {
+                      "split": "fct_orders_base__orders.channel"
+                    }
+                  }
+                ]
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "csv": true,
               "label": "dim_products_base__products.product_title",
               "link": "products/[product]",
@@ -1711,7 +2165,9 @@
                     {
                       "field": "dim_ecommerce_high_level__countries.shipping_country_code",
                       "label": "Shipping country code",
-                      "values": ["DK"]
+                      "values": [
+                        "DK"
+                      ]
                     }
                   ],
                   "follows_period": true
@@ -1730,7 +2186,9 @@
               "sortable": true,
               "screen": "collapsed",
               "totals": true,
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ]
             }
           },
           {
@@ -1749,7 +2207,13 @@
                   "column": "units"
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "csv": true,
               "dataset": "ecommerce_sales"
             }
@@ -1776,10 +2240,21 @@
                 }
               ],
               "segments": {
-                "fulfillment_status": ["fulfilled", "partial"]
+                "fulfillment_status": [
+                  "fulfilled",
+                  "partial"
+                ]
               },
-              "actions": ["add_order_note"],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "actions": [
+                "add_order_note"
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "csv": true,
               "dataset": "ecommerce_sales"
             }
@@ -1798,13 +2273,21 @@
                 "app": "purchasing",
                 "name": "order"
               },
-              "actions": ["hold_order"],
+              "actions": [
+                "hold_order"
+              ],
               "fill": {
                 "hold_order": {
                   "comment": "number_of_orders"
                 }
               },
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "csv": true,
               "dataset": "ecommerce_sales"
             }
@@ -1820,7 +2303,13 @@
                   "dataset": "ecommerce_sales"
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "csv": true,
               "dataset": "ecommerce_sales",
               "dates": "all"
@@ -1849,7 +2338,13 @@
                   "role": "group"
                 }
               ],
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -1859,7 +2354,10 @@
           },
           {
             "pivot": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
+              "title": "A pivot",
               "hint": "The hint of a pivot.",
               "width": "full",
               "rows": "fct_orders_base__orders.channel",
@@ -1874,7 +2372,19 @@
               "heat": true,
               "totals": true,
               "csv": true,
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this pivot show?"
+                  }
+                ]
+              ]
             }
           },
           {
@@ -1890,7 +2400,13 @@
               "segments": {
                 "mine": "dim_ecommerce_high_level__channels.channel"
               },
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "csv": true,
               "dataset": "ecommerce_marketing"
             }
@@ -1906,7 +2422,13 @@
                 }
               ],
               "dataset": "ecommerce_marketing",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"]
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
             }
           },
           {
@@ -1921,7 +2443,13 @@
               ],
               "draw": "every_key",
               "dataset": "ecommerce_sales",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -1950,16 +2478,25 @@
               "sticky": true,
               "scroll": "wrap",
               "class": [],
-              "start": ["filters", "views"],
+              "start": [
+                "filters",
+                "views"
+              ],
               "middle": [],
-              "end": ["freshness", "actions"]
+              "end": [
+                "freshness",
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title", "tabs"],
+              "start": [
+                "title",
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -1973,7 +2510,9 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
+          "below": [
+            "questions"
+          ],
           "top_bar": [],
           "settings": {
             "title": {
@@ -2018,16 +2557,24 @@
               "sticky": true,
               "scroll": "wrap",
               "class": [],
-              "start": ["filters", "views"],
+              "start": [
+                "filters",
+                "views"
+              ],
               "middle": [],
-              "end": ["freshness", "actions"]
+              "end": [
+                "freshness",
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title"],
+              "start": [
+                "title"
+              ],
               "middle": [],
               "end": []
             },
@@ -2036,7 +2583,9 @@
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["tabs"],
+              "start": [
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -2050,8 +2599,12 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
-          "top_bar": ["actions.save"],
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
           "settings": {
             "title": {
               "size": "title",
@@ -2095,16 +2648,24 @@
               "sticky": false,
               "scroll": "sideways",
               "class": [],
-              "start": ["filters", "views", "freshness"],
+              "start": [
+                "filters",
+                "views",
+                "freshness"
+              ],
               "middle": [],
-              "end": ["actions"]
+              "end": [
+                "actions"
+              ]
             },
             {
               "row": "heading",
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["title"],
+              "start": [
+                "title"
+              ],
               "middle": [],
               "end": []
             },
@@ -2113,7 +2674,9 @@
               "sticky": false,
               "scroll": "wrap",
               "class": [],
-              "start": ["tabs"],
+              "start": [
+                "tabs"
+              ],
               "middle": [],
               "end": []
             }
@@ -2127,8 +2690,12 @@
               "per_row": 4
             }
           },
-          "below": ["questions"],
-          "top_bar": ["actions.save"],
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
           "settings": {
             "title": {
               "size": "title",
@@ -2169,9 +2736,21 @@
     },
     "parameter": null,
     "dimension": null,
-    "actions": ["create_product"],
-    "filters": ["period", "compare", "channel"],
-    "exports": ["present", "markdown", "pdf", "pptx", "png"],
+    "actions": [
+      "create_product"
+    ],
+    "filters": [
+      "period",
+      "compare",
+      "channel"
+    ],
+    "exports": [
+      "present",
+      "markdown",
+      "pdf",
+      "pptx",
+      "png"
+    ],
     "csv": true,
     "audience": "everyone",
     "labels": [],
@@ -2181,14 +2760,18 @@
         "blocks": [
           {
             "notice": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
               "metric": {
                 "metric": "number_of_orders",
                 "dataset": "ecommerce_sales"
               },
               "text": "A sentence beside {value}.",
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ]
             }
           },
           {
@@ -2199,7 +2782,13 @@
               },
               "text": "A sentence beside {value}.",
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2208,17 +2797,31 @@
           },
           {
             "alerts": {
-              "class": ["quiet"],
-              "rules": ["net_sales_down"],
+              "class": [
+                "quiet"
+              ],
+              "rules": [
+                "net_sales_down"
+              ],
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ]
             }
           },
           {
             "alerts": {
-              "rules": ["net_sales_down"],
+              "rules": [
+                "net_sales_down"
+              ],
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2227,12 +2830,18 @@
           },
           {
             "records": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
               "type": "metric_follow_up",
               "history": true,
-              "actions": ["create_product"],
+              "actions": [
+                "create_product"
+              ],
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ]
             }
           },
           {
@@ -2240,7 +2849,13 @@
               "type": "metric_follow_up",
               "history": true,
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2249,17 +2864,27 @@
           },
           {
             "prose": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
               "text": "Words of the project, with [a page](/pages/every_key/figures).",
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ]
             }
           },
           {
             "prose": {
               "text": "Words of the project.",
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2268,13 +2893,17 @@
           },
           {
             "equation": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
               "metric": {
                 "metric": "total_net_sales_excl_vat",
                 "dataset": "ecommerce_sales"
               },
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ]
             }
           },
           {
@@ -2284,7 +2913,13 @@
                 "dataset": "ecommerce_sales"
               },
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2293,13 +2928,28 @@
           },
           {
             "bridge": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
+              "title": "A bridge",
               "metric": {
                 "metric": "total_net_sales_excl_vat",
                 "dataset": "ecommerce_sales"
               },
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this bridge show?"
+                  }
+                ]
+              ]
             }
           },
           {
@@ -2309,7 +2959,13 @@
                 "dataset": "ecommerce_sales"
               },
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2318,13 +2974,28 @@
           },
           {
             "drivers": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
+              "title": "A drivers",
               "metric": {
                 "metric": "total_net_sales_before_refunds_excl_vat",
                 "dataset": "ecommerce_sales"
               },
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this drivers show?"
+                  }
+                ]
+              ]
             }
           },
           {
@@ -2334,7 +3005,13 @@
                 "dataset": "ecommerce_sales"
               },
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2343,17 +3020,31 @@
           },
           {
             "areas": {
-              "class": ["quiet"],
-              "areas": ["sales"],
+              "class": [
+                "quiet"
+              ],
+              "areas": [
+                "sales"
+              ],
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ]
             }
           },
           {
             "areas": {
-              "areas": ["sales"],
+              "areas": [
+                "sales"
+              ],
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2362,11 +3053,15 @@
           },
           {
             "metrics": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
               "area": "sales",
               "show": 3,
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ]
             }
           },
           {
@@ -2374,7 +3069,13 @@
               "area": "sales",
               "show": 3,
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2383,14 +3084,29 @@
           },
           {
             "metric_card": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
+              "title": "A metric card",
               "metric": {
                 "metric": "number_of_orders",
                 "dataset": "ecommerce_sales"
               },
               "moves_with": 2,
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this metric card show?"
+                  }
+                ]
+              ]
             }
           },
           {
@@ -2401,7 +3117,13 @@
               },
               "moves_with": 2,
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2410,15 +3132,25 @@
           },
           {
             "naming": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ]
             }
           },
           {
             "naming": {
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2427,17 +3159,27 @@
           },
           {
             "glossary": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
               "group": "sales",
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ]
             }
           },
           {
             "glossary": {
               "group": "sales",
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2446,11 +3188,15 @@
           },
           {
             "metric_list": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
               "search": true,
               "show": 10,
               "width": "half",
-              "exports": ["present"]
+              "exports": [
+                "present"
+              ]
             }
           },
           {
@@ -2458,7 +3204,13 @@
               "search": true,
               "show": 10,
               "draw": "every_key",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
@@ -2467,11 +3219,19 @@
           },
           {
             "app": {
-              "class": ["quiet"],
+              "class": [
+                "quiet"
+              ],
               "view": "purchasing.order_timeline",
               "height": 400,
               "width": "half",
-              "exports": ["present", "markdown", "pdf", "pptx", "png"]
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
             }
           }
         ]

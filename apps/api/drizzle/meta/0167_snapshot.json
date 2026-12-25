@@ -1,6 +1,6 @@
 {
-  "id": "0de6bca7-2c13-483b-aafe-e1b70c34f636",
-  "prevId": "c9b4eb2f-c7e9-464a-b565-69719b256a4c",
+  "id": "c9b4eb2f-c7e9-464a-b565-69719b256a4c",
+  "prevId": "0bcc6e91-6d0c-4abc-b09f-84dfe70e3ade",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -536,12 +536,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "row_digest": {
-          "name": "row_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "effect": {
           "name": "effect",
           "type": "text",
@@ -923,50 +917,6 @@
         "action_send_result_shape_check": {
           "name": "action_send_result_shape_check",
           "value": "(\"action_send_result\".\"result\" is null or (jsonb_typeof(\"action_send_result\".\"result\") = 'object' and octet_length(\"action_send_result\".\"result\"::text) <= 2097152)) and (\"action_send_result\".\"run\" is null or (jsonb_typeof(\"action_send_result\".\"run\") = 'object' and octet_length(\"action_send_result\".\"run\"::text) <= 524288))"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.action_send_row": {
-      "name": "action_send_row",
-      "schema": "",
-      "columns": {
-        "send_id": {
-          "name": "send_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "columns": {
-          "name": "columns",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "action_send_row_send_id_action_send_id_fk": {
-          "name": "action_send_row_send_id_action_send_id_fk",
-          "tableFrom": "action_send_row",
-          "tableTo": "action_send",
-          "columnsFrom": [
-            "send_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "action_send_row_columns_check": {
-          "name": "action_send_row_columns_check",
-          "value": "jsonb_typeof(\"action_send_row\".\"columns\") = 'object' and \"action_send_row\".\"columns\" <> '{}'::jsonb and octet_length(\"action_send_row\".\"columns\"::text) <= 32768"
         }
       },
       "isRLSEnabled": false
@@ -7169,7 +7119,7 @@
         },
         "personal_alert_rule_condition": {
           "name": "personal_alert_rule_condition",
-          "value": "octet_length(\"personal_alert_rule\".\"condition\"::text)<=256 and (\n      (\n      jsonb_typeof(\"personal_alert_rule\".\"condition\"->'above')='number' and (\n        \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above') or\n        case when jsonb_typeof(\"personal_alert_rule\".\"condition\"->'at_most')='number' then\n          \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above','at_most',\"personal_alert_rule\".\"condition\"->'at_most') and\n          (\"personal_alert_rule\".\"condition\"->>'at_most')::numeric > (\"personal_alert_rule\".\"condition\"->>'above')::numeric\n        else false end)) or\n      (\n      jsonb_typeof(\"personal_alert_rule\".\"condition\"->'below')='number' and (\n        \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below') or\n        case when jsonb_typeof(\"personal_alert_rule\".\"condition\"->'at_least')='number' then\n          \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below','at_least',\"personal_alert_rule\".\"condition\"->'at_least') and\n          (\"personal_alert_rule\".\"condition\"->>'at_least')::numeric < (\"personal_alert_rule\".\"condition\"->>'below')::numeric\n        else false end)) or\n      (jsonb_typeof(\"personal_alert_rule\".\"condition\"->'change')='string' and \"personal_alert_rule\".\"condition\"->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and\n      \"personal_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"personal_alert_rule\".\"condition\"=jsonb_build_object('change',\"personal_alert_rule\".\"condition\"->'change','against',\"personal_alert_rule\".\"condition\"->'against'))\n    ) is true"
+          "value": "octet_length(\"personal_alert_rule\".\"condition\"::text)<=256 and (\n      (\n      jsonb_typeof(\"personal_alert_rule\".\"condition\"->'above')='number' and (\n        \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above') or\n        case when jsonb_typeof(\"personal_alert_rule\".\"condition\"->'at_most')='number' then\n          \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above','at_most',\"personal_alert_rule\".\"condition\"->'at_most') and\n          (\"personal_alert_rule\".\"condition\"->>'at_most')::numeric > (\"personal_alert_rule\".\"condition\"->>'above')::numeric\n        else false end)) or\n      (\n      jsonb_typeof(\"personal_alert_rule\".\"condition\"->'below')='number' and (\n        \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below') or\n        case when jsonb_typeof(\"personal_alert_rule\".\"condition\"->'at_least')='number' then\n          \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below','at_least',\"personal_alert_rule\".\"condition\"->'at_least') and\n          (\"personal_alert_rule\".\"condition\"->>'at_least')::numeric < (\"personal_alert_rule\".\"condition\"->>'below')::numeric\n        else false end)) or\n      (jsonb_typeof(\"personal_alert_rule\".\"condition\"->'change')='string' and \"personal_alert_rule\".\"condition\"->>'change' ~ '^[+\u00b1-][0-9]+([.][0-9]+)?%$' and\n      \"personal_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"personal_alert_rule\".\"condition\"=jsonb_build_object('change',\"personal_alert_rule\".\"condition\"->'change','against',\"personal_alert_rule\".\"condition\"->'against'))\n    ) is true"
         },
         "personal_alert_rule_filters": {
           "name": "personal_alert_rule_filters",
@@ -11823,7 +11773,7 @@
         },
         "team_alert_rule_condition": {
           "name": "team_alert_rule_condition",
-          "value": "octet_length(\"team_alert_rule\".\"condition\"::text)<=256 and (\n      (\n      jsonb_typeof(\"team_alert_rule\".\"condition\"->'above')='number' and (\n        \"team_alert_rule\".\"condition\"=jsonb_build_object('above',\"team_alert_rule\".\"condition\"->'above') or\n        case when jsonb_typeof(\"team_alert_rule\".\"condition\"->'at_most')='number' then\n          \"team_alert_rule\".\"condition\"=jsonb_build_object('above',\"team_alert_rule\".\"condition\"->'above','at_most',\"team_alert_rule\".\"condition\"->'at_most') and\n          (\"team_alert_rule\".\"condition\"->>'at_most')::numeric > (\"team_alert_rule\".\"condition\"->>'above')::numeric\n        else false end)) or\n      (\n      jsonb_typeof(\"team_alert_rule\".\"condition\"->'below')='number' and (\n        \"team_alert_rule\".\"condition\"=jsonb_build_object('below',\"team_alert_rule\".\"condition\"->'below') or\n        case when jsonb_typeof(\"team_alert_rule\".\"condition\"->'at_least')='number' then\n          \"team_alert_rule\".\"condition\"=jsonb_build_object('below',\"team_alert_rule\".\"condition\"->'below','at_least',\"team_alert_rule\".\"condition\"->'at_least') and\n          (\"team_alert_rule\".\"condition\"->>'at_least')::numeric < (\"team_alert_rule\".\"condition\"->>'below')::numeric\n        else false end)) or\n      (jsonb_typeof(\"team_alert_rule\".\"condition\"->'change')='string' and \"team_alert_rule\".\"condition\"->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and\n      \"team_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"team_alert_rule\".\"condition\"=jsonb_build_object('change',\"team_alert_rule\".\"condition\"->'change','against',\"team_alert_rule\".\"condition\"->'against'))\n    ) is true"
+          "value": "octet_length(\"team_alert_rule\".\"condition\"::text)<=256 and (\n      (\n      jsonb_typeof(\"team_alert_rule\".\"condition\"->'above')='number' and (\n        \"team_alert_rule\".\"condition\"=jsonb_build_object('above',\"team_alert_rule\".\"condition\"->'above') or\n        case when jsonb_typeof(\"team_alert_rule\".\"condition\"->'at_most')='number' then\n          \"team_alert_rule\".\"condition\"=jsonb_build_object('above',\"team_alert_rule\".\"condition\"->'above','at_most',\"team_alert_rule\".\"condition\"->'at_most') and\n          (\"team_alert_rule\".\"condition\"->>'at_most')::numeric > (\"team_alert_rule\".\"condition\"->>'above')::numeric\n        else false end)) or\n      (\n      jsonb_typeof(\"team_alert_rule\".\"condition\"->'below')='number' and (\n        \"team_alert_rule\".\"condition\"=jsonb_build_object('below',\"team_alert_rule\".\"condition\"->'below') or\n        case when jsonb_typeof(\"team_alert_rule\".\"condition\"->'at_least')='number' then\n          \"team_alert_rule\".\"condition\"=jsonb_build_object('below',\"team_alert_rule\".\"condition\"->'below','at_least',\"team_alert_rule\".\"condition\"->'at_least') and\n          (\"team_alert_rule\".\"condition\"->>'at_least')::numeric < (\"team_alert_rule\".\"condition\"->>'below')::numeric\n        else false end)) or\n      (jsonb_typeof(\"team_alert_rule\".\"condition\"->'change')='string' and \"team_alert_rule\".\"condition\"->>'change' ~ '^[+\u00b1-][0-9]+([.][0-9]+)?%$' and\n      \"team_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"team_alert_rule\".\"condition\"=jsonb_build_object('change',\"team_alert_rule\".\"condition\"->'change','against',\"team_alert_rule\".\"condition\"->'against'))\n    ) is true"
         },
         "team_alert_rule_filters": {
           "name": "team_alert_rule_filters",
@@ -14553,6 +14503,285 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ask_in_search_limit": {
+      "name": "ask_in_search_limit",
+      "schema": "",
+      "columns": {
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "micro_usd": {
+          "name": "micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "set_at": {
+          "name": "set_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ask_in_search_limit_default_key": {
+          "name": "ask_in_search_limit_default_key",
+          "columns": [
+            {
+              "expression": "scope",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"ask_in_search_limit\".\"person_id\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ask_in_search_limit_person_key": {
+          "name": "ask_in_search_limit_person_key",
+          "columns": [
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"ask_in_search_limit\".\"person_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ask_in_search_limit_person_id_user_id_fk": {
+          "name": "ask_in_search_limit_person_id_user_id_fk",
+          "tableFrom": "ask_in_search_limit",
+          "tableTo": "user",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ask_in_search_limit_scope_check": {
+          "name": "ask_in_search_limit_scope_check",
+          "value": "\"ask_in_search_limit\".\"scope\" in ('project_day', 'project_month', 'person_month')"
+        },
+        "ask_in_search_limit_person_check": {
+          "name": "ask_in_search_limit_person_check",
+          "value": "\"ask_in_search_limit\".\"person_id\" is null or \"ask_in_search_limit\".\"scope\" = 'person_month'"
+        },
+        "ask_in_search_limit_amount_check": {
+          "name": "ask_in_search_limit_amount_check",
+          "value": "\"ask_in_search_limit\".\"micro_usd\" >= 0 and \"ask_in_search_limit\".\"micro_usd\" <= '10000000000'::bigint"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ask_in_search_use": {
+      "name": "ask_in_search_use",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "purpose": {
+          "name": "purpose",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ask'"
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hold_micro_usd": {
+          "name": "hold_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_micro_usd": {
+          "name": "cost_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "input_tokens": {
+          "name": "input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cache_write_tokens": {
+          "name": "cache_write_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cache_read_tokens": {
+          "name": "cache_read_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "output_tokens": {
+          "name": "output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "whole": {
+          "name": "whole",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "marked_right": {
+          "name": "marked_right",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_ms": {
+          "name": "duration_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ask_in_search_use_at_idx": {
+          "name": "ask_in_search_use_at_idx",
+          "columns": [
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ask_in_search_use_person_at_idx": {
+          "name": "ask_in_search_use_person_at_idx",
+          "columns": [
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ask_in_search_use_provider_check": {
+          "name": "ask_in_search_use_provider_check",
+          "value": "\"ask_in_search_use\".\"provider\" in ('anthropic', 'openai', 'gemini')"
+        },
+        "ask_in_search_use_purpose_check": {
+          "name": "ask_in_search_use_purpose_check",
+          "value": "\"ask_in_search_use\".\"purpose\" = 'ask'"
+        },
+        "ask_in_search_use_money_check": {
+          "name": "ask_in_search_use_money_check",
+          "value": "\"ask_in_search_use\".\"hold_micro_usd\" >= 0 and \"ask_in_search_use\".\"cost_micro_usd\" >= 0"
+        },
+        "ask_in_search_use_tokens_check": {
+          "name": "ask_in_search_use_tokens_check",
+          "value": "\"ask_in_search_use\".\"input_tokens\" >= 0 and \"ask_in_search_use\".\"cache_write_tokens\" >= 0 and \"ask_in_search_use\".\"cache_read_tokens\" >= 0 and \"ask_in_search_use\".\"output_tokens\" >= 0 and \"ask_in_search_use\".\"duration_ms\" >= 0"
+        },
+        "ask_in_search_use_outcome_check": {
+          "name": "ask_in_search_use_outcome_check",
+          "value": "\"ask_in_search_use\".\"outcome\" in ('found', 'made', 'none', 'refused', 'cut_off', 'unreadable', 'unavailable')"
+        }
+      },
       "isRLSEnabled": false
     }
   },

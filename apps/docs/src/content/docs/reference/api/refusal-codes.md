@@ -84,6 +84,11 @@ An ambiguous name lists only visible candidates.
 | `app_token_refused` | 403 | An app's token lasts 60 seconds and names one app. Read with the one the page just sent with its call. |
 | `app_work_limit` | 409 | End what no longer waits with `DELETE` on its address, or ask the operator to raise `MB_APP_OPEN_WORK`. |
 | `apps.paused` | 409 | Somebody who manages access paused the app. Wait until it is resumed. |
+| `ask_in_search.admin_required` | 403 | Ask an administrator to change the limit, or sign in as one. |
+| `ask_in_search.forbidden` | 403 | Sign in to the app in your own browser; an administrator writes the policy that lets you use Ask AI. |
+| `ask_in_search.not_a_block` | 400 | Ask the question again and read the answer it gives. |
+| `ask_in_search.person_unknown` | 400 | Use the email of a person who has signed in; `mb ask limits show` and Access list them. |
+| `ask_question_not_found` | 404 | Use the id of an answer you got from Ask AI. |
 | `assistants.answer_late` | 503 | The service has not answered an assistant's `look` yet. It only reads, so try again in a minute. |
 | `assistants.choice_refused` | 400 | Read what the connection may be given with `GET /api/v1/me/connections`, and send one of those levels for one of those apps. |
 | `assistants.press_required` | 403 | Only the person continues a send, in their own browser. Ask them to open Sent. |

@@ -345,6 +345,34 @@ const settings = z
     }),
   )
   .max(16);
+/**
+ * The `about:` rows of a page or a block as mb build writes them: each answer
+ * with its section's id, name and origin.
+ */
+const aboutEntry = z.strictObject({
+  section: name,
+  name,
+  origin: z.enum(["core", "project"]),
+  text: name,
+});
+const aboutRows = z.array(z.array(aboutEntry).min(1)).min(1);
+/** A block's rows, where a question may name the press it needs. */
+const blockAboutRows = z
+  .array(
+    z
+      .array(
+        aboutEntry.extend({
+          opens: z.strictObject({ split: name }).optional(),
+        }),
+      )
+      .min(1),
+  )
+  .min(1);
+/** A block's own name and questions, the same on every kind of data block. */
+const words = {
+  title: name.optional(),
+  about: blockAboutRows.optional(),
+} as const;
 /** A table's column or a tile's figure an app answers live: `from` is app.part. */
 const liveColumn = z.strictObject({
   from: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u),
@@ -361,6 +389,7 @@ const inputs = z
     class: classList.optional(),
     /** An `app` block's view. */
     view: appBlock.shape.view.optional(),
+    ...words,
     settings: settings.optional(),
     exports: exportsSchema.optional(),
     code: z
@@ -452,6 +481,7 @@ const inputs = z
 const waterfall = z
   .strictObject({
     ...hint,
+    ...words,
     width: blockWidth.optional(),
     class: classList.optional(),
     exports: exportsSchema.optional(),
@@ -748,21 +778,7 @@ const page = z
      * key and name, whether the core or the project named it, and the answer.
      * Left out when the page answers nothing.
      */
-    about: z
-      .array(
-        z
-          .array(
-            z.strictObject({
-              section: name,
-              name,
-              origin: z.enum(["core", "project"]),
-              text: name,
-            }),
-          )
-          .min(1),
-      )
-      .min(1)
-      .optional(),
+    about: aboutRows.optional(),
     /** The app routes a guide helps with, such as /goals; only a guide in the Guides tree has them. */
     screens: z.array(name).optional(),
     sections: z.array(
@@ -1119,6 +1135,7 @@ const namedField = z.strictObject({
   datasets: z.array(name),
   key: z.literal(true).optional(),
   names: z.record(z.string(), z.string()).optional(),
+  also_called: z.record(z.string(), z.array(z.string())).optional(),
   order: z.array(z.string()).optional(),
   tones: z.record(z.string(), z.enum(["bad", "watch", "fine"])).optional(),
   descriptions: z.record(z.string(), z.string()).optional(),

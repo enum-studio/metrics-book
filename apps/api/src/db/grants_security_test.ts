@@ -3068,6 +3068,41 @@ const EXPECTED_SYNC_FUNCTIONS = SYNC_FUNCTIONS.map(
   }),
 );
 
+// Name, owner, whether it runs as its owner, and the roles that may call it.
+const ASK_FUNCTIONS = [
+  ["ask_in_search_forget", "migrator", true, ["jobs_rw"]],
+  ["ask_in_search_limit_apply", "access_owner", true, ["api_rw"]],
+  ["ask_in_search_project_spent", "migrator", false, ["api_rw"]],
+  ["ask_in_search_rate", "migrator", true, ["api_rw"]],
+  ["ask_in_search_reserve", "migrator", true, ["api_rw"]],
+  ["ask_in_search_search_open", "migrator", false, ["api_rw"]],
+  ["ask_in_search_search_spent", "migrator", false, ["api_rw"]],
+  ["ask_in_search_settle", "migrator", true, ["api_rw"]],
+  ["ask_in_search_since", "migrator", false, ["api_rw"]],
+] satisfies [string, string, boolean, string[]][];
+
+it("pins owners, definer flags, search paths and every ask_in_search EXECUTE grantee", async () => {
+  await asRole("migrator", async (session) => {
+    const { rows } = await session.query(
+      `select proname, pg_get_userbyid(proowner) as owner, prosecdef, proconfig,
+       array(select case when grantee=0 then 'PUBLIC' else pg_get_userbyid(grantee)::text end
+         from aclexplode(coalesce(proacl,acldefault('f',proowner)))
+         where privilege_type='EXECUTE' and grantee<>proowner order by 1) as grantees
+       from pg_proc where pronamespace='public'::regnamespace and starts_with(proname,'ask_in_search_')
+       order by proname`,
+    );
+    expect(rows).toEqual(
+      ASK_FUNCTIONS.map(([proname, owner, prosecdef, grantees]) => ({
+        proname,
+        owner,
+        prosecdef,
+        proconfig: ["search_path=pg_catalog, pg_temp"],
+        grantees,
+      })),
+    );
+  });
+});
+
 it("pins owners, definer flags, search paths and every sync EXECUTE grantee", async () => {
   await asRole("migrator", async (session) => {
     expect(await syncFunctionPrivileges(session)).toEqual(

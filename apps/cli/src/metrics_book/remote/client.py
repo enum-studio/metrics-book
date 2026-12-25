@@ -129,6 +129,13 @@ class ApiClient:
             return self._send(
                 operation_id, self.credential, path_parameters, parameters, body, sink
             )
+        if operation_id == "set_ask_limits":
+            self.credential = access_credential(
+                self.origin, area="Ask AI limit", scope="limits:write"
+            )
+            return self._send(
+                operation_id, self.credential, path_parameters, parameters, body, sink
+            )
         if operation_id in {
             "change_access",
             "issue_password_link",
@@ -367,6 +374,8 @@ class ApiClient:
                     suggestion = (
                         f"mb login --scopes secrets:read --url {self.origin}"
                         if operation_id == "list_secrets"
+                        else f"mb login --scopes limits:write --url {self.origin}"
+                        if operation_id == "set_ask_limits"
                         else f"mb login --scopes access:write --url {self.origin}"
                         if operation_id
                         in {

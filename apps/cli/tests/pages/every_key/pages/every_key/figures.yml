@@ -41,6 +41,9 @@ sections:
             - { from: purchasing.open_orders, column: orders }
       - trend:
           class: quiet
+          title: A trend
+          about:
+            - question: What does this trend show?
           hint: The hint of a trend.
           width: half
           grain: month
@@ -62,6 +65,9 @@ sections:
     blocks:
       - waterfall:
           class: quiet
+          title: A waterfall
+          about:
+            - question: What does this waterfall show?
           hint: The hint of a waterfall.
           width: full
           start: opening_number_of_units_on_hand
@@ -91,6 +97,9 @@ sections:
                   where: { country: DK }
       - profit_and_loss:
           class: quiet
+          title: A profit and loss
+          about:
+            - question: What does this profit and loss show?
           hint: The hint of a statement.
           width: full
           grain: month

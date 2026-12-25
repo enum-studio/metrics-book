@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowDown,
@@ -10,21 +9,8 @@ import {
 } from "lucide-react";
 import { useId, useMemo, useRef, useState, type SubmitEvent } from "react";
 import { ApiError } from "../api/client";
-import { BLOCKS } from "../pages/blocks";
-import { PinnedBlock } from "../pages/content";
-import { pageQuery } from "../pages/data";
-import { PageReadContext, pageReadQuery } from "../pages/page-read";
-import {
-  blockChoiceKeys,
-  blockChoices,
-  offeredBlockChoices,
-  openFilters,
-} from "../pages/filters";
-import { usePageFilters } from "../pages/use-filters";
-import { usePageViewer } from "../pages/viewer";
+import { OneBlock, useOneBlock } from "../pages/one-block";
 import { Popover } from "../shell/popover";
-import { Loading } from "../shell/states";
-import { useShownTheme } from "../shell/theme";
 import {
   folderRows,
   refusalText,
@@ -510,55 +496,10 @@ function SpaceBlock({
   folders: readonly SavedFolder[];
   notice: Notice;
 }) {
-  const page = useQuery(pageQuery(block.page));
-  const theme = useShownTheme();
-  const viewer = usePageViewer(true);
   const kept = useMemo(() => block.filters ?? {}, [block.filters]);
-  const values = usePageFilters(kept, page.data?.filters);
-  // The step or split the block was added with, under the name it has now.
-  const choices = useMemo(() => {
-    const [choice] = Object.values(blockChoices(kept));
-    const sections = page.data?.sections ?? [];
-    const key = blockChoiceKeys(sections)[block.place];
-    const chosen =
-      choice === undefined || key === undefined || values === undefined
-        ? {}
-        : offeredBlockChoices(sections, { [key]: choice }, values);
-    return { chosen };
-  }, [kept, block.place, page.data?.sections, values]);
-  const own = useMemo(
-    () => ({
-      ...Object.fromEntries(
-        Object.entries(kept).filter(([name]) =>
-          (page.data?.filters ?? []).includes(name),
-        ),
-      ),
-      ...choices.chosen,
-    }),
-    [kept, page.data?.filters, choices],
-  );
-  // Added before the page came to need a filter, the block has no value for it.
-  const [open] = openFilters(page.data?.filter_definitions ?? [], own);
+  const one = useOneBlock(block.page, block.place, kept);
+  const { page, own, open } = one;
   const nameOf = useFilterNameOf();
-  const places = useMemo(() => [block.place], [block.place]);
-  const read = pageReadQuery(
-    block.page,
-    own,
-    null,
-    viewer ?? null,
-    "interactive",
-    places,
-  );
-  useQuery({
-    ...read,
-    notifyOnChangeProps: [],
-    ...(!(
-      page.data !== undefined &&
-      values !== undefined &&
-      viewer !== undefined &&
-      open === undefined
-    ) && { enabled: false }),
-  });
   const refused =
     page.error instanceof ApiError &&
     (page.error.status === 403 || page.error.status === 404);
@@ -583,25 +524,14 @@ function SpaceBlock({
         <ItemMenu item={item} {...menu} />
       </div>
       <div className="space-block-body" data-mb-page="">
-        {page.data === undefined || values === undefined ? (
-          <Loading what={item.label} />
-        ) : open !== undefined ? (
+        {open !== undefined ? (
           <p className="text-ink-secondary">
             The page now {open.needed === undefined ? "takes one" : "needs a"}{" "}
             {readable(open.name).toLowerCase()}. Choose one there and add this
             again.
           </p>
         ) : (
-          <PageReadContext.Provider value={read}>
-            <PinnedBlock
-              page={page.data}
-              place={block.place}
-              filters={values}
-              theme={theme}
-              blocks={BLOCKS}
-              choices={choices}
-            />
-          </PageReadContext.Provider>
+          <OneBlock one={one} name={item.label} namedAbove={item.label} />
         )}
       </div>
     </article>

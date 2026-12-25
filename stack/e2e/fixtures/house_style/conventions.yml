@@ -26,3 +26,4 @@ off:
   - semantic.label_matches_name
   - semantic.look_alike_links
   - metrics.importance
+  - pages.block_title_missing

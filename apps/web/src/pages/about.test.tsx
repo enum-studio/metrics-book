@@ -172,3 +172,52 @@ it("draws no (?) on an export", async () => {
   expect(document.querySelector("h1")?.textContent).toBe("Sales overview");
   expect(button()).toBeNull();
 });
+
+const asks = (text: string) => [answer("question", text)];
+it("lists what each chart and table answers, under its title or its section's", async () => {
+  await openReport({
+    ...REPORT,
+    sections: [
+      {
+        title: "Orders",
+        blocks: [
+          {
+            trend: {
+              title: "Orders by week",
+              metrics: [{ metric: "orders", dataset: "shop" }],
+              about: [
+                asks("Is demand growing?"),
+                [...asks("Which week fell?"), answer("action", "Ask why.")],
+              ],
+            },
+          },
+          {
+            table: {
+              about: [asks("Which orders are oldest?")],
+            },
+          },
+          { table: {} },
+        ],
+      },
+    ],
+  });
+  await press(button());
+  expect(
+    [...document.querySelectorAll("[data-about-block]")].map((block) =>
+      [...block.querySelectorAll("h4, p, dt, dd")].map(
+        (each) => each.textContent,
+      ),
+    ),
+  ).toEqual([
+    [
+      "Orders by week",
+      "Is demand growing?",
+      "Which week fell?",
+      "Action",
+      "Ask why.",
+    ],
+    ["Orders", "Which orders are oldest?"],
+  ]);
+  // The page's own rows are as they were.
+  expect(document.querySelectorAll("[data-about-row]")).toHaveLength(2);
+});

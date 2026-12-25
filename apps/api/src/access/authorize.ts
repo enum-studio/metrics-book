@@ -24,6 +24,7 @@ export type AttributeValue =
 /** Something Cerbos decides on: a kind the policies name, and its attributes. */
 export type AccessResource = {
   kind:
+    | "ask_in_search"
     | "team_alert"
     | "dataset"
     | "report"

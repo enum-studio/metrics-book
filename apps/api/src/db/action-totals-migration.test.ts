@@ -3,15 +3,15 @@ import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
 import { withMigrationDatabase } from "../../test/migration-database.js";
 
-const UP = "drizzle/0160_action_totals.sql";
-const DOWN = "drizzle/down/0160_action_totals.sql";
+const UP = "drizzle/0161_action_totals.sql";
+const DOWN = "drizzle/down/0161_action_totals.sql";
 
 // The earlier api knows no total, so a rollback must leave it no send that was let
 // through under one, and every other send as it was.
 it("goes down with a counted send waiting and up again", async () => {
   await withMigrationDatabase(
     "action_totals_round_trip",
-    "0159_assigned_numbers",
+    "0160_assigned_numbers",
     async ({ owner, migrateUp }) => {
       await migrateUp();
       const run = async (file: string) => {

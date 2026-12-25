@@ -497,6 +497,7 @@ export function createPersonAccess(deps: {
               ? "titles"
               : undefined,
         baseUrl: deps.baseUrl,
+        scope: "access:write",
       });
       const live = await deps.pool.query<{ grant: unknown }>(
         'select access_person(id) as grant from "user" where id=$1 and not banned',
