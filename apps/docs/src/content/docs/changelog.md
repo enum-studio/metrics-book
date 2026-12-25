@@ -9,6 +9,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Project format 5. DuckDB serves every project. This is a breaking change.
 
+There is a database migration, which the api applies when it starts. It adds one table, `installation`, and changes no existing data.
+
 **What stops working**
 
 - **The Postgres warehouse is removed.** A project on it loses rows that no source still holds unless they are exported before the upgrade. Postgres stays as the app database.
@@ -26,6 +28,12 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 6. After the new version serves, drop the databases `warehouse` and `warehouse_benchmark` and their roles. Every deployment has them, on DuckDB too.
 
 [Upgrading to format 5](/docs/guides/upgrading/#upgrading-to-format-5) has each step, and what a person deletes afterwards.
+
+**What can't be undone**
+
+- Rows that only the Postgres warehouse held are gone once its database `warehouse` is dropped. The upgrade copies nothing out of it.
+- Going back to the version before needs the databases `warehouse` and `warehouse_benchmark`, their roles and the secrets you removed. Keep a copy of the secrets, and drop the databases only when you are sure.
+- On BigQuery, the `installation` table holds the id that marks the datasets this version makes. If you restore the app database from a backup taken before the upgrade, or reverse the migration, that id is lost, and the core then refuses those datasets with `publish_foreign_marts`.
 
 **Added**
 
