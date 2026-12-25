@@ -114,6 +114,10 @@ proved.
    no proof before the run today, only the function wall on the streamed
    SQL. Such a read runs the function wall before it sends SQL, or keeps
    `lang: "aql"`; the build picks the first if it costs under a millisecond.
+   Since 25 December 2026 a query with a breakdown and two or more measures is
+   compiled and proved before the run there too, so that one whose total would
+   be missing in some rows never runs (`docs/decisions/semantic.md`, "A total
+   the breakdown does not split").
 4. **Its columns travel with it and match the SQL** ("Columns for masking",
    below).
 5. **The AQL has no `limit:` directive** ("Paging", below).
@@ -419,7 +423,9 @@ Each in a `*_security_test.ts` beside the code:
   its check found the same SQL. A check that fails, or finds no room in the
   queue, drops the answer, so the next read runs and asks again.
 - A dataset with nothing to prove runs SQL only when it is already held. A
-  fresh compile for it would be a compile more, not less.
+  fresh compile for it would be a compile more, not less. The exception, since
+  25 December 2026, is a query with a breakdown and two or more measures: it is
+  compiled first, and that SQL is run.
 
 ## Not in scope
 

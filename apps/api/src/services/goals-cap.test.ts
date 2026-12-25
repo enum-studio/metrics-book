@@ -4,7 +4,7 @@ import type { GoalPlan, PlanNode } from "./goals-shapes.js";
 import type { MetricAnswer } from "./catalog-shapes.js";
 import { MAX_GOAL_LOOKUPS } from "./goals-data.js";
 import { createGoalsService } from "./goals.js";
-import { openPrepaidRead, payPrepaidBatch } from "./query.js";
+import { measuresApart, openPrepaidRead, payPrepaidBatch } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 import type { ServiceCode } from "./codes.js";
 import { ServiceError } from "./service-error.js";
@@ -72,6 +72,8 @@ function service(
     measureGroups?: MeasureGroups;
     /** A goal whose queries are refused, with the code. */
     refused?: { metric: string; code: ServiceCode };
+    /** Refuses a query of both these goals and names one query for each. */
+    apart?: readonly [string, string];
   } = {},
 ) {
   const aqls: string[] = [];
@@ -111,7 +113,31 @@ function service(
           return Promise.reject(
             new ServiceError(400, more.refused.code, "refused"),
           );
-        return Promise.resolve(goalsAnswer(input.aql, "2026-11-20"));
+        if (more.apart?.every((metric) => input.aql.includes(metric))) {
+          const [, measures = ""] =
+            /measures \{ (.*?) \}/u.exec(input.aql) ?? [];
+          const later = more.apart[1];
+          const written = measures.split(/, (?=\w+: )/u);
+          return Promise.reject(
+            measuresApart(
+              [
+                written.filter((each) => !each.includes(later)),
+                written.filter((each) => each.includes(later)),
+              ],
+              {},
+              input.aql,
+            ),
+          );
+        }
+        const answer = goalsAnswer(input.aql, "2026-11-20");
+        return Promise.resolve({
+          ...answer,
+          columns: answer.result.fields.map((name) => ({
+            name,
+            isMeasure: name !== "member",
+          })),
+          warnings: [],
+        });
       },
     } as never,
     limiter,
@@ -167,6 +193,24 @@ it("reads goals apart that one query would answer wrong, with the same answer", 
   expect(apart.aqls.some(both)).toBe(false);
   expect(apart.aqls.some((aql) => aql.includes("right_total"))).toBe(true);
   expect([...fields]).toStrictEqual(["day"]);
+});
+
+it("asks for goals apart when the query service refuses them together, inside its bound", async () => {
+  const { limiter } = slowLimiter();
+  const together = service(1000, limiter, { date: "day" });
+  const whole = await together.goals(caller, { year: 2026 });
+  const options = {
+    date: "day",
+    apart: ["left_total", "right_total"],
+  } as const;
+  const split = service(1000, limiter, options);
+  expect(await split.goals(caller, { year: 2026 })).toStrictEqual(whole);
+  // Each refused query and the two that take its place count toward the cap.
+  await expect(
+    service(split.aqls.length - 1, limiter, options).goals(caller, {
+      year: 2026,
+    }),
+  ).rejects.toMatchObject({ code: "goals.too_many_queries" });
 });
 
 it.each(["total_net", "right_total"])(

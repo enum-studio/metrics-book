@@ -33,6 +33,8 @@ export interface Refusal {
   value: string | number | boolean | null;
   rule: string | null;
   suggestion: string | null;
+  /** With measures_not_together: the queries to send instead. */
+  apart?: components["schemas"]["Refusal"]["apart"];
   /** The query engine's own message, redacted by the api. */
   engine?: string;
   /**
@@ -268,6 +270,9 @@ export function failed(
       rule: text(body, "rule") ?? null,
       suggestion: text(body, "suggestion") ?? null,
     };
+    const apart: unknown = Reflect.get(body, "apart");
+    if (error !== undefined && isRefusalCode(error) && Array.isArray(apart))
+      detail.apart = apart as NonNullable<Refusal["apart"]>;
     const row: unknown = Reflect.get(body, "row");
     if (isLeavingRow(row)) detail.row = row;
     const columns: unknown = Reflect.get(body, "columns");

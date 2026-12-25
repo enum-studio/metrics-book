@@ -42,6 +42,7 @@ import { GROUPS_WAIT_MS, narrowedBy } from "./shared-lists.js";
 import {
   partAnswer,
   type PageAsk,
+  MAX_SPLIT_QUERIES,
   planPage,
   type OwnAsk,
   type PlannedQuery,
@@ -62,6 +63,7 @@ import {
   type QueryAnswer,
   type QueryService,
 } from "./query.js";
+import { answerApart } from "./apart-answer.js";
 import { unstoredQuery } from "./query-unstored.js";
 import type { RateLimiter } from "./rate-limit.js";
 import { unappliedFigures, type UnappliedFigure } from "./page-unapplied.js";
@@ -206,7 +208,11 @@ export type PageReadLine =
   | {
       block: string;
       part: string;
-      answer: QueryAnswer<string | null> & { table_layout?: TableLayout };
+      answer: QueryAnswer<string | null> & {
+        table_layout?: TableLayout;
+        /** Put together from several queries (apart-answer.ts): no CSV link. */
+        joined?: true;
+      };
     }
   | {
       block: string;
@@ -938,6 +944,26 @@ export function createPageRead(deps: Deps) {
       failed ??= { error };
       stopped.abort();
     };
+    // Queries added for measures one query would answer wrong, inside the
+    // bound of a plan that splits.
+    let split = planned.length;
+    const splitMore = (queries: number) => {
+      split += queries - 1;
+      if (split > MAX_SPLIT_QUERIES)
+        throw new ServiceError(
+          400,
+          "page.too_many_queries",
+          "This page needs more queries than one page read may run.",
+          undefined,
+          {
+            field: "blocks",
+            value: split,
+            rule: `A page read runs at most ${String(MAX_SPLIT_QUERIES)} queries once its figures are split.`,
+            suggestion:
+              "Move some blocks to a page of their own, or ask for fewer of the page's blocks.",
+          },
+        );
+    };
     // Each planned dataset's payment, begun as the read starts (below).
     const payments = new Map<string, Promise<void>>();
     const run = (query: PlannedQuery, index: number) => async () => {
@@ -956,41 +982,56 @@ export function createPageRead(deps: Deps) {
           const queryDataset = storesAnswer(query)
             ? deps.queries.queryDataset
             : (deps.queries.queryPageDataset ?? deps.queries.queryDataset);
-          const answer = await queryDataset(
-            principal,
-            {
-              dataset: query.dataset,
-              aql: query.aql,
-              input: query.input,
-              ...(query.limit !== undefined && { limit: query.limit }),
-              ...(query.page_size !== undefined && {
-                page_size: query.page_size,
-              }),
-            },
-            {
-              requestId,
-              ...(query.exportWaterfall && {
-                boundByExport: { waterfall: query.exportWaterfall },
-              }),
-              ...(query.entityRead && { boundByExport: "entity" }),
-              responseSignal: AbortSignal.any([child.signal, signal]),
-              prepaid,
-              okWritten: (commit) => {
-                written = commit;
+          const ask = async (aql: string) => {
+            const answer = await queryDataset(
+              principal,
+              {
+                dataset: query.dataset,
+                aql,
+                input: query.input,
+                ...(query.limit !== undefined && { limit: query.limit }),
+                ...(query.page_size !== undefined && {
+                  page_size: query.page_size,
+                }),
               },
-              anfraGate: gate(index, signal),
-              place: { rank: index, read: requestId },
-              // A stored answer is sent before its stored result lands.
-              publishInBackground: true,
-              resultWriters: writers,
-            },
-          );
-          timings.push({
-            query: index,
-            dataset: query.dataset,
-            priority: query.priority,
-            timings: answer.timings,
-          });
+              {
+                requestId,
+                ...(query.exportWaterfall && {
+                  boundByExport: { waterfall: query.exportWaterfall },
+                }),
+                ...(query.entityRead && { boundByExport: "entity" }),
+                responseSignal: AbortSignal.any([child.signal, signal]),
+                prepaid,
+                okWritten: (commit) => {
+                  const before = written;
+                  written =
+                    before === undefined
+                      ? commit
+                      : Promise.all([before, commit]).then(() => undefined);
+                  // Nobody waits for it where a query after this one fails.
+                  void written.catch(() => undefined);
+                },
+                anfraGate: gate(index, signal),
+                place: { rank: index, read: requestId },
+                // A stored answer is sent before its stored result lands.
+                publishInBackground: true,
+                resultWriters: writers,
+              },
+            );
+            timings.push({
+              query: index,
+              dataset: query.dataset,
+              priority: query.priority,
+              timings: answer.timings,
+            });
+            return answer;
+          };
+          // A script that reads a CSV file needs one stored result, and an
+          // export's bridge is granted by its whole text (page-export-conditions.ts).
+          const answer: Extract<PageReadLine, { answer: unknown }>["answer"] =
+            query.requiresStoredResult || query.exportWaterfall
+              ? await ask(query.aql)
+              : await answerApart(query.aql, ask, splitMore);
           // Split every part before sending any, so a part the answer cannot
           // be split for refuses them all and none gets both. A split that
           // fails after the result row was handed on waits for that row

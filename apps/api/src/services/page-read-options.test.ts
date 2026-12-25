@@ -9,8 +9,9 @@ import {
   type PageReadLine,
   type PageReadOptions,
 } from "./page-read.js";
+import { MeasuresApart } from "./apart-answer.js";
 import type { PageAnswer } from "./pages.js";
-import type { QueryAnswer, QueryService } from "./query.js";
+import { measuresApart, type QueryAnswer, type QueryService } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 
 // What the Markdown export asks of the screen's page read: no spark series,
@@ -85,6 +86,7 @@ function read(
     "fieldsMissed" | "measureGroups" | "metricWithholding"
   > = {},
   page: Partial<Pick<PageAnswer, "days" | "sections" | "filters">> = {},
+  answers: (aql: string) => QueryAnswer = answerTo,
 ) {
   const sent: {
     stored: boolean;
@@ -124,11 +126,14 @@ function read(
         background: options?.publishInBackground,
         writers: options?.resultWriters,
       });
-      return held(answerTo(input.aql));
+      return held(undefined).then(() => answers(input.aql));
     },
     queryPageDataset: (_principal, input) => {
       sent.push({ stored: false, aql: input.aql });
-      return held({ ...answerTo(input.aql), result_id: null });
+      return held(undefined).then(() => ({
+        ...answers(input.aql),
+        result_id: null,
+      }));
     },
   };
   const pageRead = createPageRead({
@@ -511,6 +516,167 @@ describe("measures kept apart", () => {
     await reading.run();
     expect(measured(reading.sent)).toStrictEqual([["net_sales", "orders"]]);
   });
+});
+
+describe("a table whose measures one query answers wrong", () => {
+  const both = /measures \{ (\w+: net_sales), (\w+: orders) \}/u;
+  const page = {
+    sections: [
+      {
+        title: "Orders",
+        blocks: [
+          {
+            table: {
+              rows: "orders.channel",
+              dataset: "sales",
+              columns: [SALES, ORDERS],
+            },
+          },
+        ],
+      },
+    ],
+  };
+  /** Refuses the two together, and answers each with a channel of its own. */
+  const apart = (more: Partial<QueryAnswer> = {}) => {
+    const reading = read(reader, {}, {}, page, (aql) => {
+      const found = both.exec(aql);
+      if (found)
+        throw measuresApart([[found[1] ?? ""], [found[2] ?? ""]], {}, aql);
+      const fields = [...aql.matchAll(/(\w+):\s/gu)].map(
+        (match) => match[1] ?? "",
+      );
+      return {
+        result: {
+          fields,
+          records: [[aql.includes(": orders ") ? "app" : "web", "1"]],
+        },
+        columns: fields.map((name, at) => ({ name, isMeasure: at > 0 })),
+        has_more: false,
+        next_cursor: null,
+        warnings: [],
+        ...more,
+      } as unknown as QueryAnswer;
+    });
+    return reading;
+  };
+
+  it("asks for each apart and answers the table whole", async () => {
+    const reading = apart();
+    const { lines } = await reading.run();
+    expect(reading.sent).toHaveLength(3);
+    expect(reading.sent.filter(({ aql }) => both.test(aql))).toHaveLength(1);
+    const [part] = lines.filter((line) => "block" in line);
+    if (!part || !("answer" in part)) throw new Error("The table was refused");
+    // Each channel stands once, and no CSV link names half the table.
+    expect(part.answer.result.records).toEqual([
+      ["app", null, "1"],
+      ["web", "1", null],
+    ]);
+    expect(part.answer).toMatchObject({ result_id: null, joined: true });
+    expect(part.answer.table_layout?.key).toBe("orders.channel");
+    expect(lines.at(-1)).toMatchObject({ done: true });
+  });
+
+  it("asks for no part once the splits pass what one read may run", async () => {
+    const reading = read(reader, {}, {}, page, (aql) => {
+      throw new MeasuresApart(
+        "Not together.",
+        {},
+        // With the query itself, one more than the 120 of a page.
+        Array.from({ length: 121 }, () => ({ aql, places: [0] })),
+      );
+    });
+    const { lines } = await reading.run();
+    expect(lines.find((line) => "block" in line)).toMatchObject({
+      error: { code: "page.too_many_queries" },
+    });
+    expect(reading.sent).toHaveLength(1);
+  });
+
+  it("shows the refusal where the rows cannot be matched for sure", async () => {
+    const { lines } = await apart({
+      masked_fields: [{ field: "channel", tag: "pii", mask: "last4" }],
+    }).run();
+    expect(lines.find((line) => "block" in line)).toMatchObject({
+      error: { code: "measures_not_together" },
+    });
+  });
+});
+
+it("asks an export's bridge whole or not at all, since its grant is for the whole query", async () => {
+  const range = { start: "2026-10-01", end: "2026-10-31" };
+  const reading = read(
+    {
+      ...reader,
+      page_export: {
+        id: "export-1",
+        catalog_datasets: ["sales"],
+        query_datasets: ["sales"],
+        row_scopes: {},
+        alert_sources: {},
+        record_sources: {},
+        alert_rules: [],
+        reference_date: "2026-11-15",
+        format: "pdf",
+        conditions: [
+          {
+            dataset: "sales",
+            condition: "orders.date >= @2026-10-10",
+            waterfall: [
+              { date: DATE, range, metrics: ["net_sales", "orders"] },
+            ],
+          },
+          { dataset: "sales", condition: "orders.date <= @2026-10-20" },
+        ],
+        filters: [{ field: MARKET, operator: "is", values: ["DK"] }],
+      },
+    },
+    {},
+    {},
+    {
+      sections: [
+        {
+          title: "Bridge",
+          blocks: [
+            {
+              waterfall: {
+                count: ORDERS,
+                steps: [
+                  { label: "New", terms: [SALES] },
+                  { label: "Lost", terms: [ORDERS] },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    },
+    (aql) => {
+      const measures =
+        /measures \{ (.*?) \}/u.exec(aql)?.[1]?.split(", ") ?? [];
+      if (measures.length < 2) return answerTo(aql);
+      throw measuresApart(
+        measures.map((measure) => [measure]),
+        {},
+        aql,
+      );
+    },
+  );
+  const { lines } = await reading.run(undefined, { compare: "none" });
+  // A part of the query is not the granted one, so the export's own days
+  // would narrow it: the block shows the refusal instead of those figures.
+  expect(
+    lines.flatMap((line) =>
+      "block" in line &&
+      "error" in line &&
+      line.error.code === "measures_not_together"
+        ? [line.part]
+        : [],
+    ),
+  ).toEqual(["waterfall:current:0:0", "waterfall:current:1:0"]);
+  expect(
+    reading.sent.filter(({ aql }) => aql.includes(range.start)),
+  ).toHaveLength(1);
 });
 
 describe("stores", () => {

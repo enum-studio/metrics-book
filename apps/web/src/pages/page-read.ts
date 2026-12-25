@@ -49,7 +49,11 @@ export type QueryAnswer = Omit<StoredQueryAnswer, "result_id" | "next_cursor"> &
   (
     | { result_id: string; next_cursor: string | null }
     | { result_id: null; next_cursor: null }
-  ) & { table_layout?: TableLayout };
+  ) & {
+    table_layout?: TableLayout;
+    /** Put together from several queries, so no stored result holds it. */
+    joined?: true;
+  };
 
 type DeferredQuery = {
   dataset: string;
