@@ -63,7 +63,7 @@ def clear_run_state(database: postgres.Database) -> None:
         connection.execute(
             "truncate action_send_grant, action_send_result, action_send_row, "
             "action_send_wait, "
-            "assistant_request, action_send, paused, "
+            "assistant_request, action_send, action_total, paused, "
             "sync_verification, "
             "audit_event, sync_authorization_request, "
             "sync_caller, sync_grant, sync_quota, alert_check, run, run_step, "
