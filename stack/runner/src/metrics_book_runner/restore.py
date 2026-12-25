@@ -1432,6 +1432,7 @@ INDEXES = frozenset(
         "password_link_live_email_key",
         "account_userId_idx",
         "audit_event_action_status_dataset_at_idx",
+        "audit_event_assistant_idx",
         "audit_event_at_id_idx",
         "audit_event_guest_visit_uidx",
         "audit_event_open_prefetch_uidx",
