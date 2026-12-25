@@ -1022,9 +1022,10 @@ export function createPageRead(deps: Deps) {
             });
             return answer;
           };
-          // A script that reads a CSV file needs one stored result.
+          // A script that reads a CSV file needs one stored result, and an
+          // export's bridge is granted by its whole text (page-export-conditions.ts).
           const answer: Extract<PageReadLine, { answer: unknown }>["answer"] =
-            query.requiresStoredResult
+            query.requiresStoredResult || query.exportWaterfall
               ? await ask(query.aql)
               : await answerApart(query.aql, ask, splitMore);
           // Split every part before sending any, so a part the answer cannot

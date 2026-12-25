@@ -55,7 +55,7 @@ it("puts each measure back in its place, with every row any answer holds", () =>
   expect(whole?.columns.map(({ name }) => name)).toEqual(whole?.result.fields);
 });
 
-it("fills a repeated total into the others' rows and adds none", () => {
+it("fills a repeated total into every row of the others and adds none", () => {
   const spend = answer(
     ["order"],
     ["spend"],
@@ -65,17 +65,76 @@ it("fills a repeated total into the others' rows and adds none", () => {
       ["c", "9"],
     ],
   );
-  const cost = answer(["order"], ["cost"], [["b", "4"]]);
-  const rows = (answers: Answer[], repeats: boolean[]) =>
+  // The total alone has no row for the orders that name no order.
+  const cost = answer(
+    ["order"],
+    ["cost"],
+    [
+      ["b", "4"],
+      [null, "5"],
+    ],
+  );
+  const rows = (answers: Answer[], repeats: (number[] | undefined)[]) =>
     joinApart(
       answers,
       answers.map((_, at) => [at]),
       "",
       repeats,
     )?.result.records;
-  expect(rows([spend, cost], [true, false])).toEqual([["b", "9", "4"]]);
-  // Where every answer only repeats, their rows are all there is.
-  expect(rows([spend], [true])).toHaveLength(3);
+  expect(rows([spend, cost], [[], undefined])).toEqual([
+    ["b", "9", "4"],
+    [null, "9", "5"],
+  ]);
+  // A total that is empty stays empty.
+  expect(
+    rows([answer(["order"], ["spend"], []), cost], [[], undefined]),
+  ).toEqual([
+    ["b", null, "4"],
+    [null, null, "5"],
+  ]);
+});
+
+it("fills a total by the breakdowns that split it", () => {
+  const by = ["day", "order"];
+  const join = (spend: [string, string, string][]) =>
+    joinApart(
+      [
+        answer(by, ["spend"], spend),
+        answer(
+          by,
+          ["cost"],
+          [
+            ["1", "a", "4"],
+            ["1", null, "5"],
+            ["2", "b", "6"],
+            ["3", "c", "7"],
+          ],
+        ),
+      ],
+      [[0], [1]],
+      "",
+      [[0], undefined],
+    )?.result.records;
+  expect(
+    join([
+      ["1", "a", "9"],
+      ["2", "b", "8"],
+      ["2", "z", "8"],
+    ]),
+  ).toEqual([
+    ["1", "a", "9", "4"],
+    ["1", null, "9", "5"],
+    ["2", "b", "8", "6"],
+    // Nothing was spent on the third day.
+    ["3", "c", null, "7"],
+  ]);
+  // Two totals for one day: the order splits it after all.
+  expect(
+    join([
+      ["1", "a", "9"],
+      ["1", "b", "8"],
+    ]),
+  ).toBeUndefined();
 });
 
 it("sorts added rows as the question does, and numbers as numbers", () => {
@@ -94,6 +153,26 @@ it("sorts added rows as the question does, and numbers as numbers", () => {
     )?.result.records.map(([size]) => size);
   expect(sorted("explore { }")).toEqual(["9", "10"]);
   expect(sorted("explore { sorts { size desc } }")).toEqual(["10", "9"]);
+});
+
+it("sorts by a measure once its rows are joined, those without it last", () => {
+  const rows = joinApart(
+    [
+      answer(
+        ["order"],
+        ["cost"],
+        [
+          ["a", "9"],
+          ["b", "10"],
+          ["c", null],
+        ],
+      ),
+      answer(["order"], ["sales"], [["d", "1"]]),
+    ],
+    [[0], [1]],
+    "explore { sorts { cost desc } }",
+  )?.result.records;
+  expect(rows?.map(([order]) => order)).toEqual(["b", "a", "c", "d"]);
 });
 
 it("matches no rows it cannot be sure of", () => {

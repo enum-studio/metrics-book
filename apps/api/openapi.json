@@ -5802,6 +5802,33 @@
       "Refusal": {
         "additionalProperties": false,
         "properties": {
+          "apart": {
+            "description": "With measures_not_together: the queries to send instead. places are the measures of each, by their place in the query. A query with repeats only repeats totals: take no row from it, and fill each total in by the breakdowns named there, by their place, or in every row where none is named.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "places": {
+                  "items": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "repeats": {
+                  "items": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": ["places"],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "detail": {
             "$ref": "#/components/schemas/EngineDetail"
           },

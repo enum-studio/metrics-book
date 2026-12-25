@@ -1,15 +1,12 @@
 import { joinApart } from "@metrics-book/charts";
 import type { QueryAnswer } from "./query.js";
-import { ServiceError, type RefusalDetail } from "./service-error.js";
+import {
+  ServiceError,
+  type ApartGroup,
+  type RefusalDetail,
+} from "./service-error.js";
 
-/** One of the queries that together answer what one query answers wrong. */
-export type ApartQuery = {
-  aql: string;
-  /** Where its measures stand in the query that was refused. */
-  places: readonly number[];
-  /** Its measures repeat a total in every row, so it brings no row of its own. */
-  repeats: boolean;
-};
+export type ApartQuery = ApartGroup & { aql: string };
 
 /**
  * The refusal of a query whose measures answer right only apart
@@ -20,9 +17,14 @@ export class MeasuresApart extends ServiceError {
   constructor(
     message: string,
     detail: RefusalDetail,
-    readonly queries: () => readonly ApartQuery[],
+    readonly queries: readonly ApartQuery[],
   ) {
-    super(400, "measures_not_together", message, undefined, detail);
+    super(400, "measures_not_together", message, undefined, {
+      ...detail,
+      ...(queries.length > 0 && {
+        apart: queries.map(({ places, repeats }) => ({ places, repeats })),
+      }),
+    });
   }
 }
 
@@ -47,7 +49,7 @@ export async function answerApart(
     return await ask(aql);
   } catch (error) {
     if (!(error instanceof MeasuresApart)) throw error;
-    const queries = error.queries();
+    const { queries } = error;
     if (queries.length < 2) throw error;
     more?.(queries.length);
     const answers: Answer[] = [];

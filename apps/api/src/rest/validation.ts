@@ -167,6 +167,17 @@ export const refusal = z
     rule: z.string().nullable(),
     suggestion: z.string().nullable(),
     team: z.string().optional(),
+    apart: z
+      .array(
+        z.object({
+          places: z.array(z.number().int()),
+          repeats: z.array(z.number().int()).optional(),
+        }),
+      )
+      .optional()
+      .describe(
+        "With measures_not_together: the queries to send instead. places are the measures of each, by their place in the query. A query with repeats only repeats totals: take no row from it, and fill each total in by the breakdowns named there, by their place, or in every row where none is named.",
+      ),
     detail: engineDetailShape.optional(),
   })
   .meta({ id: "Refusal" });

@@ -6,53 +6,60 @@ import type { QueryAnswer } from "./page-read";
 export const needsApart = (error: unknown): error is ApiError =>
   error instanceof ApiError && error.kind === "measures_not_together";
 
+type Field = { name: string; alias: string };
+
 /**
- * The query with one of its measures at a time. A block writes its measures
- * last among its fields, as `alias: name`, so they are found word for word.
+ * The query with these of its measures at a time, by their places. A block
+ * writes its measures last among its fields, as `alias: name`, so they are
+ * found word for word.
  */
-function oneByOne(
+function inGroups(
   aql: string,
-  fields: readonly { name: string; alias: string }[],
+  fields: readonly Field[],
+  groups: readonly (readonly number[])[],
 ) {
-  const written = fields.map(({ name, alias }) => `${alias}: ${name}`);
-  const block = (measures: readonly string[]) =>
-    `measures { ${measures.join(", ")} }`;
-  for (const at of written.keys()) {
-    const measures = written.slice(at);
-    const [before, after] = aql.split(block(measures));
-    if (before !== undefined && after !== undefined)
-      return measures.map((one) => `${before}${block([one])}${after}`);
-  }
-  return [];
+  const measures = fields.slice(fields.length - groups.flat().length);
+  const block = (some: readonly Field[]) =>
+    `measures { ${some.map(({ name, alias }) => `${alias}: ${name}`).join(", ")} }`;
+  const [before, after, more] = aql.split(block(measures));
+  if (before === undefined || after === undefined || more !== undefined)
+    return [];
+  return groups.map((places) => {
+    const some = places.flatMap((at) => measures[at] ?? []);
+    return { aql: `${before}${block(some)}${after}`, fields: some };
+  });
 }
 
 /**
- * The answer to a query a block sends itself, its measures asked one by one
- * where one query would answer them wrong, as the page read does for a block it
- * plans. The refusal stands where their rows cannot be matched for sure.
+ * The answer to a query a block sends itself, asked in the queries the refusal
+ * names where one query would answer some of its measures wrong, as the page
+ * read does for a block it plans. The refusal stands where their rows cannot
+ * be matched for sure.
  */
 export async function askedApart(
   aql: string,
-  fields: readonly { name: string; alias: string }[],
+  fields: readonly Field[],
   ask: (aql: string) => Promise<QueryAnswer>,
 ): Promise<QueryAnswer> {
   try {
     return await ask(aql);
   } catch (error) {
     if (!needsApart(error)) throw error;
-    const queries = oneByOne(aql, fields);
+    const apart = error.detail?.apart ?? [];
+    const places = apart.map((each) => each.places);
     const answers: QueryAnswer[] = [];
-    if (queries.length > 1)
-      for (const query of queries) answers.push(await ask(query));
+    // One of them may be refused too: the engine joins its lists anew.
+    for (const part of inGroups(aql, fields, places))
+      answers.push(await askedApart(part.aql, part.fields, ask));
     const [first] = answers;
-    const whole = joinApart(
-      answers,
-      answers.map((_, at) => [at]),
-      aql,
-      answers.map(({ warnings }) =>
-        warnings.some(({ code }) => code === "breakdown_not_applied"),
-      ),
-    );
+    const whole =
+      first &&
+      joinApart(
+        answers,
+        places,
+        aql,
+        apart.map(({ repeats }) => repeats),
+      );
     if (first === undefined || whole === undefined) throw error;
     return {
       ...first,

@@ -24,10 +24,12 @@ export type ApartAnswer<
  * The one answer of a question whose measures were asked apart: a row for each
  * value of its breakdowns that any answer holds, and null where a measure has
  * none. `places` says where each answer's measures stand in the question, and
- * `aql` how it sorts, which here may be by breakdowns alone. Undefined where
- * the rows cannot be matched for sure: an answer is cut, a breakdown is masked
- * for this reader, or two rows of one answer read the same. An answer that
- * only `repeats` a total fills the others' rows and adds none, as in one query.
+ * `aql` how it sorts. Undefined where the rows cannot be matched for sure: an
+ * answer is cut, a breakdown is masked for this reader, or two rows of one
+ * answer read the same. An answer that only `repeats` totals adds no row. It
+ * fills those of the others by the breakdowns that split its totals, which
+ * `repeats` names by place: a total asked alone may lack a row the others have,
+ * such as orders whose customer is unknown, though it holds for them too.
  */
 export function joinApart<
   Column extends ApartColumn,
@@ -37,17 +39,17 @@ export function joinApart<
   answers: readonly ApartAnswer<Column, Cell, Masked>[],
   places: readonly (readonly number[])[],
   aql: string,
-  repeats: readonly boolean[] = [],
+  repeats: readonly (readonly number[] | undefined)[] = [],
 ) {
-  const adds = answers.map((_, at) => !repeats[at]);
-  if (!adds.includes(true)) adds.fill(true);
   const by = (answers[0]?.columns ?? []).filter((each) => !each.isMeasure);
   const measures: { place: number; column: Column; at: number }[] = [];
   const rows = new Map<string, { by: Cell[]; values: Map<number, Cell> }>();
   let added = false;
   // Those that add rows first, so that all of them are there to fill.
   const inTurn = [...answers.entries()].sort(
-    ([a], [b]) => Number(adds[b]) - Number(adds[a]) || a - b,
+    ([a], [b]) =>
+      Number(repeats[a] !== undefined) - Number(repeats[b] !== undefined) ||
+      a - b,
   );
   for (const [turn, [index, answer]] of inTurn.entries()) {
     const { fields, records } = answer.result;
@@ -70,6 +72,23 @@ export function joinApart<
       at: fields.indexOf(column.name),
     }));
     measures.push(...found);
+    const splitBy = repeats[index];
+    if (splitBy !== undefined) {
+      const totals = new Map<string, readonly Cell[]>();
+      for (const record of records) {
+        const key = JSON.stringify(splitBy.map((at) => record[keys[at] ?? -1]));
+        const total = totals.get(key) ?? record;
+        // Another breakdown splits it after all.
+        if (found.some(({ at }) => total[at] !== record[at])) return undefined;
+        totals.set(key, total);
+      }
+      for (const row of rows.values()) {
+        const key = JSON.stringify(splitBy.map((at) => row.by[at]));
+        for (const { place, at } of found)
+          row.values.set(place, totals.get(key)?.[at] as Cell);
+      }
+      continue;
+    }
     const seen = new Set<string>();
     for (const record of records) {
       const values = keys.map((at) => record[at] as Cell);
@@ -78,7 +97,6 @@ export function joinApart<
       seen.add(key);
       let row = rows.get(key);
       if (!row) {
-        if (!adds[index]) continue;
         rows.set(key, (row = { by: values, values: new Map() }));
         added ||= turn > 0;
       }
@@ -87,47 +105,57 @@ export function joinApart<
     }
   }
   measures.sort((a, b) => a.place - b.place);
-  const all = [...rows.values()];
-  // The first of them is sorted already; rows only a later one holds are not.
-  if (added) all.sort(inOrder(by, aql));
+  const columns = [...by, ...measures.map(({ column }) => column)];
+  const records = [...rows.values()].map((row): (Cell | null)[] => [
+    ...row.by,
+    ...measures.map(({ place }) => row.values.get(place) ?? null),
+  ]);
+  const sorts = sortsOf(columns, aql);
+  // The first of them is sorted by its breakdowns already. Rows only a later
+  // one holds are not, and none of them is sorted by a measure.
+  if (added || sorts.some(({ at }) => at >= by.length))
+    records.sort(
+      inOrder(columns, [...sorts, ...by.map((_, at) => ({ at, sign: 1 }))]),
+    );
   const masked = answers.flatMap(({ masked_fields }) => masked_fields ?? []);
   return {
-    columns: [...by, ...measures.map(({ column }) => column)],
-    result: {
-      fields: [...by, ...measures.map(({ column }) => column)].map(
-        ({ name }) => name,
-      ),
-      records: all.map((row): (Cell | null)[] => [
-        ...row.by,
-        ...measures.map(({ place }) => row.values.get(place) ?? null),
-      ]),
-    },
+    columns,
+    result: { fields: columns.map(({ name }) => name), records },
     ...(masked.length > 0 && { masked_fields: masked }),
   };
 }
 
-/** By the breakdowns as the question sorts them, then upwards, no value last. */
-function inOrder(by: readonly ApartColumn[], aql: string) {
-  const sorts = /\bsorts \{ ([^{}]*) \}/.exec(aql)?.[1] ?? "";
-  const asked = [...sorts.matchAll(/(?:^|, )(\w+) (asc|desc)\b/g)].flatMap(
-    ([, name, way]) => {
-      const at = by.findIndex((each) => each.name === name);
-      return at < 0 ? [] : [{ at, sign: way === "desc" ? -1 : 1 }];
-    },
-  );
-  const order = [...asked, ...by.map((_, at) => ({ at, sign: 1 }))];
-  return (a: { by: unknown[] }, b: { by: unknown[] }) => {
-    for (const { at, sign } of order) {
-      const [left, right] = [a.by[at], b.by[at]];
+type Sort = { at: number; sign: number };
+
+/** How the question sorts, by the places of its columns. */
+const sortsOf = (columns: readonly ApartColumn[], aql: string): Sort[] =>
+  [
+    ...(/\bsorts \{ ([^{}]*) \}/.exec(aql)?.[1] ?? "").matchAll(
+      /(?:^|, )(\w+) (asc|desc)\b/g,
+    ),
+  ].flatMap(([, name, way]) => {
+    const at = columns.findIndex((each) => each.name === name);
+    return at < 0 ? [] : [{ at, sign: way === "desc" ? -1 : 1 }];
+  });
+
+/** Rows by these sorts in turn, numbers as numbers and no value last. */
+function inOrder(columns: readonly ApartColumn[], sorts: readonly Sort[]) {
+  return (a: readonly unknown[], b: readonly unknown[]) => {
+    for (const { at, sign } of sorts) {
+      const [left, right] = [a[at], b[at]];
       if (left === right) continue;
       if (left === null) return 1;
       if (right === null) return -1;
-      const way =
-        by[at]?.semantic_type === "number"
+      const column = columns[at];
+      const apart =
+        column?.isMeasure || column?.semantic_type === "number"
           ? Number(left) - Number(right)
-          : String(left) < String(right)
-            ? -1
-            : 1;
+          : Number.NaN;
+      const way = Number.isNaN(apart)
+        ? String(left) < String(right)
+          ? -1
+          : 1
+        : apart;
       if (way !== 0) return way * sign;
     }
     return 0;

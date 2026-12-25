@@ -74,6 +74,7 @@ export async function answer<Path extends string, Data extends Input>(
         rule: error.rule,
         suggestion: error.suggestion,
         ...(error.team !== undefined && { team: error.team }),
+        ...(error.apart !== undefined && { apart: error.apart }),
         ...(error.detail !== undefined && { detail: error.detail }),
       },
       error.status,

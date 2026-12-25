@@ -135,25 +135,28 @@ export type LostTotals = {
   names: string[];
   /** The measures by their place in the query, each group right as a query of its own. */
   groups: number[][];
-  /** How many of the last groups only repeat totals, so they bring no row. */
-  repeats: number;
+  /**
+   * The last groups only repeat totals, so they bring no row. For each, the
+   * places of the breakdowns that split them: the others change nothing.
+   */
+  repeats: number[][];
 };
 
 /**
  * The measures of compiled SQL in as few queries as keep every total, or
- * undefined where the one query does. A measure that lacks a total in a query
+ * undefined where the one query does. "unread" is SQL with a full join that
+ * this cannot read, so nobody knows. A measure that lacks a total in a query
  * of its own is no reason to split: no split helps it.
  */
 export async function lostTotals(
   sql: string,
   budget: WorkBudget,
-): Promise<LostTotals | undefined> {
+): Promise<LostTotals | "unread" | undefined> {
   // Without a full join no row comes after a total. Most plans end here.
   if (!/\bfull\s+(?:outer\s+)?join\b/i.test(sql)) return undefined;
   const { stmts } = node(await planTree(sql));
   const select = node(node(nodes(stmts)[0]?.stmt).SelectStmt);
   const adds = joined(select.fromClause);
-  if (adds === undefined || adds.size < 2) return undefined;
   const outputs = nodes(select.targetList).map((each) => node(each.ResTarget));
   // anfra groups the last select by the places of the breakdowns.
   const breakdowns = new Set(
@@ -161,7 +164,10 @@ export async function lostTotals(
       (each) => Number(node(node(each.A_Const).ival).ival) - 1,
     ),
   );
-  if (breakdowns.size === 0 || breakdowns.has(Number.NaN)) return undefined;
+  // One measure, or none, loses nothing to another.
+  if (outputs.length - breakdowns.size < 2) return undefined;
+  if (adds === undefined || breakdowns.size === 0 || breakdowns.has(Number.NaN))
+    return "unread";
   const splitBy = new Map<string, bigint>();
   const names: string[] = [];
   const measures: string[][] = [];
@@ -217,9 +223,21 @@ export async function lostTotals(
   const own = together(all.filter((at) => !repeating(at)));
   const repeated = together(all.filter(repeating));
   const groups = [...own, ...repeated];
-  if (measures.length < 2) return undefined;
+  /** The places of the breakdowns that split any of these measures. */
+  const splitting = (group: readonly number[]) => {
+    const by = group
+      .flatMap((at) => measures[at] ?? [])
+      .reduce((all, name) => all | (lists.get(name)?.splitBy ?? 0n), 0n);
+    return [...breakdowns.keys()]
+      .map((_, place) => place)
+      .filter((place) => ((by >> BigInt(place)) & 1n) === 1n);
+  };
   // Should anfra order the lists in a way not known here, each goes alone.
   return groups.length > 1
-    ? { names, groups, repeats: own.length > 0 ? repeated.length : 0 }
-    : { names, groups: all.map((at) => [at]), repeats: 0 };
+    ? {
+        names,
+        groups,
+        repeats: own.length > 0 ? repeated.map(splitting) : [],
+      }
+    : { names, groups: all.map((at) => [at]), repeats: [] };
 }

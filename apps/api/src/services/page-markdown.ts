@@ -1008,7 +1008,14 @@ export function createPageMarkdown(deps: Deps) {
       ) =>
         answerApart(
           input.aql,
-          (aql) => governed(principal, { ...input, aql }, options),
+          // One of the queries asked apart is joined whole, whatever page
+          // of the one query the block shows.
+          (aql) =>
+            governed(
+              principal,
+              { ...input, aql, ...(aql !== input.aql && { page_size: 1000 }) },
+              options,
+            ),
           reserve,
         );
       // Release each child answer's lease after reading it; the next query
@@ -2537,7 +2544,7 @@ export function createPageMarkdown(deps: Deps) {
             );
             const inOrder =
               order === undefined
-                ? records
+                ? records.slice(0, size)
                 : orderTableRows(
                     records.map((row) => ({
                       row,

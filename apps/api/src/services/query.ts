@@ -2406,14 +2406,15 @@ function writtenGroups(aql: string, { names, groups }: LostTotals) {
 
 /**
  * The query with one group of its measures at a time, or none where they do
- * not stand in one block. What it sorts by has to be a breakdown.
+ * not stand in one block. None sorts by a measure, which only one of them has:
+ * their rows are sorted once they are joined (joinApart).
  */
 function apartQueries(
   aql: string,
   groups: readonly (readonly string[])[],
-  repeats: number,
+  repeats: readonly (readonly number[])[],
 ): ApartQuery[] {
-  const { measureRanges, explores } = scanWarningText(aql);
+  const { measureRanges, explores, source } = scanWarningText(aql);
   const ranges = measureRanges.filter((range) => aql.slice(...range).trim());
   const written = ranges.map((range) => aql.slice(...range).trim());
   const [first, last] = [ranges[0], ranges.at(-1)];
@@ -2423,14 +2424,40 @@ function apartQueries(
       aql.slice(end, ranges[at + 1]?.[0]).trim() === ",",
   );
   if (!first || !last || explores !== 1 || !oneBlock) return [];
+  const names = new Set(written.map((measure) => /^\w+/.exec(measure)?.[0]));
+  let after = aql.slice(last[1]);
+  // `source` is the query without what stands in quotes, place for place.
+  const sorts = /\bsorts \{ ([^{}]*) \}/.exec(source.slice(last[1]));
+  if (sorts !== null) {
+    const kept = (sorts[1] ?? "")
+      .split(", ")
+      .filter((each) => !names.has(/^\w+/.exec(each)?.[0]));
+    after =
+      after.slice(0, sorts.index) +
+      (kept.length > 0 ? `sorts { ${kept.join(", ")} }` : "") +
+      after.slice(sorts.index + sorts[0].length);
+  }
   const queries = groups.map((group, at) => ({
-    aql: `${aql.slice(0, first[0])} ${group.join(", ")} ${aql.slice(last[1])}`,
+    aql: `${aql.slice(0, first[0])} ${group.join(", ")} ${after}`,
     places: group.map((measure) => written.indexOf(measure)),
-    repeats: at >= groups.length - repeats,
+    repeats: repeats[at - groups.length + repeats.length],
   }));
   // Each measure of the query once, and no other.
   const places = new Set(queries.flatMap((query) => query.places));
   return places.size === written.length && !places.has(-1) ? queries : [];
+}
+
+/**
+ * Whether measures of this query may leave another without its total: there are
+ * two or more, by a breakdown (lost-totals.ts). Yes where its text does not tell.
+ */
+function mayLoseTotals(aql: string) {
+  const { source, measures, explores, unfinished } = scanWarningText(aql);
+  return (
+    explores !== 1 ||
+    unfinished ||
+    (measures.length > 1 && /\bdimensions\b/.test(source))
+  );
 }
 
 /** Whether a query over this dataset can switch a join at all. */
@@ -4736,18 +4763,24 @@ export function createQueryService(deps: QueryDeps): QueryService {
           let listsUnread: readonly string[] | undefined;
           /** The definitions its refusals take labels from, read below. */
           let labelled: Pick<ShowDataset, "metrics"> = {};
-          // Last of what every plan is held to: that no row lacks a total.
+          const checksTotals = !totalsFromAnyRow && mayLoseTotals(aql);
+          /** The SQL last read for its totals, so what runs is read once. */
+          let totalsRead: string | undefined;
+          // Last of what a plan is held to: that no row lacks a total. It
+          // names measures that share a list, so it waits until masking has
+          // decided what each may show.
           const verifyTotals = async (sql: string) => {
-            if (totalsFromAnyRow) return;
-            let lost;
+            if (!checksTotals || sql === totalsRead) return;
+            totalsRead = sql;
+            let lost: Awaited<ReturnType<typeof lostTotals>>;
             try {
               lost = await lostTotals(sql, new WorkBudget(LISTS_WORK));
             } catch (error) {
               if (!(error instanceof WorkSpent)) throw error;
-              listsUnread ??= [];
-              return;
+              lost = "unread";
             }
-            if (lost !== undefined)
+            if (lost === "unread") listsUnread ??= [];
+            else if (lost !== undefined)
               throw measuresApart(
                 writtenGroups(aql, lost),
                 labelled,
@@ -4766,7 +4799,6 @@ export function createQueryService(deps: QueryDeps): QueryService {
               throw new QueryEvidenceUnavailable("query_evidence_too_large");
             const off = await planFunctionOffList(sql, governedNatives);
             if (off !== undefined) throw planFunctionRefused(off);
-            await verifyTotals(sql);
           };
           // A catalog with tags proves every plan: the tags its columns carry
           // are decided as it names them, and a masked one must hold. The
@@ -4973,10 +5005,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // caller's passthrough. So is every plan of a dataset whose
               // definitions could not be read: they allow nothing, and what
               // they name is then refused before it runs (final security
-              // recheck, and review M2, 6 December 2026).
+              // recheck, and review M2, 6 December 2026). A query that may
+              // lose a total is proved first too, so none runs to be refused.
               if (
                 verifyAll === undefined &&
-                (definition === undefined ||
+                (checksTotals ||
+                  definition === undefined ||
                   [...governedNatives].some(readsBeyondArguments))
               )
                 verifyAll = verifyFunctions;
@@ -5186,9 +5220,6 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 held = await heldSql();
                 if (held?.run !== undefined) verifyAll = verifyFunctions;
               }
-              // A kept answer nothing proves may be from before this check.
-              if (keptAnswer !== undefined && verifyAll === undefined)
-                await verifyTotals(keptAnswer.sql);
               // What proves the plan before anfra runs it.
               const proveFirst = verifyAll;
               executionVerified = !proveFirst;
@@ -5229,7 +5260,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   { aql, input: callerInput, fromGit },
                   described !== undefined,
                 );
+                if (described !== undefined || masking === null)
+                  await verifyTotals(chosen.sql);
               }
+              /** The SQL anfra says it runs. */
+              let runs: string | undefined;
               let sieve: ReturnType<typeof rowSieve> | undefined;
               let keeps: ReturnType<NonNullable<typeof keepRows>> | undefined;
               const onHeader = async (
@@ -5238,6 +5273,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               ) => {
                 await confirmRuns();
                 await masking?.header(header, fields, { aql, input });
+                // SQL not proved before it ran. A kept answer's was.
+                if (runs !== undefined) await verifyTotals(runs);
                 if (tally !== undefined) sieve = rowSieve(tally, fields);
                 keeps = keepRows?.(fields, masking?.stored() ?? null);
               };
@@ -5362,6 +5399,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   if (hasIntradayBound(sql)) flightLead?.end({ kept: false });
                   else if (proved === undefined) flightLead?.start();
                   await check(sql);
+                  runs = sql;
                 };
               const rowsRequest: Parameters<typeof engine.queryRows>[1] = {
                 dataset,
@@ -6243,8 +6281,8 @@ export const measuresApart = (
   /** The query itself, for a page that asks its measures apart. */
   aql = "",
   rule = LISTS_RULE,
-  /** How many of the last groups only repeat totals (lost-totals.ts). */
-  repeats = 0,
+  /** Of the last groups, which only repeat totals: what splits each (lost-totals.ts). */
+  repeats: LostTotals["repeats"] = [],
 ) => {
   const named = groups.map((group) => [
     ...new Set(group.map(calledBy(definition))),
@@ -6262,9 +6300,9 @@ export const measuresApart = (
       field: "aql",
       value: clipped(groups.map((group) => group.join(", ")).join(" | ")),
       rule,
-      suggestion: `Send ${String(groups.length)} queries with the same filters and breakdowns, each sorted only by what it asks for, and join their rows yourself. Their measures: ${clipped(groups.map((group, at) => `(${String(at + 1)}) ${group.join(", ")}`).join("; "))}.${repeats > 0 ? ` Take the rows from the first ${String(groups.length - repeats)}: the rest repeats a total, so only fill it in.` : ""}`,
+      suggestion: `Send ${String(groups.length)} queries with the same filters and breakdowns, each sorted only by what it asks for, and join their rows yourself. Their measures: ${clipped(groups.map((group, at) => `(${String(at + 1)}) ${group.join(", ")}`).join("; "))}.${repeats.length > 0 ? ` Take the rows from the first ${String(groups.length - repeats.length)}: the rest repeats a total, so only fill it in.` : ""}`,
     },
-    () => apartQueries(aql, groups, repeats),
+    apartQueries(aql, groups, repeats),
   );
 };
 

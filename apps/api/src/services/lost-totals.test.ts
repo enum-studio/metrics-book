@@ -35,6 +35,7 @@ it.each(cases)("$why: together $together", async (each) => {
   const lost = await lostTotals(each.sql, budget());
   if (each.together) expect(lost).toBeUndefined();
   else {
+    if (lost === "unread") throw new Error("This SQL can be read");
     expect(lost?.names).toHaveLength(each.measures.length);
     expect(lost?.groups.flat().sort()).toEqual(
       each.measures.map((_, at) => at),
@@ -44,7 +45,11 @@ it.each(cases)("$why: together $together", async (each) => {
     const totals = each.measures.flatMap((name, at) =>
       ["spend", "spend_in_a"].includes(name) ? [at] : [],
     );
-    expect(lost?.repeats).toBe(totals.length > 0 ? 1 : 0);
+    // A day splits the spend and an order does not.
+    const splitBy = each.breakdowns.flatMap((field, at) =>
+      field === "dates.day" ? [at] : [],
+    );
+    expect(lost?.repeats).toEqual(totals.length > 0 ? [splitBy] : []);
     if (totals.length > 0) expect(lost?.groups.at(-1)).toEqual(totals);
   }
 });
@@ -55,35 +60,45 @@ const wrong = () => {
   return found;
 };
 
-it("says nothing of SQL it cannot read, and stops at its budget", async () => {
+it("says when it cannot read SQL with a full join, and stops at its budget", async () => {
   for (const sql of [
+    // No row comes after a total, or no other measure brings one.
     "select 1",
+    "select a.x, max(a.y), max(b.y) from a cross join (select 2 as y) b group by a.x",
     "select a.x, max(b.y) from a full join (select 1 as x, 2 as y) b on a.x = b.x group by 1",
-    "select a.x, max(b.y) from a full join b on a.x = b.x group by a.x",
   ])
     expect(await lostTotals(sql, budget())).toBeUndefined();
+  for (const sql of [
+    "select a.x, max(a.y), max(b.y) from a full join (select 1 as x, 2 as y) b on a.x = b.x group by 1",
+    "select a.x, max(a.y), max(b.y) from a full join b on a.x = b.x group by a.x",
+    "select a.x, a.y, b.y from a full join b on a.x = b.x",
+  ])
+    expect(await lostTotals(sql, budget())).toBe("unread");
   await expect(lostTotals(wrong().sql, new WorkBudget(10))).rejects.toThrow(
     WorkSpent,
   );
 });
 
-const AQL = `explore { dimensions { order: orders.id } measures { spend, small: small_orders | where(shops.shop == 'A, B'), big_sales } filters { orders.day >= @2026-11-01 } }`;
+const AQL = `explore { dimensions { order: orders.id } measures { spend, small: small_orders | where(shops.shop == 'A, B'), big_sales } filters { orders.day >= @2026-11-01 } sorts { small desc, order asc } }`;
 const GROUPS = [
   ["spend", "big_sales"],
   ["small: small_orders | where(shops.shop == 'A, B')"],
 ];
 
 it("writes the queries to ask instead from the query itself", () => {
-  const refusal = measuresApart(GROUPS, {}, AQL, "Why.", 1);
+  const refusal = measuresApart(GROUPS, {}, AQL, "Why.", [[]]);
   expect(refusal.suggestion).toContain(
     "Take the rows from the first 1: the rest repeats a total",
   );
-  const queries = refusal.queries();
-  expect(queries.map(({ repeats }) => repeats)).toEqual([false, true]);
-  expect(queries.map(({ places }) => places)).toEqual([[0, 2], [1]]);
+  const { queries } = refusal;
+  // The web app's own blocks read the same groups from the refusal.
+  expect(refusal.apart).toEqual([
+    { places: [0, 2] },
+    { places: [1], repeats: [] },
+  ]);
   expect(queries.map(({ aql }) => aql.replaceAll(/\s+/g, " "))).toEqual([
-    "explore { dimensions { order: orders.id } measures { spend, big_sales } filters { orders.day >= @2026-11-01 } }",
-    "explore { dimensions { order: orders.id } measures { small: small_orders | where(shops.shop == 'A, B') } filters { orders.day >= @2026-11-01 } }",
+    "explore { dimensions { order: orders.id } measures { spend, big_sales } filters { orders.day >= @2026-11-01 } sorts { order asc } }",
+    "explore { dimensions { order: orders.id } measures { small: small_orders | where(shops.shop == 'A, B') } filters { orders.day >= @2026-11-01 } sorts { order asc } }",
   ]);
   // Measures in two blocks, a second explore, or one it does not find.
   for (const [groups, aql] of [
@@ -91,7 +106,7 @@ it("writes the queries to ask instead from the query itself", () => {
     [GROUPS, `${AQL} ${AQL}`],
     [[["spend"], ["other"]], AQL],
   ] as const)
-    expect(measuresApart(groups, {}, aql).queries()).toEqual([]);
+    expect(measuresApart(groups, {}, aql).queries).toEqual([]);
 });
 
 const answered = (names: string[], records: (string | null)[][]) =>
@@ -130,9 +145,10 @@ it("answers whole from the queries it asks apart", async () => {
   expect(counted).toEqual([2]);
   expect(answer.result).toEqual({
     fields: ["order", "spend", "small", "big_sales"],
+    // By the measure the question sorts by, which no query of a part does.
     records: [
-      ["a", "9", null, "100"],
       ["b", null, "1", null],
+      ["a", "9", null, "100"],
     ],
   });
   expect(answer).toMatchObject({
