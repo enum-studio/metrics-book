@@ -41,16 +41,20 @@ def example(tmp_path: Path) -> Path:
 
 
 class Docker:
-    """Docker with an answer for each command, that keeps what it was asked."""
+    """Docker with an answer for each command, that keeps what it was asked. Any other
+    program runs: Python starts one of its own to name the machine it is on."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, **answers: Any) -> None:
         self.commands: list[list[str]] = []
         self.given: list[str] = []
         self.answers = answers
+        self.others = subprocess.run
         monkeypatch.setattr(action_decisions.subprocess, "run", self.run)
         monkeypatch.setattr(action_decisions.shutil, "which", lambda _: "/bin/docker")
 
-    def run(self, command: list[str], **options: Any) -> SimpleNamespace:
+    def run(self, command: list[str], **options: Any) -> Any:
+        if Path(command[0]).name != "docker":
+            return self.others(command, **options)
         self.commands.append(command)
         self.given.append(options["input"])
         kind = "api" if "--entrypoint" in command else command[1]
