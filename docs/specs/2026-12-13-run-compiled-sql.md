@@ -423,7 +423,9 @@ Each in a `*_security_test.ts` beside the code:
   its check found the same SQL. A check that fails, or finds no room in the
   queue, drops the answer, so the next read runs and asks again.
 - A dataset with nothing to prove runs SQL only when it is already held. A
-  fresh compile for it would be a compile more, not less.
+  fresh compile for it would be a compile more, not less. The exception, since
+  25 December 2026, is a query with a breakdown and two or more measures: it is
+  compiled first, and that SQL is run.
 
 ## Not in scope
 

@@ -1498,10 +1498,15 @@ also marks answers that are right. These stay one query:
 - a share of a total, whose own rows all stand in lists before that total
 
 **A total goes into a query of its own.** Beside others it stands in their rows only,
-so a row from another query would still lack it after the join. By itself it has every
-row, and it fills in the rows the other queries bring. It adds none: an order without
-any of the other numbers does not show up for its sake. One query can show such a row,
-with the total and nothing else. Two totals share that query.
+so a row from another query would still lack it after the join. Asked alone, it fills in
+the rows the other queries bring. Totals that the same breakdowns split share that query.
+Others do not: beside spend by day, a total without a day would be empty on a day that only
+spend has.
+
+A total that some of the breakdowns split also gets a row for each of its values that no
+other row has, as one query gives it: a day with spend and no orders stands there with its
+spend and no order. A total that no breakdown splits gets no row of its own. One query
+joins it to the first list with a `CROSS JOIN`, which answers none where that list is empty.
 
 It fills them by the breakdowns that split it, which the SQL names, and not by the whole
 row. Spend by month and order fills by month. A total asked alone can lack a row the
@@ -1559,8 +1564,11 @@ known fault, named in the changelog.
 
 **How it was checked.** 1,137 questions of the sample shop were asked whole, apart and
 joined, and every value was compared with the measure asked alone. No value was lost or
-changed in a query the rule let through, nor in a joined answer. Of the queries it
-splits, 67 had such a value. The others have the same SQL and no such row today.
+changed in a query the rule let through, nor in a joined answer. Of the 344 it
+splits, 67 had such a value. The others have the same SQL and no such row today. This ran
+once, before the review of the change, and compared values only: it did not see that a
+joined answer left out the rows only a total has. The cases in `apart.test.ts` and
+`lost-totals.test.ts` hold what the review changed.
 
 **Not done: anfra's `NO_SLICE` warning as the sign.** It says that a breakdown does
 not split a measure. It does not say whether the total is lost, and refusing on it

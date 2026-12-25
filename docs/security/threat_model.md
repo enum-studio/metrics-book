@@ -6516,6 +6516,9 @@ still run on anfra's compiled SQL for every query it lets through or splits.
   another show that a row rule applies, and trying more pairs narrows down the
   model it is on. No rule value and no row shows.
   `row_scoped_expression` already says that a rule applies.
+  This refusal, with the queries to send instead (`apart`), comes before masking, which
+  shows nothing new: `apart` holds the places of the caller's own measures, in the groups
+  `suggestion` already listed.
 - **A total the breakdown does not split, 25 December 2026.** The same refusal
   comes when anfra's compiled SQL would leave such a total out of some rows
   (`lost-totals.ts`). It is read last: after the row, masking and function proofs
