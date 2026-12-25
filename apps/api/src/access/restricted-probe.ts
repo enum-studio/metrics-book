@@ -66,6 +66,7 @@ async function answered(
   authorizer: Authorizer,
   principal: Principal,
   until: number,
+  waiting: () => void,
 ): Promise<boolean[]> {
   for (;;) {
     try {
@@ -81,6 +82,7 @@ async function answered(
       )
         throw error;
     }
+    waiting();
     await pause(ASK_AGAIN_MS);
   }
 }
@@ -90,18 +92,20 @@ async function answered(
  * and, when anonymous access is on, for the anonymous roles. Throws
  * PoliciesOutdated unless both are denied, so an api image and an older Cerbos
  * image cannot open a restricted domain together. A Cerbos that cannot decide
- * yet, on a host busy with the start, is asked again for ANSWER_WAIT_MS. After
+ * yet, on a host busy with the start, is asked again for ANSWER_WAIT_MS, and
+ * `waiting` is called before each time, so the log can say so. After
  * that AuthorizerUnavailable stops the start too: the api never starts without
  * both answers.
  */
 export async function assertRestrictedClosed(
   authorizer: Authorizer,
   anonymousRoles: readonly string[] | null,
+  waiting: () => void,
   waitMs = ANSWER_WAIT_MS,
 ): Promise<void> {
   const until = performance.now() + waitMs;
   for (const principal of principals(anonymousRoles)) {
-    const [allowed] = await answered(authorizer, principal, until);
+    const [allowed] = await answered(authorizer, principal, until, waiting);
     if (allowed !== false)
       throw new PoliciesOutdated(
         principal.kind === "anonymous"

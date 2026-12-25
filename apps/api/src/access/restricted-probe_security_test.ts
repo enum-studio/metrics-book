@@ -56,6 +56,8 @@ derivedRoles:
                   && size(tag) > 7 && tag.substring(7) + "_viewer" in P.roles)
 `;
 
+const quiet = () => undefined;
+
 describe("the start-up probe of a restricted domain", () => {
   let outdated: PolicyCerbos | undefined;
   let directory = "";
@@ -77,10 +79,10 @@ describe("the start-up probe of a restricted domain", () => {
     const authorizer = createAuthorizer(cerbosUrl());
 
     await expect(
-      assertRestrictedClosed(authorizer, ["viewer"]),
+      assertRestrictedClosed(authorizer, ["viewer"], quiet),
     ).resolves.toBeUndefined();
     await expect(
-      assertRestrictedClosed(authorizer, null),
+      assertRestrictedClosed(authorizer, null, quiet),
     ).resolves.toBeUndefined();
     // The probe is a real restricted dataset: its own domain's reader opens it.
     const [opened] = await authorizer.authorize(
@@ -103,7 +105,7 @@ describe("the start-up probe of a restricted domain", () => {
       throw new Error("the policy Cerbos did not start");
     const authorizer = createAuthorizer(outdated.url);
 
-    const refused = assertRestrictedClosed(authorizer, null);
+    const refused = assertRestrictedClosed(authorizer, null, quiet);
 
     await expect(refused).rejects.toBeInstanceOf(PoliciesOutdated);
     await expect(refused).rejects.toThrow(
@@ -119,10 +121,10 @@ describe("the start-up probe of a restricted domain", () => {
     };
 
     await expect(
-      assertRestrictedClosed(viewerDenied, ["demo"]),
+      assertRestrictedClosed(viewerDenied, ["demo"], quiet),
     ).rejects.toThrow(/Cerbos lets the anonymous roles \(demo\) read/);
     await expect(
-      assertRestrictedClosed(viewerDenied, null),
+      assertRestrictedClosed(viewerDenied, null, quiet),
     ).resolves.toBeUndefined();
   });
 
@@ -133,7 +135,7 @@ describe("the start-up probe of a restricted domain", () => {
     };
 
     await expect(
-      assertRestrictedClosed(down, null, 1_200),
+      assertRestrictedClosed(down, null, quiet, 1_200),
     ).rejects.toBeInstanceOf(AuthorizerUnavailable);
   });
 
@@ -153,14 +155,16 @@ describe("the start-up probe of a restricted domain", () => {
     };
     const denies = late(false);
     const allows = late(true);
+    const waiting = vi.fn();
 
     await expect(
-      assertRestrictedClosed(denies.authorizer, null),
+      assertRestrictedClosed(denies.authorizer, null, waiting),
     ).resolves.toBeUndefined();
     await expect(
-      assertRestrictedClosed(allows.authorizer, null),
+      assertRestrictedClosed(allows.authorizer, null, quiet),
     ).rejects.toBeInstanceOf(PoliciesOutdated);
     expect([denies.asked(), allows.asked()]).toEqual([3, 3]);
+    expect(waiting).toHaveBeenCalledTimes(2);
   });
 
   it("stops at once on an error that is not Cerbos failing to decide", async () => {
@@ -170,6 +174,7 @@ describe("the start-up probe of a restricted domain", () => {
       assertRestrictedClosed(
         { hasAdminPermission: () => Promise.resolve(false), authorize },
         null,
+        quiet,
       ),
     ).rejects.toThrow("a fault");
     expect(authorize).toHaveBeenCalledTimes(1);
