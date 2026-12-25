@@ -136,7 +136,7 @@ Two things stop it until you have changed them: an app or a connection that is p
 
 **Security**
 
-- An app's feed is fetched by a process of its own, as a user that nothing else runs as. It holds that app's token and none of your other secrets, and it is ended after each feed. Before, the feeds worker made the call itself, and that worker can read the secrets provider's key
+- An app's feed is fetched by a process of its own, as a user that nothing else runs as. It holds that app's token and none of your other secrets, and it is ended after each feed
 - Where two actions have the same label, the page of an assistant's request and the question before an HTML app sends one also show the action's name, so a person sees which of them they approve
 - Over https the session cookie is now `__Host-better-auth.session_token`, which no other host of your domain can set. It was `__Secure-better-auth.session_token`. A cookie whose name is not plain ASCII is dropped before anything reads it, so none can pass for ours
 - The web app's screens send `Cross-Origin-Opener-Policy: same-origin`, so a window that another site or an app opened has no hold on them. Sign-in and consent stay as they were, for clients that open them in a window
