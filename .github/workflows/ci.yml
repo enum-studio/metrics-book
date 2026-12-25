@@ -64,6 +64,7 @@ jobs:
           apps/cli/tests/agent_first/reserved_name_guards_security_test.py
           apps/cli/tests/secrets/host_launch_security_test.py::test_every_compose_interpolation_is_reserved_for_projects
           apps/cli/tests/secrets/test_core_secrets.py::test_every_variable_a_core_container_reads_is_declared_or_not_a_secret
+          --deselect apps/cli/tests/checks/test_suite_shards.py::test_vitest_lists_every_file_in_exactly_one_shard
           apps/cli/tests/checks/test_suite_shards.py
           apps/cli/tests/init/test_assets.py::test_every_asset_equals_its_source_in_the_core
           apps/cli/tests/init/test_assets.py::test_examples_ecommerce_holds_what_this_mb_writes

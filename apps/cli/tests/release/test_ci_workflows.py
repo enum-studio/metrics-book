@@ -48,6 +48,9 @@ LIGHT_PYTEST = (
     "::test_every_variable_a_core_container_reads_is_declared_or_not_a_secret"
     # A pull request that left copied files stale, a test folder in no shard and
     # an agent guide too long merged red: only a run of the whole suite saw them.
+    # The deselected test asks Vitest, and this job installs no Node packages.
+    " --deselect apps/cli/tests/checks/test_suite_shards.py"
+    "::test_vitest_lists_every_file_in_exactly_one_shard"
     " apps/cli/tests/checks/test_suite_shards.py"
     " apps/cli/tests/init/test_assets.py"
     "::test_every_asset_equals_its_source_in_the_core"
