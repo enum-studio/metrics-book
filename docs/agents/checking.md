@@ -199,6 +199,14 @@ maintainer runs them, by hand. No check, light set or workflow collects
 `stack/e2e_real`. An agent runs them only when a maintainer asks for that run, and never
 asks for the key.
 
+Prove a claim with the smallest data that shows it. The example at the scales below
+is enough: one chain bills about 6 GiB, the first test about 17 GiB in all, and
+BigQuery's first 1 TiB a month is free. Before you ask for a run, say in one line what
+it proves and what the last such run billed. Set `MB_E2E_MAX_BILLED_BYTES` to a few
+times that, never to the worst case you can think of. A yes to one run, its cost or
+its key covers that run and no other. For more data, first name what the example
+cannot show and the smallest size that shows it.
+
 Each needs a Google Cloud project used for nothing else, with billing on, and a
 service account with the role in `apps/docs/src/content/docs/deploy/warehouses.md`. The test refuses a
 project that holds a dataset you did not list, and at the end deletes the datasets

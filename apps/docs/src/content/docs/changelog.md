@@ -7,6 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+- **The api gets two minutes to start** before it counts as unhealthy, up from 30 seconds, so a slow machine or a long migration no longer ends a deploy that would have worked. A project that keeps its own copy of `compose.yml` gets this only by taking the value over: set `start_period: 120s` in the `healthcheck` of `api`.
 **New**
 
 - A drawing can show its hover box over the whole page: `mb.tip({title, rows: [{name, value, color}]}, {x, y, touch})`, and `mb.tip(null)` closes it. A box a script drew in its own frame was cut off when the drawing was lower than the box. The page now draws it, in the look's own tooltip, as plain text. A script that draws its own box works as before. The contract is 1.9 (`mb help reports`).
