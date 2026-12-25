@@ -503,6 +503,8 @@ def api_startup_categories(output: str) -> list[str]:
     lowered = output.lower()
     patterns = {
         "api_refused_startup": ("the api will not start",),
+        "authorizer_slow": ("cerbos has not answered yet",),
+        "authorizer_unavailable": ("cerbos could not decide",),
         "sync_startup_refused": ("sync_startup_refused",),
         "sync_worker_stopped": ("sync_worker_stopped",),
         "sync_definition_changed": ("sync.definition_changed",),
@@ -523,6 +525,12 @@ def api_startup_categories(output: str) -> list[str]:
             "econnrefused",
             "connection refused",
             "connect_timeout",
+        ),
+        "database_timeout": (
+            "timeout exceeded when trying to connect",
+            "connection terminated",
+            "query read timeout",
+            "statement timeout",
         ),
         "database_missing_relation": ("does not exist", "undefined_table"),
         "database_constraint": ("violates check constraint", "23514"),

@@ -2047,6 +2047,10 @@ def test_api_startup_diagnostic_categories_never_echo_log_values() -> None:
         "runtime_type",
     ]
     assert secret not in json.dumps(categories)
+    assert api_startup_categories(
+        "Cerbos has not answered yet; AuthorizerUnavailable: Cerbos could not "
+        "decide; Error: Query read timeout " + secret
+    ) == ["authorizer_slow", "authorizer_unavailable", "database_timeout"]
     assert api_startup_categories(secret) == ["unclassified_output"]
     assert api_startup_categories("") == ["no_log_output"]
     assert api_startup_categories(
