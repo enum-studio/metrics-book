@@ -24,7 +24,7 @@ from metrics_book.project import Project
 from metrics_book_runner import records
 from metrics_book_runner.cli import Outcome, execute
 from metrics_book_runner.lock import take_build_lock
-from metrics_book_runner.warehouses import Warehouse
+from metrics_book_runner.warehouses import PrunedGenerations, Warehouse
 from metrics_book_runner.warehouses import duckdb as duckdb_warehouse
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
@@ -297,6 +297,37 @@ def test_reader_grace_is_reported_apart_from_run_ids(
         assert all(waiting.name not in d["run_ids"] for d in details)
         assert [d["outcome"] for d in details] == ["planned" if dry_run else "retained"]
         assert waiting.is_dir()
+
+
+def test_a_dropped_dataset_is_reported_apart_from_run_ids(
+    removed_project: tuple[Project, Warehouse], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only a build in the cloud has datasets of a run; test_cloud_build.py checks
+    # which ones it drops. This is the job's record of its answer.
+    project, _ = removed_project
+    retired, dropped = str(uuid4()), "marts__" + "0" * 12
+    asked: list[bool] = []
+
+    def prune_published(
+        self: DuckdbWarehouse, *, dry_run: bool = False
+    ) -> PrunedGenerations:
+        asked.append(dry_run)
+        return PrunedGenerations(removed=(retired,), orphans=(dropped,))
+
+    monkeypatch.setattr(DuckdbWarehouse, "prune_published", prune_published)
+    for dry_run in (True, False):
+        outcome = execute(
+            project, "prune", trigger="manual", arguments={"dry_run": dry_run}
+        )
+        assert outcome.status == "passed", outcome.error
+        (detail,) = [
+            s.detail
+            for s in steps(outcome.run_id)
+            if s.name == "prune published generations"
+        ]
+        assert (detail["run_ids"], detail["orphan_schemas"]) == ([retired], [dropped])
+        assert detail["outcome"] == ("planned" if dry_run else "retired")
+    assert asked == [True, False]
 
 
 def test_prune_leaves_the_served_run_and_its_rows(

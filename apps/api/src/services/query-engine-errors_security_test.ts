@@ -217,6 +217,6 @@ it("keeps a stored value with anfra's words a data source error, and withholds i
   const error = await refusal([], {}, quotingAql, await service([]));
   expect(error).toMatchObject({ status: 400, code: "engine_query_failed" });
   const message = error.detail?.message ?? "";
-  expect(message).toMatch(/date/iu);
+  expect(message).toContain('invalid date field format: "[value]"');
   expect(message).not.toMatch(/\b(?:DK|SE)\b|Relationship/u);
 });

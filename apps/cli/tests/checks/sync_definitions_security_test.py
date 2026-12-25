@@ -832,13 +832,20 @@ def test_raw_macro_bypass_refuses(parsed_project: Path, bypass: str) -> None:
     if bypass == "paths":
         with (transform / "dbt_project.yml").open("a") as config:
             config.write("\nmacro-paths: [custom_macros]\n")
+    if bypass in ("dispatch", "env_var"):
+        # Only a build in the cloud asks these two for a mart's schema.
+        target = dict(type="bigquery", method="oauth", project="test", schema="marts")
+        outputs = {"prod": dict(target, threads=1)}
+        write(
+            transform, "profiles.yml", dict(test=dict(target="prod", outputs=outputs))
+        )
     run_dbt("parse", "--no-partial-parse", "--profiles-dir", ".", cwd=transform)
     manifest = json.loads((transform / "target/manifest.json").read_text())
     assert manifest["nodes"]["model.test.dim_contacts"]["schema"] == {
-        "paths": "raw",
         "project_name": "main",
+        "env_var": "marts__ffffffffffff",
         "package": "main",
-    }.get(bypass, "marts")
+    }.get(bypass, "raw")
     refusal = findings(parsed_project)[0]
     assert (refusal["field"], refusal["value"]) == (
         "model",
