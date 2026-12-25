@@ -10,7 +10,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - **An open project whose app sends actions can be built again.** `mb build` wrote its guest rules with an extra empty line and then refused them. The demo with the Orders app has what its sender needs to start.
 - **`mb assistants try` connects.** It stopped with an error before it reached the project.
 - **The starter app shows its orders to whoever set the project up**, also when they are an administrator without the viewer role. An app made earlier gets this with `roles: [viewer, admin]` on `see_orders` in its file.
-- **The starter app says when an order was not sent**, also when the supplier gave no reason.
+- **The starter app says when an order was not sent**, that the draft is saved and where to read why.
+- **The step that confirms an app's action writes 245 DKK and 22 Jan 2027**, where it wrote 245 and 2027-01-22. The unit is the one the action's file names.
+- **Alerts no longer says that there is nothing yet** below a list of what waits for you.
 
 ## 0.6.0 (2026-12-25)
 
