@@ -48,7 +48,7 @@ if (typeof requested !== "string" || !Number.isInteger(WORKERS) || WORKERS < 1)
   throw new Error("--maxWorkers must be a whole number of workers");
 process.env.MB_API_WORKERS = String(WORKERS);
 const SERIAL = [
-  // Reads and dumps the fixed metrics_book, warehouse, warehouse_benchmark and
+  // Reads and dumps the fixed metrics_book and
   // restore_sandbox databases, which the ops CLI files of the parallel project
   // write, so it runs before them.
   "src/db/ops-roles_security_test.ts",

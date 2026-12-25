@@ -148,18 +148,17 @@ policies lack the current `record_owners.yaml` or `record_type.yaml`
 (`budgets.policies_outdated`); `mb access policies sync --dry-run` shows the
 diff.
 
-With `publish: true`, the chain loads records into `raw_records.<type>`. On a
-`duckdb` stack a save also starts a `records_refresh` run a second after it
+With `publish: true`, the chain loads records into `raw_records.<type>`.
+A save also starts a `records_refresh` run a second after it
 commits: it loads that type, builds the models that read it and serves them, so
 a saved target is in `plan_<metric>` about two minutes after the save. While a chain
 waits or works, the chain serves it. While a rollback is served, or after a
 deploy until its chain, the next chain serves it. After a run that loaded or
 built and was never served, because it failed, stopped or only loaded, the next
-chain that builds the whole project and passes serves it. On another warehouse
-the next chain serves it. The save is kept in every case. `waits_for_run` on
-`GET /api/v1/metrics/{name}/owners` is true after such a run and while a rollback
-is served, for a caller who may set the target; it says nothing of a deploy, a
-chain still going or another warehouse.
+chain that builds the whole project and passes serves it. The save is kept in
+every case. `waits_for_run` on `GET /api/v1/metrics/{name}/owners` is true after
+such a run and while a rollback is served, for a caller who may set the target;
+it says nothing of a deploy or a chain still going.
 `mb records orphans --json` lists the last passed chain's orphan counts and
 first 100 keys, and names unpublished types as not checked.
 

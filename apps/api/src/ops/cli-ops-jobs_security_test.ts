@@ -18,7 +18,6 @@ import {
   EXPECTED_RUN,
   holdFixedDatabases,
   locallyRefused,
-  recoveryTests,
 } from "../../test/cli/ops-jobs.js";
 
 // The image builds while another file may still hold the databases.
@@ -30,8 +29,8 @@ holdFixedDatabases();
 
 type JobLeaves = Awaited<ReturnType<typeof openJobLeaves>>;
 
-async function openJobLeaves(warehouse: "duckdb" | "postgres") {
-  const stack = await startCliStack({ ops: true, opsWarehouse: warehouse });
+async function openJobLeaves() {
+  const stack = await startCliStack({ ops: true });
   const source = new pg.Client({
     connectionString: opsRoleUrl("backup_reader"),
   });
@@ -59,7 +58,7 @@ async function openJobLeaves(warehouse: "duckdb" | "postgres") {
       ["rollback", "--expect", expectedRun],
       ["restore-test"],
     ];
-    return { warehouse, stack, source, person, jobs, close };
+    return { stack, source, person, jobs, close };
   } catch (error) {
     await close();
     throw error;
@@ -130,13 +129,7 @@ async function deniedLeaves({ stack, jobs }: JobLeaves) {
   }
 }
 
-async function passingLeaves({
-  warehouse,
-  stack,
-  source,
-  person,
-  jobs,
-}: JobLeaves) {
+async function passingLeaves({ stack, source, person, jobs }: JobLeaves) {
   const blocked = await withAuditBlocked(stack, () =>
     stack.run(
       ["ops", "rollback", "--expect", EXPECTED_RUN, "--wait", "0", "--json"],
@@ -180,7 +173,7 @@ async function passingLeaves({
             ).json(),
           ).run_id
         : null;
-    if (args[0] === "rollback" && warehouse === "duckdb") {
+    if (args[0] === "rollback") {
       if (expected === null)
         throw new Error("Rollback requires the current run ID.");
       const targets = await opsTestQuery(
@@ -540,13 +533,13 @@ async function passingLeaves({
   expect((await opsWriteState(person)) === null).toBe(true);
 }
 
-// One stack per warehouse. The denials and the passing leaves each get the
+// The denials and the passing leaves each get the
 // whole test timeout, so neither waits on the other's worker runs.
 describe("ops job leaves on duckdb", () => {
   let opening: Promise<JobLeaves> | undefined;
   let leaves: JobLeaves | undefined;
   beforeAll(async () => {
-    opening = openJobLeaves("duckdb");
+    opening = openJobLeaves();
     leaves = await opening;
   }, 240_000);
   // Close through the promise: a timed-out beforeAll leaves the start running,
@@ -567,38 +560,4 @@ describe("ops job leaves on duckdb", () => {
     if (!leaves) throw new Error("The DuckDB jobs stack did not start");
     await passingLeaves(leaves);
   }, 240_000);
-});
-
-describe("ops job leaves on postgres", () => {
-  let opening: Promise<JobLeaves> | undefined;
-  let leaves: JobLeaves | undefined;
-  beforeAll(async () => {
-    opening = openJobLeaves("postgres");
-    leaves = await opening;
-  }, 240_000);
-  // Close through the promise: a timed-out beforeAll leaves the start running,
-  // and the stack it finishes must still close.
-  afterAll(async () => {
-    await opening?.then(
-      (opened) => opened.close(),
-      () => undefined,
-    );
-  });
-
-  it("expose real worker outcomes with enforced permissions", async () => {
-    if (!leaves) throw new Error("The Postgres jobs stack did not start");
-    await passingLeaves(leaves);
-  }, 240_000);
-});
-
-// The postgres recovery cases write the same fixed databases. In a file of
-// their own they started beside this one, which then held a worker while it
-// waited on the lock; here the two run back to back. null_stamp and
-// stamp_ahead differ from rollback and publish only in the run_step rows of
-// the app database. On Postgres they reach only current_run, rollback_target
-// and rollback, in states the publish case runs, because PostgresWarehouse
-// reads no run_step. All four states run on DuckDB; restore them here if
-// Postgres ever replays publication history.
-describe("recovery on postgres", () => {
-  recoveryTests("postgres", true, ["rollback", "publish"]);
 });

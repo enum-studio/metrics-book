@@ -7,7 +7,60 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+Project format 5. DuckDB serves every project. This is a breaking change.
+
+There is a database migration, which the api applies when it starts. It adds one table, `installation`, and changes no existing data.
+
+**What stops working**
+
+- **The Postgres warehouse is removed.** A project on it loses rows that no source still holds unless they are exported before the upgrade. Postgres stays as the app database.
+- **BigQuery and Snowflake no longer serve.** BigQuery now only builds: see [Build in BigQuery](/docs/guides/cloud-warehouse/). Snowflake is planned, and `mb check` refuses it with `warehouse.build_not_ready`. A Snowflake project stays on the version it runs, or sets `warehouse.type: duckdb`.
+- **The Railway target is removed**, with `mb build --target railway`.
+- The warehouse gateway, the relay, the reader credentials and the outbound allowlist for anfra are removed. anfra has no route out.
+
+**To upgrade**
+
+1. On a Postgres project, export every row that no source still holds. Do this first.
+2. Run `mb upgrade` and read its notices. On a Postgres project it sets `type: duckdb` and lists the marts and SQL to rewrite. On a cloud project it keeps the type and removes `reader_service_account`, `extra_outbound_hosts`, `reader_user` and `reader_role`. On every project it deletes `compose.warehouse_gateway.yml`.
+3. Remove the secret names this version no longer has: before the build with `sops`, at the deploy with Infisical or `env`. With `sops`, `mb upgrade` lists each one with its `mb secrets remove` command, and `mb check` and `mb build` refuse a name that is left. [Every project](/docs/guides/upgrading/#every-project) has the order for each provider.
+4. Take `compose.warehouse_gateway.yml` out of `COMPOSE_FILE` and any `-f` list.
+5. A deployment with `MB_DELIVERY_ROLES=sync_postgres` runs `mb secrets provision --enable-delivery` again. With Infisical a person changes it to `sync` by hand.
+6. After the new version serves, drop the databases `warehouse` and `warehouse_benchmark` and their roles. Every deployment has them, on DuckDB too.
+
+[Upgrading to format 5](/docs/guides/upgrading/#upgrading-to-format-5) has each step, and what a person deletes afterwards.
+
+**What can't be undone**
+
+- Rows that only the Postgres warehouse held are gone once its database `warehouse` is dropped. The upgrade copies nothing out of it.
+- Going back to the version before needs the databases `warehouse` and `warehouse_benchmark`, their roles and the secrets you removed. Keep a copy of the secrets, and drop the databases only when you are sure. Also reverse the migration, with [its down file](https://github.com/enum-studio/metrics-book/blob/main/apps/api/drizzle/down/0158_installation.sql): the version before refuses to restore a backup that holds a table it does not know.
+- A BigQuery project's old raw, staging and intermediate datasets are refused with `publish_foreign_marts`, and the first run keeps only the rows that a source still holds, incremental marts included. Export every other row before you upgrade, and only then delete those datasets.
+- On BigQuery, the `installation` table holds the id that marks the datasets this version makes. If you restore the app database from a backup taken before the upgrade, or reverse the migration, that id is lost, and the core then refuses those datasets with `publish_foreign_marts`.
+
+**Added**
+
+- A `bigquery` project builds in BigQuery and is served from DuckDB. [Build in BigQuery](/docs/guides/cloud-warehouse/) sets it up. A mart that is `incremental` and partitioned by a date or time column is copied by the partitions that changed, and every other mart whole: see [What a run copies](/docs/deploy/warehouses/#what-a-run-copies). `warehouse.settings.max_copy_bytes_per_run` caps the copy. A chain with `select` or `exclude` builds part of the project there too: see [Build part of a project](/docs/deploy/warehouses/#build-part-of-a-project).
+- A project on `bigquery` can move to `duckdb` and take its raw data, each pipeline's position and its dbt snapshots with it. `mbr run copy_raw`, in the `jobs` container, copies them to the server while the project is still on BigQuery. `--args '{"plan": true}'` first lists the tables, what reading them bills and the disk they need. The first run on DuckDB refuses with `copy.raw_outdated` if BigQuery built what is served after the last copy. [Move off BigQuery again](/docs/guides/cloud-warehouse/#move-off-bigquery-again) has every step.
+- `mb check` refuses BigQuery's form of `partition_by` in a project that builds on DuckDB (`dbt_rules.partition_mapping`). dbt says so only when it builds the table.
+
+**Changed**
+
+- A build of part of the project that leaves out a dbt function whose SQL changed is refused with `partial_build_view_skipped`, as it is for a view. The warehouse would keep the function's old SQL. Add the function to `select`.
+- A mart is a `table` or `incremental` model on every warehouse, and `sorted_by` satisfies the date order rule on every warehouse.
+- Syncs work on every project that runs.
+- The shop template builds in BigQuery as it does in DuckDB. Models that need the first day of a week use the new macro `monday_of_week`, because BigQuery starts a week on a Sunday.
+- The shop template's estimated lost sales divides once instead of twice, so a value can move by 0.0001 where the fifth decimal is a tie. On the sample data no value changes.
+- `mb sizing --json` no longer has `warehouse`. The sizes are the same for every project.
+- These refusal codes are gone with what raised them: `build.target_requires_env`, `build.target_requires_postgres`, `dialect_golden_compile`, `image_build_holds_credential`, `sync_warehouse_unsupported`, `warehouse_type_invalid`, and the API's `warehouse_resources.unbounded` and `warehouse_resources.unsupported`.
+- A daily limit under Warehouse resources stops loads, builds and profiling. It no longer stops questions, because DuckDB answers them on your server and the cloud warehouse bills nothing.
+
+**Fixed**
+
+- A first load into BigQuery under a daily warehouse limit failed with `warehouse_pipeline_monitor_unavailable`. dlt asks for its own tables before it makes them, and the job monitor waited for the billed bytes of that failed query, which BigQuery never gives.
+- A project with a `microbatch` model failed its chain at the catalog, after publishing, on every warehouse. dbt leaves such a model's compiled SQL out of what a build writes, so dbt now compiles those models again.
+- After a build of part of a project, the policy tag check read SQL that dbt compiled after the build. A model that looks up its own table could show another branch there than the one that ran, and a tagged column could go unlocked. The check now reads the SQL that ran. dbt does not keep that SQL for a `microbatch` model, so each column of one whose SQL holds Jinja other than `ref`, `source` and `config` now needs the tags of what the model reads, or a `declassify`.
+- `mb ops bench` on a `bigquery` project now says why it is refused, and what to run instead. It said only that the job failed.
+- One unanswered question about a running BigQuery job no longer stops a load or a build under a daily warehouse limit. The monitor asks again for up to 30 seconds, and the log names the kind of error.
+- A `number` field of a record, and any source column such as `decimal(38, 2)`, could not be loaded into BigQuery, which takes at most 29 digits before the point. The column now has that many, and a larger number fails the load.
 
 ## 0.5.39 (2026-12-25)
 

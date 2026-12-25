@@ -27,7 +27,8 @@ since, recorded for it, and no declassify clears one until a run builds the mode
 
 dbt writes a model before it tests it, so a failed build leaves rows too. The
 chain has the same check judge it (record_failed_build), and the run's own step
-says what each column held. That is no lineage record: the database refuses one
+says what each column held. So it does for a build that passed and whose marts then
+did not get into the lake. That is no lineage record: the database refuses one
 for a failed build, no data exit reads the step, and publish refuses the run.
 
 A failure raises, which fails the run before publish: the previous
@@ -79,7 +80,7 @@ from metrics_book_runner.catalog.policy_tags import (
 from metrics_book_runner.catalog.sources import read_sources
 from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.identity import share_directory
-from metrics_book_runner.jobs.transform import BUILD_STEP
+from metrics_book_runner.jobs.transform import BUILD_STEP, LAKE_FAILED
 from metrics_book_runner.lock import holds_run_locks
 from metrics_book_runner.new_locks import check_detail, refuse_new_locks
 from metrics_book_runner.records import ROLLBACK_SWITCH_UNCERTAIN, STOPPED_MID_RUN
@@ -109,7 +110,7 @@ class Judged:
 
 
 def judge(context: JobContext, *, failed: bool = False) -> Judged:
-    """Judges this run's own build, or with `failed` the one that failed."""
+    """Judges this run's own build, or with `failed` one that is never served."""
     policies = load_policy_tags(context.project.root)
     # The production manifest transform saved says whether any column
     # declares a tag. Where none does and none ever did, the check flags nothing
@@ -226,8 +227,9 @@ def run(context: JobContext) -> None:
 
 
 def record_failed_build(context: JobContext) -> None:
-    """Says what the rows of this run's failed build may hold, so the next
-    commit's run knows them (earlier_tags). Where it cannot, such as for a
+    """Says what the rows of this run's build may hold once transform failed, so the
+    next commit's run knows them (earlier_tags): dbt failed, or it passed and the
+    copy or a lake step after it failed. Where it cannot, such as for a
     build stopped before dbt wrote its results, no step says so and the rows
     may hold every tag. Nor is a selection judged: it read parents an earlier
     commit built, whose SQL this manifest does not hold. Never replaces the
@@ -235,11 +237,12 @@ def record_failed_build(context: JobContext) -> None:
     started, tick = datetime.now(UTC), time.monotonic()
     try:
         build = context.connection.execute(
-            "select status, detail ? 'selection' from run_step where run_id = %s "
-            "and kind = 'dbt_build' and name = %s order by id desc limit 1",
-            (context.run_id, BUILD_STEP),
+            "select status = 'failed' or detail ? %s, detail ? 'selection' "
+            "from run_step where run_id = %s and kind = 'dbt_build' and name = %s "
+            "order by id desc limit 1",
+            (LAKE_FAILED, context.run_id, BUILD_STEP),
         ).fetchone()
-        if build != ("failed", False):
+        if build != (True, False):
             return
         found = judge(context, failed=True)
         detail: dict[str, object] = {
@@ -393,7 +396,6 @@ def _served_marts(context: JobContext) -> set[str] | None:
     rows = context.connection.execute(
         "select s.detail->'marts' from run_step s join run r on r.id = s.run_id "
         "where s.kind = 'publish' and s.status = 'passed' and r.trigger <> 'bench' "
-        "and not s.detail ? 'reconciled' "
         "and (%(run)s::text is null "
         "or coalesce(s.detail->>'run_id', s.run_id::text) = %(run)s)",
         {"run": run},

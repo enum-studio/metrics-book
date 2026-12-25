@@ -48,7 +48,7 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
         <h1 id="page-h">Every source dlt can load</h1>
         <p class="lede">
           Metrics Book loads your data with <a href={DLT.source}>dlt</a>, so its {DLT.sources.length} sources are yours:
-          shops, ads, CRMs, databases and any REST API. Beside them: the warehouses your data lives in, the agents that read
+          shops, ads, CRMs, databases and any REST API. Beside them: the warehouses, the agents that read
           it and every destination dlt writes to.
         </p>
       </div>
@@ -129,7 +129,7 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
       <section class="group" id="warehouses" aria-labelledby="warehouses-h" data-group>
         <div class="group-head">
           <h2 id="warehouses-h" class="h2 small">Warehouses</h2>
-          <p>One setting in <code>stack.yml</code> picks where your data lives.</p>
+          <p>DuckDB answers every question, on your server. BigQuery can build your tables. Snowflake is planned.</p>
         </div>
         <div class="block" data-block>
           <ul class="grid">
@@ -142,7 +142,7 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
                   category="Warehouse"
                   line={item.line}
                   href={item.href}
-                  status={item.built ? "Supported" : "Early access"}
+                  status={item.built ? "Supported" : "Planned"}
                   quiet={!item.built}
                 />
               ))
@@ -199,7 +199,7 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
           <h2 id="destinations-h" class="h2 small">Where dlt writes</h2>
           <p>
             Every destination dlt {DLT.version} loads into, each linked to dlt's page. {list(alsoWarehouses)} are also
-            the <a href="#warehouses">warehouses Metrics Book runs on</a>; a project loads into the one it picks.
+            the <a href="#warehouses">warehouses above</a>. DuckDB serves every project.
           </p>
           <p>
             A sync is something else: it sends published marts to one tool's API, as idempotent upserts over HTTPS, through

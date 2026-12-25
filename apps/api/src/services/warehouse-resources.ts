@@ -232,12 +232,6 @@ export function createWarehouseResources({
     body: unknown,
   ) {
     const session = await permit(principal, requestId, action);
-    if (!metadata.policy_supported)
-      throw new ServiceError(
-        409,
-        "warehouse_resources.unsupported",
-        "This warehouse has no resource controls.",
-      );
     if (
       typeof expected !== "string" ||
       !/^(0|[1-9][0-9]{0,18})$/u.test(expected) ||

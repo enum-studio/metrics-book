@@ -113,9 +113,12 @@ def test_no_mb_wildcard_or_other_containers_secret_reaches_a_step(
             )
 
 
-@pytest.mark.parametrize("warehouse", ["duckdb", "postgres"])
-def test_dbt_never_receives_the_warehouse_url(
-    context: JobContext, monkeypatch: pytest.MonkeyPatch, warehouse: str
+@pytest.mark.parametrize("warehouse", ["duckdb", "bigquery", "snowflake"])
+@pytest.mark.parametrize(
+    "name", ["WAREHOUSE_BIGQUERY_CREDENTIALS_JSON", "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY"]
+)
+def test_dbt_never_receives_the_owners_credential_variable(
+    context: JobContext, monkeypatch: pytest.MonkeyPatch, warehouse: str, name: str
 ) -> None:
     from dataclasses import replace
 
@@ -125,14 +128,14 @@ def test_dbt_never_receives_the_warehouse_url(
         context.project,
         stack=replace(context.project.stack, warehouse=WarehouseConfig(warehouse, {})),
     )
-    monkeypatch.setenv("WAREHOUSE_DATABASE_URL", "synthetic-warehouse-url")
+    monkeypatch.setenv(name, "synthetic-owner-credential")
     result = context.run_step(
         "dbt build",
         "dbt_build",
         [
             sys.executable,
             "-c",
-            ("import os; print('WAREHOUSE_DATABASE_URL' in os.environ)"),
+            f"import os; print({name!r} in os.environ)",
         ],
     )
     assert result.output_tail == "False\n"

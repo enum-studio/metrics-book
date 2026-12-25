@@ -10,27 +10,12 @@ from metrics_book_runner.warehouses import (
     ServingRefusalError,
     WarehouseError,
     load_warehouse,
-    write_image_data_sources,
 )
 
 # Where compose mounts the anfra_config volume; the project's anfra image links
 # /repo/.anfra/data_sources.yml to the file serve_init writes here.
 ANFRA_CONFIG = Path("/data/anfra_config")
 MANIFEST = Path("transform/target/manifest.json")
-
-
-def write_data_source(
-    out: Annotated[
-        Path, typer.Option(help="Directory for the password-free data source.")
-    ],
-) -> None:
-    """Write anfra's password-free data source for an image build."""
-    try:
-        project = load_project()
-        write_image_data_sources(out, project.stack.warehouse)
-    except (ProjectError, WarehouseError, OSError) as error:
-        typer.echo(f"mbr write-data-source: {error}", err=True)
-        raise typer.Exit(code=1) from None
 
 
 def prepare_serving(

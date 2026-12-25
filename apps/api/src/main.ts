@@ -5,7 +5,6 @@ import {
   createWarehouseResources,
   resourceWarehouse,
 } from "./services/warehouse-resources.js";
-import { cloudQueryAdmission } from "./services/cloud-query-admission.js";
 import { createModelSqlService } from "./services/model-sql.js";
 import {
   createModelTestsService,
@@ -384,7 +383,6 @@ const ops = createOpsRuntime({
     ).length,
   },
   maskingKey: maskingKey(config.authSecret),
-  admitWarehouseQuery: cloudQueryAdmission(warehouse, pool),
   admission: anfraAdmission,
   databaseUrl: config.databaseUrl,
   anfraUrl: readAnfraUrl(process.env),

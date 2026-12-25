@@ -12,7 +12,6 @@ from metrics_book.project import Project
 from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.notification_operations import NOTIFICATION_SECRET_NAMES
 from metrics_book.project.sync_adapters import ADAPTERS
-from metrics_book.project.warehouse_traits import warehouse_has_sync_reader_role
 from metrics_book.project.writes import connection_names
 from metrics_book_runner.identity import (
     CredentialPayloadTooLargeError,
@@ -67,8 +66,6 @@ def sync_worker_command(project: Project) -> list[str] | None:
     }
     if project.syncs:
         required.add("SYNC_RESULT_WRITER_DATABASE_URL")
-    if project.syncs and warehouse_has_sync_reader_role(project.stack.warehouse.type):
-        required.add("WAREHOUSE_EXPORT_READER_DATABASE_URL")
     if actions:
         required.update(connection_names(project.root))
     if notifications:
@@ -90,12 +87,8 @@ def sync_worker_command(project: Project) -> list[str] | None:
     ]
     if project.syncs:
         roles.append(("SYNC_RESULT_WRITER_DATABASE_URL", "sync_result_writer"))
-    if project.syncs and warehouse_has_sync_reader_role(project.stack.warehouse.type):
-        roles.append(
-            ("WAREHOUSE_EXPORT_READER_DATABASE_URL", "warehouse_export_reader")
-        )
-    # The project login can set database defaults for the warehouse, and startup
-    # options outrank them, so its timeouts cannot make this probe refuse.
+    # Startup options outrank a role's or a database's defaults, so no default
+    # timeout can make this probe refuse.
     options = (
         "-c statement_timeout=1500ms -c default_transaction_read_only=on "
         "-c lock_timeout=0 -c idle_in_transaction_session_timeout=0 "

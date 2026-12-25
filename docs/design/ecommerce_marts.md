@@ -82,21 +82,20 @@ The standards leave these to the design. Each holds for every model below.
 
 ## Rules every model follows
 
-Found by building probe models with `scripts/dev_build.sh` on both warehouses.
+Found by building probe models with `scripts/dev_build.sh`. Serving is DuckDB's; a
+model is still written so that BigQuery and Snowflake can build it.
 
-- **Contracts.** dbt-duckdb 1.11 enforces a contract on the `external`
-  (Parquet) marts: a mart declaring `bigint` for a text column fails with "This
-  model has an enforced contract that failed", and the Parquet file has the
-  declared types. On DuckDB the check is exact, so `decimal(18, 5)`, `double`
-  or `decimal(38, 10)` where the contract says `decimal(18, 4)` fails. dbt-postgres
-  creates the table from the contract and casts into it, so the same mismatch
-  passes there, rounded. So every money column a mart computes (arithmetic
+- **Contracts.** dbt-duckdb 1.11 enforces a contract on every mart: one
+  declaring `bigint` for a text column fails with "This model has an enforced
+  contract that failed". The check is exact, so `decimal(18, 5)`, `double`
+  or `decimal(38, 10)` where the contract says `decimal(18, 4)` fails. So every
+  money column a mart computes (arithmetic
   changes a decimal's precision) ends in `cast(... as decimal(18, 4))`; one
   passed through unchanged from a `decimal(18, 4)` source already has the type
   and takes no cast (`docs/standards/sql.md`: a cast only changes a type). `mb
-  check` relies on dbt's own contract check on both warehouses; no comparison
+  check` relies on dbt's own contract check; no comparison
   with `catalog.json` is needed for types.
-- **Types.** Contracts use only names both warehouses accept: `varchar`,
+- **Types.** Contracts use only names every dialect accepts: `varchar`,
   `bigint`, `boolean`, `date`, `timestamp`, `decimal(18, 4)` for money and
   `double precision` for rates, ratios and hours.
 - **Timestamps.** Staging turns every raw timestamp into UTC without a time
@@ -108,8 +107,8 @@ Found by building probe models with `scripts/dev_build.sh` on both warehouses.
 - **Cross-database macros.** Wrap an expression passed to `dbt.datediff` in
   parentheses (`"(orders.created_at at time zone 'UTC')"`): the DuckDB macro
   appends `::timestamp`, which binds tighter than `at time zone`. Cast
-  `dbt.date_trunc` to `date`: Postgres returns a timestamp. `dbt.date_trunc("week", ...)`
-  gives the Monday on both.
+  `dbt.date_trunc` to `date`: a dialect may return a timestamp. For the first day of a
+  week use the template's `monday_of_week`, because BigQuery's `week` starts on a Sunday.
 - **Test orders never leave staging.** Every `orders_base` model below staging
   that reads the staged orders filters `where not is_test_order` in its import
   CTE of orders and joins lines, refunds, returns and parcels to it with
@@ -132,8 +131,8 @@ Found by building probe models with `scripts/dev_build.sh` on both warehouses.
   base package into another is tested in `ecommerce_high_level` (Tests across
   packages), never in either base package.
 - **Names and schemas.** Models land in the project's `staging`,
-  `intermediate` and `marts` schemas, the name of their layer folder; on
-  Postgres a run's marts go to `marts__<first 12 hex of MB_RUN_ID>`
+  `intermediate` and `marts` schemas, the name of their layer folder; in a
+  cloud warehouse a run's marts go to `marts__<first 12 hex of MB_RUN_ID>`
   (`transform/macros/generate_schema_name.sql`, which `mb init` writes). The
   macro takes only the project's own models, the template's among them: another
   package's `marts/` folder, such as `dbt_project_evaluator`'s 33 models there,
@@ -705,8 +704,8 @@ profit mart reads (ids, `order_created_date`, `shipping_country_code`,
 variant's `product_category`, so the profit mart reads no order line or variant
 itself, and `unit_cost_excl_vat_eur`, the variant's unit cost from the latest stock count
 on or before the order day. Counts are every Monday and the unit cost of a
-variant is the same in both warehouses, so this is the count of the Monday of
-the order's week (`cast(dbt.date_trunc("week", ...) as date)`). An order placed
+variant is the same in both of the shop's warehouses, so this is the count of the
+Monday of the order's week (`monday_of_week`). An order placed
 before the first count takes the variant's first count. A gift card costs 0.
 Unit tests: a Wednesday order takes its Monday's cost; an order before the
 first count takes the first; a gift card is 0; every line carries its
@@ -994,8 +993,7 @@ with
         where not order_lines.is_gift_card
     ),
 
-    -- Each refund's lines, unnested from its JSON list (DuckDB's form; the
-    -- Postgres run uses jsonb_array_elements).
+    -- Each refund's lines, unnested from its JSON list.
     refund_lines as (
         select
             element ->> '$.order_line_id' as order_line_id,
@@ -1023,7 +1021,7 @@ September 2026 has 195 orders that went ahead, net sales before refunds of
 26,857.73, refunds of 1,872.77, and `total_net_sales_excl_vat` of
 **24,984.96** EUR. The same total from `fct_orders_base__order_lines`, sum
 `net_sales_excl_vat_eur` less sum `refunds_excl_vat_eur` where `is_sold_item`
-and `order_created_date` in September, must match it on both warehouses.
+and `order_created_date` in September, must match it.
 On the three-year history at those settings, the raw tables and the duckdb
 marts agree on the sold lines and the total.
 

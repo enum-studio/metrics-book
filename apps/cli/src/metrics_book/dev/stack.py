@@ -35,7 +35,7 @@ from metrics_book.ops import CHAIN_PENDING
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.project import ProjectError, StackConfig, parse_stack
-from metrics_book.project.warehouse_traits import warehouse_gateway
+from metrics_book.project.warehouse_ready import require_build_ready
 from metrics_book.secrets.errors import SecretsError
 from metrics_book.secrets.keys import generate_backup_identity
 
@@ -50,11 +50,6 @@ ROLE_PASSWORD_NAMES = (
     "API_RW_PASSWORD",
     "AUDIT_WRITER_PASSWORD",
     "JOBS_RW_PASSWORD",
-    "WAREHOUSE_PASSWORD",
-    "WAREHOUSE_PUBLISHER_PASSWORD",
-    "WAREHOUSE_READER_PASSWORD",
-    "WAREHOUSE_DIAGNOSTICS_PASSWORD",
-    "BENCHMARK_OWNER_PASSWORD",
     "RESTORE_OWNER_PASSWORD",
     "RESTORE_ADMIN_PASSWORD",
     "BACKUP_READER_PASSWORD",
@@ -174,11 +169,6 @@ class Stack:
             ),
             "--file",
             str(self.root / COMPOSE_FILE),
-            *(
-                ["--file", str(self.root / "compose.warehouse_gateway.yml")]
-                if warehouse_gateway(self.config().warehouse.type)
-                else []
-            ),
             "--file",
             str(self.overlay),
             *(["--profile", "restarts_only"] if self.with_monitoring else []),
@@ -415,14 +405,7 @@ def write_sizing(executor: Executor, root: Path) -> Path:
     try:
         host = sizing.docker_host(lambda argv: executor.capture(argv, root))
         settings = sizing.read_settings((root / DEVELOPER_KEYS_FILE,), os.environ)
-        warehouse, source = sizing.project_warehouse(root)
-        text = sizing.size(
-            host,
-            settings,
-            deployment="dev",
-            warehouse=warehouse,
-            warehouse_source=source,
-        ).env_file()
+        text = sizing.size(host, settings, deployment="dev").env_file()
     except sizing.SizingError as error:
         raise DevError(
             f"{error} (rule: {error.rule})",
@@ -505,6 +488,7 @@ def up(
     workspace: Workspace, executor: Executor, *, with_monitoring: bool = False
 ) -> Stack:
     """Builds the images, then starts the stack and waits until it is healthy."""
+    require_build_ready(workspace.project.stack.warehouse.type)
     root = workspace.project.root
     docker = local_docker_environment(root, executor) if with_monitoring else {}
     if with_monitoring:
@@ -679,12 +663,6 @@ def down(workspace: Workspace, executor: Executor, *, volumes: bool) -> Stack:
 def logs(workspace: Workspace, executor: Executor, service: str, tail: int) -> str:
     stack = existing_stack(workspace, executor)
     services = yaml.safe_load((stack.root / COMPOSE_FILE).read_text())["services"]
-    if warehouse_gateway(workspace.project.stack.warehouse.type):
-        services.update(
-            yaml.safe_load((stack.root / "compose.warehouse_gateway.yml").read_text())[
-                "services"
-            ]
-        )
     if service not in services:
         raise DevError(
             f"{service} is not a service of {COMPOSE_FILE}; they are "

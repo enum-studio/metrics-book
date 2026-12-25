@@ -2,7 +2,6 @@ import json
 from dataclasses import replace
 from typing import Any
 
-import psycopg
 import pytest
 from jobs.jobs_support import Runs
 from psycopg.sql import SQL, Identifier
@@ -84,51 +83,24 @@ def test_unknown_dependent_preserves_all_candidates(proven: Proven) -> None:
     assert inventory(runs) == before
     with warehouse.prune_session(write=True) as connection:
         connection.execute("drop view operator.unknown")
-    if warehouse.type == "postgres":
-        cases = [
+    cases = [
+        (
             (
-                (
-                    "create function operator.order_count() returns bigint "
-                    "language sql "
-                    "as 'select count(*) from raw_prune_source.orders'",
-                ),
-                ("drop function operator.order_count()",),
-                "select operator.order_count()",
+                "create macro operator.m() as table "
+                "select * from raw_prune_source.orders",
             ),
+            ("drop macro operator.m",),
+            "select count(*) from operator.m()",
+        ),
+        (
             (
-                (
-                    "create function operator.check_orders() returns trigger "
-                    "language plpgsql as 'begin new.id := (select count(*) "
-                    "from raw_prune_source.orders); return new; end'",
-                    "create trigger check_orders before insert on operator.keep "
-                    "for each row execute function operator.check_orders()",
-                ),
-                (
-                    "drop trigger check_orders on operator.keep",
-                    "drop function operator.check_orders()",
-                ),
-                "insert into operator.keep values (0) returning id",
+                "set schema 'raw_prune_source'",
+                "create view operator.unresolved as select * from orders",
             ),
-        ]
-    else:
-        cases = [
-            (
-                (
-                    "create macro operator.m() as table "
-                    "select * from raw_prune_source.orders",
-                ),
-                ("drop macro operator.m",),
-                "select count(*) from operator.m()",
-            ),
-            (
-                (
-                    "set schema 'raw_prune_source'",
-                    "create view operator.unresolved as select * from orders",
-                ),
-                ("drop view operator.unresolved",),
-                "select count(*) from raw_prune_source.orders",
-            ),
-        ]
+            ("drop view operator.unresolved",),
+            "select count(*) from raw_prune_source.orders",
+        ),
+    ]
     for setup, cleanup, probe in cases:
         with warehouse.prune_session(write=True) as connection:
             for statement in setup:
@@ -138,14 +110,8 @@ def test_unknown_dependent_preserves_all_candidates(proven: Proven) -> None:
         assert any(
             reason == "prune_unresolved_dependent" for reason, _ in blocked.exclusions
         )
-        if warehouse.type == "postgres":
-            function = "order_count" if "order_count" in setup[0] else "check_orders"
-            assert blocked.exclusions == (
-                ("prune_unresolved_dependent", "function operator." + function + "()"),
-            )
-        else:
-            object_name = "operator.m" if "macro" in setup[0] else "operator.unresolved"
-            assert blocked.exclusions == (("prune_unresolved_dependent", object_name),)
+        object_name = "operator.m" if "macro" in setup[0] else "operator.unresolved"
+        assert blocked.exclusions == (("prune_unresolved_dependent", object_name),)
         with pytest.raises(WarehouseError, match="prune_changed"):
             warehouse.apply_prune(plan)
         assert relation_inventory(runs) == before_relations
@@ -183,11 +149,10 @@ def test_proven_stale_views_drop_before_raw_schema_without_cascade(
         ),
     }
     with warehouse.prune_session(write=False) as connection:
-        if warehouse.type == "duckdb":
-            assert connection.execute(
-                "select current_setting('autoinstall_known_extensions'),"
-                " current_setting('autoload_known_extensions')"
-            ).fetchone() == (False, False)
+        assert connection.execute(
+            "select current_setting('autoinstall_known_extensions'),"
+            " current_setting('autoload_known_extensions')"
+        ).fetchone() == (False, False)
         assert warehouse.prune_schema_exists(connection, "staging")
         assert warehouse.prune_schema_exists(connection, "intermediate")
         assert not warehouse.prune_schema_exists(connection, "raw_prune_source")
@@ -407,9 +372,7 @@ def test_dlt_named_hostile_table_is_quoted_before_drop(proven: Proven) -> None:
         )
         document = json.dumps({"tables": {name: {} for name in (*names, hostile)}})
         connection.execute(
-            'UPDATE raw_prune_source._dlt_version SET "schema" = ?'
-            if warehouse.type == "duckdb"
-            else 'UPDATE raw_prune_source._dlt_version SET "schema" = %s',
+            'UPDATE raw_prune_source._dlt_version SET "schema" = ?',
             [document],
         )
     plan = warehouse.plan_prune(entry, EMPTY, frozenset())
@@ -514,101 +477,6 @@ def test_literal_name_boundaries(text: str, expected: bool) -> None:
     from metrics_book_runner.warehouses.pruning import mentions
 
     assert mentions("person_old", text) is expected
-
-
-@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
-def test_row_type_dependencies_survive_a_large_catalog(proven: Proven) -> None:
-    runs, entry = proven
-    warehouse = runs.warehouse
-    with warehouse.prune_session(write=True) as connection:
-        for number in range(1000):
-            connection.execute(
-                SQL("create table {} (id integer)").format(
-                    Identifier("operator", "catalog_" + str(number))
-                )
-            )
-        connection.execute(
-            "create table operator.person_column (source raw_prune_source.orders)"
-        )
-        connection.execute(
-            "create function operator.person_function(raw_prune_source.orders) "
-            "returns bigint language sql begin atomic select ($1).id; end"
-        )
-        connection.execute(
-            "create view operator.person_view as select id from raw_prune_source.orders"
-        )
-    with warehouse.prune_session(write=False) as connection:
-        connection.execute("set local statement_timeout='5s'")
-        catalog = warehouse.prune_catalog(connection)
-    assert ("raw_prune_source", "orders") in catalog.dependencies[
-        ("operator", "person_column")
-    ]
-    assert any(
-        "operator.person_function" in name and ("raw_prune_source", "orders") in targets
-        for (_, name), targets in catalog.dependencies.items()
-    )
-    assert ("raw_prune_source", "orders") in catalog.dependencies[
-        ("operator", "person_view")
-    ]
-    plan = warehouse.plan_prune(entry, EMPTY, frozenset())
-    assert ("prune_dependent", "operator.person_column") in plan.exclusions
-    assert ("prune_dependent", "operator.person_view") in plan.exclusions
-    assert not plan.statements
-    with warehouse.prune_session(write=False) as connection:
-        assert connection.execute(
-            "select id from raw_prune_source.orders"
-        ).fetchall() == [(1,)]
-
-
-@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
-def test_only_the_trusted_publication_functions_escape_the_dependent_scan(
-    proven: Proven,
-) -> None:
-    # pg_get_functiondef prints RETURNS, so a table named returns matches any
-    # function's definition text, including the sealed freeze and prune.
-    runs, proof = proven
-    warehouse = runs.warehouse
-    entry = DropEntry(
-        proof.id,
-        proof.reason,
-        proof.schemas,
-        (*proof.relations, ("staging", "returns")),
-    )
-    with warehouse.prune_session(write=True) as connection:
-        connection.execute("create table staging.returns (id integer)")
-    assert warehouse.plan_prune(entry, EMPTY, frozenset()).exclusions == ()
-
-    with warehouse.prune_session(write=True) as connection:
-        connection.execute(
-            "create view operator.returns_view as select id from staging.returns"
-        )
-    plan = warehouse.plan_prune(entry, EMPTY, frozenset())
-    assert ("prune_dependent", "operator.returns_view") in plan.exclusions
-    assert not plan.statements
-    with warehouse.prune_session(write=True) as connection:
-        connection.execute("drop view operator.returns_view")
-
-    # The project's own function is scanned, even under a trusted function's name.
-    with warehouse.prune_session(write=True) as connection:
-        connection.execute(
-            "create function operator.freeze() returns bigint language sql "
-            "begin atomic select count(*) from staging.returns; end"
-        )
-    plan = warehouse.plan_prune(entry, EMPTY, frozenset())
-    assert ("prune_dependent", "operator.freeze") in plan.exclusions
-    assert not plan.statements
-
-    # The exclusion is safe only while a project cannot meet its two conditions.
-    for statement in (
-        "create function publication_control.planted() returns integer "
-        "language sql return 1",
-        "alter function operator.freeze() owner to warehouse_publication",
-    ):
-        with (
-            pytest.raises(psycopg.errors.InsufficientPrivilege),
-            warehouse.prune_session(write=True) as connection,
-        ):
-            connection.execute(statement)
 
 
 def test_sql_literal_openers_have_real_boundaries(proven: Proven) -> None:

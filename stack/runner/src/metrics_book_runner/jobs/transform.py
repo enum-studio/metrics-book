@@ -24,10 +24,10 @@ something that can change every model did, an on-run-start hook or an override o
 one of dbt's own macros. Only a parse shows that, so a chain that loads parses the
 project once before it does, in the `dbt compare` step.
 
-Before every build on a warehouse that takes partial ones, the `dbt select` step
-asks dbt which nodes the build will run and which differ from the baseline. The
-run prints the answer in one line, records the nodes it is about to build, so a
-run that dies without results leaves exactly those in doubt, and:
+Before every build but a benchmark's, the `dbt select` step asks dbt which nodes
+the build will run and which differ from the baseline. The run prints the answer in
+one line, records the nodes it is about to build, so a run that dies without results
+leaves exactly those in doubt, and:
 
 - adds the marts a sync sends to the selection, since a sync reads its mart's
   own build and tests;
@@ -67,10 +67,11 @@ from metrics_book_runner.artifacts import (
     statuses,
     validate_manifest,
 )
-from metrics_book_runner.baseline import EVALUATOR_PACKAGE, SELECT_STEP, Baseline
+from metrics_book_runner.baseline import SELECT_STEP, Baseline
 from metrics_book_runner.catalog.graph import dbt_model_id
 from metrics_book_runner.context import JobContext, StepFailed
 from metrics_book_runner.dbt_parse import KEPT_PARSE
+from metrics_book_runner.dbt_select import EVALUATOR_PACKAGE
 from metrics_book_runner.disk_floor import (
     FloorWatch,
     build_floor_bytes,
@@ -80,15 +81,15 @@ from metrics_book_runner.identity import share_directory
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import (
     WarehouseError,
-    WarehouseRefusal,
     manifest_mart_nodes,
 )
 
 DBT = Path(sys.executable).with_name("dbt")
 # The step publish looks for: a run's marts are served only once it passed.
 BUILD_STEP = "dbt build"
-# How many views a refusal names before it names the selector for all of them.
-NAMED_VIEWS = 10
+# On that step, when dbt passed and its marts then did not get into the lake as
+# publish seals it. Nothing of such a run is served, though the step passed.
+LAKE_FAILED = "lake_failed"
 # dbt projects branch on target.name; a run is production, never dev.
 TARGET_NAME = "prod"
 # Every status dbt gives a model (dbt.artifacts.schemas.results.RunStatus).
@@ -207,15 +208,13 @@ def uses_state(chosen: Mapping[str, str]) -> bool:
 
 
 def compares(context: JobContext) -> bool:
-    """Whether a later state: selector can compare with this run: not on a
-    warehouse that always builds the whole project, and not a benchmark."""
-    if context.build_artifacts_uri != context.live_build_artifacts_uri:
-        return False
-    try:
-        context.warehouse.refuse_partial_build()
-    except WarehouseRefusal:
-        return False
-    return True
+    """Whether a later state: selector can compare with this run: not with a
+    benchmark."""
+    return not in_benchmark(context)
+
+
+def in_benchmark(context: JobContext) -> bool:
+    return context.build_artifacts_uri != context.live_build_artifacts_uri
 
 
 def state_in_benchmark(chosen: Mapping[str, str]) -> RefusalError:
@@ -240,7 +239,6 @@ def find_baseline(context: JobContext, chosen: Mapping[str, str]) -> Baseline | 
     """What the project's data was built from. A state: selector needs it, so
     without one the run refuses; any other run only gets to keep it."""
     if not compares(context):
-        # A warehouse that takes no partial build refused the selector before.
         if uses_state(chosen):
             raise state_in_benchmark(chosen)
         return None
@@ -289,6 +287,8 @@ class Plan:
     old_rows: tuple[str, ...] = ()
     # What changed itself, without what is downstream of it.
     changed_sql: tuple[str, ...] | None = None
+    # The project as dbt parsed it for this answer.
+    manifest: Mapping[str, Any] | None = None
     # Only for a build of no node: dbt warns that nothing matches, and a project's
     # warn_error would turn that into a failure. A build of a node keeps its warnings.
     quiet: tuple[str, ...] = ()
@@ -416,7 +416,7 @@ def plan(
         record["state_run_id"] = start.served
         if start.built != start.served:
             record["state_build_run_id"] = start.built
-    if not chosen and not compares(context):
+    if not chosen and in_benchmark(context):
         return Plan(tuple(flags), record)
     synced = sorted({sync.model for sync in context.project.syncs})
     asked = [*flags, *(["--select", chosen["select"]] if "select" in chosen else [])]
@@ -509,6 +509,7 @@ def plan(
         None if changed is None else tuple(changed),
         tuple(old_rows),
         None if changed_sql is None else tuple(sorted(changed_sql)),
+        manifest,
         # The answer comes from a process that ran the project's code: it names one
         # of three ways and gives no flag or variable of its own.
         *(() if building else dbt_select.QUIET.get(answered["quiet"], ())),
@@ -607,10 +608,6 @@ def workspace(context: JobContext) -> Iterator[tuple[Path, list[str], dict[str, 
 def run(context: JobContext) -> None:
     chosen = selection(context.args)
     from_scratch = full_refresh(context.args)
-    if chosen:
-        # Before dbt spends anything: only a warehouse that can serve the
-        # marts a build skipped takes part of the project.
-        context.warehouse.refuse_partial_build()
     start = find_baseline(context, chosen)
     with workspace(context) as (run_dir, shared, environment):
         # The generation this build's skipped marts come from.
@@ -658,9 +655,10 @@ def run(context: JobContext) -> None:
         known = compares(context) and (
             start is not None or not chosen or served is None
         )
-        # A warehouse that builds in a lake restores it from the served generation
-        # first, and compacts it once dbt has passed.
-        context.warehouse.prepare_lake(context)
+        # The build starts from the served marts, and ends with every mart in the
+        # lake that publish seals.
+        context.warehouse.prepare_lake(context, planned.manifest, planned.building)
+        dbt_passed = False
         try:
             # The floor guards the disks dbt writes, before it starts and while
             # it runs (D14).
@@ -676,8 +674,16 @@ def run(context: JobContext) -> None:
                 build_environment,
                 watch=FloorWatch(disks, floor),
             )
-            context.warehouse.maintain_lake(context)
-        except (StepFailed, StepRefusal) as failed:
+            dbt_passed = True
+            context.warehouse.fill_lake(context, run_dir / "target" / "manifest.json")
+        except (
+            StepFailed,
+            StepRefusal,
+            WarehouseError,
+            ArtifactError,
+            # A step over its time limit, a TimeoutError, is one too.
+            OSError,
+        ) as failed:
             if (
                 start is not None
                 and planned.building is None
@@ -688,6 +694,8 @@ def run(context: JobContext) -> None:
                 # dbt could not read the project, twice: no node ran, so what
                 # the data was built from is what it was.
                 built["nothing_built"] = True
+            if dbt_passed:
+                built[LAKE_FAILED] = True
             record_detail(context, BUILD_STEP, built)
             # dbt writes no results when it stops before running a node, as on a
             # parse error. One it was stopped in may be cut short, and is no
@@ -812,27 +820,32 @@ def skipped_views(
     names = [unique_id.split(".", 2)[2] for unique_id in views]
     # A list too long to copy gets the selector that holds all of them: a model that
     # was a view and is a table now is not under config.materialized:view.
-    adding = " ".join(names) if len(names) <= NAMED_VIEWS else "state:modified+"
+    adding = (
+        " ".join(names) if len(names) <= dbt_select.NAMED_VIEWS else "state:modified+"
+    )
     ways = [f"add to select: {adding}"] if "select" in chosen else []
     if "exclude" in chosen:
         ways.append("leave them out of exclude")
     suggestion = (
-        f"Build these views in the same run: {', and '.join(ways)}."
+        f"Build these in the same run: {', and '.join(ways)}."
         if whole is None
         else f"Build everything once: {whole}"
     )
-    shown = " ".join(names[:NAMED_VIEWS]) or "dbt did not list what it would build"
-    if len(names) > NAMED_VIEWS:
-        shown += f" and {len(names) - NAMED_VIEWS} more"
+    shown = (
+        " ".join(names[: dbt_select.NAMED_VIEWS])
+        or "dbt did not list what it would build"
+    )
+    if len(names) > dbt_select.NAMED_VIEWS:
+        shown += f" and {len(names) - dbt_select.NAMED_VIEWS} more"
     return RefusalError(
         [
             Refusal(
                 PARTIAL_BUILD_VIEW_SKIPPED,
                 "args.select" if "select" in chosen else "args.exclude",
                 (" ".join(views) or shown)[:256],
-                "A view keeps the SQL of its last build, while the policy tag check "
-                "reads the SQL the project has now. So a run builds every view "
-                "whose SQL changed, or whose last SQL is not on record.",
+                "A view or a function keeps the SQL of its last build, while the "
+                "policy tag check reads the SQL the project has now. So a run builds "
+                "each one whose SQL changed, or whose last SQL is not on record.",
                 suggestion,
             )
         ],
@@ -916,7 +929,7 @@ def record_models(context: JobContext, run_dir: Path) -> None:
             started_at=started_at,
             wall_ms=round(result["execution_time"] * 1000),
             status=STATUSES[result["status"]],
-            # dbt-duckdb reports no rows; dbt-postgres reports -1 for a view.
+            # dbt-duckdb reports no rows.
             rows=rows if isinstance(rows, int) and rows >= 0 else None,
             detail=detail,
         )

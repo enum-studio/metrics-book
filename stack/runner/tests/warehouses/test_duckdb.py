@@ -665,7 +665,7 @@ def test_load_warehouse_reads_the_marts_store_and_settings_from_config(
 def test_load_warehouse_counts_only_warehouse_modules_as_types() -> None:
     with pytest.raises(
         WarehouseError,
-        match=r"the types it has are: bigquery, duckdb, postgres, snowflake$",
+        match=r"the types it has are: bigquery, duckdb, snowflake$",
     ):
         load_warehouse(WarehouseConfig(type="ddl", settings={}))
 

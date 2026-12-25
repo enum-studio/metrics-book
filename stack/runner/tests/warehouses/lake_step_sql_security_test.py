@@ -1,7 +1,8 @@
 """The lake step writes into SQL text only what DuckDB cannot bind: the catalog
-and data paths of ATTACH and a table's name in DROP. The step runs under
-`python -I` with stdlib and duckdb alone, so it quotes them itself: a path as a
-string literal with its quotes doubled, a name only when it is plain."""
+and data paths of ATTACH, and a table's or a column's name in DROP and in a count.
+The step runs under `python -I` with stdlib and duckdb alone, so it quotes them
+itself: a path as a string literal with its quotes doubled, a name only when it is
+plain."""
 
 from pathlib import Path
 
@@ -51,6 +52,13 @@ def test_a_name_that_is_not_plain_is_refused(
         lake_step.drop_statement(name)
     assert stopped.value.code == 1
     refused(capsys, "lake.identifier")
+    for mart, column in ((name, "day"), ("fct_orders", name)):
+        with pytest.raises(SystemExit):
+            lake_step.count_statement(mart, column, "day")
+        refused(capsys, "lake.identifier")
+    # The grain is a key of the step's own table, never text.
+    with pytest.raises(KeyError):
+        lake_step.count_statement("fct_orders", "day", name)
 
 
 def test_a_path_s_quotes_are_doubled_and_stay_one_statement() -> None:

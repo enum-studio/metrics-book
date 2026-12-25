@@ -118,8 +118,7 @@ null; embedding budgets and usage are integer micro-dollars.
 
 Bench permits finite `0 < scale <= 10` and 900 seconds, including bounded
 cleanup. It runs bundled sample pipelines under the build/run locks with no
-paid embeddings. Scratch is a separate DuckDB file or Postgres database with
-one `benchmark_owner`, which must not connect to live databases. Live readers
+paid embeddings. Scratch is a separate DuckDB file. Live readers
 exclude `trigger=bench`. Failed cleanup preserves its claim for operator recovery.
 `docs/operations/benchmark-recovery.md` is the person's recovery procedure.
 
@@ -166,53 +165,15 @@ Review existing roles before CREATE/ALTER; do not blindly rerun the initializer.
 | Named password input | Required role boundary |
 |---|---|
 | `MIGRATOR_PASSWORD`, `API_RW_PASSWORD`, `AUDIT_WRITER_PASSWORD`, `JOBS_RW_PASSWORD` | Existing non-superuser app roles and their migration-owned column grants. |
-| `WAREHOUSE_PASSWORD`, `WAREHOUSE_READER_PASSWORD` | Warehouse owner and separate marts-only reader. |
-| `WAREHOUSE_DIAGNOSTICS_PASSWORD` | Read raw/build tables and future warehouse-owner objects, no write or owner role. |
-| `WAREHOUSE_PUBLISHER_PASSWORD` | Seal and prune published generations in the warehouse database only; no role membership either way, and no step receives it. |
-| `BENCHMARK_OWNER_PASSWORD` | Own warehouse_benchmark only; no CONNECT to live databases or other memberships. |
 | `BACKUP_READER_PASSWORD` | Read app tables/sequences, including future migrator objects, with activity views revoked. |
 | `POSTGRES_EXPORTER_PASSWORD` | LOGIN plus stock pg_monitor; exporter-only DATA_SOURCE_NAME. |
 
-The publisher login needs operator setup on a volume made before it existed.
-The healthcheck's replay of `04_publication.sql` creates `warehouse_publisher`
-there without LOGIN, so a seal or prune refuses with
-`publisher_login_unavailable` until a person runs these steps. The VM guide defines `dc` in
-[step 3](../../apps/docs/src/content/docs/deploy/vm.md#step-3):
-
-Run `mb secrets provision --host-env /etc/metrics-book/<stack>.env` (replace `<stack>`
-with the deployment's name; with provider env add `--compose-override
-/etc/metrics-book/<stack>.override.yml`; add `--postgres-host <host>` if the warehouse
-host is not postgres; with infisical, which provision refuses, set
-WAREHOUSE_PUBLISHER_PASSWORD in the host env file and
-WAREHOUSE_PUBLISHER_DATABASE_URL in its jobs folder with user warehouse_publisher
-on the warehouse URL's host, port and database, using the host file's
-WAREHOUSE_PUBLISHER_PASSWORD). Use `dc` from the VM guide, step 3, with this deployment's project
-name, host env file and overrides. Recreate both with `dc up -d --wait --force-recreate
-postgres jobs`. On a volume made before this login existed, run `dc exec postgres psql
---username=postgres --dbname=metrics_book --no-psqlrc`, then `\getenv publisher_password
-WAREHOUSE_PUBLISHER_PASSWORD` and `alter role warehouse_publisher login password
-:'publisher_password';`. Keep values off command lines and out of history.
-
-The psql session connects as the superuser over the container's socket, to
-`metrics_book`. The project login owns `warehouse`, whose defaults could change
-the session. The value stays in the container's environment. psql history holds
-only the variable reference, and the server disables password statement logging.
-
-A `publisher_role` refusal with value `user` or `server` needs this URL repair:
-
-Remove the wrong URL before provisioning again. With sops, run `mb secrets remove
-WAREHOUSE_PUBLISHER_DATABASE_URL --container jobs`. With provider env, delete the
-JOBS_WAREHOUSE_PUBLISHER_DATABASE_URL line from the host env file. Run `mb secrets
-provision --host-env /etc/metrics-book/<stack>.env` (replace `<stack>` with the
-deployment's name; with provider env add `--compose-override
-/etc/metrics-book/<stack>.override.yml`; add `--postgres-host <host>` if the warehouse
-host is not postgres; with infisical, which provision refuses, set
-WAREHOUSE_PUBLISHER_PASSWORD in the host env file and
-WAREHOUSE_PUBLISHER_DATABASE_URL in its jobs folder with user warehouse_publisher
-on the warehouse URL's host, port and database, using the host file's
-WAREHOUSE_PUBLISHER_PASSWORD). Use `dc` from the VM guide, step 3, with this
-deployment's project name, host env file and overrides. Recreate jobs with `dc up -d
---wait --force-recreate jobs`. Keep values off command lines and out of history.
+A volume from before project format 5 still holds the databases `warehouse` and
+`warehouse_benchmark`, their login roles and passwords. `pg_hba.conf` refuses every
+one of those logins. A person drops them once the new version serves, with the
+statements in [Upgrading to format 5](../../apps/docs/src/content/docs/guides/upgrading.md#every-project).
+`warehouse_export_reader` stays as a name: `03_sync_roles.sql` takes its login and
+password at the next start.
 
 Use the pinned pgvector Postgres 18 image. A bootstrap superuser installs vector
 and pg_stat_statements in metrics_book before app migrations. Preserve other

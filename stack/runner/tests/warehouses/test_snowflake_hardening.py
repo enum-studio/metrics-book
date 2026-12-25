@@ -37,9 +37,7 @@ def stack(settings: dict[str, Any]) -> str:
         "database",
         "warehouse",
         "owner_user",
-        "reader_user",
         "owner_role",
-        "reader_role",
     ],
 )
 @pytest.mark.parametrize(
@@ -66,9 +64,7 @@ def test_account_cannot_change_the_host(account: str) -> None:
         warehouse(WarehouseConfig("snowflake", settings))
 
 
-@pytest.mark.parametrize(
-    "field", ["database", "warehouse", "owner_role", "reader_role"]
-)
+@pytest.mark.parametrize("field", ["database", "warehouse", "owner_role"])
 def test_only_users_accept_at_sign(field: str) -> None:
     with pytest.raises(ProjectError):
         parse_stack(stack({**SETTINGS, field: "name@example.com"}))
@@ -157,22 +153,6 @@ def test_owner_cannot_escape_warehouse_guards(privilege: str, name: str) -> None
 def test_dlt_checks_guards_before_a_load() -> None:
     with pytest.raises(WarehouseRefusal, match="warehouse_no_resource_monitor"):
         GuardWarehouse(monitor="null").dlt_destination()
-
-
-def test_owner_and_reader_cannot_share_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    pem = key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    ).decode()
-    monkeypatch.setenv("WAREHOUSE_SNOWFLAKE_PRIVATE_KEY", pem)
-    monkeypatch.setenv("WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY", pem + "\n")
-    with pytest.raises(WarehouseRefusal) as error:
-        warehouse(WarehouseConfig("snowflake", SETTINGS))
-    assert error.value.code == "warehouse_reader_is_owner"
-    assert error.value.value is None
-    assert pem not in str(error.value)
 
 
 def test_dlt_credentials_cannot_be_overridden(

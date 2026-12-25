@@ -48,6 +48,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from metrics_book.dbt_profile import ADAPTER_PACKAGES
+
 if TYPE_CHECKING:
     from dbt.cli.main import dbtRunner
 
@@ -90,6 +92,10 @@ COLUMNS_READ = re.compile(
 COLUMN_PROSE = frozenset({"description", "doc_blocks"})
 # Beside the state manifest, where views_manifest goes when it holds more.
 VIEWS_FOLDER = "views"
+# Lints the project in mb check. No run builds it.
+EVALUATOR_PACKAGE = "dbt_project_evaluator"
+# How many views a refusal names before it names the selector for all of them.
+NAMED_VIEWS = 10
 SOURCE_FIELDS = ("database", "schema", "identifier", "quoting", "external")
 
 
@@ -157,11 +163,17 @@ class Comparison:
         for unique_id in built["macros"].keys() | parsed["macros"].keys():
             package, _, name = unique_id.removeprefix("macro.").partition(".")
             name = name.removeprefix("default__").removeprefix(f"{adapter}__")
-            if package in ("dbt", f"dbt_{adapter}"):
+            # An adapter's too, where the run before built in another warehouse.
+            if package in ADAPTER_PACKAGES:
                 own.add(name)
             else:
                 others[unique_id] = name
         self.others = frozenset(others)
+        # Where the run before built in another warehouse, dbt's own macros for it are
+        # other ones. A project's or a package's code that calls them has not changed.
+        self.moved = not any(
+            name.startswith(f"macro.dbt_{adapter}.") for name in built["macros"]
+        )
         # A package's name holds its macros too: shop['mask_' ~ kind]. It counts
         # wherever it is not the start of shop.mask, nor in quotes or a path.
         packages = "|".join(
@@ -237,7 +249,8 @@ class Comparison:
             if self.built["vars_changed"]
             else set()
         )
-        return sorted((edited or differ) | read)
+        changed = (edited or differ) | read
+        return sorted(changed & self.others if self.moved else changed)
 
     def same(
         self,
@@ -257,11 +270,18 @@ class Comparison:
         ]
         names = (before | calls).union(*(self.mentioned(text) for text in own))
         macros = self.reached(self.built, names)
+        now_macros = self.reached(self.parsed, names)
         code = [*own, *macros.values(), *overrides]
+        if self.moved and unique_id.startswith("operation."):
+            # A model of that run has another name in the warehouse. A hook has none.
+            macros, now_macros = (
+                {name: sql for name, sql in found.items() if name in self.others}
+                for found in (macros, now_macros)
+            )
         return (
             calls <= before
             and node.get("relation_name") == now.get("relation_name")
-            and macros == self.reached(self.parsed, names)
+            and macros == now_macros
             and self.same_sources(node)
             and (self.same_columns(unique_id, node) or not names_in(code, COLUMNS_READ))
             and not (self.built["vars_changed"] and self.reads_var(node, code))

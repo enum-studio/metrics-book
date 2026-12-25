@@ -64,28 +64,6 @@ def rule_tools(root: Path) -> None:
         ]
         assert {check.name for check in selected} == names
         for check in selected:
-            if check.name == "sqlfluff_lint":
-                settings = root / "stack.yml"
-                original = settings.read_text()
-                try:
-                    for warehouse in ("duckdb", "postgres"):
-                        settings.write_text(
-                            original.replace("type: duckdb", "type: " + warehouse)
-                        )
-                        for invocation in invocations(check, paths):
-                            assert warehouse in invocation.argv
-                            result = subprocess.run(
-                                invocation.argv,
-                                cwd=root,
-                                capture_output=True,
-                                text=True,
-                                timeout=RULE_TOOL_SECONDS,
-                                check=False,
-                            )
-                            assert result.returncode == 0, result.stdout + result.stderr
-                finally:
-                    settings.write_text(original)
-                continue
             for invocation in invocations(check, paths):
                 result = subprocess.run(
                     invocation.argv,
@@ -137,14 +115,9 @@ def test_house_style_survives_formatting_and_template_removal(
     } <= {p.rule_id for p in run_rules(root / "semantic")}
 
 
-@pytest.mark.parametrize("warehouse", ("duckdb", "postgres"))
-def test_house_style_dataset_is_project_owned(tmp_path: Path, warehouse: str) -> None:
+def test_house_style_dataset_is_project_owned(tmp_path: Path) -> None:
     root = testkit.project(tmp_path / "project", "house_catalog")
     shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
-    settings = root / "stack.yml"
-    settings.write_text(
-        settings.read_text().replace("type: duckdb", "type: " + warehouse)
-    )
     assert not (root / "access/anonymous.yml").exists()
     assert check_root(root) == []
     # Access by domain bakes each dataset's declared domain and its restriction

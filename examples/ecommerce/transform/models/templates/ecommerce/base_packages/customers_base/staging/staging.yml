@@ -30,7 +30,7 @@ models:
           - unique
           - not_null
       - name: customer_created_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: >
           When the customer record was created, in UTC: at the customer's first
           order, or earlier at a newsletter sign-up. Never null.
@@ -43,7 +43,7 @@ models:
           The UTC day the customer record was created. For a newsletter sign-up
           this is before the first order, not the day of it.
       - name: customer_updated_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the source last changed the customer record, in UTC.
       - name: customer_email
         data_type: string

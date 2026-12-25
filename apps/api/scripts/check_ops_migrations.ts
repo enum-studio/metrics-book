@@ -254,6 +254,7 @@ const tags = [
   "0155_action_limits",
   "0156_grant_ends",
   "0157_ask_limits",
+  "0158_installation",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);
@@ -506,7 +507,7 @@ try {
     table: string;
     privilege: string;
   }>(
-    `select role, tables as table, privilege from unnest(array['api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader','backup_reader']) role
+    `select role, tables as table, privilege from unnest(array['api_rw','jobs_rw','audit_writer','backup_reader']) role
      cross join unnest(array['query_execution']) tables
      cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privilege
      where has_table_privilege(role, tables, privilege) order by role, tables, privilege`,
@@ -518,7 +519,7 @@ try {
     { role: "jobs_rw", table: "query_execution", privilege: "SELECT" },
   ]);
   const profileRights = await client.query(
-    `select role, privilege from unnest(array['api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader','backup_reader']) role
+    `select role, privilege from unnest(array['api_rw','jobs_rw','audit_writer','backup_reader']) role
      cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privilege
      where has_table_privilege(role, 'public.catalog_model_profile_history', privilege)
      order by role, privilege`,
@@ -608,7 +609,7 @@ try {
     privilege: string;
   }>(
     `select role, relname as table, attname as column, privilege from pg_class join pg_attribute on attrelid = pg_class.oid
-     cross join unnest(array['api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader','backup_reader']) role
+     cross join unnest(array['api_rw','jobs_rw','audit_writer','backup_reader']) role
      cross join unnest(array['INSERT','UPDATE','REFERENCES']) privilege
      where relnamespace = 'public'::regnamespace and relname in ('query_execution','embedding_usage')
        and attnum > 0 and not attisdropped and has_column_privilege(role, pg_class.oid, attnum, privilege)

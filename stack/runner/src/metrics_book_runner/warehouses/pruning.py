@@ -26,7 +26,6 @@ from metrics_book.project.warehouse_drops import DropEntry, validate_names
 from metrics_book_runner import records
 from metrics_book_runner.lock import holds_run_locks
 from metrics_book_runner.warehouses import (
-    EngineLimit,
     PrunePlan,
     WarehouseChildMonitor,
     WarehouseError,
@@ -37,9 +36,6 @@ from metrics_book_runner.warehouses.model_preview import (
     PreviewRows,
 )
 from metrics_book_runner.warehouses.model_profile import ModelProfile
-
-if TYPE_CHECKING:
-    from metrics_book_runner.context import JobContext
 
 Relation = tuple[str, str]
 
@@ -152,6 +148,16 @@ def manifest_nodes(manifest: Mapping[str, object]) -> list[Mapping[str, object]]
     return result
 
 
+def stored_schema(text: str) -> Any:
+    """What a `schema` value of `_dlt_version` holds: JSON, which dlt compresses where
+    a destination's text column is too short for it."""
+    return json.loads(
+        text
+        if text.lstrip().startswith("{")
+        else zlib.decompress(base64.b64decode(text, validate=True))
+    )
+
+
 class PruningWarehouse(ABC):
     _run_connection: records.Connection | None = None
     _run_id = ""
@@ -189,39 +195,6 @@ class PruningWarehouse(ABC):
         """Local warehouse children do not use the cloud allowance."""
         return None
 
-    def engine_limit_mib(self, kind: str) -> EngineLimit | None:
-        """Only a warehouse that runs inside the jobs container has a limit."""
-        return None
-
-    def create_unpublished_views(self, manifest_path: Path) -> None:
-        """Cloud adapters leave unpublished views absent until their first publish."""
-        return None
-
-    def serving_catalog_missing(self) -> bool:
-        """Cloud adapters have no local serving catalog to recover."""
-        return False
-
-    def refuse_unbuilt_marts(self, manifest: Mapping[str, object]) -> None:
-        return None
-
-    def build_disks(self) -> tuple[Path, ...]:
-        """The local disks a build writes, which the floor watches while dbt runs
-        (docs/specs/2026-12-09-ducklake-marts.md, D14); a database has none."""
-        return ()
-
-    def clear_stale_build(self) -> None:
-        """Before the load's and the build's floor checks: a warehouse whose steps
-        work beside its lake removes what a killed one left there."""
-        return None
-
-    def prepare_lake(self, context: "JobContext") -> None:
-        """Before the build: a warehouse that builds in a lake restores it."""
-        return None
-
-    def maintain_lake(self, context: "JobContext") -> None:
-        """After the build: a warehouse that builds in a lake compacts it."""
-        return None
-
     def dlt_lake_destination(self, held_bytes: int = 0) -> Any:
         self.refuse_unsafe_raw_lake()
 
@@ -237,21 +210,15 @@ class PruningWarehouse(ABC):
     def refuse_moved_raw(self, schema: str, *, in_lake: bool) -> None:
         return None
 
-    def refuse_unreadable_served_generation(self) -> None:
-        """Before a chain loads: a warehouse that builds in a lake refuses when the
-        served generation it would start from cannot be read."""
-        return None
-
-    def refuse_partial_build(self) -> None:
-        """A build of part of the project needs the marts dbt skips carried into
-        the run's generation; a warehouse that cannot do that refuses one."""
+    def refuse_build_per_save(self) -> None:
+        """A build here is billed, and a person can save every few seconds."""
         raise WarehouseRefusal(
             PARTIAL_BUILD_UNSUPPORTED,
-            field="args.select",
+            field="warehouse.type",
             value=getattr(self, "type", None),
-            rule="This warehouse serves only marts the run itself built, so a "
-            "run builds the whole project.",
-            suggestion="Run the chain without select or exclude.",
+            rule="No saved record starts a build of its own on this warehouse, because "
+            "each one would be billed.",
+            suggestion="Run the chain, or wait for the next one: it serves the save.",
         )
 
     @abstractmethod
@@ -464,13 +431,7 @@ class PruningWarehouse(ABC):
         if not rows:
             return set()
         try:
-            text = rows[0][0]
-            document = json.loads(
-                text
-                if text.lstrip().startswith("{")
-                else zlib.decompress(base64.b64decode(text, validate=True))
-            )
-            tables = document["tables"]
+            tables = stored_schema(rows[0][0])["tables"]
             if not isinstance(tables, dict) or not all(
                 isinstance(name, str) for name in tables
             ):

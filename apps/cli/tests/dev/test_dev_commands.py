@@ -54,6 +54,36 @@ def test_build_json_is_one_document_and_nothing_else(
     }
 
 
+@pytest.mark.parametrize("command", [("build",), ("dev", "up")])
+def test_a_warehouse_that_cannot_build_is_refused_before_anything_is_built_or_stopped(
+    in_acme: Path, executor: FakeExecutor, command: tuple[str, ...]
+) -> None:
+    stack = in_acme / "stack.yml"
+    text = stack.read_text()
+    duckdb = "  type: duckdb\n  settings: {}\n"
+    assert text.count(duckdb) == 1
+    stack.write_text(
+        text.replace(
+            duckdb,
+            "  type: snowflake\n  settings:\n    account: sample\n"
+            "    database: sample\n    warehouse: sample\n"
+            "    owner_user: owner\n    owner_role: owner\n"
+            "    statement_timeout_seconds: 1\n    max_chain_runs_per_day: 24\n",
+        )
+    )
+
+    result = CliRunner().invoke(app, [*command, "--json"])
+
+    assert result.exit_code == 1, result.output
+    (refusal,) = json.loads(result.stdout)["refusals"]
+    assert (refusal["code"], refusal["field"], refusal["value"]) == (
+        "warehouse.build_not_ready",
+        "warehouse.type",
+        "snowflake",
+    )
+    assert executor.calls == []
+
+
 @pytest.mark.usefixtures("executor")
 def test_build_json_refuses_a_report_missing_from_its_metadata(in_acme: Path) -> None:
     for command in (

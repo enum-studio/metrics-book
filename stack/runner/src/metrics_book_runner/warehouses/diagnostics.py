@@ -9,7 +9,6 @@ import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 
 import duckdb
 import sqlglot
@@ -111,23 +110,9 @@ def remaining_seconds() -> float:
     return remaining
 
 
-def connection_options() -> str:
-    milliseconds = max(1, int(remaining_seconds() * 1000))
-    return f"-c statement_timeout={milliseconds} -c lock_timeout={milliseconds}"
-
-
 def safe_build_file(path: Path) -> None:
     if path.resolve() != path or (path.exists() and path.stat().st_nlink > 1):
         raise WarehouseError("benchmark_path")
-
-
-def scratch_root(overrides: Mapping[str, str]) -> Path:
-    """The benchmark's scratch folder, from the locations it was given."""
-    return Path(unquote(urlsplit(overrides["BUILD_ARTIFACTS_URI"]).path)).parent
-
-
-def fail_benchmark(overrides: Mapping[str, str]) -> None:
-    (scratch_root(overrides) / "FAILED").touch()
 
 
 @contextmanager

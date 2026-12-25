@@ -28,29 +28,6 @@ operator-only; 0.1.0 assumes fresh volumes and ships no real format migration
 (`docs/decisions/release.md`). Existing dev bind backups
 are left intact when the dev overlay switches to its named volume.
 
-## Planned cloud publication recovery
-
-Snowflake and BigQuery remain in early access, not yet supported.
-For the planned replay-based publication path, stop writers and restore Postgres
-before the next publish or rollback flip.
-The restored `run_step` rows are the only publication history; no `SERVED_RUN`
-warehouse table recovers steps lost from Postgres.
-The served marker still identifies the readable run.
-If the restore lost that run's row or passed build, reconciliation records it with
-no marts, so it cannot become a rollback target.
-That orphaned run stays served until the next publish replaces it.
-Before switching, publish records a reconciliation step when that marker differs
-from the replay head, then can publish normally.
-Rollback can offer only runs known to the restored history and refuses a target
-whose run schema is missing.
-Verify the served marker and business totals before resuming schedules.
-
-BigQuery writes its served marker after replacing all views. Mixed views after
-a crash stay readable until the next switch. A writer that loses its lock can
-finish one flip. Retention is recorded after publish and cannot turn a landed
-publish into a failed publication. History does not survive a Postgres restore
-separately. Restore before the next flip; rollback refuses a missing run dataset.
-
 ## Test a backup in the isolated sandbox
 
 `mb ops restore-test latest --url <api-url> --json` queues the Phase 7 restore
@@ -235,6 +212,10 @@ same flaw could reach in the parent; a dedicated queue role is follow-up work.
 
 ## Recover on a fresh server
 
+On a project that builds in BigQuery, stop the old stack for good first, or give the
+restored one a Google Cloud project of its own. Both have the same installation id, so
+each would drop the run datasets of the other.
+
 1. Provision a new Postgres 18.7 server using the pinned pgvector image and
    `stack/postgres/init/` scripts. Give its empty data directory a new name,
    for example `metrics_book_recovery_20261103`, rather than reusing the old
@@ -264,10 +245,7 @@ docker run --detach --name "$RECOVERY_SERVER" \
   --env="PGDATA=/var/lib/postgresql/18/$RECOVERY_DATA_NAME" \
   --mount="type=bind,source=$POSTGRES_INIT_DIR,target=/docker-entrypoint-initdb.d,readonly" \
   --env POSTGRES_PASSWORD --env MIGRATOR_PASSWORD --env API_RW_PASSWORD \
-  --env AUDIT_WRITER_PASSWORD --env JOBS_RW_PASSWORD --env WAREHOUSE_PASSWORD \
-  --env WAREHOUSE_READER_PASSWORD --env WAREHOUSE_DIAGNOSTICS_PASSWORD \
-  --env WAREHOUSE_PUBLISHER_PASSWORD \
-  --env BENCHMARK_OWNER_PASSWORD \
+  --env AUDIT_WRITER_PASSWORD --env JOBS_RW_PASSWORD \
   --env BACKUP_READER_PASSWORD --env POSTGRES_EXPORTER_PASSWORD \
   pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782 \
   -c log_error_verbosity=terse -c log_min_error_statement=panic \
@@ -814,7 +792,10 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    The `warehouse` database is empty: this app backup contains no warehouse
    data. Rebuild it from the reviewed project's sources by running the declared
    load and transform jobs through `mbr run <job>` in the recovered jobs image,
-   then its declared publish job. Reconcile business totals before opening
+   then its declared publish job. A project that builds in BigQuery refuses this
+   with `build.served_mart_missing` when it has an incremental mart: first save the
+   old rows, as `serving-state.md` says under "A project that builds in BigQuery".
+   Reconcile business totals before opening
    traffic. Verify provider sign-in, audit writes and a recorded job, then direct
    the reverse proxy to the recovered loopback API and resume scheduled jobs.
 

@@ -18,17 +18,12 @@ RESULT_URL_VARIABLE = "SYNC_RESULT_WRITER_DATABASE_URL"
 
 
 def take_credentials() -> dict[str, str]:
-    from metrics_book_runner.context import (
-        SYNC_ACCESS_NAMES,
-        SYNC_MASKING_NAMES,
-        SYNC_READER_NAMES,
-    )
+    from metrics_book_runner.context import SYNC_ACCESS_NAMES, SYNC_MASKING_NAMES
 
     # Bootstrap delivers secrets after exec. Remove them before dlt or any
     # library can start a subprocess, including its configuration probes.
     names = (
         SYNC_ACCESS_NAMES
-        | SYNC_READER_NAMES
         | SYNC_MASKING_NAMES
         | {name for name in os.environ if name.startswith("DESTINATION__")}
     )
@@ -95,16 +90,9 @@ def invoke(
         definition.primary_key,
         str(request["evidence"]).encode(),
     )
-    # Only the Warehouse module chooses the reader implementation. Its factory
-    # captures the scoped reader login; clear it before any operation starts.
-    reader = "WAREHOUSE_EXPORT_READER_DATABASE_URL"
-    if reader in credentials:
-        os.environ[reader] = credentials[reader]
+    # Only the Warehouse module chooses the reader implementation.
     os.environ["MARTS_URI"] = str(request["marts_uri"])
-    try:
-        warehouse = load_warehouse(project.stack.warehouse)
-    finally:
-        os.environ.pop(reader, None)
+    warehouse = load_warehouse(project.stack.warehouse)
     options = "-c statement_timeout=1500ms -c lock_timeout=500ms"
     with (
         psycopg.connect(

@@ -56,12 +56,14 @@ and add a line under Changes. Do not delete the row.
 | `apps.redirect_invalid` | current |
 | `apps.scope_not_allowed` | current |
 | `apps.wildcard` | current |
+| `benchmark_warehouse_bills` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
 | `chain_load_incomplete` | current |
 | `chain_skip_load_invalid` | current |
 | `conventions.required_section_off` | current |
+| `copy.type_refused` | current |
 | `kit.block.duplicate` | current |
 | `kit.block.foreign` | current |
 | `kit.block.missing` | current |
@@ -374,9 +376,24 @@ and add a line under Changes. Do not delete the row.
 | `build.core_image_unavailable` | current |
 | `build.core_version_mismatch` | current |
 | `build.dbt_path_outside` | current |
-| `build.target_requires_env` | current |
-| `build.target_requires_postgres` | current |
+| `build.served_mart_missing` | current |
+| `build.target_requires_env` | removed |
+| `build.target_requires_postgres` | removed |
 | `build.uncommitted_files` | current |
+| `copy.failed` | current |
+| `copy.mart_missing` | current |
+| `copy.over_limit` | current |
+| `copy.plan_refused` | current |
+| `copy.raw_argument` | current |
+| `copy.raw_in_use` | current |
+| `copy.raw_nothing_served` | current |
+| `copy.raw_outdated` | current |
+| `copy.raw_started_by_hand` | current |
+| `copy.raw_unknown` | current |
+| `copy.raw_warehouse` | current |
+| `copy.reply_malformed` | current |
+| `copy.rows_differ` | current |
+| `copy.step_alive` | current |
 | `check.test_image` | current |
 | `check.deadline` | current |
 | `check.duration_exceeded` | current |
@@ -465,7 +482,7 @@ and add a line under Changes. Do not delete the row.
 | `host_metrics.path_invalid` | current |
 | `host_metrics.project_invalid` | current |
 | `host_metrics.systemd_failed` | current |
-| `image_build_holds_credential` | current |
+| `image_build_holds_credential` | removed |
 | `image_format` | current |
 | `image_missing` | current |
 | `init.code_owner_invalid` | current |
@@ -682,7 +699,7 @@ and add a line under Changes. Do not delete the row.
 | `model_folder.no_readme` | current |
 | `model_folder.readme_unusable` | current |
 | `dialect_adapter_missing` | current |
-| `dialect_golden_compile` | current |
+| `dialect_golden_compile` | removed |
 | `dialect_table_name` | current |
 | `ops.check_failed` | current |
 | `ops.expected_run_required` | current |
@@ -822,7 +839,7 @@ and add a line under Changes. Do not delete the row.
 | `sync.unmask_refused` | current |
 | `sync.unmask_undeclared` | current |
 | `sync.unmask_unused` | current |
-| `sync_warehouse_unsupported` | current |
+| `sync_warehouse_unsupported` | removed |
 | `template.differs` | current |
 | `template.fills_unreadable` | current |
 | `template.package_seed_enabled` | current |
@@ -869,11 +886,12 @@ and add a line under Changes. Do not delete the row.
 | `verify.number_moved` | current |
 | `verify.pr_body_unreadable` | current |
 | `verify.sha_mismatch` | current |
+| `warehouse.build_not_ready` | current |
 | `warehouse.schedule_budget` | current |
 | `warehouse.schedule_invalid` | current |
 | `warehouse_drops.invalid` | current |
 | `warehouse_switch` | current |
-| `warehouse_type_invalid` | current |
+| `warehouse_type_invalid` | removed |
 | `week_starts_unknown` | current |
 | `brand.modes` | current |
 | `brand.default_mode` | current |
@@ -1303,6 +1321,22 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `load_sources_invalid` added. An entry of `schedules` in `stack.yml` may list
   `sources`: `mb check` refuses a name that is no package in `pipelines/`, and the
   list on a core job other than `load`. A load started by hand refuses the same.
+- 2026-12-24: `benchmark_warehouse_bills` added: `mb ops bench` says that a
+  warehouse that bills each query has no place for a benchmark, where it said
+  `ops.request_failed` before.
+- 2026-12-23: `warehouse.build_not_ready` now refuses `snowflake` alone. A
+  `bigquery` project builds.
+- 2026-12-23: `copy.type_refused` added: `mb check` refuses a mart column of a
+  `bigquery` project whose declared type the copy into DuckDB cannot take.
+- 2026-12-23: `warehouse.build_not_ready` added: `mb check` refuses
+  `warehouse.type: bigquery` and `snowflake` until building there and serving
+  from DuckDB is ready. `warehouse_type_invalid` removed with the Postgres
+  warehouse. `build.target_requires_postgres` and `build.target_requires_env`
+  removed with that build target. `dialect_golden_compile` removed with the
+  anfra check of a cloud dialect. `image_build_holds_credential` removed with
+  anfra's credential file. `sync_warehouse_unsupported` removed: every project that
+  runs can sync. `mb build` and `mb dev up` also refuse a cloud type with
+  `warehouse.build_not_ready`, before anything is built or stopped.
 - 2026-12-23: `policy_tags.source_column_undeclared` added. A source column that a
   model reads and no YAML declares carries no tag, and nothing said so.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
@@ -1314,6 +1348,21 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-22: `pages.link_spelling` added. A `prose` text may link to a page as
   `[words](/pages/<path>)`, and no other spelling passes. `pages.unknown_page`
   also covers this link: a page of the project that opens without a key.
+- 2026-12-23: `build.served_mart_missing`, `copy.mart_missing` and `copy.type_refused`
+  added, for a build in BigQuery. A run starts from the served run's incremental marts
+  and refuses when one is not in that run's dataset. Its marts are described before the
+  copy to DuckDB, which refuses a mart that was not built and a column type DuckDB
+  cannot take, naming the cast to use.
+- 2026-12-23: `copy.over_limit`, `copy.rows_differ`, `copy.plan_refused`,
+  `copy.step_alive`, `copy.failed` and `copy.reply_malformed` added, for the step that
+  copies finished marts from BigQuery into DuckDB. It copies all of them or none, so
+  what is served stays as it was after each of these.
+- 2026-12-24: `copy.raw_argument`, `copy.raw_in_use`, `copy.raw_nothing_served`,
+  `copy.raw_started_by_hand`, `copy.raw_unknown` and `copy.raw_warehouse` added, for
+  the job `copy_raw`, which copies BigQuery's raw tables and dbt snapshots to the
+  server before a move to `type: duckdb`. `copy.raw_outdated` added, for the first
+  chain after the move: it refuses when BigQuery built what is served after the last
+  copy, because it would load those rows again.
 - 2026-12-22: `build.uncommitted_files` added. `mb build` built uncommitted files into
   images stamped with the commit, and the worker takes that stamp for the same code.
   It now refuses them before any image is built.

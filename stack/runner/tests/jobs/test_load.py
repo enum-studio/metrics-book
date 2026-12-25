@@ -6,16 +6,13 @@ from datetime import timedelta
 from pathlib import Path
 
 import duckdb
-import psycopg
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 import pytest
 import yaml
 from dlt.common.metrics import EMPTY_DATA_WRITER_METRICS
 from jobs.jobs_support import Runs
-from psycopg.sql import SQL, Identifier
 from runner_support import REPOSITORY, steps
-from testkit.postgres import PASSWORDS, Database
 
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError
@@ -217,14 +214,6 @@ class Target:
     query: Callable[[str], list[tuple[object, ...]]]
 
 
-def warehouse_url(server: Database, database: str = "warehouse") -> str:
-    # The warehouse role owns the `warehouse` database, not the app's.
-    return (
-        f"postgresql://warehouse:{PASSWORDS['warehouse']}@127.0.0.1:{server.port}"
-        f"/{database}"
-    )
-
-
 @pytest.fixture
 def duckdb_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Target:
     path = tmp_path / "build" / "build.duckdb"
@@ -241,26 +230,9 @@ def duckdb_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Target:
 
 
 @pytest.fixture
-def postgres_target(server: Database, monkeypatch: pytest.MonkeyPatch) -> Target:
-    url = warehouse_url(server)
-    with psycopg.connect(url, autocommit=True) as connection:
-        for schema in RAW_SCHEMAS:
-            connection.execute(
-                SQL("drop schema if exists {} cascade").format(Identifier(schema))
-            )
-    monkeypatch.setenv("WAREHOUSE_DATABASE_URL", url)
-
-    def query(sql: str) -> list[tuple[object, ...]]:
-        with psycopg.connect(url) as connection:
-            return connection.execute(sql.encode()).fetchall()
-
-    return Target("postgres", {}, query)
-
-
-@pytest.fixture
-def target(request: pytest.FixtureRequest, built_runs: Runs) -> Target:
-    found: Target = request.getfixturevalue(f"{built_runs.warehouse.type}_target")
-    return found
+def target(built_runs: Runs, duckdb_target: Target) -> Target:
+    """The load's target, with an earlier run built in it."""
+    return duckdb_target
 
 
 @pytest.fixture
@@ -716,27 +688,6 @@ def test_values_json_cannot_hold_load_as_null_and_text(
     ]
     texts = "select body is null, body__v_text from raw_values.events order by id"
     assert target.query(texts) == [(True, '{"n":1e999}'), (False, None)]
-
-
-def test_a_refused_login_leaves_no_password_in_the_record(
-    context: JobContext,
-    postgres_target: Target,
-    server: Database,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("WAREHOUSE_DATABASE_URL", warehouse_url(server, "no_such_db"))
-    loader = use_warehouse(context, postgres_target)
-    write_package(loader.project.root, "probe", PROBE_SOURCE)
-
-    with pytest.raises(StepFailed) as refused:
-        load(loader)
-
-    _, failed = steps(loader)
-    assert failed["status"] == "failed"
-    assert failed["kind"] == "dlt_pipeline"
-    assert 'database "no_such_db" does not exist' in failed["log_tail"]
-    assert PASSWORDS["warehouse"] not in str(refused.value)
-    assert PASSWORDS["warehouse"] not in failed["log_tail"]
 
 
 def test_a_records_load_that_names_no_type_is_refused(tmp_path: Path) -> None:

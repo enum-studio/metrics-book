@@ -47,7 +47,7 @@ def project(tmp_path: Path, repo_root: Path) -> Path:
     (semantic / "models").mkdir(parents=True)
     (semantic / "datasets").mkdir()
     (tmp_path / "pages").mkdir()
-    (tmp_path / "stack.yml").write_text("format: 4\n")
+    (tmp_path / "stack.yml").write_text("format: 5\n")
     (tmp_path / "compose.yml").write_bytes(
         (repo_root / "stack/compose.yml").read_bytes()
     )

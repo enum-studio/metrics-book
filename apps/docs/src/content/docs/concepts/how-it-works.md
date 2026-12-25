@@ -55,7 +55,7 @@ The MCP tools, the REST routes and the admin routes are thin adapters over one s
 
 ## What is public
 
-Only `api` is reachable from outside. On DuckDB and Postgres, anfra, cerbos and postgres sit on internal networks with no route out. The early access cloud warehouses add a separate allowlist gateway overlay for outbound queries. anfra's own MCP endpoint is never exposed. Read [Security](/docs/concepts/security/) for what the `api` does to every request.
+Only `api` is reachable from outside. anfra, cerbos and postgres sit on internal networks with no route out. anfra's own MCP endpoint is never exposed. Read [Security](/docs/concepts/security/) for what the `api` does to every request.
 
 ## The data path
 
@@ -68,8 +68,6 @@ Open **Data sources** in the workspace and choose a pipeline to see its schedule
 
 Open **Reverse ETL** and choose a sync to see its purpose, destination adapter, matching key and field mapping. **Delivery history** lists requests for the current definition, including their published source run and acknowledged row count where recorded. Example recipes illustrate a setup without sending data.
 
-BigQuery and Snowflake remain in early access until their real-account end-to-end runs pass. BigQuery cannot switch several views atomically. A query starting during its publish or rollback can read two runs. After a crash or lost build lock, changed views remain readable until the next lock holder publishes or rolls back. Publish reconciles the served marker with Postgres before starting another switch. See [Warehouse settings](/docs/reference/warehouse-settings/) for deadlines and spend limits.
-
 ## Build and serve are separate
 
 The uid 1001 worker owns the serving directory, including the DuckDB catalogs, manifest, history and lock. It refuses an unsafe owner or mode. anfra mounts that directory read-only. Step children run as uid 1000 and write the DuckLake, which only the jobs container mounts. They can change a mart until its tests pass, but they cannot write `MARTS_URI`, change a sealed run or change the SQL in the serving catalogs.
@@ -78,22 +76,21 @@ A held reader keeps its run's schema. Files survive for at least five minutes af
 
 A project's own Python job still runs inside the worker with uid 1001 and its privileges. That code reaches production only through a reviewed pull request.
 
-## The warehouse is a choice
-
-You name the warehouse in `stack.yml`:
+## DuckDB serves every project
 
 ```yaml
 warehouse:
-  type: duckdb # or postgres
+  type: duckdb
+  settings: {}
 ```
 
-One module per warehouse type is the only code that knows which one is in use. dlt, dbt and anfra all support many warehouses, but version 0.1 ships two: `duckdb`, the default on one VM, and `postgres`. The end-to-end test runs the e-commerce template on both, every time, so pipelines, models and metrics stay portable. With Postgres there are no Parquet files. Each run builds its marts into its own schema, and the served views are replaced to point at it.
+dbt builds the marts and DuckDB serves them, on your server. Postgres is the app database only. A project can instead [build in BigQuery](/docs/guides/cloud-warehouse/): your data is loaded and transformed there, the finished marts are copied to your server, and DuckDB still serves. Snowflake is planned.
 
-BigQuery and Snowflake are in [early access, not yet supported](/docs/deploy/warehouses/).
+One module per warehouse type is the only code that knows which one builds.
 
 ## How it grows past one VM
 
-[How it grows](/docs/concepts/how-it-grows/) maps each pressure to a first move and separates the two implemented warehouses from future storage and deployment options.
+[How it grows](/docs/concepts/how-it-grows/) maps each pressure to a first move and separates what exists today from future storage and deployment options.
 
 For managed Postgres, set `DATABASE_ALLOWED_HOSTS` in the machine's API service environment and pass it through Compose. It is a comma-separated list of exact TCP host names or IP addresses for `DATABASE_URL`, `MIGRATOR_DATABASE_URL` and `AUDIT_DATABASE_URL`. An explicit list replaces the default, `postgres`. Project secrets cannot set it. Socket paths, wildcards and multi-host URLs are refused.
 

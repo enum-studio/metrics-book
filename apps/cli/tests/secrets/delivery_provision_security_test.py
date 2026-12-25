@@ -49,13 +49,7 @@ syncs:
 
 
 @pytest.mark.parametrize(
-    "feature,warehouse,count",
-    [
-        ("action", "postgres", 1),
-        ("notification", "duckdb", 1),
-        ("sync", "duckdb", 2),
-        ("sync", "postgres", 3),
-    ],
+    "feature,count", [("action", 1), ("notification", 1), ("sync", 2)]
 )
 def test_opt_in_selects_only_the_deployed_features_roles(
     project: Path,
@@ -63,14 +57,13 @@ def test_opt_in_selects_only_the_deployed_features_roles(
     mb: Mb,
     monkeypatch: pytest.MonkeyPatch,
     feature: str,
-    warehouse: str,
     count: int,
 ) -> None:
     register_sync_adapter(monkeypatch, "fixture")
     monkeypatch.setattr(
         "metrics_book.secrets.provision.make_value", lambda count: "a" * (count * 2)
     )
-    (project / "stack.yml").write_text(stack_yml("env", warehouse))
+    (project / "stack.yml").write_text(stack_yml("env"))
     declare_delivery(project, feature)
     host, override = tree / "delivery.env", tree / "delivery.override.yml"
     result = mb(
@@ -138,7 +131,6 @@ def test_opt_in_writes_scoped_mappings_without_activating_a_database(
         "SYNC_GRANT_CONSUMER_PASSWORD",
     }
     assert "sync_result_writer" not in override.read_text()
-    assert "warehouse_export_reader" not in override.read_text()
     assert "MB_DELIVERY_ROLES=consumer\n" in host.read_text()
     assert "SYNC_RESULT_WRITER_PASSWORD=" not in host.read_text()
     if provider == "env":
@@ -227,14 +219,18 @@ def test_sender_hba_is_opt_in_and_health_replay_cannot_enable_roles(
     assert "alter role" not in replay.lower()
     assert "PASSWORD" not in replay
     assert "host metrics_book sync_grant_consumer all scram-sha-256" in replay
-    assert "host warehouse warehouse_export_reader all scram-sha-256" in replay
+    assert (
+        "host metrics_book sync_grant_consumer,sync_result_writer all scram-sha-256"
+        in replay
+    )
+    assert "warehouse" not in hba + replay
     operator = root / "activate_sender"
     assert operator.suffix not in {".sh", ".sql", ".gz", ".xz", ".zst"}
     source = operator.read_text()
     assert "\\getenv consumer_password SYNC_GRANT_CONSUMER_PASSWORD" in source
     assert "pg_auth_members" in source and "pg_shdepend" in source
     assert "rolsuper or rolcreatedb or rolcreaterole" in source
-    assert "\\if :activate_result" in source and "\\if :activate_export" in source
+    assert "\\if :activate_result" in source and "warehouse" not in source
     assert "set local password_encryption='scram-sha-256'" in source
 
     assert source.index("set track_activities=off;") < source.index("begin;")

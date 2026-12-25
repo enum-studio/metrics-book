@@ -95,8 +95,8 @@ object lands as one JSON column on its row. Staging unpacks it with two macros
 `mb init` writes into every project, in `transform/macros/json_values.sql`:
 `unnest_json_array` gives one row per element of a JSON list, with the element
 and its `element_position` from 1, and `json_value_text` gives the value at a
-path of keys as text, which the model casts. Both compile on every warehouse
-Metrics Book supports, so a model never calls a warehouse's own JSON function.
+path of keys as text, which the model casts. A model
+calls these and never a database's own JSON function.
 
 | When | Do | Example |
 |---|---|---|
@@ -304,7 +304,7 @@ Compare each dataset metric alone by a child fact's copied parent key or date
 and by the parent's field, with the same filters. Hide that copy when values
 or members differ. Another requested metric can change join context and hide
 a difference. A key or date on a model at the same grain may stay visible when
-those comparisons match on both warehouses; this includes attributes of that
+those comparisons match; this includes attributes of that
 same event, such as the customer and cancellation status on order line profits.
 An orders fact's own customer key is a direct relationship to the customer,
 not a header key copied onto a child fact, and stays visible. Ordinary child
@@ -338,13 +338,14 @@ definitions carry this warning. These warnings never change the numbers.
 | When | Do | Example |
 |---|---|---|
 | by default | a full rebuild every run: views for staging, tables for intermediate and marts | every template model but variant days on `duckdb` |
-| a model takes more than its share of the transform budget (`perf/budgets.yml`), and its input only grows or has a reliable updated time | `incremental`, `unique_key` the primary key, strategy `delete+insert` (DuckDB and Postgres both have it), with a look-back window for late records | an order lines intermediate model at a large scale |
+| a model takes more than its share of the transform budget (`perf/budgets.yml`), and its input only grows or has a reliable updated time | `incremental`, `unique_key` the primary key, strategy `delete+insert`, with a look-back window for late records | an order lines intermediate model at a large scale |
 | a mart on `duckdb` | marts are DuckLake tables and may be `incremental` when writing or publishing one is a measured cost and most of its rows stay the same between runs (`performance.md`, Builds: when a mart should be incremental). `sorted_by` its date, and `partitioned_by` its month only when a month reaches the target file size (`performance.md`, Storage). Changing one: rebuild it (`performance.md`, same section). A full mart stays `table` | the template's variant days |
+| a large mart built in the cloud | `incremental`, with `partition_by` on the row's own date or time column. Each run then copies only the partitions that changed to the server, and any other mart whole (`performance.md`, Storage) | an order fact by its order date |
 | a model outside `marts/` | never `partitioned_by`: only marts reach the lake, and partitioning a build-file table does nothing (`dbt_rules.partition_outside_marts`) | |
 | the logic looks across all history | never filter its inputs to the new rows: an incremental run then gets it wrong. Keep it full, or on a large mart compute all of it and write only what differs (`changed_rows`, `performance.md`) | `is_first_order`, customer lifetime value, dead stock |
 
 Lay out every fact mart for the date filter the semantic layer applies:
-`performance.md` (Storage) says how on each warehouse.
+`performance.md` (Storage) says how.
 
 Measure before choosing incremental: `mb ops run <id>` names the slowest
 models with their 7-day median, and `mb ops explain model:<unique id>` shows the plan.

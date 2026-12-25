@@ -1,5 +1,5 @@
 ---
-// The warehouse switch in #oss: one setting in stack.yml picks the warehouse.
+// The warehouse switch in #oss: one setting in stack.yml picks where marts are built.
 // Each warehouse and its status come from src/lib/stack.ts, which
 // /integrations/ reads too.
 import { WAREHOUSES } from "../lib/stack";
@@ -10,7 +10,7 @@ const first = WAREHOUSES[0];
 
 <div class="panel wh" data-warehouse={JSON.stringify(WAREHOUSES)}>
   <div>
-    <p class="title">Rather use another warehouse? It is one setting.</p>
+    <p class="title">Pick where your tables are built. DuckDB answers every question.</p>
     <div class="row" role="group" aria-label="Warehouse">
       {
         WAREHOUSES.map((w) => (

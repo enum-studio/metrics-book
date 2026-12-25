@@ -14,10 +14,11 @@ from metrics_book.project import FORMAT, load_project
 
 
 @pytest.fixture(scope="module")
-def sample_drop_server(docker_engine: None) -> Iterator[tuple[str, str]]:
+def sample_drop_server(docker_engine: None) -> Iterator[str]:
+    """The app database, which the drop's run and lock live in."""
     from uuid import uuid4
 
-    from testkit.postgres import Database, docker, start_database
+    from testkit.postgres import docker, start_database
 
     repository = Path(__file__).resolve().parents[4]
     name = f"mb_{repository.name}_sample_drop_{uuid4().hex}"
@@ -43,10 +44,7 @@ def sample_drop_server(docker_engine: None) -> Iterator[tuple[str, str]]:
         while docker(*operator, "show max_wal_size") != "64MB":
             assert time.monotonic() < deadline, "Postgres kept its default log size"
             time.sleep(0.1)
-        yield (
-            Database(name, database.port, dbname="warehouse").url("warehouse"),
-            database.url("jobs_rw"),
-        )
+        yield database.url("jobs_rw")
     finally:
         docker("rm", "--force", "--volumes", name)
         assert not docker("ps", "--all", "--quiet", "--filter", f"name=^{name}$")
@@ -63,14 +61,12 @@ def test_drop_project_has_no_unrelated_findings(
     assert capsys.readouterr().out == ""
 
 
-@pytest.mark.parametrize("backend", ["duckdb", "postgres"])
 @pytest.mark.parametrize("sample_only", [False, True])
 @pytest.mark.parametrize("staging_exists", [False, True])
 def test_template_drop_removes_both_dlt_datasets(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    sample_drop_server: tuple[str, str],
-    backend: str,
+    sample_drop_server: str,
     sample_only: bool,
     staging_exists: bool,
 ) -> None:
@@ -86,17 +82,13 @@ def test_template_drop_removes_both_dlt_datasets(
     from metrics_book_runner.lock import take_build_lock
     from metrics_book_runner.records import start_run
     from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-    from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
     root = testkit.project(tmp_path / "loaded")
-    warehouse_url, app_url = sample_drop_server
     assert run_templates("install", root).exit_code == 0
     monkeypatch.syspath_prepend(str(root / "pipelines"))
     source = importlib.import_module("sample_ecommerce").source
-    warehouse = (
-        DuckdbWarehouse(build_path=tmp_path / "build.duckdb", marts=tmp_path / "marts")
-        if backend == "duckdb"
-        else PostgresWarehouse(url=warehouse_url)
+    warehouse = DuckdbWarehouse(
+        build_path=tmp_path / "build.duckdb", marts=tmp_path / "marts"
     )
     pipeline = dlt.pipeline(
         pipeline_name="sample_ecommerce",
@@ -113,9 +105,6 @@ def test_template_drop_removes_both_dlt_datasets(
         resource.apply_hints(write_disposition="merge")
     pipeline.run(loaded).raise_on_failed_jobs()
     # The published budget record type's table, as the load job writes it.
-    # Postgres cases share a server; dlt would trust an earlier case's schema.
-    with warehouse.prune_session(write=True) as connection:
-        connection.execute("drop schema if exists raw_records cascade")
     dlt.pipeline(
         pipeline_name="records",
         destination=warehouse.dlt_destination(),
@@ -170,7 +159,7 @@ def test_template_drop_removes_both_dlt_datasets(
     published = tuple(sorted(published_types(root)))
     assert ("budget" in published) is not drops_budget
     manifest: dict[str, object] = {"nodes": {}, "sources": {}, "macros": {}}
-    with psycopg.connect(app_url, autocommit=True) as lock:
+    with psycopg.connect(sample_drop_server, autocommit=True) as lock:
         assert take_build_lock(lock, 0)
         run_id = start_run(lock, job="chain", trigger="manual", git_sha="0" * 40)
         warehouse.bind_run(lock, run_id)

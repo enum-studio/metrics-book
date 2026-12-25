@@ -28,11 +28,6 @@ services:
       API_RW_PASSWORD: api_rw_test
       AUDIT_WRITER_PASSWORD: audit_writer_test
       JOBS_RW_PASSWORD: jobs_rw_test
-      WAREHOUSE_PASSWORD: warehouse_test
-      WAREHOUSE_READER_PASSWORD: warehouse_reader_test
-      WAREHOUSE_DIAGNOSTICS_PASSWORD: ${WAREHOUSE_DIAGNOSTICS_PASSWORD:?run pnpm test}
-      WAREHOUSE_PUBLISHER_PASSWORD: ${WAREHOUSE_PUBLISHER_PASSWORD:?run pnpm test}
-      BENCHMARK_OWNER_PASSWORD: ${BENCHMARK_OWNER_PASSWORD:?run pnpm test}
       BACKUP_READER_PASSWORD: ${BACKUP_READER_PASSWORD:?run pnpm test}
       POSTGRES_EXPORTER_PASSWORD: ${POSTGRES_EXPORTER_PASSWORD:?run pnpm test}
     ports:
@@ -72,8 +67,7 @@ services:
     healthcheck:
       # Over TCP, which the image opens only after the init scripts finish.
       # The same replay and startup pins as stack/compose.yml, so a reused
-      # server matches a fresh one: the warehouse login's database defaults
-      # cannot stop it, and 04 keeps freeze and prune to the publisher.
+      # server matches a fresh one.
       test:
         - CMD-SHELL
         - >-
@@ -86,7 +80,6 @@ services:
           --no-psqlrc --no-password --quiet --set=ON_ERROR_STOP=1
           --file=/docker-entrypoint-initdb.d/02_access_owner.sql
           --file=/docker-entrypoint-initdb.d/03_sync_roles.sql
-          --file=/docker-entrypoint-initdb.d/04_publication.sql
       # Every second while the container starts, since `pnpm test` waits on
       # `up --wait`; every 30 seconds once it is up, since it outlives the run
       # and a check each second, in every checkout, kept Docker busy. A start

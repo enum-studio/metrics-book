@@ -21,22 +21,19 @@ def database(server: Database) -> Iterator[Database]:
         yield isolated
 
 
-@pytest.mark.parametrize("warehouse", ["duckdb", "postgres"])
 def test_template_lifecycle_preserves_database_access_without_assignments_file(
-    database: Database, tmp_path: Path, warehouse: str
+    database: Database, tmp_path: Path
 ) -> None:
     project = load_project(
         testkit.project(tmp_path / "template_project", "template_project")
     )
     (project.root / "access/assignments.yml").unlink(missing_ok=True)
-    stack = project.root / "stack.yml"
-    stack.write_text(stack.read_text().replace("type: duckdb", f"type: {warehouse}"))
     project = load_database_project(project.root)
     with psycopg.connect(database.url("migrator")) as connection:
         connection.execute(
             """insert into access_assignment(domain,provider,roles,created_by)
                values (%s,%s,%s,%s)""",
-            (f"{warehouse}.template.example.com", "dev", ["viewer"], "template test"),
+            ("template.example.com", "dev", ["viewer"], "template test"),
         )
         before = connection.execute(
             "select to_jsonb(a) from access_assignment a order by id"

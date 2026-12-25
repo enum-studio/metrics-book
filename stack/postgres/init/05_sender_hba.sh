@@ -12,12 +12,8 @@ case "${MB_DELIVERY_ROLES:-}" in
   sync)
     rules+=('host metrics_book sync_grant_consumer,sync_result_writer all scram-sha-256')
     ;;
-  sync_postgres)
-    rules+=('host metrics_book sync_grant_consumer,sync_result_writer all scram-sha-256')
-    rules+=('host warehouse warehouse_export_reader all scram-sha-256')
-    ;;
   *)
-    echo 'MB_DELIVERY_ROLES must be consumer, sync or sync_postgres' >&2
+    echo 'MB_DELIVERY_ROLES must be consumer or sync' >&2
     exit 1
     ;;
 esac

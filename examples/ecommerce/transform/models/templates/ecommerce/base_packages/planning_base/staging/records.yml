@@ -83,10 +83,10 @@ unit_tests:
       - input: source('records', 'budget')
         format: sql
         rows:
-          select cast('budget_dk' as varchar) as _record_id, cast('total_net_sales_excl_vat'
-          as varchar) as _attach_metric, cast('2028-01-01' as date) as _period_start,
-          cast('2028-03-31' as date) as _period_end, cast('country' as varchar) as _split_dimension,
-          cast('DK' as varchar) as _split_value, cast(12345.6700 as decimal(38, 9)) as
+          select cast('budget_dk' as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as _record_id, cast('total_net_sales_excl_vat'
+          as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as _attach_metric, cast('2028-01-01' as date) as _period_start,
+          cast('2028-03-31' as date) as _period_end, cast('country' as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as _split_dimension,
+          cast('DK' as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as _split_value, cast(12345.6700 as {{ 'numeric' if target.type == 'bigquery' else 'decimal(38, 9)' }}) as
           value
     expect:
       rows:
@@ -108,11 +108,11 @@ unit_tests:
       - input: source('records', 'budget')
         format: sql
         rows:
-          select cast('budget_dk' as varchar) as _record_id, cast('total_net_sales_excl_vat'
-          as varchar) as _attach_metric, cast('2028-01-01' as date) as _period_start,
-          cast('2028-03-31' as date) as _period_end, cast('country' as varchar) as _split_dimension,
-          cast('DK' as varchar) as _split_value, cast(12345.6700 as decimal(38, 9)) as
-          value where 1 = 0
+          select cast('budget_dk' as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as _record_id, cast('total_net_sales_excl_vat'
+          as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as _attach_metric, cast('2028-01-01' as date) as _period_start,
+          cast('2028-03-31' as date) as _period_end, cast('country' as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as _split_dimension,
+          cast('DK' as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as _split_value, cast(12345.6700 as {{ 'numeric' if target.type == 'bigquery' else 'decimal(38, 9)' }}) as
+          value limit 0
     expect:
       rows: []
 
@@ -123,35 +123,35 @@ unit_tests:
       - input: source('records', 'budget')
         format: sql
         rows: |
-          select cast(record_id as varchar) as _record_id,
-              cast(null as varchar) as _attach_metric,
+          select cast(record_id as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as _record_id,
+              cast(null as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as _attach_metric,
               cast(null as date) as _period_start,
               cast(null as date) as _period_end,
-              cast(null as varchar) as _split_dimension,
-              cast(null as varchar) as _split_value,
-              cast(amount as decimal(38, 9)) as value
-          from (values
-              ('positive_limit', '99999999999999.9999'),
-              ('negative_limit', '-99999999999999.9999'),
-              ('positive_overflow', '99999999999999.99999'),
-              ('negative_overflow', '-99999999999999.99999')
-          ) as records(record_id, amount)
+              cast(null as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as _split_dimension,
+              cast(null as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as _split_value,
+              cast(amount as {{ 'numeric' if target.type == 'bigquery' else 'decimal(38, 9)' }}) as value
+          from (
+              select 'positive_limit' as record_id, '99999999999999.9999' as amount union all
+              select 'negative_limit' as record_id, '-99999999999999.9999' as amount union all
+              select 'positive_overflow' as record_id, '99999999999999.99999' as amount union all
+              select 'negative_overflow' as record_id, '-99999999999999.99999' as amount
+          ) as records
     expect:
       format: sql
       rows: |
-        select cast(record_id as varchar) as target_sk,
-            cast(null as varchar) as metric_name,
-            cast('budget' as varchar) as series,
+        select cast(record_id as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as target_sk,
+            cast(null as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as metric_name,
+            cast('budget' as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as series,
             cast(null as date) as month_start_date,
             cast(null as date) as period_start_date,
             cast(null as date) as period_end_date,
-            cast(null as varchar) as dimension_name,
-            cast(null as varchar) as dimension_value,
-            cast(record_id as varchar) as record_id,
-            cast(amount as decimal(18, 4)) as target_value
-        from (values
-            ('positive_limit', '99999999999999.9999'),
-            ('negative_limit', '-99999999999999.9999'),
-            ('positive_overflow', null),
-            ('negative_overflow', null)
-        ) as records(record_id, amount)
+            cast(null as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as dimension_name,
+            cast(null as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as dimension_value,
+            cast(record_id as {{ 'string' if target.type == 'bigquery' else 'varchar' }}) as record_id,
+            cast(amount as {{ 'numeric' if target.type == 'bigquery' else 'decimal(18, 4)' }}) as target_value
+        from (
+            select 'positive_limit' as record_id, '99999999999999.9999' as amount union all
+            select 'negative_limit' as record_id, '-99999999999999.9999' as amount union all
+            select 'positive_overflow' as record_id, null as amount union all
+            select 'negative_overflow' as record_id, null as amount
+        ) as records

@@ -209,8 +209,7 @@ and `platform_conversions`. Every other column is null. A filler needing several
 base staging models that each read one raw table. Intermediate models read
 contracts only. Contract SQL is `{{ staging_contract() }}`; without a filler,
 the contract builds an empty typed relation. Project fillers carry no template tag.
-Cast money to the contract's exact `decimal(18, 4)` in the filler: Postgres
-contracts do not check decimal precision or scale.
+Cast money to the contract's exact `decimal(18, 4)` in the filler.
 
 ## Columns
 
@@ -292,9 +291,9 @@ out `shipping_country_code` rather than shortening it to `shipping_cc`.
   a source that actually sends numeric text with possible parse failures.
   `try_cast(<column> as decimal(18, 4))` produces null for invalid text;
   a test catches those rows. Templates cannot use it.
-  Replace it when moving that project to a different warehouse.
+  Replace it before the project builds in another warehouse.
 - Do not use `dbt.safe_cast` as a replacement for `try_cast`. It expands to
-  an ordinary `cast` on both DuckDB and Postgres.
+  an ordinary `cast` on DuckDB.
 
 ### Personal data
 
@@ -327,7 +326,8 @@ through individual steps.
 - A fact mart then orders its rows by the date the semantic layer joins to the
   date dimension: `select * from final order by order_created_date`. The
   e-commerce template writes `{{ order_by_date("order_created_date") }}`, which
-  leaves the order out on BigQuery and Snowflake. Why, and what each warehouse does instead:
+  leaves the order out where it does not help. A project that builds in a cloud
+  warehouse sets `sorted_by` in the mart's config instead. Why:
   `performance.md`, Storage. `dbt_rules` refuses an unordered mart whose name
   starts with a prefix in `models.date_ordered_prefixes`, `fct_` by default.
   Unset, it follows the project's fact-mart prefix in `models.prefixes.marts`,
@@ -464,9 +464,9 @@ join products p on p.product_id = v.product_id
 
 ## Portable SQL
 
-The end-to-end test runs every template on `duckdb` and `postgres`. Use
-SQL both support. Project models may use their warehouse's dialect;
-portable choices reduce the work of a later warehouse change.
+DuckDB serves every project. dbt builds in DuckDB or in BigQuery
+(`docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`), so write templates that
+both dialects accept.
 
 Choose a dbt cross-database macro when one exists. Use `dbt_utils` as the
 next option:
@@ -474,6 +474,7 @@ next option:
 | Task | Expression |
 |---|---|
 | month containing a stock receipt | `{{ dbt.date_trunc("month", "stock_received_date") }}` |
+| Monday of a stock receipt's week | `{{ monday_of_week("stock_received_date") }}`, because a week starts on a Sunday in BigQuery |
 | date a week after receipt | `{{ dbt.dateadd("day", 7, "stock_received_date") }}` |
 | hours between ordering and fulfillment | `{{ dbt.datediff("order_created_timestamp", "fulfillment_created_timestamp", "hour") }}` |
 | month-end for a receipt | `{{ dbt.last_day("stock_received_date", "month") }}` |
@@ -492,41 +493,24 @@ Keep DuckDB-specific functions out of `templates/`. Common traps include
 `try_cast`, `qualify`, `select * exclude (...)`, `strftime` and `list_`
 functions. Replace `qualify` with two CTEs: calculate the window result in
 one, then filter it in the next. There is no static rule for these
-functions on DuckDB and Postgres. `mb check --e2e` detects them by building
-`examples/ecommerce`, including installed templates, on both warehouses. A
-DuckDB-only function will fail the Postgres build.
+functions.
 
 Write `at time zone`, `bool_and`, `bool_or` and `double precision` through
-the template macros above. They dispatch to the adapter and keep the
-existing forms on DuckDB and Postgres. The optional `indent` on
-`days_range` keeps the compiled layout of existing models. Mart contracts
-use type anchors in `marts.yml`. BigQuery timestamps are `datetime`,
-because staging makes UTC values without a time zone. BigQuery and
-Snowflake remain in early access until their real-account end-to-end runs
-pass.
+the template macros above. They dispatch to the adapter. The optional `indent`
+on `days_range` keeps the compiled layout of existing models. Mart contracts
+use type anchors in `marts.yml`.
 
 ### Dialects
 
-`dbt_dialect` compiles a project's models and tests with its warehouse
-adapter. It checks the compiled SQL with sqlglot and the vendor's function
-list. It refuses unsupported functions, unsupported syntax and semantic
-table names outside `marts.<model_name>`. A refusal names the file and a
-portable macro when one exists. The check covers the early access BigQuery
-and Snowflake warehouses. DuckDB and Postgres keep their existing checks.
+A project builds in DuckDB, so models compile on DuckDB and keep their full
+rule configuration.
 
 Write `table_name: 'marts.<model_name>'` in semantic models. The catalog
 still reads the old `'"marts"."<model_name>"'` spelling for existing
-projects, but `dbt_dialect` refuses it for the early access warehouses. Change
-the spelling before switching warehouse, and keep the model name unchanged.
+projects.
 
 SQLFluff lints the SQL dbt compiled, with SQLFluff's raw templater, and
-findings name the source file with compiled SQL line numbers. DuckDB and
-Postgres projects compile on DuckDB and keep their full rule configuration.
-For the early access warehouses, dbt compiles offline with the warehouse's
-adapter, a stand-in profile, no introspection and no relation cache. There
-layout (`LT*`), capitalization (`CP*`) and Jinja spacing (`JJ01`) are
-disabled, because they describe source files. All six configured aliasing,
-ambiguity, comparison and qualification rules still run.
+findings name the source file with compiled SQL line numbers.
 
 A lint run has one end: the check deadline less 60 seconds or half the
 deadline, if that is smaller, counted from when the run starts (1,740
@@ -534,21 +518,12 @@ seconds by default, from `MB_CHECK_DEADLINE_SECONDS`). The check runner
 started its own deadline before the lint run, so the run's end comes first
 and the lint module ends its dbt child before the runner gives up. Every
 child, including dependency installation and compilation, gets the time left
-to that end. A child that would start with no time left does not start. On
-the early access warehouses, BigQuery and Snowflake, each child is also bounded
-at 60 seconds, because an offline compile that reaches for a warehouse must
-fail fast. A DuckDB child has no bound of its own. `--timeout-seconds` on
+to that end. A child that would start with no time left does not start.
+A DuckDB child has no bound of its own. `--timeout-seconds` on
 the lint module replaces the per-child bound on any dialect. A child that
 runs out of time is ended with its process group and refused with
 `dbt_child_timeout`, the child name and the bound that applied to it in
-seconds. The lint module accepts `--json`. The dialect module bounds each
-dbt child at the same 60 seconds, and its `--timeout-seconds` replaces that
-bound too.
-
-Known limit: `dbt_catalog` and `dbt_project_evaluator` still build on
-DuckDB. A project's model using a warehouse-only function fails those
-builds. Turn off those two check names with `checks.off` in `stack.yml`
-when needed.
+seconds. The lint module accepts `--json`.
 
 ## Tests
 
@@ -984,7 +959,7 @@ rather than the entire project:
   `dbt list --select "fct_inventory_base__stock_receipts+" --output name`.
 - Use `--full-refresh` only at a person's request.
 - Invoke dbt with `uv run`. For the template,
-  `scripts/dev_build.sh --warehouse duckdb "<selector>"` runs the complete
+  `scripts/dev_build.sh "<selector>"` runs the complete
   sample-data loop.
 
 ## Proving an incremental model
@@ -1015,14 +990,13 @@ Until step 5 agrees, the model stays a `table`.
 | Concern | Enforcement | Command |
 |---|---|---|
 | layout | `shandy-sqlfmt==0.32.0`, lowercase and 88-character lines; root `pyproject.toml` config | `mb fmt` applies formatting; `mb check` verifies it |
-| SQL conventions | `sqlfluff==4.4.0`, using the warehouse dialect and root `.sqlfluff`; rules cover aliases, ambiguous joins, qualified references and `!=`, leaving layout to sqlfmt | `mb check` |
+| SQL conventions | `sqlfluff==4.4.0`, using the DuckDB dialect and root `.sqlfluff`; rules cover aliases, ambiguous joins, qualified references and `!=`, leaving layout to sqlfmt | `mb check` |
 | names, layers, documentation and test coverage | `dbt-project-evaluator` 1.4.1, the last evaluator release supporting dbt-core 1.x | `mb check` |
 | package directories | our manifest check matches `models/<package>/<layer>/` to the model's layer prefix and package name | `mb check` |
 | column naming | our `catalog.json` check | `mb check` |
 | unit-test coverage or `no_logic` | our check | `mb check` |
 | contracts | dbt enforcement, with our `catalog.json` check where needed | `mb check` |
-| warehouse dialect for BigQuery and Snowflake | `dbt_dialect` compiles with the adapter and checks functions, syntax and semantic table names with sqlglot and the vendor's function list | `mb check` |
-| DuckDB-specific template functions | build `examples/ecommerce` using both `duckdb` and `postgres` | `mb check --e2e` |
+| DuckDB-specific template functions | the portable SQL tests of the templates | the core's tests |
 
 Exclude the evaluator's `fct_model_directories` model and its test from the
 build. That rule expects staging at `models/staging/<source>/`. Our package

@@ -283,11 +283,9 @@ def assert_bounded_subprocesses(source: str, *, allow_calls: bool = True) -> Non
             "run_anfra",
             "build_anfra_image",
         },
-        "metrics_book.project": {"WarehouseConfig"},
-        "metrics_book_runner.warehouses": {"load_warehouse"},
-        "metrics_book_runner.warehouses.run_schemas": {
-            "write_credentialed_data_source"
-        },
+        # Both read the core's own yml files; neither starts a process.
+        "metrics_book.project.warehouse_traits": {"warehouse_traits"},
+        "metrics_book.secrets.manifest": {"read_entries"},
     }
     reviewed_attributes = {
         "subprocess": names
@@ -655,9 +653,9 @@ def test_timeout_guard_refuses_indirection_and_unbounded_apis(bypass: str) -> No
         "import multiprocessing as mp",
         "import importlib",
         "__import__('subprocess')",
-        "import warehouse_gateway_support",
-        "from warehouse_gateway_support import docker",
-        "from stack.tests import warehouse_gateway_support",
+        "import dind_support",
+        "from dind_support import docker",
+        "from stack.tests import dind_support",
     ],
 )
 def test_security_file_guard_refuses_other_process_helpers(bypass: str) -> None:
@@ -721,10 +719,10 @@ def test_timeout_guard_refuses_named_none_on_popen(method: str) -> None:
         "import ctypes",
         "from . import anfra_render_support",
         "from .anfra_render_support import run_process_group",
-        "import sys; sys.modules['warehouse_gateway_support']",
-        "import sys as system; system.modules['warehouse_gateway_support']",
+        "import sys; sys.modules['dind_support']",
+        "import sys as system; system.modules['dind_support']",
         "os.__dict__['system']('x')",
-        "from anfra_render_support import warehouse_gateway_support",
+        "from anfra_render_support import dind_support",
         "from anfra_render_support import importlib",
         "from anfra_render_support import subprocess as s; s.run(['x'])",
         "from anfra_render_support import os as o; o.system('x')",

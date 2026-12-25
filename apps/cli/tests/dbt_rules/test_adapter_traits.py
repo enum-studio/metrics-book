@@ -19,7 +19,7 @@ def traits_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pat
 
 def test_only_duckdb_builds_marts_into_the_lake() -> None:
     assert module.lake_marts("duckdb")
-    for adapter in ("postgres", "bigquery", "snowflake", "future", None, 1):
+    for adapter in ("bigquery", "snowflake", "future", None, 1):
         assert not module.lake_marts(adapter)
 
 

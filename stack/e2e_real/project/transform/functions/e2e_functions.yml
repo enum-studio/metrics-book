@@ -1,0 +1,5 @@
+functions:
+  - name: e2e_merged_events
+    config:
+      enabled: "{{ target.type == 'bigquery' }}"
+    returns: { data_type: int64 }

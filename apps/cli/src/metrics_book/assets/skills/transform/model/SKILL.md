@@ -33,14 +33,14 @@ Read the project's AGENTS.md, [modeling](.metrics_book/standards/modeling.md),
 6. Add enforced column contracts and unique and not-null key tests for marts.
    Test intermediate and mart logic with dbt unit tests; use the no-logic tag
    only for a model that just selects and renames. Keep money decimal and
-   unrounded. Use SQL that both DuckDB and Postgres run.
+   unrounded. Use SQL that DuckDB runs.
 7. On a large fact, keep only the columns a metric, dimension, test or row
    rule reads, and filter on bare columns, never a function of one. The
    [performance](.metrics_book/standards/performance.md) standard's Builds
    section says how to find a build's cost.
 
 Use `mb check --all` to build and run the column rules. In a core checkout,
-`mb check --e2e` builds the template and runs both warehouses. The pinned
+`mb check --e2e` builds the template. The pinned
 `running-dbt-commands` skill covers selected dbt runs. Run `mb check` in the
 project before completing. A change to closed-period numbers names affected
 metrics in `expected_changes` for review. Definitions change in git.

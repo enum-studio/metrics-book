@@ -12,7 +12,7 @@ What each project does here, and its licence, is on [Built on open source](/docs
 - **An agent can change it safely.** The definition is a file in git that an agent can read, change and test, and a person can review in a pull request.
 - **It runs on one server.** It sits beside the rest of the stack, with no cluster or extra platform to operate.
 - **It is open source, or we say where it is not.** One part is not: anfra's compiler and query runner.
-- **It fits the rest.** The warehouse is a choice, so dlt, dbt and anfra must all support it. Every data request goes through one service layer that asks Cerbos first.
+- **It fits the rest.** DuckDB serves, so dlt, dbt and anfra must all support it. Every data request goes through one service layer that asks Cerbos first.
 
 ## Loading: dlt
 
@@ -54,7 +54,7 @@ dbt Core is the transformation tool agents are best equipped for, and the one th
 
 SQLMesh is in several ways the better-engineered tool. Its plans show a change's impact before it runs, its virtual data environments never build a table twice, it has column-level lineage, and it reads dbt projects. Those solve problems dbt users work around. It is built on sqlglot, the SQL parser by Toby Mao that our column lineage uses too, and we owe both a lot.
 
-We stay with dbt because the pieces above exist, are proven on both our warehouses and are what agents get official help with.
+We stay with dbt because the pieces above exist, are proven here and are what agents get official help with.
 
 dbt Labs and Fivetran completed their merger on 1 June 2026, and Fivetran gave SQLMesh to the Linux Foundation in March 2026. We stay on dbt Core 1.12, not 2.0, until 2.0 can run the stack. If we move, we move to the build made only of Apache-2.0 source, never the proprietary Fusion build. The reasons are in the [dbt version decision](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dbt_version.md).
 
@@ -66,18 +66,18 @@ Sources, read 3 December 2026:
 
 ## The warehouse: DuckDB
 
-DuckDB is the best default warehouse for one server, because there is no warehouse server at all.
+DuckDB is the best warehouse for one server, because there is no warehouse server at all.
 
 | Tool | Licence | What an agent edits | Where it wins | How it runs |
 | --- | --- | --- | --- | --- |
 | **DuckDB** | MIT | One line in `stack.yml` | No server, Parquet in and out | In process |
 | ClickHouse | Apache-2.0 | Server settings | Big data, many queries at once | Database server |
-| Postgres | PostgreSQL | One line in `stack.yml` | Transactions, already running | Database server |
+| Postgres | PostgreSQL | SQL and server settings | Transactions, already running | Database server |
 | DataFusion, Polars | Apache-2.0, MIT | Code | Engines to build on | Engines in your code |
 
 **Why DuckDB.** On one server, the best warehouse is the one that adds nothing to run. DuckDB is a library inside the processes that use it, with no server to install, update or secure, and no credential for anfra to hold. dbt writes marts into DuckLake, DuckDB's table format of Parquet files and a catalog, so a large fact refreshes only the days that changed. anfra serves a run only after its tests pass, so a run whose tests fail is never served.
 
-Postgres wins on transactions, and it is already in the stack as the app database. It is supported as a warehouse, not just possible: every warehouse end-to-end test passes on both, so moving off DuckDB is a setting.
+Postgres wins on transactions, and it is already in the stack as the app database. It does not serve marts: DuckDB does, so one engine answers every question. For data that one server cannot transform, [BigQuery can build](/docs/guides/cloud-warehouse/), and DuckDB still answers.
 
 ClickHouse is the better choice when many people and agents query billions of rows at once, and dlt, dbt and anfra all support it. chDB even runs its engine in process. It is also a server to run and tune, which one small server does not need.
 
@@ -88,7 +88,7 @@ Sources, read 3 December 2026:
 - Holistics: anfra's [data-source types](https://github.com/holistics/anfra-skills/blob/main/plugins/anfra/skills/anfra-setup-repo/references/data-sources.md), where `duckdb` needs only a path and neither DataFusion nor Polars is listed.
 - ClickHouse: [LICENSE](https://github.com/ClickHouse/ClickHouse/blob/master/LICENSE) and [chDB](https://github.com/chdb-io/chdb).
 - Apache DataFusion: [repository](https://github.com/apache/datafusion). Polars: [repository](https://github.com/pola-rs/polars).
-- Metrics Book: [The warehouse is a choice](/docs/deploy/warehouses/) and [What it costs](/docs/cost/).
+- Metrics Book: [Warehouses](/docs/deploy/warehouses/) and [What it costs](/docs/cost/).
 
 ## The semantic layer: anfra
 

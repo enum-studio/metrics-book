@@ -309,7 +309,6 @@ def sync_credentials(
     from metrics_book_runner.context import (
         SYNC_ACCESS_NAMES,
         SYNC_MASKING_NAMES,
-        SYNC_READER_NAMES,
     )
 
     public = frozenset(SYNC_PUBLIC_NAMES)
@@ -325,13 +324,7 @@ def sync_credentials(
         additional = SYNC_WORKER_CREDENTIAL_NAMES
         public = (PUBLIC | SYNC | MONITORING | {"MB_LANE"}) - additional
     credentials = {k: v for k, v in values.items() if k not in public}
-    other = (
-        credentials.keys()
-        - SYNC_ACCESS_NAMES
-        - SYNC_READER_NAMES
-        - SYNC_MASKING_NAMES
-        - additional
-    )
+    other = credentials.keys() - SYNC_ACCESS_NAMES - SYNC_MASKING_NAMES - additional
     if notification:
         if (
             worker

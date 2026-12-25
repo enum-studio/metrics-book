@@ -5,12 +5,12 @@ import json
 from pathlib import Path
 
 import duckdb
-import psycopg
 import pytest
 from warehouses_support import orders_manifest
 
-from metrics_book_runner.warehouses import ServingRefusalError, WarehouseError, ddl
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
+from metrics_book_runner.artifacts import ArtifactError
+from metrics_book_runner.warehouses import WarehouseError, ddl
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 HOSTILE_NAMES = [
     'fct_orders"',
@@ -148,34 +148,63 @@ def test_allow_only_directory_shuts_out_every_other_file(tmp_path: Path) -> None
         "\u017fTRING",
     ],
 )
-def test_postgres_refuses_a_type_that_only_lowercases_to_ascii(
-    postgres_warehouse: PostgresWarehouse,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    kind: str,
-) -> None:
+def test_a_type_that_only_lowercases_to_ascii_is_refused(kind: str) -> None:
     """A Kelvin sign lowercases to k, so a guard on the lowercased text would
     pass a value whose original case is the one written into the view."""
-    assert postgres_warehouse.url is not None
-    guarded: list[str] = []
-    guard = ddl.column_type
+    with (
+        duckdb.connect() as connection,
+        pytest.raises(WarehouseError, match="is not a column type"),
+    ):
+        ddl.create_empty_view(connection, "main", "empty", [("a", kind)])
 
-    def spy(text: str) -> str:
-        guarded.append(text)
-        return guard(text)
 
-    monkeypatch.setattr(ddl, "column_type", spy)
+MISSING = "the key is left out"
+HOSTILE_CONTRACTS: list[object] = [
+    MISSING,
+    None,
+    7,
+    [],
+    {},
+    "",
+    "x; select 1",
+    "x'",
+    "x --",
+    "x\x00",
+    "text) as order_id where false; create table public.pwned (a integer); --",
+    "X) AS x WHERE false; CREATE TABLE public.pwned(a int); --",
+    "text/*x*/",
+    "text --x\n",
+    "text);select 1;--",
+    "text'quote",
+    'text"quote',
+    "text\nselect 1",
+    "text[]; select 1",
+    "text(1))",
+    "pg_catalog.text",
+    "text/*",
+    "x$",
+]
+
+
+@pytest.mark.parametrize("field", ["data_type", "alias", "name"])
+@pytest.mark.parametrize("hostile", [*HOSTILE_CONTRACTS, "nosuchtype"])
+def test_a_startup_contract_cannot_inject_and_writes_no_catalog(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, field: str, hostile: object
+) -> None:
     manifest = orders_manifest(tmp_path / "manifest.json")
     data = json.loads(manifest.read_text())
-    data["nodes"]["model.acme.fct_orders"]["columns"]["order_id"]["data_type"] = kind
+    node = data["nodes"]["model.acme.fct_orders"]
+    if hostile == "nosuchtype" and field != "data_type":
+        # An ordinary identifier is valid; this case tests its malformed shape.
+        hostile = "x y"
+    holder = node if field == "alias" else node["columns"]["order_id"]
+    if hostile == MISSING:
+        del holder[field]
+    else:
+        holder[field] = hostile
     manifest.write_text(json.dumps(data))
-    with pytest.raises(ServingRefusalError) as refused:
-        postgres_warehouse.create_unpublished_views(manifest)
-    refusal = json.loads(str(refused.value))
-    assert refusal["code"] == "serving_contract_invalid"
-    # The guard saw the text that would be written, not a lowercased copy.
-    assert guarded == [kind]
-    with psycopg.connect(postgres_warehouse.url) as connection:
-        assert connection.execute(
-            "select to_regclass('marts.fct_orders')"
-        ).fetchone() == (None,)
+    config = duckdb_warehouse.anfra_config
+    with pytest.raises((WarehouseError, ArtifactError)):
+        duckdb_warehouse.prepare_serving(manifest, config)
+    assert not list(config.glob("*.duckdb"))
+    assert not (config / "data_sources.yml").exists()

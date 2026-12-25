@@ -140,8 +140,6 @@ Stops being right when the client needs releases of its own between stack releas
 
 **Build images on native amd64 and arm64 runners and merge by digest.** This avoids building under QEMU.
 
-**Run the native arm64 relay cases on an arm64 host before each release.** No automated check asserts the arm64 relay's 16-tunnel memory cap: the release checks and the test VM are amd64, where that case runs emulated and asserts only no OOM kill. Run `stack/tests/warehouse_gateway_network_security_test.py::test_real_main_and_relay_isolate_every_transport[arm64]` and `stack/tests/warehouse_relay_security_test.py::test_relay_health_and_full_child_cap[arm64]` on an arm64 host before each release, and whenever the relay image, command or limits change. Record the SHA and the measured peak in the release pull request or notes.
-
 Stops being right when `ubuntu-24.04-arm` runners are not available to the repository.
 
 ## Format migrations
@@ -218,7 +216,7 @@ incomplete pairs before writing. Only restore receives the private identity.
 Provisioning rewrites its generated override. Operator-added mappings go in
 the second names-only `/etc/metrics-book/<project>.local.override.yml`, loaded
 last and never rewritten by provisioning. Dokploy keeps both in persistent
-File Mounts under `../files/`. The 11 bootstrap password names declared for
+File Mounts under `../files/`. The seven bootstrap password names declared for
 `postgres` reach that service alone; clients receive only their own logins and
 declared secrets. A host file supplies interpolation, never a shared service
 `env_file`.

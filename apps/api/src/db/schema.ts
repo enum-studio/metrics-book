@@ -377,6 +377,21 @@ export const jobRequest = pgTable(
 );
 
 /**
+ * Which stack this app database belongs to. Migration 0158 makes the one row and
+ * nothing changes it, so a restored copy keeps the id. The run datasets of a
+ * cloud warehouse carry it as a label, and jobs_rw, which only reads it, drops
+ * and copies from no dataset with another.
+ */
+export const installation = pgTable(
+  "installation",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    id: uuid("id").notNull().defaultRandom(),
+  },
+  (table) => [check("installation_singleton_check", sql`${table.singleton}`)],
+);
+
+/**
  * How many chains people may start by hand in one UTC day. The build worker
  * works it out from stack.yml and writes the one row when it starts; api_rw
  * only reads it, and request_chain refuses without it.
@@ -4070,9 +4085,6 @@ export const deliveryConfiguration = pgTable(
   ],
 );
 
-const POLICY_WAREHOUSES = resourceWarehouses.filter(
-  (warehouse) => warehouseResourceMetadata(warehouse).policy_supported,
-);
 const METERED_WAREHOUSES = resourceWarehouses.filter(warehouseIsMetered);
 
 // CHECK definitions need escaped literals from the shipped descriptor.
@@ -4081,12 +4093,12 @@ const warehouseLiterals = (warehouses: readonly string[]) =>
     warehouses.map((warehouse) => sql`${warehouse}`.inlineParams()),
     sql`,`,
   );
-const policyWarehouseLiterals = warehouseLiterals(POLICY_WAREHOUSES);
+const policyWarehouseLiterals = warehouseLiterals(resourceWarehouses);
 const meteredWarehouseLiterals = warehouseLiterals(METERED_WAREHOUSES);
 
 function warehouseProfileTimeoutLimit(warehouseColumn: AnyPgColumn): SQL {
   const maximum = resourceLimits.profile_timeout_seconds.max;
-  const overrides = POLICY_WAREHOUSES.flatMap((warehouse) => {
+  const overrides = resourceWarehouses.flatMap((warehouse) => {
     const limit =
       warehouseResourceMetadata(warehouse).profile_timeout_max_seconds;
     return limit === null
