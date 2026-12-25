@@ -13,6 +13,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - **The starter app says when an order was not sent**, that the draft is saved and where to read why.
 - **The step that confirms an app's action writes 245 DKK and 22 Jan 2027**, where it wrote 245 and 2027-01-22. The unit is the one the action's file names.
 - **Alerts no longer says that there is nothing yet** below a list of what waits for you.
+- **The api gets two minutes to start** before it counts as unhealthy, up from 30 seconds, so a slow machine or a long migration no longer ends a deploy that would have worked. A project that keeps its own copy of `compose.yml` gets this only by taking the value over: set `start_period: 120s` in the `healthcheck` of `api`.
 
 ## 0.6.0 (2026-12-25)
 
