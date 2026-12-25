@@ -60,7 +60,7 @@ Size the stack from the deployment server, into a third file of `../files/`. On 
 mb sizing apply --to ../files/mb.sizing.env --env-file .env --project-name <app> --json
 ```
 
-It reads the server's memory and CPUs from `docker info`, every container outside `<app>`, the platform's own included, and the warehouse from the checkout's `stack.yml`. It keeps a reserve for the OS and Docker, and gives jobs, anfra and Postgres what the other services leave, never less than they need on an 8 GiB server; on a `postgres` warehouse Postgres gets the build's share.
+It reads the server's memory and CPUs from `docker info` and every container outside `<app>`, the platform's own included. It keeps a reserve for the OS and Docker, and gives jobs, anfra and Postgres what the other services leave, never less than they need on an 8 GiB server.
 The file holds no secret, and the command refuses to write over a file it did not write.
 Run it again after each upgrade and after resizing the server, then redeploy.
 Settings in the Environment tab change it: `MB_STACK_MEMORY` and `MB_STACK_CPUS` for the whole stack (`24g`, `50%`), `MB_STACK_CPU_MODE`, and the pins `MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS`, `MB_API_MEMORY`, `MB_API_CPUS`, `MB_POSTGRES_MEMORY`, `MB_POSTGRES_CPUS` and `MB_CERBOS_CPUS`. `mb sizing show --env-file .env --json` checks them before you redeploy. The API defaults to a quarter of the budget's cores, from 1 to 4, and to a sixteenth of the memory budget, up to 2 GiB; with more memory it runs more warehouse queries at once. Postgres and Cerbos get a quarter of the budget's cores, up to 4 and 2.
@@ -88,7 +88,7 @@ Set sign-in provider settings on api as described in shared preparation.
 `APP_ORIGINS` and `CONNECTION_ORIGINS` give this deployment its own origins for the apps and connections of the project, such as staging ones. Unset, the files' origins are used. Set each on both `api` and `jobs` with the same value. Once set, `CONNECTION_ORIGINS` names every connection, and a staging deployment holds its own secrets, since a signed token keeps its audience.
 In [Dokploy's Domains tab](https://docs.dokploy.com/docs/core/docker-compose/domains), choose api, port 3000.
 Dokploy adds Traefik labels and attaches api to `dokploy-network`; inspect Preview Compose before deploying.
-Keep app, query, data and warehouse internal; do not attach other services to that proxy network.
+Keep app, query and data internal; do not attach other services to that proxy network.
 Set `TRUSTED_PROXIES` to Traefik's actual peer address on that network, never every address.
 For Coolify, attach Traefik to api's edge network and verify the actual peer before setting proxy trust.
 To scrape Dokploy's Traefik, also attach it to the `monitoring` network and use `dokploy-traefik` in `TRAEFIK_METRICS_URL`.
@@ -116,23 +116,3 @@ Only the env and sops custom deploy command selects `--profile restarts_only` be
 Arrange [off-machine encrypted backups](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/backup-offsite.md).
 Follow [read-only verification](/docs/deploy/#changes-after-the-first-deployment): baseline before merge, verify after deploy, `--first-deploy` the first time.
 A person creates `agent_readonly`; the agent holds only its key.
-
-## Early access cloud warehouse overlay
-
-Both cloud warehouses remain in early access, not yet supported. A relay separates anfra from the gateway
-on two internal networks, with no shared network between anfra and the gateway.
-No special kernel ABI is required. The relay stays under a 64 MiB cap; measured
-peaks and platform requirements are in [VM requirements](/docs/deploy/vm/#early-access-cloud-warehouses).
-
-Dokploy's [compose builder](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/utils/builders/compose.ts)
-supplies -f by default, which overrides COMPOSE_FILE. This was read in its source,
-not tested as a Dokploy deployment. Add `compose.warehouse_gateway.yml` right after
-`compose.yml` in the custom command from step 4:
-
-```bash
-docker compose -p <app> --env-file .env --env-file ../files/mb.sizing.env -f compose.yml -f compose.warehouse_gateway.yml -f ../files/mb.override.yml -f ../files/mb.local.override.yml up -d --remove-orphans
-```
-
-For Coolify, ensure its resolved command also includes both files. A deployment
-with only the base file fails closed for cloud queries because anfra has no route
-out. DuckDB and Postgres continue using the base file alone.

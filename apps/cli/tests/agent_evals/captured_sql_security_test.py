@@ -350,7 +350,7 @@ def test_captured_lint_follows_what_dbt_runs(
         "conventions_changed",
         "generated_removed",
         "lock_changed",
-        "postgres",
+        "bigquery",
         "unreadable",
         "unchanged",
     ],
@@ -358,8 +358,11 @@ def test_captured_lint_follows_what_dbt_runs(
 def test_captured_lint_configuration_is_the_seed(tmp_path: Path, change: str) -> None:
     import shutil
 
+    import yaml
+
     from metrics_book.agent_evals.grading import lint_dialect
     from metrics_book.conventions import GENERATED
+    from metrics_book.project import parse_yaml
 
     seed = lint_project(tmp_path / "seed")
     (seed / "conventions.yml").write_text("format: 1\n")
@@ -374,7 +377,7 @@ def test_captured_lint_configuration_is_the_seed(tmp_path: Path, change: str) ->
         "conventions_changed": "eval_lint_config_changed: restore conventions.yml",
         "generated_removed": f"eval_lint_config_changed: restore {GENERATED}",
         "lock_changed": "eval_lint_config_changed: restore templates.lock.yml",
-        "postgres": "eval_warehouse_unsupported: postgres",
+        "bigquery": "eval_warehouse_unsupported: bigquery",
         "unreadable": "eval_warehouse_unreadable: ",
     }.get(change)
     if change == "conventions_added":
@@ -385,9 +388,18 @@ def test_captured_lint_configuration_is_the_seed(tmp_path: Path, change: str) ->
         (tree / GENERATED).unlink()
     elif change == "lock_changed":
         (tree / "templates.lock.yml").write_text("templates: {probe: {}}\n")
-    elif change == "postgres":
-        stack.write_text(stack.read_text().replace("type: duckdb", "type: postgres"))
-        assert "type: postgres" in stack.read_text()
+    elif change == "bigquery":
+        document = parse_yaml("stack.yml", stack.read_text())
+        document["warehouse"] = {
+            "type": "bigquery",
+            "settings": {
+                "project": "sample",
+                "location": "EU",
+                "max_bytes_billed_per_query": 1,
+                "max_chain_runs_per_day": 1440,
+            },
+        }
+        stack.write_text(yaml.safe_dump(document))
     elif change == "unreadable":
         stack.write_text("warehouse: [\n")
     if refusal is None:

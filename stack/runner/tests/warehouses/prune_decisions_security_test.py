@@ -58,10 +58,10 @@ def exclusions(dialect: str, **evidence: object) -> set[tuple[str, str]]:
     return set(plan.exclusions)
 
 
-@pytest.mark.parametrize("dialect", ["duckdb", "postgres"])
+@pytest.mark.parametrize("dialect", ["duckdb", "bigquery"])
 @pytest.mark.parametrize("form", sorted(NAME_FORMS))
 def test_every_reference_form(dialect: str, form: str) -> None:
-    text = form_text(form, dialect)
+    text = form_text(form)
     node = {"unique_id": "model.project.live", "raw_code": text}
     if form == "compiled_only":
         node["compiled_code"] = "select * from staging.person_old"
@@ -74,7 +74,7 @@ def test_every_reference_form(dialect: str, form: str) -> None:
         }
 
 
-@pytest.mark.parametrize("dialect", ["duckdb", "postgres"])
+@pytest.mark.parametrize("dialect", ["duckdb", "bigquery"])
 @pytest.mark.parametrize(
     "text, matches",
     [
@@ -95,9 +95,9 @@ def test_boundaries(dialect: str, text: str, matches: bool) -> None:
     )
 
 
-@pytest.mark.parametrize("dialect", ["duckdb", "postgres"])
+@pytest.mark.parametrize("dialect", ["duckdb", "bigquery"])
 def test_macros_and_nested_metadata(dialect: str) -> None:
-    other = "dbt_postgres" if dialect == "duckdb" else "dbt_duckdb"
+    other = "dbt_bigquery" if dialect == "duckdb" else "dbt_duckdb"
     packages = ("dbt", "dbt_" + dialect, "project", other)
     macros = {
         package: {"package_name": package, "macro_sql": "PERSON_OLD"}
@@ -113,7 +113,7 @@ def test_macros_and_nested_metadata(dialect: str) -> None:
     }
 
 
-@pytest.mark.parametrize("dialect", ["duckdb", "postgres"])
+@pytest.mark.parametrize("dialect", ["duckdb", "bigquery"])
 def test_project_evidence(dialect: str, tmp_path: Path) -> None:
     transform = tmp_path / "transform"
     transform.mkdir()
@@ -175,7 +175,7 @@ def test_project_evidence(dialect: str, tmp_path: Path) -> None:
                 path.unlink()
 
 
-@pytest.mark.parametrize("dialect", ["duckdb", "postgres"])
+@pytest.mark.parametrize("dialect", ["duckdb", "bigquery"])
 @pytest.mark.parametrize(
     "published, expected",
     [

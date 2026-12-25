@@ -14,11 +14,10 @@ from metrics_book.output import codes
 from metrics_book.sizing import Host, Neighbour, size
 
 GIB = 1024
-FIXED = 1952
+FIXED = 1824
 # The api takes a sixteenth of the budget, at most 2 GiB, before jobs, anfra and
-# Postgres split the rest. Where builds run elsewhere anfra takes a quarter of
-# what Postgres's floor leaves, as beside the old fixed 1 GiB Postgres, Postgres
-# a sixteenth of the budget, at most 16 GiB, and jobs the rest.
+# Postgres split the rest: anfra takes a quarter of what Postgres's floor leaves,
+# Postgres a sixteenth of the budget, at most 16 GiB, and jobs the rest.
 API_800 = 2048
 POSTGRES_800 = 16 * GIB
 POSTGRES_FLOOR = 1024
@@ -37,7 +36,7 @@ def test_the_fixed_services_are_every_limit_but_jobs_anfra_postgres_and_the_api(
         # The 8 GiB host keeps the floors; 2 cores share, jobs leaves one free.
         (Host(7900, 2, "t"), (2560, 1, sizing.CLAMPED), (2048, 2, sizing.CLAMPED)),
         # A 32 GB VM with 8 cores: share mode gives jobs and anfra every core.
-        (Host(32100, 8, "t"), (18073, 8, sizing.DEFAULT), (6309, 8, sizing.DEFAULT)),
+        (Host(32100, 8, "t"), (18169, 8, sizing.DEFAULT), (6341, 8, sizing.DEFAULT)),
         # An 800 GB box.
         (
             Host(800 * GIB, 96, "t"),
@@ -527,11 +526,8 @@ def test_a_shared_sixteen_core_host_serves_with_half_the_cores() -> None:
     assert found["MB_HOST_CERBOS_CPUS"] == "2"
 
 
-@pytest.mark.parametrize("warehouse", [None, "duckdb", "postgres"])
-def test_the_smallest_host_keeps_postgres_its_old_limit_on_any_warehouse(
-    warehouse: str | None,
-) -> None:
-    found = size(Host(7900, 2, "t"), warehouse=warehouse).variables()
+def test_the_smallest_host_keeps_postgres_its_floor() -> None:
+    found = size(Host(7900, 2, "t")).variables()
     assert (
         found["MB_HOST_JOBS_MEMORY"],
         found["MB_HOST_ANFRA_MEMORY"],
@@ -544,45 +540,22 @@ def test_the_smallest_host_keeps_postgres_its_old_limit_on_any_warehouse(
     ("host", "postgres"),
     [(Host(32100, 8, "t"), 30094 // 16), (Host(800 * GIB, 96, "t"), 16 * GIB)],
 )
-def test_beside_another_warehouse_postgres_takes_a_sixteenth_up_to_16_gib(
-    host: Host, postgres: int
-) -> None:
-    for warehouse in (None, "duckdb", "bigquery"):
-        sized = size(host, warehouse=warehouse)
-        assert sized.services["postgres"]["memory_mib"].value == postgres
-        assert sized.variables()["MB_HOST_POSTGRES_MEMORY"] == f"{postgres}m"
-
-
-@pytest.mark.parametrize("host", [Host(32100, 8, "t"), Host(800 * GIB, 96, "t")])
-def test_on_a_postgres_warehouse_postgres_takes_the_build_share(host: Host) -> None:
-    """Every build and query runs in Postgres there: anfra and jobs each get an
-    eighth, Postgres the rest."""
-    sized = size(host, warehouse="postgres")
-    budget = int(sized.budget_memory.value)
-    api = int(sized.services["api"]["memory_mib"].value)
-    free = budget - FIXED - api
-    memory = {
-        name: int(values["memory_mib"].value)
-        for name, values in sized.services.items()
-        if "memory_mib" in values
-    }
-    assert memory["jobs"] == memory["anfra"] == free // 8
-    assert memory["postgres"] == free - 2 * (free // 8)
-    assert sum(memory.values()) + FIXED == budget
-    assert "Postgres" in sized.services["postgres"]["memory_mib"].rule
-    assert sized.document()["warehouse"]["value"] == "postgres"
+def test_postgres_takes_a_sixteenth_up_to_16_gib(host: Host, postgres: int) -> None:
+    sized = size(host)
+    assert sized.services["postgres"]["memory_mib"].value == postgres
+    assert sized.variables()["MB_HOST_POSTGRES_MEMORY"] == f"{postgres}m"
 
 
 def test_a_postgres_pin_wins_and_must_fit_the_budget() -> None:
     host = Host(32 * GIB, 8, "t")
-    pinned = size(host, {"MB_POSTGRES_MEMORY": "8g"}, warehouse="postgres")
+    pinned = size(host, {"MB_POSTGRES_MEMORY": "8g"})
     postgres = pinned.services["postgres"]["memory_mib"]
     assert (postgres.value, postgres.source) == (8 * GIB, sizing.OVERRIDE)
     found = pinned.variables()
     assert found["MB_HOST_POSTGRES_MEMORY"] == "8192m"
     # Its settings follow the pin.
     assert found["MB_HOST_POSTGRES_SHARED_BUFFERS"] == "2048MB"
-    # With Postgres pinned, jobs takes what anfra's eighth leaves.
+    # With Postgres pinned, jobs takes what anfra's quarter leaves.
     assert pinned.services["jobs"]["memory_mib"].value > 8 * GIB
     with pytest.raises(sizing.SizingError) as refused:
         size(host, {"MB_POSTGRES_MEMORY": "40g"})
@@ -594,18 +567,15 @@ def test_a_postgres_pin_wins_and_must_fit_the_budget() -> None:
         size(host, {"MB_POSTGRES_MEMORY": "512m"})
 
 
-@pytest.mark.parametrize("warehouse", [None, "postgres"])
 @pytest.mark.parametrize(
     "pin", ["MB_JOBS_MEMORY", "MB_ANFRA_MEMORY", "MB_API_MEMORY", "MB_POSTGRES_MEMORY"]
 )
-def test_the_largest_pin_a_refusal_suggests_fits_the_budget(
-    pin: str, warehouse: str | None
-) -> None:
+def test_the_largest_pin_a_refusal_suggests_fits_the_budget(pin: str) -> None:
     host = Host(64 * GIB, 16, "t")
     with pytest.raises(sizing.SizingError) as refused:
-        size(host, {pin: "200g"}, warehouse=warehouse)
+        size(host, {pin: "200g"})
     name, value = refused.value.suggestion.split("=")
-    sized = size(host, {name: value}, warehouse=warehouse)
+    sized = size(host, {name: value})
     limits = [
         int(service["memory_mib"].value)
         for service in sized.services.values()
@@ -619,7 +589,7 @@ def test_the_largest_pin_a_refusal_suggests_fits_the_budget(
     [
         # The 1 GiB floor: work_mem stays at Postgres's own 4 MB.
         (1024, ("256m", "256MB", "768MB", "64MB", "4MB")),
-        # 19,698 MiB, a 32 GiB host's postgres warehouse: 14,774 MiB over
+        # 19,698 MiB, a pinned limit: 14,774 MiB over
         # 300 connections' worth, 2 workers and 2 is 12 MB.
         (19698, ("4924m", "4924MB", "14773MB", "1231MB", "12MB")),
         # Large: maintenance_work_mem stops at 2 GiB.
@@ -636,34 +606,3 @@ def test_postgres_settings_follow_its_limit(
     assert f"{int(found['effective_cache_size_mib'].value)}MB" == cache
     assert f"{int(found['maintenance_work_mem_mib'].value)}MB" == maintenance
     assert f"{int(found['work_mem_mib'].value)}MB" == work
-
-
-def test_sizing_reads_the_warehouse_from_the_projects_stack_yml(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("PROJECT_ROOT", raising=False)
-    monkeypatch.chdir(tmp_path)
-    flags = ("sizing", "show", "--host-memory", "32g", "--host-cpus", "8")
-    code, outside = invoke(*flags)
-    assert code == 0
-    assert outside["warehouse"]["value"] is None
-    assert outside["warehouse"]["source"] == sizing.NO_PROJECT
-    example = Path(__file__).resolve().parents[4] / "examples/ecommerce/stack.yml"
-    # The text, not a YAML round trip, which would turn its off: keys to false.
-    text = example.read_text()
-    assert "warehouse:\n  type: duckdb\n" in text
-    (tmp_path / "stack.yml").write_text(
-        text.replace("warehouse:\n  type: duckdb\n", "warehouse:\n  type: postgres\n")
-    )
-    (tmp_path / "models").mkdir()
-    monkeypatch.chdir(tmp_path / "models")
-    code, inside = invoke(*flags)
-    assert code == 0, inside
-    assert inside["warehouse"]["value"] == "postgres"
-    assert inside["warehouse"]["source"].endswith("stack.yml: warehouse.type")
-    postgres = inside["services"]["postgres"]["memory_mib"]["value"]
-    assert postgres > outside["services"]["postgres"]["memory_mib"]["value"]
-    (tmp_path / "stack.yml").write_text("format: [")
-    code, broken = invoke(*flags)
-    assert code == 1
-    assert broken["refusals"][0]["code"] == codes.PROJECT_UNUSABLE

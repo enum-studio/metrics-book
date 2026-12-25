@@ -337,6 +337,9 @@ def load(
         refuse_if_below(work_fd, current.floor)
         # The wait for the lock can be long.
         stop_if_paused(context, app)
+        # As before a pipeline's load: a dataset that dlt makes itself is not marked as
+        # this project's.
+        context.warehouse.prepare_load([f"raw_{app}"])
         result = run_load_child(
             context,
             app,

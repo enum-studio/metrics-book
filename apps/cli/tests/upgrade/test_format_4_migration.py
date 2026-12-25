@@ -483,6 +483,6 @@ def test_the_format_3_example_migrates_to_the_committed_example(
     assert {k: v for k, v in after.items() if k not in marts} == {
         k: v for k, v in before.items() if k not in marts
     }
-    assert "format: 4" in (root / "stack.yml").read_text()
+    assert "format: 5" in (root / "stack.yml").read_text()
     live = Path(__file__).resolve().parents[4] / "examples/ecommerce"
-    assert "format: 4" in (live / "stack.yml").read_text()
+    assert "format: 5" in (live / "stack.yml").read_text()

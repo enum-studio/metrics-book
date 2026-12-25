@@ -308,11 +308,10 @@ with root_directory(SimpleNamespace(build_artifacts_uri='file:///data/build/arti
     assert (info.st_uid, info.st_mode & 0o7777) == (1001, 0o700)
 os.environ['BUILD_ARTIFACTS_URI'] = 'file:///data/build/artifacts'
 run = '00000000-0000-0000-0000-000000000001'
-for kind in ('duckdb', 'postgres'):
-    with benchmark_directories(run, kind, 1) as paths:
-        evidence = SimpleNamespace(build_artifacts_uri=paths['BUILD_ARTIFACTS_URI'])
-        with root_directory(evidence):
-            pass
+with benchmark_directories(run, 'duckdb', 1) as paths:
+    evidence = SimpleNamespace(build_artifacts_uri=paths['BUILD_ARTIFACTS_URI'])
+    with root_directory(evidence):
+        pass
 """
     docker(
         "run",

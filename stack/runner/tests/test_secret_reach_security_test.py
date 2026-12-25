@@ -2140,7 +2140,7 @@ def test_subreaper_denial_names_containment_in_the_startup_refusal(
 def test_root_start_refuses_zero_hard_core_limit_before_secrets(
     jobs_image: str,
 ) -> None:
-    # Railway applies no Compose ulimits: the root identity stage must refuse
+    # A platform may apply no Compose ulimits: the root identity stage must refuse
     # before with_secrets.sh or a provider tool holds a secret, dumpable.
     result = run_container(
         "docker",

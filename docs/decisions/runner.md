@@ -46,7 +46,7 @@ The worker checks for `job_request` every two seconds before enqueueing its
 deploy catalog request. The api owns migrations. After 300 seconds without
 the table, the worker exits with one error line and lets its restart policy
 try again. Compose health dependencies can leave jobs in Created after a slow
-migration, and Railway has no depends_on. Waiting in the worker covers both.
+migration. Waiting in the worker covers both.
 This stops being right when the api's migration process publishes a readiness
 contract shared by every deployment target, or migrations need more than 300
 seconds between retries.
@@ -533,13 +533,12 @@ The rule, in `metrics_book/sizing.py`:
 | budget memory | `MB_STACK_MEMORY`, `24g` or `50%` | server: the host less a sixteenth (at least 1,024 MiB) less what other containers on the daemon hold, refused when that is under the minimum; `mb dev up`: half the Docker host | 6,144 MiB (an 8 GiB host's) to the host less its reserve |
 | budget CPUs | `MB_STACK_CPUS`, `6` or `50%` | server: the host's cores less other containers' CPU limits, clamped to the minimum when that is under it, since CPU limits make processes wait rather than fail; `mb dev up`: half | 2 to the host's cores |
 | CPU mode | `MB_STACK_CPU_MODE`, `share` or `cap` | `cap` when other containers were found, else `share` | |
-| warehouse | none | stack.yml's `warehouse.type`, read from the project `mb sizing` runs in, and its `builds_in_stack` trait in `warehouse_traits.yml`; outside a project, sized as a warehouse that builds elsewhere | |
-| fixed services | none | their compose memory limits, 1,952 MiB with the gateway overlay | |
+| warehouse | none | stack.yml's `warehouse.type`, read from the project `mb sizing` runs in; outside a project, sized for `duckdb` | |
+| fixed services | none | their compose memory limits | |
 | API memory | `MB_API_MEMORY` pins it | a sixteenth of the budget, at most 2,048 MiB, within what pins on jobs, anfra and Postgres leave | at least 512 MiB |
 | API anfra query slots | follows the API's memory and anfra's processes, as `MB_HOST_API_QUERY_SLOTS` | two page reads' lanes (one per anfra process, at least 3), within what half the API's memory holds, 60 MiB a query beside 139 MiB | 2 to 16; the API refuses to start with more than its heap holds |
 | anfra processes | follows anfra's cores and memory, as `MB_HOST_ANFRA_PROCESSES` | one per core of anfra's share, each with at least 1,536 MiB; one when anfra's memory or cores are pinned | 1 to 8; each replica gets an even share of anfra's memory, and of its cores in cap mode |
-| Postgres memory, builds in the stack's Postgres | `MB_POSTGRES_MEMORY` pins it | what anfra's and jobs' eighths leave of what the fixed services and the API leave | at least 1,024 MiB |
-| Postgres memory, other warehouses | the same | a sixteenth of the budget, out of jobs' rest, within what the others leave | 1,024 MiB to 16 GiB |
+| Postgres memory | `MB_POSTGRES_MEMORY` pins it | a sixteenth of the budget, out of jobs' rest, within what the others leave | 1,024 MiB to 16 GiB |
 | Postgres settings | follow Postgres's memory `L` | `shared_buffers` `L / 4`, `effective_cache_size` `L * 3 / 4`, `maintenance_work_mem` `L / 16` (64 MiB to 2 GiB), `work_mem` `(L - L / 4) / 300 / 2 / 2` (4 MiB to 2 GiB), `/dev/shm` `L / 4` (at least 256 MiB) | unsized, Postgres's defaults and 256 MiB |
 | Postgres CPUs | `MB_POSTGRES_CPUS` pins it | a quarter of the budget's cores | 1 to 4 |
 | Cerbos CPUs | `MB_CERBOS_CPUS` pins it | a quarter of the budget's cores | 0.5 to 2 |
@@ -559,11 +558,9 @@ largest pin that fits). A budget above the host less its reserve refuses with
 |---|---|---|---|---|---|
 | 8 GiB VM, about 7,900 MiB, 2 CPUs, any warehouse | 2,560 MiB, 1 | 2,048 MiB, 2 | 512 MiB, 1 CPU, 2 slots | 1,024 MiB | 1, 0.5 |
 | 32 GB test VM, about 32,100 MiB, 8 CPUs | 18,073 MiB, 8 | 6,309 MiB, 8 | 1,880 MiB, 2 CPUs, 6 slots | 1,880 MiB | 2, 2 |
-| the same, postgres warehouse | 3,282 MiB, 8 | 3,282 MiB, 8 | 1,880 MiB, 2 CPUs, 6 slots | 19,698 MiB | 2, 2 |
 | 64 GiB, 16 CPUs | 39,496 MiB, 16 | 14,104 MiB, 16 | 2,048 MiB, 4 CPUs, 6 slots | 3,840 MiB | 4, 2 |
 | 64 GB, 16 CPUs, beside an app | 14 CPUs | 8 CPUs | 4 CPUs, 6 slots | | 4, 2 |
 | 800 GiB, 96 CPUs | 556,872 MiB, 96 | 190,744 MiB, 96 | 2,048 MiB, 4 CPUs, 6 slots | 16,384 MiB | 4, 2 |
-| the same, postgres warehouse | 95,500 MiB, 96 | 95,500 MiB, 96 | 2,048 MiB, 4 CPUs, 6 slots | 573,000 MiB | 4, 2 |
 
 Beside the limits, compose gives serving the right of way:
 
@@ -688,7 +685,7 @@ against the sized file rather than a number.
 
 This stops being right when `jobs` or anfra moves to a machine of its own,
 when the platform sets container limits itself (Kubernetes requests and
-limits, Railway's plans), when a measurement shows builds and queries need a
+limits, when a measurement shows builds and queries need a
 different split or reserve, or when anfra gains a memory or thread setting of
 its own, which should then be set from the same limit.
 
@@ -828,20 +825,13 @@ thread (then cores and memory scale together), when anfra compiles queries in
 parallel (its compile runs on one thread in 0.25), or when a measurement shows
 Postgres or Cerbos need more than their caps.
 
-### Postgres's memory follows the host, and the warehouse
+### Postgres's memory follows the host
 
 **Postgres's memory is sized like jobs' and anfra's, with a pin,
-`MB_POSTGRES_MEMORY`, and its old 1 GiB as the floor. The split follows the
-warehouse stack.yml names: on `postgres`, where every build and query runs in
-Postgres, anfra and jobs each get an eighth of what the fixed services and the
-API leave and Postgres the rest; on any other warehouse Postgres gets a
-sixteenth of the budget, from 1 to 16 GiB, out of jobs' share, so anfra keeps
-the quarter it had beside the old fixed 1 GiB. Its memory settings follow its
-limit.** Decided 22 December 2026, from issue
-[#527](https://github.com/enum-studio/metrics-book/issues/527). Before this, an
-800 GiB host on a postgres warehouse gave jobs 572,232 MiB and Postgres 1 GiB
-with Postgres's default settings (`shared_buffers` 128 MB, `work_mem` 4 MB),
-while the build ran in Postgres.
+`MB_POSTGRES_MEMORY`, and its old 1 GiB as the floor. It gets a sixteenth of the
+budget, from 1 to 16 GiB, out of jobs' share, so anfra keeps the quarter it had
+beside the old fixed 1 GiB. Its memory settings follow its limit.** Decided 22
+December 2026, from issue [#527](https://github.com/enum-studio/metrics-book/issues/527).
 
 The settings follow Postgres's limit `L`, in `postgres_settings` in
 `metrics_book/sizing.py`. `work_mem` is pgtune's data warehouse rule
@@ -859,52 +849,27 @@ pgtune's eighth, so autovacuum's 3 workers fit beside `shared_buffers`:
 
 Why this shape:
 
-- **The warehouse decides who builds.** On duckdb, dbt's DuckDB runs inside
-  jobs; on bigquery or snowflake the build runs at the provider. On postgres it
-  runs in the stack's Postgres, so the build share belongs there. anfra only
-  sends SQL to Postgres on that warehouse, and jobs only loads, so an eighth
-  each holds them; both keep their floors.
-- **`mb sizing` reads the warehouse through the project format.** It runs in
-  the project's checkout, as the deploy guides already say, and `mb dev up` in
-  the project's root. Outside a project it sizes for a warehouse other than
-  postgres and says so in `warehouse.source`; a stack.yml that does not parse
-  refuses with `project.unusable`.
+- **dbt builds inside jobs.** DuckDB's dbt runs there, so the build share is jobs'.
 - **Each setting falls back to Postgres's own default.** The command line is
   `-c shared_buffers=${MB_HOST_POSTGRES_SHARED_BUFFERS:-128MB}` and the same
   for the others, so a stack nobody sized, or Postgres started through
   `mb secrets start`, runs as before.
-- **Connections stay at 100.** The api's pools hold at most 72 (#415), beside
-  dbt's 4 threads, the load and anfra, inside Postgres's default. Parallel
+- **Connections stay at 100.** The api's pools hold at most 72 (#415), inside
+  Postgres's default. dbt, the load and anfra do not connect. Parallel
   workers stay at Postgres's defaults (8, 2 per gather): Postgres's cores stop
   at 4.
 - **`work_mem` fits every connection at once.** It is pgtune's rule, so 100
   connections each running a few sorts or hashes, with their parallel workers,
   stay inside the limit beside `shared_buffers`, `/dev/shm` and autovacuum. A
-  larger `work_mem` would make a build's big join or a wide group-by run in
+  larger `work_mem` would make a big join or a wide group-by run in
   memory instead of spilling to disk, and the kernel would kill a Postgres
-  backend, which restarts every session on the server: the build, the api's
-  reads and the audit. It stays at Postgres's own 4 MB up to a 6 GiB limit and
+  backend, which restarts every session on the server: the api's reads, the runs'
+  records and the audit. It stays at Postgres's own 4 MB up to a 6 GiB limit and
   reaches 12 MB at 19.7 GiB.
-- **The load stays at 4 statements at once.** A larger server could take
-  more, but each load job is a connection, and
-  `docs/decisions/postgres_connections.md` leaves 19 sessions beside the api
-  and the core paths for warehouse queries, transforms, project jobs and
-  monitoring. Letting the load follow the server waits until the connections
-  are sized with Postgres too.
-- **An external Postgres warehouse is sized as the stack's.** The trait says
-  where builds run for the warehouse type; a `WAREHOUSE_DATABASE_URL` that
-  names a server outside the stack still gives the stack's Postgres the build
-  share. Pin `MB_POSTGRES_MEMORY` there.
-- **scale_1 proves the floor.** The scale_1 end-to-end group pins
-  `MB_POSTGRES_MEMORY=1024m` beside `MB_JOBS_MEMORY=2560m`, so
-  `scale_1_postgres` builds at the 8 GiB host's size on any machine, and
-  `test_the_dbt_build_stays_under_its_memory_bound` checks that Postgres runs
-  with the limit and settings the sizing wrote and was not killed.
 
 These are starting points, not measurements. This stops being right when a
-measurement shows `work_mem` or the eighths need another share, when the
-stack's pools pass 100 connections, or when Postgres gets cores beyond 4 on a
-postgres warehouse, where its parallel workers should then follow them.
+measurement shows `work_mem` or the sixteenth need another share, when the
+stack's pools pass 100 connections.
 
 ## The dbt child's memory
 
@@ -931,8 +896,7 @@ parses again what changed. It cannot check that the file is what dbt wrote, and
 the lineage step takes the policy tags from it. So the worker reads the file
 right after the select step, which parses and lists nodes but runs no SQL. The
 build that follows runs the models, whose SQL can write any file of the run's
-folder. Only a warehouse that takes partial builds has a select step; on another
-every dbt call parses cold. The worker keeps the file for runs of the same commit
+folder. Every build but a benchmark's has a select step. The worker keeps the file for runs of the same commit
 in the same project folder, and drops it when the core's build, dbt, the adapter or their versions differ, or
 when the run's secret values do: dbt keeps the value of each environment
 variable the project read. It
@@ -942,54 +906,6 @@ worker starts cold, and a benchmark neither keeps nor uses it.
 This stops being right when dbt keeps its parse across runs itself, or when a
 file dbt reads at parse can differ between two runs of one commit in ways dbt
 does not compare.
-
-## The postgres server's memory
-
-**The postgres warehouse loads `insert_values` in INSERT statements of at most
-1 MiB, 4 load jobs at once, not `csv` through `COPY`.** Both are set in
-`PostgresWarehouse.dlt_destination()` (`max_query_length`, of which dlt sends
-half, and `max_parallel_load_jobs`); `load.py` knows neither.
-
-A server backend holds about 50 times an INSERT statement's size while it
-parses it: about 800 MiB for one of dlt's default 16 MiB statements. dlt ran
-11 of them at once, and the stack's postgres container was killed at its
-1 GiB limit, as the end-to-end test found. Now the server holds at most 4 MiB
-of statements at once, whatever the scale.
-
-Peak memory of the postgres container in MiB, loading the sample at scale 1
-up to 2026-06-30, with the stack's image, a volume, 1 CPU and the 1g limit.
-Usage is what `docker stats` shows; private is the cgroup's `anon`, the
-backends' own memory. Sampled every 0.25 s; each load took 17 to 20 s.
-
-| dlt loads                 | statements | jobs at once  | usage      | private    |                        |
-| ------------------------- | ---------- | ------------- | ---------- | ---------- | ---------------------- |
-| `insert_values`, defaults | 16 MiB     | 11 seen of 20 | 1,008      | 942        | killed 13 times        |
-| `insert_values`, 1 worker | 16 MiB     | 1             | 952        | 797        | at its limit 911 times |
-| `insert_values`           | 1 MiB      | 12 seen of 20 | 408        | 360        | loaded                 |
-| `insert_values`           | 512 KiB    | 13 seen of 20 | 243        | 196        | loaded                 |
-| `insert_values`, chosen   | 1 MiB      | 4             | 261 to 268 | 134 to 155 | loaded                 |
-| `csv` through `COPY`      | streamed   | 14 seen of 20 | 193        | 34         | rows miscounted        |
-
-The cgroup's `memory.peak` reads 731 to 748 MiB for every load that finished:
-it counts the page cache of the written tables, which the kernel reclaims.
-512 KiB statements measured lower than the chosen limits, but with 20 jobs
-they could hold 20 statements at once; 4 jobs of 1 MiB bound it at any size.
-
-**Why not `csv`.** It measured lowest, and at scale 0.2 it loads the same
-column types and rows as `insert_values`. But dlt 1.31.0's `CsvWriter`
-counts a table's fields as its rows (`sum(len(row) for row in items)`), and
-dlt's main branch still does on 2026-10-25. load records those counts as each
-`dlt_resource` step's rows: customers 7,490 for 1,070 loaded, at scale 0.05.
-When dlt counts csv rows correctly, `csv` through `COPY` is the better format:
-set `dlt_loader_file_format` to it and drop both limits.
-
-The limits change no data. At scale 0.2, all 15 tables loaded this way have
-the same column types and rows as with dlt's defaults, dlt's own ids aside
-(`test_the_sample_loads_the_types_and_rows_dlts_defaults_load`).
-`test_a_load_sends_the_server_at_most_4_mib_of_insert_statements_at_once`
-holds the bound, and `test_every_pipeline_loads_with_one_step_per_resource`
-the recorded rows. Found 2026-10-25 with dlt 1.31.0 and the pgvector pg18
-image; check `CsvWriter` and measure again when either is bumped.
 
 ## dbt's memory on duckdb
 
@@ -1135,7 +1051,7 @@ stays until it is fixed.
   ended, the worker's too, so the run stayed `running` ("its database
   session ended"). At scale 0.1 the same stack passed everything: the chain
   ran in 56 s, rollback served the first run, and September 2026 reconciled
-  at 25,923.75. "The postgres server's memory" above has the cause.
+  at 25,923.75. The cause was the memory dlt's large INSERT statements took in each backend.
 
 ## The dev anfra server
 
@@ -1267,19 +1183,6 @@ serialised.
 The directory is the worker's alone, so a catalog that fails this is an incident
 and publish refuses.
 
-**Postgres creates unpublished views at jobs startup, not in catalog jobs.**
-The worker uses its owner login once before taking requests. A transaction
-serializes first-time metadata creation with publish, creates
-`serving.served_run` if absent, locks it in exclusive mode and rechecks for a
-published run. If one exists it changes nothing. Otherwise it creates only
-missing typed marts views and grants the reader access. Existing views survive
-even if history was emptied. Postgres keeps stale empty views on an
-unpublished redeploy until the first chain publishes. No published identity is recorded. Bootstrap
-failure logs `serving_bootstrap_failed` and does not stop jobs or a later chain.
-Queries without views refuse until publish. The catalog environment reads in a
-server-enforced read-only transaction and returns the nil id before publication.
-`serve_init` retains only reader credentials.
-
 **A lost serving catalog starts without reading marts.** Startup replaces only
 missing, zero-byte or invalid DuckDB files with typed views from dbt contracts.
 Other open failures, including mode 000, preserve the original file and log
@@ -1396,14 +1299,13 @@ and executable-input probes complement, but do not replace, security review.
 
 ## Warehouse plans
 
-Query and model diagnostics use plain EXPLAIN on both warehouses. Plans contain
+Query and model diagnostics use plain EXPLAIN. Plans contain
 estimates and no real timings or runtime join filters. DuckDB disables compressed
 materialization before filesystem lockdown because that optimizer prints column
 minima from statistics, even when the SQL contains no such value.
 
-Planning remains a trusted-code boundary. Postgres evaluates immutable functions
-during planning; a mislabelled function can read data and put it in the plan.
-Only merged code supplies these functions and SQL, and API callers choose saved
+Planning remains a trusted-code boundary: a planner folds constants by running
+functions, and a mislabelled function can read data and put it in the plan. Only merged code supplies these functions and SQL, and API callers choose saved
 targets rather than SQL. Review is the control on that code.
 
 Planner deadlines are best effort. DuckDB constant folding can ignore an interrupt
@@ -1413,36 +1315,11 @@ directory; its model path also applies the reviewed function allowlist.
 This stops being right if a separate, authorized profiling job bounds execution
 and proves that its output cannot expose columns outside the dataset.
 
-## Package a data source without credentials
-
-`mbr write-data-source` selects the warehouse type from `stack.yml` and writes
-the Railway anfra image's data source. The Dockerfile supplies the fixed URL
-`postgres://warehouse_reader@postgres.railway.internal:5432/warehouse` through
-`WAREHOUSE_READER_DATABASE_URL`; the command refuses a URL holding a password.
-Baking this non-secret configuration removes the shared-volume dependency;
-putting a password in an image would preserve it in layers and registry copies.
-Runtime `PGPASSWORD` supplies the reader's password. Compose continues to use
-`mbr prepare-serving` and its shared volume.
-
-The planned BigQuery and Snowflake modules bake a credential-free data source
-the same way and refuse, as `image_build_holds_credential`, when their owner or
-reader credential variable is set during the build. The image now packages the
-same reader marker, credential-free template and private-tmpfs link as
-`prepare-serving`. Rendering requires a private tmpfs at
-`/run/anfra_credentials`. The Railway base image has none, so a cloud image
-refuses with `output=not_private_tmpfs`, exit 1, and cannot start until Railway
-mounts it. Real cloud login and the cloud image build remain unproven, so both
-warehouses stay in early access, not yet supported.
-
-Stops being right when Railway can share the serving configuration between
-services, Railway can mount a private tmpfs at `/run/anfra_credentials`, or
-anfra changes how it receives reader credentials.
-
 ## Keep backup decryption outside jobs
 
 Both workers wait for the API migration to create `job_request`. Jobs waits
 before enqueueing its deploy catalog request; restore waits before reporting
-ready or claiming restore work. Railway has no `depends_on`, and Compose may
+ready or claiming restore work. Compose may
 keep jobs in Created while migrations run, so both workers guard startup.
 
 The restore worker uses the jobs image on data and its isolated sandbox network,
@@ -1629,13 +1506,7 @@ exits. A minimal isolated Python producer bounds the actual ciphertext feed at
 The test includes an archive larger than the pipe buffer and proves that dropping
 the drain fails a valid restore.
 
-## Capture every served DuckDB mart and seal only selected Postgres marts at publish
-
-Publish on Postgres selects only eligible marts a configured sync reads. It seals
-runs with selected eligible marts and grants `warehouse_export_reader` SELECT only
-on those marts and their publication marker. A run with no selected eligible marts
-stays unsealed, owned by `warehouse`, and the reader refuses it with
-`export_not_captured` and a suggestion to build and publish a new run.
+## Capture every served mart at publish
 
 DuckDB publish copies every served mart to a supervisor-owned inode. A later
 project step cannot rewrite or chmod served data, with or without syncs.
@@ -1648,7 +1519,7 @@ refusals apply without syncs too, because later steps must not change served dat
 Rollback refuses unsafe legacy targets with `export_unsealed_generation` instead
 of sealing them: copying at rollback would capture bytes changed since publication.
 Old generations remain on disk until pruned; recovery is a new build and publish.
-On both warehouses, a sync added later must wait for a new publish.
+A sync added later must wait for a new publish.
 
 The copy runs in a child process, since a blocked read or fsync cannot be interrupted
 from inside one. The supervisor kills it after 300 seconds without progress. A fixed
@@ -1674,33 +1545,6 @@ copy only proves what the builder file held at capture.
 Stops being right when the marts store can snapshot a generation without copying it,
 or when a sync reads anything other than a published Parquet file.
 
-## Seal and prune with a publisher login of their own
-
-Postgres publish and prune call `publication_control.freeze` and `prune` as
-`warehouse_publisher`, the only login with EXECUTE on them. Project dlt and dbt
-steps log in as `warehouse`, which can no longer call either. The publisher is
-a member of no role and owns nothing. Its session reads catalogs and calls the
-two functions by qualified name, with `search_path`, timeouts and read-write
-mode pinned in its startup options. The project login still serves: it owns
-`marts` and `serving.served_run`, so publish seals in the publisher's session
-first and then serves in its own. Moving serving to the publisher would have
-meant re-owning what every existing project already holds.
-
-Freeze and prune serialize on a lock of `publication_control.generation`, which
-no other role may lock. The advisory key `metrics_book.serving` remains only
-for serving, where a step can already block what it owns.
-
-`warehouse` stays the owner of the `warehouse` database. It keeps database
-owner rights: database defaults, connection limit, revoking CONNECT, VACUUM and
-ANALYZE on sealed tables, statistics restore and trusted extensions. Each costs
-availability or plans while the seal refuses all user code on sealed tables.
-
-Stops being right when the seal admits any user code on a sealed table, when a
-sync must not be delayed by a step, or when a setting a database owner can
-change reaches a sealed value. Then make a non-login role the database owner
-and give `warehouse` CONNECT, CREATE and TEMPORARY; that needs an `mb upgrade`
-step for existing volumes.
-
 ## App feeds are read beside the builds
 
 An app that hangs must not hold up a build, and the build worker runs one request at a
@@ -1722,105 +1566,3 @@ runs are read by people and agents. A lost or older note costs one read of the w
 
 Stops being right when the build worker runs jobs side by side, or when an app's feeds need
 to load more often than the hour.
-
-## Keep warehouse egress in an optional overlay
-
-The closed canal-query binary needs warehouse HTTP access, so the stack gates
-it through a CONNECT proxy. Only warehouse traits select the overlay. The base
-compose bytes, network membership and memory caps remain unchanged on DuckDB
-and Postgres. Development adds .160/28 and .176/28 only when the overlay is used.
-Production reads COMPOSE_FILE=compose.yml:compose.warehouse_gateway.yml from
-mb build. Profiles cannot select this path reliably alongside monitoring.
-
-Keep Python for its 443-only rule, no image build step,
-allowlist reread on every connection and refusals in our format. The reviewer
-ran 33 mutations. The cached allowlist and idle timeout now have direct tests.
-The pinned Python slim image mounts one read-only script and only the gateway
-subdirectory of anfra_config. Directory subpath mounting sees atomic replacements
-and hides sibling files. serve_init must complete before that subpath is mounted.
-Anfra and the gateway share no network. A pinned socat relay joins two internal
-networks and forwards bytes to the fixed gateway address. It has no egress,
-warehouse or data network, no credential and no mounts. Its max-children=32 is
-above the gateway's 16 tunnels. Direct clients get coded refusals; through
-canal-query an agent reads only "...: Forbidden" (422 query_failed).
-Both services have a 64-PID limit. The replacement socat 1.8.1.3 manifest ran
-32 relay children under hardening: 7.51 MiB peak on native arm64 and 28.83 MiB
-on emulated amd64, below the 64 MiB cap. Caps are not reservations.
-The relay test counts the relay's 33 processes and its tasks with the 32
-children held. qemu-user runs one more task in every emulated process, so the
-arm64 case on an amd64 host gets 33 tasks on top of the 64 and asserts two
-tasks per process. The 64-task budget itself is measured on each host's own
-architecture: amd64 on the VM, arm64 on a Mac.
-Across repeated runs of 16 tunnels blocked both ways, peaks reached
-16.22 MiB on native arm64 and 30.63 MiB on emulated amd64.
-The memory cap, like the task budget, is asserted on each host's own
-architecture. qemu-user translates every relay process inside the relay's
-cgroup, so an emulated peak is the emulator's too: arm64 on the amd64 VM
-reached 69,271,552 bytes on 3 December 2026. The emulated case records its
-peak and still proves every transport boundary.
-Two routes remain, each needing a bug reachable by bytes: the relay's forwarding,
-from the gateway or any listed host; and canal-query's proxy, HTTP or TLS client,
-from a compromised gateway. Both forwarding paths copy bytes unchanged.
-The gateway alone cannot connect to anfra, on any kernel.
-
-Remove Landlock. The reviewer reached both listeners with MSG_FASTOPEN from a
-confined process on kernel 7.0.12. The
-[upstream fix](https://github.com/torvalds/linux/commit/33cb713db0161b54f04fe830e062c9e102c29a04)
-was absent. [MPTCP is outside its TCP rules by design](https://github.com/torvalds/linux/commit/854277e2cc8c75dc3c216c82e72523258fcf65b9).
-There is no minimum kernel or Landlock ABI requirement now.
-
-Keep anfra's base listener and API URL. With --addr, real runs returned
-400 Unknown host for both anfra:7878 and anfra_query:7878. The
-[pinned v0.13.3 Host guard](https://github.com/holistics/anfra/blob/v0.13.3/cmd/anfra/serve.go#L423)
-compares the request with the resolved listener IP, not the bind hostname.
-Serve help and the config reference expose no allowed-hosts setting.
-The relay isolates both anfra listeners without changing API behavior.
-If anfra gains an allowed-hosts setting, reconsider --addr as a second guard.
-
-The Smokescreen v0.1.0 trial used the September 21 release, verified against
-SHA256SUMS, on its pinned distroless base. GHCR returned 403, so adopting it would
-require building and pinning an image and designing ACL reload. Without TLS its
-default ACL enforced the host list. With mixed DNS it dialled only the public
-192.0.0.9:443; a private-only answer got 407. Refusing the whole mixed answer was
-our stricter trial criterion, not a demonstrated private-address bypass.
-Its config has address rules with optional ports but no global port rule.
-Plain HTTP and port 80 passed. It held all 16 slots at least 46 seconds after
-clients left. Sixteen tunnels blocked both ways used 32.38 MiB. After 256 silent
-sockets it recovered in 0.013 seconds, against Python's 9.03 seconds in the
-reviewer's run. It delivered 7 to 8 times Python's throughput even with Python's
-128 KiB socket buffers. These are reasons to look again if Python's speed bites.
-OCSP on port 80 remains unproven with our 443-only proxy.
-
-Python keeps 8 KiB application buffers and uses 128 KiB socket buffers.
-A 256 MiB stand-in transfer took 29.348 seconds (8.723 MiB/s) with 20 ms
-netem delay. The client's smoothed TCP RTT was 37.981 ms. Sixteen tunnels
-blocked both ways peaked at 36.24 MiB under the 64 MiB cap without OOM.
-After 256 silent sockets a valid request passed in 10.035 seconds.
-A cloud stack's total memory use has not been measured.
-With the gateway down, the relay accepts and closes and the driver retries.
-The reviewer saw no server answer within 45 seconds. The API has a 30-second
-anfra deadline; its error does not name the gateway. The real project API,
-using the pinned engine with a throwaway source fixture and the gateway stopped,
-returned HTTP 502 engine_unavailable after 30.02 seconds: "The query engine did
-not answer. Retry in a few seconds." This bounds the response,
-not the warehouse work. Fourteen aborted queries kept dialling for about 18 minutes.
-Thirty aborted queries raised anfra from 372 to 470 MiB. When the gateway returned,
-ten attempts reached it within 30 seconds, so abandoned queries could run and bill.
-These retry and memory measurements are from the security recheck, using stand-ins.
-Anfra status remains healthy during this outage. The relay healthcheck now uses
-socat to dial the gateway directly with a two-second connect timeout; it fails
-when the gateway is unreachable, without adding a tool. Alerting and an upstream
-retry-cancellation report remain separate work.
-All caps with the relay and gateway total 8,096 MiB, including the one-shot serve_init
-(512 MiB, exits at start) and optional monitoring (352 MiB).
-After serve_init exits, 608 MiB of an 8 GiB VM remains with monitoring,
-or 960 MiB without it, before Traefik's measured 216.7 MiB and Dokploy's own
-services. Caps are not reservations.
-
-Production must include both files explicitly when a platform supplies -f,
-which takes precedence over COMPOSE_FILE. mb build returns compose_file separately
-from its four images in JSON. DuckDB and Postgres need neither optional file.
-End this design when anfra supplies an enforcing egress policy and can isolate
-both listeners without a shared network. Reconsider the proxy when an off-the-shelf
-option supplies the required port confinement, reload, health probe and acceptable
-recovery behavior.

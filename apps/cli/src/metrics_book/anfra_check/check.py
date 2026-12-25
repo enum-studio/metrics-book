@@ -97,7 +97,7 @@ def config_findings(root: Path) -> list[Finding]:
     return findings
 
 
-def check_root(root: Path, dialect: str | None = None) -> list[Finding]:
+def check_root(root: Path) -> list[Finding]:
     """What is wrong with the semantic layer at root and with its reports' queries."""
     reserved = config_findings(root)
     if reserved:
@@ -133,10 +133,6 @@ def check_root(root: Path, dialect: str | None = None) -> list[Finding]:
                 ]
             for report in _reports(root):
                 findings += _check_report(container, report)
-    if dialect is not None:
-        from metrics_book.anfra_check.dialect import golden_query_failures
-
-        findings += golden_query_failures(root, dialect)
     return findings
 
 

@@ -53,7 +53,15 @@ def test_nondefault_warehouse_and_search_are_refused(
     path = sample_project / "stack.yml"
     stack = parse_yaml("stack.yml", path.read_text())
     stack[setting] = (
-        {"type": "postgres", "settings": {"host": "external.invalid"}}
+        {
+            "type": "bigquery",
+            "settings": {
+                "project": "external",
+                "location": "EU",
+                "max_bytes_billed_per_query": 1,
+                "max_chain_runs_per_day": 1440,
+            },
+        }
         if setting == "warehouse"
         else {"provider": "openai", "model": "text-embedding-3-large"}
     )

@@ -1,6 +1,6 @@
 {
-  "id": "c75b8704-e180-45f2-b30f-85af4e64699b",
-  "prevId": "4b91e5a8-8309-4e9f-bbfe-f0bb15cd029d",
+  "id": "4b91e5a8-8309-4e9f-bbfe-f0bb15cd029d",
+  "prevId": "ddf14bfb-f1d5-4e53-8abc-a0a06c3ddcfe",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2983,75 +2983,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.assistant_choice": {
-      "name": "assistant_choice",
-      "schema": "",
-      "columns": {
-        "consent_id": {
-          "name": "consent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "app": {
-          "name": "app",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "level": {
-          "name": "level",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "chosen_at": {
-          "name": "chosen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "assistant_choice_consent_id_oauth_consent_id_fk": {
-          "name": "assistant_choice_consent_id_oauth_consent_id_fk",
-          "tableFrom": "assistant_choice",
-          "tableTo": "oauth_consent",
-          "columnsFrom": [
-            "consent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "assistant_choice_pk": {
-          "name": "assistant_choice_pk",
-          "columns": [
-            "consent_id",
-            "app"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "assistant_choice_app_check": {
-          "name": "assistant_choice_app_check",
-          "value": "\"assistant_choice\".\"app\" ~ '^(@records|[a-z][a-z0-9_]{0,126})$'"
-        },
-        "assistant_choice_level_check": {
-          "name": "assistant_choice_level_check",
-          "value": "\"assistant_choice\".\"level\" in ('look','ask')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.audit_event": {
       "name": "audit_event",
       "schema": "",
@@ -3394,34 +3325,6 @@
           ],
           "isUnique": true,
           "where": "\"audit_event\".\"principal_kind\" = 'anonymous' and \"audit_event\".\"action\" = 'open_app' and \"audit_event\".\"decision\" = 'allow'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "audit_event_assistant_idx": {
-          "name": "audit_event_assistant_idx",
-          "columns": [
-            {
-              "expression": "principal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "client_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"audit_event\".\"via\" = 'mcp'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -15353,6 +15256,38 @@
         "ask_in_search_use_outcome_check": {
           "name": "ask_in_search_use_outcome_check",
           "value": "\"ask_in_search_use\".\"outcome\" in ('found', 'made', 'none', 'refused', 'cut_off', 'unreadable', 'unavailable')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.installation": {
+      "name": "installation",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "installation_singleton_check": {
+          "name": "installation_singleton_check",
+          "value": "\"installation\".\"singleton\""
         }
       },
       "isRLSEnabled": false

@@ -16,10 +16,7 @@ Its flood, enrollment and origin checks remain go-live gates.
 | --------------------------------------------------- | -------------------------------------------------------------------- |
 | [A VM with Docker Compose](/docs/deploy/vm/)        | Docker 28+ and Caddy for TLS. Full security model.                   |
 | [Dokploy or Coolify](/docs/deploy/dokploy-coolify/) | Compose behind Traefik. Full model; sops or env secrets.             |
-| [Railway](/docs/deploy/railway/)                    | Postgres and env secrets. Five self-contained images are built; network isolation is reduced. |
 | [Kubernetes](/docs/deploy/kubernetes/)              | Not built; a Helm chart when needed.                                 |
-
-BigQuery and Snowflake are in [early access, not yet supported](/docs/deploy/warehouses/).
 
 ## Prepare a project
 
@@ -79,8 +76,7 @@ Replace `@your-org/data-team` with the GitHub handle or team that reviews the pr
 Expect `stack.yml`, `compose.yml`, `AGENTS.md`, `access/` and template files listed in the results.
 `init.refused` means the destination is not new or empty, or cannot be written.
 A project without a Git identity is created without a first commit; configure your identity before the build.
-For Railway, set `warehouse.type: postgres` now; VM targets can keep `duckdb`.
-Keep `warehouse.settings: {}` for the stack's own Postgres server.
+Keep `warehouse.type: duckdb` with `warehouse.settings: {}`.
 
 ### 4. <span id="project-step-4"></span> Choose the provider before building
 
@@ -117,7 +113,6 @@ It does not rotate passwords in an existing database.
 The operator supplies remaining project and sign-in secrets through the selected provider.
 Under env, platform variables reach containers only through explicit service mappings.
 Use `mb secrets list --json` for the names and containers; do not attach one shared secret file to every service.
-Railway uses [its provisioning host name](/docs/deploy/railway/#step-5) instead.
 The infisical provider needs separate manual provisioning; this command refuses it.
 
 ### 6. <span id="project-step-6"></span> Operator: Configure the production sign-in client
@@ -140,7 +135,6 @@ People's role assignments are database state, so the first admin is staged after
 ```bash
 git add .
 git commit -m "Configure the first deployment"
-# For Railway, use the target-specific build in its guide instead.
 mb build --core ../metrics_book_core --json
 ```
 
@@ -173,7 +167,7 @@ If access is already initialized, bootstrap refuses. Local `mb access recover-ad
 
 ## Changes after the first deployment
 
-Merge a reviewed change in the project, build its new images from that commit, and deploy all tags together (four on Compose, five on Railway).
+Merge a reviewed change in the project, build its new images from that commit, and deploy all tags together (all four).
 If using sops, rebuild after changing encrypted secrets because the images carry those files.
 Keep the previous tags and backups for recovery.
 Use `mb upgrade` to change the core pin and managed files in a reviewed pull request.
@@ -195,7 +189,6 @@ Verification uses GET requests only. The reviewer checks the reported SHA and PR
 Run in the project's checkout with both commits fetched, it also lists what the files in `apps/` change: which roles gain or lose a permission, what a permission covers and unmasks, and each other key of an app's file, such as `origin` or `attributes`, before and after.
 For a pull request, before the merge, `mb verify --permissions-from BASE_SHA --sha HEAD_SHA --json` gives the same list with no deployment or credential.
 The list evaluates no policy, so a change to a policy alone shows as a changed file, and it passes or fails nothing.
-Railway adds `--without-host-inventory`, which reports container health and crash dump settings as no evidence.
 Use the shipped `mb ops doctor`, `mb ops check` and `mb ops audit` commands to inspect the deployment.
 The [operating guide](/docs/guides/operating/) covers operational evidence and monitoring.
 

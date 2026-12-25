@@ -52,7 +52,8 @@ For AML and AQL syntax, use the [AML reference](https://amql.org/docs/reference/
 - **Template SQL is portable.** It uses dbt's cross-database macros and no
   DuckDB-only function (`docs/standards/sql.md`, Portable SQL). No static
   check refuses one: `mb check --e2e` builds `examples/ecommerce`, the
-  templates included, on `duckdb` and on `postgres`, and fails there.
+  templates included, on `duckdb`, and
+  `apps/cli/tests/templates/test_portable_sql.py` compiles them for every type.
 - **Every name follows the standards**, because agents copy them:
   metrics and dimensions (`docs/standards/naming.md`), models and columns
   (`docs/standards/sql.md`), the source (`docs/standards/pipelines.md`).

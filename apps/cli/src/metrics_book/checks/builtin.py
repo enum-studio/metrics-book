@@ -422,15 +422,6 @@ STACK_TEST_SHARDS = (
             "test_dev_clean_real_cache.py",
         ),
     ),
-    # The cloud images and the warehouse gateway and relay stacks.
-    Shard(
-        "gateways",
-        (
-            "test_railway_cloud_images.py",
-            "warehouse_gateway_*_test.py",
-            "warehouse_relay_security_test.py",
-        ),
-    ),
     # The jobs image's package installs, the emulated foreign architecture
     # included, apart so its minutes under emulation have a deadline of their own.
     Shard("packages", ("jobs_packages_security_test.py",)),
@@ -448,7 +439,6 @@ STACK_TEST_SHARDS = (
             "step_identity_security_test.py",
             "sync_networks_security_test.py",
             "test_anfra_render_support.py",
-            "test_warehouse_gateway_support.py",
             "warehouse_names_security_test.py",
             "worker_startup_security_test.py",
         ),

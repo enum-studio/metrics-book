@@ -14,7 +14,7 @@ The operator runs every step on a production host or in a production account. Th
 
 2. **Plan storage and initialization.** The chart would need Postgres persistence, the role and pgvector initialization, migrations before workers, and a successful serve_init job before anfra.
    DuckDB requires shared marts storage with the same atomic publish and read-only serving behavior as the VM.
-   Postgres avoids that file hand-off but still needs its separate warehouse roles.
+   
    Expect a tested storage contract; pods starting with empty or inconsistent marts would fail it.
 
 3. **Preserve the boundaries.** The chart would need NetworkPolicies matching the Compose networks, an ingress exposing only api, TLS, narrow proxy trust, non-root users, read-only roots and dropped capabilities.

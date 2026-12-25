@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 
 import psycopg
 
+from metrics_book.output import codes
 from metrics_book.project import Project
 from metrics_book.project.pipelines import PSEUDONYMIZE_KEY
 from metrics_book.secrets import load_manifest, redact
@@ -26,13 +27,16 @@ from metrics_book_runner import records, step_memory
 from metrics_book_runner.credential_forms import credential_forms
 from metrics_book_runner.descendants import (
     DescendantsSurvived,
+    lane_quiet,
     refuse_after_failure,
     stop_descendants,
+    stop_other_processes,
 )
 from metrics_book_runner.identity import (
     CHILD_LOCK,
     ChildTimeout,
     child_command,
+    is_worker,
     launch_child,
     run_child,
     step_command,
@@ -61,7 +65,6 @@ MAXRSS_UNIT = 1024 if sys.platform == "linux" else 1
 SYNC_ACCESS_NAMES = frozenset(
     {"SYNC_GRANT_DATABASE_URL", "SYNC_RESULT_WRITER_DATABASE_URL"}
 )
-SYNC_READER_NAMES = frozenset({"WAREHOUSE_EXPORT_READER_DATABASE_URL"})
 # The sync's own HMAC secret for keyed masks. Only the sync child gets it.
 # The one place its name is written.
 MASKING_KEY_VARIABLE = "SYNC_MASKING_KEY"
@@ -78,6 +81,17 @@ STEP_SECRET_NAMES = {"dlt_pipeline": frozenset({PSEUDONYMIZE_KEY})}
 # A lake step's name starts with this (warehouses/lake_steps.py builds it), and
 # no dbt secret reaches a step so named: the lake steps hold no model (D9).
 LAKE_STEP_PREFIX = "lake_"
+# The step that copies marts from a cloud warehouse (warehouses/marts_copy.py). It
+# reads the owner's credential from a pipe, so these names are all it ever gets. None
+# is a secret, since secrets.yml refuses each of them, and HOME is not among them: a
+# client library looks there for a login or a certificate.
+MARTS_COPY_STEP = "marts_copy"
+MARTS_COPY_ENVIRONMENT = frozenset({"PATH", "LANG", "TZ", "DUCKDB_JE_MALLOC_CONF"})
+# The same for the step that copies raw tables into the build file
+# (warehouses/raw_copy.py). It is of another kind, because every reader of a build's
+# steps takes a dbt_build step as a sign that dbt ran.
+RAW_COPY_STEP = "raw_copy"
+CLOUD_COPY_STEPS = frozenset({(MARTS_COPY_STEP, "dbt_build"), (RAW_COPY_STEP, "ops")})
 STEP_ENVIRONMENT_NAMES = {
     "sync": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY"}),
     "dlt_pipeline": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY", "TMPDIR"}),
@@ -104,6 +118,52 @@ _STEP_LOCK = CHILD_LOCK
 def wait_for_step_cleanup() -> None:
     with _STEP_LOCK:
         refuse_after_failure()
+
+
+# A scan of a busy container can count as busy with no step alive, so the check asks
+# again for this long.
+LIVE_STEP_WAIT_SECONDS = 2.0
+
+
+def live_step_refusal() -> StepRefusal:
+    return StepRefusal(
+        codes.COPY_STEP_ALIVE,
+        field="build_lane",
+        value="alive",
+        rule="No process of an earlier step may be alive when the step that holds "
+        "the cloud warehouse's credential starts",
+        suggestion="Run the job again; if it happens again, restart the jobs "
+        "container and look for the step that leaves a process behind.",
+    )
+
+
+def end_step_processes() -> None:
+    """Ends every process that runs as the step identity, and refuses when one is
+    still alive. A job runs one step at a time, so between steps each is a leftover.
+    Outside the jobs container a step has no identity of its own, and nothing is
+    ended."""
+    if not is_worker():
+        return
+    if not _STEP_LOCK.acquire(blocking=False):
+        raise ConcurrentStepError
+    try:
+        refuse_after_failure()
+        if not stop_other_processes().quiescent:
+            raise live_step_refusal()
+    finally:
+        _STEP_LOCK.release()
+
+
+def refuse_live_steps() -> None:
+    """Refuses while any process of the step identity is alive: it runs as the same
+    user as the next step, and could read what that step is handed."""
+    if not is_worker():
+        return
+    deadline = time.monotonic() + LIVE_STEP_WAIT_SECONDS
+    while not lane_quiet("build"):
+        if time.monotonic() >= deadline:
+            raise live_step_refusal()
+        time.sleep(0.01)
 
 
 REMOVE_AS_CHILD = (
@@ -138,18 +198,29 @@ def validate_pipeline_packages(names: Sequence[str]) -> None:
         )
 
 
+def copies_from_cloud(name: str, kind: str) -> bool:
+    """Whether a step is one of the core's that reads a cloud warehouse with the
+    owner's credential. A project may name a pipeline that, and a pipeline is of
+    another kind."""
+    return (name, kind) in CLOUD_COPY_STEPS
+
+
+def is_lake_step(name: str, kind: str) -> bool:
+    """Whether a step is one of the core's lake steps, which reach no warehouse but
+    the lake. A pipeline may have such a name too."""
+    return kind == "dbt_build" and name.startswith(LAKE_STEP_PREFIX)
+
+
 @dataclass(frozen=True)
 class SyncEnvironmentPolicy:
-    # The sync worker supplies its declared grant/result-writer names and the
-    # Warehouse reader's names. No prefix grants access to a credential.
+    # The sync worker supplies its declared grant/result-writer names. No prefix
+    # grants access to a credential.
     access_names: frozenset[str]
-    reader_names: frozenset[str]
     masking_names: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if (
             self.access_names != SYNC_ACCESS_NAMES
-            or self.reader_names - SYNC_READER_NAMES
             or self.masking_names - SYNC_MASKING_NAMES
         ):
             raise ValueError("sync_environment_access_names")
@@ -347,20 +418,30 @@ class JobContext:
         watch: Callable[[], None] | None = None,
         secrets: Sequence[str] = (),
         pass_fds: Sequence[int] = (),
+        detail: Mapping[str, object] | None = None,
     ) -> StepResult:
         """run_step, for a child the worker watches and may hand secrets to.
 
         watch is called while the child runs, about every 50 ms; a
         StepRefusal it raises stops the child and is recorded by its code.
         secrets names declared jobs secrets the child receives, from
-        STEP_SECRET_NAMES for its kind."""
+        STEP_SECRET_NAMES for its kind. detail is recorded with the step, whether
+        it passes or fails."""
         if not _STEP_LOCK.acquire(blocking=False):
             raise ConcurrentStepError
         try:
             # Under the lock: a step that fails sets this before letting go of it.
             refuse_after_failure()
             return self._run_step(
-                name, kind, argv, env, timeout_seconds, watch, secrets, pass_fds
+                name,
+                kind,
+                argv,
+                env,
+                timeout_seconds,
+                watch,
+                secrets,
+                pass_fds,
+                detail or {},
             )
         finally:
             _STEP_LOCK.release()
@@ -372,17 +453,23 @@ class JobContext:
         argv: Sequence[str],
         env: Mapping[str, str] | None,
         timeout_seconds: float | None,
-        watch: Callable[[], None] | None = None,
-        secrets: Sequence[str] = (),
-        pass_fds: Sequence[int] = (),
+        watch: Callable[[], None] | None,
+        secrets: Sequence[str],
+        pass_fds: Sequence[int],
+        given_detail: Mapping[str, object],
     ) -> StepResult:
         if kind == "sync":
             raise ValueError("sync_requires_isolated_core_child")
         environment = self._step_environment(name, kind, env, secrets)
         self._confirm_locks(name)
+        # A monitor adds names to the child's environment and follows dbt and dlt.
+        # A copy step takes no name but its own, and its bytes are reserved up front.
+        # A lake step submits no job.
         monitor = (
             self.warehouse.monitor_child(kind)
             if kind in {"dlt_pipeline", "dbt_build", "lineage"}
+            and not copies_from_cloud(name, kind)
+            and not is_lake_step(name, kind)
             else None
         )
         started_at = datetime.now(UTC)
@@ -514,7 +601,7 @@ class JobContext:
             peak_rss_bytes=usage.ru_maxrss * MAXRSS_UNIT,
             output_tail=self.redact("".join(tail)),
         )
-        detail: dict[str, object] = {"exit_code": result.exit_code}
+        detail: dict[str, object] = {**given_detail, "exit_code": result.exit_code}
         if caught is None and result.exit_code == step_memory.SIGKILL_EXIT_CODE:
             caught = step_memory.out_of_memory(
                 name,
@@ -783,6 +870,14 @@ class JobContext:
         secrets: Sequence[str] = (),
     ) -> dict[str, str]:
         """Builds the environment each child kind needs, from named inputs only."""
+        if copies_from_cloud(name, kind):
+            if supplied or secrets:
+                raise ValueError(f"{name} takes no environment from its caller")
+            return {
+                key: os.environ[key]
+                for key in MARTS_COPY_ENVIRONMENT
+                if key in os.environ
+            }
         allowed_supplied = STEP_ENVIRONMENT_NAMES.get(kind)
         if allowed_supplied is None:
             raise ValueError(f"step kind '{kind}' has no child environment policy")
@@ -797,9 +892,7 @@ class JobContext:
             set()
             if self.sync_environment is None
             else set(
-                self.sync_environment.access_names
-                | self.sync_environment.reader_names
-                | self.sync_environment.masking_names
+                self.sync_environment.access_names | self.sync_environment.masking_names
             )
         )
         if kind == "sync":
@@ -838,11 +931,7 @@ class JobContext:
         if self.benchmark_environment is not None:
             warehouse = child_environment(self.project.stack.warehouse, kind, set())
             forbidden_sync = (
-                sync_secrets
-                | sync_access
-                | SYNC_ACCESS_NAMES
-                | SYNC_READER_NAMES
-                | SYNC_MASKING_NAMES
+                sync_secrets | sync_access | SYNC_ACCESS_NAMES | SYNC_MASKING_NAMES
             )
             allowed = (set(allowed_supplied) | warehouse.supplied) - forbidden_sync
             if set(supplied or {}) - allowed:
@@ -902,7 +991,7 @@ class JobContext:
             # they hold no model: no dbt secret reaches them (D9).
             dbt_secrets = (
                 set()
-                if name.startswith(LAKE_STEP_PREFIX)
+                if is_lake_step(name, kind)
                 else {
                     secret_name
                     for secret_name in declared
@@ -916,7 +1005,6 @@ class JobContext:
             | sync_secrets
             | sync_access
             | SYNC_ACCESS_NAMES
-            | SYNC_READER_NAMES
             | SYNC_MASKING_NAMES
         )
         names.difference_update(forbidden)

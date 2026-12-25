@@ -97,8 +97,8 @@ const faq = [
     a: "Resume it with <code>--resume</code>, which sends the same package again, or discard it. Delivery can repeat but is never exactly once, so a recipient must accept the same upsert twice.",
   },
   {
-    q: "Does it work on BigQuery or Snowflake?",
-    a: "No. Syncs run on DuckDB and Postgres. On BigQuery or Snowflake, which are in early access, <code>mb check</code> refuses a sync with <code>sync_warehouse_unsupported</code>.",
+    q: "Does it work when BigQuery builds my tables?",
+    a: "Yes. A sync reads the finished tables on your server, so it works the same wherever they are built, and BigQuery bills nothing for it.",
   },
   {
     q: "Do personal columns go out?",
@@ -164,7 +164,6 @@ const faq = [
           <li>Status, resume and discard</li>
           <li>Masking of tagged columns</li>
           <li class="wait">An adapter for a destination tool</li>
-          <li class="wait">Syncs on BigQuery and Snowflake</li>
         </ul>
       </div>
     </FeatureRow>
@@ -174,7 +173,6 @@ const faq = [
     items={[
       { name: "dlt", role: "Delivers through a destination" },
       { name: "DuckDB", role: "Publishes the tables a sync reads" },
-      { name: "Postgres", role: "Publishes the tables a sync reads" },
       { name: "Cerbos", role: "Decides every sync before it reads" },
     ]}
   />

@@ -38,7 +38,7 @@ def made(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 @pytest.fixture
 def env_project(project: Path) -> Path:
-    (project / "stack.yml").write_text(stack_yml("env", warehouse="postgres"))
+    (project / "stack.yml").write_text(stack_yml("env"))
     return project
 
 
@@ -268,7 +268,7 @@ def test_the_host_file_is_readable_by_its_owner_alone(
 def test_no_value_reaches_stdout_stderr_or_the_sops_files(
     project: Path, keys_dir: Path, tree: Path, mb: Mb, made: list[str]
 ) -> None:
-    (project / "stack.yml").write_text(stack_yml("sops", warehouse="postgres"))
+    (project / "stack.yml").write_text(stack_yml("sops"))
     host = tree / "host.env"
     runs = [mb("provision", "--host-env", str(host), "--json")]
     written = host.read_text()

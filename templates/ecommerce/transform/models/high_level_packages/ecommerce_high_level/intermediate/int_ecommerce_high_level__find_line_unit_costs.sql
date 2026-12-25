@@ -92,9 +92,7 @@ with
         left join
             variant_unit_costs
             on order_lines.variant_id = variant_unit_costs.variant_id
-            and cast(
-                {{ dbt.date_trunc("week", "order_lines.order_created_date") }} as date
-            )
+            and cast({{ monday_of_week("order_lines.order_created_date") }} as date)
             = variant_unit_costs.stock_snapshot_date
         left join
             first_variant_unit_costs

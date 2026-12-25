@@ -1,13 +1,11 @@
 from typing import Literal
 
-import psycopg
 import pytest
 from jobs.jobs_support import Runs
 from psycopg.sql import SQL
 
 from metrics_book.project.warehouse_drops import DropEntry
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
-from metrics_book_runner.warehouses.pruning import PruneMetadataError, PruningWarehouse
+from metrics_book_runner.warehouses.pruning import PruningWarehouse
 
 
 def test_prune_hooks_on_real_warehouses(
@@ -62,23 +60,3 @@ def test_prune_hooks_on_real_warehouses(
     assert hooked.statements == tuple(s + " -- hook" for s in plan.statements)
     warehouse.apply_prune(hooked)
     assert not warehouse.plan_prune(entry, manifest, frozenset()).statements
-
-
-def test_driver_error_hook(
-    postgres_warehouse: PostgresWarehouse, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    warehouse = postgres_warehouse
-    with warehouse.prune_session(write=True) as connection:
-        connection.execute("create schema raw_hooks")
-        connection.execute("create table raw_hooks._dlt_version(id integer)")
-    for errors in ((psycopg.Error,), ()):
-        monkeypatch.setattr(warehouse, "prune_driver_errors", errors)
-        with (
-            warehouse.prune_session(write=False) as connection,
-            pytest.raises(
-                PruneMetadataError if errors else psycopg.errors.UndefinedColumn
-            ),
-        ):
-            warehouse.dlt_tables(
-                connection, "raw_hooks", warehouse.prune_catalog(connection)
-            )

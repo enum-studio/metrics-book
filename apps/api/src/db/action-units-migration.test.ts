@@ -8,7 +8,7 @@ import { withMigrationDatabase } from "../../test/migration-database.js";
 it("keeps the unit of the first press, and goes down and up again", async () => {
   await withMigrationDatabase(
     "action_units_round_trip",
-    "0161_action_totals",
+    "0162_action_totals",
     async ({ owner, migrateUp }) => {
       await migrateUp();
       const run = async (file: string) => {
@@ -36,7 +36,7 @@ it("keeps the unit of the first press, and goes down and up again", async () => 
         return rows[0]?.id;
       };
       const before = await functions();
-      await run("drizzle/0162_action_units.sql");
+      await run("drizzle/0163_action_units.sql");
       const after = await functions();
       const press = randomUUID();
       const euros = await queue(press, '{"currency":"EUR"}');
@@ -59,7 +59,7 @@ it("keeps the unit of the first press, and goes down and up again", async () => 
           constraint: "action_send_decided_units_check",
         });
 
-      await run("drizzle/down/0162_action_units.sql");
+      await run("drizzle/down/0163_action_units.sql");
       expect(await functions()).toEqual(before);
       const { rows } = await owner.query(
         "select id,status,reason from action_send",
@@ -76,7 +76,7 @@ it("keeps the unit of the first press, and goes down and up again", async () => 
         reason: null,
       });
 
-      await run("drizzle/0162_action_units.sql");
+      await run("drizzle/0163_action_units.sql");
       expect(await functions()).toEqual(after);
       expect(after).not.toEqual(before);
     },

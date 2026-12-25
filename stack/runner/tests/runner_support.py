@@ -259,7 +259,10 @@ class StubWarehouse:
     def refuse_moved_raw(self, schema: str, *, in_lake: bool) -> None:
         pass
 
-    def refuse_unreadable_served_generation(self) -> None:
+    def refuse_unreadable_served_generation(self, context: object) -> None:
+        pass
+
+    def prepare_load(self, schemas: Collection[str]) -> None:
         pass
 
     def clear_stale_build(self) -> None:
@@ -291,9 +294,6 @@ class StubWarehouse:
 
     def remove_stale_staging(self) -> int:
         return 0
-
-    def create_unpublished_views(self, manifest_path: Path) -> None:
-        pass
 
     def prepare_serving(self, manifest_path: Path, out_dir: Path) -> None:
         out_dir.mkdir(parents=True, exist_ok=True)

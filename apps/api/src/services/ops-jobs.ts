@@ -90,6 +90,7 @@ type Stored = {
   finished_at: Date | null;
   rollback_uncertain: boolean;
   rollback_refused: boolean;
+  benchmark_refused: boolean;
   result_count: string;
   result: unknown;
 };
@@ -105,7 +106,10 @@ const INSPECT = `select request.id,request.job,request.args->>'target' as target
     'RollbackError: export_unsealed_generation',
     'RollbackError: rollback_before_upgrade',
     'RollbackError: policy_tags.rollback_unrecorded'
-  ),false) as rollback_refused
+  ),false) as rollback_refused,
+  coalesce(run.job='bench' and run.status='failed' and starts_with(
+    run.error,'WarehouseRefusal: benchmark_warehouse_bills: '
+  ),false) as benchmark_refused
   from job_request request left join run on run.id=request.run_id and run.job=request.job
   left join lateral (
     select count(*)::text as result_count,jsonb_agg(body)->0 as result from (
@@ -113,6 +117,19 @@ const INSPECT = `select request.id,request.job,request.args->>'target' as target
       from run_step where run_id=run.id and kind='ops' and name='result' order by id limit 2
     ) steps
   ) evidence on true where request.id=$1 and request.job=any($2::text[])`;
+
+/** Why a warehouse refused a benchmark: its one check, and nothing else a run left. */
+function benchmarkRefusal(stored: Stored): OpsReport | null {
+  if (!stored.benchmark_refused || stored.result_count !== "1") return null;
+  const parsed = resultSchema.safeParse(stored.result);
+  return parsed.success &&
+    parsed.data.git_sha === stored.git_sha &&
+    parsed.data.items.length === 0 &&
+    parsed.data.checks.length === 1 &&
+    parsed.data.checks[0]?.code === "benchmark_warehouse_bills"
+    ? parsed.data
+    : null;
+}
 
 export function createOpsJobs({
   pool,
@@ -451,7 +468,7 @@ export function createOpsJobs({
               throw failed();
             result = parsed.data;
           } else if (status === "failed" || status === "skipped") {
-            result = {
+            result = benchmarkRefusal(stored) ?? {
               as_of: (stored.finished_at ?? new Date()).toISOString(),
               git_sha: stored.git_sha ?? gitSha,
               items: [],

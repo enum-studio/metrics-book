@@ -34,13 +34,13 @@ models:
         data_type: string
         description: Unique ID for the customer who placed the order.
       - name: order_created_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the order was placed, in UTC.
       - name: order_created_date
         data_type: date
         description: The UTC day the order was placed.
       - name: order_updated_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the order was last changed in the source, in UTC.
       - name: sales_channel
         data_type: string
@@ -73,10 +73,10 @@ models:
         data_type: string
         description: The city the order ships to, as the source writes it. Null when the source gives none.
       - name: shipping_latitude
-        data_type: double precision
+        data_type: "{{ 'float64' if target.type == 'bigquery' else 'double precision' }}"
         description: The latitude of the city in degrees, -90 to 90. Null when the source gives none.
       - name: shipping_longitude
-        data_type: double precision
+        data_type: "{{ 'float64' if target.type == 'bigquery' else 'double precision' }}"
         description: The longitude of the city in degrees, -180 to 180. Null when the source gives none.
       - name: financial_status
         data_type: string
@@ -85,7 +85,7 @@ models:
         data_type: string
         description: "How much of the order has shipped. Values: 'fulfilled' (every line), 'partial' (some lines), 'unfulfilled' (nothing, or cancelled)."
       - name: order_cancelled_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the order was cancelled, in UTC. Null for an order that went ahead.
       - name: is_cancelled_order
         data_type: boolean
@@ -196,7 +196,7 @@ models:
         data_type: decimal(18, 4)
         description: The line's share of discount codes and bundle deals, incl VAT, in EUR.
       - name: vat_rate
-        data_type: double precision
+        data_type: "{{ 'float64' if target.type == 'bigquery' else 'double precision' }}"
         description: The VAT rate of the line, such as 0.25.
       - name: is_gift_card
         data_type: boolean
@@ -226,7 +226,7 @@ models:
         data_type: string
         description: Unique ID for the order the refund belongs to.
       - name: refund_created_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the refund was paid, in UTC.
       - name: refund_created_date
         data_type: date
@@ -297,13 +297,13 @@ models:
         data_type: string
         description: Unique ID for the order line sent back.
       - name: return_requested_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the customer asked to return, in UTC.
       - name: return_requested_date
         data_type: date
         description: The UTC day the customer asked to return.
       - name: return_received_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the return arrived at the warehouse, in UTC. Null until it is received.
       - name: returned_quantity
         data_type: bigint
@@ -346,7 +346,7 @@ models:
         data_type: string
         description: Unique ID for the order the parcel belongs to.
       - name: fulfillment_created_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the carrier took the parcel, in UTC.
       - name: fulfillment_created_date
         data_type: date
@@ -361,7 +361,7 @@ models:
         data_type: date
         description: The day the customer was promised the parcel.
       - name: fulfillment_delivered_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the carrier delivered the parcel, in UTC. Null until it is delivered.
       - name: fulfillment_delivered_date
         data_type: date

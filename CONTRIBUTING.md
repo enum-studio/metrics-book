@@ -53,7 +53,7 @@ Run the light set on your laptop: the smallest tier that catches your change. Th
 |---|---|---|
 | 1 | under 2 minutes | `mb check`: lint and types for changed files, changed and adjacent tests, and the fast suite |
 | 2 | minutes | the changed dbt models and everything downstream on sample data, api tests against real Postgres, and the security tests of the areas you changed |
-| 3 | about 20 minutes; no check over 30 | `mb check --all --e2e`: the full merge gate, end to end on `duckdb` and `postgres` |
+| 3 | about 20 minutes; no check over 30 | `mb check --all --e2e`: the full merge gate, end to end on `duckdb` |
 
 Agent evaluations run when their inputs change in a light or area run, and in the full release proof (`release.py verify --heavy`, `test-vm.sh release`), which also selects the full warning and upgrade coverage. That proof runs only when a maintainer asks: a tag needs the release checks and targeted test VM runs that [docs/decisions/release.md](docs/decisions/release.md) names, not a full suite. On Linux, Docker proofs and full runs can use the repository's [test image](stack/dev/README.md), so the host needs only Docker and git.
 

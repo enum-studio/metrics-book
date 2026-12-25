@@ -1,34 +1,27 @@
 """Warehouse coverage is a deliberate choice for every end-to-end module."""
 
-import importlib
-import os
-
 # Each case remains an xdist group inside its module's scheduled check.
 OWN_CASE_MODULES = ("test_own_source",)
 # Collection tests guard these counts when cases or warehouse coverage change.
-OWN_CASE_COUNTS = {"test_own_source": 16}
+OWN_CASE_COUNTS = {"test_own_source": 13}
 
 MODULE_WAREHOUSES = {
-    "test_end_to_end": ("duckdb", "postgres"),
-    # On postgres the build runs in Postgres, at its own sized limit and settings.
-    "test_dbt_memory_bound": ("duckdb", "postgres"),
-    "test_semantic_filters": ("duckdb", "postgres"),
-    "policy_tags_security_test": ("duckdb", "postgres"),
-    "test_phase_7": ("duckdb", "postgres"),
-    "full_template_previews_security_test": ("postgres",),
+    "test_end_to_end": ("duckdb",),
+    "test_dbt_memory_bound": ("duckdb",),
+    "test_semantic_filters": ("duckdb",),
+    "policy_tags_security_test": ("duckdb",),
+    "test_phase_7": ("duckdb",),
     "template_previews_security_test": ("duckdb",),
     "preview_store_security_test": ("duckdb",),
-    "volume_previews_security_test": ("duckdb", "postgres"),
+    "volume_previews_security_test": ("duckdb",),
     "test_phase_eight_screens": ("duckdb",),
     "test_anfra_upgrade": ("duckdb",),
     "test_upgrade_from_wheel": ("duckdb",),
-    # DuckLake marts and their rollback refusal are duckdb's alone.
     "test_format_4_upgrade": ("duckdb",),
     "test_demo_project": ("duckdb",),
     "test_conventions": ("duckdb",),
-    "test_own_source": ("duckdb", "postgres"),
-    "test_reverse_etl": ("duckdb", "postgres"),
-    "test_railway_images": ("duckdb",),
+    "test_own_source": ("duckdb",),
+    "test_reverse_etl": ("duckdb",),
     "test_anfra_upgrade_contract": ("duckdb",),
     "test_phase_7_prepare": ("duckdb",),
     "test_warning_sweep_mode": ("duckdb",),
@@ -69,13 +62,9 @@ MAIN_GROUPS = {
 # Reverse ETL sync cases that run on a second enabled stack of their warehouse,
 # for the same deadline; the rest stay on reverse_etl_sync. Within a stack the
 # tests run in source order, and a moved test publishes the generation it
-# replays. On Postgres the crash proof shared the sync stack until 4 December
-# 2026, when that stack ran past 1800 s with it.
+# replays.
 REVERSE_ETL_SYNC_GROUPS = {
-    "reverse_etl_replay": (
-        ("test_crash_preserves_renderer_publish_and_replay", "duckdb"),
-        ("test_crash_preserves_renderer_publish_and_replay", "postgres"),
-    ),
+    "reverse_etl_replay": ("test_crash_preserves_renderer_publish_and_replay",),
 }
 
 # Cases that leave their module's group for a further stack, for the same
@@ -129,8 +118,6 @@ OPERATIONS_GROUPS = {
         "test_native_profile_scrapes_real_key_and_public_health",
         "test_native_missing_scrape_deadline_and_restart_alerts",
     ),
-    "ops_diagnostics": ("test_ops_leaves_preserve_causes_and_refuse_viewers",),
-    "ops_prune": ("test_removed_template_prunes_only_proven_unused_objects",),
 }
 
 # Figures include setup. Previews and reverse ETL legacy use planned
@@ -141,9 +128,6 @@ GROUP_SECONDS = {
     # Measured alone on a Linux test VM at 3dd8443d2, 3 December 2026, one
     # worker, two other proofs beside it: pytest's own seconds.
     "reverse_etl_sync_duckdb": 1200,
-    # Unchanged; full gate at d01a6f9c9 on the same VM, 3 December 2026. Without
-    # the crash proof it took 1202 s at 3dd8443d2.
-    "reverse_etl_sync_postgres": 1744,
     # Measured like the sync groups: 852 s, 591 s of it the stack and chain.
     # With the policy modules, measured apart like main at 4cc7c75c9 (869 s,
     # 799 s of it the stack and chain): planned, not measured.
@@ -177,8 +161,6 @@ GROUP_SECONDS = {
     # Measured like the sync groups: 1173 s, stopping where the crash proof
     # fails on main too, before its two later chains and prune.
     "reverse_etl_replay_duckdb": 1173,
-    # Planned: the crash proof's own stack, before a VM measurement.
-    "reverse_etl_replay_postgres": 1744,
     # On a Linux test VM: the four cases captured both engines on one publication in
     # 1,503 s at dd7801540, including setup and teardown. Split, each alone on
     # the test VM on 4 December 2026, both engines: the numbers at fd3553bda in
@@ -190,14 +172,6 @@ GROUP_SECONDS = {
     # republish, bench and failed-catalog rounds. Refresh and diff stay.
     "ops_duckdb": 590,  # Estimate: reduced rounds, not a measurement.
     "monitoring_duckdb": 389,
-    "ops_diagnostics_postgres": 400,  # Estimate: keep refresh and deployed-SHA diff.
-    "ops_prune_postgres": 350,  # Estimate: no failed catalog chain.
-    # High: only volume_previews_security_test remains, unchanged.
-    "scale_1_postgres": 750,
-    # Estimate: scale 0.01, one monthly metric per dataset; +60 s, 57 s measured.
-    # Planned +40 s for the Postgres report preview and named store proof,
-    # which had a stack and chain of their own until 8 December 2026.
-    "sample_postgres": 550,
     "scale_1_duckdb": 500,
     "bootstrap_failure": 450,
     "test_demo_project": 470,  # Observed: 465 s warm on the VM, 25 Nov 2026.
@@ -218,7 +192,6 @@ GROUP_SECONDS = {
     # Per case: 802 test seconds / 16 cases on the VM, warm, 25 Nov 2026,
     # rounded up (1,224 before the older-project cut).
     "test_own_source": 51,
-    "railway": 200,
     "template_removal": 100,
     # Observed: 222 cases in 28 s with 8 workers on the Mac, 24 Nov 2026.
     "no_stack": 30,
@@ -228,14 +201,12 @@ GROUP_SECONDS = {
 # The compose file of the stack each group keeps up, one at a time, and the
 # profiles it turns on; None starts no stack. mb check admits a group without an
 # entry in docs/build/check-cpu.json at a fifth of that file's CPU limits
-# (architecture D13). Stacks are copies of examples/ecommerce; railway runs the
-# same services with docker run.
+# (architecture D13). Stacks are copies of examples/ecommerce.
 PROJECT_COMPOSE = "examples/ecommerce/compose.yml"
 MONITORING = ("restarts_only",)
 GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "reverse_etl_legacy_duckdb": (PROJECT_COMPOSE, ()),
     "reverse_etl_sync_duckdb": (PROJECT_COMPOSE, MONITORING),
-    "reverse_etl_sync_postgres": (PROJECT_COMPOSE, MONITORING),
     "main_duckdb": (PROJECT_COMPOSE, MONITORING),
     "main_semantic_duckdb": (PROJECT_COMPOSE, MONITORING),
     **{
@@ -244,15 +215,10 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     },
     "main_conventions_duckdb": (PROJECT_COMPOSE, MONITORING),
     "reverse_etl_replay_duckdb": (PROJECT_COMPOSE, MONITORING),
-    "reverse_etl_replay_postgres": (PROJECT_COMPOSE, MONITORING),
     "anfra_upgrade_duckdb": (PROJECT_COMPOSE, MONITORING),
     "anfra_upgrade_grouped_duckdb": (PROJECT_COMPOSE, MONITORING),
     "ops_duckdb": (PROJECT_COMPOSE, MONITORING),
     "monitoring_duckdb": (PROJECT_COMPOSE, MONITORING),
-    "ops_diagnostics_postgres": (PROJECT_COMPOSE, MONITORING),
-    "ops_prune_postgres": (PROJECT_COMPOSE, MONITORING),
-    "scale_1_postgres": (PROJECT_COMPOSE, MONITORING),
-    "sample_postgres": (PROJECT_COMPOSE, ()),
     "scale_1_duckdb": (PROJECT_COMPOSE, MONITORING),
     "bootstrap_failure": (PROJECT_COMPOSE, ()),
     "test_demo_project": ("stack/compose.yml", ()),
@@ -263,7 +229,6 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "format_upgrade_duckdb": (PROJECT_COMPOSE, ()),
     # Each case builds on the shared testkit Postgres; no stack of its own.
     "test_own_source": None,
-    "railway": (PROJECT_COMPOSE, ()),
     # Runs mb check --all on a project copy; its scanners come and go.
     "template_removal": None,
     "no_stack": None,
@@ -274,14 +239,11 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
 # *_security_test file, the template removal proof (rule 9) and the stackless
 # cases. Every other group runs on release runs, which set MB_TEST_ROTATION=all
 # (Martin, 8 December 2026): the 0.1.2 gate ran 220 minutes, and the groups
-# were half of its CPU. sample_postgres is the Postgres chain, so a full run
-# still publishes on both warehouses (rule 11 for the core path).
+# were half of its CPU.
 FULL_RUN_GROUPS = frozenset(
     {
         "main_duckdb",
-        "sample_postgres",
         "scale_1_duckdb",
-        "scale_1_postgres",
         "template_removal",
         "no_stack",
         "apps_preview_security_test",
@@ -315,7 +277,7 @@ def case_groups(group: str, test: str) -> tuple[str, ...]:
 # candidate, 0.39 s a copy query), each part is about 450 to 580 s. The union
 # of each oracle's parts is every dataset with a metric
 # (test_warning_sweep_mode.py), so no pair is dropped. A stack outside this
-# table, such as Postgres's sample, asks every dataset.
+# table asks every dataset.
 ORACLE_DATASETS: dict[str, dict[str, tuple[str, ...]]] = {
     "main_semantic_oracles": {"test_warning_oracle": ("ecommerce_sales",)},
     "main_semantic_oracles_profit": {
@@ -355,69 +317,21 @@ def group_seconds(group: str) -> int:
     return GROUP_SECONDS[group.split("::")[0]]
 
 
-def operations_group(test: str, warehouse: str) -> str:
-    return next(
-        group
-        for group, tests in OPERATIONS_GROUPS.items()
-        if test in tests and (group in {"ops", "monitoring"}) == (warehouse == "duckdb")
-    )
+def operations_group(test: str) -> str:
+    return next(group for group, tests in OPERATIONS_GROUPS.items() if test in tests)
 
 
-def reverse_etl_sync_group(test: str, warehouse: str) -> str:
+def reverse_etl_sync_group(test: str) -> str:
     return next(
-        (
-            group
-            for group, cases in REVERSE_ETL_SYNC_GROUPS.items()
-            if (test, warehouse) in cases
-        ),
+        (group for group, cases in REVERSE_ETL_SYNC_GROUPS.items() if test in cases),
         "reverse_etl_sync",
     )
 
 
-def warehouses(module: str, test: str | None = None) -> tuple[str, ...]:
+def warehouses(module: str) -> tuple[str, ...]:
     if module not in MODULE_WAREHOUSES:
         raise ValueError(f"{module} must declare its warehouses in MODULE_WAREHOUSES")
-    if test is not None and module in {
-        "test_phase_7",
-        "test_reverse_etl",
-        "test_end_to_end",
-    }:
-        choices: dict[str, tuple[str, ...]] = importlib.import_module(
-            module
-        ).TEST_WAREHOUSES
-        if test not in choices:
-            raise ValueError(f"{module}::{test} must declare its warehouses")
-        return choices[test]
-    if module == "test_own_source" and test == (
-        "test_a_narrow_decimal_is_refused_by_mb_check"
-    ):
-        return ("postgres",)
-    if (module, test) in {
-        ("test_own_source", "test_null_filter_flags_fail_on_real_rows"),
-        ("test_semantic_filters", "test_child_copies_are_not_catalog_breakdowns"),
-    }:
-        return ("duckdb",)
-    if module == "test_semantic_filters" and test in {
-        "test_parent_copy_oracle",
-        "test_warning_queue_reports_pending_work",
-        "test_warning_shapes_oracle",
-        "test_existing_template_goldens",
-        "test_composite_breakdowns_match_marts",
-        "test_child_date_filter_keeps_total_but_dates_selects_the_day",
-        "test_fan_out_filter_names_the_relationship",
-    }:
-        # Golden values and member sets need the approved scale 0.1 sample.
-        restore = (
-            os.environ.get("MB_TEST_ROTATION") == "all"
-            and test != "test_parent_copy_oracle"
-        )
-        return MODULE_WAREHOUSES[module] if restore else ("duckdb",)
     return MODULE_WAREHOUSES[module]
-
-
-def full_warning_sweep(requested: bool, warehouse: str) -> bool:
-    # The full numeric approval runs on DuckDB; Postgres keeps the number sample.
-    return requested and warehouse == "duckdb"
 
 
 def chain_scale(group: str) -> str:
@@ -435,12 +349,4 @@ def chain_scale(group: str) -> str:
         *OPERATIONS_GROUPS,
     }:
         return "0.01"
-    if group == "sample" and os.environ.get("MB_TEST_ROTATION") != "all":
-        return "0.01"
     return "1" if group == "scale_1" else "0.1"
-
-
-def monthly_metric_sample(metrics: dict[str, list[str]]) -> dict[str, list[str]]:
-    return {
-        dataset: [min(names)] if names else [] for dataset, names in metrics.items()
-    }

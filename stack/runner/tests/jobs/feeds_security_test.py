@@ -46,7 +46,6 @@ from metrics_book_runner.lock import take_build_lock, take_feeds_lock
 from metrics_book_runner.report import Outcome
 from metrics_book_runner.warehouses import Warehouse
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
 
 class Orders:
@@ -188,6 +187,26 @@ def test_a_feed_is_loaded_typed_then_kept_up_to_date_by_its_changes(
         "purchasing.orders"
     ] == 0
     assert suppliers(warehouse, tmp_path) == kept
+
+
+def test_the_warehouse_makes_the_place_of_a_feed_before_dlt_can(
+    fed: Project, app: FeedApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cloud warehouse marks what it makes as this project's, and refuses the rest."""
+    asked: list[list[str]] = []
+    monkeypatch.setattr(
+        DuckdbWarehouse,
+        "prepare_load",
+        lambda _, schemas: asked.append(list(schemas)),
+    )
+    app.answer = lambda path, after: page([order("1")], "1")
+    loaded = run(fed)
+    assert loaded.status == "passed", loaded.error
+    assert asked == [["raw_purchasing"]]
+    # The chain makes the table of a feed that was never read.
+    chain = execute(fed, "chain", trigger="manual", arguments={})
+    assert chain.status == "passed", chain.error
+    assert "raw_purchasing" in asked[1]
 
 
 def test_a_whole_table_takes_out_a_deletion_the_app_forgot(
@@ -483,18 +502,13 @@ def test_the_chain_publishes_while_every_feed_hangs(
 
 def marts_orders(warehouse: Warehouse, columns: str) -> list[tuple[Any, ...]]:
     mart = "fct_purchasing_base__orders"
-    if isinstance(warehouse, DuckdbWarehouse):
-        run_id = warehouse.current_run()
-        assert run_id is not None
-        with duckdb.connect() as connection:
-            files = str(warehouse.marts / run_id / mart / "*.parquet")
-            served = connection.read_parquet(files).order("id")
-            return served.select(columns).fetchall()
-    assert isinstance(warehouse, PostgresWarehouse) and warehouse.url is not None
-    with psycopg.connect(warehouse.url) as postgres:
-        return postgres.execute(
-            f"select {columns} from marts.{mart} order by id"
-        ).fetchall()
+    assert isinstance(warehouse, DuckdbWarehouse)
+    run_id = warehouse.current_run()
+    assert run_id is not None
+    with duckdb.connect() as connection:
+        files = str(warehouse.marts / run_id / mart / "*.parquet")
+        served = connection.read_parquet(files).order("id")
+        return served.select(columns).fetchall()
 
 
 def test_the_models_mb_apps_feed_writes_build_before_and_after_the_first_load(

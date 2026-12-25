@@ -177,8 +177,8 @@ metric average_order_value_excl_vat {
 }
 ```
 
-Ratios use `safe_divide`, because a plain `/` fails the whole query on
-Postgres when the divisor is zero.
+Ratios use `safe_divide`, because a plain `/` by zero is infinite or fails
+the whole query, depending on the warehouse.
 
 The description starts with three required labelled sections, in this order. Each
 starts at its label and runs to the next label, so it can span lines:
@@ -397,7 +397,7 @@ history, and writes only the rows that differ from the last run
 equals a full rebuild however late an order, return or receipt arrives, and
 has no look-back to set. At the sample's size the mart is one file, so a run
 that changes it still publishes it whole; publish links unchanged files only
-once the mart has several. On Postgres it is rebuilt every run.
+once the mart has several.
 
 For the same reason the fact holds only what was true on the day. The ABC
 grade is on `dim_ecommerce_high_level__variant_grades` and whether a variant is
@@ -611,9 +611,9 @@ Intermediate models read these contracts only.
 Write text columns in staging and mart contracts and source declarations as
 `data_type: string`. dbt maps `string` to each warehouse's text type when it
 builds a contract. The runner uses the same dbt adapter translation for empty
-unpublished mart views: `TEXT` on DuckDB and PostgreSQL. DuckDB reports that
-text type as `VARCHAR`. dlt's source hints use its own `text` type and load
-`VARCHAR` on DuckDB and `varchar` on PostgreSQL, independently of source yml.
+unpublished mart views: `TEXT` on DuckDB, which reports it as `VARCHAR`. dlt's
+source hints use its own `text` type and load `VARCHAR` on DuckDB, independently
+of source yml.
 anfra reads those physical types. The catalog records physical types when a
 relation exists and declared types otherwise.
 
@@ -787,18 +787,15 @@ in the filler and the orders' `landing_utm_campaign` with matching prefixes.
   you copy and add the resource if it is missing.
 - Money columns are EUR, with VAT treatment in their names. Convert other
   currencies in the filler. Cast money to the contract's exact type,
-  `decimal(18, 4)`: on Postgres the contract does not check decimal precision
-  or scale, so `decimal(18, 2)` can pass while losing digits.
-  `mb check --all` refuses this; a Postgres build alone does not.
+  `decimal(18, 4)`: `decimal(18, 2)` loses digits, and `mb check --all` refuses
+  it.
 - A filler over a table dlt never created fails with
-  `Catalog Error: Table with name <table> does not exist!` on DuckDB and
-  `relation "raw_<source>.<table>" does not exist` on Postgres. It skips
-  everything downstream and exits 1, while `mb check` and `mb check --all`
+  `Catalog Error: Table with name <table> does not exist!`. It skips everything
+  downstream and exits 1, while `mb check` and `mb check --all`
   pass, because they build on empty tables they create. Until dlt has loaded
   a row for a table, leave that table out of `sources.yml` and leave its filler
   and fills line out too: the contract builds empty. On dlt 1.31.0
-  `dlt.mark.materialize_table_schema()` works on Postgres only. On DuckDB it
-  fails the load with `Binder Error: Table "<table>" does not have a column with name "json"`,
+  `dlt.mark.materialize_table_schema()` fails the load on DuckDB with `Binder Error: Table "<table>" does not have a column with name "json"`,
   and later loads of that package fail the same way.
 - With no stock counts no line has a cost, so gross profit equals net sales
   and `gross_margin_rate` reads 100%. That overstates profit.

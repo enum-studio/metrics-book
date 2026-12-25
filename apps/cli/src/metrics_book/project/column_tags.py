@@ -65,6 +65,9 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
+from jinja2 import Environment, TemplateSyntaxError
+from jinja2 import nodes as jinja
+
 from metrics_book.project.package_hooks import PackageHook, unlisted_package_hooks
 from metrics_book.project.policy_tags import column_meta, meta_declassify, meta_tags
 
@@ -187,6 +190,28 @@ _CALL = re.compile(r"\b(\w+)\s*\(")
 _STRING = re.compile(r"'[^']*'|\"[^\"]*\"")
 
 
+def _without_config(text: str) -> str:
+    """The SQL without its `config()` calls. One that is part of a longer expression
+    stays, since the rest of that expression is part of the query."""
+
+    def alone(match: re.Match[str]) -> str:
+        try:
+            body = Environment(autoescape=True).parse(match[0]).body
+        except TemplateSyntaxError:
+            return match[0]
+        parts = [
+            part
+            for output in body
+            for part in (output.nodes if isinstance(output, jinja.Output) else [output])
+        ]
+        call = parts[0] if len(parts) == 1 else None
+        if isinstance(call, jinja.Call) and isinstance(call.node, jinja.Name):
+            return "" if call.node.name == "config" else match[0]
+        return match[0]
+
+    return _CONFIG.sub(alone, text)
+
+
 def production_branch(model: Artifact, manifest: Artifact) -> str:
     """Why a model's dev compile may differ from production's: the Jinja of
     its SQL, or of a project macro that SQL calls, reads `target`,
@@ -200,7 +225,7 @@ def production_branch(model: Artifact, manifest: Artifact) -> str:
     def blocks(text: object) -> list[str]:
         if not isinstance(text, str):
             return []
-        return _JINJA.findall(_CONFIG.sub("", _JINJA_COMMENT.sub("", text)))
+        return _JINJA.findall(_without_config(_JINJA_COMMENT.sub("", text)))
 
     def found(text: object) -> tuple[str, set[str]]:
         """The first production name the Jinja reads, and what it calls."""
@@ -242,6 +267,33 @@ def production_branch(model: Artifact, manifest: Artifact) -> str:
     return (
         f"{where} reads {name}, so the SQL production compiles may read columns "
         "the dev compile does not"
+    )
+
+
+# The key the runner sets on a model whose SQL the build did not leave.
+SQL_LEFT_OUT = "sql_left_out"
+
+
+def unknown_branch(model: Artifact, manifest: Artifact) -> str:
+    """Why the SQL of a model may not be what its build ran: dbt leaves the SQL of a
+    microbatch model out, and compiled again, any Jinja but `ref`, `source` and
+    `config` may answer another way. Empty for every other model."""
+    if not model.get(SQL_LEFT_OUT):
+        return ""
+    project = manifest["metadata"]["project_name"]
+    own = {
+        macro.get("name")
+        for macro in (manifest.get("macros") or {}).values()
+        if macro.get("package_name") == project
+    }
+    # A project may replace dbt's own three with macros that branch.
+    if own.isdisjoint(("ref", "source", "config")) and model_sql(
+        {**model, "compiled_code": None}, manifest
+    ):
+        return ""
+    return (
+        "its SQL holds Jinja, and dbt does not keep the SQL it ran for a microbatch "
+        "model, so that SQL may have read other columns"
     )
 
 
@@ -357,7 +409,7 @@ def model_sql(model: Artifact, manifest: Artifact) -> str | None:
     if not isinstance(raw, str):
         return None
     text = _JINJA_COMMENT.sub("", raw)
-    text = _CONFIG.sub("", text)
+    text = _without_config(text)
     text = _SOURCE.sub(source, _REF.sub(ref, text))
     if missing or _LEFT_OVER.search(text):
         return None
@@ -744,7 +796,7 @@ def trace_lineage(
             )
             reads += run.relations
             unlisted_reads.update(run.undeclared)
-        branch = production_branch(model, manifest)
+        branch = production_branch(model, manifest) or unknown_branch(model, manifest)
         hooked = hook_reason(model, manifest, everywhere)
         if sql is None or branch or hooked:
             reason = (

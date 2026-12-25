@@ -10,7 +10,7 @@ def test_a_commit_named_checkout_fits_one_label_with_room_for_parts() -> None:
     identity = checkout_id(SHA_CHECKOUT)
     assert identity.startswith("a644e08e6f78_")
     assert len(identity) == 21
-    assert len(label("mb_p12", identity, "relay_amd64_warehouse_gateway")) <= DNS_LABEL
+    assert len(label("mb_p12", identity, "runner_amd64_report_preview")) <= DNS_LABEL
 
 
 def test_checkouts_sharing_a_prefix_stay_apart() -> None:

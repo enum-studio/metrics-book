@@ -12,13 +12,10 @@ import dlt
 import pytest
 from catalog_support import load_packages, snapshot, write_package
 from jobs.jobs_support import Runs
-from testkit.postgres import Database
-from warehouses.warehouses_support import empty_warehouse, warehouse_url
 
 from metrics_book_runner.catalog.sources import read_sources
 from metrics_book_runner.warehouses import Warehouse
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
 
 def test_reading_sources_is_read_only_and_never_runs_packages(
@@ -91,35 +88,6 @@ def test_the_duckdb_read_destination_refuses_a_write(tmp_path: Path) -> None:
         with pytest.raises(Exception, match="read-only"):
             client.execute_sql("create table raw_shop.written (id integer)")
         with pytest.raises(Exception, match="read-only"):
-            client.execute_sql("delete from raw_shop.orders")
-
-    assert snapshot(warehouse) == before
-
-
-def test_the_postgres_read_destination_refuses_a_write(
-    database: Database, tmp_path: Path
-) -> None:
-    url = warehouse_url(database)
-    empty_warehouse(url)
-    warehouse = PostgresWarehouse(url=url)
-    dlt.pipeline(
-        pipeline_name="shop",
-        pipelines_dir=str(tmp_path / "dlt"),
-        destination=warehouse.dlt_destination(),
-        dataset_name="raw_shop",
-    ).run([{"order_id": "o1"}], table_name="orders")
-    before = snapshot(warehouse)
-    reading = dlt.pipeline(
-        pipeline_name="shop_reader",
-        pipelines_dir=str(tmp_path / "dlt_reader"),
-        destination=warehouse.dlt_read_destination(),
-        dataset_name="raw_shop",
-    )
-
-    with reading.sql_client() as client:
-        with pytest.raises(Exception, match="read-only transaction"):
-            client.execute_sql("create table raw_shop.written (id integer)")
-        with pytest.raises(Exception, match="read-only transaction"):
             client.execute_sql("delete from raw_shop.orders")
 
     assert snapshot(warehouse) == before

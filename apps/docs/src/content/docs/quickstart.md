@@ -22,7 +22,6 @@ cd acme_metrics
 
 `mb init` makes a new project repository: its folders, `stack.yml`, `compose.yml` and `AGENTS.md`. `stack.yml` pins the project to this version of the core, with the `duckdb` warehouse and the `sops` secrets provider. The folder becomes a Git repository with the project as its first commit.
 
-For the early access Snowflake setup, do not create `MARTS` by hand; the runner creates it.
 
 Add `--dry-run --json` to see every file it would write, as a diff, before it writes anything.
 

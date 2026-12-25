@@ -43,6 +43,20 @@ const ways = [
   },
 ] as const;
 
+// Building in BigQuery: what happens there, and what stays on the server
+// (docs/guides/cloud-warehouse.md; "Real account run: bigquery" in
+// docs/decisions/warehouses.md, where 120 questions billed nothing).
+const places = [
+  {
+    name: "In your BigQuery",
+    rows: ["Stores your raw data", "Builds and tests every table", "Bills you for the build"],
+  },
+  {
+    name: "On your server",
+    rows: ["Keeps a copy of the finished tables", "Answers every page, report and agent", "Costs nothing more per question"],
+  },
+] as const;
+
 const load = `warehouse:
   type: duckdb
 schedules:
@@ -94,8 +108,8 @@ const faq = [
     a: "No. Your agent works on a branch and opens a pull request. A person reviews it, and only the merge deploys.",
   },
   {
-    q: "Which warehouses does it run on?",
-    a: "DuckDB by default, on your server, and Postgres. BigQuery and Snowflake are early access: built, and not yet run against a real account.",
+    q: "Can I keep building in BigQuery?",
+    a: `Yes. Your data is loaded into BigQuery and your tables are built there. The finished ones are copied to your server, where every question is answered. Snowflake is planned. <a href="${LINKS.cloudWarehouse}">Build in BigQuery</a> has each step.`,
   },
   {
     q: "Do I need an agent?",
@@ -182,6 +196,21 @@ const faq = [
       </div>
     </FeatureCard>
   </CardGrid>
+
+  <Lead id="bigquery" title="Build in your BigQuery when one server is not enough">
+    Connect a Google Cloud project and name it in one file. BigQuery does the heavy work, and a question from your team or
+    its agents never adds to its bill. <a href={LINKS.cloudWarehouse}>Set it up</a> or <a href={LINKS.cost}>see what it costs</a>.
+    <div class="ways" slot="show">
+      {
+        places.map((place) => (
+          <div class="card way">
+            <p class="file-name">{place.name}</p>
+            <ul>{place.rows.map((row) => <li>{row}</li>)}</ul>
+          </div>
+        ))
+      }
+    </div>
+  </Lead>
 
   <Yours />
 

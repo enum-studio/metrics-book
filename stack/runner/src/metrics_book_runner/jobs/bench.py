@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -43,6 +43,7 @@ from metrics_book_runner.jobs.catalog import core_checkout
 from metrics_book_runner.ops.results import record_result
 from metrics_book_runner.warehouses import (
     WarehouseError,
+    WarehouseRefusal,
     child_environment,
     load_warehouse,
     local_file_uri,
@@ -208,6 +209,22 @@ def check_capacity(context: JobContext) -> None:
         raise WarehouseError("benchmark_disk_capacity")
 
 
+def isolated_target(context: JobContext) -> AbstractContextManager[Mapping[str, str]]:
+    """The warehouse's place for a benchmark. One that bills has none, and its reason
+    is the result, so that whoever asked reads it."""
+    try:
+        return context.warehouse.benchmark_environment(context.run_id)
+    except WarehouseRefusal as refusal:
+        check = {
+            name: getattr(refusal, name)
+            for name in ("code", "field", "value", "rule", "suggestion")
+        }
+        record_result(
+            context, [], checks=[{**check, "passed": False, "evidence": "failed"}]
+        )
+        raise
+
+
 def run(context: JobContext) -> None:
     deadline = time.monotonic() + WALL_CAP_SECONDS
     work_deadline = deadline - min(60.0, WALL_CAP_SECONDS / 2)
@@ -219,7 +236,7 @@ def run(context: JobContext) -> None:
             )
         context._confirm_locks("benchmark")
         with (
-            context.warehouse.benchmark_environment(context.run_id) as overrides,
+            isolated_target(context) as overrides,
             environment(overrides),
             tempfile.TemporaryDirectory(prefix="mb_bench_") as directory,
         ):

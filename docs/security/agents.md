@@ -13,13 +13,13 @@ name is in `secrets.yml`; its value comes from a person through
 `mb secrets set`, which refuses a value on the command line, so a value never
 lands in shell history or a transcript.
 
-anfra's reader credential is the one exception: anfra reads it only from a file, so its own entrypoint renders it from the environment onto a tmpfs only anfra mounts.
-
 Project entries use `SOURCES__*`, `DESTINATION__<warehouse>__CREDENTIALS__*` or
 `DBT_ENV_SECRET_*` with a nonempty suffix, or a
 `DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml`
 declares, and `used_by: [jobs]` exactly.
-The sample ecommerce namespace and `DBT_ENV_SECRET_WAREHOUSE_PASSWORD` are reserved for the core.
+The sample ecommerce namespace and the `DBT_ENV_SECRET_*` names a cloud adapter
+fills in for dbt (`dbt_secret_names` in
+`apps/cli/src/metrics_book/project/warehouse_traits.yml`) are reserved for the core.
 Core settings belong in the operator's service environment in a Compose
 override outside the project, never in project `secrets.yml`.
 
@@ -56,6 +56,9 @@ alongside an agent"):
   never read the clipboard yourself.
 - Test a source's credentials with `mb secrets run --only <name> -- <command>`.
   Never with `env` or a command that prints the variable.
+- Run the paid tests in `stack/e2e_real` only when a maintainer asks for that run,
+  on the disposable cloud project they name. Never ask for the key, and never print
+  or copy it: the process that starts the test hands it over in its environment.
 - When `mb check` reports a stored name that is no longer declared, ask the
   person to run `mb secrets remove <name> --container <container>`. It rewrites
   the encrypted file. `--dry-run` previews names only, and asks too.
@@ -184,7 +187,7 @@ agent. It answers these, in writing, in the pull request:
    secrets may enter API control messages.
 6. Do new or changed database grants give the least that works? Do Cerbos and
    atomic decision audit precede warehouse reads and every send, with bounded
-   single-use grants, insert-only results and a separate SELECT-only export login?
+   single-use grants, insert-only results and reads of one published run's files?
 7. Does a new container have the full hardening (rule 4)? Do uid-1003 sync state
    and credentials resist uid-1000 steps, uid-1002 renderers and the action
    lane's uids 1005 and 1004, and the uid-1005 sender every other one? Does no
@@ -236,7 +239,16 @@ agent. It answers these, in writing, in the pull request:
     fixed-host map tile archive
     (`stack/runner/src/metrics_book_runner/map_tiles/archive.py`: ranged GETs
     to `https://build.protomaps.com` alone, no redirects, no credential, every
-    size bounded); no URL outside the named transports joins them. The sync path adds no API relay,
+    size bounded). A project that builds in BigQuery adds the steps that copy its
+    marts, and before a move to DuckDB its raw tables, to the server
+    (`stack/runner/src/metrics_book_runner/warehouses/marts_copy_child.py` and
+    `raw_copy_child.py` beside it): Google's clients to `oauth2.googleapis.com`, `bigquery.googleapis.com` and
+    `bigquerystorage.googleapis.com` alone, with the owner's credential from a pipe
+    and the bytes bounded before a row is read. The runner itself makes and reads
+    that project's datasets and follows its jobs (`warehouses/bigquery.py` and
+    `warehouses/bigquery_pipeline.py`), at the first two hosts alone, whatever
+    address the key's document names. No URL outside the named transports
+    joins them. The sync path adds no API relay,
     network or destination credential in API. See `threat_model.md` for each scope.
   - What a page shows live from an app is the one browser call: the person's browser asks the app that
     `apps/<name>.yml` declares, since the api calls nobody
@@ -375,7 +387,7 @@ still need person review. `mb verify-baseline` writes its local baseline;
 files. The reviewer compares the reported SHA and PR-body digest with the merge
 and saved pull request body. Agents never run `mb secrets provision` or
 `mb host-metrics` against production; a person installs and provisions the host.
-The operator gives the 11 Postgres bootstrap password names to `postgres`
+The operator gives the seven Postgres bootstrap password names to `postgres`
 alone, and keeps extra service mappings in a second external names-only
 override that provisioning never rewrites. The host collector uses
 `/var/lib/metrics-book/textfiles/<project>`, with the actual Compose project name.

@@ -127,11 +127,18 @@ def fake_poll_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("enqueue", [False, True])
-def test_unsealed_rollback_preserves_the_worker_refusal(
-    enqueue: bool, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("asked", "code"),
+    [
+        (["rollback", "--expect", REQUEST_ID], "export_unsealed_generation"),
+        (["bench", "--scale", "0.1"], "benchmark_warehouse_bills"),
+    ],
+)
+def test_a_refused_job_preserves_the_worker_refusal(
+    enqueue: bool, asked: list[str], code: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     refusal = {
-        "code": "export_unsealed_generation",
+        "code": code,
         "field": "source_run_id",
         "value": REQUEST_ID,
         "rule": "Rollback requires sealed inputs.",
@@ -142,7 +149,7 @@ def test_unsealed_rollback_preserves_the_worker_refusal(
     outcome["checks"] = [dict(refusal, passed=False, evidence="failed")]
     replies = [(202, request(), {})] if enqueue else []
     replies.append((200, request("failed", outcome), {}))
-    args = ["rollback", "--expect", REQUEST_ID] if enqueue else ["request", REQUEST_ID]
+    args = asked if enqueue else ["request", REQUEST_ID]
     with listener(replies) as (origin, _):
         transport_credential(origin, monkeypatch)
         reply = CliRunner().invoke(app, ["ops", *args, "--json"])

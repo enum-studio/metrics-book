@@ -10,8 +10,6 @@ from metrics_book_runner import records
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.warehouses import WarehouseError
 from metrics_book_runner.warehouses.run_schemas import (
-    ServedRun,
-    newest_nonempty,
     replay_publications,
 )
 
@@ -25,8 +23,6 @@ from metrics_book_runner.warehouses.run_schemas import (
         "empty",
         "bench",
         "legacy",
-        "marker_new",
-        "marker_old",
     ],
 )
 def test_replay_publication_steps(context: JobContext, case: str) -> None:
@@ -66,7 +62,7 @@ def test_replay_publication_steps(context: JobContext, case: str) -> None:
 
     record("publish", a)
     record("publish", b)
-    expected, marker = [b, a], None
+    expected = [b, a]
     if case == "repeat":
         record("publish", a)
         expected = [a, b]
@@ -85,14 +81,10 @@ def test_replay_publication_steps(context: JobContext, case: str) -> None:
     elif case == "legacy":
         record("publish", c, legacy=True)
         expected = [c, b, a]
-    elif case.startswith("marker"):
-        marker = ServedRun(d if case == "marker_new" else a, False, ("fct",))
-        expected = [d, b, a] if case == "marker_new" else [a]
     before = context.connection.execute("select count(*) from run_step").fetchone()
-    history = replay_publications(context.connection, marker)
+    history = replay_publications(context.connection)
     assert [run.run_id for run in history] == expected
     if case in {"legacy", "empty"}:
-        assert newest_nonempty(history) == b
         assert history[0].marts == ()
     assert (
         context.connection.execute("select count(*) from run_step").fetchone() == before

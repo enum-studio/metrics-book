@@ -14,12 +14,6 @@ from metrics_book.dev.stack import ROLE_PASSWORD_NAMES
 from metrics_book.project import parse_stack
 from metrics_book.secrets import CONTAINERS, load_manifest
 from metrics_book.secrets.manifest import WAREHOUSE_DBT_SECRETS
-from metrics_book_runner.warehouses import WarehouseError, load_warehouse
-
-OPTIONAL_NAMES = {
-    "WAREHOUSE_DIAGNOSTICS_DATABASE_URL",
-    "BENCHMARK_WAREHOUSE_DATABASE_URL",
-}
 
 
 def test_private_key_names_never_show_a_scalar_hint(tmp_path: Path) -> None:
@@ -45,17 +39,6 @@ def test_preview_signing_key_is_optional_and_jobs_only(
     assert "REPORT_PREVIEW_PRIVATE_JWK" in listed(mb)["jobs"]
     assert ("jobs", "REPORT_PREVIEW_PRIVATE_JWK") not in missing(mb)
 
-
-POSTGRES_NAMES = {
-    "jobs": {
-        "WAREHOUSE_DATABASE_URL",
-        "WAREHOUSE_READER_DATABASE_URL",
-        "WAREHOUSE_DIAGNOSTICS_DATABASE_URL",
-        "BENCHMARK_WAREHOUSE_DATABASE_URL",
-    },
-    "serve_init": {"WAREHOUSE_READER_DATABASE_URL"},
-    "anfra": {"PGPASSWORD"},
-}
 
 # What the core's containers read that holds no secret, and why.
 NOT_SECRETS = {
@@ -223,14 +206,13 @@ RUNNER_READS = re.compile(
 SETTING = r"[A-Z][A-Z0-9]*(?:_+[A-Z0-9]+)+"
 NOT_SETTINGS = {
     "stack/runner/src": {
-        *("OWNER_VARIABLE", "READER_VARIABLE", "URL_VARIABLE"),
-        *("READER_URL_VARIABLE", "PUBLISHER_URL_VARIABLE"),
-        *("BENCHMARK_URL_VARIABLE", "DIAGNOSTICS_URL_VARIABLE"),
         # The end of SOURCES__SAMPLE_ECOMMERCE__END_DATE.
         "END_DATE",
-        *("ABORT_DETACHED_QUERY", "QUERY_TAG", "SNOWFLAKE_JWT", "INFORMATION_SCHEMA"),
+        *("ABORT_DETACHED_QUERY", "QUERY_TAG", "INFORMATION_SCHEMA"),
         *("STATEMENT_TIMEOUT_IN_SECONDS", "STATEMENT_QUEUED_TIMEOUT_IN_SECONDS"),
         *("TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS"),
+        # BigQuery's kind of a table, and DuckLake's order of a sort.
+        *("MATERIALIZED_VIEW", "NULLS_LAST"),
         *("O_PATH", "STREET_ZOOMS"),
         # The pin step.out_of_memory tells the operator to set; jobs never reads it.
         "MB_JOBS_MEMORY",
@@ -254,37 +236,19 @@ def missing(mb: Mb) -> set[tuple[str, str]]:
     return {(gap["container"], gap["name"]) for gap in gaps}
 
 
-def test_a_postgres_project_needs_the_three_postgres_names(
-    project: Path, keys_dir: Path, mb: Mb
-) -> None:
-    (project / "stack.yml").write_text(stack_yml("sops", warehouse="postgres"))
-
+def test_a_duckdb_project_needs_no_warehouse_credential(keys_dir: Path, mb: Mb) -> None:
     names = listed(mb)
     gaps = missing(mb)
 
-    for container, expected in POSTGRES_NAMES.items():
-        assert expected <= names[container], container
-        assert {(container, name) for name in expected - OPTIONAL_NAMES} <= gaps
-        assert not {(container, name) for name in OPTIONAL_NAMES} & gaps
-
-
-def test_a_duckdb_project_needs_no_warehouse_url(keys_dir: Path, mb: Mb) -> None:
-    names = listed(mb)
-    gaps = missing(mb)
-
-    for container, postgres_only in POSTGRES_NAMES.items():
-        assert not postgres_only & names[container], container
-        assert not {(container, name) for name in postgres_only} & gaps
+    assert not [
+        name
+        for held in names.values()
+        for name in held
+        if name.startswith("WAREHOUSE_")
+    ]
+    assert not [name for _, name in gaps if name.startswith("WAREHOUSE_")]
     assert {"DATABASE_URL", "MIGRATOR_DATABASE_URL"} <= names["api"]
     assert ("jobs", "DATABASE_URL") in gaps
-
-
-def test_export_reader_url_is_listed_only_for_postgres(
-    project: Path, keys_dir: Path, mb: Mb
-) -> None:
-    for warehouse, present in (("duckdb", False), ("postgres", True)):
-        (project / "stack.yml").write_text(stack_yml("sops", warehouse=warehouse))
-        assert ("WAREHOUSE_EXPORT_READER_DATABASE_URL" in listed(mb)["jobs"]) is present
 
 
 @pytest.mark.parametrize(
@@ -368,15 +332,6 @@ def read_by(
                 else:
                     # Native envflag aliases read the named host input directly.
                     read[container].update(re.findall(r"\$\{([A-Z][A-Z0-9_]*)", value))
-    # The renderer reads the reader named by each warehouse's generated marker.
-    read["anfra"] |= names_in(
-        repo_root / "stack/runner/src/metrics_book_runner/warehouses",
-        "*.py",
-        re.compile(
-            r'READER_VARIABLE = "(WAREHOUSE_[A-Z0-9]+_READER_'
-            r'(?:CREDENTIALS_JSON|PRIVATE_KEY))"'
-        ),
-    )
     read["api"] |= names_in(repo_root / "apps/api/src", "*.ts", API_READS)
     return read
 
@@ -492,7 +447,7 @@ def test_the_guards_see_a_setting_however_the_api_reads_it(source: str) -> None:
     "name",
     [
         "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET",
-        "DBT_ENV_SECRET_WAREHOUSE_PASSWORD",
+        "DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY",
         "QUERY_TAG",
     ],
 )
@@ -520,11 +475,7 @@ def test_every_variable_a_core_container_reads_is_declared_or_not_a_secret(
         **dict.fromkeys(IDENTITY, ("api", "jobs")),
         **dict.fromkeys(set(ROLE_PASSWORD_NAMES) - SANDBOX_PASSWORDS, ("postgres",)),
         **dict.fromkeys(
-            {
-                "SYNC_GRANT_CONSUMER_PASSWORD",
-                "SYNC_RESULT_WRITER_PASSWORD",
-                "WAREHOUSE_EXPORT_READER_PASSWORD",
-            },
+            {"SYNC_GRANT_CONSUMER_PASSWORD", "SYNC_RESULT_WRITER_PASSWORD"},
             ("postgres",),
         ),
         **dict.fromkeys(SANDBOX_PASSWORDS, ("restore_sandbox",)),
@@ -654,36 +605,14 @@ def test_restore_secrets_are_injected_only_into_restore(
             }
 
 
-@pytest.mark.parametrize(
-    "name", ["WAREHOUSE_DIAGNOSTICS_DATABASE_URL", "BENCHMARK_WAREHOUSE_DATABASE_URL"]
-)
-def test_diagnostic_and_benchmark_credentials_are_jobs_only(
-    tmp_path: Path, name: str
-) -> None:
-    (tmp_path / "secrets.yml").write_text("")
-    manifest = load_manifest(tmp_path)
-    credential = manifest.get(name)
-    assert credential is not None
-    assert credential.used_by == ("jobs",)
-    assert credential.held_by == ""
-    assert not credential.required
-    for container in ("api", "serve_init", "anfra"):
-        assert credential not in manifest.for_container(container)
-
-
 def test_ops_optional_names_match_runtime_consumers(
-    project: Path, repo_root: Path, monkeypatch: pytest.MonkeyPatch
+    project: Path, repo_root: Path
 ) -> None:
     manifest = load_manifest(project)
-    for name in (
-        "WAREHOUSE_DIAGNOSTICS_DATABASE_URL",
-        "BENCHMARK_WAREHOUSE_DATABASE_URL",
-        "BACKUP_DATABASE_URL",
-    ):
-        secret = manifest.get(name)
-        assert secret is not None
-        assert secret.used_by == ("jobs",)
-        assert not secret.required
+    backup = manifest.get("BACKUP_DATABASE_URL")
+    assert backup is not None
+    assert backup.used_by == ("jobs",)
+    assert not backup.required
     receivers = {
         "email": ("ALERT_SMTP_PASSWORD", "auth_password_file"),
         "slack": ("ALERT_SLACK_WEBHOOK_URL", "api_url_file"),
@@ -720,31 +649,12 @@ def test_ops_optional_names_match_runtime_consumers(
     overlay = yaml.safe_load((repo_root / "stack/dev/compose.dev.yml").read_text())[
         "services"
     ]
-    for name, role, database, password in (
-        (
-            "WAREHOUSE_DIAGNOSTICS_DATABASE_URL",
-            "warehouse_diagnostics",
-            "warehouse",
-            "WAREHOUSE_DIAGNOSTICS_PASSWORD",
-        ),
-        (
-            "BENCHMARK_WAREHOUSE_DATABASE_URL",
-            "benchmark_owner",
-            "warehouse_benchmark",
-            "BENCHMARK_OWNER_PASSWORD",
-        ),
-        (
-            "BACKUP_DATABASE_URL",
-            "backup_reader",
-            "metrics_book",
-            "BACKUP_READER_PASSWORD",
-        ),
-    ):
-        assert password in ROLE_PASSWORD_NAMES
-        assert overlay["jobs"]["environment"][name] == (
-            f"postgres://{role}:${{{password}:?mb dev up writes the passwords}}"
-            f"@postgres:5432/{database}"
-        )
+    assert "BACKUP_READER_PASSWORD" in ROLE_PASSWORD_NAMES
+    assert overlay["jobs"]["environment"]["BACKUP_DATABASE_URL"] == (
+        "postgres://backup_reader:"
+        "${BACKUP_READER_PASSWORD:?mb dev up writes the passwords}"
+        "@postgres:5432/metrics_book"
+    )
     assert {"RESTORE_OWNER_PASSWORD", "POSTGRES_EXPORTER_PASSWORD"} <= set(
         ROLE_PASSWORD_NAMES
     )
@@ -757,36 +667,17 @@ def test_ops_optional_names_match_runtime_consumers(
     legacy = load_manifest(project)
     source = legacy.get("SOURCES__SHOPIFY__ACCESS_TOKEN")
     assert source is not None and source.used_by == ("jobs",)
-    stack = parse_stack(stack_yml("env", warehouse="postgres"))
+    stack = parse_stack(stack_yml("env"))
     applying = legacy.applying_to(stack)
     assert not any(
         s.required
         for s in applying.secrets
         if s.name
         in {
-            "WAREHOUSE_DIAGNOSTICS_DATABASE_URL",
-            "BENCHMARK_WAREHOUSE_DATABASE_URL",
             "BACKUP_DATABASE_URL",
             *(name for name, _ in receivers.values()),
         }
     )
-    monkeypatch.setenv(
-        "WAREHOUSE_DATABASE_URL", "postgres://warehouse:synthetic@localhost/warehouse"
-    )
-    monkeypatch.delenv("WAREHOUSE_DIAGNOSTICS_DATABASE_URL", raising=False)
-    monkeypatch.delenv("BENCHMARK_WAREHOUSE_DATABASE_URL", raising=False)
-    warehouse = load_warehouse(stack.warehouse)
-    with pytest.raises(
-        WarehouseError, match="WAREHOUSE_DIAGNOSTICS_DATABASE_URL is not set"
-    ):
-        warehouse.explain_model("select 1")
-    with (
-        pytest.raises(
-            WarehouseError, match="BENCHMARK_WAREHOUSE_DATABASE_URL is not set"
-        ),
-        warehouse.benchmark_environment("00000000-0000-4000-8000-000000000001"),
-    ):
-        pytest.fail("missing benchmark credential must refuse before work")
 
 
 def test_exporter_password_is_host_held_for_postgres_bootstrap(project: Path) -> None:

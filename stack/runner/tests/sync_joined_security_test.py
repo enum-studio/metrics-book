@@ -19,17 +19,16 @@ from sync_destination_security_test import (
 )
 from testkit.postgres import container_name, docker
 from uid_boundary_security_test import WORKER_OPTIONS, uid_image
-from warehouses.warehouses_support import warehouse_url
 
 from metrics_book.definition_digest import definition_digest
 
 __all__ = ["container_upserts", "harness", "sync_service", "uid_image", "upserts"]
 
 
-def prepare_joined(value: Harness, engine: str) -> str:
+def prepare_joined(value: Harness) -> str:
     root = write_project(value.root.parent / "project")
     stack = yaml.safe_load((root / "stack.yml").read_text())
-    stack["warehouse"] = {"type": engine, "settings": {}}
+    stack["warehouse"] = {"type": "duckdb", "settings": {}}
     (root / "stack.yml").write_text(yaml.safe_dump(stack))
     definition = sync_definition_document(replace(value.definition, owner="@owner"))
     (root / "syncs.yml").write_text(
@@ -83,9 +82,9 @@ def private_files(name: str, pattern: str) -> list[str]:
 
 @pytest.mark.parametrize(
     "harness",
-    [("duckdb", 90, "joined"), ("postgres", 90, "joined")],
+    [("duckdb", 90, "joined")],
     indirect=True,
-    ids=["duckdb", "postgres"],
+    ids=["duckdb"],
 )
 def test_authorized_request_runs_isolated_worker_to_https(
     harness, uid_image, container_upserts, testkit_postgres_network
@@ -138,17 +137,15 @@ with psycopg.connect(os.environ['DATABASE_URL'], autocommit=True) as connection:
                     os.environ['GIT_SHA'], 'file:///data/sync')
     print('claimed' if request is not None else 'empty')
 """
-    publish = ""
-    if value.warehouse.type == "duckdb":
-        publish = (
-            "from metrics_book_runner.warehouses import load_warehouse; import json; "
-            "load_warehouse(project.stack.warehouse).publish("
-            + repr(value.source.run_id)
-            + ", export_models=tuple(sync.model for sync in project.syncs)"
-            + ", manifest=json.loads(Path('/data/artifacts/"
-            + value.source.run_id
-            + ".json').read_text())['manifest'])"
-        )
+    publish = (
+        "from metrics_book_runner.warehouses import load_warehouse; import json; "
+        "load_warehouse(project.stack.warehouse).publish("
+        + repr(value.source.run_id)
+        + ", export_models=tuple(sync.model for sync in project.syncs)"
+        + ", manifest=json.loads(Path('/data/artifacts/"
+        + value.source.run_id
+        + ".json').read_text())['manifest'])"
+    )
     (root / "worker.py").write_text(worker.replace("FIXTURE_PUBLISH", publish))
     dockerfile = f"""FROM {uid_image}
 USER 0:0
@@ -195,11 +192,6 @@ RUN mkdir -p /data/sync && chown 1003:1003 /data/sync && chmod 0700 /data/sync
         "SYNC_RESULT_WRITER_DATABASE_URL": value.database.in_container(
             value.database.url("jobs_rw").replace(
                 "jobs_rw:jobs_rw_test", "sync_result_writer:synthetic_writer"
-            )
-        ),
-        "WAREHOUSE_EXPORT_READER_DATABASE_URL": value.database.in_container(
-            warehouse_url(value.database).replace(
-                "warehouse:warehouse_test", "warehouse_export_reader:synthetic_export"
             )
         ),
         "DESTINATION__FIXTURE__TOKEN": "synthetic-only",

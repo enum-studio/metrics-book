@@ -1,8 +1,4 @@
-"""Secrets reach a process as environment variables at start, with one exception.
-
-anfra's reader credential is the one exception: anfra reads it only from a
-file, so its own entrypoint renders it from the environment onto a tmpfs only
-anfra mounts.
+"""Secrets reach a process as environment variables at start.
 
 secrets.yml names them; a provider holds the values. Nothing here returns,
 prints or logs a value.

@@ -8,7 +8,7 @@ import { withMigrationDatabase } from "../../test/migration-database.js";
 it("goes down with sends waiting and up again", async () => {
   await withMigrationDatabase(
     "action_release_round_trip",
-    "0158_action_sends",
+    "0159_action_sends",
     async ({ owner, migrateUp }) => {
       await migrateUp();
       const run = async (file: string) => {
@@ -36,13 +36,13 @@ it("goes down with sends waiting and up again", async () => {
         return rows[0]?.id;
       };
       const before = await functions();
-      await run("drizzle/0159_action_release.sql");
+      await run("drizzle/0160_action_release.sql");
       const after = await functions();
       expect(after).not.toEqual(before);
       const held = await queue(true);
       const free = await queue(false);
 
-      await run("drizzle/down/0159_action_release.sql");
+      await run("drizzle/down/0160_action_release.sql");
       expect(await functions()).toEqual(before);
       const { rows } = await owner.query<{ id: string }>(
         "select id,status,reason from action_send",
@@ -59,7 +59,7 @@ it("goes down with sends waiting and up again", async () => {
         reason: null,
       });
 
-      await run("drizzle/0159_action_release.sql");
+      await run("drizzle/0160_action_release.sql");
       expect(await functions()).toEqual(after);
       expect(await queue(true)).toBeDefined();
     },

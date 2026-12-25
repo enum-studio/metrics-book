@@ -91,8 +91,8 @@ changes and `mb warehouse reset-resources --help` to restore project defaults.
 The monitoring receiver delivers warnings when a soft threshold is reached.
 
 Bench accepts finite scale greater than 0 and at most 10, with a 900-second
-wall cap. It uses bundled sample data, an isolated DuckDB file or Postgres
-database with one benchmark role, and no paid embeddings. It holds the run
+wall cap. It uses bundled sample data, an isolated DuckDB file
+and no paid embeddings. It holds the run
 and build locks; benchmark evidence does not become live serving evidence.
 
 Nightly backups are local age-encrypted pg_dump archives. Retention targets

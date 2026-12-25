@@ -1,4 +1,4 @@
-"""Reconcile filtered rates and profit with the marts on both warehouses."""
+"""Reconcile filtered rates and profit with the marts."""
 
 import hashlib
 import json
@@ -13,19 +13,14 @@ from contextlib import contextmanager
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
-from textwrap import indent
 from typing import Any, Literal
 
 import httpx
 import pytest
 import yaml
 from e2e_selection import (
-    CASE_GROUPS,
     GROUP_SECONDS,
-    MAIN_GROUPS,
     ORACLE_DATASETS,
-    chain_scale,
-    full_warning_sweep,
     oracle_datasets,
 )
 from e2e_support import CORE_ROOT, E2eStack, group_stack, shared_chain
@@ -51,33 +46,13 @@ from warning_sweep import (
     warning_sweep_mode,
 )
 
-from metrics_book.project import ProjectLoader
 from metrics_book.semantic_rules.aml import TOKEN, AmlBlock, AmlField, read_repo
 from metrics_book.semantic_rules.golden import read_golden
 from metrics_book.template_semantics.check import close
 
 
-def prepare(root: Path) -> None:
-    from test_phase_eight_screens import prepare as prepare_sample_environment
-
-    prepare_sample_environment(root)
-    compose_file = root / "compose.yml"
-    compose = yaml.safe_load(compose_file.read_text())
-    compose["services"]["jobs"]["environment"]["SOURCES__SAMPLE_ECOMMERCE__SCALE"] = (
-        chain_scale("sample")
-    )
-    compose_file.write_text(yaml.safe_dump(compose, sort_keys=False))
-    config = root / "stack.yml"
-    # PyYAML's safe loader would read the `checks: off` key as the boolean false.
-    document = yaml.load(config.read_text(), Loader=ProjectLoader)
-    # The sample group's prepare, full_template_previews_security_test's, turns
-    # them on again for one report, whose preview proof reads this chain.
-    document.setdefault("reports", {})["previews"] = False
-    config.write_text(yaml.safe_dump(document))
-
-
 def ordered(rows: list[list[Any]]) -> list[list[Any]]:
-    # Postgres represents month() as midnight UTC; unsorted explores have no row order.
+    # month() can come as midnight UTC, and unsorted explores have no row order.
     return sorted(
         [
             [
@@ -106,22 +81,6 @@ def warning_use(dataset: str, field: str, salt: str) -> Literal["filter", "break
     )
 
 
-def golden_selection(
-    entries: list[dict[str, Any]], *, full: bool
-) -> list[dict[str, Any]]:
-    if full:
-        return entries
-    selected: dict[str, dict[str, Any]] = {}
-    for entry in sorted(
-        entries,
-        key=lambda e: hashlib.sha256(
-            json.dumps([e[k] for k in ("dataset", "file", "question", "aql")]).encode()
-        ).digest(),
-    ):
-        selected.setdefault(entry["dataset"], entry)
-    return list(selected.values())
-
-
 def warning_sample(
     pairs: list[tuple[str, str, str]], salt: str = "", *, full: bool = False
 ) -> set[tuple[str, str, str]]:
@@ -143,37 +102,20 @@ def warning_sample(
     return selected
 
 
-def postgres_warning_sample(
-    blocks: tuple[AmlBlock, ...], salt: str
-) -> set[tuple[str, str, str]]:
-    fields = {
-        f"{b.name}.{f.name}": f for b in blocks if b.kind == "model" for f in b.fields
-    }
-    selected: dict[tuple[str | None, bool, str], tuple[str, str, str]] = {}
-    for pair in sorted(warning_candidates(blocks), key=lambda p: warning_rank(p, salt)):
-        dataset, _, field = pair
-        use = warning_use(dataset, field, salt)
-        selected.setdefault((fields[field].type, field in COPY_PARENTS, use), pair)
-    return set(selected.values())
-
-
 def oracle_warning_sample(
     blocks: tuple[AmlBlock, ...],
     part: set[str],
-    warehouse: str,
     salt: str,
     *,
     full: bool = False,
 ) -> set[tuple[str, str, str]]:
     """The pairs one part of the warning oracle asks.
 
-    On DuckDB the sample is drawn from the part's own candidates, so it covers
+    The sample is drawn from the part's own candidates, so it covers
     every metric and field the part's datasets offer: a field shared by
     several datasets is asked in each part, not only where a sample of the
     whole catalog happened to take it.
     """
-    if warehouse == "postgres":
-        return {p for p in postgres_warning_sample(blocks, salt) if p[0] in part}
     return warning_sample(
         [p for p in warning_candidates(blocks) if p[0] in part], salt, full=full
     )
@@ -190,7 +132,7 @@ def test_each_oracle_part_samples_its_own_metrics_and_fields() -> None:
     assert len(parts) > 1
     for part in parts:
         candidates = {p for p in pairs if p[0] in part}
-        selected = oracle_warning_sample(blocks, part, "duckdb", "commit-one")
+        selected = oracle_warning_sample(blocks, part, "commit-one")
         # test_warning_oracle observes every metric and field its part offers.
         assert selected <= candidates
         assert {(d, m) for d, m, _ in selected} == {(d, m) for d, m, _ in candidates}
@@ -250,15 +192,6 @@ def test_parent_copy_sample_covers_each_copy_once() -> None:
         set().union(*(copy_sample(blocks, full=True, datasets=part) for part in parts))
         == full
     )
-
-
-def test_golden_sample_covers_datasets_and_full_retains_every_query() -> None:
-    entries = read_golden(SEMANTIC)[0]
-    sample = golden_selection(entries, full=False)
-    assert {e["dataset"] for e in sample} == {e["dataset"] for e in entries}
-    assert len(sample) == len({e["dataset"] for e in entries})
-    assert sample == golden_selection(entries[::-1], full=False)
-    assert golden_selection(entries, full=True) == entries
 
 
 FILTERS = [
@@ -357,16 +290,11 @@ CASES = [
 ]
 
 READ_MARTS = (
-    "import sys\nif sys.argv[1] == 'duckdb':\n"
-    + indent(SERVED_CATALOG, "    ")
+    SERVED_CATALOG
     + """
-import json, os, sys
-import duckdb, psycopg
-connection = (duckdb.connect(served_catalog, read_only=True)
-              if sys.argv[1] == 'duckdb' else
-              psycopg.connect(os.environ['WAREHOUSE_READER_DATABASE_URL']))
-with connection:
-    print(json.dumps(connection.execute(sys.argv[2], []).fetchall(), default=str))
+import duckdb, json, sys
+with duckdb.connect(served_catalog, read_only=True) as connection:
+    print(json.dumps(connection.execute(sys.argv[1], []).fetchall(), default=str))
 """
 )
 
@@ -395,7 +323,7 @@ def equal_exchange_shares(
     groups = {
         Decimal(str(rate)): (Decimal(str(exchanged)), Decimal(str(received)))
         for rate, exchanged, received in stack.jobs_python(
-            READ_MARTS, stack.warehouse, EXCHANGES_BY_VAT_RATE
+            READ_MARTS, EXCHANGES_BY_VAT_RATE
         )
     }
     return (
@@ -411,9 +339,8 @@ def equal_exchange_shares(
 @pytest.fixture(scope="module")
 def stack(request: pytest.FixtureRequest) -> E2eStack:
     stack = group_stack(request)
-    if stack.group in {*MAIN_GROUPS, *CASE_GROUPS, "sample"}:
-        chain = shared_chain(request, stack)
-        assert (chain.status, chain.error) == ("passed", None)
+    chain = shared_chain(request, stack)
+    assert (chain.status, chain.error) == ("passed", None)
     return stack
 
 
@@ -521,7 +448,7 @@ def test_filtered_rates_match_marts(
     )
     assert response.status_code == 200, response.text
     answer = response.json()
-    expected = stack.jobs_python(READ_MARTS, stack.warehouse, sql)
+    expected = stack.jobs_python(READ_MARTS, sql)
     actual = answer["result"]["records"]
     assert len(actual) == len(expected) > 0
     for want, got in zip(expected, actual, strict=True):
@@ -541,10 +468,7 @@ def test_existing_template_goldens(stack: E2eStack, tmp_path: Path) -> None:
     from anfra_upgrade_support import capture_snapshot
     from test_anfra_upgrade import QUERIES
 
-    entries = golden_selection(
-        read_golden(SEMANTIC)[0],
-        full=stack.warehouse == "duckdb" or os.environ.get("MB_TEST_ROTATION") == "all",
-    )
+    entries = read_golden(SEMANTIC)[0]
     answers = capture_snapshot(
         stack,
         tmp_path / "goldens.json",
@@ -708,7 +632,7 @@ def test_composite_breakdowns_match_marts(
     )
     assert response.status_code == 200, response.text
     answer = response.json()
-    [expected] = stack.jobs_python(READ_MARTS, stack.warehouse, COMPOSITE_SQL)
+    [expected] = stack.jobs_python(READ_MARTS, COMPOSITE_SQL)
     assert len(answer["result"]["records"]) == len(entry["expected"]) > 0
     for row in answer["result"]["records"]:
         assert close(expected, row[1:], Decimal("0.000001")), (expected, row)
@@ -755,7 +679,7 @@ HIDDEN_CHILD_FIELDS = {
 def test_every_child_breakdown_repeats_contribution(
     stack: E2eStack, admin: httpx.Client, model: str
 ) -> None:
-    [expected] = stack.jobs_python(READ_MARTS, stack.warehouse, COMPOSITE_SQL)
+    [expected] = stack.jobs_python(READ_MARTS, COMPOSITE_SQL)
     for field in (field for field in CHILD_FIELDS if field.startswith(model + ".")):
         response = admin.post(
             "/api/v1/query",
@@ -803,10 +727,9 @@ def test_child_copies_are_not_catalog_breakdowns(admin: httpx.Client) -> None:
 def test_child_date_filter_keeps_total_but_dates_selects_the_day(
     stack: E2eStack, admin: httpx.Client
 ) -> None:
-    [month] = stack.jobs_python(READ_MARTS, stack.warehouse, COMPOSITE_SQL)
+    [month] = stack.jobs_python(READ_MARTS, COMPOSITE_SQL)
     [day] = stack.jobs_python(
         READ_MARTS,
-        stack.warehouse,
         """
         select (
             select sum(net_sales_excl_vat_eur - refunds_excl_vat_eur
@@ -1034,15 +957,13 @@ def test_every_template_metric_passes_the_plan_allowlist(
     summary: list[str],
 ) -> None:
     """Every plan anfra compiles for a template metric calls only functions
-    BOUND_PLAN_FUNCTIONS holds (apps/api/src/semantic/masked-plan.ts), on
-    each warehouse's own dialect: an off-list call refuses every such query
-    for every user as passthrough_not_allowed. One query per metric and shape;
+    BOUND_PLAN_FUNCTIONS holds (apps/api/src/semantic/masked-plan.ts): an
+    off-list call refuses every such query for every user as
+    passthrough_not_allowed. One query per metric and shape;
     a breakdown anfra cannot relate moves on to the next candidate.
 
     A shape the warehouse cannot answer within the api's 30 s anfra budget is
-    named in the summary, not proved here: on the Postgres sample about ten
-    do. Their plans are proved compile-only on Postgres by
-    masked-plan-functions_security_test.ts (docs/build/test-cuts.md)."""
+    named in the summary and fails."""
     shapes = metric_shapes(read_repo(SEMANTIC))
     assert len({dataset for dataset, *_ in shapes}) >= 8
     assert len(shapes) > 300
@@ -1055,10 +976,7 @@ def test_every_template_metric_passes_the_plan_allowlist(
             # engine_unavailable says retry in a few seconds: anfra did not
             # answer, which a busy machine can cause. Its detail is kept. An
             # answer that took the api's whole budget is a shape too slow for
-            # this warehouse, retried once in case load made it so. Its three
-            # retries held every thread at the budget's rate reset: on the
-            # Postgres sample nine shapes never answer in time, and their 36
-            # tries were most of this test's 526 s (Mac, 8 December 2026).
+            # this warehouse, retried once in case load made it so.
             tries = 4
             for attempt in range(4):
                 response = budget.query({"dataset": dataset, "aql": aql, "limit": 1})
@@ -1087,8 +1005,7 @@ def test_every_template_metric_passes_the_plan_allowlist(
         f"{len(shapes)} shapes answered; over the 30 s budget: "
         + (", ".join(over) or "none")
     )
-    assert [f for f in failures if f not in slow] == []
-    assert len(slow) <= (10 if stack.warehouse == "postgres" else 0), slow
+    assert failures == []
 
 
 def warning_projection(
@@ -1251,9 +1168,7 @@ def test_warning_oracle(
         or {b.name for b in blocks if b.kind == "dataset"}
     )
     candidates = [pair for pair in every_candidate if pair[0] in part]
-    selection = oracle_warning_sample(
-        blocks, part, stack.warehouse, rotation, full=FULL_WARNING_SWEEP
-    )
+    selection = oracle_warning_sample(blocks, part, rotation, full=FULL_WARNING_SWEEP)
     anchor, _, _ = send(
         "ecommerce_profit",
         ["total_gross_profit_excl_vat"],
@@ -1280,11 +1195,7 @@ def test_warning_oracle(
         }
         all_names = names
         selected = {(m, f) for d, m, f in selection if d == dataset}
-        baseline = (
-            {tuple(names): matrix(dataset, names)}
-            if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse)
-            else {}
-        )
+        baseline = {tuple(names): matrix(dataset, names)} if FULL_WARNING_SWEEP else {}
         definitions = {
             f"{f.model or b.name}.{f.name}": f for b in blocks for f in b.fields
         }
@@ -1356,16 +1267,12 @@ def test_warning_oracle(
             odd: list[Row] = []
             names = (
                 all_names
-                if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse)
+                if FULL_WARNING_SWEEP
                 else [m for m in all_names if (m, name) in selected]
             )
             if not names:
                 return seen, odd
-            use = (
-                "both"
-                if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse)
-                else warning_use(dataset, name, rotation)
-            )
+            use = "both" if FULL_WARNING_SWEEP else warning_use(dataset, name, rotation)
             grouped = None
             answers = []
             if use != "filter":
@@ -1752,14 +1659,9 @@ def test_warning_oracle(
                 observations.extend(seen)
                 unexplained.extend(odd)
         checked = [row for row in observations if row[0] == dataset]
-        if stack.warehouse == "postgres":
-            assert {row[1] for row in checked} == {m for m, _ in selected}
-        else:
-            assert {row[1] for row in checked} == set(all_names)
+        assert {row[1] for row in checked} == set(all_names)
         assert {row[2] for row in checked} == (
-            set(fields)
-            if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse)
-            else {f for _, f in selected}
+            set(fields) if FULL_WARNING_SWEEP else {f for _, f in selected}
         )
         for label, data in [
             ("oracle", observations),
@@ -1767,16 +1669,12 @@ def test_warning_oracle(
             ("truncated", truncated),
             ("scope-refusals", scope_refusals),
         ]:
-            output_label = (
-                label
-                if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse)
-                else "sample-" + label
-            )
+            output_label = label if FULL_WARNING_SWEEP else "sample-" + label
             (state / f"{output_label}-{stack.warehouse}.json").write_text(
                 json.dumps(data, indent=2)
             )
     assert not unexplained, unexplained
-    if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse):
+    if FULL_WARNING_SWEEP:
         for dataset in {row[0] for row in observations}:
             require_approved_target_breakdowns(observations, dataset)
     warned = [
@@ -1800,18 +1698,12 @@ def test_warning_oracle(
         f"{projection.decisions} decisions in {projection.seconds:.1f} s; "
         f"every field reaches its metric rejected: {rejected.value}"
     )
-    if stack.warehouse == "postgres":
-        assert {(r[0], r[1]) for r in observations} == {(d, m) for d, m, _ in selection}
-        assert {r[2] for r in observations} == {f for _, _, f in selection}
-    else:
-        assert {(r[0], r[1]) for r in observations} == {
-            (d, m) for d, m, _ in candidates
-        }
-        assert {r[2] for r in observations} == {f for _, _, f in candidates}
+    assert {(r[0], r[1]) for r in observations} == {(d, m) for d, m, _ in candidates}
+    assert {r[2] for r in observations} == {f for _, _, f in candidates}
     # A sample cut by dataset can leave a part without a warned pair; the
     # full sweep warns in every part, and an uncut sample warns somewhere.
     assert any(isinstance(row[5], bool) and row[5] for row in observations) or (
-        not full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse)
+        not FULL_WARNING_SWEEP
         and part != {b.name for b in blocks if b.kind == "dataset"}
     )
     refused_groups = {
@@ -1828,7 +1720,7 @@ def test_warning_oracle(
         ("ecommerce_inventory", 400, "unrelated_dimensions"): 517,
     }
     actual_refusals = Counter((r[0], r[3], r[4]) for r in refused_groups)
-    if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse):
+    if FULL_WARNING_SWEEP:
         # One observation per candidate and use, refused breakdowns included,
         # so the count follows the template: 10,954 pairs until #694 added
         # late_delivery_rate, two order fields and the city fields of the map,
@@ -2001,9 +1893,7 @@ def test_parent_copy_oracle(
             )
     state = CORE_ROOT / ".metrics_book/state/semantic-oracle"
     state.mkdir(parents=True, exist_ok=True)
-    prefix = (
-        "" if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse) else "sample-"
-    )
+    prefix = "" if FULL_WARNING_SWEEP else "sample-"
     for label, data in [
         ("single", records),
         ("refused", refused),
@@ -2288,7 +2178,6 @@ def test_warning_shapes_oracle(
     asked = [
         (shape, variant)
         for shape in shapes
-        if stack.warehouse == "duckdb"
         for variant in sorted(
             {
                 shape["aql"],

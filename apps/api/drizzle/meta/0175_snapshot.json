@@ -1,6 +1,6 @@
 {
-  "id": "ddf14bfb-f1d5-4e53-8abc-a0a06c3ddcfe",
-  "prevId": "5f0ed0b5-a89a-4f19-9900-0bde06cf410f",
+  "id": "5f0ed0b5-a89a-4f19-9900-0bde06cf410f",
+  "prevId": "8386b118-e354-425c-9ca0-30496a3e8c66",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -641,12 +641,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "guest_address": {
-          "name": "guest_address",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -823,22 +817,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "action_send_guest_idx": {
-          "name": "action_send_guest_idx",
-          "columns": [
-            {
-              "expression": "requested_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"action_send\".\"requested_by_kind\" = 'anonymous'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -899,11 +877,7 @@
         },
         "action_send_requester_check": {
           "name": "action_send_requester_check",
-          "value": "length(\"action_send\".\"requested_by\") >= 1 and length(\"action_send\".\"requested_by\") <= 256 and (\"action_send\".\"requested_by_kind\" in ('person','service_account') or (\"action_send\".\"requested_by_kind\" = 'anonymous' and \"action_send\".\"requested_by\" ~ '^guest:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'))"
-        },
-        "action_send_guest_check": {
-          "name": "action_send_guest_check",
-          "value": "case when \"action_send\".\"requested_by_kind\" = 'anonymous' then \"action_send\".\"waits\" = 0 and \"action_send\".\"continues\" is null and \"action_send\".\"step_names\" is null and \"action_send\".\"action_entity\" is null and (\"action_send\".\"guest_address\" is null or \"action_send\".\"guest_address\" ~ '^[a-f0-9]{64}$') else \"action_send\".\"guest_address\" is null end"
+          "value": "length(\"action_send\".\"requested_by\") >= 1 and length(\"action_send\".\"requested_by\") <= 256 and \"action_send\".\"requested_by_kind\" in ('person','service_account')"
         },
         "action_send_state_check": {
           "name": "action_send_state_check",
@@ -5151,13 +5125,6 @@
           "type": "text[]",
           "primaryKey": false,
           "notNull": true
-        },
-        "guest_actions": {
-          "name": "guest_actions",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
         }
       },
       "indexes": {},
@@ -5166,10 +5133,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "delivery_configuration_guest_actions": {
-          "name": "delivery_configuration_guest_actions",
-          "value": "array_position(\"delivery_configuration\".\"guest_actions\",null) is null"
-        },
         "delivery_configuration_singleton": {
           "name": "delivery_configuration_singleton",
           "value": "\"delivery_configuration\".\"singleton\""
@@ -15256,6 +15219,38 @@
         "ask_in_search_use_outcome_check": {
           "name": "ask_in_search_use_outcome_check",
           "value": "\"ask_in_search_use\".\"outcome\" in ('found', 'made', 'none', 'refused', 'cut_off', 'unreadable', 'unavailable')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.installation": {
+      "name": "installation",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "installation_singleton_check": {
+          "name": "installation_singleton_check",
+          "value": "\"installation\".\"singleton\""
         }
       },
       "isRLSEnabled": false

@@ -68,12 +68,10 @@ def run(context: JobContext) -> None:
     without_load = skip_load(arguments)
     building = {k: v for k, v in arguments.items() if k != SKIP_LOAD_ARGUMENT}
     transform.full_refresh(arguments)
-    if transform.selection(arguments):
-        context.warehouse.refuse_partial_build()
     start = transform.refuse_without_baseline(context, arguments)
     # So is the served generation the build will start from: a refusal at
     # prepare_lake would otherwise come after every source has loaded.
-    context.warehouse.refuse_unreadable_served_generation()
+    context.warehouse.refuse_unreadable_served_generation(context)
     if without_load:
         refuse_scheduled(context)
         load.refuse_unless_complete(context)

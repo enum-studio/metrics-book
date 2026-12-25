@@ -41,12 +41,6 @@ def test_a_view_in_the_marts_folder_is_not_served_as_a_mart(
     (runs.project.root / "transform/models/marts/helper_view.sql").write_text(
         "{{ config(materialized='view') }} select 1 as id"
     )
-    if warehouse.type != "duckdb":
-        # On postgres a view is no mart and needs no files.
-        for _ in range(2):
-            run_id = build_and_publish(runs)
-            assert served_run(warehouse) == run_id
-        return
     # A mart on duckdb is a table of the lake; publish refuses a DuckLake view.
     with pytest.raises(WarehouseRefusal) as refused:
         build_and_publish(runs)
@@ -55,8 +49,6 @@ def test_a_view_in_the_marts_folder_is_not_served_as_a_mart(
     assert warehouse.current_run() is None
 
 
-# Postgres publish(empty=True) is proven by
-# publish_security_test.py::test_postgres_explicit_empty_publish_and_rollback_guard.
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 @pytest.mark.parametrize("package_path", ["vendor/dependencies"])
 def test_empty_publish_ignores_the_configured_packages_directory(
@@ -85,46 +77,15 @@ def without_paid_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
-    ("job_project", "case"),
-    [
-        (kind, case)
-        for kind in ("duckdb", "postgres")
-        for case in (
-            "missing",
-            "corrupt",
-            "invalid_model",
-            "invalid_enabled",
-            "models_without_marts",
-            "empty_with_marts",
-        )
-        # On duckdb a lake table the manifest does not name is ignored (the
-        # accepted deviation, proved by the two tests below), so a project with
-        # no marts over a lake that still holds one has nothing to refuse.
-        if (kind == "duckdb" and case != "empty_with_marts")
-        or (
-            kind == "postgres"
-            and case in {"missing", "models_without_marts", "empty_with_marts"}
-        )
-    ],
-    indirect=["job_project"],
+    "case",
+    ["missing", "corrupt", "invalid_model", "invalid_enabled", "models_without_marts"],
 )
 @pytest.mark.usefixtures("built_runs")
 def test_publish_requires_manifest_and_matching_marts(runs: Runs, case: str) -> None:
     previous = served_run(runs.warehouse)
     context = runs.start("chain")
-    if case == "empty_with_marts":
-        for directory in ("models", "tests"):
-            for path in (runs.project.root / "transform" / directory).rglob("*"):
-                if path.is_file():
-                    path.unlink()
     transform.run(context)
     from urllib.parse import urlsplit
-
-    import psycopg
-    from psycopg.sql import SQL, Identifier
-
-    from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-    from metrics_book_runner.warehouses.postgres import PostgresWarehouse, run_schema
 
     warehouse = context.warehouse
     if case in {"missing", "corrupt", "invalid_model", "invalid_enabled"}:
@@ -159,22 +120,11 @@ def test_publish_requires_manifest_and_matching_marts(runs: Runs, case: str) -> 
             )
         expected = ArtifactError
     else:
-        if isinstance(warehouse, DuckdbWarehouse):
-            # The lake is the build's output: a mart the manifest names that the
-            # build left out, and a table of marts the manifest does not name.
-            with attach(warehouse) as lake_connection:
-                lake_connection.execute("drop table lake.marts.fct_orders")
-        else:
-            assert isinstance(warehouse, PostgresWarehouse)
-            with psycopg.connect(warehouse.url) as connection:
-                schema = Identifier(run_schema(context.run_id))
-                if case == "models_without_marts":
-                    connection.execute(SQL("DROP SCHEMA {} CASCADE").format(schema))
-                else:
-                    connection.execute(SQL("CREATE SCHEMA {}").format(schema))
-                    connection.execute(
-                        SQL("CREATE TABLE {}.unexpected(id integer)").format(schema)
-                    )
+        assert isinstance(warehouse, DuckdbWarehouse)
+        # The lake is the build's output: a mart the manifest names that the
+        # build left out.
+        with attach(warehouse) as lake_connection:
+            lake_connection.execute("drop table lake.marts.fct_orders")
         from metrics_book_runner.warehouses import WarehouseError
 
         expected = WarehouseError
@@ -347,11 +297,10 @@ def test_a_run_that_lost_its_locks_keeps_its_folder_while_publish_refuses_it(
     with pytest.raises(LockLost, match="before step publish"):
         publish.run(stranded)
     assert served_run(warehouse) == newer
-    if isinstance(warehouse, DuckdbWarehouse):
-        # A build writes the lake, so the stranded run never had a folder to keep.
-        assert not (warehouse.marts / stranded.run_id).exists()
-        retired = json.loads((warehouse.anfra_config / "retired.json").read_text())
-        assert stranded.run_id not in retired
+    # A build writes the lake, so the stranded run never had a folder to keep.
+    assert not (warehouse.marts / stranded.run_id).exists()
+    retired = json.loads((warehouse.anfra_config / "retired.json").read_text())
+    assert stranded.run_id not in retired
 
 
 @pytest.mark.usefixtures("built_runs")
@@ -390,18 +339,7 @@ def test_rollback_with_no_earlier_run_fails_the_run_in_one_line(
     assert served_run(warehouse) == published
 
 
-# Postgres publish(empty=True) is proven by
-# publish_security_test.py::test_postgres_explicit_empty_publish_and_rollback_guard.
-@pytest.mark.parametrize(
-    ("job_project", "case"),
-    [
-        ("duckdb", "disabled"),
-        ("duckdb", "unlisted_sql"),
-        ("duckdb", "package_only"),
-        ("postgres", "disabled"),
-    ],
-    indirect=["job_project"],
-)
+@pytest.mark.parametrize("case", ["disabled", "unlisted_sql", "package_only"])
 @pytest.mark.usefixtures("built_runs")
 def test_empty_publish_requires_no_project_models_or_sql(runs: Runs, case: str) -> None:
     import yaml
@@ -646,17 +584,14 @@ def test_a_publish_the_warehouse_refuses_without_switching_clears_its_intent(
     "failure",
     [
         SwitchOutcomeUnknownError("prune_locks"),
-        SwitchOutcomeUnknownError.after(
-            WarehouseRefusal(
-                "warehouse_query_timeout",
-                field="warehouse.settings.job_timeout_seconds",
-                value=300,
-                rule="The warehouse query exceeded its deadline.",
-                suggestion="Narrow the query or raise job_timeout_seconds.",
-            )
+        SwitchOutcomeUnknownError(
+            "switch_outcome_unknown: OSError",
+            field="served_run",
+            rule="A switch that failed part way may have landed.",
+            suggestion="Read the served run before another switch.",
         ),
     ],
-    ids=["lock_between_views_and_marker", "view_timed_out"],
+    ids=["lock_lost", "write_failed"],
 )
 def test_a_publish_that_failed_part_way_through_its_switch_keeps_its_intent(
     runs: Runs,
@@ -664,8 +599,8 @@ def test_a_publish_that_failed_part_way_through_its_switch_keeps_its_intent(
     database: "Database",
     failure: SwitchOutcomeUnknownError,
 ) -> None:
-    """A warehouse that switches view by view (BigQuery) can serve the new run
-    while it still reports the old one. Its intent stays pending."""
+    """A switch that failed part way can serve the new run while the warehouse
+    still reports the old one. Its intent stays pending."""
     previous = build_and_publish(runs)
     context = runs.start("chain")
     transform.run(context)

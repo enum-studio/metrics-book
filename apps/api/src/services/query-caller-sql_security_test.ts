@@ -1,15 +1,13 @@
 import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "./ui.js";
-import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type AnfraFixture,
   fixtureSemanticDigest,
-  startPostgresWarehouseAnfraFixture,
   warmAnfraFixture,
 } from "../../test/anfra-fixture.js";
 import { alertFixture } from "../../test/alerts-fixture.js";
-import { roleUrl, superuserUrl } from "../../test/database.js";
+
 import {
   BASE,
   pool,
@@ -344,75 +342,6 @@ async function refusesRaisingAql(queries: Queries) {
   expect(plain).toHaveProperty("answer");
   return plain;
 }
-
-it("refuses AQL that can fail on a stored value under a rule on a joined model, on Postgres; refuses an off-list passthrough there", async () => {
-  const owner = new pg.Client({ connectionString: superuserUrl() });
-  const dbname = new URL(roleUrl("api_rw")).pathname.slice(1);
-  let serving: AnfraFixture | undefined;
-  await owner.connect();
-  try {
-    const connected = await owner.query<{ name: string }>(
-      "select current_database() as name",
-    );
-    if (
-      !/^api_[a-f0-9]{32}_worker_\d+$/u.test(dbname) ||
-      connected.rows[0]?.name !== dbname
-    )
-      throw new Error("Requires the isolated API worker database");
-    await owner.query(
-      "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
-    );
-    await owner.query("drop schema if exists marts cascade");
-    await owner.query("create schema marts");
-    await owner.query(
-      "create table marts.fct_orders_base__orders (order_id int primary key, shipping_country_code text, is_cancelled_order boolean default false, order_created_date date default '2027-01-01', channel text default 'paid_search')",
-    );
-    await owner.query(
-      "insert into marts.fct_orders_base__orders (order_id, shipping_country_code) values (1,'DK'),(2,'SE')",
-    );
-    await owner.query(
-      "create table marts.fct_orders_base__order_lines (order_line_id int primary key, order_id int, customer_id int, customer_type text, product_id int)",
-    );
-    await owner.query(
-      "insert into marts.fct_orders_base__order_lines values (1,1,1,'regular',1),(2,2,2,'QZVIP',2)",
-    );
-    await owner.query(
-      "create table marts.dim_products_base__products (product_id int primary key, product_title text, product_category text, product_subcategory text, brand text)",
-    );
-    await owner.query(
-      "insert into marts.dim_products_base__products values (1,'a','c','s','Acme'),(2,'b','c','s','Other')",
-    );
-    // A relation of another dataset the reader can read but no AML names.
-    await owner.query(
-      "create table marts.zz_other_dataset_secret (s text primary key)",
-    );
-    await owner.query(
-      "insert into marts.zz_other_dataset_secret values ('QZOTHERDATASET')",
-    );
-    await owner.query("grant usage on schema marts to warehouse_reader");
-    await owner.query(
-      "grant select on all tables in schema marts to warehouse_reader",
-    );
-    serving = await startPostgresWarehouseAnfraFixture(dbname);
-    const plain = await refusesRaisingAql(
-      await service([brandRule], serving, brandJoin),
-    );
-    expect(plain).toMatchObject({
-      answer: expect.stringContaining("regular") as unknown,
-    });
-    expect(plain).not.toMatchObject({
-      answer: expect.stringContaining("QZVIP") as unknown,
-    });
-    await refusesEveryOffListCall(await service([], serving));
-  } finally {
-    try {
-      serving?.close();
-    } finally {
-      await owner.query("drop schema if exists marts cascade").catch(() => {});
-      await owner.end();
-    }
-  }
-}, 240_000);
 
 it("refuses AQL that can fail on a stored value under a rule on a joined model on DuckDB", async () => {
   await refusesRaisingAql(await service([brandRule], undefined, brandJoin));

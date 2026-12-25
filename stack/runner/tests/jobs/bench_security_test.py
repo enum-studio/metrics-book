@@ -21,7 +21,6 @@ from runner_support import GIT_SHA, SECRET_VALUE
 from testkit.dbt import run_dbt
 from testkit.postgres import TEST_WAIT_SECONDS, Database
 from typer.testing import CliRunner
-from warehouses.warehouses_support import warehouse_url
 
 import metrics_book.project
 from metrics_book.cli import app
@@ -53,71 +52,40 @@ def deadline_give_up() -> Iterator[None]:
 
 
 @pytest.fixture
-def benchmark_cleanup(
-    database: Database, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> Iterator[Path]:
-    from metrics_book_runner.warehouses.postgres import clean_benchmark
-
+def benchmark_parent(tmp_path: Path) -> Path:
+    """The folder a benchmark makes its scratch folder in, beside a project that
+    reads the sample source."""
     jobs_support.declare_sample_source(tmp_path / "project")
-
-    url = warehouse_url(database, "benchmark_owner").replace(
-        "/warehouse", "/warehouse_benchmark"
-    )
-    monkeypatch.setenv("BENCHMARK_WAREHOUSE_DATABASE_URL", url)
-    try:
-        yield tmp_path
-    finally:
-        # A failing timeout assertion must not poison later tests' scratch claim.
-        with (
-            psycopg.connect(database.url("jobs_rw"), autocommit=True) as locked,
-            psycopg.connect(
-                url, autocommit=True, connect_timeout=TEST_WAIT_SECONDS
-            ) as connection,
-        ):
-            assert take_build_lock(locked, TEST_WAIT_SECONDS)
-            connection.execute(
-                "select pg_terminate_backend(pid) from pg_stat_activity "
-                "where datname = current_database() and pid <> pg_backend_pid()"
-                " and usename = current_user"
-            ).fetchall()
-            if connection.execute(
-                "select to_regclass('benchmark_control.run')"
-            ).fetchone() != (None,):
-                row = connection.execute(
-                    "select run_id::text from benchmark_control.run"
-                ).fetchone()
-                assert row is not None
-                with bench.deadline_guard(time.monotonic() + TEST_WAIT_SECONDS):
-                    clean_benchmark(url, row[0])
+    return tmp_path
 
 
-@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
-def test_sql_timeout_releases_control_and_allows_another_benchmark(
+@pytest.mark.usefixtures("database")
+def test_sql_timeout_removes_scratch_and_allows_another_benchmark(
     job_project: Project,
-    database: Database,
-    benchmark_cleanup: Path,
+    benchmark_parent: Path,
     monkeypatch: pytest.MonkeyPatch,
     deadline_give_up: None,
 ) -> None:
     models = job_project.root / "transform/models/staging"
     model = models / "slow.sql"
+    marker = benchmark_parent / "slow_model_started"
+    # The hook leaves the marker as the model starts; the join never ends.
     model.write_text(
-        "{{ config(materialized='table', pre_hook='set statement_timeout = 0') }}\n"
-        "select pg_sleep(600) is null as slow "
-        "from {{ source('sample_ecommerce', 'orders') }} limit 1"
+        "{{ config(materialized='table', "
+        f"pre_hook=\"copy (select 1) to '{marker}'\") }}}}\n"
+        "select sum(a.i * b.i) as slow "
+        "from range(100000000) as a(i), range(100000000) as b(i), "
+        "(select 1 from {{ source('sample_ecommerce', 'orders') }} limit 1)"
     )
     (models / "sample.yml").write_text(
         "version: 2\nsources:\n  - name: sample_ecommerce\n"
         "    schema: raw_sample_ecommerce\n    tables:\n      - name: orders\n"
     )
-    url = warehouse_url(database, "benchmark_owner").replace(
-        "/warehouse", "/warehouse_benchmark"
-    )
     from metrics_book_runner.warehouses import diagnostics
 
-    sleeping = threading.Event()
+    running = threading.Event()
     finished = threading.Event()
-    # bench and diagnostics read this clock. When the sleep runs, it jumps to
+    # bench and diagnostics read this clock. When the model runs, it jumps to
     # the armed work deadline, so cleanup gets the budget a natural expiry
     # leaves, and a work deadline still set at cleanup refuses it.
     armed: list[float] = []
@@ -130,34 +98,28 @@ def test_sql_timeout_releases_control_and_allows_another_benchmark(
         armed.append(deadline)
         return arm_deadline(deadline)
 
-    def watch_for_the_sleep() -> None:
-        with psycopg.connect(url, autocommit=True) as watcher:
-            while not finished.is_set():
-                if watcher.execute(
-                    "select 1 from pg_stat_activity where state = 'active' "
-                    "and pid <> pg_backend_pid() and datname = current_database() "
-                    "and query like %s",
-                    ("%pg_sleep(600)%",),
-                ).fetchone():
-                    sleeping.set()
-                    # Reach the work deadline now, through its own timer and
-                    # handler, rather than waiting the cap out.
-                    # The real dbt run left the work timer armed and on time.
-                    pending = signal.getitimer(signal.ITIMER_REAL)[0]
-                    skipped[0] = armed[-1] - time.monotonic()
-                    timer.append((pending, skipped[0]))
-                    signal.setitimer(signal.ITIMER_REAL, 0.001)
-                    return
-                finished.wait(0.2)
+    def watch_for_the_model() -> None:
+        while not finished.is_set():
+            if marker.exists():
+                running.set()
+                # Reach the work deadline now, through its own timer and
+                # handler, rather than waiting the cap out.
+                # The real dbt run left the work timer armed and on time.
+                pending = signal.getitimer(signal.ITIMER_REAL)[0]
+                skipped[0] = armed[-1] - time.monotonic()
+                timer.append((pending, skipped[0]))
+                signal.setitimer(signal.ITIMER_REAL, 0.001)
+                return
+            finished.wait(0.2)
 
-    watcher_thread = threading.Thread(target=watch_for_the_sleep)
+    watcher_thread = threading.Thread(target=watch_for_the_model)
     watcher_thread.start()
     try:
         with monkeypatch.context() as cap:
             # The cap gives setup room on a loaded host. The watcher jumps the
-            # clock to the work deadline once pg_sleep runs. Any cap of 120 s
-            # or more leaves cleanup the production 60 s before the to_regclass
-            # check below; the give-up ends a missed detection at 300 s.
+            # clock to the work deadline once the model runs. Any cap of 120 s
+            # or more leaves cleanup the production 60 s; the give-up ends a
+            # missed detection at 300 s.
             cap.setattr(bench, "WALL_CAP_SECONDS", 600)
             cap.setattr(bench, "deadline_guard", recording_guard)
             cap.setattr(bench, "time", clock)
@@ -169,17 +131,11 @@ def test_sql_timeout_releases_control_and_allows_another_benchmark(
         finished.set()
         watcher_thread.join(TEST_WAIT_SECONDS)
     assert outcome.status == "failed" and "step_timeout" in (outcome.error or "")
-    assert sleeping.is_set(), "the deadline fired before pg_sleep(600) ran"
+    assert running.is_set(), "the deadline fired before the slow model ran"
     assert len(armed) == 2 and armed[0] - armed[1] == pytest.approx(60), armed
     [(pending, remaining)] = timer
     assert remaining > 0 and pending == pytest.approx(remaining, abs=1), timer
-    with psycopg.connect(
-        warehouse_url(database, "benchmark_owner"), dbname="warehouse_benchmark"
-    ) as connection:
-        assert connection.execute(
-            "select to_regclass('benchmark_control.run')"
-        ).fetchone() == (None,)
-    assert not list(benchmark_cleanup.glob("benchmark-*"))
+    assert not list(benchmark_parent.glob("benchmark-*"))
     model.unlink()
     second = cli.execute(
         job_project, "bench", trigger="manual", arguments={"scale": 0.05}
@@ -201,12 +157,6 @@ def test_benchmark_preserves_live_numbers_catalog_and_artifacts(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    monkeypatch.setenv(
-        "BENCHMARK_WAREHOUSE_DATABASE_URL",
-        warehouse_url(database, "benchmark_owner").replace(
-            "/warehouse", "/warehouse_benchmark"
-        ),
-    )
     sentinel = cli.execute(job_project, "chain", trigger="manual", arguments={})
     assert sentinel.status == "passed"
     from metrics_book_runner.warehouses import load_warehouse
@@ -293,16 +243,12 @@ def test_benchmark_preserves_live_numbers_catalog_and_artifacts(
     assert (served_run(live), served_net_sales(live), hashes(tmp_path)) == before
 
 
-@pytest.mark.parametrize(
-    ("job_project", "stage"),
-    [("duckdb", 1), ("postgres", 1), ("duckdb", 4)],
-    indirect=["job_project"],
-)
+@pytest.mark.parametrize("stage", [1, 4])
 def test_benchmark_disk_capacity_refuses_and_releases_scratch(
     job_project: Project,
     database: Database,
     monkeypatch: pytest.MonkeyPatch,
-    benchmark_cleanup: Path,
+    benchmark_parent: Path,
     stage: int,
 ) -> None:
     run_step = JobContext.run_step
@@ -314,7 +260,7 @@ def test_benchmark_disk_capacity_refuses_and_releases_scratch(
         argv: Sequence[str],
         env: Mapping[str, str] | None = None,
     ) -> StepResult:
-        output = benchmark_cleanup / f"{kind}-output.log"
+        output = benchmark_parent / f"{kind}-output.log"
         script = (
             "import subprocess,sys\n"
             "with open(sys.argv[1], 'wb') as output:\n"
@@ -363,20 +309,13 @@ def test_benchmark_disk_capacity_refuses_and_releases_scratch(
             (outcome.run_id, names),
         ).fetchall() == [(name,) for name in names[:stage]]
     assert checks == stage
-    assert not list(benchmark_cleanup.glob("benchmark-*"))
-    with psycopg.connect(
-        warehouse_url(database, "benchmark_owner"), dbname="warehouse_benchmark"
-    ) as connection:
-        assert connection.execute(
-            "select to_regclass('benchmark_control.run')"
-        ).fetchone() == (None,)
+    assert not list(benchmark_parent.glob("benchmark-*"))
 
 
 def test_shared_capacity_guard_refuses_and_unwinds_scratch(
     job_project: Project,
-    benchmark_cleanup: Path,
+    benchmark_parent: Path,
     context: JobContext,
-    database: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from metrics_book_runner.warehouses import WarehouseError, load_warehouse
@@ -396,21 +335,14 @@ def test_shared_capacity_guard_refuses_and_unwinds_scratch(
             reached_guard = True
             bench.check_capacity(context)
     assert reached_guard
-    assert not list(benchmark_cleanup.glob("benchmark-*"))
-    with psycopg.connect(
-        warehouse_url(database, "benchmark_owner"), dbname="warehouse_benchmark"
-    ) as connection:
-        assert connection.execute(
-            "select to_regclass('benchmark_control.run')"
-        ).fetchone() == (None,)
+    assert not list(benchmark_parent.glob("benchmark-*"))
 
 
 @pytest.mark.parametrize("stage", [1, 2, 3, 4])
 def test_each_capacity_refusal_stops_stages_and_releases_scratch(
     job_project: Project,
-    benchmark_cleanup: Path,
+    benchmark_parent: Path,
     context: JobContext,
-    database: Database,
     monkeypatch: pytest.MonkeyPatch,
     stage: int,
 ) -> None:
@@ -444,13 +376,7 @@ def test_each_capacity_refusal_stops_stages_and_releases_scratch(
         bench.run(context)
     assert checks == stage
     assert stages == ["load", "transform", "publish []", "catalog"][:stage]
-    assert not list(benchmark_cleanup.glob("benchmark-*"))
-    with psycopg.connect(
-        warehouse_url(database, "benchmark_owner"), dbname="warehouse_benchmark"
-    ) as connection:
-        assert connection.execute(
-            "select to_regclass('benchmark_control.run')"
-        ).fetchone() == (None,)
+    assert not list(benchmark_parent.glob("benchmark-*"))
 
 
 def test_wall_cap_kills_the_benchmark_child(
@@ -458,7 +384,7 @@ def test_wall_cap_kills_the_benchmark_child(
     database: Database,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    benchmark_cleanup: Path,
+    benchmark_parent: Path,
     deadline_give_up: None,
 ) -> None:
     marker = tmp_path / "child.pid"
@@ -530,25 +456,19 @@ def test_wall_cap_kills_the_benchmark_child(
         os.kill(pid, 0)
     with pytest.raises(ChildProcessError):
         os.waitpid(pid, os.WNOHANG)
-    assert not list(benchmark_cleanup.glob("benchmark-*"))
+    assert not list(benchmark_parent.glob("benchmark-*"))
     with psycopg.connect(database.url("jobs_rw")) as connection:
         assert connection.execute(
             "select status, detail->>'error' from run_step where run_id = %s "
             "and name = 'slow'",
             (outcome.run_id,),
         ).fetchone() == ("failed", "step_timeout")
-    with psycopg.connect(
-        warehouse_url(database, "benchmark_owner"), dbname="warehouse_benchmark"
-    ) as connection:
-        assert connection.execute(
-            "select to_regclass('benchmark_control.run')"
-        ).fetchone() == (None,)
 
 
 def test_sample_children_receive_no_source_or_embedding_credentials(
     job_project: Project,
     database: Database,
-    benchmark_cleanup: Path,
+    benchmark_parent: Path,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -556,7 +476,8 @@ def test_sample_children_receive_no_source_or_embedding_credentials(
 
     names = (
         "DATABASE_URL",
-        "WAREHOUSE_DATABASE_URL",
+        "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON",
+        "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY",
         "OPENAI_API_KEY",
         "GEMINI_API_KEY",
         "SOURCES__SAMPLE_ECOMMERCE__TOKEN",
@@ -583,16 +504,11 @@ def test_sample_children_receive_no_source_or_embedding_credentials(
             **producer,
             **dict.fromkeys(names, "synthetic-test-value"),
         }
-        forbidden = (
-            names
-            if kind == "dlt_pipeline"
-            else (*names, "BENCHMARK_WAREHOUSE_DATABASE_URL")
-        )
         path = tmp_path / f"{kind}.json"
         script = (
             "import os,json,sys; from pathlib import Path; "
             f"Path({str(path)!r}).write_text("
-            f"json.dumps([n for n in {forbidden!r} if n in os.environ])); "
+            f"json.dumps([n for n in {names!r} if n in os.environ])); "
             "os.execv(sys.argv[1], sys.argv[1:])"
         )
         try:
@@ -649,19 +565,18 @@ def test_sample_children_receive_no_source_or_embedding_credentials(
     # A duckdb build restores its lake before dbt and compacts it after, each its
     # own build-kind step. The probe holds them to the credential check the dbt
     # build passes: none of the names, and no warehouse login, reaches them.
-    lake_steps = type(context.warehouse).__name__ == "DuckdbWarehouse"
     assert observed == [
         ("sample_ecommerce", "dlt_pipeline"),
-        *([("lake_prepare", "dbt_build")] if lake_steps else []),
+        ("lake_prepare", "dbt_build"),
         ("dbt build", "dbt_build"),
-        *([("lake_maintain", "dbt_build")] if lake_steps else []),
+        ("lake_maintain", "dbt_build"),
         ("dbt docs generate", "lineage"),
     ]
     # The capacity check after the build reads the latest build-kind step, which
     # on a lake is its compaction.
     assert capacity_stages == [
         "sample_ecommerce",
-        "lake_maintain" if lake_steps else "dbt build",
+        "lake_maintain",
         "publish",
         "catalog",
     ]

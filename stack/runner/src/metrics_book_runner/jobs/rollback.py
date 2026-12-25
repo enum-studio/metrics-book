@@ -1,6 +1,5 @@
 """Reconcile unresolved warehouse switches before choosing another rollback."""
 
-import logging
 import time
 from datetime import UTC, datetime
 from typing import NoReturn
@@ -13,7 +12,6 @@ from metrics_book.output.codes import (
 from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.jobs.publish import (
     abandon_unless_switched,
-    record_cleanup,
     record_intent,
 )
 from metrics_book_runner.ops.results import record_result
@@ -23,7 +21,6 @@ from metrics_book_runner.warehouses import (
     WarehouseError,
     WarehouseRefusal,
 )
-from metrics_book_runner.warehouses.run_schemas import ReplayPublication
 
 
 class RollbackError(Exception):
@@ -165,16 +162,6 @@ def run(context: JobContext) -> None:
                 ],
             )
         switch_started = False
-        warehouse = context.warehouse
-        if isinstance(warehouse, ReplayPublication):
-            try:
-                record_cleanup(
-                    context, "rollback_cleanup", served, warehouse.cleanup_stage
-                )
-            except LockLost:
-                logging.getLogger(__name__).warning(
-                    "Rollback committed; lock lost during cleanup for run %s", served
-                )
     except LockLost:
         if switch_started:
             raise RollbackError(ROLLBACK_SWITCH_UNCERTAIN) from None

@@ -4,7 +4,6 @@ from metrics_book.secrets.manifest import PROJECT_RESERVED_NAMES, WAREHOUSE_DBT_
 
 def test_reserved_warehouse_names_are_complete() -> None:
     expected = {
-        "DBT_ENV_SECRET_WAREHOUSE_PASSWORD",
         "DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY",
         "DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY",
         "DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY_ID",

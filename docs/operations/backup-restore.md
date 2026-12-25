@@ -28,29 +28,6 @@ operator-only; 0.1.0 assumes fresh volumes and ships no real format migration
 (`docs/decisions/release.md`). Existing dev bind backups
 are left intact when the dev overlay switches to its named volume.
 
-## Planned cloud publication recovery
-
-Snowflake and BigQuery remain in early access, not yet supported.
-For the planned replay-based publication path, stop writers and restore Postgres
-before the next publish or rollback flip.
-The restored `run_step` rows are the only publication history; no `SERVED_RUN`
-warehouse table recovers steps lost from Postgres.
-The served marker still identifies the readable run.
-If the restore lost that run's row or passed build, reconciliation records it with
-no marts, so it cannot become a rollback target.
-That orphaned run stays served until the next publish replaces it.
-Before switching, publish records a reconciliation step when that marker differs
-from the replay head, then can publish normally.
-Rollback can offer only runs known to the restored history and refuses a target
-whose run schema is missing.
-Verify the served marker and business totals before resuming schedules.
-
-BigQuery writes its served marker after replacing all views. Mixed views after
-a crash stay readable until the next switch. A writer that loses its lock can
-finish one flip. Retention is recorded after publish and cannot turn a landed
-publish into a failed publication. History does not survive a Postgres restore
-separately. Restore before the next flip; rollback refuses a missing run dataset.
-
 ## Test a backup in the isolated sandbox
 
 `mb ops restore-test latest --url <api-url> --json` queues the Phase 7 restore
@@ -235,6 +212,10 @@ same flaw could reach in the parent; a dedicated queue role is follow-up work.
 
 ## Recover on a fresh server
 
+On a project that builds in BigQuery, stop the old stack for good first, or give the
+restored one a Google Cloud project of its own. Both have the same installation id, so
+each would drop the run datasets of the other.
+
 1. Provision a new Postgres 18.7 server using the pinned pgvector image and
    `stack/postgres/init/` scripts. Give its empty data directory a new name,
    for example `metrics_book_recovery_20261103`, rather than reusing the old
@@ -264,10 +245,7 @@ docker run --detach --name "$RECOVERY_SERVER" \
   --env="PGDATA=/var/lib/postgresql/18/$RECOVERY_DATA_NAME" \
   --mount="type=bind,source=$POSTGRES_INIT_DIR,target=/docker-entrypoint-initdb.d,readonly" \
   --env POSTGRES_PASSWORD --env MIGRATOR_PASSWORD --env API_RW_PASSWORD \
-  --env AUDIT_WRITER_PASSWORD --env JOBS_RW_PASSWORD --env WAREHOUSE_PASSWORD \
-  --env WAREHOUSE_READER_PASSWORD --env WAREHOUSE_DIAGNOSTICS_PASSWORD \
-  --env WAREHOUSE_PUBLISHER_PASSWORD \
-  --env BENCHMARK_OWNER_PASSWORD \
+  --env AUDIT_WRITER_PASSWORD --env JOBS_RW_PASSWORD \
   --env BACKUP_READER_PASSWORD --env POSTGRES_EXPORTER_PASSWORD \
   pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782 \
   -c log_error_verbosity=terse -c log_min_error_statement=panic \
@@ -481,7 +459,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 DO $$ BEGIN
-  -- Migration 0165 creates the table and its writer together.
+  -- Migration 0166 creates the table and its writer together.
   IF pg_catalog.to_regclass('public.paused') IS NOT NULL THEN
     SET LOCAL ROLE access_owner;
     REVOKE ALL ON FUNCTION public.access_pause(text,text,text,text,uuid,text,text,boolean,text) FROM PUBLIC;
@@ -490,7 +468,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 DO $$ BEGIN
-  -- Migration 0167 creates the tables and their functions together.
+  -- Migration 0168 creates the tables and their functions together.
   IF pg_catalog.to_regclass('public.sensitive_role') IS NOT NULL THEN
     -- The migrator's own: access_owner reads nothing of the audit but this one time.
     REVOKE ALL ON FUNCTION public.access_admin_suspended_since(text) FROM PUBLIC;
@@ -693,33 +671,33 @@ What a waiting action kept for its next look (`action_send_wait`) is in no backu
 woken after a restore: the sender ends one it finds as `sender_failed`. The same table holds what
 an action kept for its Continue, so no send from before the backup can be continued after it.
 
-Taking migration 0178 down drops what waits for people's answers (`assistant_request`) and ends
+Taking migration 0179 down drops what waits for people's answers (`assistant_request`) and ends
 each send they approved for an assistant that has not left yet. What was sent stays.
 
-Taking migration 0177 down drops what people let their assistants do (`assistant_choice`) and takes
+Taking migration 0178 down drops what people let their assistants do (`assistant_choice`) and takes
 the scope `apps:use` from every connected app. Each connection stays, without tools.
 
-Taking migration 0175 down deletes what an open demo's guests sent, with its grants, also what was
+Taking migration 0176 down deletes what an open demo's guests sent, with its grants, also what was
 on its way. What people sent stays.
 
-Taking migration 0174 down closes the apps to an open demo's guests. The audit rows of their visits
+Taking migration 0175 down closes the apps to an open demo's guests. The audit rows of their visits
 stay until the nightly cleanup of anonymous history.
 
-Taking migration 0173 down takes Continue away: what was kept for it goes, and a send that goes on
+Taking migration 0174 down takes Continue away: what was kept for it goes, and a send that goes on
 from another and has not ended does so, as `sender_failed` where a call may have changed something,
 else as `connection_changed`. A running total then counts each send of such a chain, so a limit is
 reached sooner until its `within` has passed.
 
-Taking migration 0172 down drops the visits of apps (`app_visit`). The older api writes one audit
+Taking migration 0173 down drops the visits of apps (`app_visit`). The older api writes one audit
 row for each token again. The audit rows stay.
 
-Taking migration 0171 down ends every action that waits, since the older sender knows no wait: as
+Taking migration 0172 down ends every action that waits, since the older sender knows no wait: as
 `sender_failed` where a call may have changed something, else as `connection_changed`.
 
-Taking migration 0170 down drops the steps of every send, also of those that were sent. What
+Taking migration 0171 down drops the steps of every send, also of those that were sent. What
 each send did stays.
 
-Taking migration 0161 down and up again resets every total to nothing, since down drops the table
+Taking migration 0162 down and up again resets every total to nothing, since down drops the table
 that holds them. Until the longest `within` has passed a person may do their whole limit once more.
 The advice is the same: take the action's roles away until then, or lower the limit in its policy.
 
@@ -895,7 +873,10 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    The `warehouse` database is empty: this app backup contains no warehouse
    data. Rebuild it from the reviewed project's sources by running the declared
    load and transform jobs through `mbr run <job>` in the recovered jobs image,
-   then its declared publish job. Reconcile business totals before opening
+   then its declared publish job. A project that builds in BigQuery refuses this
+   with `build.served_mart_missing` when it has an incremental mart: first save the
+   old rows, as `serving-state.md` says under "A project that builds in BigQuery".
+   Reconcile business totals before opening
    traffic. Check what is paused with `mb access pauses --url "$RECOVERY_URL" --json`:
    an app or a connection paused after the backup was made runs again. Pause it
    again before you open traffic or start a sender. Verify provider sign-in,

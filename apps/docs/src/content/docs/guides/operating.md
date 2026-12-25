@@ -74,7 +74,7 @@ It loads every source, rebuilds the models and publishes the reports, as a sched
 - A run started by hand that is still going when a planned run is due takes its place: the planned run does not start. The missed-schedule alert `metrics_book_job_deadline_missed` can then fire although the data is fresh.
 - `mb ops refresh-status` and `mb ops refresh --dry-run` say beforehand why a start would be refused.
 - If a planned run would fall inside the usual duration of a run, or a rollback is being served, the command refuses and prints the exact command that confirms it. Nothing is sent until then. An open rollback refuses.
-- A person may ask 5 times an hour. Everyone together may start `manual_runs_per_day` runs in one UTC day: 10 by default, 0 to 100 in `stack.yml`. 0 turns it off and hides the button. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer. A chain started with `mbr run chain` on the host counts toward the day, and is not refused by it.
+- A person may ask 5 times an hour. Everyone together may start `manual_runs_per_day` runs in one UTC day: 10 by default, 0 to 100 in `stack.yml`. 0 turns it off and hides the button. A chain started with `mbr run chain` on the host counts toward the day, and is not refused by it.
 - Each start spends the one-hour grant, unless the API definitely refused. After `ops.write_uncertain`, read `mb ops refresh-status` and do not start another.
 - If a runner dies, its run reads `stopped`. The build worker closes it within about a minute, and a new run can start.
 
@@ -149,13 +149,14 @@ A skipped model also keeps its policy tags. Its rows are from its last build, so
 
 Some marts cannot be skipped:
 
-- A mart that has never been served. The chain refuses with `partial_build_mart_unserved` and names it.
-- A view whose SQL changed. DuckDB runs a view's old SQL over the tables the run did build, while the policy tag check reads the SQL your project has now, so it could clear a tag that the old view still shows. The chain refuses with `partial_build_view_skipped` before dbt builds anything, and names the views to add to `select`. `state:modified+` always holds them.
+- A mart that has never been served. The chain refuses with `partial_build_mart_unserved` and names it, on DuckDB after dbt has built and on BigQuery before. Nothing is published.
+- A view or a function whose SQL changed. The warehouse runs a view's old SQL over the tables the run did build, while the policy tag check reads the SQL your project has now, so it could clear a tag that the old view still shows. The chain refuses with `partial_build_view_skipped` before dbt builds anything, and names the views to add to `select`. `state:modified+` always holds them.
+- On BigQuery, a view or a function that reads a mart. Each run builds its marts in a dataset of its own, and a view names the dataset of the run that made it. Left out, it would show that run's old rows. The chain refuses with `partial_build_view_skipped` before dbt builds anything, and names what to add. `state:modified+` does not hold such a view when its SQL did not change, so name it beside: `{"select": "state:modified+ orders_view"}`. With many such views, add `config.materialized:view` instead, and `resource_type:function` if functions read marts.
 - A mart a sync sends. A sync reads its mart's own build and tests, so the chain adds such marts to your selection and says so, also under `detail.selection.synced_marts_added`. If your `exclude` names one, the chain refuses with `partial_build_synced_mart_skipped` before dbt builds anything.
 
 A view's SQL also changes with a macro or `var` it reads, with the SQL of an ephemeral model it reads, and when a model it reads gets another name in the warehouse. A model that was a view and is a table now counts until a run builds it. A view that is only behind, because something upstream of it changed, may be left out. After a build of a view that failed or was cut off, nothing says what SQL it has, so it counts as changed. If the list is long, the refusal names `state:modified+` instead, which holds them all and everything downstream of a change. Without any run to compare with, the refusal names the command that builds everything instead, because only a whole build gives the next run something to compare with. A chain that loads has already loaded by then, so add `"skip_load": true` when you run it again.
 
-A mart that was never served is refused after dbt has built, and nothing is published. Partial builds work on DuckDB; other warehouses refuse them with `partial_build_unsupported` before the chain loads anything. `state:modified+` selects changed code, not new data: a chain that should pick up new rows builds the models that read them.
+Partial builds work on DuckDB and on BigQuery. [Build part of a project](/docs/deploy/warehouses/#build-part-of-a-project) says what one costs on BigQuery. `state:modified+` selects changed code, not new data: a chain that should pick up new rows builds the models that read them.
 
 ### Skip loading the sources
 
@@ -180,7 +181,7 @@ An incremental model is added to on each run. When it has to be built again from
 mbr run chain --args '{"full_refresh": true}' --json
 ```
 
-This is dbt's `--full-refresh`: every incremental model the run builds starts over, keeping its partitioning and sort order, and table models build as they always do. On `duckdb`, add `"select": "+<mart>"` to rebuild one mart and its upstream models. The build step records `detail.full_refresh`. With `--json` the run's outcome and each step's measurements are one document on stdout and the job's own output goes to stderr.
+This is dbt's `--full-refresh`: every incremental model the run builds starts over, keeping its partitioning and sort order, and table models build as they always do. On `duckdb`, add `"select": "<mart> +<mart>,config.materialized:table +<mart>,config.materialized:view"` to rebuild one mart with the tables and views it reads. `"+<mart>"` alone starts the incremental models it reads over as well, and one that holds rows its source has deleted loses them. The build step records `detail.full_refresh`. With `--json` the run's outcome and each step's measurements are one document on stdout and the job's own output goes to stderr.
 
 A rebuild reads every source row again and publishes what it gives, so a closed period can change. Run `mb verify-baseline --json` before it. Afterwards run `mb verify --sha SHA --baseline FILE --pr-body NOTE --json`, where `SHA` is the deployed commit and `NOTE` holds an `expected_changes` section as a pull request does: `none`, or each metric you meant to change. `mb ops rollback` undoes a rebuild that moved one it should not have.
 
@@ -256,7 +257,7 @@ Run `mb model profile MODEL --json` to read the same measurements or add `--requ
 
 A comparison uses complete observations of two eligible publications with the same model definition, scope and column roles. Each percentage uses its own publication's row count. Unordered samples, legacy unclassified profiles and changed definitions can still be inspected individually when served, but have no drift comparison.
 
-Scheduled checks reuse a typed profile for an unchanged published mart with the same approved columns and dataset scope. Its timestamp remains the time the data was actually measured. A new publication becomes eligible under the configured schedule. A manual request can take a fresh measurement. BigQuery and Snowflake do not execute column profiling queries.
+Scheduled checks reuse a typed profile for an unchanged published mart with the same approved columns and dataset scope. Its timestamp remains the time the data was actually measured. A new publication becomes eligible under the configured schedule. A manual request can take a fresh measurement.
 
 #### Follow an order-line price into a metric
 

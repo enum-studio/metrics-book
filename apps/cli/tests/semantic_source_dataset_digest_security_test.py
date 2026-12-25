@@ -210,15 +210,20 @@ def test_the_warehouse_and_its_settings_change_every_digest(
     (project / "stack.yml").write_text(stack)
     duckdb = compile_context(project)
     (project / "stack.yml").write_text(
-        stack.replace("  type: duckdb\n", "  type: postgres\n", 1)
+        stack.replace(
+            "  type: duckdb\n  settings: {}\n",
+            "  type: bigquery\n  settings: {project: sample, location: EU, "
+            "max_bytes_billed_per_query: 1, max_chain_runs_per_day: 1440}\n",
+            1,
+        )
     )
-    postgres = compile_context(project)
+    bigquery = compile_context(project)
     (project / "stack.yml").write_text(
         stack.replace("  settings: {}\n", "  settings:\n    threads: 4\n", 1)
     )
     tuned = compile_context(project)
-    assert len({duckdb, postgres, tuned}) == 3
-    seen = [digests(example, context) for context in (duckdb, postgres, tuned)]
+    assert len({duckdb, bigquery, tuned}) == 3
+    seen = [digests(example, context) for context in (duckdb, bigquery, tuned)]
     for dataset in seen[0]:
         assert len({each[dataset] for each in seen}) == 3, dataset
 

@@ -210,29 +210,19 @@ def test_each_container_gets_the_url_of_its_own_role(
     assert jobs["BACKUP_DATABASE_URL"] == url(
         "backup_reader", "backup_reader_password", "metrics_book"
     )
-    assert jobs["WAREHOUSE_DATABASE_URL"] == url(
-        "warehouse", "warehouse_password", "warehouse"
-    )
-    reader = url("warehouse_reader", "warehouse_reader_password", "warehouse")
-    assert jobs["WAREHOUSE_READER_DATABASE_URL"] == reader
-    # serve_init writes anfra's data-source file, which names the reader alone.
-    serve_init = dev_services["serve_init"]["environment"]
-    logins = {
-        name: value
-        for name, value in serve_init.items()
-        if str(value).startswith("postgres://")
-    }
-    assert logins == {"WAREHOUSE_READER_DATABASE_URL": reader}
     assert "MIGRATOR_DATABASE_URL" not in jobs
 
 
-def test_anfra_gets_the_readers_password_and_nothing_of_the_owners(
-    dev_services: dict[str, dict[str, Any]],
+@pytest.mark.parametrize("service", ["anfra", "serve_init"])
+def test_serving_gets_no_login_and_no_password(
+    dev_services: dict[str, dict[str, Any]], service: str
 ) -> None:
-    anfra = dev_services["anfra"]["environment"]
+    environment = dev_services[service]["environment"]
 
-    assert anfra["PGPASSWORD"] == "test-only-warehouse_reader_password"
-    assert not {"WAREHOUSE_PASSWORD", "WAREHOUSE_DATABASE_URL"} & set(anfra)
+    assert not set(PASSWORDS) & set(environment)
+    assert not [
+        name for name, value in environment.items() if "test-only-" in str(value)
+    ]
 
 
 def test_sample_data_is_generated_at_scale_1(
@@ -335,11 +325,8 @@ def test_the_overlay_writes_no_password_only_references_to_them(
     text = overlay.read_text()
     urls = re.findall(r"postgres(?:ql)?://\w+:([^@]+)@", text)
 
-    assert len(urls) == 15
+    assert len(urls) == 9
     assert all(password.startswith("${") for password in urls)
-    assert re.findall(r"PGPASSWORD: (.+)", text) == [
-        "${WAREHOUSE_READER_PASSWORD:?mb dev up writes the passwords}"
-    ]
     assert re.findall(r"AUTH_SECRET: (.+)", text) == [
         "${AUTH_SECRET:?mb dev up writes the passwords}"
     ]

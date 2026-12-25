@@ -1,6 +1,6 @@
 {
-  "id": "8386b118-e354-425c-9ca0-30496a3e8c66",
-  "prevId": "15f21a62-af29-4507-b815-0d0f073a3a58",
+  "id": "15f21a62-af29-4507-b815-0d0f073a3a58",
+  "prevId": "3c545a2b-8245-4094-ba28-6c477452dc0b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -611,31 +611,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "continues": {
-          "name": "continues",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "chain_id": {
-          "name": "chain_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "continued": {
-          "name": "continued",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "continue_until": {
-          "name": "continue_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "effect": {
           "name": "effect",
           "type": "text",
@@ -644,38 +619,6 @@
         }
       },
       "indexes": {
-        "action_send_continues_idx": {
-          "name": "action_send_continues_idx",
-          "columns": [
-            {
-              "expression": "continues",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"action_send\".\"continues\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "action_send_continue_until_idx": {
-          "name": "action_send_continue_until_idx",
-          "columns": [
-            {
-              "expression": "continue_until",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"action_send\".\"continue_until\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "action_send_press_idx": {
           "name": "action_send_press_idx",
           "columns": [
@@ -819,34 +762,7 @@
           "with": {}
         }
       },
-      "foreignKeys": {
-        "action_send_continues_fk": {
-          "name": "action_send_continues_fk",
-          "tableFrom": "action_send",
-          "tableTo": "action_send",
-          "columnsFrom": [
-            "continues"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "action_send_chain_id_fk": {
-          "name": "action_send_chain_id_fk",
-          "tableFrom": "action_send",
-          "tableTo": "action_send",
-          "columnsFrom": [
-            "chain_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "action_send_binding_unique": {
@@ -921,15 +837,7 @@
         },
         "action_send_steps_check": {
           "name": "action_send_steps_check",
-          "value": "(\"action_send\".\"step_names\" is null and \"action_send\".\"step_counts\" is null and \"action_send\".\"step_now\" is null and \"action_send\".\"step_before\" is null) or (\"action_send\".\"step_names\" is not null and \"action_send\".\"step_counts\" is not null and cardinality(\"action_send\".\"step_names\") between 1 and 20 and array_position(\"action_send\".\"step_names\", null) is null and array_position(\"action_send\".\"step_names\", '') is null and length(array_to_string(\"action_send\".\"step_names\", '')) <= 1200 and cardinality(\"action_send\".\"step_counts\") = cardinality(\"action_send\".\"step_names\") and array_position(\"action_send\".\"step_counts\", null) is null and 0 <= all(\"action_send\".\"step_counts\") and 1000 * (\"action_send\".\"continued\" + 1) >= all(\"action_send\".\"step_counts\") and (\"action_send\".\"step_now\" is null or (\"action_send\".\"step_now\" >= 1 and \"action_send\".\"step_now\" <= cardinality(\"action_send\".\"step_names\"))) and (\"action_send\".\"step_before\" is null or ((\"action_send\".\"step_now\" is not null or \"action_send\".\"continues\" is not null) and \"action_send\".\"step_before\" >= 1 and \"action_send\".\"step_before\" <= cardinality(\"action_send\".\"step_names\"))))"
-        },
-        "action_send_continues_check": {
-          "name": "action_send_continues_check",
-          "value": "(\"action_send\".\"continues\" is null and \"action_send\".\"chain_id\" is null and \"action_send\".\"continued\" = 0) or (\"action_send\".\"continues\" is not null and \"action_send\".\"chain_id\" is not null and \"action_send\".\"continues\" <> \"action_send\".\"id\" and \"action_send\".\"chain_id\" <> \"action_send\".\"id\" and \"action_send\".\"continued\" >= 1 and \"action_send\".\"continued\" <= 5 and \"action_send\".\"requested_by_kind\" = 'person')"
-        },
-        "action_send_continue_until_check": {
-          "name": "action_send_continue_until_check",
-          "value": "\"action_send\".\"continue_until\" is null or (\"action_send\".\"status\" = 'failed' and \"action_send\".\"reason\" = 'destination_refused' and \"action_send\".\"started_at\" is not null and \"action_send\".\"continued\" < 5 and \"action_send\".\"requested_by_kind\" = 'person' and \"action_send\".\"continue_until\" > \"action_send\".\"finished_at\" and \"action_send\".\"continue_until\" <= \"action_send\".\"finished_at\" + interval '24 hours')"
+          "value": "(\"action_send\".\"step_names\" is null and \"action_send\".\"step_counts\" is null and \"action_send\".\"step_now\" is null and \"action_send\".\"step_before\" is null) or (\"action_send\".\"step_names\" is not null and \"action_send\".\"step_counts\" is not null and cardinality(\"action_send\".\"step_names\") between 1 and 20 and array_position(\"action_send\".\"step_names\", null) is null and array_position(\"action_send\".\"step_names\", '') is null and length(array_to_string(\"action_send\".\"step_names\", '')) <= 1200 and cardinality(\"action_send\".\"step_counts\") = cardinality(\"action_send\".\"step_names\") and array_position(\"action_send\".\"step_counts\", null) is null and 0 <= all(\"action_send\".\"step_counts\") and 1000 >= all(\"action_send\".\"step_counts\") and (\"action_send\".\"step_now\" is null or (\"action_send\".\"step_now\" >= 1 and \"action_send\".\"step_now\" <= cardinality(\"action_send\".\"step_names\"))) and (\"action_send\".\"step_before\" is null or (\"action_send\".\"step_now\" is not null and \"action_send\".\"step_before\" >= 1 and \"action_send\".\"step_before\" <= cardinality(\"action_send\".\"step_names\"))))"
         }
       },
       "isRLSEnabled": false
@@ -15191,6 +15099,38 @@
         "ask_in_search_use_outcome_check": {
           "name": "ask_in_search_use_outcome_check",
           "value": "\"ask_in_search_use\".\"outcome\" in ('found', 'made', 'none', 'refused', 'cut_off', 'unreadable', 'unavailable')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.installation": {
+      "name": "installation",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "installation_singleton_check": {
+          "name": "installation_singleton_check",
+          "value": "\"installation\".\"singleton\""
         }
       },
       "isRLSEnabled": false

@@ -19,6 +19,7 @@ import pytest
 from duckdb import ColumnExpression, ConstantExpression, FunctionExpression
 from warehouses.lake_support import (
     ORDERS,
+    Step,
     built_lake,
     generation_files,
     lake_rows,
@@ -1107,7 +1108,8 @@ def test_the_next_build_clears_what_a_killed_writer_left_under_the_floor(
         watch()
         seen.append(name)
 
-    warehouse.prepare_lake(SimpleNamespace(run_watched_step=watched))  # type: ignore[arg-type]
+    context = SimpleNamespace(run_watched_step=watched, connection=Step())
+    warehouse.prepare_lake(context)  # type: ignore[arg-type]
     assert seen == ["lake_prepare"]
     assert not any(path.exists() for path in left) and outside.is_dir()
     # A link of that name goes too, and never what it points to.

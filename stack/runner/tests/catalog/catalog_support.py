@@ -6,9 +6,7 @@ import textwrap
 from pathlib import Path
 
 import duckdb
-import psycopg
 from jobs.jobs_support import FIXTURE, Runs
-from psycopg.sql import SQL, Identifier
 
 from metrics_book_runner.catalog.dbt import (
     Artifact,
@@ -19,7 +17,6 @@ from metrics_book_runner.jobs import load, publish, transform
 from metrics_book_runner.jobs.catalog import generate_artifacts
 from metrics_book_runner.warehouses import Warehouse
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
 # Two resources; orders nests a list, which dlt writes as the child table
 # orders__lines.
@@ -78,49 +75,24 @@ def edges_of(graph: Graph) -> set[tuple[str, str, str]]:
 
 
 def snapshot(warehouse: Warehouse) -> dict[str, object]:
-    """Every schema and table the warehouse holds with the rows of each, and for
-    duckdb the build file's size and modification time."""
-    if isinstance(warehouse, DuckdbWarehouse):
-        if not warehouse.build_path.exists():
-            return {}
-        stat = warehouse.build_path.stat()
-        with duckdb.connect(str(warehouse.build_path), read_only=True) as duck:
-            schemas = duck.execute(
-                "select schema_name from information_schema.schemata"
-                " where schema_name <> all(?) order by 1",
-                [list(SYSTEM_SCHEMAS)],
-            ).fetchall()
-            tables = duck.execute(
-                "select schema_name, table_name, estimated_size from duckdb_tables()"
-                " order by 1, 2"
-            ).fetchall()
-        return {
-            "file": (stat.st_size, stat.st_mtime_ns),
-            "schemas": schemas,
-            "tables": tables,
-        }
-    assert isinstance(warehouse, PostgresWarehouse)
-    with psycopg.connect(warehouse.url) as connection:
-        schemas = connection.execute(
-            "select nspname from pg_namespace where nspname <> all(%s)"
-            " and nspname not like 'pg\\_%%' order by 1",
-            (list(SYSTEM_SCHEMAS),),
+    """Every schema and table the warehouse holds with the rows of each, and the
+    build file's size and modification time."""
+    assert isinstance(warehouse, DuckdbWarehouse)
+    if not warehouse.build_path.exists():
+        return {}
+    stat = warehouse.build_path.stat()
+    with duckdb.connect(str(warehouse.build_path), read_only=True) as duck:
+        schemas = duck.execute(
+            "select schema_name from information_schema.schemata"
+            " where schema_name <> all(?) order by 1",
+            [list(SYSTEM_SCHEMAS)],
         ).fetchall()
-        found = connection.execute(
-            "select table_schema, table_name from information_schema.tables"
-            " where table_schema <> all(%s) order by 1, 2",
-            (list(SYSTEM_SCHEMAS),),
+        tables = duck.execute(
+            "select schema_name, table_name, estimated_size from duckdb_tables()"
+            " order by 1, 2"
         ).fetchall()
-        tables = [
-            (
-                schema,
-                table,
-                connection.execute(
-                    SQL("select count(*) from {}.{}").format(
-                        Identifier(schema), Identifier(table)
-                    )
-                ).fetchone(),
-            )
-            for schema, table in found
-        ]
-    return {"schemas": schemas, "tables": tables}
+    return {
+        "file": (stat.st_size, stat.st_mtime_ns),
+        "schemas": schemas,
+        "tables": tables,
+    }

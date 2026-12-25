@@ -22,7 +22,6 @@ def test_job_cannot_read_restarted_worker_credentials(
         "DATABASE_URL",
         "SYNC_GRANT_DATABASE_URL",
         "SYNC_RESULT_WRITER_DATABASE_URL",
-        "WAREHOUSE_EXPORT_READER_DATABASE_URL",
         "VICTORIAMETRICS_PASSWORD",
         "GATUS_TOKEN",
     }

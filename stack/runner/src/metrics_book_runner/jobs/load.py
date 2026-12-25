@@ -241,6 +241,8 @@ def load_packages(
             }
         if definitions:
             packages.append("records")
+        fed = [app.name for app in apps_with_feeds(root)] if feeds else []
+        context.warehouse.prepare_load([f"raw_{name}" for name in (*packages, *fed)])
         for package in packages:
             result = work / f"{package}.json"
             source_path = f"pipelines/{package}/__init__.py"

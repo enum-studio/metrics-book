@@ -15,6 +15,7 @@ JOB_NAMES = frozenset(
         "load",
         "feeds",
         "transform",
+        "copy_raw",
         "policy_tag_lineage",
         "publish",
         "prune",

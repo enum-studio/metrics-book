@@ -11,15 +11,15 @@ const runOn = (owner: pg.Client) => async (file: string) => {
   ))
     await owner.query(sql);
 };
-const UP = "drizzle/0160_assigned_numbers.sql";
-const DOWN = "drizzle/down/0160_assigned_numbers.sql";
+const UP = "drizzle/0161_assigned_numbers.sql";
+const DOWN = "drizzle/down/0161_assigned_numbers.sql";
 
 // The earlier api reads lists alone. Going down may take a value away, and may give
 // nobody one.
 it("goes down without a number becoming a list, and up again", async () => {
   await withMigrationDatabase(
     "assigned_numbers_round_trip",
-    "0159_action_release",
+    "0160_action_release",
     async ({ owner, migrateUp }) => {
       await migrateUp();
       const run = runOn(owner);
@@ -116,7 +116,7 @@ it("goes down with the number of a change that was under way", async () => {
   const name = "assigned_numbers_under_way";
   await withMigrationDatabase(
     name,
-    "0159_action_release",
+    "0160_action_release",
     async ({ owner, migrateUp }) => {
       await migrateUp();
       const run = runOn(owner);
@@ -160,7 +160,7 @@ it("goes down with the number of a change that was under way", async () => {
 it("names an assignment that cannot be changed, and changes nothing", async () => {
   await withMigrationDatabase(
     "assigned_numbers_stale_address",
-    "0159_action_release",
+    "0160_action_release",
     async ({ owner, migrateUp }) => {
       await migrateUp();
       const run = runOn(owner);

@@ -19,7 +19,7 @@ def test_a_folder_conftest_reaches_its_files_after_a_file_beside_the_folder(
             "no:cacheprovider",
             "apps/cli/tests/dev/test_shipped_files.py",
             "apps/cli/tests/test_help.py",
-            "apps/cli/tests/dev/test_railway_build.py",
+            "apps/cli/tests/dev/test_images.py",
         ],
         cwd=repo_root,
         capture_output=True,
