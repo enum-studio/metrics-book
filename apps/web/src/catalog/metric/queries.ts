@@ -4,7 +4,8 @@ import { api, read } from "../../api/client";
 import type { operations } from "../../api/schema";
 import type { Tree } from "../../api/catalog";
 import { metricId } from "./identity";
-import { words } from "../formula/formula";
+import { words, type Operand } from "../formula/formula";
+import type { SheetMetric } from "./sheet-link";
 
 export type Metric = Omit<
   operations["get_metric"]["responses"][200]["content"]["application/json"],
@@ -24,27 +25,53 @@ export const metricQuery = (dataset: string, metric: string) =>
         }),
       ),
   });
-export function operands(tree: Tree, dataset: string) {
+/** The names of the metrics a metric's own answer links or is built from. */
+type Named = Partial<Pick<Metric, "built_from" | "mentions">>;
+
+/**
+ * What a key in a metric's text names, preferring its own dataset. The tree
+ * lists what has a page. A metric AML hides has none, so only the answer that
+ * names it says what it is called, to a reader who may see it: a label and no
+ * link.
+ */
+export function operands(tree: Tree, dataset: string, named?: Named) {
   const scope = (name: string) =>
     name.startsWith("template:") ? name.split("/")[0] : "project";
   const metrics = tree.domains
     .flatMap((domain) => domain.metrics)
     .filter((metric) => scope(metric.dataset) === scope(dataset));
-  return (key: string) => {
+  const anchors = [
+    ...(named?.built_from?.anchors ?? []),
+    ...(named?.mentions?.anchors ?? []),
+  ];
+  return (key: string): (Operand & { target?: SheetMetric }) | undefined => {
+    const own = metrics.find(
+      (metric) => metric.dataset === dataset && metric.name === key,
+    );
+    const unlisted = (id?: string) =>
+      anchors.find(
+        (anchor) =>
+          anchor.name === key && (id === undefined || anchor.id === id),
+      );
+    const hidden =
+      own === undefined ? unlisted(`metric:${dataset}.${key}`) : undefined;
     const metric =
-      metrics.find(
-        (metric) => metric.dataset === dataset && metric.name === key,
-      ) ?? metrics.find((metric) => metric.name === key);
-    return metric
-      ? {
-          label: metric.label ?? words(metric.name),
-          target: { dataset: metric.dataset, metric: metric.name },
-          link: linkOptions({
-            to: "/catalog/metrics/$dataset/$metric",
-            params: { dataset: metric.dataset, metric: metric.name },
-          }),
-        }
-      : undefined;
+      own ??
+      (hidden === undefined
+        ? metrics.find((metric) => metric.name === key)
+        : undefined);
+    if (metric === undefined) {
+      const anchor = hidden ?? unlisted();
+      return anchor && { label: anchor.label ?? words(anchor.name) };
+    }
+    return {
+      label: metric.label ?? words(metric.name),
+      target: { dataset: metric.dataset, metric: metric.name },
+      link: linkOptions({
+        to: "/catalog/metrics/$dataset/$metric",
+        params: { dataset: metric.dataset, metric: metric.name },
+      }),
+    };
   };
 }
 
@@ -52,5 +79,5 @@ export function operands(tree: Tree, dataset: string) {
 export function linked(
   entry: ReturnType<ReturnType<typeof operands>> | undefined,
 ) {
-  return entry && { ...entry.link, opens: entry.target };
+  return entry?.link && { ...entry.link, opens: entry.target };
 }

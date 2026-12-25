@@ -1,3 +1,4 @@
+import { namedReferences } from "@metrics-book/charts";
 import type { ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import { ExternalLink } from "lucide-react";
@@ -28,6 +29,9 @@ type Node = {
   identifier?: string;
   children?: Node[];
 };
+/** A name as a `[[key]]` writes it, where the brackets could also be a link's. */
+const KEY = /^[a-z][\w.]*$/i;
+
 export function MarkdownContent<T extends { to?: string }>({
   text,
   lookup,
@@ -54,6 +58,7 @@ export function MarkdownContent<T extends { to?: string }>({
     children: ReactNode,
   ) => ReactNode;
   text: string;
+  /** What a key reads as; one that `lookup` has no page for is not a link. */
   label?: (key: string) => string | undefined;
   lookup: (key: string) => T | undefined;
 }) {
@@ -63,6 +68,12 @@ export function MarkdownContent<T extends { to?: string }>({
       url: key,
       children,
     });
+    // A `[[key]]` never shows its brackets: a link where the key has a page,
+    // else plain words by the rule short text uses (namedReferences).
+    const referred = (key: string): Node =>
+      lookup(key)
+        ? link(key, [{ type: "text", value: label?.(key) ?? key }])
+        : { type: "text", value: namedReferences(`[[${key}]]`, label) };
     const visit = (node: Node) => {
       if (
         !node.children ||
@@ -78,7 +89,7 @@ export function MarkdownContent<T extends { to?: string }>({
         if (
           child?.type === "linkReference" &&
           child.identifier &&
-          lookup(child.identifier) &&
+          KEY.test(child.identifier) &&
           before?.type === "text" &&
           before.value?.endsWith("[") &&
           after?.type === "text" &&
@@ -86,12 +97,7 @@ export function MarkdownContent<T extends { to?: string }>({
         ) {
           before.value = before.value.slice(0, -1);
           after.value = after.value.slice(1);
-          node.children[index] = link(child.identifier, [
-            {
-              type: "text",
-              value: label?.(child.identifier) ?? child.identifier,
-            },
-          ]);
+          node.children[index] = referred(child.identifier);
         }
       }
       node.children = node.children.flatMap((child) => {
@@ -112,18 +118,20 @@ export function MarkdownContent<T extends { to?: string }>({
         let start = 0;
         for (const match of child.value.matchAll(
           names
-            ? /\[\[([a-z][a-z0-9_]*)\]\]|\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/gi
-            : /\[\[([a-z][a-z0-9_]*)\]\]/gi,
+            ? /\[\[([^[\]\n]*)\]\]|\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/gi
+            : /\[\[([^[\]\n]*)\]\]/g,
         )) {
           result.push({
             type: "text",
             value: child.value.slice(start, match.index),
           });
-          const key = match[1] ?? match[2];
+          const [written, key, bare] = match;
           result.push(
-            key && lookup(key)
-              ? link(key, [{ type: "text", value: label?.(key) ?? key }])
-              : { type: "text", value: match[0] },
+            key !== undefined
+              ? referred(key)
+              : bare !== undefined && lookup(bare)
+                ? referred(bare)
+                : { type: "text", value: written },
           );
           start = match.index + match[0].length;
         }

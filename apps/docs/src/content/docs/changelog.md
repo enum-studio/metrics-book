@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Fixed**
+
+- A metric's description no longer shows `[[some_metric]]` with its brackets. A metric marked `hidden: true` has no page to link, so its label stands there as plain words. A name the app does not know, or that the reader may not see, reads as its words.
 
 ## 0.6.0 (2026-12-25)
 
