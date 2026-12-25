@@ -248,6 +248,17 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
   const typeOf = ({ target }: CatalogAction) =>
     "records" in target ? types.get(target.records) : undefined;
   const linkOf = (id: string) => new URL(`/requests/${id}`, deps.baseUrl).href;
+  const plain = (label: string) =>
+    label.trim().replace(/\s+/gu, " ").toLowerCase();
+  const labelled = Map.groupBy(actions.values(), ({ label }) => plain(label));
+  /**
+   * What the action is called where a person answers for it: its label, and its name too
+   * where another action reads the same, so that no two of them look alike here.
+   */
+  const calledIn = ({ name, label }: CatalogAction) =>
+    (labelled.get(plain(label))?.length ?? 0) > 1
+      ? `${label} (${name})`
+      : label;
 
   type Verb =
     | "ask_person"
@@ -1088,7 +1099,7 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
         view: {
           ...identity(row),
           state: row.state,
-          label: action.label,
+          label: calledIn(action),
           key,
           open: await openOf(person, action, key),
           ...(row.state === "approved" && {
@@ -1111,7 +1122,7 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
     const base = {
       ...identity(row),
       state: "waiting" as const,
-      label: action.label,
+      label: calledIn(action),
       key,
     };
     let found: Awaited<ReturnType<typeof look>>;
@@ -1636,7 +1647,7 @@ export function createAssistantRequests(deps: AssistantRequestDeps) {
       return [
         {
           id: row.id,
-          label: action.label,
+          label: calledIn(action),
           key: key ?? null,
           asked_by: askerOf(row.client_id, row.client_name),
           expires_at: row.expires_at.toISOString(),

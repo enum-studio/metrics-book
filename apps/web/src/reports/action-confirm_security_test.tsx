@@ -65,13 +65,18 @@ const SAVE: Save = {
 
 let root: Root | undefined;
 let confirm: Confirm;
+/** What else the script may ask for. */
+let others: Action[] = [];
 function Shell() {
-  const asks = useActionConfirm([LIST, NOTE], "Shop floor", "person:kim");
+  const asks = useActionConfirm(
+    [LIST, NOTE, ...others],
+    "Shop floor",
+    "person:kim",
+  );
   ({ confirm } = asks);
   return asks.dialog;
 }
-beforeEach(() => {
-  root = createRoot(document.body.appendChild(document.createElement("div")));
+const render = () => {
   act(() => {
     root?.render(
       <QueryClientProvider client={new QueryClient()}>
@@ -79,10 +84,15 @@ beforeEach(() => {
       </QueryClientProvider>,
     );
   });
+};
+beforeEach(() => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  render();
 });
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
+  others = [];
   document.body.replaceChildren();
   vi.unstubAllGlobals();
 });
@@ -142,6 +152,20 @@ it("says who asks, for which row, every field in words and every value that goes
   await press("Confirm");
   // The yes is to the very answer that was drawn.
   expect(given.answer).toEqual({ seen: look });
+});
+
+it("adds the name where another action reads the same, also for one that nothing declares", async () => {
+  const heading = () => dialog()?.querySelector("h2")?.textContent;
+  await ask(looking({}));
+  expect(heading()).toBe("List in shop");
+  await press("Cancel");
+  others = [{ ...LIST, name: "end_product", label: "list in  Shop" }];
+  render();
+  await ask(looking({}));
+  expect(heading()).toBe("List in shop (list_product)");
+  await press("Cancel");
+  await ask({ ...looking({}), name: "list_in_shop" });
+  expect(heading()).toBe("List in shop (list_in_shop)");
 });
 
 it("has nothing to confirm where the person may not do it on this row", async () => {

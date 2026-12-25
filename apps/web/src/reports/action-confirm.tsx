@@ -34,6 +34,8 @@ type Declaration = {
 
 type Pending = Save & {
   action: Declaration | undefined;
+  /** What the dialog calls the action. */
+  called: string;
   /** The label of the app whose script asks. */
   asker: string | undefined;
   /** What the api said of it before the dialog opened. */
@@ -135,6 +137,7 @@ export function useActionConfirm(
       setPending({
         ...save,
         action,
+        called: calledIn(declared.current, save.name),
         asker: asking.current,
         found,
         held: record,
@@ -146,6 +149,23 @@ export function useActionConfirm(
     confirm,
     dialog: pending === undefined ? null : <SaveDialog {...pending} />,
   };
+}
+
+const plain = (label: string) =>
+  label.trim().replace(/\s+/gu, " ").toLowerCase();
+
+/**
+ * The action's label, or its name in words where nothing declares it. The name itself
+ * follows where another action of the list reads the same, so no two look alike.
+ */
+function calledIn(declared: readonly Declaration[], name: string): string {
+  const label =
+    declared.find((each) => each.name === name)?.label ?? sentence(name);
+  return declared.some(
+    (each) => each.name !== name && plain(each.label) === plain(label),
+  )
+    ? `${label} (${name})`
+    : label;
 }
 
 // Long enough that the second click of a double click in the frame, which
@@ -226,7 +246,7 @@ function doing(
 }
 
 function SaveDialog(pending: Pending) {
-  const { name, action, asker, body, row, found, answer } = pending;
+  const { called, asker, body, row, found, answer } = pending;
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -241,7 +261,7 @@ function SaveDialog(pending: Pending) {
       ? "Hide record"
       : "record_id" in body
         ? "Edit record"
-        : (action?.label ?? sentence(name));
+        : called;
   const deletes =
     pending.deletes !== undefined ||
     row?.deletes === true ||

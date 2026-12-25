@@ -143,6 +143,8 @@ let level: "ask" | "look" | undefined;
 let withheld: Refuser | null;
 /** What the handler may call, as deployed now. */
 let calls: string[];
+/** The label of the action that no assistant may ask for. */
+let other: string;
 /** Runs once, before the row is read for the time after `skip` others. */
 let meanwhile:
   { skip: number; run: () => Promise<unknown> | undefined } | undefined;
@@ -193,7 +195,7 @@ const queries = { queryDataset } as unknown as Pick<
 function services(most = 20) {
   const actions = [
     { ...approve, ...(level !== "ask" && { assistants: level }) },
-    unnamed,
+    { ...unnamed, label: other },
     { ...tidy, uses: calls },
   ];
   const pages = {
@@ -499,6 +501,7 @@ beforeEach(async () => {
   level = "ask";
   withheld = null;
   calls = ["shop.approve"];
+  other = unnamed.label;
   meanwhile = undefined;
   queryDataset.mockClear();
 });
@@ -704,6 +707,25 @@ describe("asking", () => {
     );
     expect(rows[0]?.fields.note).toBe(shown?.texts[0]?.text);
   });
+});
+
+it("adds the action's name where another action reads the same, on the page and in the list", async () => {
+  const who = await buyer();
+  const id = idOf(await ask(who));
+  const alone = await view(who.cookie, id);
+  expect(alone.label).toBe("Approve purchase order");
+  other = "approve  Purchase order ";
+  const beside = await view(who.cookie, id);
+  expect(beside.label).toBe("Approve purchase order (approve_order)");
+  expect(await (await call(who.cookie, "/me/requests")).json()).toMatchObject({
+    requests: [{ id, label: beside.label }],
+  });
+  // The page before said something else, so its yes is to nothing.
+  expect(await press(who.cookie, id, alone.shown?.digest ?? "")).toMatchObject({
+    answered: false,
+    request: { label: beside.label },
+  });
+  expect(await sends()).toEqual([]);
 });
 
 describe("answering", () => {

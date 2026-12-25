@@ -1459,7 +1459,8 @@ file and grants no read or write operation.
   `connect-src` is closed, so it is always asked about. A page names each
   action's target, and `mb build` marks such an action `confirm` in an app's
   list. The
-  dialog is the host's, outside the frame, and shows the action by its label, the row and
+  dialog is the host's, outside the frame, and shows the action by its label, with its name
+  after it where another action of the list reads the same, the row and
   every value from the one parsed body it then posts, each isolated against
   text direction, with control, bidi and zero-width characters written as their
   code points. An app page's dialog also names the app that asks and, for an
@@ -16922,8 +16923,8 @@ connector causes a call to an outside service, and reads what an app's page read
   text is another one. Nothing is sent then, and the answer is the new page.
 - **The digest covers what the person was never told.** What an approval counts for is on the page in
   words: the record by its key, with what it holds, the metric, the period and what narrows it, a
-  closed period that is filled, the old text under the new. What the page says is in the digest, also
-  its heading and the name on its link. A press that may delete says so, with the red button: a
+  closed period that is filled, the old text under the new. Two actions with one label
+  carry their names there too. What the page says is in the digest, also its heading and the name on its link. A press that may delete says so, with the red button: a
   handler with a DELETE operation as well as an action with `does: delete`. The confirmation goes to
   the action only from a page that said it. The records come through their history as the person, with
   its row rules and masks. Who may change a record and not read it cannot approve it, and nobody is
