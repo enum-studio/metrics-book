@@ -12,7 +12,7 @@ import metrics_book.dlt_json  # noqa: F401
 import json
 import os
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -24,6 +24,7 @@ from dlt.common.schema.typing import TTableSchemaColumns
 from dlt.extract import DltResource, DltSource
 
 from metrics_book.project import load_project
+from metrics_book.project.app_files import AppFile
 from metrics_book.project.pipelines import PipelineSettings
 from metrics_book_runner.artifacts import read_json
 from metrics_book_runner.feed_read import (
@@ -200,24 +201,41 @@ def one_source(app: str, resources: Sequence[DltResource]) -> DltSource:
     return dlt.source(lambda: resources, name=app)()
 
 
-def make_tables(root: Path) -> None:
+def make_tables(root: Path, apps: Collection[str]) -> dict[str, str]:
     """Every declared feed's table where it is missing, or misses a column. A table
     with rows keeps them, and one whose type changed is left for the feeds job to
-    refuse: the rows it holds still fit the models."""
+    refuse: the rows it holds still fit the models.
+
+    Answers the apps where that failed, with why. One stops no other."""
     warehouse = load_warehouse(load_project(root).stack.warehouse)
+    failed: dict[str, str] = {}
     for app in apps_with_feeds(root):
-        pipeline = open_pipeline(warehouse, app.name)
-        missing = []
-        for feed in feeds_of(app):
-            loaded = loaded_types(pipeline, feed.name)
-            if (
-                changed_types(loaded, feed.columns)
-                or feed.columns.keys() <= loaded.keys()
-            ):
-                continue
-            missing.append(feed_resource(feed.name, feed.key, feed.columns))
-        if missing:
-            pipeline.run(one_source(app.name, missing)).raise_on_failed_jobs()
+        if app.name not in apps:
+            continue
+        try:
+            make_app_tables(warehouse, app)
+        except Exception as error:
+            failed[app.name] = failure_said(error, "feeds.tables_failed")
+    return failed
+
+
+def make_app_tables(warehouse: Warehouse, app: AppFile) -> None:
+    pipeline = open_pipeline(warehouse, app.name)
+    missing = []
+    for feed in feeds_of(app):
+        loaded = loaded_types(pipeline, feed.name)
+        if changed_types(loaded, feed.columns) or feed.columns.keys() <= loaded.keys():
+            continue
+        missing.append(feed_resource(feed.name, feed.key, feed.columns))
+    if missing:
+        pipeline.run(one_source(app.name, missing)).raise_on_failed_jobs()
+
+
+def failure_said(error: BaseException, code: str) -> str:
+    refusal = refusal_in(error)
+    if refusal is not None:
+        return refusal.json()
+    return f"{code}: {error_names(error)}"
 
 
 def error_names(error: BaseException) -> str:
@@ -255,7 +273,9 @@ def silenced() -> Iterator[None]:
             os.close(copy)
 
 
-def child(root: Path, result: Path, feeds_input: Path | None) -> int:
+def child(
+    root: Path, result: Path, feeds_input: Path | None, apps: Collection[str] = ()
+) -> int:
     from metrics_book_runner.jobs.load import configure_dlt
 
     configure_dlt(PipelineSettings())
@@ -264,16 +284,11 @@ def child(root: Path, result: Path, feeds_input: Path | None) -> int:
     try:
         with silenced():
             if feeds_input is None:
-                make_tables(root)
+                result.write_text(json.dumps({"failed": make_tables(root, apps)}))
             else:
                 result.write_text(json.dumps(load_feeds(root, feeds_input)))
     except Exception as error:
-        refusal = refusal_in(error)
-        failure = (
-            refusal.json()
-            if refusal is not None
-            else f"feeds.load_failed: {error_names(error)}"
-        )
+        failure = failure_said(error, "feeds.load_failed")
     if failure is None:
         return 0
     print(failure, file=sys.stderr)

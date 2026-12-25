@@ -674,12 +674,15 @@ with model as (
               and r.status = 'failed'
               and (r.error = %(stopped)s
                    -- dbt ran, and its step could not be saved. A raw lake's copy
-                   -- that failed stopped nothing, so it says nothing here.
+                   -- or a feed's tables that failed stopped nothing, so they say
+                   -- nothing here.
                    or (exists (select from run_step s where s.run_id = r.id)
                        and not exists (select from run_step s
                                         where s.run_id = r.id
                                           and s.status = 'failed'
-                                          and s.name <> 'lake_raw_copy')))))
+                                          and s.name <> 'lake_raw_copy'
+                                          and split_part(s.name, '.', 1)
+                                            <> 'feed_tables')))))
 ), built as (
   select model.id as model, model."table", model.mart, model.never, model.named,
          a.run_id, a.git_sha,

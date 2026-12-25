@@ -80,6 +80,7 @@ from metrics_book_runner.artifacts import (
 from metrics_book_runner.artifacts import directory as open_directory
 from metrics_book_runner.context import (
     JobContext,
+    StepFailed,
     remove_as_child,
     validate_pipeline_packages,
 )
@@ -242,7 +243,7 @@ def load_packages(
         if definitions:
             packages.append("records")
         fed = [app.name for app in apps_with_feeds(root)] if feeds else []
-        context.warehouse.prepare_load([f"raw_{name}" for name in (*packages, *fed)])
+        context.warehouse.prepare_load([f"raw_{name}" for name in packages])
         for package in packages:
             result = work / f"{package}.json"
             source_path = f"pipelines/{package}/__init__.py"
@@ -376,23 +377,78 @@ def load_packages(
                     rows=report.rows,
                     detail=detail,
                 )
-        if feeds:
-            ensure_feed_tables(context, work, work_fd, floor, pinned)
+        if fed:
+            ensure_feed_tables(context, fed, (work, work_fd), floor, pinned)
 
 
 def ensure_feed_tables(
-    context: JobContext, work: Path, work_fd: int, floor: int, pinned: int | None
+    context: JobContext,
+    apps: Sequence[str],
+    folder: tuple[Path, int],
+    floor: int,
+    pinned: int | None,
 ) -> None:
     """A table for every declared feed, empty until the feeds job loads it, so a
-    model on a feed builds before the app has answered once. Asks no app anything."""
+    model on a feed builds before the app has answered once. Asks no app anything.
+
+    What goes wrong with one app's tables stops neither the next app nor the run: the
+    tables it had are still there, and the build says so where one it reads is not."""
+    # Imported here, as in main(): it imports this module.
+    from metrics_book_runner.feed_load import failure_said
+
+    ready = []
+    for app in apps:
+        started, tick = datetime.now(UTC), time.monotonic()
+        try:
+            # Each app's place alone: a dataset of another project's refuses this one.
+            context.warehouse.prepare_load([f"raw_{app}"])
+        except Exception as error:
+            said = failure_said(error, "feeds.tables_failed")
+            feed_tables_failed(context, app, started, tick, said)
+        else:
+            ready.append(app)
+    if not ready:
+        return
     context.warehouse.refuse_unsafe_build_file()
-    run_load_child(
-        context,
-        FEED_TABLES_STEP,
-        (work, work_fd),
-        ["--feed-tables"],
-        floor=floor,
-        ceiling=scratch_ceiling(work_fd, floor, pinned),
+    started, tick = datetime.now(UTC), time.monotonic()
+    try:
+        result = run_load_child(
+            context,
+            FEED_TABLES_STEP,
+            folder,
+            ["--feed-tables", *ready],
+            floor=floor,
+            ceiling=scratch_ceiling(folder[1], floor, pinned),
+        )
+    except StepFailed as error:
+        # Its own step says how it ended.
+        failed = dict.fromkeys(ready, f"feeds.tables_failed: {error}")
+    else:
+        failed = fields(read_json(result), {"failed": dict})["failed"]
+    for app in ready:
+        if app in failed:
+            feed_tables_failed(context, app, started, tick, str(failed[app]))
+
+
+def feed_tables_failed(
+    context: JobContext, app: str, started: datetime, tick: float, said: str
+) -> None:
+    print(
+        f"mbr: the tables of the feeds of {app} could not be made ready, and the run "
+        f"goes on without: {said}",
+        file=sys.stderr,
+    )
+    context.record_step(
+        f"{FEED_TABLES_STEP}.{app}",
+        "ops",
+        started_at=started,
+        wall_ms=round((time.monotonic() - tick) * 1000),
+        status="failed",
+        detail={
+            "original_file_path": f"apps/{app}.yml",
+            "error": "feeds.tables_failed",
+            "said": said,
+        },
     )
 
 
@@ -1162,14 +1218,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--records-input", type=Path)
     parser.add_argument("--records-type", action="append", default=[])
     parser.add_argument("--feeds-input", type=Path)
-    parser.add_argument("--feed-tables", action="store_true")
+    parser.add_argument("--feed-tables", nargs="+", metavar="APP")
     arguments = parser.parse_args(argv)
-    if arguments.feeds_input is not None or arguments.feed_tables:
+    if arguments.feeds_input is not None or arguments.feed_tables is not None:
         from metrics_book_runner import feed_load
 
         raise SystemExit(
             feed_load.child(
-                arguments.project_root, arguments.result, arguments.feeds_input
+                arguments.project_root,
+                arguments.result,
+                arguments.feeds_input,
+                arguments.feed_tables or (),
             )
         )
     try:

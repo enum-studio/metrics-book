@@ -5,7 +5,7 @@ last good table stays, and nothing it sent is repeated in the run."""
 
 import os
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -206,7 +206,47 @@ def test_the_warehouse_makes_the_place_of_a_feed_before_dlt_can(
     # The chain makes the table of a feed that was never read.
     chain = execute(fed, "chain", trigger="manual", arguments={})
     assert chain.status == "passed", chain.error
-    assert "raw_purchasing" in asked[1]
+    assert ["raw_purchasing"] in asked[1:]
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+@pytest.mark.parametrize("where", ["place", "tables", "child"])
+def test_one_apps_tables_stop_neither_the_next_app_nor_the_chain(
+    fed: Project,
+    app: FeedApp,
+    warehouse: Warehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    where: str,
+) -> None:
+    """A name whose data is another's, or a warehouse that refuses one table."""
+    declare(fed.root, "elsewhere")
+    if where == "place":
+
+        def prepare(_: Warehouse, schemas: Collection[str]) -> None:
+            if "raw_elsewhere" in schemas:
+                raise ValueError("synthetic row 4711")
+
+        monkeypatch.setattr(DuckdbWarehouse, "prepare_load", prepare)
+    elif where == "tables":
+        with raw(warehouse, tmp_path) as query:
+            query("create schema raw_elsewhere")
+            query("create view raw_elsewhere.orders as select 4711 as synthetic")
+    else:
+        monkeypatch.setattr(load, "FEED_LOAD_SECONDS", 0.01)
+    chain = execute(fed, "chain", trigger="manual", arguments={})
+    assert chain.status == "passed", chain.error
+    assert warehouse.current_run() == chain.run_id
+    left_out = {"elsewhere", "purchasing"} if where == "child" else {"elsewhere"}
+    said = {
+        step.name: step.detail["error"]
+        for step in steps(chain.run_id)
+        if step.name.startswith("feed_tables.")
+    }
+    assert said == {f"feed_tables.{name}": "feeds.tables_failed" for name in left_out}
+    assert "4711" not in everything_recorded(chain.run_id)
+    if where != "child":
+        assert suppliers(warehouse, tmp_path) == []
 
 
 def test_a_whole_table_takes_out_a_deletion_the_app_forgot(
