@@ -159,6 +159,7 @@ import type { QueryAnswer, QueryService } from "./query.js";
 import { ALERTS_PART } from "./alert-names.js";
 import type { PageRead } from "./page-read.js";
 import type { Logger } from "../log.js";
+import { answerApart } from "./apart-answer.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
 import { blockMarkdown } from "./page-markdown-words.js";
@@ -999,9 +1000,17 @@ export function createPageMarkdown(deps: Deps) {
       // A linked block needs a stored answer to link; an unstored one, sent
       // for another block with the same query, is asked again and stored.
       if (read && (!linked || read.result_id !== null)) return read;
-      const run = linked
+      const governed = linked
         ? deps.queries.queryDataset
         : unstoredQuery(deps.queries);
+      const run = (
+        ...[principal, input, options]: Parameters<typeof governed>
+      ) =>
+        answerApart(
+          input.aql,
+          (aql) => governed(principal, { ...input, aql }, options),
+          reserve,
+        );
       // Release each child answer's lease after reading it; the next query
       // shares the parent admission but has its own answer and execution ID.
       if (queryLane !== null) return queryLane(() => run(principal, input, {}));

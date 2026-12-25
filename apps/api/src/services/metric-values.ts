@@ -365,7 +365,8 @@ export function createMetricValuesService(deps: {
                   },
                 }),
           },
-          { responseSignal, requestId },
+          // The totals below are read from whichever row holds them (`fill`).
+          { responseSignal, requestId, totalsFromAnyRow: true },
         );
         // The store cuts a page by bytes as well as rows: either way the set is partial.
         if (page.has_more || page.next_cursor !== null)

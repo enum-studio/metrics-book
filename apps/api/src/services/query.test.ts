@@ -48,6 +48,7 @@ import {
   type QueryInput,
   wholeAnswersHeld,
 } from "./query.js";
+import { answerApart } from "./apart-answer.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { successfulToolResult } from "../mcp/result.js";
 import { QUERY_MCP_MAX_BYTES } from "../semantic/engine.js";
@@ -122,6 +123,11 @@ writeProjectCatalog(
       {
         name: "ecommerce_operations",
         tags: ["domain:operations"],
+        template: "ecommerce@1",
+      },
+      {
+        name: "ecommerce_marketing",
+        tags: ["domain:marketing"],
         template: "ecommerce@1",
       },
       {
@@ -1997,6 +2003,149 @@ it("refuses measures one query would answer wrong, and says when it cannot tell"
     fixture.close();
   }
 }, 300_000);
+
+describe("a total the breakdown does not split", () => {
+  // Ad spend has no order. anfra joins its one total to the first list of
+  // orders alone, so an order only a later list holds had none.
+  const spend = "total_marketing_spend_excl_vat";
+  const efficiency = "acquisition_marketing_efficiency_ratio";
+  const cost = "customer_acquisition_cost_excl_vat";
+  const variance = `plan_variance_of_${spend}`;
+  const four = [spend, efficiency, cost, variance];
+  const order = "fct_orders_base__orders.order_id";
+  const ask = (measures: readonly string[], by: readonly string[] = [order]) =>
+    `explore { dimensions { ${by.map((field, at) => `by${String(at)}: ${field}`).join(", ")} } measures { ${measures.join(", ")} } }`;
+  /** Each measure's values by its row's breakdowns, without the empty ones. */
+  const valuesOf = ({
+    columns,
+    result: { fields, records },
+  }: Pick<QueryResult, "columns" | "result">): Record<
+    string,
+    Record<string, unknown>
+  > => {
+    const by = columns.filter(({ isMeasure }) => !isMeasure).length;
+    return Object.fromEntries(
+      columns
+        .filter(({ isMeasure }) => isMeasure)
+        .map(({ name }) => [
+          name,
+          Object.fromEntries(
+            records
+              .map((row): [string, unknown] => [
+                JSON.stringify(row.slice(0, by)),
+                row[fields.indexOf(name)],
+              ])
+              .filter(([, value]) => value !== null),
+          ),
+        ]),
+    );
+  };
+
+  it("is there in every order, asked beside others as alone", async () => {
+    const fixture = queryFixture();
+    const queries = service(fixture.engine);
+    const run = (aql: string) =>
+      completedQuery(queries, {
+        dataset: "ecommerce_marketing",
+        aql,
+        page_size: 1000,
+      });
+    try {
+      const alone: ReturnType<typeof valuesOf> = {};
+      for (const measure of four)
+        Object.assign(alone, valuesOf(await run(ask([measure]))));
+      // What anfra answers when nothing stops it, so the case stays a real one.
+      const wrong = valuesOf(
+        await fixture.engine.query(person(["admin"]), {
+          dataset: "ecommerce_marketing",
+          aql: ask(four),
+          answerMaxBytes: 16_000_000,
+        }),
+      );
+      expect(Object.keys(wrong[spend] ?? {}).length).toBeLessThan(
+        Object.keys(alone[spend] ?? {}).length,
+      );
+      expect(new Set(Object.values(wrong[variance] ?? {})).size).toBe(2);
+
+      const refused = await run(ask(four)).catch((error: unknown) => error);
+      expect(refused).toMatchObject({
+        code: "measures_not_together",
+        status: 400,
+        suggestion: expect.stringContaining(
+          `(1) ${spend}, ${efficiency}, ${variance}; (2) ${cost}`,
+        ) as string,
+      });
+      expect((refused as ServiceError).rule).toContain("does not split");
+      // A page asks the queries the refusal names, and joins their rows.
+      const asked: string[] = [];
+      const whole = await answerApart(ask(four), (aql) => {
+        asked.push(aql);
+        return run(aql);
+      });
+      expect(asked).toHaveLength(3);
+      expect(whole.columns.map(({ name }) => name)).toEqual(["by0", ...four]);
+      const together = valuesOf(whole);
+      for (const measure of four)
+        for (const [row, value] of Object.entries(together[measure] ?? {}))
+          expect([measure, row, value]).toEqual([
+            measure,
+            row,
+            alone[measure]?.[row],
+          ]);
+      // Every order the answer shows has the total, and no cost is missing.
+      expect(Object.keys(together[spend] ?? {})).toHaveLength(
+        whole.result.records.length,
+      );
+      expect(together[cost]).toEqual(alone[cost]);
+    } finally {
+      fixture.close();
+    }
+  }, 300_000);
+
+  it("stands beside measures of one list, and beside other totals, in one query", async () => {
+    const fixture = queryFixture();
+    const queries = service(fixture.engine);
+    try {
+      for (const measures of [
+        [spend, efficiency],
+        [spend, cost],
+        [spend, variance],
+        [spend, variance, efficiency],
+        // The breakdown splits all three.
+        [spend, "average_cost_per_click_excl_vat", "click_through_rate"],
+      ]) {
+        const by =
+          measures.length === 3 && measures[1] !== variance
+            ? "fct_marketing_base__ad_spend.platform"
+            : order;
+        const together = await completedQuery(queries, {
+          dataset: "ecommerce_marketing",
+          aql: ask(measures, [by]),
+        });
+        expect(together.total_rows).toBeGreaterThan(0);
+      }
+    } finally {
+      fixture.close();
+    }
+  }, 300_000);
+
+  it("is kept where one of two breakdowns splits it", async () => {
+    // Spend has a month and no order.
+    const fixture = queryFixture();
+    const queries = service(fixture.engine);
+    const month = "dim_ecommerce_high_level__dates.calendar_date | month()";
+    try {
+      await expect(
+        completedQuery(queries, {
+          dataset: "ecommerce_marketing",
+          aql: ask([spend, efficiency, cost], [month, order]),
+        }),
+      ).rejects.toMatchObject({ code: "measures_not_together" });
+    } finally {
+      fixture.close();
+    }
+  }, 300_000);
+});
 
 it("reads whether a join the catalog leaves out is on", async () => {
   // Off in the dataset, as the catalog job writes it, the join carries nothing.

@@ -10,7 +10,7 @@ import {
   type PageReadOptions,
 } from "./page-read.js";
 import type { PageAnswer } from "./pages.js";
-import type { QueryAnswer, QueryService } from "./query.js";
+import { measuresApart, type QueryAnswer, type QueryService } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 
 // What the Markdown export asks of the screen's page read: no spark series,
@@ -85,6 +85,7 @@ function read(
     "fieldsMissed" | "measureGroups" | "metricWithholding"
   > = {},
   page: Partial<Pick<PageAnswer, "days" | "sections" | "filters">> = {},
+  answers: (aql: string) => QueryAnswer = answerTo,
 ) {
   const sent: {
     stored: boolean;
@@ -124,11 +125,14 @@ function read(
         background: options?.publishInBackground,
         writers: options?.resultWriters,
       });
-      return held(answerTo(input.aql));
+      return held(undefined).then(() => answers(input.aql));
     },
     queryPageDataset: (_principal, input) => {
       sent.push({ stored: false, aql: input.aql });
-      return held({ ...answerTo(input.aql), result_id: null });
+      return held(undefined).then(() => ({
+        ...answers(input.aql),
+        result_id: null,
+      }));
     },
   };
   const pageRead = createPageRead({
@@ -510,6 +514,75 @@ describe("measures kept apart", () => {
     );
     await reading.run();
     expect(measured(reading.sent)).toStrictEqual([["net_sales", "orders"]]);
+  });
+});
+
+describe("a table whose measures one query answers wrong", () => {
+  const both = /measures \{ (\w+: net_sales), (\w+: orders) \}/u;
+  const page = {
+    sections: [
+      {
+        title: "Orders",
+        blocks: [
+          {
+            table: {
+              rows: "orders.channel",
+              dataset: "sales",
+              columns: [SALES, ORDERS],
+            },
+          },
+        ],
+      },
+    ],
+  };
+  /** Refuses the two together, and answers each with a channel of its own. */
+  const apart = (more: Partial<QueryAnswer> = {}) => {
+    const reading = read(reader, {}, {}, page, (aql) => {
+      const found = both.exec(aql);
+      if (found)
+        throw measuresApart([[found[1] ?? ""], [found[2] ?? ""]], {}, aql);
+      const fields = [...aql.matchAll(/(\w+):\s/gu)].map(
+        (match) => match[1] ?? "",
+      );
+      return {
+        result: {
+          fields,
+          records: [[aql.includes(": orders ") ? "app" : "web", "1"]],
+        },
+        columns: fields.map((name, at) => ({ name, isMeasure: at > 0 })),
+        has_more: false,
+        next_cursor: null,
+        warnings: [],
+        ...more,
+      } as unknown as QueryAnswer;
+    });
+    return reading;
+  };
+
+  it("asks for each apart and answers the table whole", async () => {
+    const reading = apart();
+    const { lines } = await reading.run();
+    expect(reading.sent).toHaveLength(3);
+    expect(reading.sent.filter(({ aql }) => both.test(aql))).toHaveLength(1);
+    const [part] = lines.filter((line) => "block" in line);
+    if (!part || !("answer" in part)) throw new Error("The table was refused");
+    // Each channel stands once, and no CSV link names half the table.
+    expect(part.answer.result.records).toEqual([
+      ["app", null, "1"],
+      ["web", "1", null],
+    ]);
+    expect(part.answer).toMatchObject({ result_id: null, joined: true });
+    expect(part.answer.table_layout?.key).toBe("orders.channel");
+    expect(lines.at(-1)).toMatchObject({ done: true });
+  });
+
+  it("shows the refusal where the rows cannot be matched for sure", async () => {
+    const { lines } = await apart({
+      masked_fields: [{ field: "channel", tag: "pii", mask: "last4" }],
+    }).run();
+    expect(lines.find((line) => "block" in line)).toMatchObject({
+      error: { error: "measures_not_together" },
+    });
   });
 });
 

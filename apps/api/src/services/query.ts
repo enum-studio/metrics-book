@@ -151,6 +151,8 @@ export {
   type RefusalDetail,
 } from "./service-error.js";
 import { invalidName, sha256 } from "./audit-name.js";
+import { type ApartQuery, MeasuresApart } from "./apart-answer.js";
+import { lostTotals, type LostTotals } from "./lost-totals.js";
 import {
   createDatasetJoins,
   type DatasetJoins,
@@ -617,6 +619,11 @@ export interface QueryService {
        * dataset and query it was minted for.
        */
       rowScopeCheck?: RowScopeCheck;
+      /**
+       * The caller takes a total from whichever row has it, as a metric's page
+       * does, so a row that lacks one misleads nobody (lost-totals.ts).
+       */
+      totalsFromAnyRow?: true;
       /**
        * A page read's answer: once its rows are read, proved, decided,
        * audited and masked, it is answered with its first page while the
@@ -2384,6 +2391,44 @@ function readMeasures(aql: string, budget: WorkBudget) {
     /** Whether part of the query may be hidden from this reading. */
     hidden: endsElsewhere(aql, literals),
   };
+}
+
+/** The measures of these groups as the query writes them, else by the names it gives them. */
+function writtenGroups(aql: string, { names, groups }: LostTotals) {
+  const { measureRanges, explores } = scanWarningText(aql);
+  const written = measureRanges
+    .map((range) => aql.slice(...range).trim())
+    .filter(Boolean);
+  const texts =
+    explores === 1 && written.length === names.length ? written : names;
+  return groups.map((group) => group.map((at) => texts[at] ?? ""));
+}
+
+/**
+ * The query with one group of its measures at a time, or none where they do
+ * not stand in one block. What it sorts by has to be a breakdown.
+ */
+function apartQueries(
+  aql: string,
+  groups: readonly (readonly string[])[],
+): ApartQuery[] {
+  const { measureRanges, explores } = scanWarningText(aql);
+  const ranges = measureRanges.filter((range) => aql.slice(...range).trim());
+  const written = ranges.map((range) => aql.slice(...range).trim());
+  const [first, last] = [ranges[0], ranges.at(-1)];
+  const oneBlock = ranges.every(
+    ([, end], at) =>
+      at === ranges.length - 1 ||
+      aql.slice(end, ranges[at + 1]?.[0]).trim() === ",",
+  );
+  if (!first || !last || explores !== 1 || !oneBlock) return [];
+  const queries = groups.map((group) => ({
+    aql: `${aql.slice(0, first[0])} ${group.join(", ")} ${aql.slice(last[1])}`,
+    places: group.map((measure) => written.indexOf(measure)),
+  }));
+  // Each measure of the query once, and no other.
+  const places = new Set(queries.flatMap((query) => query.places));
+  return places.size === written.length && !places.has(-1) ? queries : [];
 }
 
 /** Whether a query over this dataset can switch a join at all. */
@@ -4491,6 +4536,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         anfraGate,
         boundByExport,
         rowScopeCheck,
+        totalsFromAnyRow,
         place,
         publishInBackground = false,
         resultWriters,
@@ -4686,6 +4732,27 @@ export function createQueryService(deps: QueryDeps): QueryService {
           let governedNatives: ReadonlySet<string> = new Set();
           /** Measures whose joins nobody could read, beside others (queryLists). */
           let listsUnread: readonly string[] | undefined;
+          /** The definitions its refusals take labels from, read below. */
+          let labelled: Pick<ShowDataset, "metrics"> = {};
+          // Last of what every plan is held to: that no row lacks a total.
+          const verifyTotals = async (sql: string) => {
+            if (totalsFromAnyRow) return;
+            let lost;
+            try {
+              lost = await lostTotals(sql, new WorkBudget(LISTS_WORK));
+            } catch (error) {
+              if (!(error instanceof WorkSpent)) throw error;
+              listsUnread ??= [];
+              return;
+            }
+            if (lost !== undefined)
+              throw measuresApart(
+                writtenGroups(aql, lost),
+                labelled,
+                aql,
+                TOTALS_RULE,
+              );
+          };
           // Every plan of every project: no function that reads more than its
           // arguments, beyond what the dataset's definitions name (second
           // wall).
@@ -4696,6 +4763,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               throw new QueryEvidenceUnavailable("query_evidence_too_large");
             const off = await planFunctionOffList(sql, governedNatives);
             if (off !== undefined) throw planFunctionRefused(off);
+            await verifyTotals(sql);
           };
           // A catalog with tags proves every plan: the tags its columns carry
           // are decided as it names them, and a masked one must hold. The
@@ -4879,6 +4947,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               );
               deadline.throwIfAborted();
               governedNatives = datasetPassthroughNatives(definition);
+              labelled = definition ?? {};
               // For every caller, before a kept answer is looked up: measures
               // that anfra would answer wrong beside each other.
               if (definition !== undefined && switchesJoins(definition, aql)) {
@@ -4893,7 +4962,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 if (lists?.kind === "mixed")
                   throw measureCountsTwoWays(lists.measure, definition);
                 if (lists?.kind === "apart")
-                  throw measuresApart(lists.groups, definition);
+                  throw measuresApart(lists.groups, definition, aql);
                 if (lists?.kind === "unread") listsUnread = lists.measures;
               }
               // A definition naming a native that reads beyond its arguments
@@ -5114,6 +5183,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 held = await heldSql();
                 if (held?.run !== undefined) verifyAll = verifyFunctions;
               }
+              // A kept answer nothing proves may be from before this check.
+              if (keptAnswer !== undefined && verifyAll === undefined)
+                await verifyTotals(keptAnswer.sql);
               // What proves the plan before anfra runs it.
               const proveFirst = verifyAll;
               executionVerified = !proveFirst;
@@ -5754,7 +5826,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               if (listsUnread !== undefined)
                 warnings.push({
                   code: "warnings_not_checked",
-                  suggestion: `Whether ${listsUnread.length > 0 ? clipped(listsUnread.join(", ")) : "the measures of this query"} may stand beside the others could not be checked. Measures that count the same thing by different joins answer wrong in one query: ask for each in a query of its own to be sure.`,
+                  suggestion: `Whether ${listsUnread.length > 0 ? clipped(listsUnread.join(", ")) : "the measures of this query"} may stand beside the others could not be checked. Measures that count the same thing by different joins, or whose total the breakdown does not split, can answer wrong in one query: ask for each in a query of its own to be sure.`,
                 });
               const build = () => ({
                 ...first,
@@ -6131,6 +6203,9 @@ const rowScopedRaising = (found: RowScopedExpression) =>
 const LISTS_RULE =
   "Two measures of one query do not count the same thing, such as days or shops, by different joins under a filter, a breakdown or a limit on the rows you may read: the query engine works out once which of them are left, by the first measure's joins, and would answer the second from that.";
 
+const TOTALS_RULE =
+  "A measure that a breakdown does not split, such as ad spend by order, repeats its total in every row. Beside measures that other rows have, the query engine leaves that total out of some rows, and works out anything built on it without it.";
+
 const clipped = (text: string) =>
   text.length > 2_000 ? `${text.slice(0, 2_000)}...` : text;
 
@@ -6162,6 +6237,9 @@ const calledBy =
 export const measuresApart = (
   groups: readonly (readonly string[])[],
   definition: Pick<ShowDataset, "metrics">,
+  /** The query itself, for a page that asks its measures apart. */
+  aql = "",
+  rule = LISTS_RULE,
 ) => {
   const named = groups.map((group) => [
     ...new Set(group.map(calledBy(definition))),
@@ -6173,17 +6251,15 @@ export const measuresApart = (
       : all.length === 2 && named.flat().length === 2
         ? `${all.join(" and ")} cannot be shown together yet`
         : `Not all of these numbers can be shown together yet: ${all.slice(0, 6).join(", ")}${all.length > 6 ? " and others" : ""}`;
-  return new ServiceError(
-    400,
-    "measures_not_together",
+  return new MeasuresApart(
     `${who}. Each number is right when it is asked for on its own.`,
-    undefined,
     {
       field: "aql",
       value: clipped(groups.map((group) => group.join(", ")).join(" | ")),
-      rule: LISTS_RULE,
+      rule,
       suggestion: `Send ${String(groups.length)} queries with the same filters and breakdowns, each sorted only by what it asks for, and join their rows yourself. Their measures: ${clipped(groups.map((group, at) => `(${String(at + 1)}) ${group.join(", ")}`).join("; "))}.`,
     },
+    () => apartQueries(aql, groups),
   );
 };
 

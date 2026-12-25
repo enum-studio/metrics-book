@@ -138,7 +138,12 @@
     "every_shop": "count_distinct(shops.shop)",
     "sales_and_rent": "sales_to_date + rent",
     "rent_a": "rent | where(shops.shop == 'A')",
-    "sales_a": "sales_to_date | where(shops.shop == 'A')"
+    "sales_a": "sales_to_date | where(shops.shop == 'A')",
+    "big_sales": "sum(orders.amount) | where(orders.amount > 50)",
+    "small_orders": "count(orders.id) | where(orders.amount < 50)",
+    "spend_in_a": "sum(ad_spend.spend) | where(ad_spend.shop == 'A')",
+    "big_sales_per_spend": "big_sales / spend",
+    "spend_per_small_order": "spend / small_orders"
   },
   "cases": [
     {
@@ -380,6 +385,71 @@
       "filter": null,
       "breakdown": null,
       "together": true
+    }
+  ],
+  "totals": [
+    {
+      "why": "a total beside two lists of orders",
+      "measures": ["spend", "big_sales", "small_orders"],
+      "breakdowns": ["orders.id"],
+      "together": false,
+      "sql": ""
+    },
+    {
+      "why": "two ratios of one total, each with a list of its own",
+      "measures": ["big_sales_per_spend", "spend_per_small_order"],
+      "breakdowns": ["orders.id"],
+      "together": false,
+      "sql": ""
+    },
+    {
+      "why": "two totals beside two lists of orders",
+      "measures": ["spend", "spend_in_a", "big_sales", "small_orders"],
+      "breakdowns": ["orders.id"],
+      "together": false,
+      "sql": ""
+    },
+    {
+      "why": "a total split by the first of two breakdowns",
+      "measures": ["spend", "big_sales", "small_orders"],
+      "breakdowns": ["dates.day", "orders.id"],
+      "together": false,
+      "sql": ""
+    },
+    {
+      "why": "a total only its own list's rows need",
+      "measures": ["big_sales_per_spend", "small_orders"],
+      "breakdowns": ["orders.id"],
+      "together": true,
+      "sql": ""
+    },
+    {
+      "why": "a total after both lists",
+      "measures": ["big_sales", "small_orders", "spend"],
+      "breakdowns": ["orders.id"],
+      "together": true,
+      "sql": ""
+    },
+    {
+      "why": "a total beside one list",
+      "measures": ["spend", "sales"],
+      "breakdowns": ["orders.id"],
+      "together": true,
+      "sql": ""
+    },
+    {
+      "why": "totals alone",
+      "measures": ["spend", "spend_in_a"],
+      "breakdowns": ["orders.id"],
+      "together": true,
+      "sql": ""
+    },
+    {
+      "why": "measures the breakdown splits",
+      "measures": ["spend", "big_sales", "small_orders"],
+      "breakdowns": ["shops.shop"],
+      "together": true,
+      "sql": ""
     }
   ],
   "mixed": {
