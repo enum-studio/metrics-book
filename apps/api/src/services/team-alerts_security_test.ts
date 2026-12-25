@@ -1671,7 +1671,10 @@ const throughMb = (person: Principal): Principal => ({
   },
 });
 
-/** The fixture's editor, given the team's alerts again where a test above took them. */
+/**
+ * The fixture's editor, given the team's alerts again where a test above took them, and
+ * signed in anew: one above turned their session into an administrator's view of them.
+ */
 async function financeEditor(): Promise<Principal> {
   const editor = people.editor?.principal;
   const admin = people.admin?.principal;
@@ -1686,7 +1689,12 @@ async function financeEditor(): Promise<Principal> {
       revision: finance.revision,
       people: [...held, editor.id],
     });
-  return editor;
+  const id = randomUUID();
+  await migrator.query(
+    "insert into session(id,user_id,token,expires_at,updated_at) values($1,$2,$1,now()+interval '1 hour',now())",
+    [id, editor.id],
+  );
+  return { ...editor, connection: { kind: "session", id } };
 }
 
 it("leaves an assistant out only what the ceiling takes from it, in every list of alerts", async () => {

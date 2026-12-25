@@ -196,7 +196,8 @@ describe("visibleDatasets, against Cerbos with the example policies", () => {
       publicBaseUrl: new URL("https://metrics.example.com"),
     });
     for (const [roles] of VISIBLE) {
-      const principal = person(roles);
+      // All 123 are described at once, three calls each: a person's largest burst.
+      const principal = atBrowser(roles);
       const listed = new Set(await visibleDatasets(cerbos, catalog, principal));
       const names = [...KINDS.keys()];
       const described = await Promise.all(
