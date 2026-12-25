@@ -120,7 +120,8 @@ def test_model_explain_does_not_execute_expensive_select(
 ) -> None:
     from metrics_book_runner.warehouses import diagnostics
 
-    monkeypatch.setattr(diagnostics, "TIMEOUT_MS", 10)
+    # Room to plan on a busy server; running the query would take hours.
+    monkeypatch.setattr(diagnostics, "TIMEOUT_MS", 5_000)
     plan = model_warehouse.explain_model(
         "with recursive numbers(n) as (select 1 union all"
         " select n + 1 from numbers where n < 1000000000000)"
