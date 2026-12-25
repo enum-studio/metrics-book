@@ -189,6 +189,7 @@ Two things stop it until you have changed them: an app or a connection that is p
 
 **Fixed**
 
+- The api no longer gives up a start on a busy host. It asked Cerbos one question before it serves and stopped when no answer came within two seconds, so `mb dev up` could fail when several projects started at once. It now asks again for up to 20 seconds. It still never starts without the answer.
 - A first load into BigQuery under a daily warehouse limit failed with `warehouse_pipeline_monitor_unavailable`. dlt asks for its own tables before it makes them, and the job monitor waited for the billed bytes of that failed query, which BigQuery never gives.
 - A project with a `microbatch` model failed its chain at the catalog, after publishing, on every warehouse. dbt leaves such a model's compiled SQL out of what a build writes, so dbt now compiles those models again.
 - After a build of part of a project, the policy tag check read SQL that dbt compiled after the build. A model that looks up its own table could show another branch there than the one that ran, and a tagged column could go unlocked. The check now reads the SQL that ran. dbt does not keep that SQL for a `microbatch` model, so each column of one whose SQL holds Jinja other than `ref`, `source` and `config` now needs the tags of what the model reads, or a `declassify`.

@@ -1,4 +1,9 @@
-import type { AccessResource, Authorizer } from "./authorize.js";
+import { setTimeout as pause } from "node:timers/promises";
+import {
+  type AccessResource,
+  type Authorizer,
+  AuthorizerUnavailable,
+} from "./authorize.js";
 import type { Principal } from "./principal.js";
 
 /**
@@ -53,23 +58,54 @@ export class PoliciesOutdated extends Error {
   }
 }
 
+/** Under the api's health check, which gives a start about a minute. */
+const ANSWER_WAIT_MS = 20_000;
+const ASK_AGAIN_MS = 500;
+
+async function answered(
+  authorizer: Authorizer,
+  principal: Principal,
+  until: number,
+  waiting: () => void,
+): Promise<boolean[]> {
+  for (;;) {
+    try {
+      return await authorizer.authorize(
+        principal,
+        { dataset: ["describe", "query"] },
+        [PROBE_DATASET],
+      );
+    } catch (error) {
+      if (
+        !(error instanceof AuthorizerUnavailable) ||
+        performance.now() + ASK_AGAIN_MS >= until
+      )
+        throw error;
+    }
+    waiting();
+    await pause(ASK_AGAIN_MS);
+  }
+}
+
 /**
  * Asks Cerbos, at start, to decide a synthetic restricted dataset for viewer
  * and, when anonymous access is on, for the anonymous roles. Throws
  * PoliciesOutdated unless both are denied, so an api image and an older Cerbos
- * image cannot open a restricted domain together. Cerbos that cannot decide
- * throws AuthorizerUnavailable, which stops the start too.
+ * image cannot open a restricted domain together. A Cerbos that cannot decide
+ * yet, on a host busy with the start, is asked again for ANSWER_WAIT_MS, and
+ * `waiting` is called before each time, so the log can say so. After
+ * that AuthorizerUnavailable stops the start too: the api never starts without
+ * both answers.
  */
 export async function assertRestrictedClosed(
   authorizer: Authorizer,
   anonymousRoles: readonly string[] | null,
+  waiting: () => void,
+  waitMs = ANSWER_WAIT_MS,
 ): Promise<void> {
+  const until = performance.now() + waitMs;
   for (const principal of principals(anonymousRoles)) {
-    const [allowed] = await authorizer.authorize(
-      principal,
-      { dataset: ["describe", "query"] },
-      [PROBE_DATASET],
-    );
+    const [allowed] = await answered(authorizer, principal, until, waiting);
     if (allowed !== false)
       throw new PoliciesOutdated(
         principal.kind === "anonymous"
