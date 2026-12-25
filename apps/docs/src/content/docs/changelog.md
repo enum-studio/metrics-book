@@ -44,7 +44,8 @@ There are database migrations, which the api applies when it starts.
 **What can't be undone**
 
 - Rows that only the Postgres warehouse held are gone once its database `warehouse` is dropped. The upgrade copies nothing out of it.
-- Going back to the version before needs the databases `warehouse` and `warehouse_benchmark`, their roles and the secrets you removed. Keep a copy of the secrets, and drop the databases only when you are sure.
+- Going back to the version before needs the databases `warehouse` and `warehouse_benchmark`, their roles and the secrets you removed. Keep a copy of the secrets, and drop the databases only when you are sure. Also reverse the migration, with [its down file](https://github.com/enum-studio/metrics-book/blob/main/apps/api/drizzle/down/0158_installation.sql): the version before refuses to restore a backup that holds a table it does not know.
+- A BigQuery project's old raw, staging and intermediate datasets are refused with `publish_foreign_marts`, and the first run keeps only the rows that a source still holds, incremental marts included. Export every other row before you upgrade, and only then delete those datasets.
 - On BigQuery, the `installation` table holds the id that marks the datasets this version makes. If you restore the app database from a backup taken before the upgrade, or reverse the migration, that id is lost, and the core then refuses those datasets with `publish_foreign_marts`.
 
 Take a backup before the upgrade. The earlier version needs these migrations taken down, and that ends or deletes what it does not know:
