@@ -14,12 +14,17 @@ const SCRIPT = `
   document.body.innerHTML = '<button id="mark" aria-label="Monday: 12 orders" style="display:block;width:100%;height:30px;border:0">Monday</button>';
   const mark = document.getElementById("mark");
   const content = { title: "Monday", rows: Array.from({ length: 6 }, (_, index) => ({ name: "Shop " + index, value: String(index), color: "--mb-accent" })) };
-  const say = (what, answer) => answer.then(shown => console.log(what + " " + shown), error => console.log(what + " " + error.message));
+  const T = () => (performance.timeOrigin + performance.now()).toFixed(1);
+  let asks = 0;
+  const say = (what, answer) => { const n = ++asks; console.log("debug " + T() + " frame ask#" + n + " " + what); answer.then(shown => console.log("debug " + T() + " frame answer#" + n + " " + what + " " + shown)); return told(what, answer); };
+  const told = (what, answer) => answer.then(shown => console.log(what + " " + shown), error => console.log(what + " " + error.message));
   const tip = (x, y, touch) => say("asked", mb.tip(content, { x, y, touch }));
   mark.addEventListener("pointermove", event => { if (event.pointerType === "mouse") tip(event.clientX, event.clientY); });
   mark.addEventListener("pointerup", event => { if (event.pointerType !== "mouse") tip(event.clientX, event.clientY, true); });
   mark.addEventListener("focus", () => { if (mark.matches(":focus-visible")) tip(40, 15); });
-  mark.addEventListener("blur", () => { void mb.tip(null); });
+  mark.addEventListener("blur", () => { console.log("debug " + T() + " frame mark blur, asks mb.tip(null)"); void mb.tip(null).then(shown => console.log("debug " + T() + " frame answer to null " + shown)); });
+  mark.addEventListener("pointerleave", () => console.log("debug " + T() + " frame pointerleave"));
+  window.addEventListener("focus", () => console.log("debug " + T() + " frame window focus"));
   say("unasked", mb.tip(content, { x: 5, y: 5 }));
   setTimeout(() => { say("marked up", mb.tip({ title: "<b>Monday</b>" }, { x: 5, y: 5 })); }, 200);
 `;
@@ -66,6 +71,7 @@ type Steps = {
   whole: (page: Page) => Promise<void>;
 };
 
+const timeline: string[] = [];
 async function drawn(steps: (use: Steps) => Promise<void>) {
   let variant: Variant = {};
   const vite = await startTestVite({
@@ -102,7 +108,10 @@ async function drawn(steps: (use: Steps) => Promise<void>) {
       const page = await context?.newPage();
       if (page === undefined) throw new Error("no page");
       const said: string[] = [];
-      page.on("console", (message) => said.push(message.text()));
+      page.on("console", (message) => {
+        if (message.text().startsWith("debug ")) timeline.push(message.text());
+        else said.push(message.text());
+      });
       await page.goto(`${vite.origin}/pages/sales/overview`);
       await expect
         .poll(() => said.filter((line) => /^(unasked|marked up)/u.test(line)), {
@@ -228,9 +237,13 @@ async function under(page: Page, box: Locator) {
 
 /** The script goes on asking, and is refused each time. */
 async function refused({ page, said }: Said, box: Locator) {
+  timeline.push("test: waits for the first refusal");
   await expect.poll(() => said.at(-1), SLOW).toBe("timer false");
+  timeline.push("test: counts from here");
   const from = said.length;
   await expect.poll(() => said.length, SLOW).toBeGreaterThan(from + 10);
+  if (said.slice(from).includes("timer true"))
+    console.log(`TIMELINE\n${timeline.join("\n")}\nEND`);
   expect(said.slice(from)).not.toContain("timer true");
   expect(await box.count()).toBe(0);
   // It does have the focus, so that is not what kept the box away.
@@ -243,6 +256,33 @@ it("shows no box over the page's controls once the mouse is there, however often
   await drawn(async ({ open, box, whole }) => {
     const desk = await open({ thief: true });
     const { page, mark } = desk;
+    await page.evaluate(() => {
+      const T = () => (performance.timeOrigin + performance.now()).toFixed(1);
+      for (const type of [
+        "pointerover",
+        "pointermove",
+        "pointerdown",
+        "pointerup",
+        "click",
+        "focusin",
+        "focusout",
+      ])
+        window.addEventListener(
+          type,
+          (event) => {
+            const at = event.target as HTMLElement;
+            console.log(`debug ${T()} page ${type} on ${at.localName}`);
+          },
+          true,
+        );
+      let there = false;
+      new MutationObserver(() => {
+        const is = document.querySelector("[data-drawing-tip]") !== null;
+        if (is !== there)
+          console.log(`debug ${T()} page box ${is ? "SHOWN" : "gone"}`);
+        there = is;
+      }).observe(document, { subtree: true, childList: true });
+    });
     await mark.click();
     await whole(page);
     const button = await under(page, box(page));
@@ -256,6 +296,7 @@ it("shows no box over the page's controls once the mouse is there, however often
 
     // Back over the drawing it may show again, but for a second after Escape,
     // which only the frame hears while the focus is in it.
+    console.log(`TIMELINE\n${timeline.join("\n")}\nEND`);
     await mark.hover();
     await whole(page);
     const from = desk.said.length;
