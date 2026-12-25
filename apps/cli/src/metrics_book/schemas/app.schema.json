@@ -282,7 +282,7 @@
             "description": "look gives the read to a person's assistant as a tool, where the person switches the app on for it. Left out, no assistant gets it.",
             "enum": ["look", "ask"],
             "errorMessage": "assistants is look on a read. No assistant changes anything by itself",
-            "suggestion": "Use assistants: look."
+            "suggestion": "Write the value as look, so assistants: look."
           },
           "rows": {
             "$ref": "#/$defs/field"
