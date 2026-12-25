@@ -164,6 +164,7 @@ it("writes a day in words and an amount with what it counts, from an app's own l
       fields: [
         { name: "wanted_by", type: "date" },
         { name: "delivered_by", type: "date" },
+        { name: "paid_by", type: "date" },
         { name: "amount", type: "number", unit: "DKK" },
       ],
     } as unknown as Action,
@@ -178,6 +179,8 @@ it("writes a day in words and an amount with what it counts, from an app's own l
         wanted_by: "2027-01-20",
         // No such day, so it stands as it is sent and never as 2 March.
         delivered_by: "2027-02-30",
+        // Nor does the year 26 read as 2026.
+        paid_by: "0026-01-20",
         amount: 4140,
       },
     },
@@ -189,6 +192,7 @@ it("writes a day in words and an amount with what it counts, from an app's own l
     "SupplierExample Supplier",
     "Wanted by20 Jan 2027",
     "Delivered by2027-02-30",
+    "Paid by0026-01-20",
     "Amount4,140 DKK",
   ]);
 });

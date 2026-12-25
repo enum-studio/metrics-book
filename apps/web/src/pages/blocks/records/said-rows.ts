@@ -25,9 +25,12 @@ function saidChoice(
     : `${spelled(label)} (${spelled(value)})`;
 }
 
-/** A real day, as 2026-02-30 is none: a clock would read that as 2 March. */
+/**
+ * A real day, as 2026-02-30 is none: a clock would read that as 2 March. A year
+ * before 1000 is none either: 0026 would read as 26.
+ */
 const isDay = (value: string) =>
-  /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
+  /^[1-9]\d{3}-\d{2}-\d{2}$/u.test(value) &&
   !Number.isNaN(Date.parse(value)) &&
   new Date(value).toISOString().slice(0, 10) === value;
 

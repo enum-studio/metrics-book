@@ -41,6 +41,16 @@ def script() -> ModuleType:
     return demo_stack
 
 
+def remove_images(project: Path) -> None:
+    if not (project / ".git").is_dir():
+        return
+    commit = run(["git", "rev-parse", "HEAD"], cwd=project).strip()
+    for service in ("anfra", "api", "cerbos", "jobs"):
+        # One that the build did not reach is not there to remove.
+        with contextlib.suppress(Exception):
+            run(["docker", "image", "rm", f"metrics_book_demo-{service}:{commit}"])
+
+
 @pytest.fixture
 def folder(docker_engine: None) -> Iterator[Path]:
     """What demo.sh try makes for a commit: its settings, the core and an mb."""
@@ -60,15 +70,15 @@ def folder(docker_engine: None) -> Iterator[Path]:
         yield root
     finally:
         os.chdir(CORE_ROOT)
-        if (project / "stack.yml").is_file():
-            tear_down(project)
-            commit = run(["git", "rev-parse", "HEAD"], cwd=project).strip()
-            for service in ("anfra", "api", "cerbos", "jobs"):
-                # One that the build did not reach is not there to remove.
-                with contextlib.suppress(Exception):
-                    image = f"metrics_book_demo-{service}:{commit}"
-                    run(["docker", "image", "rm", image])
-        shutil.rmtree(root)
+        # Each step runs whether or not the one before it worked.
+        try:
+            if (project / "stack.yml").is_file():
+                tear_down(project)
+        finally:
+            try:
+                remove_images(project)
+            finally:
+                shutil.rmtree(root)
 
 
 def test_the_demo_with_its_app_builds_starts_and_can_send(
