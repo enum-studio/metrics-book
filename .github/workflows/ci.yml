@@ -51,7 +51,7 @@ jobs:
       # setting. testkit/name_guards.py fails this step when either guard is
       # skipped, pytest fails it when either is renamed, and
       # reserved_name_guards_security_test.py when a line of the two is gone.
-      - name: Public repository, atomic writes, migrations, restore, unique(), API contract, monitoring images and core settings
+      - name: Public repository, atomic writes, migrations, restore, unique(), API contract, monitoring images, core settings, copied files, test shards and agent guides
         run: >-
           uv run --frozen pytest -q
           apps/cli/tests/agent_first/test_public_repository.py
@@ -64,6 +64,10 @@ jobs:
           apps/cli/tests/agent_first/reserved_name_guards_security_test.py
           apps/cli/tests/secrets/host_launch_security_test.py::test_every_compose_interpolation_is_reserved_for_projects
           apps/cli/tests/secrets/test_core_secrets.py::test_every_variable_a_core_container_reads_is_declared_or_not_a_secret
+          apps/cli/tests/checks/test_suite_shards.py
+          apps/cli/tests/init/test_assets.py::test_every_asset_equals_its_source_in_the_core
+          apps/cli/tests/init/test_assets.py::test_examples_ecommerce_holds_what_this_mb_writes
+          apps/cli/tests/init/test_init_project.py::test_the_block_stays_short_and_points_to_each_topic_file_once
 
   format:
     name: Format
