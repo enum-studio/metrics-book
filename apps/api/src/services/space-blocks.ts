@@ -7,8 +7,9 @@ import type { CatalogPage } from "../access/page-catalog.js";
  * the page as the reader sees it, `<section>.<block>`, which moves when the
  * page is edited and differs between readers. Its key is what the block is:
  * its kind and the metrics, what each is limited to, datasets and columns it
- * reads, and the settings its script draws from. Titles, hints, widths and draw
- * options are left out, so a renamed tile is still the same tile.
+ * reads, and for a custom block the settings its script draws from. Titles,
+ * questions, hints, widths and how a block is drawn are left out, so a renamed
+ * or redrawn tile is still the same tile.
  */
 
 export type PageSections = CatalogPage["sections"];
@@ -57,6 +58,10 @@ const canonical = (value: unknown): string =>
 
 const COSMETIC = new Set([
   "title",
+  "about",
+  "template",
+  // A custom block's settings are what it is, and are keyed below.
+  "settings",
   "width",
   "draw",
   "exports",
@@ -73,6 +78,8 @@ export function blockKey(block: Block): string {
     : inputs.columns === undefined
       ? []
       : [inputs.columns];
+  // Elsewhere they only tune a drawing.
+  const settings = kind === "custom" ? inputs.settings : undefined;
   const refs = [
     ...(inputs.datasets ?? []).map((dataset) => `dataset:${dataset}`),
     // A custom block's `metrics` only say which figures its script is told
@@ -83,10 +90,10 @@ export function blockKey(block: Block): string {
       ...columns,
     ].map(refOf),
     // One script draws many blocks over the same datasets, told apart by these.
-    ...(inputs.settings === undefined
+    ...(settings === undefined
       ? []
       : [`script:${canonical(inputs.script ?? null)}`]),
-    ...(inputs.settings ?? []).map(
+    ...(settings ?? []).map(
       ({ name, value }) => `setting:${name}:${canonical(value)}`,
     ),
   ].filter((ref): ref is string => ref !== null);
@@ -103,6 +110,14 @@ export function blockKey(block: Block): string {
     .update(canonical([kind, what]))
     .digest("hex");
 }
+
+/**
+ * The part of a block's key that an address and a search hit carry. It is a
+ * hash of what the block names, so it is only ever made of the block as its
+ * reader is sent it: a key of the whole block would let them test guesses
+ * about a part they may not see.
+ */
+export const addressKey = (block: Block) => blockKey(block).slice(0, 12);
 
 /** The block at a place, if there is one. */
 export function blockAt(sections: PageSections, place: string) {

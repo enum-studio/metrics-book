@@ -16,6 +16,10 @@ header:
 sections:
   - blocks:
       - kpi_tiles:
+          title: A kpi tiles
+          about:
+            - question: What does this kpi tiles show?
+              decision: Which tile to open first.
           metrics:
             - metric: number_of_sessions
               applies_when:
@@ -24,6 +28,9 @@ sections:
                     [mobile, desktop],
                 }
       - statement:
+          title: A statement
+          about:
+            - question: What does this statement show?
           width: half
           size: letter
           label: fct_web_analytics_base__daily_sessions.device

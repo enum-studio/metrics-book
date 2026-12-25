@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
@@ -549,6 +549,7 @@ def set_secret(
             suggestion="Choose an active name in mb secrets list, or change the "
             "warehouse or search provider in stack.yml and rebuild first.",
         )
+    secret = replace(secret, used_by=secret.containers(project.stack))
     check_container(secret, container)
     if project.stack.secrets_provider == "env":
         raise refuse(

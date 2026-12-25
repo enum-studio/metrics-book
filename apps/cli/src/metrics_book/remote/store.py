@@ -23,8 +23,13 @@ from metrics_book.remote.private_dir import open_private_dir
 
 # Each is granted on its own, for an hour at most with no refresh, and kept in a
 # file of its own. secrets:read writes nothing and has the same rules.
-type WriteScope = Literal["ops:write", "access:write", "secrets:read"]
-WRITE_SCOPES: tuple[WriteScope, ...] = ("ops:write", "access:write", "secrets:read")
+type WriteScope = Literal["ops:write", "access:write", "secrets:read", "limits:write"]
+WRITE_SCOPES: tuple[WriteScope, ...] = (
+    "ops:write",
+    "access:write",
+    "secrets:read",
+    "limits:write",
+)
 
 _MAX_BYTES = 1_048_576
 _FILE_FLAGS = os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC

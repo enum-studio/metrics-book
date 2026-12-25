@@ -226,7 +226,8 @@ agent. It answers these, in writing, in the pull request:
     which may sit at a private address inside the cluster. Its bounds remain
     in `docs/decisions/auth.md`. The provider reads ID token claims, never
     userinfo. The other named transports are fixed-host Google and Microsoft
-    sign-in, fixed-host embeddings, monitoring, the report renderer and the
+    sign-in, fixed-host embeddings, fixed-host model requests for Ask AI
+    (`apps/api/src/ask/providers.ts`), monitoring, the report renderer and the
     fixed-host map tile archive
     (`stack/runner/src/metrics_book_runner/map_tiles/archive.py`: ranged GETs
     to `https://build.protomaps.com` alone, no redirects, no credential, every
@@ -324,7 +325,9 @@ change access. Agents do not run access-changing commands unless a person tells
 them to. A process using that person's write grant can change access for its
 remaining lifetime; the audit names the person. This conduct instruction
 cannot distinguish two processes sharing the grant. Service accounts, API keys
-and MCP credentials never gain that authority. Bootstrap and recovery remain
+and MCP credentials never gain that authority. The limits of AI spend (Ask AI
+in search and search embeddings) follow the same rule with a `limits:write`
+grant of their own: a person, at most one hour, no refresh, audited. Bootstrap and recovery remain
 local operator actions, outside an agent's production credentials. Team
 curation uses the same exception and grant, through its screen or `mb`.
 Agents check production only with `mb verify-baseline` before merge and

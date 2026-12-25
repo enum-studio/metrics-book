@@ -116,7 +116,7 @@
      change keep the top and the weekly line sits at each tile's foot. The
      first of the week's caption and the line takes the free room; where the
      row is no taller than its tiles there is none to take. A row's heading
-     stands above it (kpi-titled), so it takes none of the room. A row with
+     stands above it (block-titled), so it takes none of the room. A row with
      any breakdown open pushes nothing: each line stays under its figures,
      and the open lists, of unequal length, leave the lines level, also those
      of tiles that have no breakdown. */

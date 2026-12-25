@@ -159,7 +159,11 @@ export function createWarehouseResources({
         !principal.roles.includes("admin")
       )
         throw forbidden();
-      requireOAuthGrant(principal, forbidden, { write, baseUrl });
+      requireOAuthGrant(principal, forbidden, {
+        write,
+        baseUrl,
+        scope: "access:write",
+      });
       if (
         connection?.kind === "oauth" &&
         !write &&

@@ -156,6 +156,8 @@ export async function startStack(
   usage = false,
   database: "check_ui" | "report_previews" = "check_ui",
   sharedSeed: boolean | "project" = true,
+  /** Another entry of the api's tests to start, and what it adds to the environment. */
+  instead: { entry?: string; environment?: NodeJS.ProcessEnv } = {},
 ) {
   if (sharedSeed === "project" && prepareProject)
     throw new Error("A borrowed project is shared; prepare a copy instead");
@@ -300,6 +302,7 @@ export async function startStack(
     LOG_LEVEL: "info",
     // A reproducible throwaway secret for this run's signing key.
     AUTH_SECRET: "the-oauth-tests-keep-one-secret-so-their-jwks-key-decrypts",
+    ...instead.environment,
   };
   const seedDescriptor = {
     project: PROJECT,
@@ -358,7 +361,7 @@ export async function startStack(
   };
   try {
     api = apiProcess(
-      anonymous ? "test/ui-main.ts" : "src/main.ts",
+      instead.entry ?? (anonymous ? "test/ui-main.ts" : "src/main.ts"),
       environment,
       log,
     );

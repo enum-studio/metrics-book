@@ -142,6 +142,13 @@ page (`report.unknown_page`).
 In a block, `Anfra.block.action`, `Anfra.block.open` and `Anfra.block.actions`
 are the same and keep working.
 
+## A drawn block keeps its name and questions
+
+A data block on a page takes `title` and `about:`, the same whatever draws it.
+The frame draws the `title` as a heading above the block, and the questions
+belong to the page: a script draws neither. A script may read
+`Anfra.block.inputs.title` and is never handed `about`.
+
 ## A drawn table keeps its table
 
 A `table` with `draw:` keeps its download menu, its (?) and the large view. What

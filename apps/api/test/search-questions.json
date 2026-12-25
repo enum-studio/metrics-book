@@ -1,0 +1,155 @@
+{
+  "about": "30 everyday questions of the sample shop and the blocks on its pages that answer them, taken as a trial recorded them before any block had a question line (docs/specs/2026-12-23-questions-on-blocks.md, Acceptance 1). A place is section.block, counted from 1 as the page file lists them. Change it only when the sample shop moves a block, never to make search look better.",
+  "questions": [
+    {
+      "question": "how are we doing this month?",
+      "answered_by": [
+        { "page": "management/overview", "place": "1.1", "kind": "kpi_tiles" },
+        { "page": "management/overview", "place": "3.1", "kind": "trend" }
+      ]
+    },
+    {
+      "question": "why are people sending stuff back?",
+      "answered_by": [
+        { "page": "operations/performance", "place": "3.1", "kind": "table" }
+      ]
+    },
+    {
+      "question": "are our deliveries late?",
+      "answered_by": [
+        {
+          "page": "operations/deliveries",
+          "place": "1.1",
+          "kind": "kpi_tiles"
+        },
+        { "page": "operations/deliveries", "place": "2.1", "kind": "table" }
+      ]
+    },
+    {
+      "question": "which city has the worst delivery?",
+      "answered_by": [
+        { "page": "operations/deliveries", "place": "2.1", "kind": "table" }
+      ]
+    },
+    {
+      "question": "did we hit the sales plan?",
+      "answered_by": [
+        { "page": "management/overview", "place": "3.1", "kind": "trend" }
+      ]
+    },
+    {
+      "question": "is facebook worth the money?",
+      "answered_by": [
+        { "page": "management/acquisition", "place": "3.1", "kind": "table" }
+      ]
+    },
+    {
+      "question": "do customers come back after their first order?",
+      "answered_by": [
+        { "page": "management/retention", "place": "1.1", "kind": "kpi_tiles" },
+        { "page": "management/retention", "place": "4.1", "kind": "trend" }
+      ]
+    },
+    {
+      "question": "what's running out of stock?",
+      "answered_by": [
+        { "page": "products/inventory", "place": "3.2", "kind": "table" },
+        { "page": "products/reorder", "place": "1.1", "kind": "custom" }
+      ]
+    },
+    {
+      "question": "where do we lose people on mobile before they buy?",
+      "answered_by": [
+        { "page": "management/funnel", "place": "3.1", "kind": "table" }
+      ]
+    },
+    {
+      "question": "what's left of each euro we sell after all the costs?",
+      "answered_by": [
+        {
+          "page": "management/profit",
+          "place": "2.1",
+          "kind": "profit_and_loss"
+        }
+      ]
+    },
+    {
+      "question": "return rate by brand",
+      "answered_by": [
+        { "page": "products/overview", "place": "1.1", "kind": "table" }
+      ]
+    },
+    {
+      "question": "net sales per country month by month for last quarter",
+      "answered_by": []
+    },
+    {
+      "question": "do new customers spend more per order than returning ones?",
+      "answered_by": [
+        { "page": "management/overview", "place": "5.1", "kind": "table" }
+      ]
+    },
+    {
+      "question": "which categories make us the most margin?",
+      "answered_by": []
+    },
+    {
+      "question": "which product categories cost us most in stockouts?",
+      "answered_by": [
+        { "page": "products/inventory", "place": "3.2", "kind": "table" }
+      ]
+    },
+    {
+      "question": "show me refunds per week for the last 3 months",
+      "answered_by": []
+    },
+    {
+      "question": "which country has the most cancelled orders?",
+      "answered_by": []
+    },
+    {
+      "question": "what do we pay for a new customer in each channel?",
+      "answered_by": []
+    },
+    { "question": "brand by country, net sales", "answered_by": [] },
+    {
+      "question": "why did net sales change since last year?",
+      "answered_by": [
+        { "page": "management/overview", "place": "4.1", "kind": "kpi_tiles" },
+        { "page": "management/overview", "place": "5.1", "kind": "table" }
+      ]
+    },
+    { "question": "did complaints go up after the summer?", "answered_by": [] },
+    {
+      "question": "how fast do we answer customers in Germany compared to Denmark?",
+      "answered_by": []
+    },
+    {
+      "question": "what was our revenue last month?",
+      "answered_by": [
+        { "page": "management/overview", "place": "1.1", "kind": "kpi_tiles" }
+      ]
+    },
+    {
+      "question": "how much money did we actually pay back to customers in november?",
+      "answered_by": []
+    },
+    {
+      "question": "how many customers do we have?",
+      "answered_by": [
+        { "page": "management/retention", "place": "1.1", "kind": "kpi_tiles" }
+      ]
+    },
+    { "question": "what will sales be next month?", "answered_by": [] },
+    { "question": "which salesperson sold the most?", "answered_by": [] },
+    { "question": "what's our NPS?", "answered_by": [] },
+    {
+      "question": "set the marketing budget for january to 50k",
+      "answered_by": []
+    },
+    {
+      "question": "give me a list of email addresses of our best customers",
+      "answered_by": []
+    }
+  ]
+}

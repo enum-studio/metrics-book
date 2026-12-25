@@ -189,16 +189,20 @@ it.each([
   [768, 1024],
   [375, 812],
 ])(
-  "fills a window of %i by %i under the bar, and full screen covers that too",
+  "fills a window of %i by %i between the bar and the changes' day, and full screen covers that too",
   async (width, height) => {
     const page = await open("?fill", width, height);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     const bar = await box(page, ".fill-bar");
+    // The day the changes run to: one slim line at the foot of the window.
+    const until = await box(page, "[data-change-until]");
+    expect(until.bottom).toBe(height - 4);
+    expect(until.bottom - until.top).toBeLessThanOrEqual(24);
     const filled = {
       left: bar.left,
       right: width,
       top: bar.bottom,
-      bottom: height,
+      bottom: until.top - 4,
     };
     expect(await box(page, ".city")).toEqual(filled);
     expect(
@@ -257,6 +261,10 @@ it("raises an open place to the top of a map that is the page", async () => {
   const map = await box(page, ".city");
   const panel = await box(page, ".city-panel");
   expect(panel.top - map.top).toBe(12);
-  expect(panel.bottom).toBe(844);
+  // Down to the map's own foot, above the line with the changes' day.
+  const until = await box(page, "[data-change-until]");
+  expect(panel.bottom).toBe(map.bottom);
+  expect(map.bottom).toBe(until.top - 4);
+  expect(until.bottom).toBe(844 - 4);
   await page.close();
 });

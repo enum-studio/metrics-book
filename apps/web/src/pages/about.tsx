@@ -58,18 +58,31 @@ function metricsOf({
  * One row of the page's answers. The question is its heading; every other
  * section, the project's own included, stands under its name.
  */
-function Row({ answers }: { answers: Answers }) {
+function Row({
+  answers,
+  within = false,
+}: {
+  answers: Answers;
+  /** Under a block's name, where it is no row of the panel's own. */
+  within?: boolean;
+}) {
   const question = answers.find(
     ({ section, origin }) => section === "question" && origin === "core",
   );
   const rest = answers.filter((answer) => answer !== question);
   return (
-    <section data-about-row className="border-t border-border py-4">
-      {question !== undefined && (
-        <h3 className="mb-2 font-medium text-balance text-ink">
-          {question.text}
-        </h3>
-      )}
+    <div
+      data-about-row={within ? undefined : true}
+      className={within ? "pb-1" : "border-t border-border py-4"}
+    >
+      {question !== undefined &&
+        (within ? (
+          <p className="text-balance text-ink-secondary">{question.text}</p>
+        ) : (
+          <h3 className="mb-2 font-medium text-balance text-ink">
+            {question.text}
+          </h3>
+        ))}
       {rest.length > 0 && (
         <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5">
           {rest.map(({ section, name, text }) => (
@@ -80,7 +93,51 @@ function Row({ answers }: { answers: Answers }) {
           ))}
         </dl>
       )}
-    </section>
+    </div>
+  );
+}
+
+/**
+ * The blocks that say which questions they answer, in the page's order, each
+ * under its title or, without one, its section's. Blocks under one name stand
+ * together.
+ */
+function asked({
+  sections,
+}: Pick<Page, "sections">): { name: string; answers: Answers[] }[] {
+  const named = new Map<string, Answers[]>();
+  for (const section of sections)
+    for (const block of section.blocks)
+      for (const inputs of Object.values(block)) {
+        const { title, about } = inputsOf(inputs);
+        if (!Array.isArray(about) || about.length === 0) continue;
+        const name =
+          typeof title === "string" ? title : (section.title ?? "Untitled");
+        const held = named.get(name) ?? [];
+        named.set(name, [...held, ...(about as Answers[])]);
+      }
+  return [...named].map(([name, answers]) => ({ name, answers }));
+}
+
+/** What each chart and table answers, where one of them says it. */
+function Blocks({ page }: { page: Pick<Page, "sections"> }) {
+  const blocks = asked(page);
+  if (blocks.length === 0) return null;
+  return (
+    <Part title="Charts and tables">
+      {blocks.map(({ name, answers }) => (
+        <section
+          key={name}
+          data-about-block
+          className="pt-3 first-of-type:pt-0"
+        >
+          <h4 className="mb-1 font-medium text-ink">{name}</h4>
+          {answers.map((each, index) => (
+            <Row key={index} answers={each} within />
+          ))}
+        </section>
+      ))}
+    </Part>
   );
 }
 
@@ -164,6 +221,7 @@ function AboutPage({ page, subtitle }: { page: Told; subtitle: string }) {
       {page.about.map((answers, index) => (
         <Row key={index} answers={answers} />
       ))}
+      <Blocks page={page} />
       {page.hint !== undefined && page.hint.trim() !== "" && (
         <Part title="How to read it">
           <HintText text={page.hint} plain={plainHint(page.hint)} />

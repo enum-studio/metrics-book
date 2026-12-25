@@ -24,6 +24,7 @@ import { accountQueryReference } from "../../../api/account-reference";
 import { Loading } from "../../../shell/states";
 import { sentence } from "../../../shell/text";
 import { BlockEmpty, BlockFailure } from "../state";
+import { ShowAll } from "../show-all";
 import { metricRef, type BlockProps } from "../types";
 import { PreviewIdentity } from "../../preview-context";
 
@@ -58,6 +59,8 @@ export function MetricCardContent({
   show: number;
 }) {
   const [all, setAll] = useState(false);
+  // A file has nothing to press, so it says how much of the list it shows.
+  const file = useContext(PreviewIdentity) !== undefined;
   const resolve = operands(tree, dataset);
   const markdown = (text: string) => (
     <ReportMarkdown
@@ -190,7 +193,16 @@ export function MetricCardContent({
               </li>
             ))}
           </ul>
-          {!all && moves.length > show && (
+          {moves.length > show && file && (
+            <ShowAll
+              show={show}
+              total={moves.length}
+              expanded={all}
+              onChange={setAll}
+              className="mt-3"
+            />
+          )}
+          {!all && moves.length > show && !file && (
             <button
               className="mb-button mt-3"
               onClick={() => {

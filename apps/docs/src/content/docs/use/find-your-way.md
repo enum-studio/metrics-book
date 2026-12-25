@@ -27,7 +27,7 @@ Picking a team takes you to its pages. The page you are reading stays open when 
 
 Press `/` anywhere, or open [Search](app:/search). One box finds a partner, a store or anything else with a page of its own by its name, then reports, metrics and terms. Datasets, fields and tables are under More, and the tabs narrow the list to one kind. You find only what you may open.
 
-Press `⌘K`, or `Ctrl+K`, to search and run a command from one box. Press `?` to see every shortcut.
+Press `⌘K`, or `Ctrl+K`, to search and run a command from one box. It also lists up to three charts and tables that answer what you typed, under "On your pages", and opens the page at the one you pick. Press `?` to see every shortcut.
 
 ## On a phone, the bar at the top does the same
 

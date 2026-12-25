@@ -1487,9 +1487,12 @@ def test_warning_oracle(
                             # moves the rate. The breakdown applies, at month
                             # grain, so no warning is right. Compiled on the
                             # pinned anfra, a calendar_date filter changes the
-                            # SQL of both (6 December 2026).
+                            # SQL of both (6 December 2026). The payback period
+                            # reads the acquisition cohorts, which the calendar
+                            # joins on the month's start, so it repeats too.
                             metric
                             in {
+                                "acquisition_cost_payback_period_in_months",
                                 "cohort_retention_rate",
                                 "cohort_net_sales_retention_rate",
                             }

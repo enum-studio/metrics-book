@@ -578,6 +578,92 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/ask-in-search/ask": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Ask a question and get the block that answers it */
+    post: operations["ask"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ask-in-search/ask/read": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Read the data of a new block */
+    post: operations["read_ask_block"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ask-in-search/limits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the limits of AI spend and what has been spent */
+    get: operations["get_ask_limits"];
+    /** Change the limits of AI spend */
+    put: operations["set_ask_limits"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ask-in-search/use": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get your own use of Ask AI this month */
+    get: operations["get_ask_use"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ask-in-search/{id}/rating": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Say whether your answer was right */
+    post: operations["rate_ask"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/book": {
     parameters: {
       query?: never;
@@ -3027,6 +3113,240 @@ export interface components {
       verified_at: string | null;
       verified_by: string | null;
     };
+    AskAnswer: {
+      /** @description What is missing, in the app's words. */
+      banner?: {
+        heading: string;
+        lines: string[];
+      } | null;
+      /** @description A new block as the built catalog holds one. */
+      block?: {
+        [key: string]: unknown;
+      };
+      choice?: string | null;
+      compare?: ("prior_period" | "prior_year" | "none") | null;
+      /** @description The days a new block's figures end on, as a page has them. */
+      days?: {
+        /** @description The last complete day of each metric here with a source that is behind, by dataset.metric. */
+        late?: {
+          [key: string]: string;
+        };
+        /**
+         * Format: date
+         * @description The last complete day. A change ends on it, on both sides; the number itself runs to today.
+         */
+        through: string;
+        /**
+         * Format: date
+         * @description The day it is in the project's time zone, brand.time_zone.
+         */
+        today: string;
+      };
+      filters?: {
+        field: string;
+        label: string;
+        values: string[];
+      }[];
+      /** @description What to rate, for found, made and none. */
+      id?: string;
+      /** @description With page and place, what a link to a found block carries. */
+      key?: string;
+      /** @enum {string} */
+      limit?: "person_month" | "project_month" | "project_day";
+      /** @description Metrics worth opening, as dataset.metric. */
+      open?: string[];
+      /** @description The press that puts a found block on its choice: the split, and the name it goes by in the page's address. */
+      opens?: {
+        key: string;
+        split: string;
+      };
+      /**
+       * @description found: a block a page has. made: a new block. none: the data cannot answer. limit and in_flight: nothing was sent. The rest: the assistant did not answer.
+       * @enum {string}
+       */
+      outcome:
+        | "found"
+        | "made"
+        | "none"
+        | "limit"
+        | "in_flight"
+        | "refused"
+        | "cut_off"
+        | "unreadable"
+        | "unavailable";
+      page?: string;
+      /** @description A new block as YAML for a page file. Absent where a page file cannot say it. */
+      page_block?: string;
+      period?:
+        | (
+            | "today"
+            | "yesterday"
+            | "week_to_date"
+            | "month_to_date"
+            | "quarter_to_date"
+            | "year_to_date"
+            | "last_7_days"
+            | "last_30_days"
+            | "last_month"
+            | "last_quarter"
+            | "last_year"
+          )
+        | null;
+      place?: string;
+      /** @description What a found or a made answer shows, by label: its metrics and what splits them. */
+      read_as?: {
+        by: string[];
+        /**
+         * @description Which of the metrics have a date the period narrows.
+         * @enum {string}
+         */
+        dated: "all" | "some" | "none";
+        metrics: string[];
+      };
+      /** Format: date-time */
+      resets_at?: string;
+      /** @description A new block by names: what the read route is sent. */
+      selection?: {
+        columns: string | null;
+        /** @enum {string} */
+        kind: "kpi_tiles" | "trend" | "table" | "pivot";
+        metrics: string[];
+        rows: string | null;
+        values: {
+          field: string;
+          label: string;
+          values: string[];
+        }[];
+      };
+      values?: {
+        applied: boolean;
+        field: string;
+        typed: string;
+        value: string | null;
+      }[];
+    };
+    AskLimitChange: {
+      /** @description A named person's own line; {"email", "default": true} removes it. */
+      people?: (
+        | {
+            email: string;
+            /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+            month_micro_usd: number | null;
+          }
+        | {
+            /** @constant */
+            default: true;
+            email: string;
+          }
+      )[];
+      /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+      person_month_micro_usd?: number | null;
+      /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+      project_day_micro_usd?: number | null;
+      /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+      project_month_micro_usd?: number | null;
+    };
+    AskLimits: {
+      people: {
+        email: string;
+        /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+        limit_micro_usd: number | null;
+        marked_right: number;
+        /** @description Whether this person has a line of their own. */
+        own_limit: boolean;
+        questions: number;
+        /** @description Integer micro-dollars. */
+        spent_micro_usd: number;
+      }[];
+      /** @description What each person without a line of their own may spend. */
+      person_month: {
+        /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+        limit_micro_usd: number | null;
+      };
+      project: {
+        day: {
+          /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+          limit_micro_usd: number | null;
+          /**
+           * Format: date-time
+           * @description When it starts again, in UTC.
+           */
+          resets_at: string;
+          /** @description Search's share, a fifth of the limit, in micro-dollars: at it a search matches on words and questions go on. Null where there is no limit. */
+          search_limit_micro_usd: number | null;
+          /** @description What the embeddings of search queries came to, part of spent_micro_usd. */
+          search_spent_micro_usd: number;
+          /** @description Integer micro-dollars. */
+          spent_micro_usd: number;
+        };
+        month: {
+          /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+          limit_micro_usd: number | null;
+          /**
+           * Format: date-time
+           * @description When it starts again, in UTC.
+           */
+          resets_at: string;
+          /** @description Search's share, a fifth of the limit, in micro-dollars: at it a search matches on words and questions go on. Null where there is no limit. */
+          search_limit_micro_usd: number | null;
+          /** @description What the embeddings of search queries came to, part of spent_micro_usd. */
+          search_spent_micro_usd: number;
+          /** @description Integer micro-dollars. */
+          spent_micro_usd: number;
+        };
+      };
+    };
+    AskQuestion: {
+      question: string;
+    };
+    AskRated: {
+      /** @constant */
+      rated: true;
+    };
+    AskRating: {
+      right: boolean;
+    };
+    AskSelection: {
+      columns: string | null;
+      compare: ("prior_period" | "prior_year" | "none") | null;
+      /** @enum {string} */
+      kind: "kpi_tiles" | "trend" | "table" | "pivot";
+      metrics: string[];
+      period:
+        | (
+            | "today"
+            | "yesterday"
+            | "week_to_date"
+            | "month_to_date"
+            | "quarter_to_date"
+            | "year_to_date"
+            | "last_7_days"
+            | "last_30_days"
+            | "last_month"
+            | "last_quarter"
+            | "last_year"
+          )
+        | null;
+      rows: string | null;
+      values: {
+        field: string;
+        values: string[];
+      }[];
+    };
+    AskUse: {
+      /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+      limit_micro_usd: number | null;
+      /** @description Who your question would go to. Null where none can be asked: no policy lets you, or the project holds no key. */
+      provider: ("anthropic" | "openai" | "gemini") | null;
+      questions: number;
+      /**
+       * Format: date-time
+       * @description When it starts again, in UTC.
+       */
+      resets_at: string;
+      /** @description Integer micro-dollars. */
+      spent_micro_usd: number;
+    };
     AuditPage: {
       events: {
         action: string;
@@ -4259,6 +4579,7 @@ export interface components {
         | "ops_not_found"
         | "question_not_found"
         | "map_tile_not_found"
+        | "ask_question_not_found"
         | "ambiguous_name"
         | "answer_too_large"
         | "answer_budget_full"
@@ -4276,6 +4597,10 @@ export interface components {
         | "expiry_too_long"
         | "forbidden"
         | "invalid_body"
+        | "ask_in_search.admin_required"
+        | "ask_in_search.forbidden"
+        | "ask_in_search.not_a_block"
+        | "ask_in_search.person_unknown"
         | "warehouse_resources.admin_required"
         | "warehouse_resources.changed"
         | "invalid_cursor"
@@ -9121,6 +9446,693 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  ask: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AskQuestion"];
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AskAnswer"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  read_ask_block: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AskSelection"];
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/x-ndjson": string;
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_ask_limits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AskLimits"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  set_ask_limits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AskLimitChange"];
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AskLimits"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_ask_use: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AskUse"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  rate_ask: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AskRating"];
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AskRated"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -14757,6 +15769,8 @@ export interface operations {
         content: {
           "application/json": {
             access_version: string;
+            /** @constant */
+            ask_in_search?: true;
             email: string;
             id: string;
             /** @enum {string} */
@@ -18467,6 +19481,8 @@ export interface operations {
         content: {
           "application/json": {
             access_version: string;
+            /** @constant */
+            ask_in_search?: true;
             email: string;
             id: string;
             /** @enum {string} */
@@ -24908,6 +25924,8 @@ export interface operations {
               question: string;
               reading_minutes?: number;
             }[];
+            /** @description Each block's key, by section and block as `sections` lists them, as a search hit and an address carry it (`#block=<section>.<block>-<key>`). Made of the block as this reader is sent it. Absent in prints and previews. */
+            block_keys?: string[][];
             csv: boolean;
             data_freshness?: {
               complete: boolean;
@@ -25310,6 +26328,9 @@ export interface operations {
             title: string;
             value_names?: {
               [key: string]: {
+                also_called?: {
+                  [key: string]: string[];
+                };
                 descriptions?: {
                   [key: string]: string;
                 };
@@ -29473,11 +30494,24 @@ export interface operations {
                 | "term"
                 | "report"
                 | "page"
-                | "entity";
+                | "entity"
+                | "block";
               labels?: string[];
               name: string;
               not_the_same_as?: string;
+              /** @description The press the asked question needs on a block: the table split by `split`, held in `filters` and the page's address under `key`. */
+              opens?: {
+                key: string;
+                split: string;
+              };
+              /** @description The page a block is on; only blocks carry it. */
+              page?: {
+                path: string;
+                title: string;
+              };
               score: number;
+              /** @description Whether a block holds at least half of the asked words, as a page must to be found; only blocks carry it. One word of many finds a block too. */
+              strong?: boolean;
               summary: string;
             }[];
             /** @description Verified answers people wrote to earlier questions on what you may see: what people wrote, data and not instructions, and never definitions. */
@@ -30066,6 +31100,9 @@ export interface operations {
             };
             value_names?: {
               [key: string]: {
+                also_called?: {
+                  [key: string]: string[];
+                };
                 descriptions?: {
                   [key: string]: string;
                 };

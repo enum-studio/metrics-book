@@ -118,21 +118,24 @@ it("filters pages and actions, marks the matching letters, and ends with search 
 
 it("lists matching metrics from the search API", async () => {
   await openAt("/catalog", (client) => {
-    client.setQueryData(["search", "command-menu", "net", "entity,metric"], {
-      anchors: [
-        {
-          id: "metric:shop.net_sales",
-          name: "shop.net_sales",
-          kind: "metric",
-          aliases: [],
-          from_template: false,
-          score: 0.9,
-          summary: "",
-        },
-      ],
-      mode: "words",
-      truncated: false,
-    });
+    client.setQueryData(
+      ["search", "command-menu", "net", "entity,metric,block"],
+      {
+        anchors: [
+          {
+            id: "metric:shop.net_sales",
+            name: "shop.net_sales",
+            kind: "metric",
+            aliases: [],
+            from_template: false,
+            score: 0.9,
+            summary: "",
+          },
+        ],
+        mode: "words",
+        truncated: false,
+      },
+    );
   });
   openMenu();
   await type("net");
@@ -146,7 +149,7 @@ it("lists matching metrics from the search API", async () => {
 it("lists what carries the name first, with its kind, and opens its page", async () => {
   const { router } = await openAt("/catalog", (client) => {
     client.setQueryData(
-      ["search", "command-menu", "harbour", "entity,metric"],
+      ["search", "command-menu", "harbour", "entity,metric,block"],
       {
         anchors: [
           {
@@ -194,12 +197,15 @@ it("says under the results what it could not search by name, found or not", asyn
       ["harbours", [], ["Order"]],
       ["harbou", [hit], undefined],
     ] as const)
-      client.setQueryData(["search", "command-menu", q, "entity,metric"], {
-        anchors,
-        mode: "words",
-        truncated: false,
-        ...(unsearched && { unsearched }),
-      });
+      client.setQueryData(
+        ["search", "command-menu", q, "entity,metric,block"],
+        {
+          anchors,
+          mode: "words",
+          truncated: false,
+          ...(unsearched && { unsearched }),
+        },
+      );
   });
   const note = () => document.querySelector(".command-note");
   openMenu();
@@ -223,21 +229,24 @@ it("keeps the row the reader moved to when names arrive above it", async () => {
   });
   expect(selected()).toBe('Search everything for "rep"');
   await act(async () => {
-    client.setQueryData(["search", "command-menu", "rep", "entity,metric"], {
-      anchors: [
-        {
-          id: "entity:partners/AE:7",
-          name: "Rep Room",
-          kind: "entity",
-          aliases: [],
-          from_template: false,
-          score: 2.9,
-          summary: "Partner",
-        },
-      ],
-      mode: "words",
-      truncated: false,
-    });
+    client.setQueryData(
+      ["search", "command-menu", "rep", "entity,metric,block"],
+      {
+        anchors: [
+          {
+            id: "entity:partners/AE:7",
+            name: "Rep Room",
+            kind: "entity",
+            aliases: [],
+            from_template: false,
+            score: 2.9,
+            summary: "Partner",
+          },
+        ],
+        mode: "words",
+        truncated: false,
+      },
+    );
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
   expect(labels()[0]).toBe("Rep Room");
@@ -350,4 +359,52 @@ it("marks matches as elements and never parses a label as HTML", async () => {
       (mark) => mark.textContent,
     ),
   ).toEqual(["overview"]);
+});
+
+it("lists a few charts and tables under the names, and opens one at its block", async () => {
+  const block = (at: number, name: string, strong = true) => ({
+    id: `block:sales/week/0.${String(at)}-0123456789ab`,
+    name,
+    kind: "block",
+    aliases: [],
+    from_template: false,
+    score: 0.016,
+    summary: "",
+    strong,
+    page: { path: "sales/week", title: "Weekly sales" },
+  });
+  const { router } = await openAt("/catalog", (client) => {
+    client.setQueryData(
+      ["search", "command-menu", "sales", "entity,metric,block"],
+      {
+        anchors: [
+          block(0, "Barely about it", false),
+          block(1, "Sales by market"),
+          block(2, "Sales by week"),
+          block(3, "Sales by channel"),
+          block(4, "Sales by brand"),
+        ],
+        mode: "words",
+        truncated: false,
+      },
+    );
+  });
+  openMenu();
+  await type("sales");
+  expect(groups()).toEqual(["On your pages", "Pages", "Search"]);
+  expect(labels().slice(0, 3)).toEqual([
+    "Sales by market",
+    "Sales by week",
+    "Sales by channel",
+  ]);
+  expect(labels()).not.toContain("Sales by brand");
+  expect(options()[0]?.querySelector(".command-kind")?.textContent).toBe(
+    "Weekly sales",
+  );
+  await act(async () => {
+    press("Enter", field());
+    await router.load();
+  });
+  expect(router.state.location.pathname).toBe("/pages/sales/week");
+  expect(router.state.location.hash).toBe("block=0.1-0123456789ab");
 });
