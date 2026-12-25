@@ -262,23 +262,44 @@ limit 4
         )
     )
     (root / "semantic/sync_contacts.aml").write_text("""Model dim_sync_contacts {
+  type: 'table'
+  label: 'Sync contacts'
   data_source_name: 'serve'
   table_name: '"marts"."dim_sync_contacts"'
   dimension contact_id {
+    label: 'Contact ID'
     type: 'text'
     primary_key: true
     definition: @sql {{ #SOURCE.contact_id }};;
   }
-  dimension score { type: 'number' definition: @sql {{ #SOURCE.score }};; }
-  dimension published_id { type: 'text' definition: @sql {{ #SOURCE.published_id }};; }
-  dimension private_note { type: 'text' definition: @sql {{ #SOURCE.private_note }};; }
+  dimension score {
+    label: 'Score'
+    type: 'number'
+    definition: @sql {{ #SOURCE.score }};;
+  }
+  dimension published_id {
+    label: 'Published ID'
+    type: 'text'
+    definition: @sql {{ #SOURCE.published_id }};;
+  }
+  dimension private_note {
+    label: 'Private note'
+    type: 'text'
+    definition: @sql {{ #SOURCE.private_note }};;
+  }
   dimension decided_state {
+    label: 'Decided state'
     type: 'text'
     definition: @sql {{ #SOURCE.decided_state }};;
   }
 }
 @tag('domain:sales')
-Dataset sync_contacts { models: [dim_sync_contacts] }
+Dataset sync_contacts {
+  label: 'Sync contacts'
+  data_source_name: 'serve'
+  models: [dim_sync_contacts]
+  relationships: []
+}
 """)
     # Seventeen rows read from a project model, as dim_sync_contacts does. A
     # table function such as generate_series is a relation outside the model's
