@@ -332,9 +332,38 @@ function Written({
 
 /** A text this short stands on a line, as any other value does. */
 const ON_A_LINE = 60;
+/** Where a record is: what it is on, the metric and the period, and what narrows it. */
+const recordPlace = (record: Stored): ResultRow[] => [
+  ...(record.key === null
+    ? []
+    : [
+        [
+          "On",
+          <RowName
+            key="key"
+            name={record.name ?? undefined}
+            entityKey={record.key}
+          />,
+        ] as const,
+      ]),
+  ...placeRows(record),
+];
+
+/** What the row is called, where that says more than the key in the heading. */
+function nameRows(thing: Thing | null, key: string | null): ResultRow[] {
+  const name = thing?.name ?? undefined;
+  return key !== null &&
+    name !== undefined &&
+    (calledBy(name, key) !== undefined ||
+      name.hidden ||
+      name.not_in_data === true)
+    ? [["Name", <RowName key="name" name={name} entityKey={key} />]]
+    : [];
+}
+
 /** The record that is changed or hidden, as it is now: where it is and what it holds. */
 function TheRecord({ record }: { record: Stored }) {
-  const { word, key, name, fields } = record;
+  const { word, fields } = record;
   const long = ({ type, value }: Stored["fields"][number]) =>
     type === "text" &&
     typeof value === "string" &&
@@ -344,19 +373,7 @@ function TheRecord({ record }: { record: Stored }) {
     <Part heading={`The ${word}`}>
       <ResultRows
         rows={[
-          ...(key === null
-            ? []
-            : [
-                [
-                  "On",
-                  <RowName
-                    key="key"
-                    name={name ?? undefined}
-                    entityKey={key}
-                  />,
-                ] as const,
-              ]),
-          ...placeRows(record),
+          ...recordPlace(record),
           ...fields
             .filter((field) => !long(field))
             .map(
@@ -446,13 +463,7 @@ function Waits({
             : undefined));
   const leaving = thing?.columns.filter(({ leaves }) => leaves) ?? [];
   const about = thing?.columns.filter(({ leaves }) => !leaves) ?? [];
-  const name = thing?.name ?? undefined;
-  const named =
-    key !== null &&
-    name !== undefined &&
-    (calledBy(name, key) !== undefined ||
-      name.hidden ||
-      name.not_in_data === true);
+  const named = nameRows(thing, key);
   return (
     <Card
       footer={
@@ -506,24 +517,14 @@ function Waits({
         />
       )}
       {now?.record != null && <TheRecord record={now.record} />}
-      {(named || about.length > 0 || (thing === null && open !== null)) && (
+      {(named.length > 0 ||
+        about.length > 0 ||
+        (thing === null && open !== null)) && (
         <Part
           heading={thing === null ? "Where it is" : `The ${thing.word}`}
           aside={<Open open={open} className="link text-meta" />}
         >
-          <ResultRows
-            rows={[
-              ...(named
-                ? [
-                    [
-                      "Name",
-                      <RowName key="name" name={name} entityKey={key} />,
-                    ] as const,
-                  ]
-                : []),
-              ...columnRows(about, asker),
-            ]}
-          />
+          <ResultRows rows={[...named, ...columnRows(about, asker)]} />
         </Part>
       )}
       {leaving.length > 0 && (
@@ -615,7 +616,7 @@ function Over({
   before: Shown | undefined;
   asker: string;
 }) {
-  const { state, answered_at, open } = request;
+  const { state, answered_at, open, key } = request;
   const { title, says, done = false } = standing(request, asker);
   const Mark = done ? Check : Minus;
   const verb =
@@ -640,9 +641,26 @@ function Over({
         <h2 className="section-title">{title}</h2>
         <p className="text-ink-secondary">{says}</p>
       </div>
+      {before?.record != null && (
+        <Part heading={`The ${before.record.word}`}>
+          <ResultRows rows={recordPlace(before.record)} />
+        </Part>
+      )}
+      {before !== undefined && (
+        <Targets
+          targets={before.periods.filter(({ change }) => change !== "attach")}
+        />
+      )}
       {(verb !== undefined || before !== undefined) && (
         <ResultRows
           rows={[
+            // A new record says itself where it was put.
+            ...(before === undefined || before.record !== null
+              ? []
+              : before.periods
+                  .filter(({ change }) => change === "attach")
+                  .flatMap(placeRows)),
+            ...nameRows(before?.thing ?? null, key),
             ...columnRows(
               (before?.thing?.columns ?? []).map((column) => ({
                 ...column,

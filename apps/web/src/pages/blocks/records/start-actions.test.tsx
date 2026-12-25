@@ -321,6 +321,39 @@ it("keeps a lookup's fields over its answer, asks no confirmation, and asks agai
   expect(posted[1]?.press_id).not.toBe(posted[0]?.press_id);
 });
 
+it("says each choice a lookup was asked with on its own line, also one with a comma", async () => {
+  serve(() => ({ result: { zone: "Zone 1" }, result_shape: [] }));
+  await show({
+    actions: [
+      {
+        ...LOOK,
+        fields: [
+          ...LOOK.fields,
+          { name: "sizes", type: "list", options: ["s, m", "l"], max: 2 },
+        ],
+      },
+    ],
+    page_actions: ["look_up_rates"],
+  });
+  act(() => starts()[0]?.click());
+  type("Aarhus");
+  for (const box of document.querySelectorAll<HTMLInputElement>(
+    "dialog[open] [name=sizes]",
+  ))
+    act(() => {
+      box.click();
+    });
+  await pressIn("Look up rates");
+  await vi.waitFor(() => {
+    expect(panel()).toContain("Title: Aarhus");
+  });
+  const sizes = [...document.querySelectorAll("dialog[open] dl > div")].find(
+    (row) => row.querySelector("dt")?.textContent === "Sizes",
+  );
+  expect(sizes?.querySelector("dd")?.textContent).toBe("S, m\nL");
+  expect(panel()).not.toContain("S, m, L");
+});
+
 it("asks a lookup with a press of its own once its values differ from those last asked", async () => {
   const posted: Record<string, unknown>[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {

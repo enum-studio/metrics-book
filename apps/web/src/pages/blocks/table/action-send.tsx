@@ -441,6 +441,7 @@ export function ActionSendStatus({
   done?: string | undefined;
   /** What its line in a list says, which holds until the status answers. */
   line?: Told;
+  /** What was typed and the like: after the answer's own rows, and before a lookup's. */
   rows?: readonly ResultRow[];
   /** What was typed for a create that is done: a group of its own, last. */
   typed?: readonly ResultRow[] | undefined;
@@ -528,7 +529,7 @@ export function ActionSendStatus({
             </p>
           ))}
         </div>
-        <ResultRows rows={gave ? answerRows(gave) : []} />
+        <ResultRows rows={[...rows, ...(gave ? answerRows(gave) : [])]} />
         {tables}
       </div>
     );

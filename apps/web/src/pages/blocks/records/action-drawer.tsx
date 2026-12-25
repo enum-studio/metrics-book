@@ -999,18 +999,24 @@ export function ActionDrawer({
             sendId={sendId}
             done={action.done}
             asked={[
-              ...typedRows().map(
-                // One line here, so what stood on several is set apart by commas.
-                ([name, value]) => `${name}: ${value.replaceAll("\n", ", ")}`,
-              ),
+              ...typedRows()
+                .filter(([, value]) => !onLines(value))
+                .map(([name, value]) => `${name}: ${value}`),
               when(write.submittedAt),
             ].join(" · ")}
+            rows={typedRows().filter(([, value]) => onLines(value))}
           />
         </div>
       )}
     </SideSheet>
   );
 }
+
+/**
+ * Several choices, or a text of several lines. Each keeps its own line, so that a choice
+ * with a comma in it never reads as two.
+ */
+const onLines = (value: string) => value.includes("\n");
 
 /** An answer that says nothing was done. */
 function refusal(error: unknown) {

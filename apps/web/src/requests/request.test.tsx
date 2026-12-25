@@ -272,6 +272,55 @@ it("shows the record that would be hidden: what it is on and what it holds", asy
   expect(held?.querySelector("button")?.textContent).toBe("Show all of it");
 });
 
+it("names the record that was written once it is done, as it did while it waited", async () => {
+  const done = over("approved", {
+    open: null,
+    sent: { id: null, status: "done", done: null, advice: null, goes_to: [] },
+  });
+  const period = {
+    metric: "net_sales",
+    from: "2027-01-01",
+    to: "2027-01-31",
+    grain: "month",
+  };
+  await open(
+    onRecord({ deletes: "hide", record: { ...RECORD, ...period, key: null } }),
+  );
+  const place = rowsOf(part("The note")).slice(0, 2);
+  expect(place).toEqual([
+    ["Metric", "Net sales"],
+    ["Period", "1 Jan 2027 to 31 Jan 2027 (month)"],
+  ]);
+  answered(done);
+  await press("Approve");
+  expect(card()?.querySelector("h2")?.textContent).toBe("Done");
+  expect(rowsOf(part("The note"))).toEqual(place);
+  close();
+
+  await open(onRecord({ record: RECORD }));
+  answered(done);
+  await press("Approve");
+  expect(rowsOf(part("The note"))).toEqual([
+    ["On", expect.stringContaining("Linen for spring")],
+  ]);
+  close();
+
+  // A new one, and a target, by where they stand.
+  await open(
+    onRecord({ periods: [{ ...TARGET, change: "attach", new: null }] }),
+  );
+  answered(done);
+  await press("Approve");
+  expect(rowsOf(card())).toContainEqual(["Metric", "Net sales"]);
+  close();
+  await open(onRecord({ periods: [TARGET] }));
+  answered(done);
+  await press("Approve");
+  expect(
+    document.querySelector("[data-request-target] dt")?.textContent,
+  ).toContain("Net sales");
+});
+
 it("shows the old text under the new one, each folding, and only the new one as the assistant's", async () => {
   await open(
     onRecord({
