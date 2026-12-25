@@ -203,8 +203,9 @@ and its `serving_tables` run fails. Both say how much is missing.
 
 ## Memory and scratch disk
 
-anfra keeps a run's file open for over an hour after its last query, and has no
-setting for it. On 0.26.0 it closed two unused files 72 to 78 minutes after theirs. DuckDB gives every open file 80% of the container. Tables fill
+anfra keeps a run's file open for over an hour after its last query. Since 0.30.0
+that is a setting, which the core does not use yet
+([upgrade_0_30.md](anfra/upgrade_0_30.md#idle-data-sources-can-close-sooner)). On 0.26.0 it closed two unused files 72 to 78 minutes after theirs. DuckDB gives every open file 80% of the container. Tables fill
 that where views did not: in a 1,536 MiB process, the second run of 845 MB
 tables got anfra's query worker killed, and anfra never starts it again
 (`anfra.md`, "A sidecar that died").
