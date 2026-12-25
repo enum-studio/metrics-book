@@ -35,6 +35,16 @@ There is a database migration, which the api applies when it starts.
 
 - A chart in a PDF or a PowerPoint no longer shows the screen's controls, such as the metric tabs, the switch between chart and table and the download button. The chart takes their room, and the shown metric's name stands above it as text. A list that a guide cuts short on screen says there how much of it is shown, such as "5 of 7 metrics".
 
+- A metric that the chosen field cannot split, such as ad spend by order, now has its total in every
+  row again. Asked for together with two or more metrics that the field does split, the total was
+  empty in a few rows, and a metric worked out from it, such as a variance from plan, was wrong there.
+  This was the known fault of 0.5.38. A Page, a file and a goal now ask for such metrics in queries of
+  their own and join the rows. So does a table or a profit and loss statement with two metrics that
+  count the same thing by different joins, which was refused before. A direct query, from an AI tool,
+  the CLI or a Page's own script, is refused with `measures_not_together`, and the refusal lists the
+  queries to send instead. **What to do:** ask again any answer by a field that did not split one of
+  its metrics. A Page's kept answers correct themselves.
+
 ## 0.5.38 (2026-12-24)
 
 Project format 4. To upgrade: `mb upgrade 0.5.38`.

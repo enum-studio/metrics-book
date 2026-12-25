@@ -2411,6 +2411,7 @@ function writtenGroups(aql: string, { names, groups }: LostTotals) {
 function apartQueries(
   aql: string,
   groups: readonly (readonly string[])[],
+  repeats: number,
 ): ApartQuery[] {
   const { measureRanges, explores } = scanWarningText(aql);
   const ranges = measureRanges.filter((range) => aql.slice(...range).trim());
@@ -2422,9 +2423,10 @@ function apartQueries(
       aql.slice(end, ranges[at + 1]?.[0]).trim() === ",",
   );
   if (!first || !last || explores !== 1 || !oneBlock) return [];
-  const queries = groups.map((group) => ({
+  const queries = groups.map((group, at) => ({
     aql: `${aql.slice(0, first[0])} ${group.join(", ")} ${aql.slice(last[1])}`,
     places: group.map((measure) => written.indexOf(measure)),
+    repeats: at >= groups.length - repeats,
   }));
   // Each measure of the query once, and no other.
   const places = new Set(queries.flatMap((query) => query.places));
@@ -4751,6 +4753,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 labelled,
                 aql,
                 TOTALS_RULE,
+                lost.repeats,
               );
           };
           // Every plan of every project: no function that reads more than its
@@ -6240,6 +6243,8 @@ export const measuresApart = (
   /** The query itself, for a page that asks its measures apart. */
   aql = "",
   rule = LISTS_RULE,
+  /** How many of the last groups only repeat totals (lost-totals.ts). */
+  repeats = 0,
 ) => {
   const named = groups.map((group) => [
     ...new Set(group.map(calledBy(definition))),
@@ -6257,9 +6262,9 @@ export const measuresApart = (
       field: "aql",
       value: clipped(groups.map((group) => group.join(", ")).join(" | ")),
       rule,
-      suggestion: `Send ${String(groups.length)} queries with the same filters and breakdowns, each sorted only by what it asks for, and join their rows yourself. Their measures: ${clipped(groups.map((group, at) => `(${String(at + 1)}) ${group.join(", ")}`).join("; "))}.`,
+      suggestion: `Send ${String(groups.length)} queries with the same filters and breakdowns, each sorted only by what it asks for, and join their rows yourself. Their measures: ${clipped(groups.map((group, at) => `(${String(at + 1)}) ${group.join(", ")}`).join("; "))}.${repeats > 0 ? ` Take the rows from the first ${String(groups.length - repeats)}: the rest repeats a total, so only fill it in.` : ""}`,
     },
-    () => apartQueries(aql, groups),
+    () => apartQueries(aql, groups, repeats),
   );
 };
 

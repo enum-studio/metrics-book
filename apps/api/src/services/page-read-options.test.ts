@@ -581,7 +581,7 @@ describe("a table whose measures one query answers wrong", () => {
       masked_fields: [{ field: "channel", tag: "pii", mask: "last4" }],
     }).run();
     expect(lines.find((line) => "block" in line)).toMatchObject({
-      error: { error: "measures_not_together" },
+      error: { code: "measures_not_together" },
     });
   });
 });

@@ -55,6 +55,29 @@ it("puts each measure back in its place, with every row any answer holds", () =>
   expect(whole?.columns.map(({ name }) => name)).toEqual(whole?.result.fields);
 });
 
+it("fills a repeated total into the others' rows and adds none", () => {
+  const spend = answer(
+    ["order"],
+    ["spend"],
+    [
+      ["a", "9"],
+      ["b", "9"],
+      ["c", "9"],
+    ],
+  );
+  const cost = answer(["order"], ["cost"], [["b", "4"]]);
+  const rows = (answers: Answer[], repeats: boolean[]) =>
+    joinApart(
+      answers,
+      answers.map((_, at) => [at]),
+      "",
+      repeats,
+    )?.result.records;
+  expect(rows([spend, cost], [true, false])).toEqual([["b", "9", "4"]]);
+  // Where every answer only repeats, their rows are all there is.
+  expect(rows([spend], [true])).toHaveLength(3);
+});
+
 it("sorts added rows as the question does, and numbers as numbers", () => {
   const order = [
     { name: "size", isMeasure: false, semantic_type: "number" },

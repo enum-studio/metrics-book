@@ -1355,10 +1355,10 @@ the order in which a dataset writes its joins.
 
 **Two measures that anfra would answer wrong beside each other do not go into one
 query.** A page's tiles, goals and the values in the guide read them in queries of
-their own. Any other query, from MCP, the CLI, a report, a table, a
-profit and loss statement or a page's own script, is refused with `measures_not_together`, and the refusal lists the
-measures of each query to send instead. The rows behind a number are then listed
-without a count beside the number.
+their own, and so do a table and a profit and loss statement. Any other query, from
+MCP, the CLI, a report or a page's own script, is refused with
+`measures_not_together`, and the refusal lists the measures of each query to send
+instead. The rows behind a number are then listed without a count beside the number.
 
 **What goes wrong.** Rent is added up over the days a rent is in force. Sales up
 to the last day pick that day. Both look at the days, through different facts.
@@ -1432,11 +1432,12 @@ author did not write them and cannot take them out. The split page holds at most
 the rule would need a second copy in Python. The first read of the page through
 the api shows the refusal, on a dev stack too.
 
-**A table with two such columns is refused** and shows the reason. Splitting it
-would need a name for each of a table's queries in the api, the browser and the
-exports. On one real project, none of 720 page queries was such a table, and
-the rule split one query, the one that was wrong. Of 307 pairs of its metrics
-asked under single filters, 5 were wrong, and the rule kept all 5 apart.
+**A table with two such columns is asked for in two queries** and their rows are
+joined, since 25 December 2026. Until then it was refused. The next section says
+how, and when a table still shows the refusal. On one real project, none of 720
+page queries was such a table, and the rule split one query, the one that was wrong.
+Of 307 pairs of its metrics asked under single filters, 5 were wrong, and the rule
+kept all 5 apart.
 
 **Not done:** adding a condition that is always true to the second measure. anfra
 then keeps two lists, but only because it compares the text of the filters. A
@@ -1448,8 +1449,93 @@ without a sign.
 `shared-lists.test.ts` holds the rule to the same answers.
 
 When this stops being right: the first of those tests fails on a new anfra pin
-because the cases are answered right. Then the rule, both refusals and the
-split go.
+because the cases are answered right. Then this rule and
+`measure_counts_two_ways` go. `measures_not_together` and the split stay for as long
+as the next section needs them.
+
+## A total the breakdown does not split, 25 December 2026
+
+**A measure the breakdown does not split keeps its total in every row, or it goes
+into a query of its own.** Ad spend has no order, so ad spend by order is one total
+that every order repeats. Beside measures with rows of their own, anfra 0.28.0 can
+leave it out of some of the rows, without a warning.
+
+**What goes wrong.** In the sample shop, four metrics by order:
+
+| Asked, for one order | Alone | All four in one query |
+|---|---:|---:|
+| marketing spend | the total | empty |
+| its variance from plan | -0.134 | -1 |
+
+anfra makes one list of rows per filter: here one of orders with net sales, one of
+new customers' orders. It joins the total to the first list with a `CROSS JOIN`, and
+adds the later lists with a `FULL JOIN`. An order that only a later list holds never
+met the total. With two breakdowns, such as month and order, spend has a month. It
+then joins on the month alone, and the same orders lose it without a `CROSS JOIN`.
+
+**The rule reads the SQL anfra compiled** (`apps/api/src/services/lost-totals.ts`),
+before the query runs. The joins of the catalog cannot decide this one. They tell that
+spend has no order. They do not tell how many lists anfra makes or which comes first:
+that depends on the text of each filter and on the order of the measures. The SQL
+says both. The parse tree is the one the row, masking and function proofs already
+read, and a query without a `FULL JOIN` is not looked at.
+
+A measure loses a total when a list joined after the total has rows of its own and
+splits by more. A `CROSS JOIN` before a `FULL JOIN` alone is not the rule, since it
+also marks answers that are right. These stay one query:
+
+- totals beside other totals
+- a total beside measures that share one list
+- a total that stands after every list
+- a share of a total, whose own rows all stand in lists before that total
+
+**A total goes into a query of its own.** Beside others it stands in their rows only,
+so a row from another query would still lack it after the join. By itself it has every
+row, and it fills in the rows the other queries bring. It adds none, as in one
+query: an order without any of the other numbers does not show up for its sake. Two
+totals share that query.
+
+The other measures go into as few queries as keep every value. The rule works out
+the order of the lists as anfra does: the first list with a breakdown, then the
+others as the measures name them. On 912 queries of the sample shop that order was
+the one in the SQL. Each query asked apart is compiled and checked again, so a wrong
+guess ends in a refusal and not in a wrong number.
+
+**Who asks again** (`apps/api/src/services/apart-answer.ts`). The refusal is the one
+above, `measures_not_together`, with a `rule` that names this cause. A direct query
+gets it with the queries to send instead. A page, its files and a goal send
+those queries themselves, one after another, and join the rows by their breakdowns.
+Each is a query like any other: decided, masked, proved, run, kept and audited by
+itself. An answer joined this way has no stored result, so a table's CSV is made in
+the browser.
+
+The refusal stands where the rows cannot be matched for sure: an answer that is
+cut, a breakdown masked for the reader, or two rows that read the same. It also stands
+for a table drawn by a script, which reads one stored result.
+
+A metric's own page reads each total from any row that has it, so it asks as before.
+
+**What it costs.** Of the 33 questions with a breakdown on the sample shop's pages,
+one splits: the return reasons on the operations page. The sample data has no row it
+answers wrong today. A reason with refunds and nothing returned would have no return
+rate by value, and the SQL cannot tell whether such a row will come. A question that splits costs one
+compile that does not run, and its queries instead of one.
+
+**Not done: a measure that loses its own total.** A variance from plan is worked out
+from two lists and a total, and can lose the total even when it is asked alone. No
+split helps. It is answered as anfra answers it, as before.
+
+**Not done: anfra's `NO_SLICE` warning as the sign.** It says that a breakdown does
+not split a measure. It does not say whether the total is lost, and refusing on it
+would split tables that are right.
+
+The cases under `totals` in `apps/api/test/shared-lists-cases.json` hold the SQL.
+`test_shared_lists_against_anfra.py` holds the SQL and the answers to the pinned
+anfra, and `lost-totals.test.ts` holds the rule to them.
+
+When this stops being right: that Python test fails on a new anfra pin. If its SQL
+changed and the wrong cases are still wrong, record the new SQL and check the rule. If
+anfra answers them right, `lost-totals.ts` and its part of the refusal go.
 
 ## Answers warmed before readers ask, 11 December 2026
 

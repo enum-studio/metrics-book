@@ -40,6 +40,12 @@ it.each(cases)("$why: together $together", async (each) => {
       each.measures.map((_, at) => at),
     );
     expect(lost?.groups).toHaveLength(2);
+    // A total beside others would be there in their rows alone.
+    const totals = each.measures.flatMap((name, at) =>
+      ["spend", "spend_in_a"].includes(name) ? [at] : [],
+    );
+    expect(lost?.repeats).toBe(totals.length > 0 ? 1 : 0);
+    if (totals.length > 0) expect(lost?.groups.at(-1)).toEqual(totals);
   }
 });
 
@@ -48,13 +54,6 @@ const wrong = () => {
   if (!found) throw new Error("No case is wrong in one query");
   return found;
 };
-
-it("keeps each total with the first list, and the list that lost it apart", async () => {
-  expect((await lostTotals(wrong().sql, budget()))?.groups).toEqual([
-    [0, 1],
-    [2],
-  ]);
-});
 
 it("says nothing of SQL it cannot read, and stops at its budget", async () => {
   for (const sql of [
@@ -75,7 +74,12 @@ const GROUPS = [
 ];
 
 it("writes the queries to ask instead from the query itself", () => {
-  const queries = measuresApart(GROUPS, {}, AQL).queries();
+  const refusal = measuresApart(GROUPS, {}, AQL, "Why.", 1);
+  expect(refusal.suggestion).toContain(
+    "Take the rows from the first 1: the rest repeats a total",
+  );
+  const queries = refusal.queries();
+  expect(queries.map(({ repeats }) => repeats)).toEqual([false, true]);
   expect(queries.map(({ places }) => places)).toEqual([[0, 2], [1]]);
   expect(queries.map(({ aql }) => aql.replaceAll(/\s+/g, " "))).toEqual([
     "explore { dimensions { order: orders.id } measures { spend, big_sales } filters { orders.day >= @2026-11-01 } }",

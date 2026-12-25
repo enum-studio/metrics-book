@@ -2013,8 +2013,10 @@ describe("a total the breakdown does not split", () => {
   const variance = `plan_variance_of_${spend}`;
   const four = [spend, efficiency, cost, variance];
   const order = "fct_orders_base__orders.order_id";
+  // A month whose orders fit one page, with one that has no net sales.
+  const date = "dim_ecommerce_high_level__dates.calendar_date";
   const ask = (measures: readonly string[], by: readonly string[] = [order]) =>
-    `explore { dimensions { ${by.map((field, at) => `by${String(at)}: ${field}`).join(", ")} } measures { ${measures.join(", ")} } }`;
+    `explore { dimensions { ${by.map((field, at) => `by${String(at)}: ${field}`).join(", ")} } measures { ${measures.join(", ")} } filters { ${date} | month() == @2026-08-01 } }`;
   /** Each measure's values by its row's breakdowns, without the empty ones. */
   const valuesOf = ({
     columns,
@@ -2062,8 +2064,9 @@ describe("a total the breakdown does not split", () => {
           answerMaxBytes: 16_000_000,
         }),
       );
-      expect(Object.keys(wrong[spend] ?? {}).length).toBeLessThan(
-        Object.keys(alone[spend] ?? {}).length,
+      const orders = Object.keys(wrong[variance] ?? {});
+      expect(orders.length).toBeGreaterThan(
+        Object.keys(wrong[spend] ?? {}).length,
       );
       expect(new Set(Object.values(wrong[variance] ?? {})).size).toBe(2);
 
@@ -2071,9 +2074,7 @@ describe("a total the breakdown does not split", () => {
       expect(refused).toMatchObject({
         code: "measures_not_together",
         status: 400,
-        suggestion: expect.stringContaining(
-          `(1) ${spend}, ${efficiency}, ${variance}; (2) ${cost}`,
-        ) as string,
+        suggestion: expect.stringContaining(`(3) ${spend}`) as string,
       });
       expect((refused as ServiceError).rule).toContain("does not split");
       // A page asks the queries the refusal names, and joins their rows.
@@ -2082,7 +2083,7 @@ describe("a total the breakdown does not split", () => {
         asked.push(aql);
         return run(aql);
       });
-      expect(asked).toHaveLength(3);
+      expect(asked).toHaveLength(4);
       expect(whole.columns.map(({ name }) => name)).toEqual(["by0", ...four]);
       const together = valuesOf(whole);
       for (const measure of four)
@@ -2097,6 +2098,10 @@ describe("a total the breakdown does not split", () => {
         whole.result.records.length,
       );
       expect(together[cost]).toEqual(alone[cost]);
+      expect(together[efficiency]).toEqual(alone[efficiency]);
+      expect(Object.keys(together[spend] ?? {})).toEqual(
+        expect.arrayContaining(orders),
+      );
     } finally {
       fixture.close();
     }
@@ -2133,7 +2138,7 @@ describe("a total the breakdown does not split", () => {
     // Spend has a month and no order.
     const fixture = queryFixture();
     const queries = service(fixture.engine);
-    const month = "dim_ecommerce_high_level__dates.calendar_date | month()";
+    const month = `${date} | month()`;
     try {
       await expect(
         completedQuery(queries, {

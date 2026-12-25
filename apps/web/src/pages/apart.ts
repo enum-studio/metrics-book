@@ -49,6 +49,9 @@ export async function askedApart(
       answers,
       answers.map((_, at) => [at]),
       aql,
+      answers.map(({ warnings }) =>
+        warnings.some(({ code }) => code === "breakdown_not_applied"),
+      ),
     );
     if (first === undefined || whole === undefined) throw error;
     return {

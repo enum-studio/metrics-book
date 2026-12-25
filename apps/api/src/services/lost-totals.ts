@@ -135,6 +135,8 @@ export type LostTotals = {
   names: string[];
   /** The measures by their place in the query, each group right as a query of its own. */
   groups: number[][];
+  /** How many of the last groups only repeat totals, so they bring no row. */
+  repeats: number;
 };
 
 /**
@@ -194,20 +196,30 @@ export async function lostTotals(
     );
   const all = measures.map((_, at) => at);
   if (right(all, [...adds.keys()])) return undefined;
-  const groups: number[][] = [];
-  for (const at of all) {
-    const group = groups.find((each) => {
-      const more = [...each, at];
-      const reads = more.map((one) => measures[one] ?? []);
-      return right(more, orderOf(reads, lists));
-    });
-    if (group) group.push(at);
-    else groups.push([at]);
-  }
+  const together = (places: readonly number[]) => {
+    const groups: number[][] = [];
+    for (const at of places) {
+      const group = groups.find((each) => {
+        const more = [...each, at];
+        const reads = more.map((one) => measures[one] ?? []);
+        return right(more, orderOf(reads, lists));
+      });
+      if (group) group.push(at);
+      else groups.push([at]);
+    }
+    return groups;
+  };
+  // A measure no list of which has every breakdown repeats its value. Beside
+  // others it stands in their rows alone, so a row of another query would still
+  // lack it. By itself anfra gives it every row there is.
+  const repeating = (at: number) =>
+    !(measures[at] ?? []).some((name) => lists.get(name)?.splitBy === bit - 1n);
+  const own = together(all.filter((at) => !repeating(at)));
+  const repeated = together(all.filter(repeating));
+  const groups = [...own, ...repeated];
+  if (measures.length < 2) return undefined;
   // Should anfra order the lists in a way not known here, each goes alone.
   return groups.length > 1
-    ? { names, groups }
-    : measures.length > 1
-      ? { names, groups: all.map((at) => [at]) }
-      : undefined;
+    ? { names, groups, repeats: own.length > 0 ? repeated.length : 0 }
+    : { names, groups: all.map((at) => [at]), repeats: 0 };
 }

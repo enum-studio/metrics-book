@@ -7,6 +7,8 @@ export type ApartQuery = {
   aql: string;
   /** Where its measures stand in the query that was refused. */
   places: readonly number[];
+  /** Its measures repeat a total in every row, so it brings no row of its own. */
+  repeats: boolean;
 };
 
 /**
@@ -57,6 +59,7 @@ export async function answerApart(
       answers,
       queries.map(({ places }) => places),
       aql,
+      queries.map(({ repeats }) => repeats),
     );
     if (first === undefined || whole === undefined) throw error;
     const warnings = new Map(

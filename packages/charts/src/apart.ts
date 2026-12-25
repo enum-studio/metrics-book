@@ -26,7 +26,8 @@ export type ApartAnswer<
  * none. `places` says where each answer's measures stand in the question, and
  * `aql` how it sorts, which here may be by breakdowns alone. Undefined where
  * the rows cannot be matched for sure: an answer is cut, a breakdown is masked
- * for this reader, or two rows of one answer read the same.
+ * for this reader, or two rows of one answer read the same. An answer that
+ * only `repeats` a total fills the others' rows and adds none, as in one query.
  */
 export function joinApart<
   Column extends ApartColumn,
@@ -36,12 +37,19 @@ export function joinApart<
   answers: readonly ApartAnswer<Column, Cell, Masked>[],
   places: readonly (readonly number[])[],
   aql: string,
+  repeats: readonly boolean[] = [],
 ) {
+  const adds = answers.map((_, at) => !repeats[at]);
+  if (!adds.includes(true)) adds.fill(true);
   const by = (answers[0]?.columns ?? []).filter((each) => !each.isMeasure);
   const measures: { place: number; column: Column; at: number }[] = [];
   const rows = new Map<string, { by: Cell[]; values: Map<number, Cell> }>();
   let added = false;
-  for (const [index, answer] of answers.entries()) {
+  // Those that add rows first, so that all of them are there to fill.
+  const inTurn = [...answers.entries()].sort(
+    ([a], [b]) => Number(adds[b]) - Number(adds[a]) || a - b,
+  );
+  for (const [turn, [index, answer]] of inTurn.entries()) {
     const { fields, records } = answer.result;
     const own = answer.columns.filter((each) => each.isMeasure);
     const keys = by.map(({ name }) => fields.indexOf(name));
@@ -70,8 +78,9 @@ export function joinApart<
       seen.add(key);
       let row = rows.get(key);
       if (!row) {
+        if (!adds[index]) continue;
         rows.set(key, (row = { by: values, values: new Map() }));
-        added ||= index > 0;
+        added ||= turn > 0;
       }
       for (const { place, at } of found)
         row.values.set(place, record[at] as Cell);
@@ -79,7 +88,7 @@ export function joinApart<
   }
   measures.sort((a, b) => a.place - b.place);
   const all = [...rows.values()];
-  // The first answer is sorted already; rows only a later one holds are not.
+  // The first of them is sorted already; rows only a later one holds are not.
   if (added) all.sort(inOrder(by, aql));
   const masked = answers.flatMap(({ masked_fields }) => masked_fields ?? []);
   return {

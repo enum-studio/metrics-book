@@ -127,6 +127,11 @@ The planner turns blocks into asks and merges asks that one explore answers:
   would answer the second one wrong (`docs/decisions/semantic.md`, "Measures that
   count the same thing by different joins"). The extra queries do not count
   toward the limit of 40, and the split plan holds at most 120.
+- **A query that turns out to need splitting is split while the page reads.**
+  Only anfra's compiled SQL says that a total the breakdown does not split would
+  be left out of some rows ("A total the breakdown does not split", same file).
+  The query service then refuses the query, and the read asks the queries the
+  refusal names and joins their rows (`apart-answer.ts`), inside the same 120.
 
 A merge never crosses datasets, date fields or dimension filters, and never
 joins asks of different priority bands (D3) when that would make a top
