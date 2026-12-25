@@ -372,6 +372,7 @@ describe("look tokens", () => {
       "font-labels": "var(--font-text)",
       "label-case": "none",
       "label-tracking": "normal",
+      "text-tracking": "normal",
       "density-row": "auto",
       "density-pad": "var(--space-4)",
       "density-gap": "var(--space-7)",
