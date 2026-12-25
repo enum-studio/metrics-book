@@ -5,7 +5,11 @@ import {
   readStages,
   RUN_STATUS,
 } from "./models-state.js";
-import { HISTORY_SOURCES, type SourceCatalog } from "./pipeline-catalog.js";
+import {
+  APP_SOURCE,
+  HISTORY_SOURCES,
+  type SourceCatalog,
+} from "./pipeline-catalog.js";
 import {
   dayCounts,
   describeSchedule,
@@ -113,7 +117,7 @@ export async function addSourceActivity(
      r as materialized (
        select r.id, r.job, r.trigger, r.started_at, r.finished_at, ${RUN_STATUS} as status,
               case when r.job='load' and r.status<>'passed' then ${NAMED} end as named
-         from run r where r.job in ('load','chain') and r.started_at >= $4 and r.started_at < $5
+         from run r where r.job in ('load','chain','feeds') and r.started_at >= $4 and r.started_at < $5
      ), brought as materialized (
        select n.id as source_id, rs.run_id, sum(rs.rows) as rows
          from run_step rs join catalog_node n on n.id=any($1::text[]) and starts_with(rs.name, n.name||'.')
@@ -126,7 +130,7 @@ export async function addSourceActivity(
         exists (select 1 from run_step k where k.run_id=r.id and k.kind='ops'
           and k.name='load' and k.detail @> '{"skip_load":true}'::jsonb) as load_skipped
        from catalog_node n
-       join r on true
+       join r on (r.job='feeds') = (${APP_SOURCE})
        left join brought on brought.source_id=n.id and brought.run_id=r.id
        left join lateral (
          select s.status, s.wall_ms from run_step s
@@ -167,8 +171,12 @@ export async function addSourceActivity(
     // A pipeline with runs before the period counts its planned loads from the
     // period's start, so its whole history is not read for the first one.
     `with recent as materialized (
-         select r.id, r.job, r.started_at, ${RUN_STATUS} as status from run r
-          where r.job in ('load','chain') order by r.started_at desc, r.id limit $4
+         (select r.id, r.job, r.started_at, ${RUN_STATUS} as status from run r
+           where r.job in ('load','chain') order by r.started_at desc, r.id limit $4)
+         union all
+         -- Apart, so the hourly feeds push no nightly load out of the newest runs.
+         (select r.id, r.job, r.started_at, ${RUN_STATUS} as status from run r
+           where r.job='feeds' order by r.started_at desc, r.id limit $4)
        ), going as materialized (
          select recent.id, recent.started_at, begun.detail->'sources' as sources
            from recent join run_step begun on begun.run_id=recent.id
@@ -185,11 +193,11 @@ export async function addSourceActivity(
               latest.started_at as latest_at, died.id as died_run_id, died.started_at as died_at,
               case when exists (
                 select 1 from run_step x join run xr on xr.id=x.run_id
-                 where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain')
+                 where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain','feeds')
                    and xr.started_at < $3) then $3
               else (
                 select min(xr.started_at) from run_step x join run xr on xr.id=x.run_id
-                 where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain'))
+                 where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain','feeds'))
               end as first_run,
               loading.started_at as loading_since
          from catalog_node n
@@ -206,7 +214,7 @@ export async function addSourceActivity(
             order by s.started_at desc, s.id desc limit 1) latest on true
          left join lateral (
            select id, started_at from died
-            where named is null or named ? n.name
+            where (named is null or named ? n.name) and not (${APP_SOURCE})
             order by started_at desc limit 1) died on not exists (
            select 1 from run_step done where done.kind='dlt_pipeline'
              and done.name=n.name and done.run_id=died.id)
@@ -228,7 +236,7 @@ export async function addSourceActivity(
   const older = loads.filter((row) => !row.finished_at && row.first_run);
   if (older.length) {
     const own = `from run_step s join run r on r.id=s.run_id
-            where s.kind='dlt_pipeline' and s.name=n.name and r.job in ('load','chain')`;
+            where s.kind='dlt_pipeline' and s.name=n.name and r.job in ('load','chain','feeds')`;
     const { rows } = await db.query<
       Pick<
         LoadsRow,
@@ -259,7 +267,7 @@ export async function addSourceActivity(
              select id, status, started_at from run
               where job='load' and status in ('failed','running') and started_at > latest.started_at
              offset 0) r
-            where ${RUN_STATUS}='failed'
+            where ${RUN_STATUS}='failed' and not (${APP_SOURCE})
               and not exists (select 1 from run_step done where done.kind='dlt_pipeline'
                 and done.name=n.name and done.run_id=r.id)
               and coalesce(${NAMED} ? n.name, true)
@@ -285,7 +293,8 @@ export async function addSourceActivity(
     // counts.
     const loading = rows.filter((row) => row.load_status !== null);
     const lean: LeanRun[] = loading.map((row) => ({
-      job: row.job,
+      // The feeds job runs on the schedule that the catalog calls a load.
+      job: row.job === "feeds" ? "load" : row.job,
       trigger: row.trigger,
       started_at: row.started_at.getTime(),
       status: row.load_status ?? row.run_status,
@@ -314,9 +323,11 @@ export async function addSourceActivity(
           job: row.job,
           trigger: row.trigger,
           status: row.load_status ?? row.run_status,
-          run_status: demo
-            ? (row.load_status ?? row.run_status)
-            : row.run_status,
+          // Another app's failure fails a feeds run, and says nothing of this one.
+          run_status:
+            demo || row.job === "feeds"
+              ? (row.load_status ?? row.run_status)
+              : row.run_status,
           broke_at: demo || row.load_status === "failed" ? null : brokeAt(ran),
           started_at: ran.started_at,
           finished_at: row.finished_at?.toISOString() ?? null,

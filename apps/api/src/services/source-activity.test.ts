@@ -75,7 +75,7 @@ async function world(now = "2026-12-19T09:00:00Z") {
     );
   // The state of the models reads every run, so one another file left is set aside.
   await fixture.db.query(
-    "update run set job='noop' where job in ('load','chain','transform','publish','rollback')",
+    "update run set job='noop' where job in ('load','chain','feeds','transform','publish','rollback')",
   );
   const done = async () => {
     await fixture.remove();
@@ -1188,6 +1188,129 @@ it("tells a copy, a source that reads nothing and one that asked and got nothing
     await load("2026-12-18T18:00:00Z", 5, true);
     await load("2026-12-19T01:00:00Z", 0, false);
     expect((await read())?.freshness?.state).toBe("unscheduled");
+  } finally {
+    await done();
+  }
+});
+
+it("reads an app's feeds from the feeds job alone, and a pipeline's loads never from it", async () => {
+  const { fixture, admin, service, run, step, source, resource, done } =
+    await world("2026-12-19T09:40:00Z");
+  const read = async () => (await service.catalogSources(admin, {})).sources[0];
+  const attrs = (value: object) =>
+    fixture.db.query(
+      "update catalog_node set attrs = attrs || $2::jsonb where id=$1",
+      [fixture.id.source, JSON.stringify(value)],
+    );
+  const feeds = async (at: string, ...loads: [string, string][]) => {
+    const id = await run(
+      "feeds",
+      "schedule",
+      at,
+      loads.some(([, status]) => status === "failed") ? "failed" : "passed",
+    );
+    for (const [name, status] of loads) {
+      if (status === "passed")
+        await step(id, "dlt_pipeline", name, at, "passed");
+      await step(
+        id,
+        "dlt_resource",
+        `${name}.${resource}`,
+        at,
+        status,
+        status === "passed" ? 4 : null,
+        { answered: true },
+      );
+      if (status === "failed")
+        await step(id, "dlt_pipeline", name, at, "failed");
+    }
+    return id;
+  };
+  try {
+    await attrs({
+      feeds: true,
+      refresh_schedules: [
+        {
+          job: "load",
+          cron: "0 * * * *",
+          timezone: "UTC",
+          example: false,
+          upcoming: [],
+          daily_minutes: Array.from({ length: 24 }, (_, hour) => hour * 60),
+        },
+      ],
+    });
+    const good = await feeds("2026-12-19T08:00:05Z", [source, "passed"]);
+    // Another app's feed failed in the same run, which says nothing of this one.
+    const newest = await feeds(
+      "2026-12-19T09:00:05Z",
+      [source, "passed"],
+      ["elsewhere", "failed"],
+    );
+    // A load that died before it named its sources never loads an app.
+    await run("load", "manual", "2026-12-19T09:20:00Z", "failed");
+    const loaded = await read();
+    expect(loaded?.freshness).toMatchObject({
+      state: "fresh",
+      last_success_at: "2026-12-19T09:01:05.000Z",
+    });
+    expect(loaded?.execution).toEqual({
+      latest_status: "passed",
+      last_success_at: "2026-12-19T09:01:05.000Z",
+    });
+    expect(loaded?.activity).toMatchObject({
+      run_count: 2,
+      without_load: 0,
+      passed: 2,
+      failed: 0,
+      rows_loaded: 8,
+    });
+    expect(
+      loaded?.activity?.runs.map((each) => [
+        each.run_id,
+        each.status,
+        each.run_status,
+        each.broke_at,
+      ]),
+    ).toEqual([
+      [newest, "passed", "passed", null],
+      [good, "passed", "passed", null],
+    ]);
+    // Both ran on the hour, so neither planned load is missed.
+    expect(
+      loaded?.activity?.planned
+        .filter((each) => each.ran)
+        .map((each) => [each.at, each.missed]),
+    ).toEqual([
+      ["2026-12-19T08:00:00.000Z", false],
+      ["2026-12-19T09:00:00.000Z", false],
+    ]);
+
+    // Some of it loaded and some did not: one run, and it failed.
+    const failed = await feeds(
+      "2026-12-19T09:30:00Z",
+      [source, "passed"],
+      [source, "failed"],
+    );
+    const after = await read();
+    expect(after?.freshness).toMatchObject({
+      state: "failed",
+      failed_run_id: failed,
+    });
+    expect(
+      after?.recent_runs?.map((each) => [each.run_id, each.status]),
+    ).toEqual([
+      [failed, "failed"],
+      [newest, "passed"],
+      [good, "passed"],
+    ]);
+
+    // The same runs beside a pipeline of that name's own loads: not its business.
+    await attrs({ feeds: false });
+    expect((await read())?.activity).toMatchObject({
+      run_count: 0,
+      without_load: 1,
+    });
   } finally {
     await done();
   }

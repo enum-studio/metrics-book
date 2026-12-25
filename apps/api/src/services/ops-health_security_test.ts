@@ -1167,10 +1167,16 @@ it("a version still being set up is named beside its failing checks, never inste
       "update run set status='failed',finished_at=now(),error='dbt_build_failed: PRIVATE value 42' where id=$1",
       [chain],
     );
-    // A raw lake's copy that failed did not stop the build, so it is not the
-    // step the run failed in, not even when no other step says it failed.
+    // A raw lake's copy or a feed's tables that failed did not stop the build, so
+    // neither is the step the run failed in, not even when no other step says it failed.
     await migrator.query(
-      "insert into run_step(run_id,name,kind,started_at,wall_ms,status,log_tail) values($1,'lake_raw_copy','dbt_build',now(),1,'failed','PRIVATE')",
+      "insert into run_step(run_id,name,kind,started_at,wall_ms,status,log_tail) values($1,'lake_raw_copy','dbt_build',now(),1,'failed','PRIVATE'),($1,'feed_tables','dlt_pipeline',now(),1,'failed','PRIVATE')",
+      [chain],
+    );
+    // Without a step named after an app, the run stopped at the feeds' tables.
+    expect(await read()).toMatchObject({ step: "feed_tables" });
+    await migrator.query(
+      "insert into run_step(run_id,name,kind,started_at,wall_ms,status,log_tail) values($1,'feed_tables.purchasing','ops',now(),1,'failed','PRIVATE')",
       [chain],
     );
     expect(await read()).toMatchObject({ status: "failed", step: null });

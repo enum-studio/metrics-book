@@ -70,40 +70,37 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   (`docs/decisions/map_tiles.md`). The host's bytes are read only in the child
   `map_tiles/child.py`, which holds no credential; `map_tiles/fetch.py` checks
   its every message and kills it at the job's deadline.
-- **Sync HTTP uses only `sync_sender.py`.** Reviewed core descriptors fix
-  idempotent PUT/PATCH, origin and paths. Declared connection actions additionally
-  bind their deployed allow entry for one GET/POST/PUT/PATCH/DELETE under a single-use
-  API grant. Before it, a connection that signs in for a token makes one POST to its
-  declared token address, under the same guard with seven seconds; the token is
-  never stored or logged. An action's handler (`handler_lane.py`) asks for up to its
-  `limits.calls` calls over a pipe, and each goes through `DeclaredAction.operation` and
-  this sender, with the call's own time and size from `limits` and 1 MiB back. Its process
-  is uid 1004, started only by `identity.start_handler`, and the sender is uid 1005; no secret, uncleaned answer or
-  other descriptor may reach it. Notifications bind only the core's fixed Resend and Slack endpoints.
-  An alert message is the api's rendering: the lane refuses any payload outside
-  a whitelist of plain-text Slack blocks and tagged email text, then adds only
-  the address, the core-built link and a fixed fallback line. The link opens
-  the alert on the Alerts settings screen, its rule name encoded by the lane,
-  while that screen is served, and the metric otherwise. A new value is a
-  reply in the first Slack message's thread, sent only to the reference the
-  database stored.
-  The public-address guard, verified TLS,
-  five-second deadline, 32 KiB request and 64 KiB response caps stay mandatory for
-  all but a handler's call, whose bounds the action's schema sets.
-  No redirect, proxy, SDK socket or additional jobs-to-api route is permitted.
-  Existing renderer and fixed-host embedding/monitoring transports retain their
-  own controls. Python confinement does not weaken the TypeScript API guard.
-- **An app's feed is read only by `FeedReader`** in `sync_sender.py`, for `feed_child.py`:
-  uid 1006, started only by `identity.start_feed_child`, one for each feed read, with that
-  app's token over its stdin. `feed_fetch.py` trusts nothing it says and kills all of its
-  uid afterwards. Never fetch a page in the worker, which can read the provider key.
-  The feeds worker (`mbr feeds-worker`, only where an app declares a feed) holds a lock of
-  its own while it reads, so no build waits for an app. Each load of rows already read takes
-  the build lock for itself. Every value is checked before dlt sees a row. The load child
-  never holds the app's credential, and says error types alone: a warehouse's message
-  quotes the value it refused. Where a feed goes on from is stored in dlt's state with the
-  rows; the worker's note of it, in `mb_feed_state` beside the scratch folders, is held
-  against that before changes are merged.
+- **Sync HTTP uses only `sync_sender.py`.** Reviewed core descriptors fix idempotent
+  PUT/PATCH, origin and paths. Declared connection actions additionally bind their deployed
+  allow entry for one GET/POST/PUT/PATCH/DELETE under a single-use API grant. Before it, a
+  connection that signs in for a token makes one POST to its declared token address, under
+  the same guard with seven seconds; the token is never stored or logged. An action's
+  handler (`handler_lane.py`) asks for up to its `limits.calls` calls over a pipe, and each
+  goes through `DeclaredAction.operation` and this sender, with the call's own time and size
+  from `limits` and 1 MiB back. Its process is uid 1004, started only by
+  `identity.start_handler`, and the sender is uid 1005; no secret, uncleaned answer or other
+  descriptor may reach it. Notifications bind only the core's fixed Resend and Slack
+  endpoints. An alert message is the api's rendering: the lane refuses any payload outside a
+  whitelist of plain-text Slack blocks and tagged email text, then adds only the address,
+  the core-built link and a fixed fallback line. The link opens the alert on the Alerts
+  settings screen, its rule name encoded by the lane, while that screen is served, and the
+  metric otherwise. A new value is a reply in the first Slack message's thread, sent only to
+  the reference the database stored. The public-address guard, verified TLS, five-second
+  deadline, 32 KiB request and 64 KiB response caps stay mandatory for all but a handler's
+  call, whose bounds the action's schema sets. No redirect, proxy, SDK socket or additional
+  jobs-to-api route is permitted. Existing renderer and fixed-host embedding/monitoring
+  transports retain their own controls. Python confinement does not weaken the TypeScript
+  API guard.
+- **An app's feed is read only by `FeedReader`** in `sync_sender.py`, for `feed_child.py`: uid
+  1006, started only by `identity.start_feed_child`, one for each feed read, with that app's
+  token over its stdin. `feed_fetch.py` trusts nothing it says and kills all of its uid
+  afterwards. Never fetch a page in the worker, which can read the provider key. The feeds
+  worker (`mbr feeds-worker`, only where an app declares a feed) holds a lock of its own while
+  it reads, so no build waits for an app. Each load of rows already read takes the build lock
+  for itself. Every value is checked before dlt sees a row. The load child never holds the app's
+  credential, and says error types alone: a warehouse's message quotes the value it refused.
+  Where a feed goes on from is stored in dlt's state with the rows; the worker's note of it, in
+  `mb_feed_state` beside the scratch folders, is held against that before changes are merged.
 - **Every unit of work is a recorded step** in `run_step`, with wall time,
   CPU time, peak memory, rows, status and the last 200 lines of output.
 - **Secret values never reach a record.** Every value named in the
@@ -180,14 +177,13 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   must resist step/renderer writes and renames. `SyncEnvironmentPolicy` scopes
   destination names to that sync; other kinds and syncs receive none.
   dlt owns checkpoints and pending state, never a second delivery ledger.
-- Cleanup targets descendants, then uses capability-free per-uid reapers:
-  build 1000 and renderer 1002, sync 1003, actions 1005 and handler 1004, and a feed's
-  page child 1006. No uid is
-  in two lanes. Only those reapers may broadcast
-  inside the container, with the initial-host-PID-namespace guard. A failed lane
-  retains its locks until quiescent and alerts; supervisor recovery preserves
-  the peer lanes. Never use privileged broadcasts or a shared-container restart
-  as lane recovery. Trusted in-process project jobs still hold worker authority.
+- Cleanup targets descendants, then uses capability-free per-uid reapers: build 1000 and
+  renderer 1002, sync 1003, actions 1005 and handler 1004, and a feed's page child 1006. No
+  uid is in two lanes. Only those reapers may broadcast inside the container, with the
+  initial-host-PID-namespace guard. A failed lane retains its locks until quiescent and
+  alerts; supervisor recovery preserves the peer lanes. Never use privileged broadcasts or a
+  shared-container restart as lane recovery. Trusted in-process project jobs still hold
+  worker authority.
 - Prune has warehouse-owner DROP power. Only reviewed warehouse_drops.yml
   entries permit a drop, with quoted RESTRICT statements and one transaction
   per entry. In the raw lake a whole schema goes with CASCADE, and only when

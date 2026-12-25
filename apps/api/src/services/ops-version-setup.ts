@@ -33,7 +33,8 @@ export type SetupRequest = { job: string; requested_at: Date };
  * code or exception name does, such as PublishError, and the one fixed
  * sentence records.py writes for a run whose runner is gone.
  *
- * A raw lake's weekly copy that failed did not fail its run (raw_lake.py).
+ * A raw lake's weekly copy that failed did not fail its run (raw_lake.py), nor did
+ * the tables of an app's feeds: a step named after the app says the run went on.
  */
 const RUNS = `select id,job,status,started_at,finished_at,
   ${RUNNER_GONE} as abandoned,
@@ -42,6 +43,8 @@ const RUNS = `select id,job,status,started_at,finished_at,
   case when status='failed' then (
     select name from run_step where run_id=r.id and run_step.status='failed'
       and name not like 'source_proof:%' and name <> 'lake_raw_copy'
+      and not (split_part(name,'.',1)='feed_tables' and exists (select from run_step went
+        where went.run_id=r.id and went.kind='ops' and starts_with(went.name,'feed_tables.')))
     order by kind in ('dbt_build','dlt_pipeline'),started_at,id limit 1
   ) end as step
 from (

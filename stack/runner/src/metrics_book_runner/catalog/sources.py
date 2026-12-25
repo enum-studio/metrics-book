@@ -114,7 +114,11 @@ def read_sources(
                     ]
                     if app is None
                     else feed_plans,
-                    **({} if app is None else {"owner": app.document["owner"]}),
+                    **(
+                        {}
+                        if app is None
+                        else {"owner": app.document["owner"], "feeds": True}
+                    ),
                     **({"schedule": ", ".join(timings) + " UTC"} if timings else {}),
                     **({"frozen": True} if frozen else {}),
                     **(

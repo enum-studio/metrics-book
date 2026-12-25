@@ -2,7 +2,7 @@
 records alone (policy_tag_lineage.earlier_tags). A record that does not prove
 what built a row leaves it with every tag the project knows."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import psycopg
@@ -68,21 +68,25 @@ class History:
         return context.run_id
 
     def end(
-        self, error: str, commit: str, loaded: str = "", *, copy_failed: bool = False
+        self,
+        error: str,
+        commit: str,
+        loaded: str = "",
+        *,
+        failed: Sequence[tuple[str, str]] = (),
     ) -> None:
-        """A chain that left no build step."""
+        """A chain that left no build step, and these that failed."""
         run = self.start(commit)
         if loaded:
             self.step("shop", "dlt_pipeline")
             self.context.connection.execute(
                 "update run_step set status = %s where run_id = %s", (loaded, run)
             )
-        if copy_failed:
-            self.step("lake_raw_copy", "dbt_build")
+        for name, kind in failed:
+            self.step(name, kind)
             self.context.connection.execute(
-                "update run_step set status = 'failed' where run_id = %s "
-                "and name = 'lake_raw_copy'",
-                (run,),
+                "update run_step set status = 'failed' where run_id = %s and name = %s",
+                (run, name),
             )
         records.finish_run(
             self.context.connection, run, "failed", error, release_locks=False
@@ -363,10 +367,18 @@ def test_a_build_without_a_record_counts_for_a_table_it_may_have_left(
     history.build(kept=())
     history.end("cannot save the step", other, loaded="passed")
     assert unknown(history.found(), STAGING)
-    # So had one whose raw lake was not copied: the build goes on after that.
+    # So had one whose raw lake was not copied, or with no table for a feed: the build
+    # goes on after that.
+    app = ("feed_tables.purchasing", "ops")
+    child = ("feed_tables", "dlt_pipeline")
+    for went_on in ([("lake_raw_copy", "dbt_build")], [app], [child, app]):
+        history.build(kept=())
+        history.end("cannot save the step", other, loaded="passed", failed=went_on)
+        assert unknown(history.found(), STAGING), went_on
+    # No step named after an app: the run stopped at the feeds' tables.
     history.build(kept=())
-    history.end("cannot save the step", other, loaded="passed", copy_failed=True)
-    assert unknown(history.found(), STAGING)
+    history.end("refused", other, loaded="passed", failed=[child])
+    assert history.found() == {}
     history.build(kept=())
     history.end("load failed", other, loaded="failed")
     assert history.found() == {}
