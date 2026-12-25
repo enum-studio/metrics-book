@@ -1,4 +1,4 @@
--- Reverses 0158. The earlier sender knows no release, so one that waits for it ends
+-- Reverses 0159. The earlier sender knows no release, so one that waits for it ends
 -- here: it must not leave unasked.
 update public.action_send set status='failed',reason='access_changed',finished_at=clock_timestamp()
   where status='pending' and needs_release;

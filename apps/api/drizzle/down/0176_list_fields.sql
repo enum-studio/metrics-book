@@ -1,4 +1,4 @@
--- Reverses 0175: the function of 0047, which refuses type list. Safe where a stored
+-- Reverses 0176: the function of 0047, which refuses type list. Safe where a stored
 -- send holds a list: nothing checks a stored send's values again against this.
 create or replace function public.declared_fields_problem(type_name text, declared_fields jsonb, fields jsonb) returns jsonb
 language plpgsql stable set search_path=pg_catalog,public as $$

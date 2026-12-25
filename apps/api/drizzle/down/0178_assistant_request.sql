@@ -1,4 +1,4 @@
--- Reverses 0177. What waits for a person goes, and so does what they answered. A send they
+-- Reverses 0178. What waits for a person goes, and so does what they answered. A send they
 -- approved for an assistant that has not left ends here: the older api would release it
 -- without asking about the assistant again.
 lock table public.action_send in access exclusive mode;

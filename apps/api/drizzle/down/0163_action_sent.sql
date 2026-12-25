@@ -1,4 +1,4 @@
--- Reverses 0162. The earlier api reads the effect from the record of the calls alone.
+-- Reverses 0163. The earlier api reads the effect from the record of the calls alone.
 DROP FUNCTION public.action_send_list(text,text,boolean,timestamptz,uuid,integer);
 --> statement-breakpoint
 DROP FUNCTION public.action_send_keep_effect(uuid,text);

@@ -1,4 +1,4 @@
--- Reverses 0159. The earlier api reads lists alone, so a number is taken off its
+-- Reverses 0160. The earlier api reads lists alone, so a number is taken off its
 -- assignment and the person no longer has that value. A send that was asked for with
 -- one then ends when the sender takes it.
 -- The lock every change of access takes first, and the old check in the same

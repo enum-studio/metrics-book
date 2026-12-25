@@ -1,4 +1,4 @@
--- Reverses 0172. The older sender would run a continued send from its start, so none that is
+-- Reverses 0173. The older sender would run a continued send from its start, so none that is
 -- under way goes on: each ends here, as one nobody can tell of where a call may have changed
 -- something. What was kept to continue with goes. What a send came to stays, and where a chain
 -- holds one amount of a total twice from here on, a limit is only reached sooner.

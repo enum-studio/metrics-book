@@ -1,4 +1,4 @@
--- Reverses 0163. What waits is lost with its table: after going up again an app sets its
+-- Reverses 0164. What waits is lost with its table: after going up again an app sets its
 -- open work once more, as its own server knows it. Messages about work go too.
 create or replace function public.notification_queue(target uuid, enabled text[]) returns uuid
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$

@@ -1,4 +1,4 @@
--- Reverses 0176. What people chose goes, and the older api offers no apps:use: a client that
+-- Reverses 0177. What people chose goes, and the older api offers no apps:use: a client that
 -- still asks for it is refused until it registers again, so the scope is taken from each.
 DROP TABLE public.assistant_choice;
 --> statement-breakpoint

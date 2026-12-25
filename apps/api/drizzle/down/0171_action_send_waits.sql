@@ -1,4 +1,4 @@
--- Reverses 0170. The older sender knows no wait, so nothing that waited is woken: each ends
+-- Reverses 0171. The older sender knows no wait, so nothing that waited is woken: each ends
 -- here, as one nobody can tell of where a call may have changed something. What a send came
 -- to stays, in the nearest word there was before, and so does what it holds of a total.
 lock table public.action_send in access exclusive mode;

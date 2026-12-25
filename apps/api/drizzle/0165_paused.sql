@@ -88,7 +88,7 @@ REVOKE ALL ON FUNCTION public.action_send_waiting(text,text[]) FROM public;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.action_send_waiting(text,text[]) TO api_rw;
 --> statement-breakpoint
--- As 0158 left it, and a send whose connection is paused ends here.
+-- As 0159 left it, and a send whose connection is paused ends here.
 create or replace function public.action_send_take(send uuid,connection_name text,operation_name text,digest text,expected_operation_digest text) returns public.action_send
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare pending public.action_send; authorized public.action_send_grant; observed timestamptz;
@@ -125,7 +125,7 @@ begin
   return pending;
 end $$;
 --> statement-breakpoint
--- As 0163 made it, and nothing waits for anyone in a paused app: no list, no count and
+-- As 0164 made it, and nothing waits for anyone in a paused app: no list, no count and
 -- no message, which this decides too. The pieces stay, and show again once it resumes.
 CREATE OR REPLACE FUNCTION public.app_work_waiting(person text,opened jsonb) RETURNS TABLE(id uuid,app text,work text,
   title text,open_name text,open_key text,due date,created_at timestamptz)

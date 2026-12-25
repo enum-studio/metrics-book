@@ -25,6 +25,24 @@ There is a database migration, which the api applies when it starts.
 
 12. `mb actions run`, a declared frontend and any other client a person signed in no longer change something at once. They ask, and the person approves it in their browser: the answer is 202 with `status: waiting` and `request.link`, and `mb actions run` prints the link and waits. `mb budgets set` does the same. What the person did not approve is refused with `actions.not_approved`, and `mb actions run --no-wait` does not wait. `POST /api/v1/actions/sends/{id}/continue` is refused for them with 403 `assistants.press_required`. A frontend with `used_directly: true` in `access/apps.yml`, a service account and the screens press as before. On a development stack of `mb dev up` a change still happens at once.
 
+**Removed**
+
+- Cerbos no longer writes a log of its decisions. `audit_event` has recorded each one all along
+- `layout_definition` in the answer of a page has no `parts` and no filter `order` any more (step 7)
+- The audit log has no row for each token that an app gets. It has one when a person opens the app
+
+**What you cannot get back if you go back to an earlier version**
+
+Take a backup before the upgrade. The earlier version needs these migrations taken down, and that ends or deletes what it does not know:
+
+- What waits: actions that look again later, actions somebody could continue, and what an assistant asked a person for. Each ends without being sent again, and one that may already have changed something is marked as not known
+- What people let each assistant do, and the scope `apps:use` of every connected app. The connections stay, without tools
+- The running totals of actions. After the upgrade is done again they start at nothing, so a person may do their whole limit once more until its time has passed
+- A number given to a person as their own limit. A person without it no longer has that value, so give it again after a new upgrade
+- The steps of each send, the visits of apps, what an app said was waiting for somebody, and everything a guest of an open demo sent. What people sent, and its result, stays
+
+Two things stop it until you have changed them: an app or a connection that is paused, and a permission marked `sensitive` that a role gives. The earlier version knows neither, so it would run what you stopped.
+
 **Added**
 
 - Search finds the chart or table a page already shows: `search` answers it as kind `block`, with its page, among the blocks its reader may see. A hit is `strong` when the block holds at least half of the asked words, and beside a strong one the app's All view lists no weak one.

@@ -1,4 +1,4 @@
--- Reverses 0164. The older api knows no pause, so what is paused would run again: this
+-- Reverses 0165. The older api knows no pause, so what is paused would run again: this
 -- stops while anything is. A send ended by a pause keeps that nothing was sent, in the
 -- nearest word there was before.
 -- Held to the end, so no pause lands between the check and the drop.

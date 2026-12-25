@@ -1,4 +1,4 @@
--- Reverses 0174. The older api and sender know no guest's send, so each goes with its
+-- Reverses 0175. The older api and sender know no guest's send, so each goes with its
 -- grant. Its audit rows stay until prune_anonymous_history deletes them, a day old.
 DELETE FROM public.action_send_grant authorized USING public.action_send s
   WHERE s.id=authorized.send_id AND s.requested_by_kind='anonymous';

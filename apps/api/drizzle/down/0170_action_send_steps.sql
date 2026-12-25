@@ -1,4 +1,4 @@
--- Reverses 0169. What each send came to stays; which steps it finished is gone.
+-- Reverses 0170. What each send came to stays; which steps it finished is gone.
 drop function public.action_send_step(uuid,integer);
 drop function public.action_send_steps_read(uuid);
 drop function public.action_send_steps_keep(uuid,text[]);
