@@ -2117,6 +2117,39 @@ def test_api_startup_diagnostics_only_request_fixed_state_and_bounded_logs(
     ]
 
 
+def test_api_startup_history_tells_restarts_and_steps_without_log_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import e2e_support as support
+
+    (tmp_path / "compose.yml").write_text(
+        "services:\n  api:\n    container_name: fixture_api\n"
+    )
+    log = (
+        "2026-12-25T16:00:00.000000001Z synthetic-sensitive-value\n"
+        "2026-12-25T16:00:21.5Z the api will not start: Cerbos could not decide\n"
+        '2026-12-25T16:00:40.5Z {"msg":"listening","key":"synthetic-sensitive-value"}\n'
+    )
+
+    def execute(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        output = "1|healthy\n" if command[1] == "inspect" else log
+        return subprocess.CompletedProcess(command, 0, output, "")
+
+    monkeypatch.setattr(subprocess, "run", execute)
+    history = support.api_start_history(tmp_path)
+    assert history == {
+        "restarts": 1,
+        "healthy_after_seconds": 0,
+        "log_seconds": 40,
+        "steps": [
+            [21, "api_refused_startup"],
+            [21, "authorizer_unavailable"],
+            [40, "api_listening"],
+        ],
+    }
+    assert support.api_start_history(tmp_path / "missing") is None
+
+
 def test_api_startup_failure_captures_safe_diagnostic_before_teardown(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
