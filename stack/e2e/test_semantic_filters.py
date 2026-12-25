@@ -1398,6 +1398,30 @@ def test_warning_oracle(
                                 grouped_metric is not None
                                 and grouped_metric["scope"] == scope
                             )
+                        # The api refuses a breakdown that would lose another
+                        # metric's total (measures_not_together), so it was
+                        # asked for this metric alone. It speaks for the scope
+                        # only when the metric alone, whole and filtered, gives
+                        # the numbers it gives in the scope.
+                        if (
+                            not same_scope
+                            and grouped_metric is not None
+                            and grouped_metric["scope"] == (metric,)
+                        ):
+                            with baseline_lock:
+                                if (metric,) not in baseline:
+                                    baseline[(metric,)] = matrix(dataset, [metric])
+                            own = baseline[(metric,)][metric]
+                            alone = matrix(dataset, [metric], predicate=equal)[metric]
+                            same_scope = (
+                                own is not None
+                                and alone is not None
+                                and bool(alone["records"])
+                                and all(
+                                    close(total, row, Decimal("0.000001"))
+                                    for row in [*own["records"], *alone["records"]]
+                                )
+                            )
                         moved = bool(same_scope) and any(
                             not close(total, row[1:], Decimal("0.000001"))
                             for row in group_rows
@@ -1524,15 +1548,9 @@ def test_warning_oracle(
                             )
                             reason = "cohort_month_grain"
                         elif (
-                            # The api refuses a breakdown that would lose a
-                            # total of another metric in the scope
-                            # (measures_not_together), so the breakdown was
-                            # asked for this metric alone. Every row of it must
-                            # still say 1, and so must the complement.
                             metric == "share_of_net_sales_with_cost_recorded"
                             and close(total, ["1"], Decimal("0.000001"))
-                            and grouped_metric is not None
-                            and grouped_metric["scope"] in (scope, (metric,))
+                            and same_scope
                             and len(group_rows) > 1
                             and all(
                                 close(total, row[1:], Decimal("0.000001"))
