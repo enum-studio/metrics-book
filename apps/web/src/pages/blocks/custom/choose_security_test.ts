@@ -109,7 +109,7 @@ it("takes a drawing's choice only from a click and only one the block offers, an
       .toBe(true);
     expect(said).toEqual(
       expect.arrayContaining([
-        'drawn given: [{"split":"orders.country"},2,"1.8","1.8"]',
+        'drawn given: [{"split":"orders.country"},2,"1.9","1.9"]',
         "drawn load: A choice requires transient user activation on the page",
         "drawn fit: 2000",
       ]),

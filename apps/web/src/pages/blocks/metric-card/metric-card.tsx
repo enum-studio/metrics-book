@@ -40,7 +40,8 @@ export type CardMetric = Pick<
   | "who_may_see"
   | "where_it_sits"
   | "moves_with"
->;
+> &
+  Partial<Pick<Metric, "built_from" | "mentions">>;
 const capitalise = (text: string) =>
   text.replace(/^\p{Ll}/u, (initial) => initial.toUpperCase());
 const IMPORTANCE = { critical: 0, high: 1, medium: 2, low: 3 };
@@ -61,7 +62,7 @@ export function MetricCardContent({
   const [all, setAll] = useState(false);
   // A file has nothing to press, so it says how much of the list it shows.
   const file = useContext(PreviewIdentity) !== undefined;
-  const resolve = operands(tree, dataset);
+  const resolve = operands(tree, dataset, metric);
   const markdown = (text: string) => (
     <ReportMarkdown
       text={text}

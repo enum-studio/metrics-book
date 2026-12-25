@@ -30,6 +30,7 @@ import {
   type NameShown,
 } from "../drawn-marks";
 import { resolveMetricSource } from "./metric-figures";
+import { tipOf, tipRate, tipReader, type ShowTip } from "./tip";
 
 export { pageOpener };
 export type { DrawnChoices, Offered } from "../drawn-marks";
@@ -152,6 +153,68 @@ export const pressIn = (drawing: object) => ({
   },
 });
 
+/**
+ * Whether the reader is in this drawing now: the pointer is over it, the focus is
+ * in its frame, or a press or a Tab of theirs went in and nothing on the page has
+ * had one since. A script can take the focus, so this alone never opens anything
+ * that can be pressed. The hover box holds the reader to more (`tipReader`).
+ */
+function readerIn(drawing: object, frame: HTMLIFrameElement | undefined) {
+  if (frame?.isConnected !== true) return false;
+  if (entered === drawing || frame.matches(":hover")) return true;
+  const { activeElement, defaultView } = frame.ownerDocument;
+  const outer = defaultView?.frameElement;
+  return (
+    document.hasFocus() &&
+    activeElement === frame &&
+    (outer == null || outer.ownerDocument.activeElement === outer)
+  );
+}
+
+/**
+ * Tells a drawing's hover box where the reader's pointer is on the page around
+ * its frame, and of a Tab there. Only the browser's own events count.
+ */
+function hearReader(
+  frame: HTMLIFrameElement,
+  reader: ReturnType<typeof tipReader>,
+) {
+  const view = frame.ownerDocument.defaultView ?? window;
+  const own: (EventTarget | null)[] = [frame, view.frameElement];
+  const onPointer = (event: PointerEvent) => {
+    if (!event.isTrusted) return;
+    const { target } = event;
+    reader.pointer(
+      event,
+      happened(event, event.currentTarget as Window),
+      own.includes(target)
+        ? "drawing"
+        : target instanceof Element &&
+            target.closest("[data-drawing-tip]") !== null
+          ? "box"
+          : target !== null && "contentWindow" in target
+            ? "frame"
+            : "page",
+    );
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (event.isTrusted && event.key === "Tab")
+      reader.heard("Tab", happened(event, event.currentTarget as Window));
+  };
+  const pages = new Set([window, view]);
+  const types = ["pointerover", "pointermove", "pointerdown"] as const;
+  for (const page of pages) {
+    for (const type of types) page.addEventListener(type, onPointer, true);
+    page.addEventListener("keydown", onKey, true);
+  }
+  return () => {
+    for (const page of pages) {
+      for (const type of types) page.removeEventListener(type, onPointer, true);
+      page.removeEventListener("keydown", onKey, true);
+    }
+  };
+}
+
 /** What a screen reader hears on the stop before a drawing and the one after. */
 const STOP_WORDS = {
   into: "Drawing. Press Tab to use it with the keyboard.",
@@ -181,6 +244,11 @@ export function hearPresses(
   drawing: object,
   frame: HTMLIFrameElement,
   words: { into: string; back: string } = STOP_WORDS,
+  /**
+   * Hears each press that counted, by its key or kind of pointer, and Tab and
+   * Escape, which are no press and change nothing here.
+   */
+  told?: (what: string | undefined, at: number) => void,
 ) {
   const edges: { stop: HTMLElement; back: boolean }[] = [];
   const view = frame.ownerDocument.defaultView ?? window;
@@ -204,13 +272,18 @@ export function hearPresses(
     port = given;
     answers = second;
     port.onmessage = ({
-      data: [pointer, at],
-    }: MessageEvent<[pointer: boolean, at: number]>) => {
+      data: [pointer, at, what],
+    }: MessageEvent<[pointer: boolean, at: number, what?: string]>) => {
       second.postMessage(true);
+      if (what === "Tab" || what === "Escape") {
+        told?.(what, at);
+        return;
+      }
       if (at < moved) return;
       moved = at;
       if (pointer) entered = drawing;
       latest = entered === drawing ? { drawing, used: false } : undefined;
+      if (latest !== undefined) told?.(what, at);
       leaveStops();
     };
   };
@@ -330,18 +403,20 @@ export const HEARD_PRESSES = `      // The reader's presses in this frame, told 
         answers.port1.onmessage = () => { told.shift()?.(); };
         // What the browser counts as a gesture: a mouse pressed, a finger or
         // pen lifted without scrolling, or a key. Tab only passes through, as
-        // does the Shift held with it. The host is told which of the two it was,
-        // as a key counts only from a reader who is in the drawing, and when it
-        // was (happened): a script can hold this frame up until the reader is
-        // elsewhere. It is told before anything the script may have replaced runs.
+        // does the Shift held with it, and Escape is none: the host hears Tab and
+        // Escape for the hover box alone. It is told which of the two it was, as a
+        // key counts only from a reader who is in the drawing, when it was
+        // (happened), as a script can hold this frame up until the reader is
+        // elsewhere, and which key or kind of pointer. It is told before anything
+        // the script may have replaced runs.
         const on = (type, counts) => context.window.addEventListener(type, event => {
           if (event.isTrusted !== true || !counts(event)) return;
-          tell([type !== "keydown", now() - (since() - stamp(event))]);
+          tell([type !== "keydown", now() - (since() - stamp(event)), type === "keydown" ? key(event) : pointer(event)]);
           heard = new Promise(resolve => { told.push(resolve); });
         }, true);
         on("pointerdown", event => pointer(event) === "mouse");
         on("pointerup", event => pointer(event) !== "mouse");
-        on("keydown", event => !repeat(event) && key(event) !== "Escape" && key(event) !== "Tab" && key(event) !== "Shift");
+        on("keydown", event => !repeat(event) && key(event) !== "Shift");
         context.window.parent.postMessage({type: "${PRESSES}"}, "*", [presses.port2, answers.port2]);
       }
 `;
@@ -485,6 +560,11 @@ export function blockPlugin(
      * (an export, a preview); absent, `mb.rows` answers false.
      */
     showRows?: (key: string, groups: RowsGroup[], days?: RowsDays) => boolean;
+    /**
+     * Shows the drawing's own hover box over the page, or closes it. Absent
+     * where a page cannot, `mb.tip` answers false.
+     */
+    showTip?: ShowTip;
   } = {},
 ): Plugin {
   const { records = [], offered = [], csv } = reads;
@@ -500,6 +580,7 @@ export function blockPlugin(
     change,
     showName,
     showRows,
+    showTip,
     nameBus,
   } = drawn;
   // What the drawing is told of now: a newer answer may carry newer figures.
@@ -529,6 +610,12 @@ export function blockPlugin(
     metrics: figures?.metrics ?? {},
   }).replaceAll("<", "\\u003c");
   const arrived = pastArrival();
+  let frame: HTMLIFrameElement | undefined;
+  const reader = tipReader(() => {
+    showTip?.(null, inside);
+  });
+  const inside = () => reader.in() && readerIn(drawing, frame);
+  const mayTip = tipRate();
   return {
     name: "block",
     version: "1.0.0",
@@ -540,7 +627,15 @@ export function blockPlugin(
         interactive: (value: unknown) => (value === true ? true : undefined),
       },
       mount(context) {
-        const { stops, deaf } = hearPresses(drawing, context.frame);
+        frame = context.frame;
+        const { stops, deaf } = hearPresses(
+          drawing,
+          context.frame,
+          STOP_WORDS,
+          reader.heard,
+        );
+        const unheard =
+          showTip === undefined ? undefined : hearReader(context.frame, reader);
         // Not in a file, which nobody Tabs through, nor beside a script that
         // has not said it listens, which stands as it did before it could.
         let listening = false;
@@ -592,6 +687,7 @@ export function blockPlugin(
           if (nameBus !== undefined) nameBus.closed = undefined;
           detach?.();
           deaf();
+          unheard?.();
         };
       },
       calls: {
@@ -763,6 +859,23 @@ export function blockPlugin(
             return opened;
           },
         },
+        // A hover box over the page, which this frame's edge would cut. Its words
+        // are the script's, so it is text and a colour in the page's own tooltip,
+        // with nothing to press (tip.ts), and only while the reader is in here.
+        tip: {
+          frame: true,
+          handler: (request: unknown) => {
+            if (!record(request)) throw forbidden("A tip is { title, rows }");
+            if (request.content === null) {
+              showTip?.(null, inside);
+              return true;
+            }
+            if (!mayTip()) return false;
+            const tip = tipOf(request);
+            if (typeof tip === "string") throw forbidden(tip);
+            return showTip?.(tip, inside, reader.pointing()) ?? false;
+          },
+        },
         fit: {
           frame: true,
           handler: (request: unknown) => {
@@ -884,11 +997,32 @@ ${HEARD_PRESSES}      const choose = async (name, value) => { await heard; retur
           if (done !== true && key !== null && shown?.element === element) shown = undefined;
         } catch { if (key !== null && shown?.element === element) shown = undefined; }
       };
+      // A hover box the page draws over everything, so this frame's edge does not
+      // cut it. A pointer moves more often than a screen draws, so one message a
+      // frame goes to the host, with the latest box asked for; the calls made
+      // meanwhile share its answer: true when it shows, or when the latest call
+      // closed it. A script that waits for the answer hears a refusal, and one that
+      // does not has not failed.
+      let tipNext;
+      let tipping;
+      const tip = (content, at) => {
+        tipNext = content === null || content === undefined ? { content: null } : { content, at };
+        tipping ??= (async () => {
+          await new Promise(resolve => { setTimeout(resolve, 16); });
+          await heard;
+          const asked = tipNext;
+          tipping = undefined;
+          return context.call("block.tip", asked);
+        })();
+        tipping.catch(() => { /* the script's to hear */ });
+        return tipping;
+      };
+      const hideTip = () => { if (tipNext !== undefined && tipNext.content !== null) tip(null); };
       const hideName = () => { clearTimeout(resting); if (shown === undefined) return; shown = undefined; say(null); };
       const showName = (key, element, state) => { clearTimeout(resting); shown = { element, state }; say(key, element, state); };
       doc.addEventListener("pointerdown", event => { if (shown !== undefined && !(event.target instanceof context.window.Node && shown.element.contains(event.target))) hideName(); }, true);
-      doc.addEventListener("keydown", event => { if (event.key === "Escape") hideName(); }, true);
-      context.window.addEventListener("scroll", hideName, true);
+      doc.addEventListener("keydown", event => { if (event.key === "Escape") { hideName(); hideTip(); } }, true);
+      context.window.addEventListener("scroll", () => { hideName(); hideTip(); }, true);
       context.window.addEventListener("resize", hideName);
       // The host closed its card: the focus goes back to the name it opened from.
       context.on("nameclosed", info => {
@@ -976,9 +1110,10 @@ ${HEARD_PRESSES}      const choose = async (name, value) => { await heard; retur
         if (update.filters !== undefined) block.filters = update.filters;
         if (update.inputs !== undefined) block.inputs = update.inputs;
         hideName();
+        hideTip();
         for (const draw of [...listeners]) void run(draw);
       });
-      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, csv, choose, fit, onData, format, meaning, metric, change, metricName, rows, contract: data.contract });
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, csv, choose, fit, onData, format, meaning, metric, change, metricName, rows, tip, contract: data.contract });
       context.provide(block);
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;

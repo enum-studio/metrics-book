@@ -135,3 +135,46 @@ button:has(> .explained) {
   margin-block-start: var(--space-2);
   font-weight: 600;
 }
+
+/* A drawing's hover box (blocks/custom/drawing-tip.tsx): nothing to press. A
+   mouse over the drawing passes through it. A finger's tap on it stops there and
+   closes it, so it never reaches a control the box covers. */
+[data-drawing-tip] {
+  pointer-events: auto;
+  user-select: none;
+}
+
+[data-drawing-tip="through"] {
+  pointer-events: none;
+}
+
+.drawing-tip-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.drawing-tip-swatch {
+  flex: none;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: var(--radius-mark);
+}
+
+.drawing-tip-name {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.drawing-tip-value {
+  flex: none;
+  max-inline-size: 60%;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  [data-drawing-tip] {
+    display: none;
+  }
+}

@@ -396,6 +396,60 @@ it("makes hidden and missing metrics indistinguishable", async () => {
   expect(document.body.textContent).not.toContain("net_sales");
 });
 
+it("names a metric AML hides by its label, without a link", async () => {
+  const [anchor] = metric.built_from.anchors;
+  if (anchor === undefined) throw new Error("The fixture has no anchor");
+  await show({
+    ...metric,
+    definition: "Before [[write_offs]], [[orders]] and [[secret_margin]].",
+    aql: "safe_divide(write_offs, 2)",
+    mentions: {
+      anchors: [
+        {
+          ...anchor,
+          id: "metric:shop.write_offs",
+          name: "write_offs",
+          label: "Written off",
+        },
+      ],
+      truncated: false,
+    },
+  });
+  const text = document.body.textContent;
+  expect(text).toContain("Before Written off, Orders and Secret margin.");
+  expect(text).not.toContain("[[");
+  expect(
+    document.querySelector('[data-formula="typeset"]')?.textContent,
+  ).toContain("Written off");
+  expect(document.querySelector('a[href*="write_offs"]')).toBeNull();
+});
+
+it("never links another dataset's metric for a hidden one of its own", () => {
+  const elsewhere = {
+    dataset: "stock",
+    name: "write_offs",
+    label: "Stock written off",
+    tier: null,
+  };
+  const tree: Tree = {
+    ...catalog,
+    domains: [...catalog.domains, { name: "stock", metrics: [elsewhere] }],
+  };
+  const [anchor] = metric.built_from.anchors;
+  if (anchor === undefined) throw new Error("The fixture has no anchor");
+  const own = {
+    ...anchor,
+    id: "metric:shop.write_offs",
+    name: "write_offs",
+    label: "Written off",
+  };
+  const named = { mentions: { anchors: [own], truncated: false } };
+  expect(operands(tree, "shop", named)("write_offs")).toEqual({
+    label: "Written off",
+  });
+  expect(operands(tree, "shop")("write_offs")?.target?.dataset).toBe("stock");
+});
+
 it("keeps library operands separate from project keys", () => {
   const library = {
     dataset: "template:shop@1/dataset:shop",

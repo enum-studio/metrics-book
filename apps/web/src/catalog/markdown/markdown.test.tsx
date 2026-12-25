@@ -28,13 +28,16 @@ afterEach(() => {
   act(() => root?.unmount());
   document.body.replaceChildren();
 });
-async function show(text: string, name?: string) {
+async function show(
+  text: string,
+  name?: string | ((key: string) => string | undefined),
+) {
   const routeTree = createRootRoute({
     component: () => (
       <Markdown
         text={text}
         lookup={lookup}
-        label={name === undefined ? undefined : () => name}
+        label={typeof name === "string" ? () => name : name}
       />
     ),
   });
@@ -138,6 +141,19 @@ it("uses a metric label for wiki links", async () => {
     await router.load();
   });
   expect(document.querySelector("a")?.textContent).toBe("Stock value");
+});
+it("reads a name without a page as plain words, never with its brackets", async () => {
+  // Nobody tells this reader what `secret_margin` is, as nobody knows `no_such`.
+  await show(
+    "[[stock_value]], [[write_offs]], [[no_such]], [[shop.secret_margin]] and [[secret_margin]].\n\n[secret_margin]: https://outside.example",
+    (key) => ({ stock_value: "Stock value", write_offs: "Written off" })[key],
+  );
+  expect(document.body.textContent).toBe(
+    "Stock value, Written off, No such, Secret margin and Secret margin.",
+  );
+  expect(
+    [...document.querySelectorAll("a")].map((link) => link.textContent),
+  ).toEqual(["Stock value"]);
 });
 it("marks a list item that is only one link, and no item with text around it", async () => {
   await show(
