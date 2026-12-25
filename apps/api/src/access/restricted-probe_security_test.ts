@@ -132,8 +132,46 @@ describe("the start-up probe of a restricted domain", () => {
       authorize: () => Promise.reject(new AuthorizerUnavailable()),
     };
 
-    await expect(assertRestrictedClosed(down, null)).rejects.toBeInstanceOf(
-      AuthorizerUnavailable,
-    );
+    await expect(
+      assertRestrictedClosed(down, null, 1_200),
+    ).rejects.toBeInstanceOf(AuthorizerUnavailable);
+  });
+
+  it("asks a Cerbos that cannot decide yet again, and holds it to its answer", async () => {
+    const late = (answer: boolean) => {
+      let asked = 0;
+      const authorizer: Authorizer = {
+        hasAdminPermission: () => Promise.resolve(false),
+        authorize: () => {
+          asked += 1;
+          return asked < 3
+            ? Promise.reject(new AuthorizerUnavailable())
+            : Promise.resolve([answer]);
+        },
+      };
+      return { authorizer, asked: () => asked };
+    };
+    const denies = late(false);
+    const allows = late(true);
+
+    await expect(
+      assertRestrictedClosed(denies.authorizer, null),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertRestrictedClosed(allows.authorizer, null),
+    ).rejects.toBeInstanceOf(PoliciesOutdated);
+    expect([denies.asked(), allows.asked()]).toEqual([3, 3]);
+  });
+
+  it("stops at once on an error that is not Cerbos failing to decide", async () => {
+    const authorize = vi.fn(() => Promise.reject(new Error("a fault")));
+
+    await expect(
+      assertRestrictedClosed(
+        { hasAdminPermission: () => Promise.resolve(false), authorize },
+        null,
+      ),
+    ).rejects.toThrow("a fault");
+    expect(authorize).toHaveBeenCalledTimes(1);
   });
 });
