@@ -51,7 +51,7 @@ export const NOT_FOUND_REFUSALS: Record<
   },
   ask_question_not_found: {
     message: "No Ask AI question of yours with that id can be rated.",
-    field: "id",
+    field: "answer_id",
     suggestion: "Use the id of an answer you got from Ask AI.",
   },
   question_not_found: {
