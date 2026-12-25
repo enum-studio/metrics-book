@@ -51,6 +51,25 @@ def test_adjacent_blocks_count_together_and_the_ninth_tiles_block_is_named() -> 
     assert check_page(page(tiles(4), tiles(4)), "pages/a.yml") == []
 
 
+@pytest.mark.parametrize("starts", ["title: More", "hint: How", "class: headline"])
+def test_a_block_with_a_heading_or_a_class_starts_a_row(starts: str) -> None:
+    own = tiles(4, f"          {starts}\n")
+    assert check_page(page(tiles(5), own), "pages/a.yml") == []
+
+
+def test_no_block_joins_a_row_with_a_class_of_its_own() -> None:
+    own = tiles(5, "          class: headline\n")
+    assert check_page(page(own, tiles(4)), "pages/a.yml") == []
+    # The two after it share a row again.
+    [finding] = check_page(page(own, tiles(5), tiles(4)), "pages/a.yml")
+    assert "sections[0].blocks[2]" in finding.refusal.field
+
+
+def test_tiles_two_thirds_wide_join_no_row() -> None:
+    narrow = tiles(4, "          width: two_thirds\n")
+    assert check_page(page(tiles(5), narrow), "pages/a.yml") == []
+
+
 def test_a_section_title_splits_the_row() -> None:
     two_sections = page(tiles(5)) + "  - title: More\n    blocks:\n" + tiles(4)
 

@@ -9,7 +9,7 @@ from typing import Any
 import yaml
 
 from metrics_book.agent_evals.harness import same_metrics, task_verdict
-from metrics_book.checks.cerbos import _actions
+from metrics_book.checks.cerbos import report_actions
 from metrics_book.dataset_catalog import dataset_catalog
 
 
@@ -97,14 +97,14 @@ def check(
         report = json.loads(baseline.stdout)
         if baseline.returncode not in (0, 4) or any(
             a["details"]["result"] not in ("RESULT_PASSED", "RESULT_FAILED")
-            for _, _, _, _, a in _actions(report)
+            for _, _, _, _, a in report_actions(report)
         ):
             raise RuntimeError("The seed policy test failed to execute")
         effects = {
             (p["name"], r["name"], a["name"]): a["details"]
             .get("failure", {})
             .get("actual", "EFFECT_DENY")
-            for _, _, p, r, a in _actions(report)
+            for _, _, p, r, a in report_actions(report)
         }
         for test in tests:
             subject = test["input"]

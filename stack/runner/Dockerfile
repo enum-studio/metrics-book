@@ -124,6 +124,26 @@ COPY apps/cli/src apps/cli/src
 # The CLI's build hook adds the public documents and template library to its wheel.
 COPY apps/api/openapi.json apps/api/
 COPY apps/docs/src/content/docs/changelog.md apps/docs/src/content/docs/
+# The starter mb apps new copies, file by file as assets/public_documents.py lists it.
+COPY examples/app-starter/.gitignore examples/app-starter/README.md \
+  examples/app-starter/package.json examples/app-starter/tsconfig.json \
+  examples/app-starter/
+COPY examples/app-starter/project/CODEOWNERS examples/app-starter/project/
+COPY examples/app-starter/project/actions/app_starter_receive_order.yml \
+  examples/app-starter/project/actions/app_starter_send_order.yml \
+  examples/app-starter/project/actions/
+COPY examples/app-starter/project/apps/app_starter.yml examples/app-starter/project/apps/
+COPY examples/app-starter/src/app.test.ts examples/app-starter/src/app.ts examples/app-starter/src/catalog.ts \
+  examples/app-starter/src/config.ts examples/app-starter/src/demo.ts examples/app-starter/src/dev.ts \
+  examples/app-starter/src/guests.ts examples/app-starter/src/index.html \
+  examples/app-starter/src/money.ts examples/app-starter/src/node.ts examples/app-starter/src/orders.ts \
+  examples/app-starter/src/page-checked.ts examples/app-starter/src/page-dom.ts \
+  examples/app-starter/src/page-draft.ts examples/app-starter/src/page-list.ts \
+  examples/app-starter/src/page-order.ts examples/app-starter/src/page.ts examples/app-starter/src/pretend-supplier.test.ts \
+  examples/app-starter/src/pretend-supplier.ts examples/app-starter/src/send.ts examples/app-starter/src/server.ts \
+  examples/app-starter/src/store.ts examples/app-starter/src/style.css examples/app-starter/src/supplier.test.ts \
+  examples/app-starter/src/supplier.ts \
+  examples/app-starter/src/
 COPY templates templates
 COPY stack/runner/src stack/runner/src
 # Local source and public documents can change while the shared uv cache is warm.
@@ -255,11 +275,21 @@ RUN groupadd --gid 1000 jobs \
   && groupadd --gid 1003 sync_worker \
   && useradd --uid 1003 --gid 1003 --no-create-home --home-dir /nonexistent \
     --shell /usr/sbin/nologin sync_worker \
-  && mkdir -p /data/build /data/marts /data/anfra_config /data/backups /project \
+  && groupadd --gid 1004 action_handler \
+  && useradd --uid 1004 --gid 1004 --no-create-home --home-dir /nonexistent \
+    --shell /usr/sbin/nologin action_handler \
+  && groupadd --gid 1005 action_sender \
+  && useradd --uid 1005 --gid 1005 --no-create-home --home-dir /nonexistent \
+    --shell /usr/sbin/nologin action_sender \
+  && groupadd --gid 1006 feed_reader \
+  && useradd --uid 1006 --gid 1006 --no-create-home --home-dir /nonexistent \
+    --shell /usr/sbin/nologin feed_reader \
+  && mkdir -p /data/build /data/marts /data/anfra_config /data/backups /data/kit-preview /project \
   && chown 1000:1000 /data/build && chown 1001:1000 /data/marts \
   && chmod 2770 /data/build && chmod 2750 /data/marts \
   && chown 1001:1000 /data/anfra_config && chmod 0750 /data/anfra_config \
   && chown 1001:1000 /data/backups && chmod 0700 /data/backups \
+  && chown 1001:1000 /data/kit-preview && chmod 0700 /data/kit-preview \
   && chmod o-w /var/tmp /run/lock
 COPY --from=postgres_tools /out/ /opt/postgres-tools/
 # Keep the newer Python base libraries. Fill only the missing dependencies.

@@ -63,6 +63,7 @@ export function budgetBatchFixture() {
     record_types: types,
   });
   const service = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     actions,
     recordTypes: types,

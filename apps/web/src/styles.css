@@ -1,7 +1,9 @@
 /* The design kit's layer sits between Tailwind's base and the app's
    components: the app's rules and Tailwind's utilities draw over the kit,
-   and the kit draws over the base. */
-@layer theme, base, kit, components, utilities;
+   and the kit draws over the base. The project's own styles.css is last
+   (/brand/project.css, which names the same order), over all but the rules
+   that stand in no layer: the page's structure and the filter chips' floor. */
+@layer theme, base, kit, components, utilities, tokens, project;
 @import "tailwindcss";
 /* The tokens sit in their own layer, after Tailwind's, so they still beat every
    Tailwind layer but lose to unlayered CSS: a project's /brand/look.css is
@@ -692,6 +694,64 @@
     border-bottom: 1px solid var(--mb-border);
   }
 
+  /* Rows that share a first cell (DataSpan): everything starts at the top, and
+     the last group's spanning cell draws no line under the table. */
+  .table tbody.data-span > tr > * {
+    vertical-align: top;
+  }
+
+  .table tbody.data-span:last-child > tr > :is(th, .data-actions) {
+    border-bottom: 0;
+  }
+
+  .table tbody.data-span > tr > .data-actions {
+    text-align: end;
+  }
+
+  /*
+   * Columns an app answers stand together in a tinted band (D17), its own line
+   * in a row over their headings. The heading cells are filled, so they cover
+   * what scrolls under them; the cells let their row's ground show through.
+   */
+  .table thead :is([data-mb-live="band"], [data-mb-live="cell"]) {
+    background: color-mix(
+      in srgb,
+      var(--mb-accent-soft) 38%,
+      var(--mb-surface)
+    );
+  }
+
+  .table tbody [data-mb-live="cell"] {
+    background: color-mix(in srgb, var(--mb-accent-soft) 38%, transparent);
+  }
+
+  .table [data-band-start],
+  .table [data-mb-live="band"] {
+    border-inline-start: 1px solid var(--mb-border);
+  }
+
+  .table thead .data-bands > * {
+    border-bottom: 0;
+    padding-bottom: 0;
+    text-align: start;
+    vertical-align: middle;
+  }
+
+  /* Over the columns under no band: the ground of the headings below it. */
+  .table thead .data-bands > td {
+    background: var(
+      --mb-table-head,
+      color-mix(in srgb, var(--mb-sunken) 65%, var(--mb-surface))
+    );
+  }
+
+  /* No width of its own, so what it says moves no column. */
+  .data-band {
+    width: 0;
+    min-width: 100%;
+    white-space: normal;
+  }
+
   /*
    * A list of records: a table where the list has room, and a card per row
    * where it has not. The width is the list's own, so a collapsed sidebar
@@ -732,8 +792,99 @@
       display: block;
     }
 
-    .data-table .table > thead {
+    .data-table .table > thead:not(:has(.data-bands)),
+    .data-table .table > thead > .data-bands ~ tr {
       @apply sr-only;
+    }
+
+    /* Over the cards, each app's line is a strip of its own. */
+    .data-table .table > thead:has(.data-bands) {
+      position: static;
+      display: block;
+      width: auto;
+      height: auto;
+      overflow: visible;
+      clip-path: none;
+      margin: 0;
+    }
+
+    .data-table .table > thead > .data-bands {
+      @apply mb-3 flex h-auto flex-col gap-2 p-0;
+    }
+
+    .data-table .table > thead > .data-bands > td {
+      display: none;
+    }
+
+    .data-table .table > thead > .data-bands > th {
+      @apply block rounded border border-solid border-border px-(--density-pad) py-2;
+    }
+
+    .data-table .table > thead > .data-bands .data-band {
+      width: auto;
+    }
+
+    /* The live values are a tinted part at the foot of each card. */
+    .data-table tr.data-row > .data-cell[data-mb-live] {
+      margin: -0.375rem calc(-1 * var(--density-pad)) 0;
+      padding: 0.1875rem var(--density-pad);
+      border: 0;
+      background: color-mix(in srgb, var(--mb-accent-soft) 38%, transparent);
+    }
+
+    .data-table tr.data-row > .data-cell[data-band-start] {
+      margin-top: 0.5rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--mb-border);
+    }
+
+    /* A second app's part follows the first with its rule alone, no gap. */
+    .data-table
+      tr.data-row
+      > .data-cell[data-mb-live]:has([data-live-cell]:not(:empty))
+      ~ .data-cell[data-band-start] {
+      margin-top: -0.375rem;
+    }
+
+    /* The last value the app said something of closes the card. */
+    .data-table
+      tr.data-row
+      > .data-cell[data-mb-live]:not(
+        :has(~ .data-cell [data-live-cell]:not(:empty), ~ .data-actions)
+      ) {
+      margin-bottom: calc(-1 * var(--density-pad));
+      padding-bottom: var(--density-pad);
+      border-bottom-right-radius: var(--mb-radius-card);
+      border-bottom-left-radius: var(--mb-radius-card);
+    }
+
+    /* An empty first value still opens the part: its rule and its room. */
+    .data-table
+      tr.data-row
+      > .data-cell[data-band-start]:has(
+        > .data-value > [data-live-cell]:empty
+      ):has(~ .data-cell [data-live-cell]:not(:empty)) {
+      display: block;
+      padding-block: 0.5625rem 0;
+    }
+
+    .data-table
+      tr.data-row
+      > .data-cell[data-band-start]:has(
+        > .data-value > [data-live-cell]:empty
+      )::before,
+    .data-table
+      tr.data-row
+      > .data-cell[data-band-start]
+      > .data-value:has(> [data-live-cell]:empty) {
+      display: none;
+    }
+
+    /* A value the app said nothing of takes no line, and no part of its own. */
+    .data-table
+      tr.data-row
+      > .data-cell:has(> .data-value > [data-live-cell]:empty) {
+      display: none;
     }
 
     .data-table thead .data-heading {
@@ -862,6 +1013,98 @@
     .data-table .row-detail {
       position: static;
       max-width: none;
+    }
+
+    /* Rows that share a first cell are one card: the cell its title, then each
+       line, with the headings above their values. */
+    .data-table .table tbody.data-span {
+      @apply mt-3 rounded border border-border bg-surface px-(--density-pad);
+    }
+
+    .data-table .table tbody.data-span:first-of-type {
+      @apply mt-0;
+    }
+
+    .data-table .table tbody.data-span > tr.data-row {
+      @apply m-0 grid grid-cols-2 gap-x-4 gap-y-2 rounded-none border-0 border-t border-solid border-border bg-transparent px-0 py-3;
+    }
+
+    .data-table .table tbody.data-span > tr.data-row:first-child {
+      @apply border-t-0;
+    }
+
+    .data-table .table tbody.data-span > tr.data-row > .data-title {
+      @apply mb-1 border-b border-solid border-border pb-3;
+    }
+
+    .data-table .table tbody.data-span > tr.data-row > .data-cell {
+      display: block;
+      grid-column: auto;
+    }
+
+    /* A line's name, and on a phone the first value under it, take a row. */
+    .data-table .table tbody.data-span > tr > .data-cell:not([data-label]),
+    .data-table
+      .table
+      tbody.data-span
+      > tr
+      > .data-cell:not([data-label])
+      + .data-cell {
+      grid-column: 1 / -1;
+    }
+
+    .data-table .table tbody.data-span > tr > .data-cell[data-label]::before {
+      display: block;
+    }
+
+    @container data-table (width >= 34rem) {
+      .data-table .table tbody.data-span > tr.data-row {
+        grid-template-columns: 1.4fr 1fr 1.2fr;
+      }
+
+      .data-table
+        .table
+        tbody.data-span
+        > tr
+        > .data-cell:not([data-label])
+        + .data-cell {
+        grid-column: auto;
+      }
+    }
+
+    /* A name and one value: the value right under the name, at any width. */
+    .data-table .table tbody.data-span.data-pairs > tr.data-row {
+      @apply grid-cols-1 gap-y-0.5;
+    }
+
+    .data-table
+      .table
+      tbody.data-span.data-pairs
+      > tr.data-row
+      > .data-cell.data-cell {
+      grid-column: 1;
+    }
+
+    /* What is done with all the lines stands beside the title. */
+    .data-table
+      .table
+      tbody.data-span
+      > tr.data-row
+      > :is(.data-title, .data-actions) {
+      grid-row: 1;
+    }
+
+    .data-table .table tbody.data-span > tr.data-row > .data-actions {
+      @apply m-0 self-start justify-self-end;
+    }
+
+    .data-table
+      .table
+      tbody.data-span
+      > tr.data-row:has(> .data-actions)
+      > .data-title {
+      /* As tall as the button on a touch screen, over the line under it. */
+      @apply mb-2.5 min-h-14 pe-24;
     }
 
     .data-table tbody th.table-group {

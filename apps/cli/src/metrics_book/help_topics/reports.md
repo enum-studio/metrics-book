@@ -116,7 +116,8 @@ apps:
 ```
 
 `links:` lists up to eight more entity pages. `mb check` refuses an action the
-project does not declare (`report.unknown_action`), a record type that does not
+project does not declare (`report.unknown_action`), one on an app's operation, which a
+page's table offers and a report cannot (`pages.app_action`), a record type that does not
 exist or holds targets (`report.unknown_record_type`) and a page that is not an entity
 page (`report.unknown_page`).
 
@@ -127,9 +128,20 @@ page (`report.unknown_page`).
   `innerHTML`.
 
 - Before it saves, the app shows the person a confirm dialog for every hide,
-  every action that calls a connection and every action with `confirm: true`.
+  every action that calls a connection or runs a handler, and every action with
+  `confirm: true`. One dialog says it all: what the row is called, the values,
+  what else goes with it, and that a delete deletes. The call waits while the app
+  asks the server about it first. The person is asked a second time only where the
+  row changed before they pressed. Where they may not do it on that row, the dialog
+  says so and has nothing to confirm.
   The script gets an error when they cancel. Set `confirm: true` on an action
   whose mistake costs something.
+- A call of an action on a connection, a handler or an app is one press, which the
+  server sends once. After a call whose answer was lost, the same call again,
+  before the page is reloaded, answers with the first send.
+- A write to a record has no press. The same call again writes a second record
+  or version, so after a lost answer look at the row before you send it again.
+- An action that starts from nothing takes `mb.action(name, {fields})`.
 - One save runs per click. A save or a link at load is refused. A save, and in
   an app a link, is also refused in the first five seconds after the click that
   brought the person there.

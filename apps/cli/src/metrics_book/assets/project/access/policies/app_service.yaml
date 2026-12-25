@@ -1,0 +1,24 @@
+# What an app's own backend may ask Metrics Book: set the work that waits for
+# people, list who holds a permission in the app, and read the numbers its file
+# declares. Only the service account that apps/<name>.yml names may, for that
+# app alone. A role gives nobody this, admin included. An app that names no
+# account, or whose account is not text, is served to no one.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: app_service
+  version: default
+  rules:
+    - actions: [set_work, list_people, read]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: >-
+                  has(P.attr.principal_kind)
+                  && P.attr.principal_kind == "service_account"
+              - expr: has(R.attr.service_account)
+              - expr: type(R.attr.service_account) == string
+              - expr: size(R.attr.service_account) > 0
+              - expr: R.attr.service_account == P.id

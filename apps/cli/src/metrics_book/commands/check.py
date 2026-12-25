@@ -221,7 +221,8 @@ def command(
     protected_base: Annotated[
         str | None,
         typer.Option(
-            help="Protected sync review base; defaults to origin's default branch."
+            help="Protected review base of syncs and new app folders; defaults to "
+            "origin's default branch."
         ),
     ] = None,
     jobs: Annotated[
@@ -760,7 +761,7 @@ def command(
             replace(
                 item, argv=with_option(item.argv, "--protected-base", protected_base)
             )
-            if item.name == "sync_definitions"
+            if item.name in ("sync_definitions", "app_files")
             else item
             for item in planned
         ]

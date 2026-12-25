@@ -33,6 +33,7 @@ import {
 } from "./database-errors.js";
 import { devSignIn } from "./dev-sign-in.js";
 import {
+  DEVICE_COOKIE,
   PASSWORD_SET_PATH,
   PASSWORD_SIGN_IN_PATH,
   passwordSignIn,
@@ -50,6 +51,8 @@ import {
   oauthPlugins,
   oauthResources,
 } from "./oauth.js";
+import { appToken } from "./app-token.js";
+import { guestAddressKey, guestKey } from "./guest.js";
 import { appRevocation } from "./app-revocation.js";
 import { approvalAudit } from "./approval-audit.js";
 import { afterSessionDelete } from "./session-audit.js";
@@ -59,6 +62,10 @@ export type AuthDeps = {
   authorizer: Authorizer;
   adminActions?: () => readonly string[];
   anonymous?: AnonymousAccess | null;
+  /** The apps an anonymous visitor may open as a guest (services/apps.ts, guestAppsOf). */
+  guestApps?: ReadonlySet<string>;
+  /** The actions a guest may send (services/apps.ts, guestActionsOf). */
+  guestActions?: ReadonlySet<string>;
   anonymousDiskPath?: string;
   anonymousReadBudget?: Pick<
     typeof ANONYMOUS_LIMITS,
@@ -105,16 +112,22 @@ export type AuthDeps = {
 };
 
 /**
- * The cookie prefix for a plain-http base URL: Better Auth's default with the
- * port in it. A browser scopes cookies by host, not port, so two stacks on
- * `localhost` would overwrite each other's `better-auth.session_token` and
- * sign each other out. Over https the prefix is not set: production keeps
- * `__Secure-better-auth.session_token`.
+ * The prefix of every cookie's name. Over https it is `__Host-`: a browser
+ * takes such a cookie only from this very host, Secure, for the path / and
+ * with no Domain, so an app on a sibling host cannot plant one. Over plain
+ * http, on loopback alone, a browser refuses that prefix, and the port stands
+ * in the name instead: a browser scopes cookies by host, not port, so two
+ * stacks on `localhost` would overwrite each other's
+ * `better-auth.session_token` and sign each other out.
  */
 export function cookiePrefixFor(baseUrl: URL): string {
-  const port = baseUrl.port || (baseUrl.protocol === "https:" ? "443" : "80");
-  return `better-auth-${port}`;
+  return baseUrl.protocol === "https:"
+    ? "__Host-better-auth"
+    : `better-auth-${baseUrl.port || "80"}`;
 }
+
+/** What each cookie's name began with over https before `__Host-`; no longer read, and cleared (http/old-cookies.ts). */
+export const OLD_COOKIE_PREFIX = "__Secure-better-auth.";
 
 /**
  * Better Auth, mounted by app.ts on /api/auth/*, the prefix public-paths.ts
@@ -309,8 +322,17 @@ export function createAuth(deps: AuthDeps) {
       database: { defaultFindManyLimit: 10_000 },
       // Stated rather than left to Better Auth's defaults, which follow
       // NODE_ENV: under test it skips the origin check unless told otherwise.
-      useSecureCookies: secure,
-      ...(secure ? {} : { cookiePrefix: cookiePrefixFor(deps.baseUrl) }),
+      // Better Auth writes one prefix alone, `__Secure-`, so it is told to
+      // write none: cookiePrefixFor's holds __Host-, and Secure is set below.
+      useSecureCookies: false,
+      cookiePrefix: cookiePrefixFor(deps.baseUrl),
+      // The known device's cookie is for /sign-in alone, which `__Host-`
+      // cannot be; password.ts reads every value a sibling host could plant.
+      ...(secure && {
+        cookies: {
+          [DEVICE_COOKIE]: { name: `${OLD_COOKIE_PREFIX}${DEVICE_COOKIE}` },
+        },
+      }),
       defaultCookieAttributes: { secure, httpOnly: true, sameSite: "lax" },
       disableOriginCheck: false,
       // With no proxy named, no forwarded header is believed, so a client
@@ -400,6 +422,8 @@ export function createAuth(deps: AuthDeps) {
           audit: deps.audit,
         }),
       }),
+      // Signs what an app with its own backend is told of a person.
+      appToken(deps.baseUrl),
       // A declared app ends its own grant (RFC 7009); no other client does here.
       appRevocation({
         pool: deps.deadlinePool,
@@ -420,6 +444,11 @@ export function createAuth(deps: AuthDeps) {
     password: deps.providers.password === true,
     anonymous: deps.anonymous ?? null,
     anonymousLimits,
+    // None where anonymous access is off, whatever the apps' files say.
+    guestApps: (deps.anonymous && deps.guestApps) || new Set<string>(),
+    guestActions: (deps.anonymous && deps.guestActions) || new Set<string>(),
+    guestKey: guestKey(deps.secret),
+    guestAddressKey: guestAddressKey(deps.secret),
     logger: deps.logger,
     access: deps.access,
     baseUrl: deps.baseUrl,
@@ -617,7 +646,7 @@ async function grantTypeOf(request: Request): Promise<unknown> {
 
 export type Auth = ReturnType<typeof createAuth>;
 
-/** The session cookie's name exactly as Better Auth sets it, __Secure- prefix included on https. */
+/** The session cookie's name exactly as Better Auth sets it, `__Host-` included on https. */
 export function sessionCookieName(auth: Auth): string {
   return getCookies(auth.options).sessionToken.name;
 }

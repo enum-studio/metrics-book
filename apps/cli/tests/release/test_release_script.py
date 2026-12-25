@@ -20,6 +20,7 @@ SOURCES = (
     "apps/cli/src/metrics_book/__init__.py",
     "stack/runner/pyproject.toml",
     "apps/api/package.json",
+    "packages/app/package.json",
     "packages/client/package.json",
     "packages/tokens/package.json",
     "examples/ecommerce/stack.yml",
@@ -246,8 +247,11 @@ def test_tag_rules(tmp_path, previous, old, ancestor, version, migration, code):
         None,
     ) in runner.calls
     if previous and ancestor:
-        git_calls = [call for call in runner.calls if call[0][0] == "git"]
-        assert git_calls[-2][0][-1] == "HEAD^"
+        # The last release is looked for before this commit, then read.
+        asked = [argv[-1] for argv, _, _ in runner.calls if argv[0] == "git"]
+        assert asked.count("HEAD^") == 1
+        reads = [at for at, last in enumerate(asked) if last.startswith(previous)]
+        assert reads and asked.index("HEAD^") < min(reads)
     assert all("pytest" not in argv for argv, _, _ in runner.calls)
 
 
@@ -644,3 +648,72 @@ def test_the_current_format_has_a_migration_check_tag_can_find():
         assert f"from_format={migration.from_format}" in text
     if FORMAT > 1:
         assert f"from_format={FORMAT - 1}" in text
+
+
+class PromiseRunner(RecordingRunner):
+    """The last release with this promise.yml, or without one."""
+
+    def __init__(self, promise: str | None):
+        super().__init__(previous="v0.9.0")
+        self.promise = promise
+
+    def __call__(self, argv, cwd, *, env=None, stream=False):
+        if argv[1] == "ls-tree":
+            return release.PROMISE_FILE if self.promise is not None else ""
+        if argv[1] == "show" and argv[2].endswith(release.PROMISE_FILE):
+            return self.promise
+        return super().__call__(argv, cwd, env=env, stream=stream)
+
+
+OLD_PROMISE = """\
+classes: [mb-card]
+modifiers: [primary]
+trend: [area]
+attributes: [data-status]
+tokens: ["--mb-ink"]
+tokens_when_chosen: ["--mb-table-row"]
+"""
+
+
+@pytest.mark.parametrize(
+    "old,new,version,gone",
+    [
+        (None, "classes: []\n", "0.9.1", []),
+        (OLD_PROMISE, OLD_PROMISE, "0.9.1", []),
+        # Added names, a class that moves between lists and a chosen token that
+        # is now always there break nothing.
+        (
+            OLD_PROMISE,
+            "classes: [mb-card, primary, mb-new]\ntrend: [area]\n"
+            "attributes: [data-status]\n"
+            'tokens: ["--mb-ink", "--mb-table-row"]\n',
+            "0.9.1",
+            [],
+        ),
+        (
+            OLD_PROMISE,
+            "classes: []\nmodifiers: [primary]\ntrend: [area]\n"
+            'tokens: []\ntokens_when_chosen: ["--mb-table-row", "--mb-ink"]\n',
+            "0.9.1",
+            ["--mb-ink", "data-status", "mb-card"],
+        ),
+        (OLD_PROMISE, None, "0.9.1", None),
+        (OLD_PROMISE, None, "0.10.0", []),
+        (OLD_PROMISE, "classes: []\n", "1.0.0", []),
+    ],
+)
+def test_a_promised_name_goes_only_with_a_breaking_version(
+    tmp_path, old, new, version, gone
+):
+    root = checkout(tmp_path, version)
+    write(root, release.CHANGELOG, f"## {version} (2026-11-03)\n\nNotes.\n")
+    if new is not None:
+        write(root, release.PROMISE_FILE, new)
+    if gone == []:
+        assert release.check_tag(root, f"v{version}", run=PromiseRunner(old))["ok"]
+        return
+    with pytest.raises(release.RefusedError) as refused:
+        release.check_tag(root, f"v{version}", run=PromiseRunner(old))
+    assert refused.value.result["code"] == release.PROMISE_NEEDS_MAJOR
+    if gone is not None:
+        assert refused.value.result["value"] == gone

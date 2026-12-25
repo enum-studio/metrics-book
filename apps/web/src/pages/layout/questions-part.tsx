@@ -6,13 +6,22 @@ export function QuestionsPart({
   guide,
   path,
   label,
+  className,
 }: {
   guide: boolean;
   path: string;
   label: string;
+  /** The questions part's own class in the layout. */
+  className?: string | undefined;
 }) {
   return (
-    <div {...movable} className={guide ? "guide-reading mt-12" : "mt-8"}>
+    <div
+      {...movable}
+      data-mb-part="questions"
+      className={[guide ? "guide-reading mt-12" : "mt-8", className]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <div className={guide ? "guide-main" : "contents"}>
         <QuestionsSection kind="page" target={path} label={label} />
       </div>

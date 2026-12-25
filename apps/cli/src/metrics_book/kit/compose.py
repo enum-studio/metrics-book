@@ -4,9 +4,11 @@ refuses.
 
 kit.compose.kpi_row reads a dashboard page file and counts tiles as the SPA does
 (sectionRows in apps/web/src/pages/content.tsx): adjacent full-width kpi_tiles
-blocks of one section with no `draw` share one row. kit.compose.glow and
-kit.compose.primary read a report or a custom block script, and kit.compose.glow
-also adds up the glows of every block a page draws, each time it is drawn.
+blocks of one section with no `draw` share one row, and one with a `title`, a
+`hint` or a `class` starts a row; a `class` shares its row with none.
+kit.compose.glow and kit.compose.primary read a report or a custom block script,
+and kit.compose.glow also adds up the glows of every block a page draws, each time
+it is drawn.
 """
 
 import re
@@ -23,7 +25,7 @@ from metrics_book.palettes import Finding
 
 # One row of KPI tiles holds at most this many; the SPA's grid is eight wide.
 MAX_TILES = 8
-WIDTHS = ("full", "half", "third")
+WIDTHS = ("full", "half", "third", "two_thirds")
 SCRIPT_BODY = re.compile(r"<script\b[^<>]*>(.*?)(?:</script\s*>|\Z)", re.I | re.S)
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
 # A string literal of a script, or a comment to skip, in source order so a `//`
@@ -101,6 +103,17 @@ def _uses(text: str, *, report: bool) -> list[tuple[int, set[str]]]:
     return list(_classes(text) if report else _literals(text, 1))
 
 
+def class_tokens(script: str) -> list[tuple[int, str]]:
+    """Each word a script puts on an element as a class, with its line: the words
+    of its string literals and of the class attributes in its markup."""
+    found = [(line, token) for line, tokens in _literals(script, 1) for token in tokens]
+    for attribute in MARKUP_CLASS.finditer(script):
+        line = script.count("\n", 0, attribute.start()) + 1
+        value = next((part for part in attribute.groups() if part is not None), "")
+        found += [(line, token) for token in value.split()]
+    return found
+
+
 def check_script(text: str, name: str, *, report: bool) -> list[Finding]:
     """kit.compose.glow and kit.compose.primary in one report or custom block."""
     uses = _uses(text, report=report)
@@ -173,6 +186,8 @@ def _rows(root: yaml.nodes.Node | None, name: str) -> list[Finding]:
     ):
         blocks = _get(section, "blocks")
         rows: list[list[tuple[int, yaml.nodes.Node, int]]] = []
+        # The last row takes the next block's tiles.
+        shared = False
         for b, block in enumerate(blocks.value if isinstance(blocks, SEQUENCE) else []):
             for key, inputs in block.value if isinstance(block, MAPPING) else []:
                 if key.value in MEMBER_BLOCKS:
@@ -180,12 +195,15 @@ def _rows(root: yaml.nodes.Node | None, name: str) -> list[Finding]:
                     # and the tiles on either side merge.
                     continue
                 tiles = _tiles(inputs) if key.value == "kpi_tiles" else 0
-                # A block with a title starts a row of its own.
-                titled = _get(inputs, "title") is not None
-                if tiles and not titled and rows and rows[-1][-1][2]:
+                classed = _get(inputs, "class") is not None
+                starts = classed or any(
+                    _get(inputs, name) is not None for name in ("title", "hint")
+                )
+                if tiles and shared and not starts:
                     rows[-1].append((b, key, tiles))
                 else:
                     rows.append([(b, key, tiles)])
+                    shared = tiles > 0 and not classed
         for row in rows:
             total = sum(tiles for _, _, tiles in row)
             if total <= MAX_TILES:

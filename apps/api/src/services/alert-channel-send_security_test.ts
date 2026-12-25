@@ -172,6 +172,7 @@ async function identity(roles: string[]): Promise<Principal> {
     attributes: {},
     via: "browser",
     client_id: null,
+    connection: { kind: "session", id: session.session.id },
   };
 }
 

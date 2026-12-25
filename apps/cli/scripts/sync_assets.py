@@ -80,6 +80,9 @@ PROJECT_CLAUDE_LAUNCH = ASSETS / "project/claude_launch.json"
 PROJECT_WIDE_ASK = [
     "Bash(python* -m metrics_book *secrets *)",
     "Bash(uv run python* -m metrics_book *secrets *)",
+    # It runs a project's handler on this computer, without a server's wall.
+    "Bash(*mb *actions test*)",
+    "Bash(*metrics_book *actions test*)",
 ]
 PROJECT_ALLOW = ["Bash(mb *)"]
 
@@ -104,6 +107,16 @@ COPIED_FILES = (
     # The design kit's stylesheet and manifest, which mb fmt writes into reports.
     ("packages/kit/kit.css", ASSETS / "kit/kit.css"),
     ("packages/kit/components.yml", ASSETS / "kit/components.yml"),
+    # What mb apps preview holds an app's page to: the classes /brand/app.css
+    # promises, and the render's measuring script.
+    ("packages/kit/promise.yml", ASSETS / "kit/promise.yml"),
+    (
+        "stack/runner/src/metrics_book_runner/kit_measure.js",
+        ASSETS / "kit/kit_measure.js",
+    ),
+    # The navigation's settings and rules, which mb check and mb help parts read.
+    ("packages/parts/nav.yml", ASSETS / "parts/nav.yml"),
+    ("packages/parts/nav.schema.json", ASSETS / "parts/nav.schema.json"),
     # The core's page layouts, which mb build resolves into the page catalog.
     ("packages/layouts/standard.yml", ASSETS / "layouts/standard.yml"),
     ("packages/layouts/fill.yml", ASSETS / "layouts/fill.yml"),
@@ -399,7 +412,7 @@ def expected_assets() -> dict[Path, str]:
     # The kit preview judges what it draws in the project's own colours. They define
     # nothing a reviewer approves, so definition_paths.json leaves them out.
     definitions_ignore = (
-        "!shell.yml\nshell.yml/*\n"
+        "!shell.yml\nshell.yml/*\n!styles.css\nstyles.css/*\n"
         "!palettes\npalettes/**\n!palettes/*.yml\npalettes/*.yml/*\n"
     )
     for root, patterns in PATHS["jobs_definition_files"].items():

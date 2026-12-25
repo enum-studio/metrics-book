@@ -29,18 +29,41 @@ META_FILE = "_meta.yaml"
 ROOT_MARKERS = (STACK_FILE, MANIFEST)
 
 
+def _read_by_rules(access: Path, path: Path) -> bool:
+    """Whether a semantic rule reads this file of access/: a policy for goals, the
+    tags an action's result names, or what holds an action's own policy, its tests
+    and what it imports included."""
+    if path == access / "policy_tags.yml":
+        return (access.parent / "actions").is_dir()
+    policies = access / "policies"
+    own = policies / "actions"
+    if path.is_relative_to(own):
+        return True
+    if path.is_relative_to(policies) and (access.parent / "goals").is_dir():
+        return True
+    return own.is_dir() and any(
+        path.is_relative_to(access / folder) for folder in ("policies", "tests")
+    )
+
+
 def semantic_root_of(path: Path) -> Path | None:
     """The nearest semantic root at or above path, or beside the terms folder path
     is in, or None outside every one."""
-    if path.name in ("shell.yml", STACK_FILE) and any(
+    if path.name in ("shell.yml", "styles.css", STACK_FILE) and any(
         holds_file(path.parent, marker) for marker in ROOT_MARKERS
     ):
         return path.parent / SEMANTIC_FOLDER
     for directory in (path, *path.parents):
         if (
             directory.name == "access"
-            and path.is_relative_to(directory / "policies")
-            and (directory.parent / "goals").is_dir()
+            and _read_by_rules(directory, path)
+            and any(holds_file(directory.parent, marker) for marker in ROOT_MARKERS)
+        ):
+            return directory.parent / SEMANTIC_FOLDER
+        # An action with a handler needs a test, so the check asks for that too.
+        if (
+            directory.name == "tests"
+            and path.is_relative_to(directory / "actions")
             and any(holds_file(directory.parent, marker) for marker in ROOT_MARKERS)
         ):
             return directory.parent / SEMANTIC_FOLDER
@@ -48,8 +71,11 @@ def semantic_root_of(path: Path) -> Path | None:
             SEMANTIC_FOLDER,
             TERMS_FOLDER,
             "pages",
+            "layouts",
             "blocks",
+            "shell",
             "goals",
+            "handlers",
             *WRITE_FOLDERS,
         ) and any(holds_file(directory.parent, marker) for marker in ROOT_MARKERS):
             return directory.parent / SEMANTIC_FOLDER

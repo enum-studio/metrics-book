@@ -1,0 +1,11 @@
+- name: an order is refunded
+  operation: refund_order
+  secrets: { CONNECTION__SHOP__TOKEN: made-up-token }
+  time: 2026-01-01T09:00:00Z
+  send_id: send-1
+  entity_key: "1001"
+  expect:
+    request:
+      method: POST
+      url: https://shop.example.com/orders/1001/refunds
+      headers: { Authorization: "Bearer {CONNECTION__SHOP__TOKEN}" }

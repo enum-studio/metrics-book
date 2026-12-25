@@ -1,0 +1,16 @@
+/* A table that an action gave back scrolls in its own frame, both ways, so its
+   headings and its first column stay in view inside the panel. */
+.action-answer .data-matrix > .table-frame {
+  max-block-size: max(18rem, calc(100dvh - var(--space-8) * 7));
+  overflow: auto;
+}
+
+.action-answer .data-matrix thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.action-answer .data-matrix thead tr > :first-child {
+  z-index: 3;
+}

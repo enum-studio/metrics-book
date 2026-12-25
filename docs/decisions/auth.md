@@ -23,7 +23,10 @@ and 49-62 ms warm, including anfra and Postgres; Cerbos took 7-10 ms total.
 Eight active calls keep throughput near its plateau with ample deadline margin.
 The queue fits the 369-call burst; 512 calls drain in about 4 seconds at this
 rate, leaving margin inside the 10-second wait. These are measurements, not a
-latency guarantee. Queueing happens before database checkout in describe and
+latency guarantee. Since the ceiling on assistants (`assistant-ceiling.ts`) one
+that acts for a person asks a second question beside each. Both go in one call up
+to 25 resources; a larger one takes two places, so of the largest calls the queue
+fits 260 from assistants. A burst above that is refused like any other, with 503. Queueing happens before database checkout in describe and
 catalog reads, after rate-count statements have released their connections.
 
 Visibility submits all batches together and refuses the whole list on any
@@ -55,7 +58,23 @@ On a plain-http base URL the session cookie is named `better-auth-<port>.session
 (`cookiePrefixFor` in `src/auth/auth.ts`), not `better-auth.session_token`: a
 browser scopes cookies by host and not port, so two stacks on `localhost`
 would otherwise overwrite each other's cookie and sign each other out. Over
-https the name stays `__Secure-better-auth.session_token`.
+https the name is `__Host-better-auth.session_token`.
+
+**Why `__Host-`, since 23 December 2026.** An app of the project may run at
+`purchasing.example.com` beside `metrics.example.com`. Browsers treat the two as one
+site, so `SameSite` does not keep them apart, and a sibling host can set a
+`__Secure-` cookie for the whole domain. A `__Host-` cookie only this host can
+set, as long as every parser agrees on what a name is. Hono trims space and tab
+from it, Better Auth everything JavaScript calls space, so a sibling's cookie
+named U+00A0 and then `__Host-better-auth.session_token` was a session to Better
+Auth. `src/http/cookie-header.ts` therefore rewrites the header before anything
+reads it, and keeps only names that are plain ASCII tokens. It goes when Better
+Auth trims as RFC 6265 says and something else refuses one of our names sent
+twice. Better Auth writes one prefix by itself, `__Secure-`, so `createAuth` turns
+that off, puts `__Host-` in `cookiePrefix` and sets Secure itself. The
+known-device cookie keeps its name, because `__Host-` demands `Path=/`. The old
+session cookie is not accepted for a while beside the new one: a sibling could
+plant it. It is cleared, and everyone signs in once more.
 
 Better Auth 1.7.16 has no option to hash session tokens. Holds until it gets
 one, or until the bearer plugin or any other way to present a token is added:
@@ -303,6 +322,37 @@ one of them, and a client is linked only to `/api/mcp`.
   must prove every sign-out; then the delete and the row need one transaction.
 - **The consent page** shows a client's name capped at 64 characters, without
   control or bidi characters, inside `<bdi>`.
+- **The consent page asks what an assistant may do, app by app.** A client that
+  asked for `apps:use` gets a switch for each app, outside service or `Records`
+  in which the person has a tool: Off, Look, or Look and ask where something asks.
+  It stands as stored, Off at first. The switches are radio buttons, so the page
+  still runs no script. For an assistant that reads metrics, the two lists and the
+  addresses are under "All the details". Who asks, that nobody here runs it, where
+  the answer goes, that it sees people's names and what it may write stay in view.
+  The answer is checked against the person and the files again. One app or level
+  that is not offered, or given twice, refuses it whole. A consent without
+  `apps:use` ends the choices of an earlier one. A client that the person already
+  allowed the same scopes is not asked again, and keeps its choices: they are in
+  view under Settings, My connected apps. Under an outside service that Look sends
+  typed values to, a line says so (`sends_out`).
+- **An answer is stored in two steps, and one that cannot be stored ends the
+  connection.** The provider keeps its consent in a transaction of its own, so
+  holding back the code is not enough: the client would get one on its next try,
+  with no page. What the answer takes away is stored first. If that fails, the
+  provider is not asked and nothing was approved. Once the provider took the
+  consent, the whole answer is stored. If that fails, or the provider answers an
+  Allow without a code, which it can after its consent is written (its lookup of the
+  client may ask the client's own host), the grant is ended as the
+  person's own disconnect ends it (`endGrant`, audited as `revoke_connection`), an
+  earlier grant of the same client included, and the page says to connect again. If
+  ending it fails too, the page says that the client may be connected and where to
+  disconnect it, and this answer carries no code. What the api cannot undo is its
+  own stop between the two steps: the consent then stands with no more than the
+  person had chosen both before and now, which for a new client is Off everywhere.
+  A 401, a 403 and a 503 come before the consent is written and end nothing. Where the
+  client cannot be read when an Allow arrives, the provider is not asked.
+  It stops being right when the provider can store its answer and the choices in one
+  transaction.
 
 What does not hold, yet:
 
@@ -499,6 +549,10 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
   (pins, saved items, recents, home choices), read or written, and every
   personal write (alerts, follows, preferences) stay with the person's own
   sign-in: a browser session or the CLI.
+- **It is held to the ceiling on assistants, unless it says otherwise.** The api
+  cannot tell a portal a person looks at from one that hands what it reads to a
+  model, so the declaration says it: `used_directly: true`, reviewed in git
+  (`docs/decisions/access.md`, "A person's assistant is asked about twice").
 - **`profile` reads the person's own profile.** A token that holds it reads
   `GET /api/v1/me`, the same answer the person's session gets and nothing
   about anyone else, so an app can show who signed in. A token without it,
@@ -548,7 +602,8 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
   asked.
 - **CORS for an app's own token from its declared origins, without
   credentials.** On `/api/v1/*`, the token endpoint, the revocation endpoint
-  and the authorization server metadata only. On `/api/v1` the answer is
+  and the authorization server metadata only. The brand's font files answer
+  those origins too (`docs/decisions/brand.md`). On `/api/v1` the answer is
   readable cross-origin only when the bearer is a token of an app that
   declares the request's origin. At the token and revocation endpoints,
   which a public client calls with no credential header, the origin check
@@ -604,6 +659,24 @@ Stops being right: when Better Auth or MCP's authorization profile gives
 registered clients a resource-scoped grant we can rely on, or when an app
 needs to write as the person; either is a new decision, with its own review.
 
+## An app with its own backend gets a statement, not an access token
+
+An app of `apps/<name>.yml` needs to know who sits in front of it. It gets a token of
+its own kind from `POST /api/v1/apps/{name}/token`, signed with the token issuer's
+EdDSA key (`src/auth/app-token.ts`). An access token was rejected: it would let the app
+read `/api/v1` as the person, and a second key would need a second published set and a
+second rotation.
+
+The two kinds cannot be exchanged. The header type is `mb-app+jwt` and not `at+jwt`, the
+issuer is the base URL and not `<base URL>/api/auth`, the audience is the app's origin,
+and `use` is `app`. It lives 60 seconds and has no refresh: the shell asks again, and
+Cerbos decides again.
+
+Only a person's own browser session gets one. The signing call has no path, so nothing
+but the service that decides can reach it.
+
+Holds until the issuer has a second key. Then both must be published while either signs.
+
 ## Open the sample demo without signing in
 
 Martin decided on 2 November 2026 that the public demo opens directly, with
@@ -626,7 +699,7 @@ The required `anonymous_access` check runs on every change whenever the file
 exists and cannot be disabled through `checks.off`. It permits viewer only,
 data, policy and page files byte for byte from the installed sample template or mb init,
 the default DuckDB warehouse, no search provider and no project secret
-declarations. `mb build` runs it before baking the checked file into the image.
+declarations. The one app it may add is in the next section. `mb build` runs it before baking the checked file into the image.
 Startup requires a nonempty dataset catalog with a template label on every
 dataset. Its warning states those checks, rather than claiming to inspect rows.
 The check prevents mistakes, not an owner deliberately opening their own data.
@@ -660,6 +733,75 @@ Stops being right: real data, another sample source, paid services, private
 results between visitors, or a connector requiring OAuth on the demo need
 a new decision and tests. Flood limits belong to the separate demo abuse
 issue; this change does not claim to make the instance flood resistant.
+
+## Give a visitor of the demo an id of their own in an app
+
+A visitor of the open demo may try one app, Orders, send an order to a pretend supplier, and see
+only the orders they made.
+So an app needs to tell two visitors apart, which the one shared `anonymous` principal
+does not. Nothing else needs it, so only the app's token says it.
+
+- **A permission says it is open:** `guests: true` in `apps/<name>.yml`. `mb check` and
+  `mb build` refuse it without `access/anonymous.yml`, and that file holds a project to the
+  shipped sample. The sample may add the Orders app, its one action, its sidebar entry and its two
+  policies, byte for byte (`metrics_book/demo_app.py`), and no other app, action or guest policy.
+  `secrets.yml` may then name the key the app's calls are signed with, and nothing else.
+- **Both switches still have to be on.** Without `ALLOW_ANONYMOUS_ACCESS=1` and
+  `access/anonymous.yml` the api knows no guest app, and each route answers as it did.
+- **Cerbos decides, by policies of the version `guest`.** The api asks `open` and `hold`
+  for the shared visitor with that version. A Cerbos without such a policy denies, so an
+  upgrade opens nothing. The shipped policies refuse a visitor as before.
+- **The id is a random uuid in a cookie,** `__Host-mb_guest`: HttpOnly, Secure,
+  SameSite=Strict, for the whole host, 24 hours from when it was made and never renewed. It
+  carries a MAC under a key derived from `AUTH_SECRET` for this alone. Making one stores
+  nothing, so a visitor who drops theirs costs no row. A cookie that is forged, altered, over,
+  sent twice or written in another way is no guest, and a new one is made.
+- **One route reads and sets it,** `POST /api/v1/apps/{name}/token`, and sets it only with a
+  token. Every other route keeps the shared visitor, so a page stays the same for all of
+  them and a cache may keep it. A request with a session, a key or a bearer is never a guest.
+- **The token is of another kind.** `use` is `guest`, `sub` is `guest:<uuid>`, the email is empty
+  and the name is "Guest". It holds the permissions open to guests alone. An app that checks
+  `use` as the contract says refuses it, one built before this too. This api refuses it as well,
+  so a guest reads nothing through an app.
+- **One audit row for each visit, and no user.** `app_visit_record_guest` writes it before the
+  token is signed, and a unique index keeps it to one. It goes with the anonymous history
+  after a day.
+- **A guest may send, where an action takes guests.** That is an action on an operation of the app
+  whose permission says `guests: true`, and only a plain one: no policy, running total, row of the
+  warehouse, fields read from one, or value the person was assigned. Each of those asks about a
+  person or about data a guest may not read. The press and its status take the guest from the same
+  cookie and make none. Every other action, the Sent list and Continue answer 401 as before, and
+  another guest's send is not there.
+- **The caps on sends are counted where a send is queued,** in `action_send_enqueue_guest`, one
+  press at a time over all guests: 1 waiting and 5 in 24 hours for a guest, 20 in an hour for an
+  address, 20 waiting and 500 in 24 hours for all. A repeat of a press answers the first send and
+  counts for nothing. The screen says which only for the guest's own two; the audit names each.
+- **An address is kept as a digest,** an HMAC under a key derived from `AUTH_SECRET` for this alone,
+  on the send. An IPv6 address counts by its /64. The api writes it and has no right to read it. It
+  goes with the send, a day after the send ended.
+- **What takes guests is the deploy's.** The api writes the actions' bindings to
+  `delivery_configuration` as it starts, and none with anonymous access off. The sender's take asks
+  there, so a send that waits ends as `access_changed` once either switch is off. An entry counts
+  only while it is also the action's binding. No constraint ties the two columns: an api from before
+  guests changes the bindings alone, and must still start. A guest's send is
+  one step: a constraint refuses it a wake, a release or a Continue.
+- **All guests share one count of tokens,** 600 a minute, in the database
+  (`MB_APP_GUEST_TOKENS_PER_MINUTE`). It stands behind the demo's limits by address, and no
+  cookie, address or restart starts it again. Presses and their dialogs share another of the same size. It counts a token that is about to be signed, so
+  wrong requests use up none. There is no count for each guest: whoever drops the cookie is a
+  new one.
+- **The word in the app's file opens the door, and the policies open the app.** With
+  `guests: true` and no policy of the version `guest`, a visitor gets no app and no token, but
+  two answers differ from a project without the word: the app's screen is the web app's page
+  (200) and not the way to sign-in (302), and the token route says 404 and not 401 and records the
+  refusal. The gate reads files alone, and asks Cerbos nothing. `mb check` refuses that state: the
+  demo's app file and its two policies are there together or not at all.
+
+A user row for each visitor was the other way. It would fill the tables of people, access and
+sessions with strangers, and every list of people would have to leave them out.
+
+Stops being right when a guest should do something outside an app, when an id should last
+longer than a day, or when a project other than the sample should take guests.
 
 ## Keep the public sample demo alive
 

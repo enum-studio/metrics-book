@@ -19,7 +19,8 @@ const FIELD = [
  */
 const LOST = [
   FIELD,
-  'dialog, dialog *, [role="dialog"], [role="dialog"] *',
+  // Open ones: a phone strip's closed menu is a plain box around the buttons.
+  'dialog[open], dialog[open] *, [role="dialog"], [role="dialog"] *',
   '[aria-expanded="true"]',
 ].join();
 

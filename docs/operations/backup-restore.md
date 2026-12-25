@@ -308,7 +308,7 @@ evidence. Do not edit timestamps or remove an unrelated file.
    The fresh server permits the dedicated function owners to receive their objects
    during this offline restore. Temporary schema grants are revoked on success
    or failure. Runtime roles receive no membership or schema grant.
-   On current archives, the final literal grants restore exact ACLs for 28
+   On current archives, the final literal grants restore exact ACLs for 36
    access_owner functions, 16 sync_owner functions and chain_owner's
    `request_chain`. Migration 0041 replaces
    the 11-argument enqueue with its 12-argument signature; retaining both would
@@ -458,6 +458,42 @@ DO $$ BEGIN
     RESET ROLE;
   END IF;
 END $$;
+DO $$ BEGIN
+  -- Migration 0166 creates the table and its writer together.
+  IF pg_catalog.to_regclass('public.paused') IS NOT NULL THEN
+    SET LOCAL ROLE access_owner;
+    REVOKE ALL ON FUNCTION public.access_pause(text,text,text,text,uuid,text,text,boolean,text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.access_pause(text,text,text,text,uuid,text,text,boolean,text) TO api_rw;
+    RESET ROLE;
+  END IF;
+END $$;
+DO $$ BEGIN
+  -- Migration 0168 creates the tables and their functions together.
+  IF pg_catalog.to_regclass('public.sensitive_role') IS NOT NULL THEN
+    -- The migrator's own: access_owner reads nothing of the audit but this one time.
+    REVOKE ALL ON FUNCTION public.access_admin_suspended_since(text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.access_admin_suspended_since(text) TO access_owner;
+    SET LOCAL ROLE access_owner;
+    GRANT EXECUTE ON FUNCTION public.access_person(text,text,boolean,boolean,text[],boolean,boolean) TO migrator;
+    REVOKE ALL ON FUNCTION public.access_apply_change(text,text,text,text,uuid,jsonb),
+      public.access_other_admins(text), public.access_suspended_admins(text), public.access_change_people(jsonb),
+      public.access_standing(text[],text), public.access_change_before(text,jsonb),
+      public.access_sensitive_gained(text,jsonb,jsonb,jsonb),
+      public.access_sensitive_record(text[]), public.access_sensitive_settle(text[],text,text),
+      public.access_sensitive_tell(jsonb,text,text,text,text,text,uuid,text[]),
+      public.access_sensitive_set(jsonb,boolean),
+      public.access_sensitive_change(jsonb,text,text,text,text,uuid,jsonb,jsonb),
+      public.access_apply_answered(text,text,text,text,uuid,jsonb,jsonb),
+      public.access_change_standing(text,text,text,text,uuid,jsonb),
+      public.access_change_preview(text,text,text,text,uuid,jsonb,jsonb,jsonb),
+      public.access_sensitive_follow() FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.access_other_admins(text), public.access_sensitive_set(jsonb,boolean),
+      public.access_apply_answered(text,text,text,text,uuid,jsonb,jsonb),
+      public.access_change_standing(text,text,text,text,uuid,jsonb),
+      public.access_change_preview(text,text,text,text,uuid,jsonb,jsonb,jsonb) TO api_rw;
+    RESET ROLE;
+  END IF;
+END $$;
 SET ROLE sync_owner;
 REVOKE ALL ON FUNCTION public.sync_verify(boolean,text,text,text,text,text,integer),
   public.sync_admit(text,uuid,uuid,text,integer,text,integer,integer,integer,integer,uuid),
@@ -570,7 +606,8 @@ DELETE FROM public.action_send_grant;
 UPDATE public.action_send
 SET status='failed', reason='sender_failed',
     finished_at=greatest(clock_timestamp(),coalesce(started_at,requested_at))
-WHERE status IN ('pending','sending');
+WHERE status IN ('pending','waiting','sending');
+UPDATE public.action_send SET continue_until=NULL WHERE continue_until IS NOT NULL;
 UPDATE public.notification_delivery
 SET status='failed', reason='sender_failed'
 WHERE channel IN ('email','slack') AND status IN ('pending','sending');
@@ -593,7 +630,8 @@ IF EXISTS (SELECT FROM access_impersonation UNION ALL SELECT FROM oauth_access_t
 THEN RAISE EXCEPTION 'a cleared login table holds rows'; END IF; END $$;
 DO $$ BEGIN
 IF EXISTS (SELECT FROM public.action_send_grant
-  UNION ALL SELECT FROM public.action_send WHERE status IN ('pending','sending')
+  UNION ALL SELECT FROM public.action_send
+    WHERE status IN ('pending','waiting','sending')
   UNION ALL SELECT FROM public.notification_delivery
     WHERE channel IN ('email','slack') AND status IN ('pending','sending')
   UNION ALL SELECT FROM public.alert_message_event WHERE status IN ('pending','sending')
@@ -616,13 +654,52 @@ The full-recovery test executes these blocks in this order.
 
 An action or external notification pending in the archive may already have been
 delivered after that backup. Recovery removes all restored action grants and
-marks pending or sending actions and email/Slack deliveries as `sender_failed`.
+marks pending, waiting or sending actions and email/Slack deliveries as `sender_failed`.
 Here that reason means the delivery outcome is uncertain, not that the
 destination received nothing. Completed and failed history, payloads, audit
 events and inbox deliveries remain intact. Do not requeue these rows. After
 checking the destination, a person must make a new explicit request if another
 delivery is needed. This step belongs only to recovery; ordinary configuration
 reconciliation must not discard valid work.
+
+The running totals of actions (`totals`) come back as they were at the backup. What was
+pressed since then is not in them, so until the longest `within` has passed a person may do
+more than their limit: up to what was done since the backup, once more. Where that matters,
+take the action's roles away until then, or lower the limit in its policy.
+
+What a waiting action kept for its next look (`action_send_wait`) is in no backup, so none is
+woken after a restore: the sender ends one it finds as `sender_failed`. The same table holds what
+an action kept for its Continue, so no send from before the backup can be continued after it.
+
+Taking migration 0179 down drops what waits for people's answers (`assistant_request`) and ends
+each send they approved for an assistant that has not left yet. What was sent stays.
+
+Taking migration 0178 down drops what people let their assistants do (`assistant_choice`) and takes
+the scope `apps:use` from every connected app. Each connection stays, without tools.
+
+Taking migration 0176 down deletes what an open demo's guests sent, with its grants, also what was
+on its way. What people sent stays.
+
+Taking migration 0175 down closes the apps to an open demo's guests. The audit rows of their visits
+stay until the nightly cleanup of anonymous history.
+
+Taking migration 0174 down takes Continue away: what was kept for it goes, and a send that goes on
+from another and has not ended does so, as `sender_failed` where a call may have changed something,
+else as `connection_changed`. A running total then counts each send of such a chain, so a limit is
+reached sooner until its `within` has passed.
+
+Taking migration 0173 down drops the visits of apps (`app_visit`). The older api writes one audit
+row for each token again. The audit rows stay.
+
+Taking migration 0172 down ends every action that waits, since the older sender knows no wait: as
+`sender_failed` where a call may have changed something, else as `connection_changed`.
+
+Taking migration 0171 down drops the steps of every send, also of those that were sent. What
+each send did stays.
+
+Taking migration 0162 down and up again resets every total to nothing, since down drops the table
+that holds them. Until the longest `within` has passed a person may do their whole limit once more.
+The advice is the same: take the action's roles away until then, or lower the limit in its policy.
 
 5. Rotate `AUTH_SECRET` through the configured secrets provider before API
    startup. Set `RECOVERY_API_IMAGE` to the reviewed project image of the exact
@@ -693,6 +770,7 @@ docker run --detach --name "$RECOVERY_API" --network "$RECOVERY_NETWORK_ID" \
   --env OIDC_ISSUER --env OIDC_PROVIDER_ID --env OIDC_CLIENT_ID --env OIDC_CLIENT_SECRET \
   --env MICROSOFT_TENANT_ID --env MICROSOFT_CLIENT_ID --env MICROSOFT_CLIENT_SECRET \
   --env GOOGLE_CLIENT_ID --env GOOGLE_CLIENT_SECRET \
+  --env APP_ORIGINS --env CONNECTION_ORIGINS \
   --env PROJECT_ROOT=/project --env LOG_LEVEL=info \
   --env ANFRA_URL=http://anfra:7878 --env CERBOS_URL=http://recovery-cerbos:3592 \
   --entrypoint=node "$RECOVERY_API_IMAGE" dist/main.js
@@ -775,7 +853,10 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    password and sign in. Once signed in, the admin issues
    `mb access password-link ADDRESS --url "$RECOVERY_URL" --json` for every
    other password person and hands each link over: every password person needs
-   a new link after a restore. List connections with
+   a new link after a restore. Until another administrator has set a password
+   again, they do not count as "another administrator": an administrator can then
+   give a `sensitive` permission of an app to themselves. It is recorded, and the
+   app's owner is told. List connections with
    `mb connections list --url "$RECOVERY_URL" --json`, then revoke each old
    connection/consent using `mb connections revoke "$CONNECTION_ID" --url
 "$RECOVERY_URL" --json`. For every declared service account, revoke each old
@@ -796,10 +877,16 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    with `build.served_mart_missing` when it has an incremental mart: first save the
    old rows, as `serving-state.md` says under "A project that builds in BigQuery".
    Reconcile business totals before opening
-   traffic. Verify provider sign-in, audit writes and a recorded job, then direct
-   the reverse proxy to the recovered loopback API and resume scheduled jobs.
+   traffic. Check what is paused with `mb access pauses --url "$RECOVERY_URL" --json`:
+   an app or a connection paused after the backup was made runs again. Pause it
+   again before you open traffic or start a sender. Verify provider sign-in,
+   audit writes and a recorded job, then direct the reverse proxy to the recovered
+   loopback API and resume scheduled jobs. The recovered `jobs` needs the api's
+   `APP_ORIGINS` and `CONNECTION_ORIGINS`: with other values no action is sent, and with
+   neither set anywhere a restored staging sends to production.
 
-The dump excludes `query_execution`, all three `query_result*` tables,
+The dump excludes `action_send_result`, `action_send_row`, `action_send_wait`, `app_visit`,
+`assistant_choice`, `assistant_request`, `query_execution`, all three `query_result*` tables,
 `report_preview`, `session`, `verification`, `oauth_access_token`,
 `oauth_refresh_token`, `device_code`, `jwks`, `access_impersonation`,
 `sync_caller`, `password_credential` and `password_link` data.

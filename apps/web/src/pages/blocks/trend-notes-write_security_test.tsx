@@ -55,17 +55,21 @@ const TREND = {
   ],
   previous: [],
 };
+/** One list for the action and its record type, which has no row field. */
+const FIELDS: NonNullable<Page["record_types"]>[number]["fields"] = [
+  { name: "text", type: "text", required: true, min: 1, max: 280 },
+];
 const ACTION: NonNullable<Page["actions"]>[number] = {
   name: "add_annotation",
   label: "Add annotation",
   entity: "shop.id",
-  fields: [{ name: "text", type: "text", required: true, min: 1, max: 280 }],
+  fields: FIELDS,
   target: { records: "annotation" },
   roles: ["admin"],
 };
 const TYPE: NonNullable<Page["record_types"]>[number] = {
   name: "annotation",
-  fields: ACTION.fields,
+  fields: FIELDS,
   attach: { metrics: "any", date: "range", narrow_by: ["partners.country"] },
 };
 const note = (id: string, author: string, text: string): Annotation => ({

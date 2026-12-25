@@ -56,6 +56,13 @@ it("enforces role and attribute element shapes without losing empty or prototype
       { region: "DK" },
       { region: [1] },
       { region: [null] },
+      { limit: "1000" },
+      { limit: [1000] },
+      { limit: true },
+      { limit: null },
+      { limit: { at_most: 1000 } },
+      { limit: 2 ** 53 },
+      { limit: -(2 ** 53) },
     ]) {
       expect(
         await refused(client, INSERT, [["viewer"], JSON.stringify(attributes)]),
@@ -84,6 +91,57 @@ it("enforces role and attribute element shapes without losing empty or prototype
     expect(await refused(client, INSERT, [["viewer"], {}])).toMatchObject({
       code: "23505",
     });
+  });
+});
+
+it("gives the largest number, the union of lists, and nothing for a name that is both", async () => {
+  await transaction(async (client) => {
+    const assign = (group: string, attributes: unknown) =>
+      client.query(
+        `insert into access_assignment(idp_group,provider,roles,attributes,created_by)
+          values($1,'oidc',array['viewer'],$2,'operator')`,
+        [group, JSON.stringify(attributes)],
+      );
+    await assign("support", {
+      refund_limit: 1000,
+      floor: -5,
+      share: 0.5,
+      markets: ["DK"],
+      none: [],
+      both: 7,
+      both_empty: [],
+      largest: 2 ** 53 - 1,
+    });
+    await assign("leads", {
+      refund_limit: 5000,
+      floor: -2,
+      markets: ["DK", "SE"],
+      both: ["DK"],
+      both_empty: 3,
+    });
+    await assign("others", { refund_limit: 9000, both_empty: 9 });
+    await client.query("set local role access_owner");
+    const held = async (groups: string[]) =>
+      (
+        await client.query<{ attributes: unknown }>(
+          `select access_person('ida@example.com','oidc',true,true,$1,false,false)->'attributes' as attributes`,
+          [groups],
+        )
+      ).rows[0]?.attributes;
+    expect(await held(["support", "leads"])).toEqual({
+      refund_limit: 5000,
+      floor: -2,
+      share: 0.5,
+      markets: ["DK", "SE"],
+      none: [],
+      largest: 2 ** 53 - 1,
+    });
+    expect(await held(["support"])).toMatchObject({
+      refund_limit: 1000,
+      both: 7,
+      both_empty: [],
+    });
+    expect(await held([])).toEqual({});
   });
 });
 

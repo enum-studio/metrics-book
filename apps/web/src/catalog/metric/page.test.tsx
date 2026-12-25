@@ -1317,6 +1317,22 @@ it("leaves a zero part of Used on out", async () => {
   expect(summary).not.toContain("page");
 });
 
+it("names the apps that read the metric, each with a link", async () => {
+  await show({
+    ...metric,
+    used_on: {
+      pages: 0,
+      reports: 0,
+      apps: [{ name: "purchasing", label: "Purchasing" }],
+    },
+  });
+  const used = document.querySelector('[data-side-fold="Used on"]');
+  expect(used?.querySelector("summary")?.textContent).toContain("1 app");
+  expect(used?.querySelector('a[href^="/apps/purchasing"]')?.textContent).toBe(
+    "Purchasing",
+  );
+});
+
 it("says so when nothing uses the metric", async () => {
   await show({ ...metric, used_on: { pages: 0, reports: 0 } });
   expect(

@@ -133,10 +133,9 @@ function FailureNotice({ sync }: { sync: Sync }) {
           {sync.owner
             ? `${sync.owner}, the sync's code owner,`
             : "The sync's code owner"}{" "}
-          reads the refusal and its recovery options with{" "}
-          <code>mb sync status {sync.name}</code>. A refusal at the destination
-          is fixed there; a refusal by an access rule is fixed by a pull
-          request.
+          can see why it was refused and how to recover. A refusal at the
+          destination is fixed there; a refusal by an access rule is fixed by a
+          pull request.
         </p>
       </div>
     </div>
@@ -316,10 +315,7 @@ function DeliveryHistory({
                 ...(showRecovery
                   ? [
                       entry.status === "failed" ? (
-                        <span>
-                          Check <code>mb sync status {sync.name}</code> for the
-                          failure reason and recovery options.
-                        </span>
+                        <span>Ask the sync's code owner why.</span>
                       ) : null,
                     ]
                   : []),

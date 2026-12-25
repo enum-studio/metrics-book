@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { Bell } from "lucide-react";
-import { inboxCountQuery } from "../inbox/data";
+import { useAlertsCount } from "../inbox/data";
+import { WORDS } from "./nav-contract/words";
 import { meQuery } from "./theme";
 import { useSectionOn } from "./ui";
 
 /**
- * The bell that opens Alerts, with the unread count. Only a signed-in person
+ * The bell that opens Alerts, with what is unread or waits
+ * for an answer. Only a signed-in person
  * has alerts, so the demo and a service account see no bell.
  */
 export function AlertsBell({
@@ -23,22 +25,25 @@ export function AlertsBell({
 }
 
 function UnreadBell({ className, size }: { className: string; size: number }) {
-  const { data } = useQuery(inboxCountQuery());
-  const unread = data?.unread_count ?? 0;
-  const label = unread > 0 ? `Alerts, ${String(unread)} unread` : "Alerts";
+  const { unread, waiting, all } = useAlertsCount();
+  // What an assistant asks for is answered on a page of its own, which is one of these.
+  const asked = useLocation({
+    select: ({ pathname }) => pathname.startsWith("/requests/"),
+  });
   return (
     <Link
       to="/inbox"
-      aria-label={label}
+      aria-label={WORDS.alertsUnread(unread, waiting)}
       title="Alerts"
       data-alerts-bell
+      {...(asked && { "aria-current": "page" as const })}
       activeProps={{ "aria-current": "page" }}
       className={`alerts-bell relative ${className}`}
     >
       <Bell size={size} strokeWidth={1.75} aria-hidden="true" />
-      {unread > 0 && (
+      {all > 0 && (
         <span data-inbox-count className="alerts-bell-count" aria-hidden="true">
-          {unread > 99 ? "99+" : unread}
+          {all > 99 ? "99+" : all}
         </span>
       )}
     </Link>

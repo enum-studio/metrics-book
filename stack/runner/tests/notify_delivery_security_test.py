@@ -116,6 +116,63 @@ def test_local_delivery_uses_email_then_slack_dm_without_withheld_values(
     assert json.loads(requests[2][1])["channel"] == "U12345"
 
 
+def test_an_app_s_title_reaches_nobody_as_a_link(receiver) -> None:
+    requests, _ = receiver
+    title = (
+        "Pay at evil1.example.com or ask ap@example.org, 1.5 units, "
+        "cafe\u0301.example or shop\u3002example"
+    )
+    items = [
+        {
+            "kind": "work",
+            "withheld": False,
+            "label": "Purchasing: Orders to approve",
+            "title": title,
+            "due": None,
+            "link": "/apps/purchasing/orders/PO-1042",
+        }
+    ]
+    for channel in ("email", "slack"):
+        assert (
+            asyncio.run(
+                send_notification(
+                    channel,
+                    "person@example.test",
+                    items,
+                    credentials={
+                        "NOTIFY__EMAIL__API_KEY": "synthetic-token",
+                        "NOTIFY__SLACK__TOKEN": "synthetic-token",
+                    },
+                    email_from="alerts@example.test",
+                    public_base_url="https://metrics.example",
+                    key="delivery",
+                    total=1,
+                )
+            )
+            == "ok"
+        )
+    mail = json.loads(requests[0][1])
+    # No dot of the title is left where a client would read a domain, and the words
+    # are the app's once the zero-width spaces are taken out again.
+    for part in (mail["text"], mail["html"]):
+        assert "example.com" not in part
+        assert "example.org" not in part
+        assert "evil1.example" not in part
+        assert "\u0301.example" not in part
+        assert "shop\u3002example" not in part
+        assert "1.5 units" in part
+        assert title in part.replace("\u200b", "")
+        # Our own link is left whole.
+        assert "https://metrics.example/apps/purchasing/orders/PO-1042" in part
+    # Slack gets the words as written, with its own linking off.
+    slack = json.loads(requests[2][1])
+    assert title in slack["text"]
+    assert "\u200b" not in slack["text"]
+    assert slack["parse"] == "none"
+    assert slack["mrkdwn"] is False
+    assert slack["unfurl_links"] is False
+
+
 def test_providers_receive_only_links_the_project_declared(receiver) -> None:
     requests, _ = receiver
     question = "0b6f7c2e-8d1a-4c3b-9e5f-2a7d4c6b8e01"

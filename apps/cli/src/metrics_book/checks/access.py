@@ -15,6 +15,10 @@ from metrics_book.checks.planning import remembered
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.dbt_packages import pinned_lock
+from metrics_book.demo_app import APP as DEMO_APP
+from metrics_book.demo_app import SIGNING_SECRET as DEMO_APP_SECRET
+from metrics_book.demo_app import WHOLE as DEMO_APP_FILES
+from metrics_book.demo_app import demo_app_files, with_demo_app
 from metrics_book.init import COPIED, FOLDERS, MODEL_READMES, access_files
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
@@ -270,6 +274,22 @@ def check_root(root: Path) -> list[dict[str, object]]:
             if package_lock.is_file():
                 expected["transform/package-lock.yml"] = package_lock.read_bytes()
         expected[SHELL] = _sample_shell(root, templates)
+        # The demo's one app, with an entry in the sidebar only while its file is there.
+        expected.update(demo_app_files())
+        if (root / f"apps/{DEMO_APP}.yml").is_file():
+            expected[SHELL] = with_demo_app(expected[SHELL].decode()).encode()
+        lacking = [each for each in DEMO_APP_FILES if not (root / each).is_file()]
+        if len(lacking) < len(DEMO_APP_FILES):
+            for relative in lacking:
+                refuse(
+                    "anonymous_not_sample_project",
+                    relative,
+                    "missing",
+                    "The demo's app must be whole: its file, its action and both of "
+                    "its policies",
+                    "Restore the file as mb ships it, or remove the app, its sidebar "
+                    "entry and its policies.",
+                )
         for block in (LABELS_BLOCK, DOMAINS_BLOCK):
             expected[block.file] = installed_block(
                 (ASSETS / "project" / COPIED[block.file]).read_bytes(), templates, block
@@ -310,11 +330,16 @@ def check_root(root: Path) -> list[dict[str, object]]:
             # What mb build reads into the catalog of pages the api serves.
             SHELL,
             "pages",
+            "layouts",
+            "styles.css",
             "blocks",
+            "shell",
             "goals",
             "actions",
             "records",
             "connections",
+            "apps",
+            "handlers",
             "alerts",
             # The names, owners and descriptions the catalogs show.
             LABELS_BLOCK.file,
@@ -462,7 +487,10 @@ def check_root(root: Path) -> list[dict[str, object]]:
                 "Fix the secrets manifest.",
             )
             return findings
-        # A name cannot prove a provider is free. Demo projects declare no keys.
+        # What signs the calls to the demo's own app pays for nothing.
+        if (root / f"apps/{DEMO_APP}.yml").is_file():
+            names = [name for name in names if name != DEMO_APP_SECRET]
+        # A name cannot prove a provider is free. Demo projects declare no other keys.
         if names:
             refuse(
                 "anonymous_paid_key",

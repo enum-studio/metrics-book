@@ -9,6 +9,10 @@ from metrics_book.commands import JsonOption
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
+from metrics_book.project.parts import nav_help
+
+# The parts `mb help parts <part>` writes from the part's own file.
+PART_HELP = {"nav": ("The navigation", nav_help)}
 
 
 @refusing("help", (codes.UNKNOWN_HELP_TOPIC,))
@@ -16,12 +20,43 @@ def command(
     topic: Annotated[
         str | None, typer.Argument(help="The topic to print. Default: list them")
     ] = None,
+    part: Annotated[
+        str | None,
+        typer.Argument(help=f"After parts, one part: {', '.join(PART_HELP)}"),
+    ] = None,
     json_output: JsonOption = False,
 ) -> None:
     """Print a help topic, or list the topics.
 
-    Example: mb help reports --json
+    Example: mb help parts nav
     """
+    if part is not None:
+        if topic != "parts" or part not in PART_HELP:
+            raise refuse(
+                codes.UNKNOWN_HELP_TOPIC,
+                f"{topic} {part} is not a help topic",
+                field="part",
+                value=part,
+                suggestion="use one of: "
+                + ", ".join(f"mb help parts {name}" for name in PART_HELP),
+                exit_code=2,
+            )
+        title, body = PART_HELP[part]
+        text = body()
+        emit(
+            "help",
+            Result(
+                details={
+                    "topic": topic,
+                    "part": part,
+                    "title": title,
+                    "body": text,
+                    "links": [],
+                }
+            ),
+            json_output=json_output,
+            text=f"{title}\n\n{text}",
+        )
     if topic is None:
         topics = help_topics.all_topics()
         emit(

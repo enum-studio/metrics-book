@@ -125,6 +125,39 @@ const leaveStops = (at?: EventTarget | null) => {
 };
 const PRESSES = "block:presses";
 
+/** Keys a frame's host has handed to the page: they are no press on the page. */
+const handed = new WeakSet<Event>();
+/**
+ * Gives the page a key the reader pressed in the frame inside `target`, as if
+ * pressed there. The reader stays in the drawing: only the host calls this.
+ */
+export function handKey(target: HTMLElement, key: KeyboardEventInit) {
+  const event = new KeyboardEvent("keydown", {
+    ...key,
+    bubbles: true,
+    cancelable: true,
+  });
+  handed.add(event);
+  target.dispatchEvent(event);
+}
+
+/** The reader's latest press, while it lasts and stands in this drawing unused. */
+export const pressIn = (drawing: object) => ({
+  fresh: () =>
+    navigator.userActivation.isActive &&
+    latest?.drawing === drawing &&
+    !latest.used,
+  use: () => {
+    if (latest?.drawing === drawing) latest.used = true;
+  },
+});
+
+/** What a screen reader hears on the stop before a drawing and the one after. */
+const STOP_WORDS = {
+  into: "Drawing. Press Tab to use it with the keyboard.",
+  back: "End of the drawing. Press Shift and Tab to go back into it.",
+};
+
 /**
  * Hears where the reader presses. A press on the page is seen here. One inside
  * the sandboxed frame is not, and a script can take the focus or say anything on
@@ -144,7 +177,11 @@ const PRESSES = "block:presses";
  * drawing itself or from another does, which two Tabs meant for the page can do
  * where a script holds the focus: docs/security/threat_model.md accepts that.
  */
-function hearPresses(drawing: object, frame: HTMLIFrameElement) {
+export function hearPresses(
+  drawing: object,
+  frame: HTMLIFrameElement,
+  words: { into: string; back: string } = STOP_WORDS,
+) {
   const edges: { stop: HTMLElement; back: boolean }[] = [];
   const view = frame.ownerDocument.defaultView ?? window;
   let port: MessagePort | undefined;
@@ -178,6 +215,7 @@ function hearPresses(drawing: object, frame: HTMLIFrameElement) {
     };
   };
   const onPage = (event: Event) => {
+    if (handed.has(event)) return;
     const { target } = event;
     moved = happened(event, event.currentTarget as Window);
     latest = undefined;
@@ -231,12 +269,7 @@ function hearPresses(drawing: object, frame: HTMLIFrameElement) {
       const stop = frame.ownerDocument.createElement("div");
       stop.tabIndex = 0;
       stop.setAttribute("role", "group");
-      stop.setAttribute(
-        "aria-label",
-        back
-          ? "End of the drawing. Press Shift and Tab to go back into it."
-          : "Drawing. Press Tab to use it with the keyboard.",
-      );
+      stop.setAttribute("aria-label", back ? words.back : words.into);
       // Over the drawing, so its focus ring is drawn around it; it takes no
       // room and no click.
       stop.style.cssText =
@@ -265,6 +298,53 @@ function hearPresses(drawing: object, frame: HTMLIFrameElement) {
   };
   return { stops, deaf };
 }
+
+/**
+ * The frame's half of `hearPresses`, for a plugin's setup: it leaves `heard`,
+ * which settles once the host has heard the latest press.
+ */
+export const HEARD_PRESSES = `      // The reader's presses in this frame, told on a port that stays in this
+      // closure (hearPresses). This runs before the script, whose own events are
+      // not trusted, so what it needs is taken now, before the script can
+      // replace it. A call waits until the host has heard the press before it.
+      // It hears that on another port: what runs in an event can read its target,
+      // so the port that tells has no listener here and is sent nothing.
+      let heard = Promise.resolve();
+      if (typeof context.window.MessageChannel === "function") {
+        const presses = new context.window.MessageChannel();
+        const answers = new context.window.MessageChannel();
+        const tell = presses.port1.postMessage.bind(presses.port1);
+        const { apply } = Reflect;
+        const reader = (type, name) => {
+          const { get } = Object.getOwnPropertyDescriptor(context.window[type].prototype, name);
+          return event => apply(get, event, []);
+        };
+        const pointer = reader("PointerEvent", "pointerType");
+        const key = reader("KeyboardEvent", "key");
+        const repeat = reader("KeyboardEvent", "repeat");
+        const stamp = reader("Event", "timeStamp");
+        const { performance } = context.window;
+        const since = performance.now.bind(performance);
+        const { now } = context.window.Date;
+        const told = [];
+        answers.port1.onmessage = () => { told.shift()?.(); };
+        // What the browser counts as a gesture: a mouse pressed, a finger or
+        // pen lifted without scrolling, or a key. Tab only passes through, as
+        // does the Shift held with it. The host is told which of the two it was,
+        // as a key counts only from a reader who is in the drawing, and when it
+        // was (happened): a script can hold this frame up until the reader is
+        // elsewhere. It is told before anything the script may have replaced runs.
+        const on = (type, counts) => context.window.addEventListener(type, event => {
+          if (event.isTrusted !== true || !counts(event)) return;
+          tell([type !== "keydown", now() - (since() - stamp(event))]);
+          heard = new Promise(resolve => { told.push(resolve); });
+        }, true);
+        on("pointerdown", event => pointer(event) === "mouse");
+        on("pointerup", event => pointer(event) !== "mouse");
+        on("keydown", event => !repeat(event) && key(event) !== "Escape" && key(event) !== "Tab" && key(event) !== "Shift");
+        context.window.parent.postMessage({type: "${PRESSES}"}, "*", [presses.port2, answers.port2]);
+      }
+`;
 
 /** The days a number covers, when it is not the page's period: both ends included. */
 export type RowsDays = { start: string; end: string };
@@ -732,48 +812,7 @@ export function blockPlugin(
       const records = (type, keys) => context.call("block.records", {type, keys});
       const recordList = (type, filter) => context.call("block.recordList", {type, filter});
       const csv = rows => context.call("block.csv", rows);
-      // The reader's presses in this frame, told on a port that stays in this
-      // closure (hearPresses). This runs before the script, whose own events are
-      // not trusted, so what it needs is taken now, before the script can
-      // replace it. A call waits until the host has heard the press before it.
-      // It hears that on another port: what runs in an event can read its target,
-      // so the port that tells has no listener here and is sent nothing.
-      let heard = Promise.resolve();
-      if (typeof context.window.MessageChannel === "function") {
-        const presses = new context.window.MessageChannel();
-        const answers = new context.window.MessageChannel();
-        const tell = presses.port1.postMessage.bind(presses.port1);
-        const { apply } = Reflect;
-        const reader = (type, name) => {
-          const { get } = Object.getOwnPropertyDescriptor(context.window[type].prototype, name);
-          return event => apply(get, event, []);
-        };
-        const pointer = reader("PointerEvent", "pointerType");
-        const key = reader("KeyboardEvent", "key");
-        const repeat = reader("KeyboardEvent", "repeat");
-        const stamp = reader("Event", "timeStamp");
-        const { performance } = context.window;
-        const since = performance.now.bind(performance);
-        const { now } = context.window.Date;
-        const told = [];
-        answers.port1.onmessage = () => { told.shift()?.(); };
-        // What the browser counts as a gesture: a mouse pressed, a finger or
-        // pen lifted without scrolling, or a key. Tab only passes through, as
-        // does the Shift held with it. The host is told which of the two it was,
-        // as a key counts only from a reader who is in the drawing, and when it
-        // was (happened): a script can hold this frame up until the reader is
-        // elsewhere. It is told before anything the script may have replaced runs.
-        const on = (type, counts) => context.window.addEventListener(type, event => {
-          if (event.isTrusted !== true || !counts(event)) return;
-          tell([type !== "keydown", now() - (since() - stamp(event))]);
-          heard = new Promise(resolve => { told.push(resolve); });
-        }, true);
-        on("pointerdown", event => pointer(event) === "mouse");
-        on("pointerup", event => pointer(event) !== "mouse");
-        on("keydown", event => !repeat(event) && key(event) !== "Escape" && key(event) !== "Tab" && key(event) !== "Shift");
-        context.window.parent.postMessage({type: "${PRESSES}"}, "*", [presses.port2, answers.port2]);
-      }
-      const choose = async (name, value) => { await heard; return context.call("block.choose", {name, value}); };
+${HEARD_PRESSES}      const choose = async (name, value) => { await heard; return context.call("block.choose", {name, value}); };
       // The drawing's own height, unless it names one: the body holds what it drew.
       // A frame out of view is held back by the browser, so a drawing may draw
       // again, and ask, once the host takes no new height. The height it has

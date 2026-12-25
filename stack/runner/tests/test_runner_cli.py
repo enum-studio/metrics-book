@@ -594,10 +594,10 @@ def test_a_sync_startup_refusal_names_what_it_measured(
     raised: WarehouseError,
     expected: dict[str, object],
 ) -> None:
-    def refuse(_project: Project) -> list[str]:
+    def refuse(_project: Project) -> list[list[str]]:
         raise raised
 
-    monkeypatch.setattr("metrics_book_runner.sync_startup.sync_worker_command", refuse)
+    monkeypatch.setattr("metrics_book_runner.sync_startup.delivery_commands", refuse)
 
     result = CliRunner().invoke(app, ["worker", "--with-scheduler"])
 

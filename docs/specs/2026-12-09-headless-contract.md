@@ -116,7 +116,8 @@ ui:
   so no existing project changes and no `mb upgrade` step is needed (rule 16).
 - Sections are the top-level screens in `SPA_PATHS`, closed by
   `shell.schema.json`: `home`, `catalog`, `search`, `inbox`, `goals`, `saved`,
-  `questions`, `reports`, `pages`, `book`, `settings`, `admin`.
+  `questions`, `reports`, `pages`, `apps` (since the apps with their own
+  backend; off with `pages` too), `book`, `settings`, `admin`.
 - `off` copies `checks: off: []` in `stack.yml`, so everything on is the
   default and a project lists only its exceptions.
 - Link kinds are closed too, each with its placeholders and owning section:

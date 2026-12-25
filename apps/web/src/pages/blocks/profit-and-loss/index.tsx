@@ -569,6 +569,7 @@ function Row({
             <span
               className="badge"
               data-line-withheld
+              data-mb-sealed=""
               title={line.ref === null ? GROUP_WITHHELD : LINE_WITHHELD}
             >
               Not visible to you

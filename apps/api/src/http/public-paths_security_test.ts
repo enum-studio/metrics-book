@@ -85,6 +85,10 @@ const deps = {
     people: unreachable,
     accessRoles: unreachable,
     personAccess: unreachable,
+    actionRights: unreachable,
+    personActions: unreachable,
+    roleAssistants: unreachable,
+    personAssistants: unreachable,
     accessTest: unreachable,
     serviceAccounts: unreachable,
     policyTagPeople: unreachable,
@@ -94,10 +98,29 @@ const deps = {
       signOut: unreachable,
     }),
   },
+  assistantRequests: {
+    read: unreachable,
+    mine: unreachable,
+    approve: unreachable,
+    decline: unreachable,
+  },
+  assistantChoices: {
+    switches: unreachable,
+    choices: unreachable,
+    offered: unreachable,
+    narrow: unreachable,
+    end: unreachable,
+    answer: unreachable,
+    change: unreachable,
+  },
   accessManagement: {
     change: unreachable,
     list: unreachable,
     passwordLink: unreachable,
+    pauses: unreachable,
+    setPaused: unreachable,
+    preview: unreachable,
+    readSensitive: unreachable,
   },
   myMetrics: unreachable,
   goals: unreachable,
@@ -124,7 +147,22 @@ const deps = {
     metricNotes: unreachable,
     history: unreachable,
   },
-  actionService: { run: unreachable, status: unreachable },
+  actionService: {
+    run: unreachable,
+    limits: unreachable,
+    status: unreachable,
+    sent: unreachable,
+    continueSend: unreachable,
+  },
+  apps: { token: unreachable, frameOrigins: unreachable, origins: [] },
+  appReads: { read: unreachable, metrics: unreachable },
+  appWork: {
+    admit: unreachable,
+    set: unreachable,
+    end: unreachable,
+    people: unreachable,
+    mine: unreachable,
+  },
   pagePreviews: {
     get: unreachable,
     recordRefusal: () => Promise.resolve(false),
@@ -701,6 +739,8 @@ describe("isPublic", () => {
         "brand.json",
         "palette.css",
         "look.css",
+        "app.css",
+        "project.css",
         "favicon.svg",
         "favicon.ico",
         "apple-touch-icon.png",
@@ -804,15 +844,24 @@ const restPaths = new Set(
  * the same pull request, and a failure names the path that moved.
  */
 const PINNED_REST_PATHS: readonly string[] = [
+  "/api/v1/action-sends",
   "/api/v1/actions/:name",
   "/api/v1/actions/sends/:id",
+  "/api/v1/actions/sends/:id/continue",
   "/api/v1/admin/access-test",
   "/api/v1/admin/access/assignments",
   "/api/v1/admin/access/changes",
+  "/api/v1/admin/access/changes/preview",
   "/api/v1/admin/access/invitations",
   "/api/v1/admin/access/password-links",
+  "/api/v1/admin/access/pauses",
+  "/api/v1/admin/access/pauses/:kind/:name",
+  "/api/v1/admin/access/actions",
   "/api/v1/admin/access/roles",
   "/api/v1/admin/people/:id/access",
+  "/api/v1/admin/people/:id/actions",
+  "/api/v1/admin/people/:id/assistants",
+  "/api/v1/admin/assistants",
   "/api/v1/admin/audit",
   "/api/v1/admin/connections",
   "/api/v1/admin/connections/:id",
@@ -832,6 +881,11 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/alerts/preview",
   "/api/v1/answers/:id",
   "/api/v1/answers/:id/verify",
+  "/api/v1/apps/:name/metrics",
+  "/api/v1/apps/:name/people",
+  "/api/v1/apps/:name/reads/:read",
+  "/api/v1/apps/:name/token",
+  "/api/v1/apps/:name/work/:work/:key",
   "/api/v1/ask-in-search/:id/rating",
   "/api/v1/ask-in-search/ask",
   "/api/v1/ask-in-search/ask/read",
@@ -874,6 +928,11 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/me/alerts/:id/reset",
   "/api/v1/me/connections",
   "/api/v1/me/connections/:id",
+  "/api/v1/me/connections/:id/apps/:app",
+  "/api/v1/me/requests",
+  "/api/v1/requests/:id",
+  "/api/v1/requests/:id/approve",
+  "/api/v1/requests/:id/decline",
   "/api/v1/me/follows",
   "/api/v1/me/follows/:metric",
   "/api/v1/me/home",
@@ -898,6 +957,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/me/team-alerts/:id/mute",
   "/api/v1/me/views",
   "/api/v1/me/views/:id",
+  "/api/v1/me/work",
   "/api/v1/metrics/:dataset/:metric/bridge",
   "/api/v1/metrics/:dataset/:metric/drivers",
   "/api/v1/metrics/:name",
@@ -1041,13 +1101,54 @@ describe("every REST endpoint", () => {
     // 154: /api/v1/ops/chain, the newest run of the whole chain and its start.
     // The walk above proves it refuses without a credential, and
     // ops/chain-routes_security_test.ts who may read it and who may start one.
-    // 156: the limits of Ask AI and your own use of it. The walk above proves
+    // 155: /api/v1/apps/:name/token, the signed statement an app's page gets of
+    // the person in front of it. The walk above proves it refuses without a
+    // credential, and rest/apps_security_test.ts who may have one for which app.
+    // 156: /api/v1/apps/:name/reads/:read, the answer of a read an app declares.
+    // The walk above proves it refuses without a credential, and
+    // rest/app-reads_security_test.ts who is answered, with whose numbers.
+    // 157: /api/v1/action-sends, the sends of actions: your own, and everyone's
+    // for an administrator. The walk above proves it refuses without a
+    // credential, and services/action-sent_security_test.ts who may read whose.
+    // 159: /api/v1/admin/access/actions and /api/v1/admin/people/:id/actions, what
+    // each role and one person may do with the project's actions. The walk above
+    // proves they refuse without a credential, and
+    // services/action-rights_security_test.ts that only an admin reads them.
+    // 162: /api/v1/apps/:name/work/:work/:key, what an app says waits for its
+    // people, /api/v1/apps/:name/people, who holds a permission in it, and
+    // /api/v1/me/work, what waits for the person asking. The walk above proves
+    // each refuses without a credential, and rest/app-work_security_test.ts which
+    // account may call the first two and who sees what in the third.
+    // 164: /api/v1/admin/access/pauses and one name of it, the apps and connections
+    // a person can pause. The walk above proves they refuse without a credential,
+    // and rest/pauses_security_test.ts who may read and who may change them.
+    // 165: /api/v1/admin/access/changes/preview, what a change of access would open.
+    // The walk above proves it refuses without a credential, and
+    // services/access-sensitive_security_test.ts that only who may change access reads it.
+    // 166: /api/v1/apps/:name/metrics, the words of the metrics of an app's
+    // reads. The walk above proves it refuses without a credential, and
+    // rest/app-reads_security_test.ts who is told of which metric.
+    // 167: /api/v1/actions/sends/:id/continue, which lets a send that waits for a person
+    // go on. The walk above proves it refuses without a credential, and
+    // services/action-continue_security_test.ts who may continue which send.
+    // 168: /api/v1/me/connections/:id/apps/:app, what a person lets one assistant do.
+    // The walk above proves it refuses without a credential, and
+    // services/assistant-choices_security_test.ts that only their own browser writes it.
+    // 170: /api/v1/admin/assistants and /api/v1/admin/people/:id/assistants, what the
+    // assistants of a role and of one person get. The walk above proves they refuse
+    // without a credential, and rest/admin-people_security_test.ts that only an admin
+    // reads them.
+    // 174: /api/v1/me/requests and /api/v1/requests/:id with its approve and decline, what
+    // a person's assistant asks of them. The walk above proves they refuse without a
+    // credential, and services/assistant-requests_security_test.ts that only the person's
+    // own browser session sees or answers one.
+    // 176: the limits of Ask AI and your own use of it. The walk above proves
     // they refuse without a credential, and
     // rest/ask-in-search_security_test.ts who may read and change them.
-    // 159: a question to Ask AI, the read of its new block and its rating. The
+    // 179: a question to Ask AI, the read of its new block and its rating. The
     // walk above proves they refuse without a credential, and
     // ask/ask_security_test.ts who may ask.
-    expect(paths.size).toBe(159);
+    expect(paths.size).toBe(179);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1096,6 +1197,13 @@ describe("every REST endpoint", () => {
       "/api/v1/verify/review",
       "/api/v1/pages/:path{.+}/read",
       "/api/v1/pages/:path{.+}/opened",
+      "/api/v1/actions/sends/:id/continue",
+      "/api/v1/apps/:name/token",
+      "/api/v1/apps/:name/reads/:read",
+      "/api/v1/apps/:name/metrics",
+      "/api/v1/apps/:name/work/:work/:key",
+      "/api/v1/apps/:name/people",
+      "/api/v1/me/work",
     ])
       expect(paths.has(path), path).toBe(true);
     expect(paths.has("/api/v1/me")).toBe(true);
@@ -1169,6 +1277,8 @@ it("walks every route group mounted by app.ts", () => {
     goalsRoutes: "/api/v1/goals",
     accessManagementRoutes: "/api/v1/admin/access/changes",
     adminPeopleRoutes: "/api/v1/admin/people",
+    assistantRequestRoutes: "/api/v1/requests/:id/approve",
+    assistantChoiceRoutes: "/api/v1/me/connections/:id/apps/:app",
     meRoutes: "/api/v1/me",
     contractRoutes: "/api/v1/openapi.json",
     opsUsageRoutes: "/api/v1/ops/usage",
@@ -1197,6 +1307,7 @@ it("walks every route group mounted by app.ts", () => {
     pageRoutes: "/api/v1/shell",
     recordRoutes: "/api/v1/records/:type",
     actionRoutes: "/api/v1/actions/:name",
+    appRoutes: "/api/v1/apps/:name/token",
     reportPreviewRoutes: [
       "/api/v1/reports/:path{.+\\.html}/preview",
       "/api/v1/pages/:path{.+}/preview",
@@ -1204,6 +1315,7 @@ it("walks every route group mounted by app.ts", () => {
     docsRoute: "/docs",
     spaRoutes: "/",
     reportFrameRoutes: "/report-frame",
+    navFrameRoutes: "/nav-frame",
     reportPreviewHostRoutes: "/report-preview",
   };
   const source = ts.createSourceFile(

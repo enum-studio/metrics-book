@@ -11,13 +11,35 @@ from typing import Any
 from metrics_book import block_about, guide_tree, page_about, reading_time
 from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.model import DEFAULTS
-from metrics_book.layouts import resolve_layout
+from metrics_book.layouts import classes, fills
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
+from metrics_book.project.action_kinds import (
+    compiled_handler,
+    compiled_kind,
+)
+from metrics_book.project.action_questions import for_everyone
+from metrics_book.project.app_files import (
+    app_file_problems,
+    compiled_app,
+    load_app_files,
+)
+from metrics_book.project.app_operations import (
+    app_operation_entity,
+    compiled_app_target,
+)
 from metrics_book.project.connection_operations import operation_digest
+from metrics_book.project.connection_sign_in import refresh_token_problem
+from metrics_book.project.entity_names import attached_records, entity_name, row_entity
 from metrics_book.project.goals import GoalNode, load_goal_plans
 from metrics_book.project.inputs import definition_inputs, require_project_files
+from metrics_book.project.layouts import (
+    LAYOUT_CODES,
+    load_layouts,
+    page_layout,
+    resolved_layouts,
+)
 from metrics_book.project.metric_values import (
     breakdown_field,
     expected_range,
@@ -33,14 +55,18 @@ from metrics_book.project.pages import (
     load_shell,
     page_filters,
 )
+from metrics_book.project.parts import PART_ERROR_CODES, compiled_parts
 from metrics_book.project.row_columns import chosen_rows, metric_rows
+from metrics_book.project.styles import STYLE_CODES
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.value_names import split_names
-from metrics_book.project.writes import load_writes
+from metrics_book.project.writes import WriteDefinition, load_writes
 from metrics_book.quality.templates import Documentation
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
+from metrics_book.semantic_rules.from_row import build_refusals
+from metrics_book.semantic_rules.live_columns import LIVE_CODES
 from metrics_book.semantic_rules.pages import (
     PERIODLESS_BLOCKS,
     check_pages,
@@ -64,6 +90,8 @@ from metrics_book.semantic_rules.table_breakdowns import TableBreakdowns
 from metrics_book.semantic_rules.writes import target_metrics
 
 EXPORTS = ["present", "markdown", "pdf", "pptx", "png"]
+# The height a view opens at when its block names none (page.schema.json).
+VIEW_HEIGHT = 400
 # How long a browser tab shows an answer again without asking (shell.yml cache).
 FRESH_SECONDS = 300
 
@@ -83,6 +111,28 @@ def bound_connection(document: dict[str, Any]) -> dict[str, Any]:
             for entry in document["allow"]
         ],
     }
+
+
+def require_kept_token(name: str, document: dict[str, Any]) -> None:
+    """Refuses to build a connection that would spend a refresh token it cannot
+    replace, also one that no action uses yet."""
+    if problem := refresh_token_problem(document.get("auth")):
+        code = (
+            codes.CONNECTIONS_AUTH_INCOMPLETE
+            if problem.code == "auth_incomplete"
+            else codes.CONNECTIONS_AUTH_INVALID
+        )
+        raise RefusalError(
+            [
+                Refusal(
+                    code,
+                    f"connections/{name}.yml:{problem.field}",
+                    str(problem.value),
+                    problem.rule,
+                    problem.suggestion,
+                )
+            ]
+        )
 
 
 def place_maps(sections: Any, blocks: Sequence[AmlBlock]) -> Any:
@@ -138,6 +188,60 @@ def place_heat(heat: dict[str, Any], blocks: Sequence[AmlBlock]) -> None:
         heat["metric"] = f"{heat['dataset']}.{metric}"
 
 
+def list_classes(sections: Sequence[dict[str, Any]]) -> None:
+    """Each section's and block's `class` as a list, however the file names it."""
+    for section in sections:
+        blocks = [inputs for block in section["blocks"] for inputs in block.values()]
+        for holder in (section, *blocks):
+            if "class" in holder:
+                holder["class"] = classes(holder["class"])
+
+
+def compiled_picks(
+    fields: list[dict[str, Any]],
+    writes: Sequence[WriteDefinition],
+    blocks: Sequence[AmlBlock],
+) -> list[dict[str, Any]]:
+    """A row field with the datasets its rows are searched and checked in, and
+    options_from with the columns it reads, so the api and the form guess neither."""
+    found = []
+    for declared in fields:
+        field = declared
+        if field["type"] == "list":
+            # The api, Postgres and the form count the same two numbers.
+            least = 1 if field.get("required") else 0
+            most = min(len(field.get("options", ())) or 50, 50)
+            field = {**field, "min": field.get("min", least)}
+            field["max"] = field.get("max", most)
+        if field["type"] == "row":
+            field = {**field, "datasets": sorted(datasets_holding(blocks, field["of"]))}
+        if "options_from" in field:
+            given = field["options_from"]
+            wanted = {"action": given} if isinstance(given, str) else given
+            [read] = [
+                each.document
+                for each in writes
+                if each.folder == "actions" and each.name == wanted["action"]
+            ]
+            [table] = [each for each in read["result"] if each["type"] == "table"]
+            columns = [each["name"] for each in table["columns"]]
+            value = wanted.get("value", columns[0])
+            second = columns[1] if len(columns) > 1 else value
+            field = {
+                **field,
+                "options_from": {
+                    "action": wanted["action"],
+                    "value": value,
+                    "label": wanted.get("label", second),
+                    # What the form needs to run the read and find the choices.
+                    "table": table["name"],
+                    "row": "entity" in read,
+                },
+            }
+        found.append(field)
+    return found
+
+
 def page_catalog_json(project_root: Path) -> str:
     """Build an ASCII-safe snapshot using the project format's validated readers."""
     require_project_files(project_root)
@@ -150,6 +254,8 @@ def page_catalog_json(project_root: Path) -> str:
         for p in check_pages(semantic, blocks, conventions=conventions)
         if p.code.startswith("blocks.")
         or (p.code == codes.PAGES_UNKNOWN_METRIC and ".waterfall." in p.field)
+        # A front screen that names no page would be left out without a word.
+        or (p.code == codes.PAGES_UNKNOWN_PAGE and p.field.startswith("parts."))
         or p.code
         in (
             codes.PAGES_TABLE_BREAKDOWN_DATASET,
@@ -194,6 +300,10 @@ def page_catalog_json(project_root: Path) -> str:
             codes.SHELL_HOME_TEAM_UNKNOWN,
             codes.SHELL_HOME_TEAM_REPEATED,
             *UI_CODES,
+            *PART_ERROR_CODES,
+            *LAYOUT_CODES,
+            *STYLE_CODES,
+            *LIVE_CODES,
         )
     ]
     if problems:
@@ -201,7 +311,10 @@ def page_catalog_json(project_root: Path) -> str:
             [
                 Refusal(
                     p.code,
-                    p.field,
+                    # A layout's keys say nothing of which file holds them.
+                    f"{p.path.relative_to(project_root)}:{p.field}"
+                    if p.path.parent == project_root / "layouts"
+                    else p.field,
                     p.value if isinstance(p.value, (str, int, float)) else None,
                     p.rule,
                     p.suggestion,
@@ -209,6 +322,13 @@ def page_catalog_json(project_root: Path) -> str:
                 for p in problems
             ]
         )
+    apps = load_app_files(project_root)
+    if refused := [
+        Refusal(p.code, f"{p.path.name}:{p.field}", p.value, p.rule, p.suggestion)
+        for p in app_file_problems(project_root, apps, blocks)
+        if p.severity == "error"
+    ]:
+        raise RefusalError(refused)
     metrics: dict[str, list[str]] = {}
     dimensions: dict[str, list[str]] = {}
     field_labels: dict[str, str] = {}
@@ -410,6 +530,10 @@ def page_catalog_json(project_root: Path) -> str:
             elif key == "breakdown" and "metrics" in value:
                 # Each metric above carries its own.
                 continue
+            elif key == "fill":
+                # Action, field and column names: a field may be called `text`
+                # or `hint`, so nothing inside is read as a page key.
+                resolved[key] = item
             elif key == "lines" and isinstance(item, list):
                 # A profit and loss statement's lines, nested ones included.
                 resolved[key] = [
@@ -449,8 +573,16 @@ def page_catalog_json(project_root: Path) -> str:
         "csv": True,
         **load_shell(project_root),
     }
+    # Which layout each page gets is read here; the catalog carries the result
+    # on the page, so shell.yml's layout keys are not passed on.
+    menu = load_shell(project_root)
+    shell.pop("layout", None)
+    for group in shell["groups"]:
+        group.pop("layout", None)
+    layouts = resolved_layouts(load_layouts(project_root))
     # The ui block holds URL templates; resolve would read its keys as metrics.
     ui = default_ui(shell.pop("ui", None))
+    parts = compiled_parts(shell.pop("parts", {}), project_root)
     # The guides key is read here and the catalog carries the tree it makes:
     # the core's guides are listed from the wheel, never copied into a project.
     guide_pages = guide_tree.resolve(shell.pop("guides", None))
@@ -520,6 +652,13 @@ def page_catalog_json(project_root: Path) -> str:
             )
         return {"by": part, "kind": kind}
 
+    # The views a page's period reaches, so it keeps its date controls.
+    dated_views = {
+        f"{app.name}.{view}"
+        for app in apps
+        for view, entry in app.document.get("views", {}).items()
+        if "period" in entry.get("takes", ())
+    }
     pages = []
     project_pages = load_pages(project_root)
     page_documents = {each.path: each.document for each in project_pages}
@@ -564,6 +703,18 @@ def page_catalog_json(project_root: Path) -> str:
     block_template = documentation.template("block")
     for page in [*project_pages, *core_documents]:
         document = page.document
+        # A core guide's document need not say what it is, so its kind is given.
+        layout, _ = page_layout(
+            page.path, {**document, "kind": page.kind}, page.parent, menu
+        )
+        if layout not in layouts:
+            raise ProjectError(
+                f"{page.path}: no layout is named {layout}",
+                field="layout",
+                value=layout,
+                suggestion="Run mb check, which names the layout",
+            )
+        drawn = layouts[layout]
         needed_names: set[str] = set()
         dimension = None
         if page.parameter:
@@ -575,6 +726,7 @@ def page_catalog_json(project_root: Path) -> str:
             dimension = matches[0]
         written = block_about.compiled_sections(page, block_template)
         sections = resolve(scope_pivots(place_maps(written, blocks), blocks, metrics))
+        list_classes(sections)
         link_tiles(page.path, sections, dimension)
         filters, options = page_filters(document, [f["name"] for f in shell["filters"]])
         dating = {
@@ -629,6 +781,10 @@ def page_catalog_json(project_root: Path) -> str:
                         # the reader's choice puts another in its place.
                         first = {k: v for k, v in splits[0].items() if k != "button"}
                         block["table"] = {**table, **first, "splits": splits}
+                elif "app" in block:
+                    block["app"].setdefault("height", VIEW_HEIGHT)
+                    if block["app"]["view"] in dated_views:
+                        follows.append(True)
                 elif script is not None or PERIODLESS_BLOCKS.isdisjoint(block):
                     follows.append(inputs.get("period") is not False)
                 if "statement" in block and "label" in inputs:
@@ -653,12 +809,7 @@ def page_catalog_json(project_root: Path) -> str:
                     inputs["dataset"] = next(iter(candidates))
         label = entity_label(page, project_pages)
         if label is not None:
-            labelled = label["dimension"].split(".", 1)[0]
-            label["datasets"] = sorted(
-                b.name
-                for b in blocks
-                if b.kind == "dataset" and (b.name == labelled or labelled in b.models)
-            )
+            label["datasets"] = sorted(datasets_holding(blocks, label["dimension"]))
         # A tab shows the header of the page it belongs to. What a tile applies
         # to is read with it, so such a page has one that shows only the name.
         applied = [
@@ -679,7 +830,7 @@ def page_catalog_json(project_root: Path) -> str:
         if resolved_header is not None:
             for rule in applied:
                 rule["source"] = resolved_header["dataset"]
-            if document.get("layout") == "fill":
+            if fills(drawn):
                 # Its slim bar has no room for a picture, so none is read.
                 resolved_header.pop("image", None)
             for fact in resolved_header["facts"]:
@@ -722,8 +873,11 @@ def page_catalog_json(project_root: Path) -> str:
                 ),
                 **hint_of(document),
                 "kind": page.kind,
-                **({"layout": document["layout"]} if "layout" in document else {}),
-                "layout_definition": resolve_layout(document.get("layout", "standard")),
+                **({"layout": layout} if layout != "standard" else {}),
+                "layout_definition": copy.deepcopy(drawn),
+                **(
+                    {"class": classes(document["class"])} if "class" in document else {}
+                ),
                 "parameter": page.parameter,
                 "dimension": dimension,
                 **(
@@ -733,6 +887,7 @@ def page_catalog_json(project_root: Path) -> str:
                 ),
                 **({"entity_label": label} if label is not None else {}),
                 **({"header": resolved_header} if resolved_header is not None else {}),
+                **({"actions": document["actions"]} if "actions" in document else {}),
                 "filters": filters,
                 **({"filter_options": filter_options} if filter_options else {}),
                 "exports": exports,
@@ -767,6 +922,7 @@ def page_catalog_json(project_root: Path) -> str:
         "shell": {
             **resolve(shell),
             "ui": ui,
+            **({"parts": parts} if parts else {}),
             "guides": guide_tree.tree(guide_pages),
         },
         "pages": pages,
@@ -781,13 +937,55 @@ def page_catalog_json(project_root: Path) -> str:
         "connections": "connections",
         "alerts": "alert_rules",
     }
-    for definition in load_writes(project_root):
+    writes = load_writes(project_root)
+    connections = {d.name: d.document for d in writes if d.folder == "connections"}
+    attached = attached_records(writes)
+    for definition in writes:
         document = definition.document
         if definition.folder == "connections":
             # Kept as written: a header's name is not a page's `metric` key.
+            require_kept_token(definition.name, document)
             compiled = {"name": definition.name, **bound_connection(document)}
+        elif definition.folder == "actions" and "totals" in document:
+            # A total has a name of the project's own, which may be a page's key.
+            rest = {key: item for key, item in document.items() if key != "totals"}
+            compiled = {
+                "name": definition.name,
+                **resolve(rest),
+                "totals": document["totals"],
+            }
         else:
             compiled = {"name": definition.name, **resolve(document)}
+        if definition.folder == "actions":
+            compiled["fields"] = compiled_picks(compiled["fields"], writes, blocks)
+            # Written only where it is not an update: absent means what it did
+            # before actions had kinds.
+            compiled.pop("does", None)
+            compiled |= compiled_kind(document, connections)
+            compiled |= compiled_handler(project_root, definition.name, document)
+            if refused := build_refusals(
+                project_root, blocks, definition.name, document
+            ):
+                raise RefusalError(refused)
+            if "app" in document["target"]:
+                # No role of its own: the api asks who holds the permission.
+                compiled["roles"] = []
+                declared = {app.name: app.document for app in apps}
+                compiled["target"] = compiled_app_target(document["target"], declared)
+                # The entity is the operation's word, and the api holds each press to
+                # the person's rows by it, as any action on an entity.
+                entity = app_operation_entity(document["target"], declared)
+                if entity is not None:
+                    compiled["entity"] = entity
+            if (
+                row := row_entity(document, compiled.get("entity"), attached)
+            ) is not None:
+                named = entity_name(row, project_pages).label
+                if named is not None:
+                    compiled["entity_label"] = {
+                        "dimension": named,
+                        "datasets": sorted(datasets_holding(blocks, named)),
+                    }
         if (
             definition.folder == "records"
             and compiled["edit"] == "owner"
@@ -884,6 +1082,18 @@ def page_catalog_json(project_root: Path) -> str:
         )
     if goals:
         catalog["goals"] = goals
+    # Kept as written, but for a read's metrics, which the api takes with
+    # their datasets, as a block's metrics are compiled.
+    if apps:
+        catalog["apps"] = []
+        for app in apps:
+            compiled = compiled_app(app)
+            if "reads" in compiled:
+                compiled["reads"] = {
+                    name: {**read, "metrics": [metric(e) for e in read["metrics"]]}
+                    for name, read in compiled["reads"].items()
+                }
+            catalog["apps"].append(compiled)
     return json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
 
 
@@ -1010,7 +1220,8 @@ def add_owner_roles(
     }
     for action in actions:
         # The api reads roles alone, so the key itself stays out of the catalog.
-        if not action.pop("owners", False):
+        # The word everyone takes no roles beside it; mb check refuses the two.
+        if not action.pop("owners", False) or for_everyone(action):
             continue
         added = owners.get(action["target"].get("records"), set())
         action["roles"] = [

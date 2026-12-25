@@ -40,6 +40,7 @@ from testkit.projects import IDENTITY
 from typer.testing import CliRunner, Result
 
 from metrics_book.agent_evals.harness import evaluate as evaluate_solution
+from metrics_book.assets.public_documents import PUBLIC_DOCUMENTS
 from metrics_book.checks import registry, semgrep_rules
 from metrics_book.cli import app
 from metrics_book.dbt_rules.harness import dev_harness
@@ -508,8 +509,7 @@ def shipped(tmp_path_factory: pytest.TempPathFactory, repo_root: Path) -> Shippe
     shutil.copytree(repo_root / "apps/cli", work / "apps/cli", ignore=ignore)
     for source in (
         "stack/runner/pyproject.toml",
-        "apps/api/openapi.json",
-        "apps/docs/src/content/docs/changelog.md",
+        *PUBLIC_DOCUMENTS.values(),
     ):
         (work / source).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(repo_root / source, work / source)

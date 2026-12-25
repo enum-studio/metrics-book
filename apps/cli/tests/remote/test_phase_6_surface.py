@@ -10,6 +10,7 @@ import pytest
 from cli_support import Shipped
 from typer.testing import CliRunner
 
+from metrics_book.assets.public_documents import APP_STARTER, APP_STARTER_FILES
 from metrics_book.cli import app
 from metrics_book.init.agents import with_managed_block
 from metrics_book.output import codes
@@ -208,10 +209,19 @@ def test_wheel_publishes_the_canonical_public_documents(
     with zipfile.ZipFile(wheel) as archive:
         packaged = archive.read("metrics_book/remote/openapi.json")
         changelog = archive.read("metrics_book/assets/changelog.md")
+        # mb apps new copies these, from the wheel as from a checkout.
+        starter = {
+            name: archive.read(f"metrics_book/{APP_STARTER}/{name}")
+            for name in APP_STARTER_FILES
+        }
     assert json.loads(packaged) == json.loads(
         (ROOT / "apps/api/openapi.json").read_text()
     )
     assert packaged.count(b"\n") == 1
+    assert starter == {
+        name: (ROOT / "examples/app-starter" / name).read_bytes()
+        for name in APP_STARTER_FILES
+    }
     assert changelog == (ROOT / "apps/docs/src/content/docs/changelog.md").read_bytes()
     probe = subprocess.run(
         [

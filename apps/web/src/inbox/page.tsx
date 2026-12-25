@@ -17,6 +17,7 @@ import { choiceWords, readable, sentence } from "../shell/text";
 import { AnswerLink } from "../shell/ui";
 import { inboxQuery, type Undelivered } from "./data";
 import { NotDelivered } from "./not-delivered";
+import { useWaiting, Waiting } from "./waiting";
 import { useNameOf } from "../pages/value-names";
 
 type Notification =
@@ -24,6 +25,7 @@ type Notification =
 type Alert = Extract<Notification, { kind: "alert" }>;
 type QuestionEvent = Extract<Notification, { kind: "question" }>;
 type DeliveryNotice = Extract<Notification, { kind: "delivery" }>;
+type AccessNotice = Extract<Notification, { kind: "access" }>;
 
 /** What happened to a question, as the inbox says it. */
 export function questionHeadline(item: QuestionEvent): string {
@@ -74,6 +76,23 @@ function UndeliveredCells({ item }: { item: DeliveryNotice }) {
         </p>
         <p>{item.message}</p>
       </div>
+    </>
+  );
+}
+
+/** An app owner's notice: people gained a sensitive permission of the app. */
+function AccessCells({ item }: { item: AccessNotice }) {
+  return (
+    <>
+      <p
+        data-inbox-access={item.app}
+        className={`col-start-1 row-start-1 min-w-0 ${item.read_at === null ? "font-medium text-ink" : "text-ink-secondary"}`}
+      >
+        {item.app_label}: {item.permission_label}
+      </p>
+      <p className="col-start-1 row-start-2 min-w-0 text-ui lg:col-start-2 lg:row-start-1">
+        {item.message}
+      </p>
     </>
   );
 }
@@ -234,13 +253,15 @@ function Row({
   return (
     <li
       data-notification={item.id}
-      data-withheld={(item.kind !== "delivery" && item.withheld) || undefined}
+      data-withheld={("withheld" in item && item.withheld) || undefined}
       className={`${ROW_GRID} border-b border-border py-4 ${item.read_at === null ? "text-ink" : "text-ink-secondary"}`}
     >
       {item.kind === "question" ? (
         <QuestionCells item={item} />
       ) : item.kind === "delivery" ? (
         <UndeliveredCells item={item} />
+      ) : item.kind === "access" ? (
+        <AccessCells item={item} />
       ) : (
         <>
           <AnswerLink
@@ -363,11 +384,16 @@ function GroupedEntry({
   );
 }
 
-/** Alerts: only what fired, newest first. Rules and delivery live in Settings. */
+/**
+ * What waits in the apps, then the alerts that fired, newest first. Rules and
+ * delivery live in Settings.
+ */
 export default function Alerts() {
   const { cursor } = getRouteApi("/shell/notree/inbox").useSearch();
   const client = useQueryClient();
   const query = useQuery(inboxQuery(cursor));
+  // Older alerts are a page of their own, without what waits.
+  const waiting = useWaiting(cursor === undefined);
   const mark = useMutation({
     mutationFn: (id: string | null) =>
       id === null
@@ -447,15 +473,18 @@ export default function Alerts() {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 basis-80">
           <h1 className="page-title">Alerts</h1>
           <p className="page-note">
-            What fired for you, newest first. Your rules and how alerts reach
-            you are in Settings.
+            {waiting.some
+              ? "What waits for you, then what fired, newest first."
+              : "What fired for you, newest first."}{" "}
+            Your rules and how alerts reach you are in Settings.
           </p>
         </div>
         <PageActions actions={actions} />
       </div>
+      {cursor === undefined && <Waiting {...waiting} />}
       {query.error && <BlockFailure error={query.error} />}
       {mark.error && <BlockFailure error={mark.error} />}
       {query.isPending && <Loading what="alerts" />}

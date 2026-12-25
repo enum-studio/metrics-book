@@ -162,7 +162,9 @@ def database(
 ) -> Database:
     with psycopg.connect(isolated_restore_server.url("migrator")) as connection:
         connection.execute(
-            "truncate action_send_grant,action_send,\n"
+            "truncate action_send_grant,action_send_result,action_send_row,\n"
+            "action_send_wait,\n"
+            "assistant_request,action_send,\n"
             "sync_verification,audit_event,sync_authorization_request,\n"
             "sync_caller,sync_grant,sync_quota,alert_check,run,run_step,dbt_test_result,\n"
             "policy_tag_lineage,policy_tag_lineage_flag,\n"
@@ -545,6 +547,24 @@ def test_current_access_schema_passes_the_trusted_restore_inventory(
         b"access_refusal",
         b"access_apply",
         b"access_read",
+        b"access_pause",
+        b"access_apply_answered",
+        b"access_apply_change",
+        b"access_change_before",
+        b"access_change_people",
+        b"access_change_preview",
+        b"access_change_standing",
+        b"access_other_admins",
+        b"access_standing",
+        b"access_suspended_admins",
+        b"access_admin_suspended_since",
+        b"access_sensitive_change",
+        b"access_sensitive_follow",
+        b"access_sensitive_gained",
+        b"access_sensitive_record",
+        b"access_sensitive_set",
+        b"access_sensitive_settle",
+        b"access_sensitive_tell",
         b"access_admit_person",
         b"access_preview",
         b"curation_valid_heading",
@@ -611,6 +631,10 @@ def test_current_access_schema_passes_the_trusted_restore_inventory(
         b"installation",
         b"action_send",
         b"action_send_grant",
+        b"app_work",
+        b"paused",
+        b"sensitive_role",
+        b"sensitive_holder",
         b"delivery_configuration",
     ):
         assert b"TABLE public " + table + b" migrator" in selected
@@ -2684,7 +2708,9 @@ def test_normal_restore_fits_the_capped_sandbox(
         thread.join()
         with psycopg.connect(database.url("migrator")) as connection:
             connection.execute(
-                "truncate action_send_grant,action_send,"
+                "truncate action_send_grant,action_send_result,action_send_row,"
+                "action_send_wait,"
+                "assistant_request,action_send,"
                 "sync_verification,audit_event,sync_grant,sync_quota"
             )
     after = sandbox_memory(database.sandbox)

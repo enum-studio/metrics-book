@@ -245,3 +245,46 @@ it("carries the API's own code, typed as the union of its refusal codes", () => 
       ?.error,
   ).toBeUndefined();
 });
+
+it("carries the row an action would send only where it is whole", () => {
+  const row = {
+    read_at: "2026-12-24T09:12:00Z",
+    digest: "d",
+    columns: [
+      { name: "products.name", label: "Name", value: "Mug", type: "text" },
+      { name: "products.on_sale", value: null, type: null },
+      { name: "products.price", format: "0.00", value: "1.5", type: "number" },
+    ],
+  };
+  const refusal = (given: unknown) =>
+    failed(409, {
+      error: "actions.row_changed",
+      message: "Nothing was sent.",
+      row: given,
+    }).detail;
+  expect(refusal(row)?.row).toEqual(row);
+  const name = { dimension: "products.title", text: "Red mug", hidden: false };
+  expect(refusal({ ...row, name })?.row).toEqual({ ...row, name });
+  // A column that cannot be shown must not go unsaid beside the others.
+  for (const broken of [
+    "x",
+    { ...row, digest: 1 },
+    { ...row, name: { ...name, text: 7 } },
+    { ...row, name: "Red mug" },
+    { ...row, columns: [...row.columns, { name: "products.cost", value: 3 }] },
+  ])
+    expect(refusal(broken)).not.toHaveProperty("row");
+});
+
+it("carries the columns a press is refused for, or none where one is not whole", () => {
+  const refusal = (columns: unknown) =>
+    failed(403, {
+      error: "actions.row_held",
+      message: "It may not be sent.",
+      columns,
+    }).detail;
+  const columns = [{ name: "products.cost", label: "Cost" }, { name: "a.b" }];
+  expect(refusal(columns)?.columns).toEqual(columns);
+  for (const broken of ["x", [{ label: "Cost" }], [{ name: "a.b", label: 1 }]])
+    expect(refusal(broken)).not.toHaveProperty("columns");
+});

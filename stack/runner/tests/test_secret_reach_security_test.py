@@ -1883,7 +1883,7 @@ def denied_signals(tmp_path: Path) -> Path:
     return profile
 
 
-@pytest.mark.parametrize("uid", [1000, 1002, 1003])
+@pytest.mark.parametrize("uid", [1000, 1002, 1003, 1004, 1005, 1006])
 def test_the_broadcast_stays_inside_a_container(
     jobs_image: str, uid: int, tmp_path: Path
 ) -> None:
@@ -1921,7 +1921,7 @@ def test_the_broadcast_accepts_having_no_other_process(jobs_image: str) -> None:
 from metrics_book_runner.descendants import stop_other_processes
 from metrics_book_runner.protection import protect_process
 protect_process()
-for lane in ('build', 'sync'):
+for lane in ('build', 'sync', 'actions', 'feeds'):
     result = stop_other_processes(lane=lane)
     assert result.quiescent and result.error is None and not result.survivors
 """

@@ -112,10 +112,12 @@ serving history and benchmark markers, preventing symlink reads as the worker.
 
 KILL lets the worker target descendants. Broad cleanup runs only in the core
 `lane_reaper` with no groups or capabilities, as uid 1000 and uid 1002 for build
-and existing previews, or uid 1003 for sync. UID 1001 never broadcasts.
+and existing previews, uid 1003 for sync, uids 1005 and 1004 for actions, or uid
+1006 for the child that fetches a feed. No
+uid is in two lanes. UID 1001 never broadcasts.
 `LaneCleanup.quiescent` must be true before
 locks are released or `supervise` restarts only the failed lane. Unproved cleanup
-parks that lane with its locks and alerts, keeping the peer alive. A lane failure
+parks that lane with its locks and alerts, keeping the peers alive. A lane failure
 never requests an automatic shared-container restart.
 
 Lane cleanup and the reaper go ahead only after one check,
@@ -181,6 +183,13 @@ This stops being right if project jobs become untrusted in-process code,
 maintenance tools load project plugins, steps need another privilege, or steps
 must be isolated from each other's current credentials and shared warehouse
 files. Those cases need separate containers or another stronger boundary.
+
+The jobs container has three lanes that run processes as other users, each a
+worker of the supervisor with its own lock: builds (`mbr worker`), syncs with
+notifications (`mbr sync-worker`) and actions (`mbr action-worker`). The feeds
+worker runs its loads in the build lane. An action's sender is uid/gid 1005 and
+passes every check of the sync child below, but has no state directory; why the
+lane is apart is in [connections](connections.md#a-lane-of-their-own-for-actions).
 
 The isolated sync contract reserves uid/gid 1003; Phase 8's renderer stays
 1002:1002. `sync_command` uses isolated core imports, and `protect_sync_process`
@@ -1536,3 +1545,37 @@ copy only proves what the builder file held at capture.
 
 Stops being right when the marts store can snapshot a generation without copying it,
 or when a sync reads anything other than a published Parquet file.
+
+## App feeds are read beside the builds
+
+An app that hangs must not hold up a build, and the build worker runs one request at a
+time. So a project whose apps declare a feed gets one more process, `mbr feeds-worker`. It
+takes the `feeds` requests and holds a lock of its own while it reads. The build lock is
+taken for each app's load, once its rows are on disk. A step of a feeds run still
+refuses to start without the build lock, so the run machinery's guarantees are unchanged.
+A run waits up to an hour for the build lock and reads the same rows again next time if
+it never got it.
+
+A child fetches each feed's pages, as uid 1006, and holds that app's token alone. The worker
+is uid 1001, which can read the secrets provider's key, so it must not be what speaks TLS,
+HTTP and gzip with an app nobody here wrote. A child of uid 1000 would make the build lane
+read as busy for as long as an app hangs, and no build starts in a busy lane. Uid 1003 or
+1005 would let one lane's cleanup kill the other's work. The worker checks the form of every
+answer, then parses the JSON and checks the values itself: the rows, the budget, the pause
+and the locks stay in one place. One child a feed costs the start of an interpreter, and means
+no app's token is ever beside another's. It gives up starting processes before it hears of the
+app (`feed_confine.py`), so ending one process ends all of it, and a child that was taken over
+cannot fork faster than the cleanup counts. The handler's filter would not do: this child needs
+sockets, files and a thread for the name lookup. There is no way to fetch without the child, on a
+developer's machine either: a second path would be the one that is not tested in the image.
+
+Where a feed goes on from lands in dlt's state with the rows, in one load. Reading it back
+needs the warehouse, and on duckdb therefore the build lock, before the first request. So
+the worker keeps a note of it beside the scratch folders and the load child compares the
+two before it merges. It is not in `run_step`: an app's `after` is the app's own text, and
+runs are read by people and agents. A lost or older note costs one read of the whole table.
+
+Stops being right when the build worker runs jobs side by side, or when an app's feeds need
+to load more often than the hour. The split between child and worker stops being right when
+a feed's body needs a parser with a worse record than `json`: then the parsing moves into
+the child too, and the worker takes checked rows.

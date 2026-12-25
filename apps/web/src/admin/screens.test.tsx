@@ -16,9 +16,14 @@ import { api, ApiError } from "../api/client";
 import { viewingQuery } from "../shell/viewing";
 import {
   accessRolesQuery,
+  actionRightsQuery,
   personAccessQuery,
+  personActionsQuery,
   assignmentsQuery,
   changeAccess,
+  changePause,
+  pausesQuery,
+  type Pauses,
   testAccess,
   type Assignment,
 } from "./access";
@@ -46,6 +51,18 @@ vi.mock("./access", async (importOriginal) => {
   return {
     ...actual,
     changeAccess: vi.fn(actual.changeAccess),
+    changePause: vi.fn(actual.changePause),
+    // Nothing sensitive: a change goes through as it was pressed.
+    previewAccess: vi.fn(() =>
+      Promise.resolve({
+        people: [],
+        complete: true,
+        later: null,
+        told: [],
+        refused: null,
+        suspended: null,
+      }),
+    ),
     testAccess: vi.fn(actual.testAccess),
   };
 });
@@ -266,6 +283,7 @@ async function open(
     complete: true,
   });
   client.setQueryData(accessRolesQuery.queryKey, ROLES);
+  client.setQueryData(actionRightsQuery.queryKey, { actions: [] });
   for (const [other, value] of more) client.setQueryData(other, value);
   if (state === "success") client.setQueryData(key, data);
   else if (state !== "pending")
@@ -350,11 +368,29 @@ const openPeople = (
   rules: readonly Assignment[] = [],
   path = "/admin/access",
   more: Given = [],
-) =>
-  open(path, ["people"], { people, complete: true }, "success", [
-    [assignmentsQuery.queryKey, { assignments: rules, complete: true }],
-    ...more,
-  ]);
+) => {
+  // The people say how many actions there are, as many as the table lists.
+  const rights = more.find(([key]) => key === actionRightsQuery.queryKey)?.[1];
+  const actions = (rights as { actions: unknown[] } | undefined)?.actions;
+  const pauses = more.find(([key]) => key === pausesQuery.queryKey)?.[1] as
+    Pauses | undefined;
+  const pausable = pauses && pauses.apps.length + pauses.connections.length;
+  return open(
+    path,
+    ["people"],
+    {
+      people,
+      complete: true,
+      actions: actions?.length ?? 0,
+      pausable: pausable ?? 0,
+    },
+    "success",
+    [
+      [assignmentsQuery.queryKey, { assignments: rules, complete: true }],
+      ...more,
+    ],
+  );
+};
 const button = (name: string, within: ParentNode = document) =>
   [...within.querySelectorAll("button")].find(
     (each) => (each.getAttribute("aria-label") ?? each.textContent) === name,
@@ -389,11 +425,18 @@ const submit = () => {
     front().querySelector("form")?.requestSubmit();
   });
 };
+/** What was changed or set out to be, the question asked before it aside. */
 const sent = () =>
   client
     .getMutationCache()
     .getAll()
+    .filter(({ options }) => options.mutationKey?.[1] !== "preview")
     .map((mutation) => mutation.state.variables);
+/** Confirms a change that may give something, which is asked about first. */
+const confirm = async () => {
+  submit();
+  await until(() => sent().length > 0);
+};
 /** Lets what was answered draw, however busy the machine is. */
 const until = async (ready: () => boolean) => {
   for (let turn = 0; turn < 100 && !ready(); turn += 1)
@@ -551,7 +594,7 @@ it("lists an invited person among the people, and lets the invitation be changed
   act(() => {
     admin?.click();
   });
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     {
       kind: "update",
@@ -581,9 +624,9 @@ it("sends a rule's own attributes back with a change of its roles, and never a r
   tick("viewer");
   expect(button("Save", front())?.disabled).toBe(true);
   submit();
-  expect(sent()).toEqual([]);
+  expect(client.getMutationCache().getAll()).toEqual([]);
   tick("ops_reader");
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     {
       kind: "update",
@@ -593,6 +636,68 @@ it("sends a rule's own attributes back with a change of its roles, and never a r
       attributes: { region: ["eu", "us"] },
     },
   ]);
+});
+
+it("shows a number, sends it back as one, and says when a typed one is none", async () => {
+  await openPeople(
+    [],
+    [
+      rule({
+        domain: "example.com",
+        attributes: { refund_limit: 1000, "team:north": ["Berg, Ida"] },
+      }),
+    ],
+    "/admin/access?tab=rules",
+  );
+  press("Everyone at example.com");
+  const text = front().querySelector("textarea");
+  if (text === null) throw new Error("The field is missing.");
+  const other = "team:north: Berg, Ida";
+  expect(text.value).toBe(`refund_limit = 1000\n${other}`);
+  const write = (value: string) => {
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set?.call(text, value);
+      text.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  write("refund_limit = a lot");
+  submit();
+  // Nothing was asked about either.
+  expect(client.getMutationCache().getAll()).toEqual([]);
+  expect(front().querySelector('[role="alert"]')?.textContent).toContain(
+    '"refund_limit = a lot" is not a name and a number.',
+  );
+  write(`refund_limit = 5000\n${other}`);
+  await confirm();
+  expect(sent()).toEqual([
+    expect.objectContaining({
+      attributes: { refund_limit: 5000, "team:north": ["Berg, Ida"] },
+    }),
+  ]);
+});
+
+it("stays open with the warning of a change that was saved", async () => {
+  const said =
+    "seats is a list in one assignment and a number in another (a1).";
+  vi.mocked(changeAccess).mockResolvedValueOnce({
+    applied: true,
+    actor: "dev-person",
+    affected_count: 1,
+    changes: [],
+    diff: { before: null, after: {}, related: [] },
+    warnings: [said],
+  });
+  await openPeople(
+    [],
+    [rule({ domain: "example.com", attributes: { seats: 3 } })],
+    "/admin/access?tab=rules",
+  );
+  press("Everyone at example.com");
+  submit();
+  await until(() => front().textContent.includes(said));
 });
 
 it("keeps the revision that was on screen when the form opened", async () => {
@@ -608,7 +713,7 @@ it("keeps the revision that was on screen when the form opened", async () => {
       complete: true,
     });
   });
-  submit();
+  await confirm();
   expect(sent()).toEqual([expect.objectContaining({ revision: "1" })]);
 });
 
@@ -635,7 +740,7 @@ it("invites a person with the roles ticked, says no email was sent and hands ove
       .querySelector<HTMLInputElement>('label:has([title="viewer"]) input')
       ?.click();
   });
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     {
       kind: "create",
@@ -659,7 +764,7 @@ it("gives a role that is not in the list, typed by name", async () => {
   press("Use a role that is not listed", front());
   type(front().querySelector('input[aria-label="Role name"]'), " board ");
   press("Add role", front());
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     expect.objectContaining({ kind: "create", roles: ["board"] }),
   ]);
@@ -984,7 +1089,7 @@ it("keeps what an invitation adds, the provider and stored attributes in sight a
   press("Change access", front());
   expect(front().textContent).toContain("Signs in with Okta");
   act(() => box("viewer")?.click());
-  submit();
+  await confirm();
   // A value with a comma in it stays one value.
   expect(sent()).toEqual([
     expect.objectContaining({
@@ -1009,7 +1114,8 @@ it("holds the form until a typed role is added or cleared", async () => {
   expect(typed?.isConnected).toBe(true);
   expect(typed?.checkValidity()).toBe(false);
   submit();
-  expect(sent()).toEqual([]);
+  // Nothing was asked about either.
+  expect(client.getMutationCache().getAll()).toEqual([]);
   type(typed, "");
   expect(typed?.checkValidity()).toBe(true);
 });
@@ -1042,7 +1148,7 @@ it("shows a person's teams apart from their access, by the names the sidebar use
   // One list to the api, in which each picker changes only its own.
   act(() => box("support")?.click());
   act(() => box("ops_reader")?.click());
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     expect.objectContaining({
       roles: ["leads", "viewer", "support", "ops_reader"],
@@ -1128,7 +1234,7 @@ it("opens the budget owners for a person who holds one, and keeps it when closed
     group?.dispatchEvent(new Event("toggle"));
   });
   act(() => box("viewer")?.click());
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     expect.objectContaining({ roles: ["sales_budget_owner", "viewer"] }),
   ]);
@@ -1166,7 +1272,7 @@ it("invites again with what the invitation that ran out offered", async () => {
   );
   press("late@example.com");
   press("Invite again", front());
-  submit();
+  await confirm();
   expect(sent()).toEqual([
     {
       kind: "create",
@@ -1323,7 +1429,7 @@ it("shows a suspended person as suspended and unsuspends them only when asked", 
       person: { id: "sus", banned: false },
     });
   });
-  submit();
+  await confirm();
   expect(sent()).toEqual([{ kind: "unsuspend", person_id: "sus" }]);
   await until(() => status() === "2 Nov");
   // The people list says what holds now; no access test is spent on it.
@@ -1452,8 +1558,13 @@ it("shows what a person can do as the api answers it, and what gives each right"
     id: ID(1),
     email: "ann@example.com",
     roles: ["ops_reader"],
+    attributes: { refund_limit: 1000, store: ["1000"] },
   });
-  const domain = rule({ id: ID(2), domain: "example.com" });
+  const domain = rule({
+    id: ID(2),
+    domain: "example.com",
+    attributes: { refund_limit: 5000 },
+  });
   const none = { ...ROLE, role: undefined };
   const answer = {
     id: "ann",
@@ -1461,7 +1572,7 @@ it("shows what a person can do as the api answers it, and what gives each right"
     title: null,
     suspended: false,
     assignments: [own, domain],
-    attributes: {},
+    attributes: { refund_limit: 5000 },
     roles: ROLES.roles.filter(({ role }) =>
       ["viewer", "ops_reader"].includes(role),
     ),
@@ -1494,6 +1605,7 @@ it("shows what a person can do as the api answers it, and what gives each right"
       /^OperationsSees runs and system health.*Ops reader$/u,
     ),
     expect.stringMatching(/^Only these rowsRegion: eu/u),
+    "At mostRefund limit: 5000Everyone at example.com",
   ]);
   // A long list of pages starts folded, with nothing left unsaid.
   const pages = Array.from({ length: 12 }, (_, n) => `Page ${String(n)}`);
@@ -1523,6 +1635,24 @@ it("shows what a person can do as the api answers it, and what gives each right"
   await until(() => front().querySelector('[aria-label="Rights"]') !== null);
   // Every role is explained, so there is nothing left to check.
   expect(button("Check access", front())).toBeUndefined();
+});
+
+it("shows a rule's own values, with a text that reads as a number quoted", async () => {
+  // A rule's values are listed where it waits or stands beside another.
+  await openPeople(
+    [],
+    [
+      rule({
+        email: "ann@example.com",
+        state: "pending",
+        expires_at: "2099-01-01T00:00:00Z",
+        attributes: { refund_limit: 1000, store: ["1000"] },
+      }),
+    ],
+  );
+  press("ann@example.com");
+  expect(front().textContent).toContain('Store: "1000"');
+  expect(front().textContent).toContain("Refund limit: 1000");
 });
 
 it("marks one tab as the open one", async () => {
@@ -1889,4 +2019,430 @@ it("asks whether the browser views as someone even when reading the person faile
   } finally {
     api.eject(answer);
   }
+});
+
+const LINE = {
+  role: "support",
+  everyone: false,
+  people: 12,
+  on: "Own market, status is open",
+  each_time: "1,000 DKK",
+  in_total: [{ amount: "5,000 DKK", span: "in 7 days" }],
+  more_rules: false,
+  reads_data: true,
+};
+const RIGHTS = {
+  actions: [
+    {
+      action: "refund",
+      label: "Refund an order",
+      services: ["Shop", "Books"],
+      roles: [
+        {
+          ...LINE,
+          role: "leads",
+          people: 1,
+          on: "More rules apply",
+          in_total: [{ amount: "No limit", span: null }],
+          more_rules: true,
+        },
+        LINE,
+      ],
+    },
+    {
+      action: "create",
+      label: "Create a product",
+      services: [],
+      roles: [
+        { ...LINE, role: "everyone", everyone: true, reads_data: false },
+        { ...LINE, more_rules: true },
+      ],
+    },
+  ],
+};
+const ACTIONS_TAB = "/admin/access?tab=actions";
+const tabs = () =>
+  [...document.querySelectorAll('nav[aria-label="Access tabs"] a')].map(
+    (tab) => tab.textContent,
+  );
+const openRights = (rights: unknown, path = ACTIONS_TAB) =>
+  openPeople([person("ann@example.com")], [], path, [
+    [actionRightsQuery.queryKey, rights],
+  ]);
+
+it("has a tab for actions only where the project has actions", async () => {
+  await openRights({ actions: [] }, "/admin/access");
+  expect(tabs()).toEqual(["People1", "Sign-in rules0"]);
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  await openRights(RIGHTS, "/admin/access");
+  expect(tabs()).toEqual(["People1", "Sign-in rules0", "Actions2"]);
+});
+
+it("lists each action once with a line for each role, in the api's words", async () => {
+  await openRights(RIGHTS);
+  expect(button("Add person")).toBeUndefined();
+  const [refund, create] = [...document.querySelectorAll("tbody.data-span")];
+  const title = refund?.querySelector('[role="rowheader"]');
+  expect(title?.getAttribute("rowspan")).toBe("2");
+  expect(title?.textContent).toBe("Refund an orderShop and Books");
+  const lines = [...(refund?.querySelectorAll("tr") ?? [])].map((row) =>
+    [...row.querySelectorAll("td")].map((cell) => cell.textContent),
+  );
+  expect(lines).toEqual([
+    ["Team leads 1 person", "More rules apply", "1,000 DKK", "No limit"],
+    [
+      "Support 12 people",
+      "Own market, status is open",
+      "1,000 DKK",
+      "5,000 DKK in 7 days",
+    ],
+  ]);
+  expect(
+    [...(refund?.querySelectorAll(".text-warning") ?? [])].map(
+      (each) => each.textContent,
+    ),
+  ).toEqual(["No limit"]);
+  // Where no column says that something else decides, the line does, and a role
+  // that cannot read the data says that in its own words.
+  const on = [...(create?.querySelectorAll('td[data-label="On"]') ?? [])];
+  expect(on.map((cell) => cell.textContent)).toEqual([
+    "Own market, status is openNeeds another role that may read its data",
+    "Own market, status is openMore rules apply",
+  ]);
+  expect(create?.textContent).toContain("Everyone signed in");
+});
+
+it("says that the actions could not be read, with a way to try again", async () => {
+  await open(ACTIONS_TAB, actionRightsQuery.queryKey, null, "503");
+  expect(document.querySelector("main [role=alert]")?.textContent).toContain(
+    "Ask your admin.",
+  );
+  expect(button("Try again")).toBeDefined();
+  expect(document.querySelector("main tbody")).toBeNull();
+  expect(tabs()).toContain("Actions");
+});
+
+it("says that nobody has a role yet, beside what is read of it", async () => {
+  await openRights({
+    actions: [
+      {
+        ...RIGHTS.actions[0],
+        roles: [{ ...LINE, people: 0, more_rules: true }],
+      },
+    ],
+  });
+  expect(document.querySelector("main tbody td")?.textContent).toBe(
+    "Support Nobody has this role yet",
+  );
+});
+
+const canDo = () => front().querySelector('[aria-label="Actions"]');
+const openPerson = async (state: unknown) => {
+  await openPeople([person("ann@example.com")], [], "/admin/access", [
+    [actionRightsQuery.queryKey, RIGHTS],
+    ...(state === undefined
+      ? []
+      : [[personActionsQuery("ann@example.com").queryKey, state] as const]),
+  ]);
+  press("ann@example.com");
+};
+
+it("says what a person may do with each action, and why not", async () => {
+  const shared = { everyone: false, more_rules: false, services: [] };
+  await openPerson({
+    actions: [
+      {
+        ...shared,
+        action: "refund",
+        label: "Refund an order",
+        allowed: true,
+        through: ["support"],
+        text: "Up to 1,000 DKK each time.",
+      },
+      {
+        ...shared,
+        action: "create",
+        label: "Create a product",
+        allowed: false,
+        through: [],
+        text: "Not allowed. Merchandisers may.",
+      },
+    ],
+  });
+  const [may, mayNot] = [...(canDo()?.querySelectorAll("li") ?? [])];
+  expect(may?.textContent).toBe(
+    "Refund an orderUp to 1,000 DKK each time.Through Support",
+  );
+  expect(mayNot?.textContent).toBe(
+    "Create a productNot allowed. Merchandisers may.",
+  );
+  expect(mayNot?.querySelector("h4")?.className).toContain("text-ink-muted");
+});
+
+it("does not show a person's actions as none while they load or after a failed read", async () => {
+  await openPerson(undefined);
+  expect(canDo()?.querySelector("[data-loading]")).not.toBeNull();
+  expect(canDo()?.querySelector("li")).toBeNull();
+  act(() => {
+    client
+      .getQueryCache()
+      .find({ queryKey: personActionsQuery("ann@example.com").queryKey })
+      ?.setState({
+        status: "error",
+        error: new ApiError(503, "refused", "Ask your admin."),
+      });
+  });
+  await until(() => canDo()?.querySelector("[role=alert]") != null);
+  expect(canDo()?.textContent).toContain("Ask your admin.");
+  expect(canDo()?.querySelector("li")).toBeNull();
+  expect(button("Try again", front())).toBeDefined();
+});
+
+const HELD = {
+  by: { name: "Alex Winther", email: "alex@example.com" },
+  at: "2026-11-02T14:05:00Z",
+  reason: "Orders were booked twice.",
+};
+const PAUSES: Pauses = {
+  can_change: true,
+  apps: [
+    {
+      name: "purchasing",
+      label: "Purchasing",
+      owner: "kim@example.com",
+      paused: null,
+      waiting: 0,
+      permissions: [
+        {
+          name: "see_orders",
+          label: "See orders",
+          writes: false,
+          sensitive: false,
+          roles: [
+            { role: "buyer", label: "Buyer", people: 1 },
+            { role: "viewer", label: "Viewer", people: 1234 },
+            { role: "guest", label: "Guest", people: null },
+          ],
+        },
+        {
+          name: "change_cost",
+          label: "Change costs",
+          writes: true,
+          sensitive: true,
+          roles: [{ role: "lead", label: "Purchasing lead", people: 0 }],
+        },
+      ],
+    },
+    {
+      name: "staff",
+      label: "Staff",
+      owner: "sam@example.com",
+      paused: HELD,
+      waiting: 0,
+      permissions: [
+        {
+          name: "see",
+          label: "See the team",
+          writes: false,
+          sensitive: false,
+          roles: [],
+        },
+      ],
+    },
+  ],
+  connections: [
+    {
+      name: "shop",
+      label: "Shop",
+      host: "shop.example.com",
+      actions: ["Create a product", "Refund an order"],
+      paused: null,
+      waiting: 3,
+    },
+  ],
+};
+const APPS_TAB = "/admin/access?tab=apps";
+const openApps = (pauses: Pauses = PAUSES, path = APPS_TAB) =>
+  openPeople([person("ann@example.com")], [], path, [
+    [pausesQuery.queryKey, pauses],
+  ]);
+const listNamed = (label: string) =>
+  document.querySelector(`main table[aria-label="${label}"]`);
+const groupsOf = (label: string) => [
+  ...(listNamed(label)?.querySelectorAll("tbody") ?? []),
+];
+
+it("has a tab for apps only where the project has an app or a connection", async () => {
+  await openApps(
+    { can_change: true, apps: [], connections: [] },
+    "/admin/access",
+  );
+  expect(tabs()).toEqual(["People1", "Sign-in rules0"]);
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  await openApps({ ...PAUSES, apps: [] }, "/admin/access");
+  expect(tabs()).toEqual(["People1", "Sign-in rules0", "Apps1"]);
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  await openApps();
+  expect(tabs()).toEqual(["People1", "Sign-in rules0", "Apps3"]);
+  expect(button("Add person")).toBeUndefined();
+  // Its times are the reader's own.
+  expect(document.querySelector("main header")?.textContent).not.toContain(
+    "UTC",
+  );
+});
+
+it("lists what people can do in each app and who, and what goes through each system", async () => {
+  vi.stubEnv("TZ", "Europe/Copenhagen");
+  await openApps();
+  expect(document.querySelector("main")?.textContent).toContain(
+    "What a person does inside an app is in the app's own log, not here.",
+  );
+  const [purchasing, staff] = groupsOf("Your own apps");
+  const cells = (group: Element | undefined) =>
+    [...(group?.querySelectorAll("tr") ?? [])].map((row) =>
+      [...row.querySelectorAll("td.data-cell")].map((cell) => cell.textContent),
+    );
+  expect(purchasing?.querySelector("th")?.textContent).toBe(
+    "Purchasingkim@example.com",
+  );
+  expect(cells(purchasing)).toEqual([
+    ["See orders", "Buyer 1 personViewer 1,234 peopleGuest some of them"],
+    ["Change costsSensitiveChanges something", "Purchasing lead nobody yet"],
+  ]);
+  const held = staff?.querySelector("th");
+  // By the reader's own clock, whose zone the title says.
+  expect(held?.textContent).toBe(
+    "Staffsam@example.comPaused by Alex Winther on 2 Nov 2026 at 15:05Orders were booked twice.",
+  );
+  expect(held?.querySelector("time")?.title).toBe("2 Nov 2026, 15:05 CET");
+  vi.unstubAllEnvs();
+  expect(cells(staff)).toEqual([["See the team", "No role has this"]]);
+  const [shop] = groupsOf("Outside systems");
+  expect(shop?.querySelector("th")?.textContent).toBe("Shopshop.example.com");
+  expect(cells(shop)).toEqual([["Create a product, Refund an order"]]);
+  expect(button("Pause Purchasing")?.textContent).toBe("Pause");
+  expect(button("Resume Staff")?.textContent).toBe("Resume");
+  expect(button("Pause Shop")).toBeDefined();
+});
+
+it("shows who only reads access the same without a button", async () => {
+  await openApps({ ...PAUSES, can_change: false });
+  expect(groupsOf("Your own apps")).toHaveLength(2);
+  expect(document.querySelector("main table button")).toBeNull();
+  expect(listNamed("Your own apps")?.querySelectorAll("thead th")).toHaveLength(
+    3,
+  );
+});
+
+it("shows who may not read access neither the tab nor what it held", async () => {
+  await open(APPS_TAB, ["people"], null, "403", [
+    [pausesQuery.queryKey, PAUSES],
+  ]);
+  expect(tabs()).not.toContain("Apps");
+  expect(document.querySelector("main table")).toBeNull();
+  expect(document.querySelector("main [role=alert]")?.textContent).toContain(
+    "Ask your admin.",
+  );
+});
+
+it("says that the apps could not be read, with a way to try again", async () => {
+  await open(APPS_TAB, pausesQuery.queryKey, null, "503");
+  expect(document.querySelector("main [role=alert]")?.textContent).toContain(
+    "Ask your admin.",
+  );
+  expect(button("Try again")).toBeDefined();
+  expect(tabs()).toContain("Apps");
+});
+
+it("asks before it pauses, says what stops, and sends the reason", async () => {
+  await openApps();
+  press("Pause Shop");
+  expect(front().querySelector("h2")?.textContent).toBe("Pause Shop?");
+  expect(
+    [...front().querySelectorAll("form p")].map((line) => line.textContent),
+  ).toEqual([
+    "Stops the actions that send through this connection. Syncs and pipelines keep running.",
+    "3 sends are waiting. They will not go out. People can send them again later.",
+    "What is already on its way still finishes.",
+  ]);
+  press("Keep running", front());
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  expect(changePause).not.toHaveBeenCalled();
+
+  press("Pause Purchasing");
+  // Nothing waits, so no number is said.
+  expect(
+    [...front().querySelectorAll("form p")].map((line) => line.textContent),
+  ).toEqual([
+    "Nobody can open it, and its figures and tasks are gone from pages and inboxes until you resume it. Figures already loaded from its feeds stay as they are and get no newer.",
+    "What is already on its way still finishes.",
+  ]);
+  const why = front().querySelector("input");
+  expect(why?.maxLength).toBe(200);
+  expect(why?.closest("label")?.textContent).toBe(
+    "WhyOptional, only people who can read Access or the audit log see it",
+  );
+  type(why, " Wrong prices ");
+  vi.mocked(changePause).mockResolvedValueOnce({
+    name: "purchasing",
+    label: "Purchasing",
+    waiting: 0,
+    paused: { ...HELD, reason: "Wrong prices" },
+  });
+  press("Pause Purchasing", front());
+  await until(() => document.querySelector("dialog[open]") === null);
+  expect(vi.mocked(changePause).mock.calls[0]?.[0]).toEqual({
+    kind: "app",
+    name: "purchasing",
+    reason: "Wrong prices",
+  });
+  expect(groupsOf("Your own apps")[0]?.textContent).toContain("Wrong prices");
+  expect(button("Resume Purchasing")).toBeDefined();
+});
+
+it("keeps the question open when the pause fails, with the api's words", async () => {
+  await openApps();
+  press("Pause Purchasing");
+  vi.mocked(changePause).mockRejectedValueOnce(
+    new ApiError(503, "unavailable", "Nothing was changed."),
+  );
+  press("Pause Purchasing", front());
+  await until(() => front().querySelector("[role=alert]") !== null);
+  expect(front().querySelector("[role=alert]")?.textContent).toContain(
+    "Nothing was changed.",
+  );
+  expect(
+    button("Pause Purchasing", listNamed("Your own apps") ?? document),
+  ).toBeDefined();
+});
+
+it("resumes at once, and says beside it when that fails", async () => {
+  await openApps();
+  vi.mocked(changePause).mockRejectedValueOnce(
+    new ApiError(403, "forbidden", "Ask an administrator."),
+  );
+  press("Resume Staff");
+  const staff = () => groupsOf("Your own apps")[1];
+  await until(() => staff()?.querySelector("[role=alert]") != null);
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  expect(staff()?.textContent).toContain("Ask an administrator.");
+  expect(staff()?.textContent).toContain("Paused by Alex Winther");
+
+  vi.mocked(changePause).mockResolvedValueOnce({
+    name: "staff",
+    label: "Staff",
+    waiting: 0,
+    paused: null,
+  });
+  press("Resume Staff");
+  await until(() => button("Pause Staff") !== undefined);
+  expect(vi.mocked(changePause).mock.calls.at(-1)?.[0]).toEqual({
+    kind: "app",
+    name: "staff",
+  });
+  expect(staff()?.textContent).not.toContain("Paused by");
+  expect(staff()?.querySelector("[role=alert]")).toBeNull();
 });

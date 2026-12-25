@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PageDefinition } from "../definition-context";
 import type { Page } from "../data";
 import { BlockCsv, CsvLines } from "./block-csv";
-import { fileName, PictureScope, picturable } from "./block-image";
+import { PictureScope, picturable } from "./block-image";
+import { fileName } from "../../shell/save-file";
 import { BlockChoicesContext, useBlockView } from "../block-choices";
 import { BlockIdContext } from "../page-read";
 import { NothingDrawn } from "../../shell/states";
@@ -83,7 +84,11 @@ function show(
   });
 }
 
+/** The header naming whom the api read an answer for. */
+const readFor = (who = "person:viewer") => ({ "x-answered-for": `${who}:1` });
+
 const SCOPE: PictureScope = {
+  person: "person:viewer",
   path: "sales/overview",
   filters: { country: "DK", "trend.visits.grain": "week" },
   theme: "dark",
@@ -241,9 +246,11 @@ it("queues the block's picture with the page's filters and theme, then saves it"
     return request.method === "POST"
       ? Response.json(
           { export_id: "job-1", status: "pending" },
-          { status: 202 },
+          { status: 202, headers: readFor() },
         )
-      : new Response("png", { headers: { "content-type": "image/png" } });
+      : new Response("png", {
+          headers: { ...readFor(), "content-type": "image/png" },
+        });
   });
   // jsdom lays nothing out: the block is 343 pixels wide, a phone's.
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
@@ -317,6 +324,47 @@ it("drops a picture asked for a theme no longer shown, and can make the next one
   });
   expect(saved).toEqual([]);
 });
+
+it.each([1, 2])(
+  "never saves a picture whose answer %i was read for someone else",
+  async (which) => {
+    let answers = 0;
+    vi.stubGlobal("fetch", (request: Request) => {
+      answers += 1;
+      const headers = readFor(
+        answers === which ? "person:other" : "person:viewer",
+      );
+      return Promise.resolve(
+        request.method === "POST"
+          ? Response.json(
+              { export_id: "job-1", status: "pending" },
+              { status: 202, headers },
+            )
+          : new Response("png", { headers }),
+      );
+    });
+    show(SCOPE, ["pdf", "png"]);
+    open();
+    act(() => {
+      document.querySelector<HTMLButtonElement>("[data-image]")?.click();
+    });
+    // State set while act runs shows once it ends: wait on the answers inside.
+    await act(async () => {
+      await vi.waitFor(
+        () => {
+          expect(answers).toBe(which);
+        },
+        { timeout: 3000 },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "not read for the person on this screen",
+    );
+    expect(answers).toBe(which);
+    expect(saved).toEqual([]);
+  },
+);
 
 it("says why a picture could not be made, in the api's words", async () => {
   vi.stubGlobal("fetch", () =>

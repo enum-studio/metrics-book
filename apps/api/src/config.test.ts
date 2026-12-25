@@ -9,6 +9,20 @@ import {
   loadConfig,
   readAnfraUrl,
   readAlertPreviewMultiple,
+  readAppServerReadsPerMinute,
+  readAppReadKeys,
+  readAppReadRows,
+  readAssistantRequests,
+  readAssistantsRunAtOnce,
+  readAssistantTools,
+  readAppMessagesPerDay,
+  readAppMessagesPerDayTotal,
+  readAppOpenWork,
+  readAppReadsPerMinute,
+  readAppGuestTokensPerMinute,
+  readAppTokensPerMinute,
+  readAppWorkPerMinute,
+  readRecordReadsPerMinute,
   readAnonymousReadBudget,
   readCerbosUrl,
   readDatabaseUrl,
@@ -90,6 +104,116 @@ describe("loadConfig", () => {
         readAlertPreviewMultiple({ MB_ALERT_PREVIEW_QUERY_MULTIPLE: value }),
       ).toThrow(
         "MB_ALERT_PREVIEW_QUERY_MULTIPLE must be an integer from 1 to 16",
+      );
+  });
+
+  it("reads how many tokens a person's apps may ask for, within bounds", () => {
+    expect(readAppTokensPerMinute({})).toBe(120);
+    expect(readAppTokensPerMinute({ MB_APP_TOKENS_PER_MINUTE: "10" })).toBe(10);
+    for (const value of ["", "0", "9", "-10", "60.5", "1201"])
+      expect(() =>
+        readAppTokensPerMinute({ MB_APP_TOKENS_PER_MINUTE: value }),
+      ).toThrow("MB_APP_TOKENS_PER_MINUTE must be an integer from 10 to 1200");
+  });
+
+  it("reads how many tokens all guests of a demo may ask for, within bounds", () => {
+    expect(readAppGuestTokensPerMinute({})).toBe(600);
+    expect(
+      readAppGuestTokensPerMinute({ MB_APP_GUEST_TOKENS_PER_MINUTE: "60" }),
+    ).toBe(60);
+    for (const value of ["", "0", "59", "-60", "60.5", "6001"])
+      expect(() =>
+        readAppGuestTokensPerMinute({ MB_APP_GUEST_TOKENS_PER_MINUTE: value }),
+      ).toThrow(
+        "MB_APP_GUEST_TOKENS_PER_MINUTE must be an integer from 60 to 6000",
+      );
+  });
+
+  it("reads how many record reads a person's browser may make, within bounds", () => {
+    expect(readRecordReadsPerMinute({})).toBe(600);
+    expect(readRecordReadsPerMinute({ MB_RECORD_READS_PER_MINUTE: "60" })).toBe(
+      60,
+    );
+    for (const value of ["", "0", "59", "-60", "60.5", "6001"])
+      expect(() =>
+        readRecordReadsPerMinute({ MB_RECORD_READS_PER_MINUTE: value }),
+      ).toThrow(
+        "MB_RECORD_READS_PER_MINUTE must be an integer from 60 to 6000",
+      );
+  });
+
+  it("reads what an app's declared reads may take, within bounds", () => {
+    expect(readAppReadsPerMinute({})).toBe(30);
+    expect(readAppReadKeys({})).toBe(200);
+    expect(readAppReadRows({})).toBe(1000);
+    expect(readAppReadsPerMinute({ MB_APP_READS_PER_MINUTE: "600" })).toBe(600);
+    expect(readAppReadKeys({ MB_APP_READ_KEYS: "1000" })).toBe(1000);
+    expect(readAppReadRows({ MB_APP_READ_ROWS: "1" })).toBe(1);
+    expect(readAssistantTools({ MB_ASSISTANT_TOOLS: "200" })).toBe(200);
+    for (const value of ["0", "201", "all"])
+      expect(() => readAssistantTools({ MB_ASSISTANT_TOOLS: value })).toThrow(
+        "MB_ASSISTANT_TOOLS must be an integer from 1 to 200",
+      );
+    expect(readAppServerReadsPerMinute({})).toBe(1200);
+    for (const value of ["119", "12001"])
+      expect(() =>
+        readAppServerReadsPerMinute({ MB_APP_SERVER_READS_PER_MINUTE: value }),
+      ).toThrow(
+        "MB_APP_SERVER_READS_PER_MINUTE must be an integer from 120 to 12000",
+      );
+    // One person's ten times may be half of it at most.
+    for (const environment of [
+      { MB_APP_SERVER_READS_PER_MINUTE: "599" },
+      { MB_APP_READS_PER_MINUTE: "61" },
+    ])
+      expect(() => readAppServerReadsPerMinute(environment)).toThrow(
+        "twenty times MB_APP_READS_PER_MINUTE",
+      );
+    expect(
+      readAppServerReadsPerMinute({
+        MB_APP_READS_PER_MINUTE: "600",
+        MB_APP_SERVER_READS_PER_MINUTE: "12000",
+      }),
+    ).toBe(12000);
+    for (const value of ["", "0", "-1", "1.5", "1001"]) {
+      expect(() => readAppReadKeys({ MB_APP_READ_KEYS: value })).toThrow(
+        "MB_APP_READ_KEYS must be an integer from 1 to 1000",
+      );
+      expect(() => readAppReadRows({ MB_APP_READ_ROWS: value })).toThrow(
+        "MB_APP_READ_ROWS must be an integer from 1 to 1000",
+      );
+    }
+    expect(() =>
+      readAppReadsPerMinute({ MB_APP_READS_PER_MINUTE: "601" }),
+    ).toThrow("MB_APP_READS_PER_MINUTE must be an integer from 1 to 600");
+  });
+
+  it("reads what an app's work may take, within bounds", () => {
+    expect(readAppWorkPerMinute({})).toBe(600);
+    expect(readAppOpenWork({})).toBe(10_000);
+    expect(readAppWorkPerMinute({ MB_APP_WORK_PER_MINUTE: "6000" })).toBe(6000);
+    expect(readAppOpenWork({ MB_APP_OPEN_WORK: "1" })).toBe(1);
+    for (const value of ["", "0", "59", "-60", "60.5", "6001"])
+      expect(() =>
+        readAppWorkPerMinute({ MB_APP_WORK_PER_MINUTE: value }),
+      ).toThrow("MB_APP_WORK_PER_MINUTE must be an integer from 60 to 6000");
+    for (const value of ["", "0", "-1", "1.5", "100001"])
+      expect(() => readAppOpenWork({ MB_APP_OPEN_WORK: value })).toThrow(
+        "MB_APP_OPEN_WORK must be an integer from 1 to 100000",
+      );
+    expect(readAppMessagesPerDay({})).toBe(20);
+    expect(readAppMessagesPerDay({ MB_APP_MESSAGES_PER_DAY: "200" })).toBe(200);
+    for (const value of ["", "0", "-1", "1.5", "201"])
+      expect(() =>
+        readAppMessagesPerDay({ MB_APP_MESSAGES_PER_DAY: value }),
+      ).toThrow("MB_APP_MESSAGES_PER_DAY must be an integer from 1 to 200");
+    const total = (value: string) =>
+      readAppMessagesPerDayTotal({ MB_APP_MESSAGES_PER_DAY_TOTAL: value });
+    expect(readAppMessagesPerDayTotal({})).toBe(2000);
+    expect(total("20000")).toBe(20_000);
+    for (const value of ["", "0", "-1", "1.5", "20001"])
+      expect(() => total(value)).toThrow(
+        "MB_APP_MESSAGES_PER_DAY_TOTAL must be an integer from 1 to 20000",
       );
   });
 
@@ -215,6 +339,20 @@ describe("loadConfig", () => {
         minimumFreeRatio: 0.15,
       },
       alertPreviewMultiple: 8,
+      appTokensPerMinute: 120,
+      appGuestTokensPerMinute: 600,
+      appMessagesPerDay: 20,
+      appMessagesPerDayTotal: 2_000,
+      recordReadsPerMinute: 600,
+      appReadsPerMinute: 30,
+      appServerReadsPerMinute: 1200,
+      appWorkPerMinute: 600,
+      appOpenWork: 10_000,
+      appReadKeys: 200,
+      assistantTools: 40,
+      assistantRequests: 20,
+      assistantsRunAtOnce: false,
+      appReadRows: 1000,
       anonymousDiskPath: "/",
       docsDir: undefined,
       databaseUrl: VALID.DATABASE_URL,
@@ -508,6 +646,38 @@ describe("the dev sign-in's three locks", () => {
       expect(config.devSignIn).toBe(open);
     },
   );
+});
+
+describe("what an assistant's change does", () => {
+  const LOCAL = "http://localhost:3000";
+  const read = (writes?: string, mode = "development", url = LOCAL) =>
+    readAssistantsRunAtOnce(
+      { NODE_ENV: mode, MB_ASSISTANT_WRITES: writes },
+      new URL(url),
+    );
+  it("asks the person unless a development stack says otherwise", () => {
+    for (const asks of [undefined, "", "ask"])
+      for (const mode of ["development", "production"])
+        expect(read(asks, mode)).toBe(false);
+    expect(read("run")).toBe(true);
+    expect(read("run", "test")).toBe(true);
+  });
+  it("does not start anywhere else with it, nor with another word", () => {
+    expect(() => read("run", "production")).toThrow("development stack");
+    expect(() => read("run", "staging")).toThrow("development stack");
+    expect(() =>
+      read("run", "development", "https://metrics.example.com"),
+    ).toThrow("development stack");
+    expect(() => read("true")).toThrow("ask, run or unset");
+  });
+  it("lets twenty requests wait for one person, or as many as the operator says", () => {
+    expect(readAssistantRequests({})).toBe(20);
+    expect(readAssistantRequests({ MB_ASSISTANT_REQUESTS: "200" })).toBe(200);
+    for (const value of ["0", "201", "many"])
+      expect(() =>
+        readAssistantRequests({ MB_ASSISTANT_REQUESTS: value }),
+      ).toThrow("MB_ASSISTANT_REQUESTS must be an integer from 1 to 200");
+  });
 });
 
 describe("developing", () => {

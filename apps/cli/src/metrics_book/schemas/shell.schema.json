@@ -4,6 +4,13 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "layout": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$(?!\\n)",
+      "patternErrorMessage": "a layout is named by its file, like compact",
+      "description": "The layout of every page that names none and that no menu group gives one: the core's standard or fill, or a file of layouts/.",
+      "examples": ["fill"]
+    },
     "groups": {
       "type": "array",
       "items": {
@@ -11,6 +18,13 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "minLength": 1 },
+          "layout": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,31}$(?!\\n)",
+            "patternErrorMessage": "a layout is named by its file, like compact",
+            "description": "The layout of the pages this group lists, and of their sub pages, that name none.",
+            "examples": ["fill"]
+          },
           "book": {
             "type": "boolean",
             "description": "Marks the one group of guides that is the Metrics Book; at most one group may carry it."
@@ -30,6 +44,22 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": { "app": { "const": "goals" } },
+                  "required": ["app"]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "An app declared in apps/<name>.yml: the first of its screens the reader may open, or the one it names.",
+                  "properties": {
+                    "app": {
+                      "type": "string",
+                      "pattern": "^(?!goals$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+                    },
+                    "screen": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+                    }
+                  },
                   "required": ["app"]
                 },
                 {
@@ -194,7 +224,7 @@
             "off": {
               "type": "array",
               "uniqueItems": true,
-              "description": "Sections that are not served; every other section is.",
+              "description": "Sections that are not served; every other section is. Without pages there are no apps either.",
               "items": {
                 "enum": [
                   "home",
@@ -206,12 +236,13 @@
                   "questions",
                   "reports",
                   "pages",
+                  "apps",
                   "book",
                   "settings",
                   "admin"
                 ],
                 "code": "shell.section_unknown",
-                "patternErrorMessage": "A section is one of: home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin"
+                "patternErrorMessage": "A section is one of: home, catalog, search, inbox, goals, saved, questions, reports, pages, apps, book, settings, admin"
               }
             }
           }
@@ -234,6 +265,29 @@
           },
           "additionalProperties": {
             "type": ["string", "null"]
+          }
+        }
+      }
+    },
+    "parts": {
+      "type": "object",
+      "description": "What the project chose for each part of the screen: nav, and the front screen of home, catalog, goals, questions and reports. A part left out is ours. mb check names a part, setting or choice the core lacks.",
+      "properties": {
+        "nav": {
+          "description": "{template: side|top|none|shell/<name>.js, settings: {hide: [...], order: [...], place: side|top, size: px}}; place and size are for a script of your own. mb help parts nav lists the values.",
+          "properties": {
+            "settings": {
+              "type": "object",
+              "properties": {
+                "place": { "type": "string" },
+                "size": { "type": "integer" }
+              },
+              "additionalProperties": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "type": "string" }
+              }
+            }
           }
         }
       }

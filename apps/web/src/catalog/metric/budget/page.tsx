@@ -1406,9 +1406,14 @@ export function BudgetView({
       }
     } catch (error) {
       if (viewNow.current !== view) {
+        // Only a refusal, or a 503 `unavailable`, says nothing was written.
+        const unwritten =
+          error instanceof ApiError &&
+          ((error.status >= 400 && error.status < 500) ||
+            (error.status === 503 && error.kind === "unavailable"));
         if (!dryRun)
           setFailure(
-            `The targets you were saving when you left their view are not saved. ${error instanceof ApiError ? refusalText(error) : error instanceof Error ? error.message : String(error)}`,
+            `The targets you were saving when you left their view ${unwritten ? "are not saved" : "may have been saved"}. ${error instanceof ApiError ? refusalText(error) : error instanceof Error ? error.message : String(error)}`,
           );
         return;
       }

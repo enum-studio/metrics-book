@@ -1,3 +1,5 @@
+import { withheld } from "../../test/assistant-ceiling.js";
+import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import { noLimit } from "../../test/no-limit.js";
 import { z } from "zod";
@@ -124,6 +126,7 @@ function application(
       audit,
     }),
     actionService: createActionService({
+      assistants: "run_at_once",
       limiter: noLimit,
       actions,
       connections: [
@@ -151,6 +154,8 @@ const createBody = (text = "called") => ({
   entity_key: randomUUID(),
   fields: { text },
 });
+/** An action on a connection names its press. */
+const pressBody = () => ({ ...createBody(), press_id: randomUUID() });
 const post = (
   name: string,
   payload: unknown,
@@ -207,6 +212,21 @@ it("answers a hidden action exactly like a missing action, including for admin",
     const missing = await post("missing", {}, cookie);
     expect(hidden.status).toBe(404);
     expect(await body(hidden)).toEqual(await body(missing));
+  }
+});
+it("answers a question about limits with a NUL alike for a hidden and an absent action", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  for (const query of ["metric=%00", "entity_key=a%00", "metric=net_sales"]) {
+    const [hidden, absent] = await Promise.all(
+      ["annotation", "absent"].map(async (name) => {
+        const response = await from(app, `/api/v1/actions/${name}?${query}`, {
+          headers: { cookie },
+        });
+        return [response.status, await body(response)] as const;
+      }),
+    );
+    expect(hidden).toEqual(absent);
+    expect(hidden?.[0]).toBe(query.includes("%00") ? 400 : 404);
   }
 });
 it("requires query on the dataset containing the entity, whose name differs from its model", async () => {
@@ -283,6 +303,80 @@ it("holds the action's limits on a new version, and audits the refusal", async (
     { decision: "deny", status: "records.field_too_long" },
   ]);
 });
+it.each([
+  {
+    rule: 'R.attr.kind == "record_type" && R.attr.name == "partner_note"',
+    code: "forbidden",
+  },
+  {
+    rule: 'R.attr.action == "add_partner_note"',
+    code: "action_not_found",
+  },
+])(
+  "refuses an assistant's press where the ceiling says $rule",
+  async ({ rule, code }) => {
+    const lower = startCerbosPolicy({
+      "assistant.yaml": withheld(rule, "ask"),
+    });
+    onTestFinished(() => {
+      lower.close();
+    });
+    const by = createAuthorizer(lower.url);
+    const service = createActionService({
+      assistants: "run_at_once",
+      limiter: noLimit,
+      actions,
+      connections: [],
+      recordTypes: RECORD_TYPES,
+      authorizer: by,
+      logger,
+      pool,
+      audit: createAuditLog(auditPool, pool),
+      records: createRecordStore(pool, by, {
+        actions,
+        record_types: RECORD_TYPES,
+      }),
+      catalog: {
+        names: () => ["partners", "sales"],
+        attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+      },
+    });
+    // The database writes a record only for a sign-in that is live.
+    await signIn(built, ["account_manager", "viewer"]);
+    const { rows } = await migrator.query<{ id: string; user_id: string }>(
+      "select id,user_id from session order by created_at desc limit 1",
+    );
+    const session = rows[0]?.id ?? "";
+    const person: Principal = {
+      kind: "person",
+      id: rows[0]?.user_id ?? "",
+      roles: ["account_manager", "viewer"],
+      attributes: {},
+      via: "browser",
+      client_id: null,
+      connection: { kind: "session", id: session },
+    };
+    const assistant: Principal = {
+      ...person,
+      via: "api",
+      client_id: "mb-cli",
+      sid: session,
+      connection: {
+        kind: "oauth",
+        id: "mb-cli",
+        sessionId: session,
+        issuedAt: 0,
+        expiresAt: 4_102_444_800,
+      },
+    };
+    const press = (who: Principal) =>
+      service.run(who, randomUUID(), "add_partner_note", createBody(), true);
+    await expect(press(person)).resolves.toBeDefined();
+    await expect(press(assistant)).rejects.toMatchObject({ code });
+  },
+  120_000,
+);
+
 it("creates, versions and hides through one endpoint", async () => {
   const payload = createBody();
   const created = await post("add_partner_note", payload);
@@ -453,7 +547,7 @@ it("checks the action's stricter required fields and audits queued connections",
     error: "actions.field_required",
     field: "kind",
   });
-  const response = await post("send_task", createBody());
+  const response = await post("send_task", pressBody());
   expect(response.status).toBe(202);
   const sent = await body(response);
   const stringValue: unknown = expect.any(String);
@@ -472,7 +566,7 @@ it("checks the action's stricter required fields and audits queued connections",
 });
 
 it("reauthorizes an action send status against the current dataset and row rules", async () => {
-  const response = await post("send_task", createBody());
+  const response = await post("send_task", pressBody());
   expect(response.status).toBe(202);
   const id = z.string().parse((await body(response)).send_id);
   const status = (
@@ -484,7 +578,9 @@ it("reauthorizes an action send status against the current dataset and row rules
   expect(await body(await status(app, id))).toEqual({
     send_id: id,
     status: "pending",
+    effect: null,
     reason: null,
+    advice: null,
     requested_at: requested,
     started_at: null,
     finished_at: null,
@@ -867,6 +963,7 @@ it("refuses a narrow on a masked key before the row rule, so a value inside the 
   const digest = "e".repeat(64);
   onTestFinished(await publishRecordRowPolicy(migrator, "orders", digest));
   const scoped = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     actions,
     recordTypes: types,

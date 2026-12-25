@@ -11,12 +11,11 @@
 .dark:where([data-page-inset="none"]) .filter-bar,
 .dark:where([data-page-inset="none"]) .filter-actions,
 .dark:where([data-page-inset="none"])
-  .page-controls:has(> [data-dashboard-filters]) {
+  .page-controls:has(> [data-dashboard-filters]),
+.dark:where([data-page-inset="none"])
+  :is([data-dashboard-heading], .fill-bar)
+  ~ .page-controls:has(> .page-filters) {
   background-color: var(--mb-page);
-}
-
-.dark:where([data-page-inset="none"]) .filter-bar .chip:not(.on, :hover) {
-  background-color: transparent;
 }
 
 .navigation-sidebar nav[aria-label="Pages"] section + section {
@@ -505,5 +504,36 @@
   .navigation-sidebar[data-compact] .rail-head {
     block-size: var(--tap);
     inline-size: var(--tap);
+  }
+}
+
+/* A navigation over the screen (`parts.nav.template: none`, or a drawing with
+   `place: top`): the bar
+   across, then the open screen's own panel beside the screen. */
+.navigation-sidebar.top-nav {
+  border-inline-end: 0;
+  border-block-end: 1px solid var(--mb-border);
+}
+
+@media (min-width: 64rem) {
+  .shell-row:has(> .top-nav) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .shell-row > .top-nav {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .shell-row:has(> .top-nav) > .panel-column {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .shell-row:has(> .top-nav) > .shell-screen {
+    grid-column: 2;
+    grid-row: 2;
   }
 }

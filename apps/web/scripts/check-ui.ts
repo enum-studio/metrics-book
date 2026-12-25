@@ -83,10 +83,13 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "/catalog/terms/$name": "/catalog/terms/attribution",
   "/catalog/policy-tags/$name": "/catalog/policy-tags/pii",
   "/questions/$id": "/questions/00000000-0000-4000-8000-000000000000",
+  "/requests/$id": "/requests/00000000-0000-4000-8000-000000000000",
   "/search": "/search?q=net%20sales",
   "/reports/$": "/reports/fixtures/ecommerce/executive/flash.html",
   // "This year" holds no sample day once 2027 has begun; last year does.
   "/pages/$": "/pages/operations/orders?period=last_year",
+  // The sample project has no app, so this is what a person without one sees.
+  "/apps/$app/$": "/apps/purchasing/orders",
   "/book/areas/$area": "/book/areas/sales",
 };
 

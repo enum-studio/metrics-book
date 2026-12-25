@@ -523,7 +523,7 @@ function SpaceBlock({
         </span>
         <ItemMenu item={item} {...menu} />
       </div>
-      <div className="space-block-body">
+      <div className="space-block-body" data-mb-page="">
         {open !== undefined ? (
           <p className="text-ink-secondary">
             The page now {open.needed === undefined ? "takes one" : "needs a"}{" "}

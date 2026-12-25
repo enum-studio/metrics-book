@@ -14,16 +14,20 @@ export function PageTabs({
   family,
   open,
   row,
+  className,
 }: {
   family: PageFamily;
   open: string;
   /** The layout's row of the tabs, where they have one of their own. */
-  row?: { name: string; classes: string | undefined };
+  row?: { name?: string | undefined; classes: string | undefined };
+  /** The tabs part's own class in the layout. */
+  className?: string | undefined;
 }) {
   return (
     <nav
       aria-label={`Pages in ${family.title}`}
-      className={`tabs mb-3 max-w-full flex-nowrap gap-x-1 overflow-x-auto overscroll-x-contain border-b-0 bg-[linear-gradient(var(--mb-border),var(--mb-border))] bg-[length:100%_1px] bg-bottom bg-no-repeat [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${row?.classes ?? ""}`}
+      className={`tabs mb-3 max-w-full flex-nowrap gap-x-1 overflow-x-auto overscroll-x-contain border-b-0 bg-[linear-gradient(var(--mb-border),var(--mb-border))] bg-[length:100%_1px] bg-bottom bg-no-repeat [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${[row?.classes, className].filter(Boolean).join(" ")}`}
+      data-mb-part="tabs"
       data-mb-row={row?.name}
     >
       {family.tabs.map((tab) => (

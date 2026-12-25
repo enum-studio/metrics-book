@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { type Tree, treeQuery } from "../api/catalog";
 import { ApiError } from "../api/client";
 import { brandQuery, type Brand } from "../shell/brand";
@@ -106,8 +106,12 @@ it("keeps Save, usage, alert and export at the end of the filters' row, and none
   // The filters come first on the row; its end holds freshness, then the actions.
   expect(bar?.firstElementChild?.tagName).toBe("LEGEND");
   expect(end).toBe(bar?.lastElementChild);
+  // The actions stand in the strip's own boxes, which take no part from 640.
+  expect(end?.children).toHaveLength(2);
   expect(
-    [...(end?.children ?? [])].map((each) => each.className.split(" ")[0]),
+    [...(end?.querySelectorAll(".fresh, .filter-actions") ?? [])].map(
+      (each) => each.className.split(" ")[0],
+    ),
   ).toEqual(["fresh", "filter-actions"]);
   const actions = end?.querySelector(".filter-actions");
   expect(actions?.querySelector("[data-export-menu]")).not.toBeNull();
@@ -195,6 +199,14 @@ it("draws an app's page as an ordinary page where no window is to fill", async (
 });
 
 it("offers only catalog-visible Page metrics for an alert", async () => {
+  // The strip's closed menu takes no part from 640, as dashboard.css says. Without
+  // it nothing in there can take the focus.
+  const style = document.createElement("style");
+  style.textContent = "[data-strip-menu]:not([open]) { display: contents }";
+  document.head.append(style);
+  onTestFinished(() => {
+    style.remove();
+  });
   const catalog: Tree = {
     bridge: null,
     domains: [
@@ -273,6 +285,9 @@ it("offers only catalog-visible Page metrics for an alert", async () => {
   outside.tabIndex = -1;
   act(() => {
     metric?.focus();
+  });
+  expect(document.activeElement).toBe(metric);
+  act(() => {
     outside.focus();
   });
   expect(trigger?.getAttribute("aria-expanded")).toBe("false");

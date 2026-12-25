@@ -3,6 +3,7 @@ filters: [period, compare, channel]
 sections:
   - blocks:
       - map:
+          class: quiet
           title: A map
           about:
             - question: What does this map show?
@@ -60,6 +61,7 @@ sections:
           metrics: [number_of_orders]
           ignores: { number_of_orders: [channel] }
       - custom:
+          class: quiet
           title: A custom
           about:
             - question: What does this custom show?

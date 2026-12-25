@@ -20,7 +20,12 @@ from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
 from metrics_book.output.codes import MAX_CREDENTIAL_BYTES
-from metrics_book_runner.descendants import process_status
+from metrics_book_runner.descendants import (
+    ACTION_UID,
+    FEED_UID,
+    SYNC_UID,
+    process_status,
+)
 
 if TYPE_CHECKING:
     from metrics_book_runner.sync_control import RunFact
@@ -233,9 +238,24 @@ def enable_subreaper() -> None:
         raise SubreaperError("cannot contain step descendants")
 
 
-def protect_sync_process() -> None:
-    """Refuse sensitive work unless the sync identity is fully isolated."""
-    if platform.system() != "Linux" or os.getuid() != 1003 or os.getgid() != 1003:
+def protect_sync_process(uid: int = SYNC_UID) -> None:
+    """Refuse sensitive work unless the sync identity is fully isolated. An action's
+    sender passes its own uid and is held to the same."""
+    if uid not in (SYNC_UID, ACTION_UID):
+        raise ValueError("sync_identity")
+    _protect_isolated(uid)
+    os.umask(0o077)
+    os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"
+
+
+def protect_feed_child() -> None:
+    """The same refusal for the process that fetches an app's feed. It is no sender:
+    nothing that asks for one takes it."""
+    _protect_isolated(FEED_UID)
+
+
+def _protect_isolated(uid: int) -> None:
+    if platform.system() != "Linux" or os.getuid() != uid or os.getgid() != uid:
         raise ValueError("sync_identity")
     protect_process()
     status = process_status()
@@ -245,12 +265,10 @@ def protect_sync_process() -> None:
             int(value, 16) for key, value in status.items() if key.startswith(b"Cap")
         )
         or status[b"NoNewPrivs"].strip() != b"1"
-        or set(status[b"Uid"].split()) != {b"1003"}
-        or set(status[b"Gid"].split()) != {b"1003"}
+        or set(status[b"Uid"].split()) != {str(uid).encode()}
+        or set(status[b"Gid"].split()) != {str(uid).encode()}
     ):
         raise ValueError("sync_privileges")
-    os.umask(0o077)
-    os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"
 
 
 def private_sync_state(uri: str) -> Path:
@@ -300,6 +318,30 @@ def private_sync_state(uri: str) -> Path:
     os.environ["TMPDIR"] = str(path)
     tempfile.tempdir = str(path)
     return path
+
+
+# In `/`, which is root's: no user of this container can make it.
+NO_HOME = "/nonexistent"
+# An action's sender takes its settings and certificates from the image, whatever its
+# libraries would choose by themselves. A file that is missing here makes a connection
+# fail, never trust more.
+SENDER_LIBRARY_PATHS = {
+    "HOME": NO_HOME,
+    "TMPDIR": NO_HOME,
+    "OPENSSL_CONF": "/dev/null",
+    "OPENSSL_MODULES": NO_HOME,
+    "OPENSSL_ENGINES": NO_HOME,
+    "SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt",
+    "SSL_CERT_DIR": "/etc/ssl/certs",
+    "PGGSSENCMODE": "disable",
+}
+
+
+def without_private_directory() -> None:
+    """An action's sender keeps nothing on disk, so it has no directory of its own and
+    must read nothing from one it shares. Called before the driver is imported."""
+    os.environ.update(SENDER_LIBRARY_PATHS)
+    tempfile.tempdir = NO_HOME
 
 
 @dataclass(frozen=True)
@@ -441,7 +483,8 @@ def _read_facts(raw: object) -> list["RunFact"]:
 
 def main() -> None:
     try:
-        protect_sync_process()
+        uid = os.getuid()
+        protect_sync_process(ACTION_UID if uid == ACTION_UID else SYNC_UID)
         credential_fd = None
         if len(sys.argv) >= 3 and sys.argv[1] == "credentials":
             credential_fd = int(sys.argv[2])
@@ -455,6 +498,10 @@ def main() -> None:
                 "metrics_book_runner.notification_child",
             }:
                 raise ValueError("sync_core_module")
+            action = module == "metrics_book_runner.action_lane"
+            # Each lane's user runs that lane's work alone.
+            if action != (uid == ACTION_UID):
+                raise ValueError("sync_identity")
             sys.argv = [module, *sys.argv[3:]]
             os.chdir("/")
             if module in {
@@ -467,14 +514,17 @@ def main() -> None:
                 public = SYNC_PUBLIC_NAMES | {"LC_CTYPE"}
                 if credential_fd is None or os.environ.keys() - public:
                     raise ValueError("sync_bootstrap_environment")
-                if len(sys.argv) < 2:
+                if action:
+                    without_private_directory()
+                elif len(sys.argv) < 2:
                     raise ValueError("sync_state_uri_required")
-                private_sync_state(sys.argv.pop(1))
+                else:
+                    private_sync_state(sys.argv.pop(1))
                 if credential_fd is not None:
                     os.environ.update(
                         read_sync_credentials(
                             credential_fd,
-                            action=module == "metrics_book_runner.action_lane",
+                            action=action,
                             notification=module
                             == "metrics_book_runner.notification_child",
                         )

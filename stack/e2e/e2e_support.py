@@ -508,6 +508,8 @@ def api_startup_categories(output: str) -> list[str]:
         "sync_definition_changed": ("sync.definition_changed",),
         "sync_unavailable": ("sync.unavailable",),
         "sync_lane_busy": ("sync_lane_not_quiescent",),
+        "action_worker_stopped": ("action_worker_stopped",),
+        "action_lane_busy": ("action_lane_not_quiescent",),
         "action_child_failed": ("action_send_failed",),
         "action_child_timeout": ("action_send_timeout",),
         "action_environment_refused": (
@@ -1032,11 +1034,13 @@ try {
                 )
             )
             return migrated
-        if (user, database) != ("jobs_rw", "metrics_book"):
-            raise KeyError((user, database))
+        variable = {
+            ("jobs_rw", "metrics_book"): "DATABASE_URL",
+            ("sync_grant_consumer", "metrics_book"): "SYNC_GRANT_DATABASE_URL",
+        }[user, database]
         rows: list[dict[str, Any]] = self.jobs_python(
             READ_SQL,
-            "DATABASE_URL",
+            variable,
             query,
             json.dumps(parameters),
             user=OUTSIDE_BUILD_LANE,
@@ -1881,6 +1885,9 @@ FIXTURES = {
 OWN_MODULES = (
     "test_demo_project",
     "test_upgrade_from_wheel",
+    "test_navigation_preview",
+    "test_app_press",
+    "apps_preview_security_test",
 )
 # Tests that start a stack of their own, each one its own xdist unit.
 OWN_STACKS = (

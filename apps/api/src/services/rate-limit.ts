@@ -64,6 +64,115 @@ export const BROWSER_READ_RATE_LIMIT: RateLimit = {
  * the rest.
  */
 export const PREFETCH_BELOW = 120;
+/**
+ * Tokens a person's apps may ask for in a minute, all of them together
+ * (services/apps.ts). An app asks for one each time it calls its backend, so
+ * the default is two a second. The operator sets it with
+ * MB_APP_TOKENS_PER_MINUTE.
+ */
+export const APP_TOKEN_LIMIT = { default: 120, min: 10, max: 1200 } as const;
+/**
+ * Tokens all guests of an open demo may ask for in a minute, together
+ * (services/apps.ts). One who opens an app and writes an order asks for about ten.
+ * The operator sets it with MB_APP_GUEST_TOKENS_PER_MINUTE.
+ */
+export const APP_GUEST_TOKEN_LIMIT = {
+  default: 600,
+  min: 60,
+  max: 6000,
+} as const;
+/**
+ * Record reads a person's own browser may make in a minute (services/records.ts,
+ * createRecordAdmission): the screens' notes and tables and what the apps in
+ * front of the person read with mb.records, all together. A page reads once for
+ * each chart that shows notes, so the default is ten a second. The operator
+ * sets it with MB_RECORD_READS_PER_MINUTE.
+ */
+export const RECORD_READ_LIMIT = { default: 600, min: 60, max: 6000 } as const;
+/**
+ * Reads one app may make for one person in a minute (services/app-reads.ts).
+ * A screen asks once for each read it shows. Every query of a read counts
+ * against the person's query rate besides. The operator sets it with
+ * MB_APP_READS_PER_MINUTE.
+ */
+export const APP_READ_LIMIT = { default: 30, min: 1, max: 600 } as const;
+/**
+ * Declared reads one app's server may send in a minute, for all its people
+ * together, whether it signs in with a key or a key pair (services/app-reads.ts).
+ * Each person's own count (APP_READ_LIMIT) is taken first, so one person's loop
+ * stops there. The operator sets it with MB_APP_SERVER_READS_PER_MINUTE.
+ */
+export const APP_SERVER_READ_LIMIT = {
+  default: 1200,
+  min: 120,
+  max: 12000,
+} as const;
+/**
+ * The most tools of a project's own in the list of one connection. Clients take only so
+ * many, and choose worse among more. The operator sets it with MB_ASSISTANT_TOOLS.
+ */
+export const ASSISTANT_TOOL_LIMIT = { default: 40, min: 1, max: 200 } as const;
+/**
+ * What assistants may ask of one person at once, all of theirs together. The operator
+ * sets it with MB_ASSISTANT_REQUESTS.
+ */
+export const ASSISTANT_REQUEST_LIMIT = {
+  default: 20,
+  min: 1,
+  max: 200,
+} as const;
+/** How often one reader may read or answer requests in a minute. A page and `mb` both ask again and again. */
+const ASSISTANT_REQUEST_CALLS = { limit: 120, windowSeconds: 60 } as const;
+export const assistantRequestLimiter = (pool: Pool) =>
+  createRateLimiter(pool, ASSISTANT_REQUEST_CALLS);
+/** Keys one read may name. The operator sets it with MB_APP_READ_KEYS. */
+export const APP_READ_KEY_LIMIT = { default: 200, min: 1, max: 1000 } as const;
+/**
+ * Rows one read answers; a longer table comes cut, with complete false. The
+ * most is one page of a query. The operator sets it with MB_APP_READ_ROWS.
+ */
+export const APP_READ_ROW_LIMIT = {
+  default: 1000,
+  min: 1,
+  max: 1000,
+} as const;
+/**
+ * Pieces of work one app may have open (services/app-work.ts). Each stands in the
+ * list of everyone it is for. The operator sets it with MB_APP_OPEN_WORK.
+ */
+export const APP_OPEN_WORK_LIMIT = {
+  default: 10_000,
+  min: 1,
+  max: 100_000,
+} as const;
+/**
+ * Pieces of work one app's server may set or end in a minute, refused calls
+ * included: at the default a first fill of 10,000 takes 17 minutes. The operator
+ * sets it with MB_APP_WORK_PER_MINUTE.
+ */
+export const APP_WORK_LIMIT = { default: 600, min: 60, max: 6000 } as const;
+/**
+ * Messages by email and Slack one person may get from one app in a UTC day: one for each
+ * piece of work, whatever the channels. Counted by the database (app_work_tell), so ending
+ * a piece and setting it again starts no new count. The operator sets it with
+ * MB_APP_MESSAGES_PER_DAY.
+ */
+export const APP_MESSAGE_LIMIT = { default: 20, min: 1, max: 200 } as const;
+/**
+ * The same messages to everyone one app tells, together: the sender takes them one at a
+ * time, in one queue with digests and question events. The operator sets it with
+ * MB_APP_MESSAGES_PER_DAY_TOTAL.
+ */
+export const APP_MESSAGE_TOTAL_LIMIT = {
+  default: 2000,
+  min: 1,
+  max: 20_000,
+} as const;
+/** Reads of an app's people its server may make in a minute: an answer is kept for one. */
+export const APP_PEOPLE_RATE_LIMIT: RateLimit = {
+  limit: 60,
+  windowSeconds: 60,
+};
 /** Visits a person may record in a minute: every resource page they open. */
 export const RECENT_VISIT_RATE_LIMIT: RateLimit = {
   limit: 120,
@@ -226,8 +335,18 @@ export function createRateLimiter(
     warmUncounted?: boolean;
     /** MB_ALERT_PREVIEW_QUERY_MULTIPLE: the preview allowance in query limits. */
     alertPreviewMultiple?: number;
+    /**
+     * Counts an anonymous caller also where the demo's own admission has let the
+     * request in: that one counts by address and in memory.
+     */
+    countsAnonymous?: boolean;
   } = {},
 ): RateLimiter {
+  /** Whether the demo's admission counted this caller already. */
+  const admitted = (principal: Principal) =>
+    principal.kind === "anonymous" &&
+    options.countsAnonymous !== true &&
+    hasAnonymousAdmission();
   const alertPreview = alertPreviewLimit(
     configured,
     options.alertPreviewMultiple,
@@ -355,8 +474,7 @@ export function createRateLimiter(
     async reserve(principal, bucket, cost) {
       if (!Number.isSafeInteger(cost) || cost < 1)
         throw new Error("a reservation takes a whole number of tokens");
-      if (principal.kind === "anonymous" && hasAnonymousAdmission())
-        return { allowed: true };
+      if (admitted(principal)) return { allowed: true };
       const limits = limitsFor(principal, bucket);
       const { rows } = await pool.query<{ count: number }>(RESERVE, [
         principal.kind,
@@ -387,8 +505,7 @@ export function createRateLimiter(
       };
     },
     async peek(principal, bucket = "query", purpose) {
-      if (principal.kind === "anonymous" && hasAnonymousAdmission())
-        return { allowed: true };
+      if (admitted(principal)) return { allowed: true };
       if (options.warmUncounted === true && warmQuery(principal, bucket))
         return { allowed: true };
       const limits = limitsFor(principal, bucket, purpose);
@@ -407,8 +524,7 @@ export function createRateLimiter(
       bucketOrFirstRefusal: RateBucket | boolean = "query",
       purpose?: "dataset_query" | "prefetch",
     ) {
-      if (principal.kind === "anonymous" && hasAnonymousAdmission())
-        return { allowed: true };
+      if (admitted(principal)) return { allowed: true };
       const bucket =
         typeof bucketOrFirstRefusal === "string"
           ? bucketOrFirstRefusal

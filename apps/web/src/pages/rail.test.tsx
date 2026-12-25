@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it } from "vitest";
 import { ApiError } from "../api/client";
@@ -9,6 +10,7 @@ import { pageFilters } from "./filters";
 import { teamDestination } from "./rail";
 import { close, openAt, PAGE, SHELL, TODAY } from "./test-open";
 import { SAVED, seedSaved } from "../saved/test-saved";
+import { savedQuery } from "../saved/queries";
 
 afterEach(() => {
   close();
@@ -624,6 +626,32 @@ it("only marks the page link when its badge's number cannot be read", async () =
       });
   });
   quietly("The badge value could not load");
+});
+
+it("reads no badge behind the settings menu, which takes the column", async () => {
+  const badge = SHELL.groups[0]?.pages[0]?.badge;
+  if (badge == null) throw new Error("no badge");
+  const filters = pageFilters(
+    SHELL.filters,
+    {},
+    { today: TODAY, weekStarts: "monday" },
+  );
+  const clients: QueryClient[] = [];
+  await openAt("/settings", (client) => {
+    clients.push(client);
+  });
+  expect(rail().querySelector("nav[aria-label='Pages']")).toBeNull();
+  const queries = clients[0]?.getQueryCache();
+  if (queries === undefined) throw new Error("no client");
+  for (const queryKey of [
+    badgeQuery(badge, filters).queryKey,
+    metricQuery("shop.orders").queryKey,
+  ])
+    expect(queries.find({ queryKey })).toBeUndefined();
+  // A switched-off query still has its place in the cache: nothing asks it.
+  expect(
+    queries.find({ queryKey: savedQuery.queryKey })?.isActive() ?? false,
+  ).toBe(false);
 });
 
 it("keeps each project page reachable when the reader collapses the navigation", async () => {

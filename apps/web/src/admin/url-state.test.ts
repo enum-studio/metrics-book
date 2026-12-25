@@ -18,6 +18,8 @@ it("keeps the tab and the list of the Access page and ignores what it does not h
     tab: "rules",
     show: "suspended",
   });
+  expect(accessSearch({ tab: "actions" })).toEqual({ tab: "actions" });
+  expect(accessSearch({ tab: "apps" })).toEqual({ tab: "apps" });
   expect(accessSearch({ ...address, tab: "people", show: "members" })).toEqual(
     {},
   );

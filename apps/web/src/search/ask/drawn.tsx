@@ -150,7 +150,7 @@ function Found({ answer, onClose }: Props) {
       </AnswerHead>
       <ReadAs answer={answer} period={dated ? values?.period : undefined} />
       <Part banner={answer.banner} />
-      <div className="mt-3">
+      <div className="mt-3" data-mb-page="">
         {open === undefined ? (
           <OneBlock one={one} name="the chart" />
         ) : (

@@ -70,7 +70,7 @@ so a later rename touches one line and the tests that read it.
   relative: "last 30 days" kept on 1 December still means the last 30 days
   on 20 December. The person chooses in the Add dialog; "Keep these filters"
   is preselected when the page has filters set.
-- Member blocks (`alerts`, `records`) and blocks of a guide page cannot be
+- Member blocks (`alerts`, `records`, an app's view) and blocks of a guide page cannot be
   added: they are about the person reading the page, or prose.
 - A page with filters kept is a saved view; filing saved views in sections is
   a follow-up (Q2), as views keep their own place on the page today.

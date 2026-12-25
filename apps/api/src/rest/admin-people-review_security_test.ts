@@ -1,4 +1,5 @@
 import { createAuthorizer } from "../access/authorize.js";
+import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { cerbosUrl } from "../../test/database.js";
 import { createMetricOwners } from "../services/metric-owners.js";
 import { grantAccess } from "../../test/database-grants.js";
@@ -29,9 +30,14 @@ import { connectionRoutes } from "../admin/connections.js";
 import { type AppEnv, crossSiteRefusal } from "../app.js";
 import { CLI_CLIENT_ID } from "../auth/oauth.js";
 import { createAdminPeople } from "../services/admin-people.js";
-import { noAccessRoles } from "../../test/no-access-roles.js";
+import {
+  noAccessRoles,
+  noAssistantRights,
+} from "../../test/no-access-roles.js";
+import { noActionRights } from "../../test/no-action-rights.js";
 import { createAuditRead } from "../services/audit-read.js";
 import { createConnections } from "../services/connections.js";
+import { createAdminActions } from "../services/admin-action.js";
 import { adminPeopleRoutes } from "./admin-people.js";
 
 const routes = [
@@ -163,8 +169,12 @@ it("hides another person's CLI grant and leaves that live token usable", async (
   ).toBe(200);
 });
 
-async function adapters(anonymous: boolean) {
-  const person = await signIn(["admin"]);
+async function adapters(
+  anonymous: boolean,
+  roles = ["admin"],
+  over: Partial<Parameters<typeof createAdminPeople>[0]> = {},
+) {
+  const person = await signIn(roles);
   const id = (
     await auth.api.getSession({
       headers: new Headers({ cookie: person.cookie }),
@@ -174,7 +184,7 @@ async function adapters(anonymous: boolean) {
   const principal: Principal = {
     kind: "person",
     id,
-    roles: ["admin"],
+    roles,
     attributes: {},
     via: "browser",
     client_id: null,
@@ -197,6 +207,8 @@ async function adapters(anonymous: boolean) {
       resources.api,
       createAdminPeople({
         accessRoles: noAccessRoles,
+        assistantRights: noAssistantRights,
+        actionRights: noActionRights,
         authorizer: createAuthorizer(cerbosUrl()),
         ...deps,
         metricOwners: createMetricOwners({
@@ -206,6 +218,7 @@ async function adapters(anonymous: boolean) {
           baseUrl: new URL("http://localhost:3000"),
           catalog: { names: () => [], attributes: () => Promise.resolve(null) },
         }),
+        ...over,
       }),
       crossSite,
     ),
@@ -262,6 +275,41 @@ it.each([
     expect(await response.json()).toEqual({ error: "unauthorized" });
   },
 );
+
+it("tells how many actions, apps and connections there are only to who may read access", async () => {
+  const policy = startCerbosPolicy({
+    "admin.yaml": `
+    - actions: [read_audit]
+      effect: EFFECT_ALLOW
+      roles: [log_reader]
+`,
+  });
+  try {
+    const authorizer = createAuthorizer(policy.url);
+    const over = {
+      authorizer,
+      act: createAdminActions({
+        baseUrl: new URL(BASE),
+        authorizer,
+        audit: signInAudit,
+      }),
+      pausable: 3,
+    };
+    const listed = async (role: string) => {
+      const target = await adapters(false, [role], over);
+      const response = await target.request("/api/v1/admin/people");
+      expect(response.status).toBe(200);
+      return json(response);
+    };
+    expect(await listed("admin")).toMatchObject({ actions: 0, pausable: 3 });
+    const page = await listed("log_reader");
+    expect(page).toHaveProperty("people");
+    expect(page).not.toHaveProperty("actions");
+    expect(page).not.toHaveProperty("pausable");
+  } finally {
+    policy.close();
+  }
+}, 120_000);
 
 it("uses the assignment email pattern, bounds 320 characters, and explains first sign-in requirements", async () => {
   const person = await signIn(["admin"]);

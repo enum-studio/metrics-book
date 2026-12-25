@@ -1,0 +1,119 @@
+/* An app's own page in a frame (page.tsx). The page fills the window as one
+   with `layout: fill` does (pages/fill-page.css): a slim bar with the app's
+   name, and the frame under it from edge to edge. From laptop width it stands in
+   the rounded sheet every other screen has. */
+@media screen and (width >= 1024px) {
+  :root:not([data-page-inset="none"]) .page-inset:has(.app-stage) {
+    padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  }
+
+  :root:not([data-page-inset="none"]) .page-sheet:has(.app-stage) {
+    /* The frame's corners are the sheet's. */
+    overflow: clip;
+    border-radius: var(--radius-sheet);
+    background: var(--mb-surface);
+    box-shadow: var(--shadow-sheet);
+  }
+
+  /* As far in as the text of any other screen. */
+  .page-sheet .app-stage > .app-cover {
+    padding: var(--space-8) calc(var(--space-8) + var(--space-2));
+  }
+
+  .page-sheet:has(.app-stage.app-stage) {
+    --sheet-pad-x: calc(var(--space-8) + var(--space-2));
+  }
+}
+
+.fill-page > .app-stage.app-stage {
+  position: relative;
+  flex: 1 0 20rem;
+  min-block-size: 20rem;
+  margin: 0;
+  background: var(--mb-surface);
+}
+
+.app-frame {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+}
+
+/* Out of sight and out of the Tab order, while a late answer can still come. */
+.app-frame[data-silent] {
+  visibility: hidden;
+}
+
+/* What the shell says in the frame's place, over whatever it has drawn. */
+.app-cover {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: var(--space-4);
+  background: var(--mb-surface);
+}
+
+/* In the middle of the place the app has, as nothing else stands there. */
+.app-paused {
+  display: grid;
+  place-content: center;
+  gap: var(--space-2);
+  max-inline-size: 28rem;
+  min-block-size: calc(100dvh - 12rem);
+  margin-inline: auto;
+  text-align: center;
+  color: var(--mb-ink-secondary);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+/* One line whatever the app calls itself. The title it gives itself gives way
+   first, and the declared name only where it alone is wider than the line. */
+.app-title {
+  display: flex;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: nowrap;
+}
+
+.app-title > .app-name {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-title > .app-own {
+  /* The whole of what is missing, but for a few letters: a share of it taken
+     from the name, however small, would end the name in dots. */
+  flex: 0 1000000 auto;
+  overflow: hidden;
+  min-inline-size: 4rem;
+  color: var(--mb-ink-secondary);
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
+.app-title > .app-slash {
+  flex: none;
+  margin-inline: var(--space-1);
+  color: var(--mb-ink-muted);
+  font-weight: 400;
+  white-space: pre;
+}
+
+/* Below 1024 px the top bar carries the name and the title, so the frame has
+   the whole width and height. The heading stays for screen readers. */
+@media (width < 1024px) {
+  .fill-page > .app-bar.app-bar {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    border: 0;
+    clip-path: inset(50%);
+  }
+}

@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import type { AccessRoles, Assignment, PersonAccess } from "./access";
+import { attributesOf, attributesText } from "./access";
 import { extrasOf, rightsOf } from "./rights";
 
 type Role = AccessRoles["roles"][number];
@@ -99,6 +100,83 @@ it("says the single rights beside a role in words, and leaves the role out", () 
     `Reads Finance. Sets targets for Sales › Orders, ${LIMIT}. Market: DK`,
   );
   expect(extrasOf([viewer], [], {})).toBe("");
+});
+
+it("shows the number a person has: the largest, and none beside a list", () => {
+  expect(extrasOf([], [{ limit: 1000 }, { limit: 5000 }], {})).toBe(
+    "Limit: 5000",
+  );
+  expect(extrasOf([], [{ limit: 0 }], {})).toBe("Limit: 0");
+  for (const mixed of [
+    [{ limit: 1000 }, { limit: ["DK"] }],
+    [{ limit: [] }, { limit: 1000 }, { limit: 2000 }],
+  ])
+    expect(extrasOf([], mixed, {})).toBe("Limit: none");
+});
+
+it("reads the text of attributes back as they were, numbers as numbers", () => {
+  const attributes = {
+    markets: ["DK", "SE"],
+    none: [],
+    digits: ["1000"],
+    refund_limit: 1000,
+    share: 0.5,
+    below: -2,
+    tiny: 1e-7,
+    largest: 2 ** 53 - 1,
+  };
+  const text = attributesText(attributes);
+  expect(text).toContain("refund_limit = 1000");
+  expect(text).toContain("digits: 1000");
+  expect(attributesOf(text)).toEqual(attributes);
+  // A text that reads as a number is shown as text.
+  expect(extrasOf([], [{ limit: ["1000", "DK"] }], {})).toBe(
+    'Limit: "1000" and DK',
+  );
+  // By the sign that comes first.
+  expect(attributesOf("note: a=b")).toEqual({ note: ["a=b"] });
+});
+
+it("keeps every unchanged line as it is stored, and a name that holds a sign", () => {
+  const stored = {
+    "team:north": ["DK"],
+    "a = b": ["x"],
+    "limit = 5": 1000,
+    names: ["Berg, Ida", " spaced "],
+    lines: ["one\ntwo"],
+    markets: ["DK"],
+  };
+  const text = attributesText(stored);
+  expect(attributesOf(text, stored)).toEqual(stored);
+  expect(
+    attributesOf(text.replace("markets: DK", "markets: DK, SE"), stored),
+  ).toEqual({ ...stored, markets: ["DK", "SE"] });
+  // Its own line changed: the name is still the stored one.
+  expect(
+    attributesOf(
+      text
+        .replace("team:north: DK", "team:north: DK, SE")
+        .replace("limit = 5 = 1000", "limit = 5 = 2000"),
+      stored,
+    ),
+  ).toEqual({ ...stored, "team:north": ["DK", "SE"], "limit = 5": 2000 });
+  // A line that was taken out is gone.
+  expect(attributesOf("markets: DK", stored)).toEqual({ markets: ["DK"] });
+});
+
+it.each([
+  "limit = x",
+  "limit =",
+  "limit = 1,000",
+  "limit = 1000 DKK",
+  "limit = 0x10",
+  "limit = Infinity",
+  "limit = 10:30",
+  "= 1000",
+])("refuses %s with a sentence", (line) => {
+  expect(() => attributesOf(`markets: DK\n${line}`)).toThrow(
+    `"${line}" is not a name and a number. Write a number as refund_limit = 1000`,
+  );
 });
 
 it("says nothing of a right the role's own answer does not hold", () => {
@@ -319,6 +397,48 @@ it("says a row limit only where the api names one, and when no value means no ro
     ["Only these rows", "Market: DK", "Given to this person"],
     ["Only these rows", "Brand: no value given, so no rows", ""],
   ]);
+});
+
+it("names the assignment that gives the number that holds, and says when none does", () => {
+  const limits = (over: Partial<PersonAccess>) =>
+    lines(over).filter(([label]) => label === "At most");
+  const own = rule({ roles: ["viewer"], attributes: { refund_limit: 1000 } });
+  const leads = rule({
+    email: null,
+    idp_group: "leads",
+    roles: ["viewer"],
+    attributes: { refund_limit: 5000, markets: ["DK"] },
+  });
+  expect(
+    limits({
+      attributes: { refund_limit: 5000, markets: ["DK"] },
+      assignments: [own, leads],
+    }),
+  ).toEqual([["At most", "Refund limit: 5000", "Group leads"]]);
+  // The larger one is taken away.
+  expect(
+    limits({ attributes: { refund_limit: 1000 }, assignments: [own] }),
+  ).toEqual([["At most", "Refund limit: 1000", "Given to this person"]]);
+  expect(
+    limits({
+      attributes: { refund_limit: 0 },
+      assignments: [{ ...own, attributes: { refund_limit: 0 } }],
+    }),
+  ).toEqual([["At most", "Refund limit: 0", "Given to this person"]]);
+  // A number in one and a list in the other give no value, which is not no limit.
+  expect(
+    limits({
+      attributes: {},
+      assignments: [own, { ...leads, attributes: { refund_limit: ["DK"] } }],
+    }),
+  ).toEqual([
+    [
+      "At most",
+      "Refund limit: no value, so refused where one is needed",
+      "Given to this person and Group leads",
+    ],
+  ]);
+  expect(limits({ attributes: {}, assignments: [] })).toEqual([]);
 });
 
 it("keeps a folder role's targets when another role reads the data, and says when none does", () => {

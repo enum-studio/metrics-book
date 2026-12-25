@@ -59,6 +59,8 @@ function readOperation(method: string, path: string, ui: Ui) {
       !path.startsWith("/settings")) ||
     [
       "/report-frame",
+      // The empty document a project's own navigation is drawn in.
+      "/nav-frame",
       "/api/v1/me",
       "/api/v1/me/home",
       // The sidebar's and the home's pages, as the person viewed sees them.
@@ -114,6 +116,7 @@ function operationName(method: string, path: string) {
     "query",
     "query-results",
     "pages",
+    "apps",
     "goals",
     "catalog",
     "metrics",

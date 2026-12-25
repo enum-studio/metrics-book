@@ -9,7 +9,7 @@ import hashlib
 import os
 import re
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from metrics_book import definition_digest
@@ -22,6 +22,13 @@ REVIEW_PATHS = (
     *(f"{name}/" for name in definition_digest.DIRECTORIES),
     *CODEOWNERS_PATHS,
 )
+# Owned only by a commit that holds them. A project older than these folders
+# keeps the CODEOWNERS its activation recorded; every other path is unconditional.
+WHEN_PRESENT = tuple(
+    name if name in definition_digest.FILES else f"{name}/"
+    for name in definition_digest.PATHS["owners_when_present"]
+)
+ORIGIN = "refs/remotes/origin/"
 MAX_BYTES = 3_000_000
 IDENTITY = re.compile(
     r"@[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:/[A-Za-z0-9_][A-Za-z0-9_-]*)?"
@@ -63,6 +70,28 @@ def _error(
     )
 
 
+def codeowners_files(root: Path) -> tuple[str, ...]:
+    """The CODEOWNERS files of the working tree, links included, in the order
+    GitHub reads them: it reads the first and none of the others."""
+    return tuple(
+        each
+        for each in CODEOWNERS_PATHS
+        if (root / each).is_file() or (root / each).is_symlink()
+    )
+
+
+def move_first(root: Path) -> str:
+    """What a check that reads .github/CODEOWNERS only says first to a project
+    that keeps the file elsewhere, so no second one is started that hides it."""
+    found = codeowners_files(root)
+    if not found or found[0] == CODEOWNERS_PATHS[0]:
+        return ""
+    return (
+        f"Move {found[0]} to {CODEOWNERS_PATHS[0]} first: this check reads only that "
+        f"file, and a second one would hide {found[0]} from GitHub. "
+    )
+
+
 @dataclass(frozen=True)
 class OwnershipRule:
     pattern: str
@@ -78,6 +107,9 @@ class Ownership:
     revision: str
     rules: tuple[OwnershipRule, ...]
     unsafe_paths: tuple[str, ...] = field(repr=False)
+    # Of WHEN_PRESENT, those this commit's own tree lacks. Empty without a commit,
+    # so ownership read from a working file is held to every path.
+    absent_paths: tuple[str, ...] = ()
 
     def owners_for(self, path: str) -> tuple[str, ...]:
         """Resolve an existing or future relative path with last-match exclusions."""
@@ -112,9 +144,17 @@ class Ownership:
         return name
 
     def require_data_owners(
-        self, data_owners: frozenset[str], paths: tuple[str, ...] = REVIEW_PATHS
+        self, data_owners: frozenset[str], paths: tuple[str, ...] | None = None
     ) -> None:
-        """Prove blanket future coverage; ambiguous override intersections refuse."""
+        """Prove blanket future coverage; ambiguous override intersections refuse.
+
+        Without paths: every review path, less the ones this commit lacks. A path
+        named by the caller is always required.
+        """
+        if paths is None:
+            paths = tuple(
+                each for each in REVIEW_PATHS if each not in self.absent_paths
+            )
         trusted = {owner.lower() for owner in data_owners}
         for path in paths:
             name = self._safe(path)
@@ -155,6 +195,53 @@ class Ownership:
                         f"{self.effective_file}:{rule.line}",
                         f"Add /{path} @<owner> as the last line",
                     )
+
+
+def base_unverified(problem: str) -> RefusalError:
+    return refuse(
+        codes.SYNC_REVIEW_UNVERIFIED,
+        "A full checkout and protected ancestor branch are required",
+        field="protected_base",
+        value=problem,
+        suggestion="Fetch full history; use origin's distinct ancestor branch.",
+    )
+
+
+def protected_commit(root: Path, name: str | None = None) -> str:
+    """The fetched commit of the branch reviews merge into: origin's `name`, or
+    origin's default. Refuses a branch that could be the change's own."""
+    problem = "shallow repository"
+    try:
+        if git(root, "rev-parse", "--is-shallow-repository").strip() != b"false":
+            raise ValueError(problem)
+        problem = "invalid or self-referencing branch"
+        current = git(root, "branch", "--show-current").decode().strip()
+        if name is None:
+            reference = git(root, "symbolic-ref", ORIGIN + "HEAD").decode().strip()
+            name = reference.removeprefix(ORIGIN)
+        else:
+            reference = ORIGIN + name
+            upstream = (
+                git(
+                    root,
+                    "for-each-ref",
+                    "--format=%(upstream)",
+                    "refs/heads/" + current,
+                )
+                .decode()
+                .strip()
+            )
+            if not name or reference == upstream or upstream == "refs/heads/" + name:
+                raise ValueError(problem)
+        if git(root, "check-ref-format", "--branch", name).decode().strip() != name:
+            raise ValueError(problem)
+        if not reference.startswith(ORIGIN) or name == current:
+            raise ValueError(problem)
+        if git(root, "for-each-ref", "--format=%(symref)", reference).strip():
+            raise ValueError(problem)
+        return git(root, "show-ref", "--verify", "--hash", reference).decode().strip()
+    except (RefusalError, ValueError):
+        raise base_unverified(problem) from None
 
 
 def compare_ownership(
@@ -216,8 +303,17 @@ def read_ownership(
         if size >= MAX_BYTES:
             raise _error(codes.CODEOWNERS_SIZE, size, f"{location}:0")
         content = git(root, "cat-file", "blob", identifier)
-        return parse_ownership(
-            content, location, revision=revision, unsafe_paths=unsafe
+        # A file, link or submodule of the folder's own name counts as the folder.
+        absent = tuple(
+            folder
+            for folder in WHEN_PRESENT
+            if not any(
+                f"{name}/".startswith(f"{folder.rstrip('/')}/") for name in entries
+            )
+        )
+        return replace(
+            parse_ownership(content, location, revision=revision, unsafe_paths=unsafe),
+            absent_paths=absent,
         )
     raise _error(codes.CODEOWNERS_MISSING, "absent")
 

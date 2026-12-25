@@ -10,7 +10,7 @@ import {
   publishRecordRowPolicy,
   RECORD_TYPES,
 } from "../../test/records.js";
-import { createAuthorizer } from "../access/authorize.js";
+import { createAuthorizer, type Question } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import { createAuditLog } from "../audit/audit-log.js";
@@ -62,6 +62,7 @@ const store = createRecordStore(api, authorizer, {
   record_types: RECORD_TYPES,
 });
 const service = createActionService({
+  assistants: "run_at_once",
   limiter: noLimit,
   logger,
   actions,
@@ -261,6 +262,7 @@ it("refuses reads and writes when only a second dataset of the entity is queryab
     audit: createAuditLog(auditPool, api),
   });
   const write = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     logger,
     actions: [action],
@@ -352,6 +354,7 @@ it("requires the metric dataset for both attachment reads and action writes", as
     audit,
   });
   const write = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     logger,
     actions: [action],
@@ -390,6 +393,7 @@ it("requires the metric dataset for both attachment reads and action writes", as
     attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
   };
   const permitted = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     logger,
     actions: [action],
@@ -447,6 +451,7 @@ it("requires the metric dataset for both attachment reads and action writes", as
   });
   const scopedMember = { ...member, attributes: { countries: ["DK"] } };
   const scoped = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     logger,
     actions: [action],
@@ -464,14 +469,16 @@ it("requires the metric dataset for both attachment reads and action writes", as
           : [],
     },
   });
+  // Until the published row rules are this api's own, nobody can say whose the
+  // row is: it is refused, as "try again" and never as a no.
   await expect(
     scoped.run(scopedMember, randomUUID(), "annotate", target, false),
-  ).rejects.toMatchObject({ code: "action_not_found" });
+  ).rejects.toMatchObject({ code: "unavailable" });
   const restore = await publishRecordRowPolicy(owner, "sales", "a".repeat(64));
   onTestFinished(restore);
   await expect(
     permitted.run(member, randomUUID(), "annotate", target, false),
-  ).rejects.toMatchObject({ code: "action_not_found" });
+  ).rejects.toMatchObject({ code: "unavailable" });
   for (const denied of [
     { ...target, narrow: {} },
     { ...target, narrow: { "orders.country": "SE" } },
@@ -518,6 +525,7 @@ it("rechecks the stored entity key before editing a record under a row rule", as
     Promise.reject(new Error("Warehouse unavailable")),
   );
   const scoped = createActionService({
+    assistants: "run_at_once",
     limiter: noLimit,
     logger,
     actions,
@@ -547,7 +555,7 @@ it("rechecks the stored entity key before editing a record under a row rule", as
       },
       false,
     ),
-  ).rejects.toMatchObject({ code: "action_not_found" });
+  ).rejects.toMatchObject({ code: "unavailable" });
   expect(queryDataset).toHaveBeenCalledOnce();
   expect(
     (await store.history("partner_note", note.record.id)).map(
@@ -560,6 +568,7 @@ it("counts a batch as one call, and refuses past the limit before anything else"
   let left = 1;
   const takes: unknown[] = [];
   const limited = createActionService({
+    assistants: "run_at_once",
     logger,
     actions,
     recordTypes: RECORD_TYPES,
@@ -587,4 +596,96 @@ it("counts a batch as one call, and refuses past the limit before anything else"
     code: "rate_limited",
     retryAfter: 7,
   });
+});
+
+it("asks the policy of an action that writes a record, before it writes", async () => {
+  const decided = createActionService({
+    assistants: "run_at_once",
+    limiter: noLimit,
+    logger,
+    actions: [
+      {
+        name: "decided_note",
+        label: "Decided note",
+        entity: "partners.partner",
+        roles: ["admin"],
+        // No project policy has this name, so nothing allows it.
+        policy: "absent",
+        target: { records: "partner_note" },
+        fields: [{ name: "text", type: "text", required: true }],
+      },
+    ],
+    recordTypes: RECORD_TYPES,
+    pool: api,
+    authorizer,
+    records: store,
+    audit: createAuditLog(auditPool, api),
+    catalog: {
+      names: () => ["partners"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+    },
+  });
+  const key = randomUUID();
+  for (const dryRun of [true, false])
+    await expect(
+      decided.run(
+        principal,
+        randomUUID(),
+        "decided_note",
+        { entity_key: key, fields: { text: "note" } },
+        dryRun,
+      ),
+    ).rejects.toMatchObject({ status: 403, code: "actions.refused" });
+  const { rows } = await owner.query(
+    "select id from record where entity_key=$1",
+    [key],
+  );
+  expect(rows).toEqual([]);
+});
+
+it("tells the policy whether the request adds, changes or hides a record", async () => {
+  const asked: Question[] = [];
+  const decided = createActionService({
+    assistants: "run_at_once",
+    limiter: noLimit,
+    logger,
+    actions: [
+      {
+        name: "decided_note",
+        label: "Decided note",
+        entity: "partners.partner",
+        roles: ["admin"],
+        policy: "own",
+        target: { records: "partner_note" },
+        fields: [{ name: "text", type: "text" }],
+      },
+    ],
+    recordTypes: RECORD_TYPES,
+    pool: api,
+    authorizer: {
+      ...authorizer,
+      ask: (question) => {
+        asked.push(question);
+        return Promise.resolve({ allowed: false, outputs: [] });
+      },
+    },
+    records: store,
+    audit: createAuditLog(auditPool, api),
+    catalog: {
+      names: () => ["partners", "sales"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+    },
+  });
+  const does = async (body: Record<string, unknown>) => {
+    asked.length = 0;
+    await expect(
+      decided.run(principal, randomUUID(), "decided_note", body, false),
+    ).rejects.toMatchObject({ code: "actions.refused" });
+    return asked.map(({ resource }) => resource.attr.does);
+  };
+  const fields = { text: "note" };
+  const record_id = randomUUID();
+  expect(await does({ entity_key: "p1", fields })).toEqual(["create"]);
+  expect(await does({ record_id, fields })).toEqual(["update"]);
+  expect(await does({ record_id, hide: true })).toEqual(["delete"]);
 });

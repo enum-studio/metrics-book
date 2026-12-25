@@ -1,0 +1,41 @@
+# The app whose live columns and screen every_key/tables.yml takes, whose live
+# figure figures.yml takes, and whose view words.yml holds.
+label: Purchasing
+owner: supply@example.com
+contract: trial-1
+origin: https://purchasing.example.com
+permissions:
+  see_orders: { label: See purchase orders, roles: [viewer] }
+  hold_orders: { label: Hold orders, roles: [viewer], writes: true }
+# The action actions/hold_order.yml calls, offered from a row of every_key/tables.yml.
+operations:
+  hold_order:
+    path: /metrics-book/operations/hold_order
+    object: order
+    permission: hold_orders
+    entity: fct_orders_base__orders.order_id
+screens:
+  orders: { label: Purchase orders, path: /orders, permission: see_orders }
+opens:
+  order:
+    path: /orders/{key}
+    permission: see_orders
+    entity: fct_orders_base__orders.order_id
+provides:
+  on_order:
+    path: /metrics-book/provides/on_order
+    by: dim_products_base__products.product
+    permission: see_orders
+    columns:
+      units: { type: integer, label: On order, unit: units }
+  open_orders:
+    path: /metrics-book/provides/open_orders
+    permission: see_orders
+    columns:
+      orders: { type: integer, label: Open orders, unit: orders }
+# The view every_key/words.yml holds as a block.
+views:
+  order_timeline:
+    path: /views/timeline
+    permission: see_orders
+    takes: [period, channel]

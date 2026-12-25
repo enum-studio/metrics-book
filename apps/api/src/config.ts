@@ -1,5 +1,20 @@
 import { ANONYMOUS_ANSWER_BYTES } from "./http/anonymous-refusals.js";
-import { ALERT_PREVIEW_MULTIPLE } from "./services/rate-limit.js";
+import {
+  ALERT_PREVIEW_MULTIPLE,
+  APP_READ_KEY_LIMIT,
+  ASSISTANT_REQUEST_LIMIT,
+  ASSISTANT_TOOL_LIMIT,
+  APP_SERVER_READ_LIMIT,
+  APP_MESSAGE_LIMIT,
+  APP_MESSAGE_TOTAL_LIMIT,
+  APP_OPEN_WORK_LIMIT,
+  APP_READ_LIMIT,
+  APP_READ_ROW_LIMIT,
+  APP_GUEST_TOKEN_LIMIT,
+  APP_TOKEN_LIMIT,
+  APP_WORK_LIMIT,
+  RECORD_READ_LIMIT,
+} from "./services/rate-limit.js";
 import { readDatabaseUrl } from "./database-url.js";
 import { loadAnonymous, type AnonymousAccess } from "./access/anonymous.js";
 import { checkApps } from "./access/declared-apps.js";
@@ -31,6 +46,34 @@ export type Config = {
   anonymousReadBudget: ReturnType<typeof readAnonymousReadBudget>;
   /** MB_ALERT_PREVIEW_QUERY_MULTIPLE: a browser session's preview allowance in query limits. */
   alertPreviewMultiple: number;
+  /** MB_APP_TOKENS_PER_MINUTE: the tokens a person's apps may ask for in a minute. */
+  appTokensPerMinute: number;
+  /** MB_APP_GUEST_TOKENS_PER_MINUTE: the tokens all guests of an open demo may ask for in a minute. */
+  appGuestTokensPerMinute: number;
+  /** MB_RECORD_READS_PER_MINUTE: the record reads a person's browser may make in a minute. */
+  recordReadsPerMinute: number;
+  /** MB_APP_READS_PER_MINUTE: the queries one app's reads may run for one person in a minute. */
+  appReadsPerMinute: number;
+  /** MB_APP_SERVER_READS_PER_MINUTE: the declared reads one app's server may send in a minute. */
+  appServerReadsPerMinute: number;
+  /** MB_APP_WORK_PER_MINUTE: the pieces of work one app's server may set or end in a minute. */
+  appWorkPerMinute: number;
+  /** MB_APP_OPEN_WORK: the pieces of work one app may have open. */
+  appOpenWork: number;
+  /** MB_APP_MESSAGES_PER_DAY: the messages one person may get from one app in a day. */
+  appMessagesPerDay: number;
+  /** MB_APP_MESSAGES_PER_DAY_TOTAL: the messages everyone together may get from one app in a day. */
+  appMessagesPerDayTotal: number;
+  /** MB_APP_READ_KEYS: the keys one app read may name. */
+  appReadKeys: number;
+  /** The most tools of the project one assistant's list holds. */
+  assistantTools: number;
+  /** MB_ASSISTANT_REQUESTS: what assistants may ask of one person at once. */
+  assistantRequests: number;
+  /** MB_ASSISTANT_WRITES=run, on a development stack: a change of an assistant's happens at once. */
+  assistantsRunAtOnce: boolean;
+  /** MB_APP_READ_ROWS: the rows one app read answers. */
+  appReadRows: number;
   databaseUrl: string;
   victoriaMetricsUrl: URL | null;
   /** MB_EXTERNAL_CHECK_URL, baked from stack.yml: shown by the doctor, never fetched. */
@@ -90,6 +133,20 @@ export function loadConfig(
     anonymous,
     anonymousReadBudget: readAnonymousReadBudget(environment),
     alertPreviewMultiple: readAlertPreviewMultiple(environment),
+    appTokensPerMinute: readAppTokensPerMinute(environment),
+    appGuestTokensPerMinute: readAppGuestTokensPerMinute(environment),
+    recordReadsPerMinute: readRecordReadsPerMinute(environment),
+    appReadsPerMinute: readAppReadsPerMinute(environment),
+    appServerReadsPerMinute: readAppServerReadsPerMinute(environment),
+    appWorkPerMinute: readAppWorkPerMinute(environment),
+    appOpenWork: readAppOpenWork(environment),
+    appMessagesPerDay: readAppMessagesPerDay(environment),
+    appMessagesPerDayTotal: readAppMessagesPerDayTotal(environment),
+    appReadKeys: readAppReadKeys(environment),
+    assistantTools: readAssistantTools(environment),
+    assistantRequests: readAssistantRequests(environment),
+    assistantsRunAtOnce: readAssistantsRunAtOnce(environment, publicBaseUrl),
+    appReadRows: readAppReadRows(environment),
     anonymousDiskPath: readAnonymousDiskPath(environment, publicBaseUrl),
     databaseUrl: readDatabaseUrl(environment, "DATABASE_URL"),
     victoriaMetricsUrl: readVictoriaMetricsUrl(environment),
@@ -311,6 +368,24 @@ export function readCerbosUrl(environment: Environment): URL {
   return readUrl(environment, "CERBOS_URL", ["http:", "https:"]);
 }
 
+/**
+ * APP_ORIGINS: this deployment's origin for an app of apps/, as
+ * name=https://host, comma separated. access/app-origins.ts checks it against
+ * the apps the catalog holds, and refuses the start on a bad one.
+ */
+export function readAppOrigins(environment: Environment): string {
+  return environment.APP_ORIGINS ?? "";
+}
+
+/**
+ * CONNECTION_ORIGINS: this deployment's origin for a connection of connections/,
+ * as name=https://host, comma separated. access/connection-origins.ts checks it,
+ * and refuses the start on a bad one.
+ */
+export function readConnectionOrigins(environment: Environment): string {
+  return environment.CONNECTION_ORIGINS ?? "";
+}
+
 /** anfra's address on the internal query network. */
 export function readAnfraUrl(environment: Environment): URL {
   return readUrl(environment, "ANFRA_URL", ["http:", "https:"]);
@@ -411,6 +486,29 @@ function readDevSignIn(environment: Environment, publicBaseUrl: URL): boolean {
     (mode === "development" || mode === "test") &&
     isLoopback(publicBaseUrl)
   );
+}
+
+/**
+ * Whether what somebody's assistant sends happens at once, with nobody asked. Two locks
+ * hold it to a development stack: NODE_ENV and a loopback PUBLIC_BASE_URL. Anywhere else
+ * the setting stops the start, so nobody believes it is on or off by mistake.
+ */
+export function readAssistantsRunAtOnce(
+  environment: Environment,
+  publicBaseUrl: URL,
+): boolean {
+  const said = environment.MB_ASSISTANT_WRITES;
+  if (said === undefined || said === "" || said === "ask") return false;
+  if (said !== "run")
+    throw new Error("MB_ASSISTANT_WRITES must be ask, run or unset");
+  if (
+    !["development", "test"].includes(environment.NODE_ENV ?? "") ||
+    !isLoopback(publicBaseUrl)
+  )
+    throw new Error(
+      "MB_ASSISTANT_WRITES=run is for a development stack: NODE_ENV development or test and a loopback PUBLIC_BASE_URL",
+    );
+  return true;
 }
 
 /**
@@ -541,6 +639,77 @@ export function readAlertPreviewMultiple(environment: Environment): number {
     );
   return Number(value);
 }
+/** A count, within the bounds services/rate-limit.ts gives it. */
+function readPerMinute(
+  environment: Environment,
+  name: string,
+  limit: { default: number; min: number; max: number },
+): number {
+  const value = environment[name];
+  if (value === undefined) return limit.default;
+  const { min, max } = limit;
+  if (
+    !/^[1-9][0-9]*$/u.test(value) ||
+    Number(value) < min ||
+    Number(value) > max
+  )
+    throw new Error(
+      `${name} must be an integer from ${String(min)} to ${String(max)}`,
+    );
+  return Number(value);
+}
+/** How many tokens a person's apps may ask for in a minute. */
+export const readAppTokensPerMinute = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_TOKENS_PER_MINUTE", APP_TOKEN_LIMIT);
+/** How many tokens all guests of an open demo may ask for in a minute. */
+export const readAppGuestTokensPerMinute = (environment: Environment) =>
+  readPerMinute(
+    environment,
+    "MB_APP_GUEST_TOKENS_PER_MINUTE",
+    APP_GUEST_TOKEN_LIMIT,
+  );
+/** How many record reads a person's own browser may make in a minute. */
+export const readRecordReadsPerMinute = (environment: Environment) =>
+  readPerMinute(environment, "MB_RECORD_READS_PER_MINUTE", RECORD_READ_LIMIT);
+/** What an app's declared reads may take: a person's calls, the keys and the rows. */
+export const readAppReadsPerMinute = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_READS_PER_MINUTE", APP_READ_LIMIT);
+export function readAppServerReadsPerMinute(environment: Environment) {
+  const total = readPerMinute(
+    environment,
+    "MB_APP_SERVER_READS_PER_MINUTE",
+    APP_SERVER_READ_LIMIT,
+  );
+  // A person may make ten times their reads in calls. A total under two of
+  // those lets one person's loop stop the app for everyone else.
+  const least = readAppReadsPerMinute(environment) * 20;
+  if (total < least)
+    throw new Error(
+      `MB_APP_SERVER_READS_PER_MINUTE must be at least ${String(least)}, twenty times MB_APP_READS_PER_MINUTE`,
+    );
+  return total;
+}
+/** What an app's work may take: the sets and ends in a minute, the pieces open at once, and the messages in a day to a person and to everyone. */
+export const readAppWorkPerMinute = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_WORK_PER_MINUTE", APP_WORK_LIMIT);
+export const readAppOpenWork = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_OPEN_WORK", APP_OPEN_WORK_LIMIT);
+export const readAppMessagesPerDay = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_MESSAGES_PER_DAY", APP_MESSAGE_LIMIT);
+export const readAppMessagesPerDayTotal = (environment: Environment) =>
+  readPerMinute(
+    environment,
+    "MB_APP_MESSAGES_PER_DAY_TOTAL",
+    APP_MESSAGE_TOTAL_LIMIT,
+  );
+export const readAppReadKeys = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_READ_KEYS", APP_READ_KEY_LIMIT);
+export const readAssistantTools = (environment: Environment) =>
+  readPerMinute(environment, "MB_ASSISTANT_TOOLS", ASSISTANT_TOOL_LIMIT);
+export const readAssistantRequests = (environment: Environment) =>
+  readPerMinute(environment, "MB_ASSISTANT_REQUESTS", ASSISTANT_REQUEST_LIMIT);
+export const readAppReadRows = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_READ_ROWS", APP_READ_ROW_LIMIT);
 export const HTTP_TIMEOUTS = {
   headersTimeout: 5_000,
   requestTimeout: 10_000,

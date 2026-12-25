@@ -1,3 +1,4 @@
+import { refuseWithheldFromAssistant } from "./assistant-alerts.js";
 import type pg from "pg";
 import { z } from "zod";
 import { nameFor, session, type Principal } from "../access/principal.js";
@@ -9,7 +10,7 @@ import {
   teamSuggestion,
 } from "../access/page-catalog.js";
 import type { createPersonalAlerts } from "./personal-alerts.js";
-import { alertWithholding } from "./team-alert-visibility.js";
+import { alertWithholding, teamWithholding } from "./team-alert-visibility.js";
 import { alertRule } from "./alert-rule.js";
 import { alertField, alertFilters } from "./alert-fields.js";
 import { checkAlertFields } from "./alert-field-access.js";
@@ -487,11 +488,13 @@ export function createTeamAlerts(deps: Deps) {
         (value): value is Snapshot => Boolean(value),
       ),
     );
-    const hidden = await alertWithholding(deps, principal, [
+    const { withheld: hidden, left } = await teamWithholding(deps, principal, [
       ...alerts,
       ...snapshots,
     ]);
-    return alerts.map((alert) => {
+    // What the ceiling takes is left out whole for an assistant, not blanked.
+    const listed = alerts.filter((alert) => !left(alert));
+    return listed.map((alert) => {
       const withheld = hidden(alert);
       return {
         ...alert,
@@ -613,19 +616,21 @@ export function createTeamAlerts(deps: Deps) {
           [id],
         );
         const history = rows.rows.map((r) => teamAlertHistory.parse(r.change));
-        const hidden = await alertWithholding(
+        const snapshotsOf = (h: (typeof history)[number]) =>
+          [h.before, h.after].filter((value): value is Snapshot =>
+            Boolean(value),
+          );
+        const { withheld, left } = await teamWithholding(
           deps,
           live,
-          history.flatMap((h) =>
-            [h.before, h.after].filter((value): value is Snapshot =>
-              Boolean(value),
-            ),
-          ),
+          history.flatMap(snapshotsOf),
         );
         return {
-          history: history.map((h) =>
-            redactHistory({ ...h, actor: told(live, h.actor) }, hidden),
-          ),
+          history: history
+            .filter((h) => !snapshotsOf(h).some(left))
+            .map((h) =>
+              redactHistory({ ...h, actor: told(live, h.actor) }, withheld),
+            ),
         };
       });
     },
@@ -717,6 +722,9 @@ export function createTeamAlerts(deps: Deps) {
                 body.filters ?? [],
                 body.by,
               );
+            // Whether it fires says what its value is.
+            if (operation === "create" || !onlyEnabled)
+              await refuseWithheldFromAssistant(deps, live, body.metric);
           }
           return transaction(
             dryRun,
@@ -790,6 +798,7 @@ export function createTeamAlerts(deps: Deps) {
             rule.filters ?? [],
             rule.by,
           );
+          await refuseWithheldFromAssistant(deps, live, rule.metric);
           return transaction(
             dryRun,
             async (client) => ({

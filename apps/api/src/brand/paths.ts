@@ -19,6 +19,13 @@ export const SIGN_IN_MEDIA: Readonly<Record<string, string>> = {
 export const SIGN_IN_VIDEO = "sign-in.mp4";
 
 /**
+ * The project's styles.css as mb build read, checked and wrote it again, in the
+ * core's layer and scope. Public, as every brand file is: it holds colours,
+ * sizes and class names. The access pages neither link it nor allow it (page.ts).
+ */
+export const PROJECT_STYLESHEET = "project.css";
+
+/**
  * The only files the api serves from the brand folder, each with the type it
  * is sent as. A request path is never joined onto a folder and a type is never
  * sniffed: a request is matched against these names, so a file that is not
@@ -28,6 +35,9 @@ export const BRAND_FILE_TYPES: Readonly<Record<string, string>> = {
   "brand.json": "application/json; charset=utf-8",
   "palette.css": CSS,
   "look.css": CSS,
+  // What a declared app links, on an origin of its own: the look alone.
+  "app.css": CSS,
+  [PROJECT_STYLESHEET]: CSS,
   "favicon.svg": SVG,
   "favicon.ico": "image/vnd.microsoft.icon",
   "apple-touch-icon.png": PNG,

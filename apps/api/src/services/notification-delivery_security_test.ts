@@ -713,7 +713,7 @@ it.each([
           count: 1,
           items: [{ rule: "Personal threshold", value: "1234" }],
         });
-      else expect(released).toBeNull();
+      else expect(released).toEqual({ send: false });
       expect(await release(claim.batch_id)).toBeNull();
     } finally {
       if (operation === "change source")
@@ -869,7 +869,7 @@ it.each(["deliver", "mute", "pause", "change", "delete", "leave"] as const)(
           count: 1,
           items: [{ rule: "Team threshold", value: "1234" }],
         });
-      else expect(released).toBeNull();
+      else expect(released).toEqual({ send: false });
     } finally {
       await finish(claim.batch_id, "ok");
       await migrator.query("delete from team_alert_rule where id=$1", [

@@ -58,6 +58,26 @@ describe("the pages that end in a connection", () => {
     expect(await consentFor(["openid"])).not.toContain(said);
   });
 
+  it("folds the whole list for an assistant that reads metrics, and nothing that it may write", async () => {
+    const inView = (page: string) => page.split("<details")[0] ?? "";
+    const reads = await consentFor(["openid", "metrics:read"]);
+    expect(inView(reads).replaceAll(/\s+/gu, " ")).toContain(
+      "It can read what you can read, and see the names of the people here.",
+    );
+    expect(inView(reads)).not.toContain("It can also");
+    expect(reads).toContain("All the details");
+    const writes = await consentFor([
+      "metrics:read",
+      "alerts:write",
+      "questions:write",
+    ]);
+    expect(inView(writes)).toContain(
+      "It can also add and remove your own alerts and ask questions here in your name.",
+    );
+    // Any other request has its list in view.
+    expect(await consentFor(["openid"])).not.toContain("<details");
+  });
+
   it("name the Settings screen that lists it", async () => {
     const consent = await consentFor(["openid"]);
     const device = String(await deviceAnsweredPage("approve", brand));

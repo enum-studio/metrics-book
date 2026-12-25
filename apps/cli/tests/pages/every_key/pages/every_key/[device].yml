@@ -16,6 +16,7 @@ header:
 sections:
   - blocks:
       - kpi_tiles:
+          class: quiet
           title: A kpi tiles
           about:
             - question: What does this kpi tiles show?
@@ -28,6 +29,7 @@ sections:
                     [mobile, desktop],
                 }
       - statement:
+          class: quiet
           title: A statement
           about:
             - question: What does this statement show?

@@ -17,16 +17,22 @@ import type { Pool } from "pg";
 import type { z } from "zod";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
-  actionResource,
   pageResourcesOf,
   recordTypeResource,
   catalogUi,
+  type CatalogAction,
   type CatalogPage,
   type PageCatalog,
+  type ProjectApp,
   catalogDigest,
+  isServed,
+  linksOf,
+  offeredAction,
   unresolvedMenuEntries,
   validPagePath,
 } from "../access/page-catalog.js";
+import { mayReadEveryones } from "./action-sent.js";
+import { serviceLabels } from "./action-words.js";
 import { ownAbout, questionsOf } from "./page-about.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -73,12 +79,27 @@ import { withParameter } from "./page-export-scope.js";
 import { readableValueNames } from "./value-names.js";
 import { ServiceError } from "./service-error.js";
 import {
+  appsOnScreen,
+  guestActionsOf,
+  openApps,
+  servedApps,
+  shellApp,
+  shellAppEntry,
+} from "./apps.js";
+import { pausedNames } from "./pauses.js";
+import { liveColumns, type LiveColumns } from "./live-columns.js";
+import { heldActions, heldFill, heldOpens } from "./part-keys.js";
+import { frontPagePaths, shellParts } from "./shell-parts.js";
+import {
   authorizeEach,
   authorizeInChunks,
   offeredActions,
   openPages,
   queryableEntities,
   visibleDatasets,
+  mayRunEach,
+  runQuestions,
+  entitiesOf,
 } from "./visibility.js";
 
 /** One entry of a shell group: a page the reader may view, or the goals app. */
@@ -93,6 +114,8 @@ type ShellEntry = {
   icon: string | null;
   app?: "goals";
 };
+/** One screen of a project's app that the reader may open. */
+type AppEntry = ReturnType<typeof shellAppEntry>[number];
 
 const GUIDE_SECTION_KEYS = ["start", "book", "read", "plan", "follow"] as const;
 const BOOK_TITLE = "Metrics Book";
@@ -165,6 +188,7 @@ export type PageFamily = {
 
 export type PageAnswer = Omit<
   CatalogPage,
+  | "actions"
   | "audience"
   | "parameter"
   | "dimension"
@@ -176,11 +200,18 @@ export type PageAnswer = Omit<
   | "filter_options"
   | "header"
 > & {
+  live_parts?: LiveColumns["live_parts"];
+  live_views?: LiveColumns["live_views"];
+  live_left_out?: LiveColumns["live_left_out"];
+  live_tagged?: LiveColumns["live_tagged"];
+  live_unchecked?: LiveColumns["live_unchecked"];
   header?: ReaderHeader;
   /** Each block's key, by section and block: an address and a hit carry it. */
   block_keys?: string[][];
   family: PageFamily | null;
-  actions: PageCatalog["actions"];
+  actions: z.output<typeof offeredAction>[];
+  /** Which of them stand with the page's own buttons. */
+  page_actions?: string[];
   record_types: Pick<
     PageCatalog["record_types"][number],
     "name" | "entity" | "key" | "fields" | "attach" | "labels"
@@ -486,11 +517,23 @@ export const visibleSections = (
   }));
 };
 
+const viewTakesPeriod = (
+  apps: readonly ProjectApp[],
+  view: string | undefined,
+) =>
+  apps.some(({ name, views = {} }) =>
+    Object.entries(views).some(
+      ([each, { takes }]) =>
+        `${name}.${each}` === view && takes?.includes("period") === true,
+    ),
+  );
+
 /** Match the catalog's period rule after a reader loses dated columns.
  * Keep controls when another visible block or grouping still uses them. */
 function allDates(
   sections: CatalogPage["sections"],
   header: CatalogPage["header"],
+  apps: readonly ProjectApp[],
 ) {
   let own = false;
   for (const fact of header?.facts ?? []) {
@@ -505,6 +548,11 @@ function allDates(
         const drawn = inputs.draw !== undefined || inputs.code !== undefined;
         if (!drawn && ["glossary", "naming", "prose", "records"].includes(kind))
           continue;
+        if (kind === "app") {
+          // A view reads the period only when its `takes` names it.
+          if (viewTakesPeriod(apps, inputs.view)) return false;
+          continue;
+        }
         if (
           kind === "table"
             ? inputs.period !== false &&
@@ -981,8 +1029,406 @@ export function createPageService({
       });
   }
 
+  /**
+   * Whether a person has a list of sends, and whose: `everyone` where the
+   * project has an action that sends and they may read everyone's, as the list
+   * itself decides; else `own` where they may run such an action or have sent
+   * something before. A project without actions asks nothing.
+   */
+  async function hasSends(
+    principal: Principal,
+  ): Promise<false | "own" | "everyone"> {
+    // While viewing as someone, the list is refused, so nothing leads to it.
+    if (
+      principal.kind !== "person" ||
+      principal.impersonation !== undefined ||
+      pages.actions.length === 0
+    )
+      return false;
+    const sending = pages.actions.filter(
+      ({ target }) => !("records" in target),
+    );
+    if (sending.length > 0 && (await mayReadEveryones(authorizer, principal)))
+      return "everyone";
+    const may = await mayRunEach(authorizer, principal, sending, pages.actions);
+    if (may.includes(true)) return "own";
+    const { rows } = await pool
+      .query<{ sent: boolean }>(
+        "select exists(select from public.action_send where requested_by_kind='person' and requested_by=$1) as sent",
+        [principal.id],
+      )
+      .catch((cause: unknown) => {
+        throw unavailable(cause);
+      });
+    return rows[0]?.sent === true && "own";
+  }
+
+  /** Takes out each action that picks a row of a dataset the person may not query. */
+  async function dropUnpickable(
+    principal: Principal,
+    runnable: Map<string, CatalogAction>,
+  ) {
+    const rowsOf = ({ fields }: CatalogAction) =>
+      fields.flatMap(({ of }) => of ?? []);
+    const picked = [...new Set([...runnable.values()].flatMap(rowsOf))];
+    if (picked.length === 0) return;
+    const [queryable, memberships] = await Promise.all([
+      visibleDatasets(authorizer, catalog, principal, "query"),
+      Promise.all(
+        picked.map(async (entity) => ({
+          entity,
+          datasets: await recordDatasets(pool, { name: entity, entity }),
+        })),
+      ),
+    ]);
+    const seen = queryableEntities(memberships, new Set(queryable));
+    for (const [name, action] of runnable)
+      if (!rowsOf(action).every((entity) => seen.has(entity)))
+        runnable.delete(name);
+  }
+
+  /**
+   * These apps as this person's menu shows them now, and what is paused. The only place
+   * an app's `version` is made, so a press is held to the one the menu was drawn with.
+   */
+  async function shownApps(
+    principal: Principal,
+    opened: Awaited<ReturnType<typeof openApps>>,
+  ) {
+    // The pages an app may open for this person, no other one named.
+    const linked = await mayOpen(principal)(
+      opened.flatMap(({ app }) => linksOf(app).pages),
+    );
+    const asked = new Set(opened.flatMap(({ app }) => app.actions ?? []));
+    const offered = pages.actions.filter(({ name }) => asked.has(name));
+    // For a visitor of an open demo Cerbos has said which permissions a guest holds, as
+    // the app was opened. An action is theirs where it takes guests, and by no other way.
+    const taking = guestActionsOf(servedApps(pages), offered);
+    const may =
+      principal.kind === "anonymous"
+        ? offered.map(
+            ({ name, target }) =>
+              taking.has(name) &&
+              "app" in target &&
+              opened.some(
+                ({ app, held }) =>
+                  app.name === target.app && held.includes(target.permission),
+              ),
+          )
+        : await mayRunEach(authorizer, principal, offered, pages.actions);
+    const runnable = new Map(
+      offered.flatMap((action, index) =>
+        may[index] === true ? [[action.name, action] as const] : [],
+      ),
+    );
+    await dropUnpickable(principal, runnable);
+    const held = await pausedNames(
+      pool,
+      opened.map(({ app }) => app.name),
+    );
+    const openable = new Set(opened.map(({ app }) => app.name));
+    return {
+      held,
+      apps: opened.map((each) =>
+        shellApp(
+          each,
+          principal,
+          linked,
+          runnable,
+          held,
+          pages.actions,
+          openable,
+        ),
+      ),
+    };
+  }
+
+  /** The app's `version` in the menu this person would get now; undefined where it has no such app. */
+  async function appVersion(
+    principal: Principal,
+    name: string,
+  ): Promise<string | undefined> {
+    try {
+      const served = servedApps(pages);
+      const mine = served.find((app) => app.name === name);
+      // The menu's version names the linked apps the person may open, so they
+      // are asked about here too.
+      const asked = new Set([
+        name,
+        ...(mine === undefined ? [] : linksOf(mine).apps.map(({ app }) => app)),
+      ]);
+      const { apps } = await shownApps(
+        principal,
+        await openApps(
+          authorizer,
+          principal,
+          served.filter((app) => asked.has(app.name)),
+        ),
+      );
+      return apps.find((app) => app.name === name)?.version;
+    } catch (cause) {
+      throw cause instanceof ServiceError ? cause : unavailable(cause);
+    }
+  }
+
+  const readShell = (
+    principal: Principal,
+    requestId: string = randomUUID(),
+    options: { home?: boolean; apps?: boolean },
+  ) =>
+    auditedRead(
+      audit,
+      "page",
+      principal,
+      "pages",
+      async () => {
+        const listed = [
+          ...groupOf.keys(),
+          ...(pages.shell.guides ?? []).flatMap((section) =>
+            section.pages.map((entry) => entry.path),
+          ),
+        ].flatMap((path) => {
+          const page = byPath.get(path);
+          return page === undefined ? [] : [page, ...subpagesOf(page)];
+        });
+        const ui = catalogUi(pages);
+        // Only the web shell carries parts. A front screen's page is decided
+        // with the others, also when no group lists it.
+        const parts = options.apps === true ? pages.shell.parts : undefined;
+        for (const path of frontPagePaths(parts, ui)) {
+          const page = byPath.get(path);
+          if (page !== undefined && !listed.includes(page)) listed.push(page);
+        }
+        // A project without apps asks nothing more here.
+        const [decisions, opened, sends] = await Promise.all([
+          decide(principal, listed),
+          appsOnScreen(
+            authorizer,
+            principal,
+            options.apps === true ? servedApps(pages) : [],
+          ),
+          options.apps === true && hasSends(principal),
+        ]);
+        const visible = new Set(listed.filter((_, index) => decisions[index]));
+        const { held, apps } = await shownApps(principal, opened);
+        const datasets = new Set(
+          await visibleDatasets(authorizer, catalog, principal),
+        );
+        const admin = principal.roles.includes("admin");
+        const groups = pages.shell.groups
+          .map((group, position) => ({
+            name: group.name,
+            ...(group.teams === undefined ? {} : { teams: group.teams }),
+            ...(group.book === true && { book: true }),
+            pages: (pages.placed_apps?.[position] ?? group.pages).flatMap(
+              (entry): (ShellEntry | AppEntry)[] => {
+                if (!isServed(entry)) return shellAppEntry(entry, opened, held);
+                if (typeof entry !== "string" && "app" in entry)
+                  // The build catalog holds a plan only when one is deployed;
+                  // the entry then needs no query, number or decision.
+                  return (pages.goals ?? []).length === 0
+                    ? []
+                    : [
+                        {
+                          path: "goals",
+                          title: "Goals",
+                          kind: "dashboard" as const,
+                          subpages: [],
+                          badge: null,
+                          icon: null,
+                          app: entry.app,
+                        },
+                      ];
+                const path = typeof entry === "string" ? entry : entry.page;
+                const page = byPath.get(path);
+                if (page === undefined || !visible.has(page)) return [];
+                const badge =
+                  typeof entry === "string" ? undefined : entry.badge;
+                return [
+                  {
+                    path,
+                    title: page.title,
+                    kind: page.kind,
+                    subpages: subpagesOf(page)
+                      .filter((sub) => visible.has(sub))
+                      .map((sub) => ({
+                        path: sub.path,
+                        title: sub.title,
+                        tab: sub.tab,
+                      })),
+                    ...(page.reading_minutes !== undefined && {
+                      reading_minutes: page.reading_minutes,
+                    }),
+                    badge:
+                      badge !== undefined && datasets.has(badge.dataset)
+                        ? badge
+                        : null,
+                    icon:
+                      typeof entry === "string" ? null : (entry.icon ?? null),
+                  },
+                ];
+              },
+            ),
+          }))
+          // The Goals entry is open to everyone, so on its own it would show
+          // a team's group, its name and teams, to people outside the team.
+          // Alone in a team's group, it shows to that team and admins only.
+          .filter(
+            (group) =>
+              group.pages.some(
+                (page) => !("app" in page) || page.app !== "goals",
+              ) ||
+              (group.pages.length > 0 &&
+                (group.teams === undefined ||
+                  admin ||
+                  group.teams.some((team) => principal.roles.includes(team)))),
+          );
+        // The name a team's home gives it, for the teams shown here that the
+        // reader is in, or all of them for an admin. Like a home, for
+        // people only.
+        const teams = [
+          ...new Set(groups.flatMap((group) => group.teams ?? [])),
+        ].filter(
+          (team) =>
+            principal.kind === "person" &&
+            (admin || principal.roles.includes(team)),
+        );
+        const named =
+          teams.length === 0
+            ? []
+            : (
+                await pool
+                  .query<{ role: string; heading: string }>(
+                    "select role, heading from team_home where role=any($1::text[]) and heading is not null",
+                    [teams],
+                  )
+                  .catch((cause: unknown) => {
+                    throw unavailable(cause);
+                  })
+              ).rows;
+        const dataDays = await days.read({ datasets });
+        const guides = guidesOf(visible, groups);
+        const guide_jobs = guideJobsOf(guides);
+        const { filters, exports, csv } = pages.shell;
+        const value_names =
+          pages.value_names === undefined
+            ? {}
+            : readableValueNames(
+                pages,
+                catalog,
+                new Set(
+                  await visibleDatasets(
+                    authorizer,
+                    catalog,
+                    principal,
+                    "query",
+                  ),
+                ),
+              );
+        // A key number shows only where the catalog tree shows its metric:
+        // the same described datasets, so the shell names no hidden one.
+        // Only the dataset's describe decision: mb check and
+        // page_catalog_json refuse hidden and template metrics at build.
+        const keyNumbers = pages.shell.home?.metrics ?? [];
+        const described = keyNumbers.filter((metric) =>
+          datasets.has(metric.dataset),
+        );
+        // A number the reader may not see is left out here, so no home
+        // draws an empty tile for it. Without a list, the north stars lead.
+        const leftOut =
+          options.home === true && hidden !== undefined && served(ui, "home")
+            ? hidden
+            : undefined;
+        const leads =
+          keyNumbers.length > 0 || leftOut === undefined
+            ? described
+            : await northStars(datasets);
+        // Each team's own key numbers, for the teams of the groups shown
+        // here: the reader can pick one of those, and its numbers then lead.
+        const shownTeams = new Set(
+          groups.flatMap((group) => group.teams ?? []),
+        );
+        const teamLists = (pages.shell.home?.teams ?? [])
+          .filter(({ team }) => shownTeams.has(team))
+          .map(({ team, metrics }) => ({
+            team,
+            metrics: metrics.filter((metric) => datasets.has(metric.dataset)),
+          }));
+        const unseen =
+          (await leftOut?.(
+            principal,
+            [...leads, ...teamLists.flatMap(({ metrics }) => metrics)],
+            requestId,
+          )) ?? new Set<string>();
+        const seen = (metric: NumberRef) =>
+          !unseen.has(`${metric.dataset}.${metric.metric}`);
+        const home =
+          keyNumbers.length === 0
+            ? {}
+            : { home: { metrics: described.filter(seen) } };
+        const homeTeams = teamLists
+          .map(({ team, metrics }) => ({
+            team,
+            metrics: metrics.filter(seen),
+            member:
+              principal.kind === "person" && principal.roles.includes(team),
+          }))
+          .filter(({ metrics }) => metrics.length > 0);
+        const homeHidden =
+          keyNumbers.length === 0 ? leads.filter((each) => !seen(each)) : [];
+        const chosen = shellParts(
+          parts,
+          ui,
+          (path) => {
+            const page = byPath.get(path);
+            // A front screen has no entity to open.
+            return (
+              page !== undefined && page.parameter === null && visible.has(page)
+            );
+          },
+          opened,
+        );
+        return {
+          // ui says what the stack serves, so it does not vary by principal.
+          answer: {
+            days: dataDays,
+            groups,
+            ...(named.length > 0 && {
+              team_names: Object.fromEntries(
+                named.map(({ role, heading }) => [role, heading]),
+              ),
+            }),
+            guides,
+            guide_jobs,
+            filters,
+            ...(Object.keys(value_names).length > 0 && { value_names }),
+            ...home,
+            ...(homeHidden.length > 0 && { home_hidden: homeHidden }),
+            ...(homeTeams.length > 0 && { home_teams: homeTeams }),
+            exports,
+            csv,
+            ui,
+            ...(apps.length > 0 && { apps }),
+            ...(chosen !== undefined && { parts: chosen }),
+            ...(sends && { sends: true as const }),
+            ...(sends === "everyone" && { sends_everyone: true as const }),
+          },
+          // The goals entry and an app's are navigation, not a page read:
+          // leave them out.
+          rows:
+            groups.reduce(
+              (sum, group) =>
+                sum + group.pages.filter((page) => !("app" in page)).length,
+              0,
+            ) + guides.reduce((sum, section) => sum + section.pages.length, 0),
+        };
+      },
+      requestId,
+    );
+
   return {
     resolvePage,
+    appVersion,
     /** The filters a read of this page must name: one with a default opens on it. */
     neededFiltersOf: (path: string, queryable: ReadonlySet<string>) => {
       const page = byPath.get(path);
@@ -1116,229 +1562,28 @@ export function createPageService({
       fresh_seconds: pages.shell.cache?.fresh_seconds ?? FRESH_SECONDS,
     }),
     /**
+     * The menu, its filters and guides, without an app of the project: an
+     * export, a print, a warm-up and an assistant have no use for one.
      * `home: true` is for a caller that draws the home's key numbers: it leaves
      * out the ones this reader may not see.
      */
-    getShell: (
+    getShell: async (
       principal: Principal,
-      requestId: string = randomUUID(),
+      requestId?: string,
       options: { home?: boolean } = {},
-    ) =>
-      auditedRead(
-        audit,
-        "page",
-        principal,
-        "pages",
-        async () => {
-          const listed = [
-            ...groupOf.keys(),
-            ...(pages.shell.guides ?? []).flatMap((section) =>
-              section.pages.map((entry) => entry.path),
-            ),
-          ].flatMap((path) => {
-            const page = byPath.get(path);
-            return page === undefined ? [] : [page, ...subpagesOf(page)];
-          });
-          const decisions = await decide(principal, listed);
-          const visible = new Set(
-            listed.filter((_, index) => decisions[index]),
-          );
-          const datasets = new Set(
-            await visibleDatasets(authorizer, catalog, principal),
-          );
-          const admin = principal.roles.includes("admin");
-          const groups = pages.shell.groups
-            .map((group) => ({
-              name: group.name,
-              ...(group.teams === undefined ? {} : { teams: group.teams }),
-              ...(group.book === true && { book: true }),
-              pages: group.pages.flatMap((entry): ShellEntry[] => {
-                if (typeof entry !== "string" && "app" in entry)
-                  // The build catalog holds a plan only when one is deployed;
-                  // the entry then needs no query, number or decision.
-                  return (pages.goals ?? []).length === 0
-                    ? []
-                    : [
-                        {
-                          path: "goals",
-                          title: "Goals",
-                          kind: "dashboard" as const,
-                          subpages: [],
-                          badge: null,
-                          icon: null,
-                          app: entry.app,
-                        },
-                      ];
-                const path = typeof entry === "string" ? entry : entry.page;
-                const page = byPath.get(path);
-                if (page === undefined || !visible.has(page)) return [];
-                const badge =
-                  typeof entry === "string" ? undefined : entry.badge;
-                return [
-                  {
-                    path,
-                    title: page.title,
-                    kind: page.kind,
-                    subpages: subpagesOf(page)
-                      .filter((sub) => visible.has(sub))
-                      .map((sub) => ({
-                        path: sub.path,
-                        title: sub.title,
-                        tab: sub.tab,
-                      })),
-                    ...(page.reading_minutes !== undefined && {
-                      reading_minutes: page.reading_minutes,
-                    }),
-                    badge:
-                      badge !== undefined && datasets.has(badge.dataset)
-                        ? badge
-                        : null,
-                    icon:
-                      typeof entry === "string" ? null : (entry.icon ?? null),
-                  },
-                ];
-              }),
-            }))
-            // The Goals entry is open to everyone, so on its own it would show
-            // a team's group, its name and teams, to people outside the team.
-            // Alone in a team's group, it shows to that team and admins only.
-            .filter(
-              (group) =>
-                group.pages.some((page) => !("app" in page)) ||
-                (group.pages.length > 0 &&
-                  (group.teams === undefined ||
-                    admin ||
-                    group.teams.some((team) =>
-                      principal.roles.includes(team),
-                    ))),
-            );
-          // The name a team's home gives it, for the teams shown here that the
-          // reader is in, or all of them for an admin. Like a home, for
-          // people only.
-          const teams = [
-            ...new Set(groups.flatMap((group) => group.teams ?? [])),
-          ].filter(
-            (team) =>
-              principal.kind === "person" &&
-              (admin || principal.roles.includes(team)),
-          );
-          const named =
-            teams.length === 0
-              ? []
-              : (
-                  await pool
-                    .query<{ role: string; heading: string }>(
-                      "select role, heading from team_home where role=any($1::text[]) and heading is not null",
-                      [teams],
-                    )
-                    .catch((cause: unknown) => {
-                      throw unavailable(cause);
-                    })
-                ).rows;
-          const dataDays = await days.read({ datasets });
-          const guides = guidesOf(visible, groups);
-          const guide_jobs = guideJobsOf(guides);
-          const { filters, exports, csv } = pages.shell;
-          const value_names =
-            pages.value_names === undefined
-              ? {}
-              : readableValueNames(
-                  pages,
-                  catalog,
-                  new Set(
-                    await visibleDatasets(
-                      authorizer,
-                      catalog,
-                      principal,
-                      "query",
-                    ),
-                  ),
-                );
-          const ui = catalogUi(pages);
-          // A key number shows only where the catalog tree shows its metric:
-          // the same described datasets, so the shell names no hidden one.
-          // Only the dataset's describe decision: mb check and
-          // page_catalog_json refuse hidden and template metrics at build.
-          const keyNumbers = pages.shell.home?.metrics ?? [];
-          const described = keyNumbers.filter((metric) =>
-            datasets.has(metric.dataset),
-          );
-          // A number the reader may not see is left out here, so no home
-          // draws an empty tile for it. Without a list, the north stars lead.
-          const leftOut =
-            options.home === true && hidden !== undefined && served(ui, "home")
-              ? hidden
-              : undefined;
-          const leads =
-            keyNumbers.length > 0 || leftOut === undefined
-              ? described
-              : await northStars(datasets);
-          // Each team's own key numbers, for the teams of the groups shown
-          // here: the reader can pick one of those, and its numbers then lead.
-          const shownTeams = new Set(
-            groups.flatMap((group) => group.teams ?? []),
-          );
-          const teamLists = (pages.shell.home?.teams ?? [])
-            .filter(({ team }) => shownTeams.has(team))
-            .map(({ team, metrics }) => ({
-              team,
-              metrics: metrics.filter((metric) => datasets.has(metric.dataset)),
-            }));
-          const unseen =
-            (await leftOut?.(
-              principal,
-              [...leads, ...teamLists.flatMap(({ metrics }) => metrics)],
-              requestId,
-            )) ?? new Set<string>();
-          const seen = (metric: NumberRef) =>
-            !unseen.has(`${metric.dataset}.${metric.metric}`);
-          const home =
-            keyNumbers.length === 0
-              ? {}
-              : { home: { metrics: described.filter(seen) } };
-          const homeTeams = teamLists
-            .map(({ team, metrics }) => ({
-              team,
-              metrics: metrics.filter(seen),
-              member:
-                principal.kind === "person" && principal.roles.includes(team),
-            }))
-            .filter(({ metrics }) => metrics.length > 0);
-          const homeHidden =
-            keyNumbers.length === 0 ? leads.filter((each) => !seen(each)) : [];
-          return {
-            // ui says what the stack serves, so it does not vary by principal.
-            answer: {
-              days: dataDays,
-              groups,
-              ...(named.length > 0 && {
-                team_names: Object.fromEntries(
-                  named.map(({ role, heading }) => [role, heading]),
-                ),
-              }),
-              guides,
-              guide_jobs,
-              filters,
-              ...(Object.keys(value_names).length > 0 && { value_names }),
-              ...home,
-              ...(homeHidden.length > 0 && { home_hidden: homeHidden }),
-              ...(homeTeams.length > 0 && { home_teams: homeTeams }),
-              exports,
-              csv,
-              ui,
-            },
-            // The goals entry is navigation, not a page read: leave it out.
-            rows:
-              groups.reduce(
-                (sum, group) =>
-                  sum + group.pages.filter((page) => !("app" in page)).length,
-                0,
-              ) +
-              guides.reduce((sum, section) => sum + section.pages.length, 0),
-          };
-        },
-        requestId,
-      ),
+    ) => {
+      const shell = await readShell(principal, requestId, options);
+      return {
+        ...shell,
+        groups: shell.groups.map((group) => ({
+          ...group,
+          pages: group.pages.filter((entry) => "title" in entry),
+        })),
+      };
+    },
+    /** What the web app draws its frame from: the above, and the apps this person may open. */
+    getWebShell: (principal: Principal, requestId?: string) =>
+      readShell(principal, requestId, { home: true, apps: true }),
     getPage: (
       principal: Principal,
       path: string,
@@ -1376,7 +1621,7 @@ export function createPageService({
             pages.value_names !== undefined ||
             pages.record_types.some((type) => type.entity !== undefined);
           const entities = new Set([
-            ...pages.actions.map((action) => action.entity),
+            ...pages.actions.flatMap(entitiesOf),
             ...pages.record_types.flatMap((type) =>
               type.entity === undefined ? [] : [type.entity],
             ),
@@ -1384,16 +1629,21 @@ export function createPageService({
           const pageIndependent = async () => {
             // Built before any question starts: an entry that cannot become
             // a resource refuses the lot, with nothing left running.
-            const actions = pages.actions.map(actionResource);
             const types = pages.record_types.map((type) =>
               recordTypeResource(type),
+            );
+            const run = runQuestions(
+              authorizer,
+              principal,
+              pages.actions,
+              pages.actions,
             );
             return Promise.allSettled([
               visibleDatasets(authorizer, catalog, principal),
               queriesAnyway
                 ? visibleDatasets(authorizer, catalog, principal, "query")
                 : undefined,
-              authorizeInChunks(authorizer, principal, "run", actions),
+              run(),
               authorizeInChunks(authorizer, principal, "read", types),
               Promise.allSettled(
                 [...entities].map(async (entity) => ({
@@ -1537,7 +1787,7 @@ export function createPageService({
             queryable,
             projected,
           );
-          const ownDates = allDates(projected, header);
+          const ownDates = allDates(projected, header, servedApps(pages));
           const visible = ownDates
             ? projected.map((section) => ({
                 ...section,
@@ -1605,6 +1855,7 @@ export function createPageService({
             labels,
             drawn,
             shown,
+            live,
             dataDays,
           ] = inOrder(
             await Promise.allSettled([
@@ -1638,6 +1889,21 @@ export function createPageService({
                     },
                   ),
               entityFound,
+              // A plan reads nothing of an app.
+              mode === "display"
+                ? liveColumns(
+                    {
+                      authorizer,
+                      pool,
+                      filters: pages.shell.filters,
+                      mayOpen: mayOpen(principal),
+                      logger,
+                    },
+                    principal,
+                    servedApps(pages),
+                    visible,
+                  )
+                : undefined,
               pins === undefined
                 ? days.read({
                     datasets,
@@ -1654,7 +1920,36 @@ export function createPageService({
           );
           // The answer a missing page gets, after the same reads.
           if (!shown) throw notFound("page_not_found");
-          const sections = namedFigures(visible, labels);
+          const offered = offeredActions(
+            pages.actions,
+            actionDecisions,
+            visibleEntities,
+          );
+          const sections = namedFigures(
+            mode === "display"
+              ? await heldFill(
+                  { pool, authorizer, logger },
+                  principal,
+                  offered,
+                  await heldOpens(
+                    { pool, authorizer, logger },
+                    principal,
+                    servedApps(pages),
+                    visible,
+                  ),
+                )
+              : visible,
+            labels,
+          );
+          const keysHeld =
+            mode === "display"
+              ? await heldActions(
+                  { pool, authorizer, logger },
+                  principal,
+                  offered,
+                  visible,
+                )
+              : new Set<string>();
           const visibleMetrics = new Set(
             tree?.domains.flatMap((domain) =>
               domain.metrics.map(
@@ -1664,7 +1959,18 @@ export function createPageService({
           );
           const entity = entityParameter(page, pages.record_types, queryable);
           const value_names = readableValueNames(pages, catalog, queryable);
+          // Only what this person may run: a name alone says that it exists.
+          const own =
+            principal.page_export || principal.observePreviewCatalog
+              ? []
+              : (page.actions ?? []).filter((name) =>
+                  offered.some(
+                    (action) =>
+                      action.name === name && action.starts_from === "nothing",
+                  ),
+                );
           const answer: PageAnswer = {
+            ...live,
             days: dataDays,
             ...(Object.keys(value_names).length > 0 && { value_names }),
             ...(freshness !== undefined && { data_freshness: freshness }),
@@ -1683,11 +1989,17 @@ export function createPageService({
             ...(principal.page_export && {
               reference_date: principal.page_export.reference_date,
             }),
-            actions: offeredActions(
-              pages.actions,
-              actionDecisions,
-              visibleEntities,
-            ),
+            actions: offered.map((action) => {
+              const services = serviceLabels(pages.connections, action.target);
+              return offeredAction.strip().parse({
+                ...action,
+                ...(keysHeld.has(action.name) && {
+                  target: { ...action.target, key_held: true },
+                }),
+                ...(services && { services }),
+              });
+            }),
+            ...(own.length > 0 && { page_actions: own }),
             record_types: pages.record_types
               .filter(
                 (type, index) =>
@@ -1745,6 +2057,7 @@ export function createPageService({
             labels: page.labels ?? [],
             kind: page.kind,
             ...(page.layout !== undefined && { layout: page.layout }),
+            ...(page.class !== undefined && { class: page.class }),
             layout_definition: page.layout_definition,
             ...(page.reading_minutes !== undefined && {
               reading_minutes: page.reading_minutes,

@@ -186,10 +186,16 @@ KIT_RENDER_ERROR: Final = "kit.render.error"
 KIT_PREVIEW_NO_STACK: Final = "kit.preview.no_stack"
 KIT_PREVIEW_TARGET: Final = "kit.preview.target"
 KIT_PREVIEW_FAILED: Final = "kit.preview.failed"
-# A kit_preview run still going when the wait ran out, and a link planted under
-# .metrics_book/state/kit-preview.
+# A kit_preview run still going when the wait ran out, and a link under
+# .metrics_book/state/kit-preview or in what the job wrote.
 KIT_PREVIEW_PENDING: Final = "kit.preview.pending"
 KIT_PREVIEW_SYMLINK: Final = "kit.preview.symlink"
+# What mb shell preview found, each named as its rule in packages/parts/nav.yml.
+NAV_FALLS_BACK: Final = "nav.falls_back"
+NAV_ENTRY_REACHABLE: Final = "nav.every_entry_reachable"
+NAV_CURRENT_MARKED: Final = "nav.current_marked"
+NAV_EVERYTHING_FITS: Final = "nav.everything_fits"
+NAV_READABLE: Final = "nav.readable"
 # How a page or report composes kit parts (design kit, K6): refusals too.
 KIT_COMPOSE_KPI_ROW: Final = "kit.compose.kpi_row"
 KIT_COMPOSE_GLOW: Final = "kit.compose.glow"
@@ -455,6 +461,8 @@ DOMAINS_MISPLACED: Final = "domains.misplaced"
 DOMAINS_CHANGED: Final = "domains.changed"
 ACCESS_SENSITIVITY_TAG_RETIRED: Final = "access.sensitivity_tag_retired"
 ACCESS_POLICIES_OVERWRITE: Final = "access.policies_overwrite"
+ACCESS_POLICY_EXISTS: Final = "access.policy_exists"
+ACCESS_POLICY_NAME: Final = "access.policy_name"
 DOMAINS_UNKNOWN: Final = "domains.unknown"
 CURATION_TARGET_UNAVAILABLE: Final = "curation.target_unavailable"
 CURATION_INVALID_HOME: Final = "curation.invalid_home"
@@ -464,8 +472,10 @@ ACCESS_STALE_REVISION: Final = "access.stale_revision"
 ACCESS_ASSIGNMENT_EXISTS: Final = "access.assignment_exists"
 ACCESS_LAST_ADMIN: Final = "access.last_admin"
 ACCESS_SELF_SUSPEND: Final = "access.self_suspend"
+ACCESS_SENSITIVE_SELF: Final = "access.sensitive_self"
 ACCESS_INVITATION_EXPIRED: Final = "access.invitation_expired"
 ACCESS_TARGET_UNAVAILABLE: Final = "access.target_unavailable"
+ACCESS_PAUSE_NOT_FOUND: Final = "access.pause_not_found"
 ACCESS_IMPERSONATION_READ_ONLY: Final = "access.impersonation_read_only"
 ACCESS_RECOVERY_LOCAL_ONLY: Final = "access.recovery_local_only"
 ACCESS_PASSWORD_SIGN_IN_OFF: Final = "access.password_sign_in_off"
@@ -481,8 +491,10 @@ ACCESS_CODES: Final = (
     ACCESS_ASSIGNMENT_EXISTS,
     ACCESS_LAST_ADMIN,
     ACCESS_SELF_SUSPEND,
+    ACCESS_SENSITIVE_SELF,
     ACCESS_INVITATION_EXPIRED,
     ACCESS_TARGET_UNAVAILABLE,
+    ACCESS_PAUSE_NOT_FOUND,
     ACCESS_IMPERSONATION_READ_ONLY,
     ACCESS_RECOVERY_LOCAL_ONLY,
     ACCESS_PASSWORD_SIGN_IN_OFF,
@@ -819,6 +831,7 @@ CODEOWNERS_UNSAFE: Final = "codeowners.unsafe"
 CODEOWNERS_SIZE: Final = "codeowners.size"
 CODEOWNERS_MISSING: Final = "codeowners.missing"
 CODEOWNERS_COVERAGE: Final = "codeowners.coverage"
+CODEOWNERS_SHADOWED: Final = "codeowners.shadowed"
 CODEOWNERS_PARSE: Final = (
     CODEOWNERS_ENCODING,
     CODEOWNERS_SYNTAX,
@@ -892,17 +905,75 @@ BRAND_SIGN_IN_VIDEO_AUDIO: Final = "brand.sign_in_video_audio"
 BRAND_SIGN_IN_VIDEO_WITHOUT_IMAGE: Final = "brand.sign_in_video_without_image"
 BRAND_MEDIA_METADATA: Final = "brand.media_metadata"
 
+ACTIONS_APP_UNLISTED: Final = "actions.app_unlisted"
+ACTIONS_ASSIGNED_MINIMUM: Final = "actions.assigned_minimum"
+ACTIONS_ASSISTANT_DOOR: Final = "actions.assistant_door"
+ACTIONS_BATCH_UNLIMITED: Final = "actions.batch_unlimited"
+ACTIONS_CERBOS_UNAVAILABLE: Final = "actions.cerbos_unavailable"
+ACTIONS_DECIDE_ON_MISSING: Final = "actions.decide_on_missing"
+ACTIONS_DECIDE_ON_UNUSED: Final = "actions.decide_on_unused"
+ACTIONS_DELETE_UNCONFIRMED: Final = "actions.delete_unconfirmed"
 ACTIONS_ENTITY_MISMATCH: Final = "actions.entity_mismatch"
+ACTIONS_EVERYONE_CLOSED: Final = "actions.everyone_closed"
+ACTIONS_EVERYONE_INVALID: Final = "actions.everyone_invalid"
+ACTIONS_EVERYONE_TOTAL: Final = "actions.everyone_total"
+ACTIONS_FROM_ROW_FILLED: Final = "actions.from_row_filled"
+ACTIONS_FROM_ROW_TAGGED: Final = "actions.from_row_tagged"
+ACTIONS_UNMASK_IN_APP: Final = "actions.unmask_in_app"
 ACTIONS_FIELD_DUPLICATE: Final = "actions.field_duplicate"
+ACTIONS_FIELD_BOUND: Final = "actions.field_bound"
 ACTIONS_FIELD_LIMITS: Final = "actions.field_limits"
 ACTIONS_FIELD_UNKNOWN: Final = "actions.field_unknown"
 ACTIONS_FIELD_WIDER: Final = "actions.field_wider"
+ACTIONS_HANDLER_CALL_UNDECLARED: Final = "actions.handler_call_undeclared"
+ACTIONS_HANDLER_IMPORT: Final = "actions.handler_import"
+ACTIONS_HANDLER_INVALID: Final = "actions.handler_invalid"
+ACTIONS_HANDLER_MISSING: Final = "actions.handler_missing"
+ACTIONS_HANDLER_RESUME_INVALID: Final = "actions.handler_resume_invalid"
+ACTIONS_HANDLER_STEP_UNDECLARED: Final = "actions.handler_step_undeclared"
+ACTIONS_HANDLER_WAIT_UNDECLARED: Final = "actions.handler_wait_undeclared"
+ACTIONS_HANDLER_UNTESTED: Final = "actions.handler_untested"
 ACTIONS_INVALID: Final = "actions.invalid"
+ACTIONS_LABEL_LONG: Final = "actions.label_long"
+ACTIONS_NO_BUTTON: Final = "actions.no_button"
 ACTIONS_OWNERS_NOT_OWNED: Final = "actions.owners_not_owned"
+ACTIONS_POLICY_INVALID: Final = "actions.policy_invalid"
+ACTIONS_POLICY_MISSING: Final = "actions.policy_missing"
+ACTIONS_POLICY_PLACEHOLDER: Final = "actions.policy_placeholder"
+ACTIONS_READ_WRITES: Final = "actions.read_writes"
+ACTIONS_ROW_NAMES_DIFFER: Final = "actions.row_names_differ"
+ACTIONS_ROW_UNNAMED: Final = "actions.row_unnamed"
+ACTIONS_SECRET_UNDECLARED: Final = "actions.secret_undeclared"
+ACTIONS_TEST_FAILED: Final = "actions.test_failed"
+ACTIONS_TEST_INVALID: Final = "actions.test_invalid"
+ACTIONS_TEST_MISSING: Final = "actions.test_missing"
+ACTIONS_TEST_NOT_RUN: Final = "actions.test_not_run"
+ACTIONS_TOTAL_INVALID: Final = "actions.total_invalid"
+ACTIONS_TOTAL_RESTARTS: Final = "actions.total_restarts"
+ACTIONS_UNIT_EDITABLE: Final = "actions.unit_editable"
+ACTIONS_UNIT_MISSING: Final = "actions.unit_missing"
+ACTIONS_OPTIONS_FROM_INVALID: Final = "actions.options_from_invalid"
+ACTIONS_OPTIONS_FROM_TAGGED: Final = "actions.options_from_tagged"
+ACTIONS_LIST_INVALID: Final = "actions.list_invalid"
+ACTIONS_ROW_OF_INVALID: Final = "actions.row_of_invalid"
+ACTIONS_ROW_OF_TAGGED: Final = "actions.row_of_tagged"
+ACTIONS_UNIT_UNKNOWN: Final = "actions.unit_unknown"
+ACTIONS_UNKNOWN: Final = "actions.unknown"
+ACTIONS_UNKNOWN_APP: Final = "actions.unknown_app"
 ACTIONS_UNKNOWN_CONNECTION: Final = "actions.unknown_connection"
 ACTIONS_UNKNOWN_DIMENSION: Final = "actions.unknown_dimension"
 ACTIONS_UNKNOWN_OPERATION: Final = "actions.unknown_operation"
+ACTIONS_UNKNOWN_POLICY_TAG: Final = "actions.unknown_policy_tag"
 ACTIONS_UNKNOWN_RECORD_TYPE: Final = "actions.unknown_record_type"
+ACTIONS_UNSCOPED: Final = "actions.unscoped"
+ACTIONS_VALUE_MISSING: Final = "actions.value_missing"
+ACTIONS_WITHIN_UNKNOWN: Final = "actions.within_unknown"
+ACTIONS_WRITE_READS: Final = "actions.write_reads"
+SCENARIOS_FAILED: Final = "scenarios.failed"
+SCENARIOS_MISSING: Final = "scenarios.missing"
+SCENARIOS_UNKNOWN_NAME: Final = "scenarios.unknown_name"
+SCENARIOS_VALUE_MISSING: Final = "scenarios.value_missing"
+SCENARIOS_WRONG_REASON: Final = "scenarios.wrong_reason"
 ALERTS_CHANNEL_CLOSED: Final = "alerts.channel_closed"
 ALERTS_CHANNEL_POLICY_TAG: Final = "alerts.channel_policy_tag"
 ALERTS_CHANNEL_ROW_RULE: Final = "alerts.channel_row_rule"
@@ -917,9 +988,12 @@ ALERTS_INVALID: Final = "alerts.invalid"
 ALERTS_UNKNOWN_DIMENSION: Final = "alerts.unknown_dimension"
 ALERTS_UNKNOWN_METRIC: Final = "alerts.unknown_metric"
 ALERTS_UNKNOWN_RECORD_TYPE: Final = "alerts.unknown_record_type"
+CONNECTIONS_AUTH_INCOMPLETE: Final = "connections.auth_incomplete"
 CONNECTIONS_AUTH_INVALID: Final = "connections.auth_invalid"
+CONNECTIONS_AUTH_UNKNOWN: Final = "connections.auth_unknown"
 CONNECTIONS_HEADER_INVALID: Final = "connections.header_invalid"
 CONNECTIONS_INVALID: Final = "connections.invalid"
+CONNECTIONS_KEY_IN_ADDRESS: Final = "connections.key_in_address"
 CONNECTIONS_KIND_UNSUPPORTED: Final = "connections.kind_unsupported"
 CONNECTIONS_OPERATION_DUPLICATE: Final = "connections.operation_duplicate"
 CONNECTIONS_ORIGIN_INVALID: Final = "connections.origin_invalid"
@@ -928,7 +1002,13 @@ CONNECTIONS_PATH_INVALID: Final = "connections.path_invalid"
 CONNECTIONS_SECRETS_INVALID: Final = "connections.secrets_invalid"
 CONNECTIONS_SECRET_NAME_INVALID: Final = "connections.secret_name_invalid"
 CONNECTIONS_SECRET_UNDECLARED: Final = "connections.secret_undeclared"
+CONNECTIONS_TEST_FAILED: Final = "connections.test_failed"
+CONNECTIONS_TEST_INVALID: Final = "connections.test_invalid"
+CONNECTIONS_TEST_MISSING: Final = "connections.test_missing"
+CONNECTIONS_TOKEN_URL_UNSAFE: Final = "connections.token_url_unsafe"
+CONNECTIONS_UNKNOWN: Final = "connections.unknown"
 RECORDS_FIELD_DUPLICATE: Final = "records.field_duplicate"
+RECORDS_FIELD_BOUND: Final = "records.field_bound"
 RECORDS_FIELD_LIMITS: Final = "records.field_limits"
 RECORDS_INVALID: Final = "records.invalid"
 RECORDS_DROP_REQUIRED: Final = "records.drop_required"
@@ -962,6 +1042,9 @@ BLOCKS_DRAW_UNSUPPORTED: Final = "blocks.draw_unsupported"
 PAGES_UNKNOWN_METRIC: Final = "pages.unknown_metric"
 PAGES_UNKNOWN_DIMENSION: Final = "pages.unknown_dimension"
 PAGES_HIDDEN_DIMENSION: Final = "pages.hidden_dimension"
+PAGES_APP_ACTION: Final = "pages.app_action"
+PAGES_ACTION_NEEDS_ROW: Final = "pages.action_needs_row"
+PAGES_APP_OPEN: Final = "pages.app_open"
 PAGES_UNKNOWN_PAGE: Final = "pages.unknown_page"
 PAGES_LINK_SPELLING: Final = "pages.link_spelling"
 PAGES_UNKNOWN_FILTER: Final = "pages.unknown_filter"
@@ -989,6 +1072,7 @@ PAGES_BLOCK_EXPORT_OFF: Final = "pages.block_export_off"
 PAGES_NOTICE_VALUE: Final = "pages.notice_value"
 PAGES_TABLE_DATASET: Final = "pages.table_dataset"
 PAGES_TABLE_PERIOD: Final = "pages.table_period"
+PAGES_RECORD_KEY: Final = "pages.record_key"
 PAGES_FILTER_UNREACHED: Final = "pages.filter_unreached"
 PAGES_ROWS_UNREACHED: Final = "pages.rows_unreached"
 PAGES_IGNORES_UNUSED: Final = "pages.ignores_unused"
@@ -1048,6 +1132,42 @@ PAGES_SUBPAGE_IN_SHELL: Final = "pages.subpage_in_shell"
 PAGES_UNKNOWN_ICON: Final = "pages.unknown_icon"
 PAGES_BOOK_TOO_LONG: Final = "pages.book_too_long"
 PAGES_FILL_LAYOUT: Final = "pages.fill_layout"
+# A note, never a failure: the layout gives a block too little room for a part.
+PAGES_BLOCK_PART_DROPPED: Final = "pages.block_part_dropped"
+# A note of mb page preview --width, never a refusal.
+PAGES_TOP_BAND_OVER: Final = "pages.top_band_over"
+# Page layouts (docs/specs/2026-12-18-page-layouts.md, L6).
+LAYOUTS_UNKNOWN: Final = "layouts.unknown"
+LAYOUTS_NAME: Final = "layouts.name"
+LAYOUTS_PART_UNKNOWN: Final = "layouts.part_unknown"
+LAYOUTS_PART_MISSING: Final = "layouts.part_missing"
+LAYOUTS_PART_TWICE: Final = "layouts.part_twice"
+LAYOUTS_OPTION: Final = "layouts.option"
+LAYOUTS_STICKY_TWICE: Final = "layouts.sticky_twice"
+LAYOUTS_EXTENDS: Final = "layouts.extends"
+LAYOUTS_COLUMN_UNKNOWN: Final = "layouts.column_unknown"
+LAYOUTS_SPAN: Final = "layouts.span"
+LAYOUTS_GROUP_CONFLICT: Final = "layouts.group_conflict"
+LAYOUTS_TOP_BAR: Final = "layouts.top_bar"
+LAYOUTS_LIMIT: Final = "layouts.limit"
+LAYOUTS_EXISTS: Final = "layouts.exists"
+# The project stylesheet, styles.css (the same spec, L3).
+STYLES_FILE: Final = "styles.file"
+STYLES_TOO_LARGE: Final = "styles.too_large"
+STYLES_SYNTAX: Final = "styles.syntax"
+STYLES_IMPORT: Final = "styles.import"
+STYLES_MEDIA: Final = "styles.media"
+STYLES_IMPORTANT: Final = "styles.important"
+STYLES_MATH: Final = "styles.math"
+STYLES_HIDES: Final = "styles.hides"
+STYLES_PROPERTY: Final = "styles.property"
+STYLES_VALUE: Final = "styles.value"
+STYLES_SELECTOR: Final = "styles.selector"
+STYLES_CONTRAST: Final = "styles.contrast"
+STYLES_CLASS_UNKNOWN: Final = "styles.class_unknown"
+# Two notes, never a failure.
+STYLES_CLASS_UNUSED: Final = "styles.class_unused"
+STYLES_OVERRIDES_KIT: Final = "styles.overrides_kit"
 PAGES_HEADER: Final = "pages.header"
 PAGES_APPLIES_WHEN: Final = "pages.applies_when"
 PAGES_AREA_TOO_LONG: Final = "pages.area_too_long"
@@ -1067,6 +1187,18 @@ SHELL_HOME_METRICS_TOO_MANY: Final = "shell.home_metrics_too_many"
 SHELL_HOME_TEAM_UNKNOWN: Final = "shell.home_team_unknown"
 SHELL_HOME_TEAM_REPEATED: Final = "shell.home_team_repeated"
 SHELL_SECTION_UNKNOWN: Final = "shell.section_unknown"
+SHELL_PART_UNKNOWN: Final = "shell.part_unknown"
+SHELL_SETTING_UNKNOWN: Final = "shell.setting_unknown"
+SHELL_PART_CHOICE: Final = "shell.part_choice"
+SHELL_SCREEN_AUDIENCE: Final = "shell.screen_audience"
+SHELL_SCREEN_OFF: Final = "shell.screen_off"
+SHELL_TEMPLATE_MISSING: Final = "shell.template_missing"
+SHELL_TEMPLATE_UNSAFE: Final = "shell.template_unsafe"
+SHELL_TEMPLATE_LITERAL: Final = "shell.template_literal"
+SHELL_TEMPLATE_CLASS: Final = "shell.template_class"
+SHELL_TEMPLATE_BEHIND: Final = "shell.template_behind"
+SHELL_TEMPLATE_EXISTS: Final = "shell.template_exists"
+SHELL_TEMPLATE_NAME: Final = "shell.template_name"
 SHELL_SECTIONS_WITHOUT_UI: Final = "shell.sections_without_ui"
 SHELL_LINK_KIND_UNKNOWN: Final = "shell.link_kind_unknown"
 SHELL_LINK_PLACEHOLDER: Final = "shell.link_placeholder"
@@ -1083,6 +1215,96 @@ APPS_WILDCARD: Final = "apps.wildcard"
 APPS_ORIGIN_NOT_BARE: Final = "apps.origin_not_bare"
 APPS_REDIRECT_INVALID: Final = "apps.redirect_invalid"
 APPS_SCOPE_NOT_ALLOWED: Final = "apps.scope_not_allowed"
+# apps/<name>.yml, an app with its own backend; the ones above are access/apps.yml's.
+APPS_CONTRACT_NEWER: Final = "apps.contract_newer"
+APPS_EXISTS: Final = "apps.exists"
+APPS_FEED_TYPE_CHANGED: Final = "apps.feed_type_changed"
+APPS_FEED_UNTAGGED_PERSONAL: Final = "apps.feed_untagged_personal"
+APPS_FRAME_ANCESTORS: Final = "apps.frame_ancestors"
+APPS_GUESTS_CLOSED: Final = "apps.guests_closed"
+APPS_INVALID: Final = "apps.invalid"
+APPS_MANIFEST_DIFFERS: Final = "apps.manifest_differs"
+APPS_MANIFEST_INVALID: Final = "apps.manifest_invalid"
+APPS_MASKED_FILTER: Final = "apps.masked_filter"
+APPS_NAME_TAKEN: Final = "apps.name_taken"
+APPS_NOT_ANSWERING: Final = "apps.not_answering"
+APPS_NOT_FOUND: Final = "apps.not_found"
+APPS_OPEN_NOT_ENTITY_KEY: Final = "apps.open_not_entity_key"
+APPS_ORIGIN_INVALID: Final = "apps.origin_invalid"
+APPS_ORIGIN_NOT_HTTPS: Final = "apps.origin_not_https"
+APPS_ORIGIN_SHARED: Final = "apps.origin_shared"
+APPS_OWNER_MISSING: Final = "apps.owner_missing"
+APPS_OWNER_UNREVIEWED: Final = "apps.owner_unreviewed"
+APPS_PERMISSION_UNHELD: Final = "apps.permission_unheld"
+APPS_POLICIES_OUTDATED: Final = "apps.policies_outdated"
+APPS_POLICY_INVALID: Final = "apps.policy_invalid"
+APPS_POLICY_UNTESTED: Final = "apps.policy_untested"
+# mb apps preview: no browser to take the pictures with, no app on this machine to
+# take them of, nobody who holds the role, and a shell that drew no frame.
+APPS_PREVIEW_NOT_INSTALLED: Final = "apps.preview_not_installed"
+APPS_PREVIEW_NO_ADDRESS: Final = "apps.preview_no_address"
+APPS_PREVIEW_NOT_LOCAL: Final = "apps.preview_not_local"
+APPS_PREVIEW_NO_HOLDER: Final = "apps.preview_no_holder"
+APPS_PREVIEW_NO_FRAME: Final = "apps.preview_no_frame"
+# A font the app's page asked for did not load there.
+APPS_PREVIEW_FONT_MISSING: Final = "apps.preview_font_missing"
+APPS_SCREEN_UNREACHABLE: Final = "apps.screen_unreachable"
+APPS_SECRET_MISSING: Final = "apps.secret_missing"
+APPS_SENSITIVE_FOR_EVERYONE: Final = "apps.sensitive_for_everyone"
+APPS_SERVICE_ACCOUNT_SHARED: Final = "apps.service_account_shared"
+APPS_STARTER_FOLDER: Final = "apps.starter_folder"
+APPS_TOKEN_ACCEPTED: Final = "apps.token_accepted"
+# mb apps try: an app or a stack that is not on this machine, no local key, an
+# answer that is not the one expected.
+APPS_TRY_NOT_LOCAL: Final = "apps.try_not_local"
+APPS_TRY_NO_KEY: Final = "apps.try_no_key"
+APPS_TRY_UNEXPECTED: Final = "apps.try_unexpected"
+APPS_UNKNOWN_ACTION: Final = "apps.unknown_action"
+APPS_UNKNOWN_APP: Final = "apps.unknown_app"
+APPS_UNKNOWN_COLUMN: Final = "apps.unknown_column"
+APPS_UNKNOWN_DIMENSION: Final = "apps.unknown_dimension"
+APPS_UNKNOWN_METRIC: Final = "apps.unknown_metric"
+APPS_UNKNOWN_PAGE: Final = "apps.unknown_page"
+APPS_UNKNOWN_PERMISSION: Final = "apps.unknown_permission"
+APPS_UNKNOWN_POLICY: Final = "apps.unknown_policy"
+APPS_UNKNOWN_POLICY_TAG: Final = "apps.unknown_policy_tag"
+APPS_UNKNOWN_RECORD_TYPE: Final = "apps.unknown_record_type"
+APPS_UNKNOWN_ROLE: Final = "apps.unknown_role"
+APPS_UNKNOWN_SCREEN: Final = "apps.unknown_screen"
+APPS_UNKNOWN_SERVICE_ACCOUNT: Final = "apps.unknown_service_account"
+APPS_WRITE_WITHOUT_MARK: Final = "apps.write_without_mark"
+# A table column or a tile's figure an app answers live, in a page file.
+APPS_UNKNOWN_PART: Final = "apps.unknown_part"
+APPS_PROVIDES_KEY: Final = "apps.provides_key"
+APPS_LIVE_NOT_SERVED: Final = "apps.live_not_served"
+APPS_LIVE_ORDER: Final = "apps.live_order"
+APPS_LIVE_REPEATED: Final = "apps.live_repeated"
+APPS_LIVE_SORT: Final = "apps.live_sort"
+APPS_LIVE_NO_METRIC: Final = "apps.live_no_metric"
+# A view of an app as a block on a page.
+APPS_UNKNOWN_VIEW: Final = "apps.unknown_view"
+APPS_VIEW_ENTITY: Final = "apps.view_entity"
+APPS_VIEW_KEY: Final = "apps.view_key"
+APPS_VIEW_LIMIT: Final = "apps.view_limit"
+APPS_VIEW_TAKES: Final = "apps.view_takes"
+APPS_UNKNOWN_OPEN: Final = "apps.unknown_open"
+# access/policies/assistant.yaml, the ceiling on what a person's assistant may do.
+ASSISTANTS_ALLOW_WITHOUT_EFFECT: Final = "assistants.allow_without_effect"
+ASSISTANTS_CLIENT_UNPROVEN: Final = "assistants.client_unproven"
+ASSISTANTS_DENY_BY_ROLE: Final = "assistants.deny_by_role"
+ASSISTANTS_HARD_TO_CHOOSE: Final = "assistants.hard_to_choose"
+ASSISTANTS_LEVEL_NOT_FITTING: Final = "assistants.level_not_fitting"
+ASSISTANTS_METRIC_BY_NAME: Final = "assistants.metric_by_name"
+ASSISTANTS_NAME_TAKEN: Final = "assistants.name_taken"
+ASSISTANTS_NEVER_ASKED: Final = "assistants.never_asked"
+ASSISTANTS_POLICIES_OUTDATED: Final = "assistants.policies_outdated"
+ASSISTANTS_RUN_NOT_ALLOWED: Final = "assistants.run_not_allowed"
+ASSISTANTS_SENDS_OUT: Final = "assistants.sends_out"
+ASSISTANTS_TOOL_UNKNOWN: Final = "assistants.tool_unknown"
+ASSISTANTS_TRY_FAILED: Final = "assistants.try_failed"
+APPS_OPEN_ENTITY: Final = "apps.open_entity"
+APPS_OPEN_KEY: Final = "apps.open_key"
+APPS_OPEN_CONFLICT: Final = "apps.open_conflict"
 
 ACTION_NOT_FOUND: Final = "action_not_found"
 ACTIONS_BATCH_DUPLICATE: Final = "actions.batch_duplicate"
@@ -1090,6 +1312,23 @@ ACTIONS_BATCH_SIZE: Final = "actions.batch_size"
 ACTIONS_CONFIRM_REQUIRED: Final = "actions.confirm_required"
 ACTIONS_FIELD_RESERVED: Final = "actions.field_reserved"
 ACTIONS_FIELD_REQUIRED: Final = "actions.field_required"
+ACTIONS_CHOICE_NOT_FETCHED: Final = "actions.choice_not_fetched"
+ACTIONS_ROW_UNKNOWN: Final = "actions.row_unknown"
+ACTIONS_PRESS_ID_REQUIRED: Final = "actions.press_id_required"
+ACTIONS_PRESS_REUSED: Final = "actions.press_reused"
+ACTIONS_NOT_APPROVED: Final = "actions.not_approved"
+ACTIONS_NOT_CONTINUED: Final = "actions.not_continued"
+ACTIONS_OUTCOME_UNKNOWN: Final = "actions.outcome_unknown"
+ACTIONS_REFUSED: Final = "actions.refused"
+ACTIONS_PAUSED: Final = "actions.paused"
+ACTIONS_KEY_HELD: Final = "actions.key_held"
+ACTIONS_OUTSIDE_WITHIN: Final = "actions.outside_within"
+ACTIONS_ROW_CHANGED: Final = "actions.row_changed"
+ACTIONS_ROW_HELD: Final = "actions.row_held"
+ACTIONS_ROW_TOO_LARGE: Final = "actions.row_too_large"
+ACTIONS_ROW_UNCONFIRMED: Final = "actions.row_unconfirmed"
+ACTIONS_ROW_UNSENDABLE: Final = "actions.row_unsendable"
+ACTIONS_UNCONFIRMED: Final = "actions.unconfirmed"
 ACTIONS_CONNECTION_NOT_YET: Final = "actions.connection_not_yet"
 RECORDS_FIELD_UNKNOWN: Final = "records.field_unknown"
 RECORDS_FIELD_REQUIRED: Final = "records.field_required"
@@ -1100,6 +1339,8 @@ RECORDS_FIELD_SCALE: Final = "records.field_scale"
 RECORDS_DECLARATION_NARROWED: Final = "records.declaration_narrowed"
 RECORDS_PUBLISH_INVARIANT: Final = "records.publish_invariant"
 RECORDS_CHOICE_UNKNOWN: Final = "records.choice_unknown"
+RECORDS_CHOICE_COUNT: Final = "records.choice_count"
+RECORDS_CHOICE_REPEATED: Final = "records.choice_repeated"
 RECORDS_PERSON_UNKNOWN: Final = "records.person_unknown"
 RECORDS_TYPE_RETIRED: Final = "records.type_retired"
 RECORDS_TYPE_UNKNOWN: Final = "records.type_unknown"
@@ -1129,10 +1370,26 @@ RECORDS_CURSOR_INVALID: Final = "records.cursor_invalid"
 ACTIONS_CODES: Final = (
     ACTIONS_BATCH_DUPLICATE,
     ACTIONS_BATCH_SIZE,
+    ACTIONS_CHOICE_NOT_FETCHED,
+    ACTIONS_ROW_UNKNOWN,
     ACTION_NOT_FOUND,
     ACTIONS_FIELD_UNKNOWN,
     ACTIONS_FIELD_REQUIRED,
     ACTIONS_CONNECTION_NOT_YET,
+    ACTIONS_PRESS_ID_REQUIRED,
+    ACTIONS_PRESS_REUSED,
+    ACTIONS_NOT_APPROVED,
+    ACTIONS_NOT_CONTINUED,
+    ACTIONS_OUTCOME_UNKNOWN,
+    ACTIONS_OUTSIDE_WITHIN,
+    ACTIONS_PAUSED,
+    ACTIONS_KEY_HELD,
+    ACTIONS_ROW_CHANGED,
+    ACTIONS_ROW_HELD,
+    ACTIONS_ROW_TOO_LARGE,
+    ACTIONS_ROW_UNCONFIRMED,
+    ACTIONS_ROW_UNSENDABLE,
+    ACTIONS_UNCONFIRMED,
     RECORDS_FIELD_UNKNOWN,
     RECORDS_FIELD_REQUIRED,
     RECORDS_FIELD_TYPE,
@@ -1140,6 +1397,8 @@ ACTIONS_CODES: Final = (
     RECORDS_FIELD_OUT_OF_RANGE,
     RECORDS_FIELD_SCALE,
     RECORDS_CHOICE_UNKNOWN,
+    RECORDS_CHOICE_COUNT,
+    RECORDS_CHOICE_REPEATED,
     RECORDS_PERSON_UNKNOWN,
     RECORDS_TYPE_RETIRED,
     RECORDS_TYPE_UNKNOWN,
@@ -1298,6 +1557,17 @@ ALL: Final = tuple(
         if name.isupper() and isinstance(value, str)
     )
 )
+STYLES: Final = tuple(
+    code
+    for code in ALL
+    if code.startswith("styles.")
+    and code not in (STYLES_CLASS_UNUSED, STYLES_OVERRIDES_KIT)
+)
+# What a layout file is refused for, wherever it is read; mb layouts add alone
+# raises the other.
+LAYOUTS: Final = tuple(
+    code for code in ALL if code.startswith("layouts.") and code != LAYOUTS_EXISTS
+)
 BRAND: Final = tuple(
     code
     for code in ALL
@@ -1305,6 +1575,7 @@ BRAND: Final = tuple(
     and not code.startswith(
         (
             "actions.",
+            "scenarios.",
             "action_",
             "records.",
             "goals.",
@@ -1315,6 +1586,9 @@ BRAND: Final = tuple(
             "pages.",
             "blocks.",
             "shell.",
+            "styles.",
+            "layouts.",
+            "nav.",
             "codeowners.",
             "sync.",
             "report.",

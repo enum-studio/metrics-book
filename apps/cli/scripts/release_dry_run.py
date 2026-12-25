@@ -5,7 +5,7 @@ built with the workflow's Dockerfiles, context and arguments and pushed to a
 registry on 127.0.0.1 only, signed with a throwaway key, and checked for an SBOM
 and every requested platform. The native api image is started with no network
 and no environment, and must load all its code before it refuses its settings.
-The wheel and the sdist are installed in throwaway venvs, both npm packages are
+The wheel and the sdist are installed in throwaway venvs, the npm packages are
 packed and their tarballs' files, version and manifest checked, and the docs
 archive is made. Nothing leaves this machine.
 
@@ -71,6 +71,13 @@ IMAGES = {"api": "apps/api/Dockerfile", "jobs": "stack/runner/Dockerfile"}
 # The npm packages release.yml publishes, with the files each tarball holds
 # beside NPM_COMMON_FILES; None takes the package.json's own `files` list.
 NPM_PACKAGES: dict[str, tuple[str, ...] | None] = {
+    "packages/app": (
+        "dist/browser.d.ts",
+        "dist/browser.js",
+        "dist/server.d.ts",
+        "dist/server.js",
+        "vectors.json",
+    ),
     "packages/client": (
         "dist/index.d.ts",
         "dist/index.js",
@@ -667,7 +674,7 @@ def check_npm_tarball(
 
 
 def npm_packages(version: str, work: Path) -> list[dict[str, Any]]:
-    """Pack both npm packages the way release.yml does and check each tarball."""
+    """Pack each npm package the way release.yml does and check each tarball."""
     out = work / "npm"
     packed = []
     for folder, shipped in NPM_PACKAGES.items():

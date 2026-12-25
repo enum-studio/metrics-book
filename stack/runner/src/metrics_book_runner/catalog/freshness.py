@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from metrics_book_runner.catalog.graph import Graph
 from metrics_book_runner.context import JobContext
+from metrics_book_runner.feed_read import apps_with_feeds
 from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import WarehouseError
@@ -19,7 +20,9 @@ RECORDS_PACKAGE = "records"
 # returned successfully. A later failed package may have written some data.
 # A source table counts only a load that brought rows. The records package is
 # the exception: it replaces every record type's table on each load, so a load
-# of a type nobody has written to still makes its empty table current.
+# of a type nobody has written to still makes its empty table current. So is an
+# app's feed: no news from the app is an answer too, and a feed that failed left
+# its last good table, so only that load's time counts for it.
 #
 # `read_at` is when a table's source was last asked, whether it had rows or not:
 # the start of the newest package that passed in which the table's resource
@@ -51,7 +54,8 @@ with packages as (
 ), transfers as (
   select l.package, l.resource, l.started_at, l.finished_at, transferred.name,
          'raw_table:raw_' || l.package || '.' || transferred.name as node_id,
-         transferred.rows > '0'::jsonb or l.package = %(replacing)s as current
+         transferred.rows > '0'::jsonb or l.package = %(replacing)s
+           or l.package = any(%(feeds)s) as current
   from loads l cross join lateral jsonb_each(l.tables) as transferred(name, rows)
   where jsonb_typeof(transferred.rows)='number'
 ), reads as (
@@ -65,7 +69,8 @@ with packages as (
 ), ingestions as (
   select t.node_id, max(t.finished_at) as at
   from transfers t left join failures f on f.name=t.package
-  where t.current and (f.started_at is null or t.started_at > f.started_at)
+  where t.current and (f.started_at is null or t.started_at > f.started_at
+    or t.package = any(%(feeds)s))
   group by t.node_id
 )
 select r.node_id, i.at, r.at
@@ -98,7 +103,13 @@ def read_freshness(context: JobContext, graph: Graph) -> dict[str, dict[str, str
         return _unread("the served run has no passed build on record")
     return {
         **_transforms(publication, builds),
-        **_ingestions(context.connection, publication, _read_by(graph, builds), graph),
+        **_ingestions(
+            context.connection,
+            publication,
+            _read_by(graph, builds),
+            graph,
+            [app.name for app in apps_with_feeds(context.project.root)],
+        ),
     }
 
 
@@ -232,6 +243,7 @@ def _ingestions(
     publication: str,
     limits: dict[str, datetime],
     graph: Graph,
+    feeds: list[str],
 ) -> dict[str, dict[str, str]]:
     packages = [node.name for node in graph.nodes.values() if node.kind == "source"]
     if not packages:
@@ -253,6 +265,7 @@ def _ingestions(
                 "packages": packages,
                 "tables": read,
                 "replacing": RECORDS_PACKAGE,
+                "feeds": feeds,
             },
         )
     }

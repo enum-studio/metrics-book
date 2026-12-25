@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { api, read } from "../api/client";
+import { api, ApiError, read } from "../api/client";
 import { CopyValue, Select } from "../shell/page";
 import { sentence } from "../shell/text";
 import {
@@ -8,48 +8,146 @@ import {
   attributesText,
   changeAccess,
   matcherOf,
+  previewAccess,
   testAccess,
   type AccessChange,
   type AccessResult,
   type Assignment,
 } from "./access";
 import { peopleQuery, type Person } from "./data";
+import {
+  mayBeSensitive,
+  refusedStop,
+  stopFor,
+  unchecked,
+  useQuestion,
+  type Stop,
+  type Subject,
+} from "./gain";
 import { Labelled, Modal } from "./modal";
 import { RolePicker, useRoles } from "./roles";
 import { BUTTON, INPUT, Refused, stamp } from "./ui";
 
-/** A rule's attributes as they are stored, unless their text was changed. */
+/** A rule's attributes, each as it is stored unless its line was changed. */
 const edited = (rule: Assignment | undefined, text: string) =>
-  rule !== undefined && text === attributesText(rule.attributes)
-    ? rule.attributes
-    : attributesOf(text);
+  attributesOf(text, rule?.attributes);
 
 const BEFORE_REMOVAL = "test-before-removal";
 
+/** Whom a change is about: its rule as it was, else what a new one names. */
+const subjectOf = (asked: AccessChange, known?: Subject): Subject =>
+  known ??
+  (asked.kind === "create"
+    ? {
+        email: asked.email ?? null,
+        domain: asked.domain ?? null,
+        idp_group: asked.idp_group ?? null,
+        roles: [],
+      }
+    : { email: null, domain: null, idp_group: null, roles: [] });
+
 /**
+ * One change of access, from the press that confirms it. Where it may give
+ * somebody a sensitive permission the api is asked first, and `step` shows what
+ * it opens before it is made, in the form's place. Removing and suspending
+ * never ask.
+ *
  * After a change, the people and the rules are read again: the database
  * decided. After a refusal too, since a stale revision stays stale until then.
  * `onDone` runs only while the form is still open, so a late answer closes no
- * form opened after it.
+ * form opened after it, and a late preview makes no change.
  */
-function useChange(onDone: (result: AccessResult) => void) {
+function useChange(
+  onDone: (result: AccessResult) => void,
+  /** The rule or person changed, where the change itself names none. */
+  known?: Subject,
+) {
   const queryClient = useQueryClient();
-  const { mutate, ...change } = useMutation({
-    mutationFn: (change: AccessChange) => changeAccess(change),
-    onSettled: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["access"],
-        // Each test writes an audit row; the next removal asks its own.
-        predicate: ({ queryKey }) => queryKey[1] !== BEFORE_REMOVAL,
-      });
-      void queryClient.invalidateQueries({ queryKey: ["people"] });
+  const [unread, setUnread] = useState<Error | null>(null);
+  const [stop, setStop] = useState<Stop | null>(null);
+  const readAgain = () => {
+    void queryClient.invalidateQueries({
+      queryKey: ["access"],
+      // Each test writes an audit row; the next removal asks its own.
+      predicate: ({ queryKey }) => queryKey[1] !== BEFORE_REMOVAL,
+    });
+    void queryClient.invalidateQueries({ queryKey: ["people"] });
+  };
+  const change = useMutation({
+    mutationFn: async (asked: AccessChange) => {
+      try {
+        return await changeAccess(asked);
+      } catch (error) {
+        if (error instanceof ApiError && error.kind === "access.sensitive_self")
+          setStop(await refusedStop(asked, subjectOf(asked, known), error));
+        throw error;
+      }
     },
+    onSettled: readAgain,
   });
-  return {
-    ...change,
-    mutate: (asked: AccessChange) => {
-      mutate(asked, { onSuccess: onDone });
+  const check = useMutation({
+    mutationKey: ["access", "preview"],
+    mutationFn: async (asked: AccessChange) => {
+      try {
+        return await previewAccess(asked);
+      } catch (error) {
+        if (!(await mayBeSensitive(queryClient))) return null;
+        throw unchecked(error);
+      }
     },
+    onError: readAgain,
+  });
+  const make = (asked: AccessChange) => {
+    change.mutate(asked, { onSuccess: onDone });
+  };
+  const ask = (asked: AccessChange) => {
+    change.reset();
+    if (asked.kind === "revoke" || asked.kind === "suspend") {
+      make(asked);
+      return;
+    }
+    check.mutate(asked, {
+      onSuccess: (preview) => {
+        const found =
+          preview && stopFor(asked, subjectOf(asked, known), preview);
+        if (found === null) make(asked);
+        else setStop(found);
+      },
+    });
+  };
+  const step = useQuestion(
+    stop,
+    () => {
+      if (stop !== null) make(stop.asked);
+    },
+    () => {
+      change.reset();
+      setStop(null);
+    },
+  );
+  return {
+    isPending: check.isPending || change.isPending,
+    isChecking: check.isPending,
+    // Who can make it instead says what a refusal to its maker would.
+    error:
+      stop !== null && stop.could !== null
+        ? null
+        : (unread ?? check.error ?? change.error),
+    /** `read` makes the change of what was typed, or throws the sentence that refuses it. */
+    mutateTyped: (read: () => AccessChange) => {
+      let asked;
+      try {
+        asked = read();
+      } catch (error) {
+        setUnread(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
+      setUnread(null);
+      ask(asked);
+    },
+    mutate: ask,
+    /** What stands between the press and the change, for the form's modal. */
+    step,
   };
 }
 
@@ -73,6 +171,15 @@ const MATCHERS = {
   idp_group: { label: "Group", placeholder: "finance-team", type: "text" },
 } as const;
 type Matcher = keyof typeof MATCHERS;
+
+/** What the api saved and says will not do what it looks like it does. */
+function Warnings({ said }: { said: readonly string[] | undefined }) {
+  return said?.map((each) => (
+    <p key={each} role="status" className="text-worse">
+      {each}
+    </p>
+  ));
+}
 
 /**
  * Gives one address access, or everyone at a domain or in a group of the
@@ -127,25 +234,29 @@ export function GiveAccess({
           value={done.sign_in_url ?? ""}
           showLabel={false}
         />
+        <Warnings said={done.warnings} />
       </Modal>
     ) : (
       <Modal title="Access added" onClose={onClose}>
         <p role="status">
           {admits(added)} now gets {added.roles.map(nameOf).join(", ")}.
         </p>
+        <Warnings said={done.warnings} />
       </Modal>
     );
   const field = MATCHERS[matcher];
   return (
     <Modal
+      step={change.step}
       title={kind === "person" ? "Add person" : "Add rule"}
       submit={kind === "person" ? "Add person" : "Add rule"}
       pending={change.isPending}
+      checking={change.isChecking}
       disabled={roles.length === 0}
       error={change.error}
       onClose={onClose}
       onSubmit={() => {
-        change.mutate({
+        change.mutateTyped(() => ({
           kind: "create",
           ...(matcher === "email"
             ? { email: value.trim() }
@@ -155,7 +266,7 @@ export function GiveAccess({
           provider: provider.trim(),
           roles,
           attributes: edited(from, attributes),
-        });
+        }));
       }}
     >
       {kind === "rule" && (
@@ -230,7 +341,7 @@ function Attributes({
         Attributes
       </summary>
       <div className="mt-2">
-        <Labelled label="One per line, as name: value, value">
+        <Labelled label="One per line, as name: value, value or name = number">
           <textarea
             rows={3}
             className={`${INPUT} py-1.5`}
@@ -274,25 +385,38 @@ export function ChangeRoles({
   const [rule] = useState(current);
   const [roles, setRoles] = useState<string[]>(rule.roles);
   const [attributes, setAttributes] = useState(attributesText(rule.attributes));
-  const change = useChange(onClose);
+  // A change that was saved with a warning stays open until it is read.
+  const [warned, setWarned] = useState<readonly string[]>();
+  const change = useChange((result) => {
+    if (result.warnings === undefined) onClose();
+    else setWarned(result.warnings);
+  }, rule);
+  if (warned !== undefined)
+    return (
+      <Modal title="Saved" onClose={onClose}>
+        <Warnings said={warned} />
+      </Modal>
+    );
   return (
     <Modal
+      step={change.step}
       title={
         rule.email === null ? admits(rule) : `Change access of ${rule.email}`
       }
       submit="Save"
       pending={change.isPending}
+      checking={change.isChecking}
       disabled={roles.length === 0}
       error={change.error}
       onClose={onClose}
       onSubmit={() => {
-        change.mutate({
+        change.mutateTyped(() => ({
           kind: "update",
           id: rule.id,
           revision: rule.revision,
           roles,
           attributes: edited(rule, attributes),
-        });
+        }));
       }}
       {...(onRemove !== undefined && {
         aside: (
@@ -345,6 +469,7 @@ export function RemoveAccess({
   const invitation = rule.state === "pending";
   return (
     <Modal
+      step={change.step}
       title={
         invitation
           ? `Withdraw the invitation for ${rule.email ?? ""}?`
@@ -537,14 +662,21 @@ export function Suspension({
   // The question stays as asked while the list behind it is read again.
   const [person] = useState(current);
   const [reason, setReason] = useState("");
-  const change = useChange(onClose);
+  const change = useChange(onClose, {
+    email: person.email,
+    domain: null,
+    idp_group: null,
+    roles: [],
+  });
   const verb = person.suspended ? "Unsuspend" : "Suspend";
   return (
     <Modal
+      step={change.step}
       title={`${verb} ${person.email}?`}
       submit={verb}
       destructive={!person.suspended}
       pending={change.isPending}
+      checking={change.isChecking}
       disabled={!person.suspended && reason.trim() === ""}
       error={change.error}
       onClose={onClose}

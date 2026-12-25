@@ -36,6 +36,9 @@ const person = (roles: string[], attributes = {}): Principal => ({
   attributes,
   via: "browser",
   client_id: null,
+  // The person alone. Any other sign-in of theirs is their assistant's, which is
+  // asked about a second time (assistant-ceiling.ts).
+  connection: { kind: "session", id: "decision-scope-session" },
 });
 const dataset = (id: string, attr = {}): AccessResource => ({
   kind: "dataset",

@@ -53,13 +53,21 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     }
     access_operations = {
         "change_access",
+        "preview_access_change",
         "issue_password_link",
+        "list_access_pauses",
+        "pause_access",
+        "resume_access",
         "list_access_assignments",
         "list_access_invitations",
         "list_access_roles",
         "access_test",
         "list_people",
         "get_person_access",
+        "list_action_rights",
+        "get_person_actions",
+        "list_role_assistants",
+        "get_person_assistants",
     }
     assert access_operations <= operations
     curation_operations = {
@@ -72,6 +80,10 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     }
     assert curation_operations <= operations
     screen_operations = {
+        "approve_request",
+        "decline_request",
+        "list_own_requests",
+        "choose_assistant_app",
         "context_impersonation",
         "list_own_connections",
         "list_service_accounts",
@@ -84,7 +96,14 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     assert wire.operation("ops_queries").method == "GET"
     sync_operations = {"list_syncs", "sync_status", "sync_run", "sync_discard"}
     assert sync_operations <= operations
-    action_operations = {"run_action", "get_action_send"}
+    action_operations = {
+        "get_request",
+        "run_action",
+        "get_action_limits",
+        "get_action_send",
+        "continue_action_send",
+        "list_action_sends",
+    }
     assert action_operations <= operations
     record_operations = {"list_records", "find_records", "get_record_history"}
     assert record_operations <= operations
@@ -281,9 +300,41 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     assert saved_view_operations <= operations
     rows_operations = {"list_metric_rows"}
     assert rows_operations <= operations
+    # An app's own callers, never mb: a person's browser asks for the token that
+    # says who they are to the app, and the app's page or server asks a read its
+    # file declares, with the app's own account or the person's session, which also
+    # asks for the words of those reads' metrics. A login
+    # of the CLI is neither. The app's own account sets and ends work and reads
+    # the app's people, and a person's browser reads what waits for them. Each
+    # answers one JSON shape.
+    app_operations = {
+        "create_app_token",
+        "read_app_data",
+        "read_app_metrics",
+        "set_app_work",
+        "end_app_work",
+        "list_app_people",
+        "list_own_work",
+    }
+    assert app_operations <= operations
+    assert not app_operations & wire._ALLOWED
+    answers = {
+        entry["operationId"]: [
+            reply["content"]["application/json"]["schema"]
+            for status, reply in entry["responses"].items()
+            if status.startswith("2")
+        ]
+        for methods in source["paths"].values()
+        for entry in methods.values()
+        if entry["operationId"] in app_operations
+    }
+    assert {name: len(found) for name, found in answers.items()} == dict.fromkeys(
+        app_operations, 1
+    )
     phase_6_operations = (
         operations
         - rows_operations
+        - app_operations
         - book_operations
         - quality_operations
         - map_operations
@@ -345,7 +396,8 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         definition = source["paths"][selected.path][selected.method.lower()]
         assert definition["operationId"] == name
         successes = [r for s, r in definition["responses"].items() if s.startswith("2")]
-        if name == "run_action":
+        # 200 is a dry run, or a press sent before; 202 a send that waits its turn.
+        if name in {"run_action", "continue_action_send"}:
             assert {
                 status for status in definition["responses"] if status.startswith("2")
             } == {"200", "202"}

@@ -110,6 +110,8 @@ async function signIn(
   app: ReturnType<typeof apiWith>,
   claims: Claims,
   form = "provider=acme",
+  /** What the browser sends to the callback instead of the start's own cookies. */
+  sent = (cookie: string) => cookie,
 ) {
   await Promise.all(fixtureGrants);
   idp.signsIn(claims);
@@ -143,7 +145,7 @@ async function signIn(
   const response = await app.request(
     `${callback.pathname}${callback.search}`,
     {
-      headers: { cookie, "x-forwarded-for": client },
+      headers: { cookie: sent(cookie), "x-forwarded-for": client },
     },
     { incoming: { socket: { remoteAddress: "127.0.0.1" } } },
   );
@@ -189,6 +191,33 @@ describe("signing in through the OIDC provider", () => {
       accounts: 1,
       sessions: 1,
     });
+  });
+
+  it("reads the state only from a cookie of our own name, not one a sibling host planted ahead of it", async () => {
+    const claims = person();
+    const app = apiWith([{ email: claims.email, roles: ["viewer"] }]);
+    // Under a name that only JavaScript's trim() makes ours, a state is none:
+    // a sign-in somebody else started cannot end in this browser.
+    let planted = "";
+    const refused = await signIn(app, claims, undefined, (cookie) => {
+      planted = cookie
+        .split("; ")
+        .map((pair) => `\u00a0${pair}`)
+        .join("; ");
+      return planted;
+    });
+    expect(planted).toContain("state=");
+    expect(refused.location).toContain("error=");
+    expect(await rowsOf(claims)).toMatchObject({ sessions: 0 });
+    // Ahead of the browser's own it changes nothing.
+    const own = await signIn(
+      app,
+      claims,
+      undefined,
+      (cookie) => `${planted}; ${cookie}`,
+    );
+    expect(own.location).toBe("/");
+    expect(await rowsOf(claims)).toMatchObject({ sessions: 1 });
   });
 
   it("refuses a person no rule names at the callback, writing no user, account or session", async () => {

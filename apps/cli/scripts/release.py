@@ -32,6 +32,8 @@ from datetime import date as calendar_date
 from pathlib import Path
 from typing import NoReturn, Protocol, TypedDict
 
+import yaml
+
 from metrics_book.checks.e2e_proofs import release_proof_environment
 from metrics_book.output.codes import RELEASE_IO_FAILED, RELEASE_TOOL_FAILED
 
@@ -42,6 +44,7 @@ CHANGELOG_MISSING = "release.changelog_missing"
 NOT_ON_MAIN = "release.not_on_main"
 FORMAT_NEEDS_MAJOR = "release.format_needs_major"
 FORMAT_NEEDS_MIGRATION = "release.format_needs_migration"
+PROMISE_NEEDS_MAJOR = "release.promise_needs_major"
 DOCS_BUILD_MISSING = "release.docs_build_missing"
 DUPLICATE_DOCS_ENTRY = "release.duplicate_docs_entry"
 SECURITY_RUNS_MISSING = "release.security_runs_missing"
@@ -83,6 +86,7 @@ VITEST_FAIL = re.compile(rf'(?:^\s*FAIL\s.*?|originated in "?){VITEST_FILE}')
 CHANGELOG = "apps/docs/src/content/docs/changelog.md"
 FORMAT_FILE = "apps/cli/src/metrics_book/project/__init__.py"
 MIGRATIONS = "apps/cli/src/metrics_book/upgrade/migrations.py"
+PROMISE_FILE = "packages/kit/promise.yml"
 DOCS_VERSIONS = "apps/site/docs-versions.json"
 # The changelog links the docs by path; the GitHub release needs the full address.
 DOCS_URL = "https://metricsbook.io/docs/"
@@ -95,6 +99,7 @@ VERSION_SOURCES = {
     "stack/runner/pyproject.toml": r'^version = "([^"]+)"',
     "apps/api/package.json": r'"version":\s*"([^"]+)"',
     # Published to npm at the release's version (docs/decisions/release.md).
+    "packages/app/package.json": r'"version":\s*"([^"]+)"',
     "packages/client/package.json": r'"version":\s*"([^"]+)"',
     "packages/tokens/package.json": r'"version":\s*"([^"]+)"',
     "examples/ecommerce/stack.yml": r"^core: ([^\s]+)",
@@ -145,6 +150,11 @@ RULES = {
         "Increase the major, or below 1.0 the minor.",
     ),
     FORMAT_NEEDS_MIGRATION: ("A format change needs a migration.", "Add from_format."),
+    PROMISE_NEEDS_MAJOR: (
+        "A name app.css promises goes only with a major bump, or a minor one below "
+        "1.0.",
+        "Keep the names in value, or increase the major, or below 1.0 the minor.",
+    ),
     DOCS_BUILD_MISSING: ("Docs build or manifest is missing.", "Build or restore it."),
     DUPLICATE_DOCS_ENTRY: ("Each docs version is listed once.", "Use a new version."),
     SECURITY_RUNS_MISSING: (
@@ -327,6 +337,38 @@ def breaking_part(version: str) -> tuple[int, ...]:
     return (major,) if major else (0, minor)
 
 
+def promised(text: str) -> dict[str, set[str]]:
+    """What a promise.yml holds, by the way an app may rely on it."""
+    found = yaml.safe_load(text) or {}
+
+    def names(*keys: str) -> set[str]:
+        return {name for key in keys for name in found.get(key) or []}
+
+    return {
+        # A class may move between these lists: an app names it the same.
+        "classes": names("classes", "modifiers", "trend"),
+        "attributes": names("attributes"),
+        "tokens": names("tokens"),
+        # A token that is always there also serves as one there when chosen.
+        "tokens_when_chosen": names("tokens_when_chosen", "tokens"),
+    }
+
+
+def names_gone(root: Path, previous: str, run: Runner) -> list[str]:
+    """The names the last release promised that this checkout does not. A release
+    without the file promised nothing."""
+    if not run(["git", "ls-tree", "--name-only", previous, PROMISE_FILE], root).strip():
+        return []
+    text = run(["git", "show", f"{previous}:{PROMISE_FILE}"], root)
+    listed = yaml.safe_load(text) or {}
+    file = root / PROMISE_FILE
+    now = promised(file.read_text() if file.is_file() else "")
+    was = promised(text)
+    # What was only there when chosen need not be always there now.
+    was["tokens_when_chosen"] = set(listed.get("tokens_when_chosen") or [])
+    return sorted({name for key in was for name in was[key] - now[key]})
+
+
 def check_tag(root: Path, tag: str, *, run: Runner) -> dict[str, object]:
     valid(tag, tag=True)
     version = tag[1:]
@@ -350,6 +392,9 @@ def check_tag(root: Path, tag: str, *, run: Runner) -> dict[str, object]:
                 or f"from_format={old}" not in (root / MIGRATIONS).read_text()
             ):
                 raise RefusedError(FORMAT_NEEDS_MIGRATION, MIGRATIONS, old)
+        gone = names_gone(root, previous, run)
+        if gone and breaking_part(version) <= breaking_part(previous.removeprefix("v")):
+            raise RefusedError(PROMISE_NEEDS_MAJOR, PROMISE_FILE, gone)
     return success("check-tag", version, [])
 
 

@@ -52,6 +52,13 @@ class Conventions:
     label_stop_words: tuple[str, ...] = ()
     # Where a page may hold a prose block (docs/standards/naming.md, Text on pages).
     prose_blocks: Literal["anywhere", "guides_only"] = "anywhere"
+    # Page layouts (docs/specs/2026-12-18-page-layouts.md, L7).
+    max_layouts: int = 20
+    max_rows: int = 4
+    max_columns: int = 3
+    max_classes: int = 3
+    # The project stylesheet, styles.css (the same spec, L3 and L7).
+    max_bytes: int = 64 * 1024
     # Labels documentation: adds to the metric description sections.
     metric_labels: tuple[str, ...] = ()
     off: frozenset[str] = frozenset()
@@ -257,6 +264,7 @@ class FixedRule:
 MART_FILES = (("performance.md", "Storage: file count is read cost"),)
 SQL_STYLE = (("sql.md", "Writing the SQL"), ("sql.md", "Checks"))
 PAGE_TEXT = (("naming.md", "Text on pages"),)
+PAGE_LAYOUTS = (("naming.md", "Page layouts"),)
 BLOCK_TEXT = (("naming.md", "What a block answers"),)
 METRIC_NAMES = (("naming.md", "Metric names"),)
 LABELS = (("naming.md", "Labels and descriptions"),)
@@ -348,6 +356,32 @@ RULES = (
             ("performance.md", "Storage: lay marts out for the date filter"),
             ("sql.md", "CTEs"),
         ),
+    ),
+    *(
+        Rule(
+            f"layouts.{name}",
+            getattr(DEFAULTS, name),
+            "integer",
+            can_be_off=False,
+            minimum=1,
+            maximum=highest,
+            overrides=PAGE_LAYOUTS,
+        )
+        for name, highest in (
+            ("max_layouts", 50),
+            ("max_rows", 6),
+            ("max_columns", 3),
+            ("max_classes", 3),
+        )
+    ),
+    Rule(
+        "styles.max_bytes",
+        DEFAULTS.max_bytes,
+        "integer",
+        can_be_off=False,
+        minimum=8 * 1024,
+        maximum=256 * 1024,
+        overrides=PAGE_LAYOUTS,
     ),
     Rule(
         "marts.max_files",

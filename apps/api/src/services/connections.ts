@@ -5,6 +5,8 @@ import type { ProjectAccess } from "../access/project-access.js";
 import { CLI_CLIENT_ID } from "../auth/oauth.js";
 import { keyExpiry } from "../auth/service-accounts.js";
 import { type AdminActions, guarded } from "./admin-action.js";
+import type { OfferedApp } from "./assistant-choices.js";
+import type { Did } from "./assistant-connections.js";
 import { ServiceError } from "./query.js";
 
 export type Connection = {
@@ -18,6 +20,10 @@ export type Connection = {
   last_used_at: string;
   expires_at: string | null;
   revoke: string;
+  /** What an assistant may do in each app; absent where it may have none. */
+  apps?: OfferedApp[];
+  /** What it did last, told to the person alone. */
+  recent?: Did[];
 };
 
 /** A service account's live credential: revoked on its own route, not this one. */
@@ -233,6 +239,44 @@ export async function endEverything(
 }
 
 /**
+ * Ends all that one person let one client have, as their own disconnect does and written
+ * down as one. No consent has to be found: what is left of the grant goes all the same.
+ */
+export const endClient = (
+  pool: Pool,
+  act: AdminActions,
+  principal: Principal,
+  requestId: string,
+  clientId: string,
+): Promise<{ revoked_at: string }> =>
+  guarded(() =>
+    act({
+      principal,
+      requestId,
+      action: "revoke_connection",
+      permission: "revoke_connection",
+      resourceId: `client:${clientId}`,
+      forbidden: FORBIDDEN,
+      detail: () => Promise.resolve(`client ${clientId}`),
+      work: () =>
+        transaction(pool, async (db) => {
+          // Issuance takes this same barrier before it claims a code.
+          await db.query('select id from "user" where id=$1 for update', [
+            principal.id,
+          ]);
+          return {
+            revoked_at: await endGrant(db, {
+              userId: principal.id,
+              clientId,
+              sessionId: null,
+            }),
+          };
+        }),
+      reasonOf: () => `client ${clientId}`,
+    }),
+  );
+
+/**
  * Lists the connections of every person (the clients they pressed Allow for,
  * and the CLI sign-ins) and the live credentials of service accounts, and
  * revokes a connection. Both go through the admin action: an admin person
@@ -251,6 +295,8 @@ export function createConnections(deps: {
   access: ProjectAccess;
   act: AdminActions;
   ownerId?: string;
+  /** Adds what each may do and did (assistant-connections.ts). */
+  details?: (connections: readonly Connection[]) => Promise<Connection[]>;
 }) {
   const { pool, access, act } = deps;
 
@@ -317,7 +363,7 @@ export function createConnections(deps: {
                 revoke: `DELETE /api/v1/${deps.ownerId === undefined ? "admin" : "me"}/connections/${String(row.id)}`,
               }));
             return {
-              connections,
+              connections: (await deps.details?.(connections)) ?? connections,
               truncated: rows.length > MAX_LISTED,
               service_account_credentials: credentials.map(
                 (row): AccountCredential => {

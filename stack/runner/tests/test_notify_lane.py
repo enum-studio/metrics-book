@@ -110,6 +110,79 @@ def test_withheld_question_event_carries_only_its_link() -> None:
     )
 
 
+WORK = {
+    "kind": "work",
+    "label": "Purchasing: Orders to approve",
+    "title": "PO-1042 to <b>Example</b> & Co",
+    "due": "2027-01-04",
+    "withheld": False,
+    "link": "/apps/purchasing/orders/PO-1042%2F7?tab=lines",
+}
+
+
+def test_work_names_the_app_the_title_and_its_day_with_the_way_to_it() -> None:
+    text, markup = message([WORK], "https://metrics.example")
+    assert text == (
+        "Purchasing: Orders to approve\n"
+        "PO-1042 to <b>Example</b> & Co\n"
+        "Due 2027-01-04\n"
+        "https://metrics.example/apps/purchasing/orders/PO-1042%2F7?tab=lines"
+    )
+    assert "<b>" not in markup
+    slack, _ = message([WORK | {"due": None}], "https://metrics.example", slack=True)
+    assert "PO-1042 to &lt;b&gt;Example&lt;/b&gt; &amp; Co" in slack
+    assert "Due" not in slack
+
+
+def test_work_takes_no_place_from_an_alert_however_the_items_come() -> None:
+    long = WORK | {"title": "x" * 140, "label": "L" * 200}
+    notice = {"withheld": True, "link": "/catalog/metrics/shop/sales"}
+    text, _ = message([long] * 15 + [notice], "https://metrics.example")
+    assert text.startswith("open Metrics Book to see it\n")
+    assert "more notifications in this digest." in text
+
+
+def test_work_goes_without_a_link_while_the_apps_are_not_served() -> None:
+    text, _ = message(
+        [WORK],
+        "https://metrics.example",
+        ui={"enabled": True, "sections": {"off": ["apps"]}, "links": {}},
+    )
+    assert "https://" not in text
+    assert "PO-1042" in text
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://evil.example/apps/purchasing",
+        "//evil.example",
+        "/apps",
+        "/apps/Purchasing",
+        "/apps/purchasing/../payroll",
+        "/apps/purchasing/%2e%2e/payroll",
+        "/apps/purchasing//evil.example",
+        "/apps/purchasing/a b",
+        "/apps/purchasing/a|b",
+        "/apps/purchasing/a#b",
+        "/apps/purchasing/orders\n",
+        "/apps/purchasing/" + "a" * 800,
+        "/inbox",
+        "/catalog/metrics/shop/sales",
+    ],
+)
+def test_work_refuses_a_link_outside_an_app(link: str) -> None:
+    with pytest.raises(ValueError, match="notification_link"):
+        message([WORK | {"link": link}], "https://metrics.example")
+
+
+def test_only_work_may_carry_a_link_into_an_app() -> None:
+    with pytest.raises(ValueError, match="notification_link"):
+        message(
+            [{"withheld": True, "link": "/apps/purchasing"}], "https://metrics.example"
+        )
+
+
 def test_question_event_refuses_a_link_outside_questions() -> None:
     with pytest.raises(ValueError, match="notification_link"):
         message(

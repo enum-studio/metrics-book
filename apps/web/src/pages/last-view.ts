@@ -142,6 +142,17 @@ export function keepLastView(
   const owner = ownerOf(me);
   const copy = root.cloneNode(true) as HTMLElement;
   inert(copy);
+  // What an app answered stays in this tab's memory alone (D17): the copy
+  // keeps each place and none of the words.
+  for (const cell of copy.querySelectorAll("[data-live-cell]")) {
+    cell.textContent = "";
+    // Its hover, and the length and "no value" a tile says of the answer.
+    for (const name of ["title", "data-mb-style", "data-kpi-missing"])
+      cell.removeAttribute(name);
+  }
+  // A short message may be an app's own words.
+  for (const region of copy.querySelectorAll(".command-notice-region"))
+    region.textContent = "";
   const view: View = {
     html: copy.innerHTML,
     sheets: [

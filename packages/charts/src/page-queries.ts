@@ -1333,7 +1333,14 @@ export const tableDatesText = (
 
 // These built-in blocks show no figure of the selected period. A script
 // drawing any of them still receives the period, as it does for a table.
-const UNDATED_BLOCKS = new Set(["glossary", "naming", "prose", "records"]);
+// No file holds a view of an app, so it says nothing of a file's dates.
+const UNDATED_BLOCKS = new Set([
+  "app",
+  "glossary",
+  "naming",
+  "prose",
+  "records",
+]);
 
 function blockDates(block: Readonly<Record<string, unknown>>) {
   const entry = Object.entries(block)[0];

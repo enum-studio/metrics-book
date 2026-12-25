@@ -4,8 +4,13 @@ filters:
   - compare
   - { name: channel, needed: one }
   - delivery
+layout: side
+class: [quiet-page, wide]
 sections:
   - title: Tiles and trends
+    in: summary
+    class: quiet-panel
+    tiles: { per_row: 3 }
     blocks:
       - kpi_tiles:
           hint: The hint of the tiles.
@@ -29,7 +34,13 @@ sections:
           period: false
           metrics: [latest_number_of_units_on_hand]
           ignores: { latest_number_of_units_on_hand: [channel, delivery] }
+      # A figure an app's own server answers, after the block's own.
+      - kpi_tiles:
+          metrics:
+            - number_of_orders
+            - { from: purchasing.open_orders, column: orders }
       - trend:
+          class: quiet
           title: A trend
           about:
             - question: What does this trend show?
@@ -53,6 +64,7 @@ sections:
   - title: From one figure to another
     blocks:
       - waterfall:
+          class: quiet
           title: A waterfall
           about:
             - question: What does this waterfall show?
@@ -84,6 +96,7 @@ sections:
                 - metric: number_of_orders
                   where: { country: DK }
       - profit_and_loss:
+          class: quiet
           title: A profit and loss
           about:
             - question: What does this profit and loss show?

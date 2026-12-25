@@ -64,6 +64,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/action-sends": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List what was sent
+     * @description What went to a service through an action on a connection, a handler or an app, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives, with `wakes_at` and `waits` of one whose handler waits. `on` names the row by its entity and key, and in `name`, beside `key`, by what the project's pages call it (`name_hidden` where that is masked for the caller, `not_in_data` where the row was not in the data when it was sent, which stays so and gives no name), where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), `unnamed` says which as `hidden`, `changed` or `unread`, and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. `steps` and `last_finished` are those of get_action_send, where that answers the caller, and also on a send of their own whose action has changed since. `continue_until`, `continues` and `continued_by` are those of get_action_send, on the caller's own sends. No value that was typed is in the answer. `local` is there, for 24 hours, where a developer's own machine delivered the send to an app that runs on it, and not the sender. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page. Each call takes one token of the caller's query allowance, 60 a minute; over it the answer is 429 rate_limited with Retry-After.
+     */
+    get: operations["list_action_sends"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/actions/sends/{id}": {
     parameters: {
       query?: never;
@@ -73,11 +93,31 @@ export interface paths {
     };
     /**
      * Get the status of an action send
-     * @description Reads an action send's status, reason and times for its requester or an admin. Other callers receive the same answer as a missing send.
+     * @description Reads an action send's status, effect, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. status `waiting` means that the action's handler ended a run and is run again at `wakes_at`, by itself: it needs nothing from the caller. `waits` counts how often it has. A send that waited is asked about again at each wake, and ends there where the action changed, what it calls was paused, or the caller may no longer do it; `reason` says which and `advice` in a sentence, and `effect` what was done before. `effect` says what it did at the service: `none`, `part` (at least one write was done, and the run did not finish cleanly or another write was not done), `all`, or `unknown`, where nobody can tell. It is null before the send ended. It is kept with the send, so it reads the same after 24 hours, when the record of the calls is gone. What counts as a write is what the connection does not declare as a read. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, each call with `write` and, where it waited, the calls of every run together, while they may still run the action on that row. Where a handler said done and the send failed, or its effect is `part` or `unknown`, there is no `result`: status, effect and advice say how it stands, and what the handler said is in `run.result`. `result_shape` stands beside `result` and says what each value is, by the action's file. `answer` says what became of what a send that did all of it gave back: `shown` in `result`, `expired` once its 24 hours are over, `theirs` where only whoever asked may read it, as for an admin who reads another person's send, and `withheld` where the caller asked for it and may not be told now. `does` stands beside it: whether the action creates, reads, updates or deletes. With `app` the answer is for the page of that app, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. It is told only of a send the caller made, of an action that app's file lists, else the answer of a missing one; every tagged column of `result` is masked, also for a caller who may see it, and there is no `run`, no `steps`, no `last_finished` and no `waits`, and one that waits reads `sending`. `steps` is there for an action whose file names steps: each step the run of its handler came to, once, in the file's order, in the words the file had when the send was queued. `state` is `running` for the one it is on, `finished` for one after which the next was named or the run ended done, and `stopped` for the one in which it ended otherwise; `finished` counts how many times it finished, which a loop makes more than one. A step the run has not come to is not in it. `last_finished` names the step that finished last of a run that ended without doing all of it, and is null where none did. Both say where the handler was; what was done at the service is for `effect` alone. They are kept with the send. `continue_until` is there for whoever sent it, where it stopped at a place its handler can go on from: until then they may go on with continue_action_send, which does not repeat what is done. It is never there after a call that nobody can tell of. `continues` names the send this one goes on from, whose steps and calls stand with its own, and `continued_by` the one that goes on from this. The page of an app is told none of the three.
      */
     get: operations["get_action_send"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/actions/sends/{id}/continue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Continue a send that stopped
+     * @description Goes on with a send that stopped where its handler can go on, which get_action_send says with `continue_until`. Only the person who sent it may, once, within 24 hours, and while they still have the roles, the assigned values and the sign-in they had then. It is a new send: it is decided, limited, audited and sent like any other press of the action, its audit row names the send it goes on from and the first of the chain, and it has a press_id of its own. The action, the row and the typed values are those of the first send: the request names none. Values of the row under `from_row` are read again, and have to be confirmed again with row_digest. Its handler gets what the run before kept, the steps that finished stay finished, and calls and time count from zero. What the first send holds of a running total passes to the new one, so it counts once. dry_run=true sends nothing and gives what a person confirms: `row`, and in `continues` the steps that `finished`, the typed `fields`, the columns that `changed` since with what each was, and the `services` it goes to. Refused with actions.not_continued, whose `value` says why: `again` (continued already), `nothing` (it did not stop where it can go on), `untold` (nobody can tell how far it came), `often` (continued 5 times), `late` (over 24 hours), `access` (the person has lost access they had) or `changed` (the action is another one now). A send of somebody else answers as a missing one. The same press_id answers with the send it queued (repeated: true). Agents run it against a production project only when a person tells them to.
+     */
+    post: operations["continue_action_send"];
     delete?: never;
     options?: never;
     head?: never;
@@ -91,11 +131,15 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * Get what you may do with an action
+     * @description What the caller may do with an action before anything is typed: `limits` are plain conditions that must all hold, read from the action's own policy as Cerbos leaves it for this person and this door. It is a help and never the decision, which run_action makes with the real values. A limit is stated only where it can be read exactly; `more_rules: true` says that others apply. `allowed: false` says that no value could pass. With entity_key the row is read as the caller, as a press reads it, decided and audited, and its columns are part of the question; a row they may not see answers like a missing action. A number carries its unit: where the row says it (`unit_column`) and no row was named, the limit has a null value. `fields` has each number with a most, all in its unit: `per_press`, `left`, which is what the running total over it still takes from this caller now (the least of several) with `per`, `person` for their own total or `everyone` for a shared one, and `tighter`, which of the two is the lower. A sum counts each unit on its own, so `left` is of the unit of the row. `presses_left` is how many more times it may be run: 0 where `allowed` is false, and null where no total counts how many or one that does cannot be said; `presses_per` is the `per` of the total that leaves that few. A total that everyone shares (`per: everyone`) has its cap among the limits, and what is left of it only beside a named row, where the action starts from one. Nothing left is `allowed: false`: no press left, or less left of a sum than the field takes at least. A total that cannot be read exactly gives no number, for itself or for the field it sums. Asking holds nothing, so somebody else may take what is left first. An action without a policy has no limits. A field with `within` gives `more_rules: true`, and `allowed: false` to somebody who was given no such value. For an action on a record the answer holds for a new one and for a change alike, so a policy that tells them apart (`does`) states no limit. With entity_key, `row` gives what the project's pages call the row, `name`, as the caller sees it: `hidden` is true where it is masked for them, and `key_label`, beside a name, is the label of the key's own column, where it has one. A key that no row has is `not_in_data: true` with a null `text`, where no row rule is on any dataset of the entity and the action needs nothing of the row (`from_row`, `decide_on: row`): the action goes on with the key, and the digest covers that state. With a rule, or where that cannot be told, a missing row and one that is not the caller's answer alike, as a missing action. A read that failed answers 503. For an action with from_row it also holds every value of the row that a press would send to the service, read as the caller, with read_at and the digest the press carries as row_digest. A column the caller may not send refuses the question as it refuses the press (actions.row_held), and `row` is absent where `allowed` is false. `deletes: true` says that it deletes: a press is refused without `confirm`, which a dry run gives for the very values. A hidden or unknown action answers like a missing one. Counted with the caller's runs, 120 a minute.
+     */
+    get: operations["get_action_limits"];
     put?: never;
     /**
      * Run a declared action
-     * @description Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. Agents run it against a production project only when a person tells them to.
+     * @description Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A change that is not sent from the person's own browser session, but by mb, an assistant or another client they signed in, does not happen: the answer is 202 with status `waiting` and `request`, whose `link` opens the page where the person approves or declines it. A service account's call and one of a frontend that people use directly happen as asked. A connection action queues one bound, single-use grant and answers 202 with a send_id. It takes press_id, a UUID new for each press: the same press_id with the same values answers with the first send (repeated: true) and queues nothing, so repeat a request whose answer was lost with it; with other values it is refused (actions.press_reused). A create, and a read about something new, takes no entity_key. A value in a field with `within` must be one the caller was given (actions.outside_within). An action with a policy of its own is decided on the values and the row too, and a refusal carries the rule's sentence (actions.refused). Where it has running totals, the rule is asked with each total as it would be with this press, over every door together, and a batch counts as a whole. A send of such an action, or of one with a field of type row or with `within` or `options_from`, is asked about again just before it leaves. A delete is refused until it carries `confirm`, the value the refusal or a dry run gives for exactly these values (actions.unconfirmed). An action on an app's operation with an entity is held to the caller's rows as any action on an entity is, and is refused where the key's column carries a tag that the operation does not unmask or the caller does not see in the clear (actions.key_held). The key of a row picked in a field of type row is held alike, for a connection by the action's own unmask. A choice of a field with options_from is one of the caller's own newest answer of that read with no field typed, for the same row and at most 24 hours old (actions.choice_not_fetched). app_version is the app's version in the shell the press was drawn from: where that is no longer the caller's, nothing is sent (actions.app_changed). A caller that drew no menu leaves it out. An action with from_row sends columns of its row to an outside service. The api reads them itself, at the press, as the caller, and takes none from the request. Where the project's pages name the row, get_action_limits, a dry run and both refusals below give its `name` as the caller sees it, and the digest covers it: an action with confirm: true is refused without it, any action with one from before a rename, and a press of an action that does not ask to confirm runs without one. A key that no row has is `not_in_data: true` with a null `text`, where no row rule is on any dataset of the entity and the action needs nothing of the row (`from_row`, `decide_on: row`): the action goes on with the key, and the digest covers that state. With a rule, or where that cannot be told, a missing row and one that is not the caller's answer alike, as a missing action. A read that failed answers 503, and nothing is sent. Where the row has arrived since, a press with the old digest is 409 actions.row_changed with the name. The press carries row_digest, the digest get_action_limits gives beside the values for that row: without it the answer is 409 actions.row_unconfirmed, and where the api now reads something else 409 actions.row_changed, both with the values and their digest in `row`, and nothing is sent. A dry run gives the same `row`. A repeat of a press with from_row carries the same row_digest: another one, or none, is 409 actions.press_reused. A value with a NUL character cannot be sent and is refused (actions.row_unsendable). A column the caller sees masked, or whose policy tag the action does not unmask, refuses the press and is named (actions.row_held), in `columns` with the label the catalog has for it. A record action ignores press_id: where nobody can tell whether its write was saved, the answer is 500 actions.outcome_unknown, and the row has to be looked at before it is sent again. Agents run it against a production project only when a person tells them to.
      */
     post: operations["run_action"];
     delete?: never;
@@ -115,6 +159,26 @@ export interface paths {
     put?: never;
     /** Test what a person could do under their roles */
     post: operations["access_test"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/access/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the actions, and what each role may do with them
+     * @description Each action with the services it calls and one line for each role that may run it: how many people hold it, on which rows, how much each time and how much in total. The words are read from the action's policy as Cerbos leaves it, its row rules and its fields, with a person's own values as names, such as own markets. What cannot be read says more rules apply. The role that may do the most stands first.
+     */
+    get: operations["list_action_rights"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -152,9 +216,29 @@ export interface paths {
     put?: never;
     /**
      * Change a person's role assignments
-     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup.
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. When somebody gains a permission of an app marked sensitive, the audit records it and the app's owner is told in their inbox. A change that gives you one is refused with access.sensitive_self while another administrator could make it; value names them.
      */
     post: operations["change_access"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/access/changes/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Say what an access change would open, without making it
+     * @description Takes the body of change_access and changes nothing. It needs an original live person sign-in that may change access; an API token needs no access:write. The database makes the change and takes it back, so a change that would be refused is refused here with the same code. One that would give you a sensitive permission while another administrator could make it answers 200 with refused, which names them. Each person says the roles they gain and lose and what the policies then let them do in the project's apps, sensitive permissions first. told names the owners who hear of it.
+     */
+    post: operations["preview_access_change"];
     delete?: never;
     options?: never;
     head?: never;
@@ -201,6 +285,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/access/pauses": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List what can be paused, and what is
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Every app and connection of the project's files, with who paused it, when and why, or null. An app also says its owner and what people can do there: each permission of its file with the roles that the policies give it to now, each with how many people hold the role, or null where only some of them have the permission or there were too many to ask about each. can_change says whether the policies let you pause and resume. waiting counts the sends still pending that a pause ends as not sent: for an app those of the actions on it, and for a connection its own and those of every handler action that may call it. A connection also says the host its file points at and the labels of the actions that go through it.
+     */
+    get: operations["list_access_pauses"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/access/pauses/{kind}/{name}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Pause an app or a connection
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. The body is optional: a reason, which the audit keeps and only those who can read Access or the audit log see. Whoever may open the app reads who paused it in the navigation, and a person whose action is refused is told it, by display name and with no reason. An app and a service account are told no name. It holds from the next request. A paused app gets no token, its service account is refused, its work is not shown or told, its feeds are not read, and an action on it is refused, with what waits to be sent to it ended as failed with the reason paused and nothing sent. A paused connection takes no new action, and what waits for it ends as failed with the reason paused and nothing sent. What is being sent already goes on. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.
+     */
+    put: operations["pause_access"];
+    post?: never;
+    /**
+     * Resume an app or a connection
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. What a pause ended stays ended, and an app's open work is listed again. One that is already so answers the same and changes nothing. A name the project does not have answers access.pause_not_found.
+     */
+    delete: operations["resume_access"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/access/roles": {
     parameters: {
       query?: never;
@@ -213,6 +341,26 @@ export interface paths {
      * @description Every role the project names or somebody holds, where its name comes from, how many hold it, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.
      */
     get: operations["list_access_roles"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/assistants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List what the assistants of each role get of the project's tools
+     * @description Every action and every read of an app, with the level its file gives an assistant and which answer holds it back, for somebody who holds the role alone, has no value of their own and switched every app on. Send role to read one. A help and never the decision, which each call makes again.
+     */
+    get: operations["list_role_assistants"];
     put?: never;
     post?: never;
     delete?: never;
@@ -318,6 +466,46 @@ export interface paths {
      * @description What the person's roles and attributes open together, as the policies decide it now, and what each role opens by itself. It also lists the policy tags whose values stay hidden from them and the rules that give the roles.
      */
     get: operations["get_person_access"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/people/{id}/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Show what one person may do with each action
+     * @description One sentence or two for each action, with the person's own values and what is left of their totals now, or why they may not. It is what get_action_limits tells that person in the browser, with the row rules and no row named. A help and never the decision, which a press makes with the real values.
+     */
+    get: operations["get_person_actions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/people/{id}/assistants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Show what one person's assistants get of the project's tools
+     * @description Every action and every read of an app for any assistant of theirs, and for each one they connected with what they chose for it: the level its file gives and which answer holds it back. A help and never the decision, which each call makes again.
+     */
+    get: operations["get_person_assistants"];
     put?: never;
     post?: never;
     delete?: never;
@@ -573,6 +761,110 @@ export interface paths {
     post: operations["verify_answer"];
     /** Remove the verified mark from an answer */
     delete: operations["unverify_answer"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/apps/{name}/metrics": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the words of the metrics of an app's reads
+     * @description For the web app's own shell, for mb.format, mb.change and mb.metricName in the app's page. The metrics of the reads of the app's file that the person holds: name, label, number format, unit, which way is good and the card's sentence. A metric the person may not see is left out, and nothing says so. A person's own browser session alone: an app they may not open answers like one that does not exist, and a paused one answers apps.paused.
+     */
+    get: operations["read_app_metrics"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/apps/{name}/people": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List who holds a permission in an app
+     * @description For the app's own server, with the key of the service account apps/<name>.yml names: the id, name and permissions of those who hold the permission in this app and have signed in here once, and of nobody else. Never an address: a person without a name of their own is Unnamed person. An answer is up to a minute old. complete is false when more people have access here than were looked at.
+     */
+    get: operations["list_app_people"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/apps/{name}/reads/{read}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Get the answer of a read an app declares
+     * @description Only what the app's reviewed file names: its metrics, its rows dimension, its filters and a period. There is no query to send. The web app's shell asks with the person's session (mb.read in the app's page). The app's server asks with the app's service account key and the person's token in metrics-book-person, and gets that person's answer. With the key alone it gets the service account's own numbers. A policy tag is masked unless the read lists it under unmask. for names whose numbers these are.
+     */
+    post: operations["read_app_data"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/apps/{name}/token": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Get a token for an app on the screen
+     * @description For the web app's own shell. Signs who the person is and which of the app's permissions they hold, for 60 seconds and for the app's origin alone; this API takes no such token. An app the person may not open answers like one that does not exist. With part it signs for one live part or view of a page: use is part:<name>, only that one's permission is named, an unknown part answers 404 and a permission the person lacks 403. 409 app_changed means the person or the origin is no longer the one sent: read the shell again. On an open demo a visitor without a sign-in gets one too, for an app with a permission marked guests: true: use is guest, sub is guest:<id>, an id that lasts a day in a cookie of this route alone, and part is refused.
+     */
+    post: operations["create_app_token"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/apps/{name}/work/{work}/{key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Say that something waits for an app's people
+     * @description For the app's own server, with the key of the service account apps/<name>.yml names. The key is the app's own name for the piece, such as an order's number; setting an open one again updates it. for is up to 50 people by id, or everyone who holds a permission, narrowed by where to those whose assigned values match. A person sees it only if they also hold the permission of what it opens and of the screen its work stands on. The title is one line of plain text without a web address. The answer never says whether a named person exists. 409 app_work_limit means the app has too many open pieces.
+     */
+    put: operations["set_app_work"];
+    post?: never;
+    /**
+     * Say that something no longer waits
+     * @description For the app's own server, as set_app_work. It leaves every list and count at once. A key that is not open answers the same, so a call can be repeated.
+     */
+    delete: operations["end_app_work"];
     options?: never;
     head?: never;
     patch?: never;
@@ -1322,6 +1614,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/me/connections/{id}/apps/{app}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Say what one of your assistants may do in an app
+     * @description `off`, `look` or `ask`, for an app, an outside service or `@records`, by the `name` that list_own_connections gives. It counts from the connection's next call. Your own signed-in browser session alone: a connector, the command line, a key and a declared app are refused.
+     */
+    put: operations["choose_assistant_app"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/me/follows": {
     parameters: {
       query?: never;
@@ -1560,6 +1872,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/me/requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List what your assistants ask you for
+     * @description What waits for your answer, the first to run out first. Your own signed-in browser session alone. One you may no longer do is not in it.
+     */
+    get: operations["list_own_requests"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/me/saved": {
     parameters: {
       query?: never;
@@ -1749,6 +2081,26 @@ export interface paths {
     post?: never;
     /** Remove a saved view */
     delete: operations["remove_saved_view"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/me/work": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List what waits for you in the apps
+     * @description For the web app: the open pieces of work the person's apps set for them, at most 200, and how many wait on each screen of an app they may open. link is the address here that opens the piece.
+     */
+    get: operations["list_own_work"];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -2564,7 +2916,7 @@ export interface paths {
     };
     /**
      * Find records of a type by filter
-     * @description One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed.
+     * @description One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed. With app the answer is for the page of that app: without key, a type whose key carries a policy tag is refused (403 forbidden), also for a caller who may see it.
      */
     get: operations["find_records"];
     put?: never;
@@ -2654,6 +3006,66 @@ export interface paths {
     get: operations["get_report_preview"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/requests/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read what an assistant asked a person for
+     * @description In the person's own browser session: what it would do now, worked out as a press of theirs is, what changed since it was asked, and the `digest` an approval names. The sign-in that asked reads only `state`, `sent` and, while it waits, the `link` to give the person. To anybody else, an administrator who views as the person included, it answers as one that is not there.
+     */
+    get: operations["get_request"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/requests/{id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approve what an assistant asked you for
+     * @description Your own signed-in browser session alone, from our own pages. It counts for what the page showed, which `digest` names: every question is asked again, and where the row, a value, a right or the action is another one now, nothing is sent, `answered` is false and `request` says how it stands. It counts once. What is sent is an ordinary send of yours, under Sent.
+     */
+    post: operations["approve_request"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/requests/{id}/decline": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Decline what an assistant asked you for
+     * @description Your own signed-in browser session alone, from our own pages. Nothing is sent, and the assistant is told so. `answered` is false where it was answered or over before.
+     */
+    post: operations["decline_request"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2931,7 +3343,7 @@ export interface components {
     AccessAssignment: {
       accepted_at: string | null;
       attributes: {
-        [key: string]: string[];
+        [key: string]: string[] | number;
       };
       created_at: string;
       created_by: string;
@@ -2955,7 +3367,7 @@ export interface components {
     AccessChange:
       | {
           attributes: {
-            [key: string]: string[];
+            [key: string]: string[] | number;
           };
           domain?: string;
           email?: string;
@@ -2967,7 +3379,7 @@ export interface components {
         }
       | {
           attributes: {
-            [key: string]: string[];
+            [key: string]: string[] | number;
           };
           /** Format: uuid */
           id: string;
@@ -2994,6 +3406,90 @@ export interface components {
           kind: "unsuspend";
           person_id: string;
         };
+    AccessPauses: {
+      apps: components["schemas"]["PausableApp"][];
+      /** @description Whether the policies let the reader pause and resume. `mb` needs an access:write login for it too. Each change decides again. */
+      can_change: boolean;
+      connections: components["schemas"]["PausableConnection"][];
+    };
+    AccessPreview: {
+      /** @description False when it alters more people than are listed. */
+      complete: boolean;
+      /** @description What the rule alone opens to whoever signs in later and matches it. Null for a change of one address or person. */
+      later:
+        | {
+            app: string;
+            app_label: string;
+            /** @description The permission's label. */
+            label: string;
+            permission: string;
+            /** @description It shows what most colleagues should not see. */
+            sensitive: boolean;
+            /** @description It changes something. */
+            writes: boolean;
+          }[]
+        | null;
+      /** @description Everyone whose roles or values the change alters now, those it opens a sensitive permission to first. */
+      people: {
+        email: string;
+        /** @description Null for an invited address that has not signed in. */
+        id: string | null;
+        name: string | null;
+        /** @description What they may do after the change and not before, as the policies decide it for this person: sensitive ones first, then those that write. */
+        opens: {
+          app: string;
+          app_label: string;
+          /** @description The permission's label. */
+          label: string;
+          permission: string;
+          /** @description It shows what most colleagues should not see. */
+          sensitive: boolean;
+          /** @description It changes something. */
+          writes: boolean;
+        }[];
+        roles_added: {
+          /** @description The name a team's home gives it, else its own in words. */
+          label: string;
+          role: string;
+        }[];
+        roles_removed: {
+          /** @description The name a team's home gives it, else its own in words. */
+          label: string;
+          role: string;
+        }[];
+      }[];
+      /** @description Set when the change would be refused, because it gives you a sensitive permission. */
+      refused: {
+        /** @description The display names of those who could make the change, at most 20. */
+        administrators: string[];
+        /** @constant */
+        code: "access.sensitive_self";
+        message: string;
+        /** @description How many more have no name of their own here, only an address. */
+        unnamed: number;
+      } | null;
+      /** @description Set when the change is allowed only because administrators who could have made it were suspended in the last 24 hours. The audit and the owner's notice of a gain the change makes at once say so too. */
+      suspended: {
+        /** @description The display names of those who were suspended, at most 20. */
+        administrators: string[];
+        message: string;
+        /** @description How many more have no name of their own here, only an address. */
+        unnamed: number;
+      } | null;
+      /** @description The owners told in their inbox that somebody gained a sensitive permission of their app. */
+      told: {
+        app: string;
+        app_label: string;
+        /** @description False when the owner cannot sign in here: then nobody is told, and the audit says so. */
+        has_account: boolean;
+        /** @description True when somebody gains it with the change, false when only a later sign-in will. */
+        now: boolean;
+        owner: {
+          email: string;
+          name: string | null;
+        };
+      }[];
+    };
     AccessResult: {
       actor: string;
       affected_count: number;
@@ -3023,6 +3519,7 @@ export interface components {
         id: string;
       };
       sign_in_url?: string;
+      warnings?: string[];
     };
     AccessRoles: {
       datasets: number;
@@ -3090,6 +3587,34 @@ export interface components {
     };
     ActionFields: {
       [key: string]: unknown;
+    };
+    ActionRights: {
+      actions: {
+        action: string;
+        label: string;
+        roles: {
+          /** @description How much one press takes: "1,000 DKK". */
+          each_time: string;
+          everyone: boolean;
+          /** @description Each running total: `amount` "5,000 DKK" and `span` "in 7 days". One entry without a span says that there is no limit, or that more rules apply. */
+          in_total: {
+            amount: string;
+            span: string | null;
+          }[];
+          /** @description Something else decides too, which the columns do not say, or somebody who holds the role may more or less than they say. */
+          more_rules: boolean;
+          /** @description Which rows: "Own markets, status is open", or "Every row". */
+          on: string;
+          /** @description How many people hold it now. Suspended people do not count. */
+          people: number;
+          /** @description Whether the role alone may query what the action is about. False: whoever runs it needs another role that may. Null where it depends on a metric. */
+          reads_data: boolean | null;
+          /** @description `everyone` with `everyone: true` is every signed-in person. */
+          role: string;
+        }[];
+        /** @description The services it calls, by name. Empty for one on a record. */
+        services: string[];
+      }[];
     };
     AddedKey: {
       alg: string;
@@ -3347,6 +3872,140 @@ export interface components {
       /** @description Integer micro-dollars. */
       spent_micro_usd: number;
     };
+    AssistantRequest: {
+      answered_at: string | null;
+      asked_at: string;
+      asked_by: {
+        host: string | null;
+        /** @enum {string} */
+        kind: "assistant" | "cli" | "app";
+        name: string;
+        not_checked: boolean;
+      };
+      blocked?: {
+        code: string;
+        message: string;
+      };
+      expires_at: string;
+      id: string;
+      key: string | null;
+      label: string | null;
+      open: {
+        label: string;
+        link: string;
+      } | null;
+      sent?: {
+        advice: string | null;
+        done: string | null;
+        goes_to: string[];
+        id: string | null;
+        /** @enum {string} */
+        status:
+          "pending" | "sending" | "waiting" | "done" | "failed" | "unknown";
+      };
+      shown?: {
+        action_changed: boolean;
+        changed: string[];
+        deletes: ("delete" | "hide") | null;
+        digest: string;
+        fields: {
+          from?: components["schemas"]["__schema0"];
+          name: string;
+          options?: string[];
+          type: string;
+          unit: string | null;
+          value: components["schemas"]["__schema0"];
+        }[];
+        goes_to: string[];
+        metric: string | null;
+        periods: {
+          backfill: boolean;
+          /** @enum {string} */
+          change: "set" | "hide" | "attach";
+          from: string;
+          grain: string | null;
+          metric: string;
+          narrow: {
+            dimension: string;
+            label: string;
+            value: string;
+          }[];
+          new: string | null;
+          old: string | null;
+          to: string;
+        }[];
+        record: {
+          fields: {
+            name: string;
+            options?: string[];
+            type: string;
+            unit: string | null;
+            value: components["schemas"]["__schema0"];
+          }[];
+          from: string | null;
+          grain: string | null;
+          key: string | null;
+          metric: string | null;
+          name: {
+            dimension: string;
+            hidden: boolean;
+            key_label?: string;
+            /** @constant */
+            not_in_data?: true;
+            text: string | null;
+          } | null;
+          narrow: {
+            dimension: string;
+            label: string;
+            value: string;
+          }[];
+          to: string | null;
+          word: string;
+        } | null;
+        texts: {
+          from?: string;
+          name: string;
+          text: string;
+        }[];
+        thing: {
+          columns: {
+            format?: string;
+            label?: string;
+            leaves: boolean;
+            name: string;
+            type: string | null;
+            value: string | boolean | null;
+            was?: string | boolean | null;
+          }[];
+          name: {
+            dimension: string;
+            hidden: boolean;
+            key_label?: string;
+            /** @constant */
+            not_in_data?: true;
+            text: string | null;
+          } | null;
+          word: string;
+        } | null;
+      };
+      /** @enum {string} */
+      state:
+        | "waiting"
+        | "approved"
+        | "declined"
+        | "expired"
+        | "gone"
+        | "not_allowed";
+    };
+    AssistantRequestOutcome: {
+      expires_at: string;
+      id: string;
+      link?: string;
+      /** @enum {string} */
+      sent?: "pending" | "sending" | "waiting" | "done" | "failed" | "unknown";
+      /** @enum {string} */
+      state: "waiting" | "approved" | "declined" | "expired" | "gone";
+    };
     AuditPage: {
       events: {
         action: string;
@@ -3592,6 +4251,15 @@ export interface components {
     };
     ConnectionList: {
       connections: {
+        apps?: {
+          asks: boolean;
+          label: string;
+          /** @enum {string} */
+          level: "off" | "look" | "ask";
+          name: string;
+          /** @constant */
+          sends_out?: true;
+        }[];
         client: {
           id: string;
           name: string | null;
@@ -3606,6 +4274,18 @@ export interface components {
           email: string;
           id: string;
         };
+        recent?: {
+          at: string;
+          /** @enum {string} */
+          outcome: "ok" | "refused" | "failed";
+          request?: {
+            id: string;
+            /** @enum {string} */
+            state: "waiting" | "approved" | "declined" | "expired" | "gone";
+          };
+          what: string;
+          where: string | null;
+        }[];
         revoke: string;
         scopes: string[];
       }[];
@@ -3908,7 +4588,7 @@ export interface components {
           };
           principal: {
             attributes: {
-              [key: string]: string[];
+              [key: string]: string[] | number;
             };
             client_id: null;
             connection: {
@@ -4313,6 +4993,143 @@ export interface components {
     PasswordLinkRequest: {
       email: string;
     };
+    Pausable: {
+      label: string;
+      name: string;
+      paused: {
+        at: string;
+        by: {
+          email: string;
+          name: string | null;
+        };
+        reason: string | null;
+      } | null;
+      /** @description The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it. */
+      waiting: number;
+    };
+    PausableApp: {
+      label: string;
+      name: string;
+      owner: string;
+      paused: {
+        at: string;
+        by: {
+          email: string;
+          name: string | null;
+        };
+        reason: string | null;
+      } | null;
+      /** @description What people can do in the app, in the file's order. */
+      permissions: {
+        label: string;
+        name: string;
+        /** @description The roles that give it now, as the policies decide: those the app's file lists first, then any other that a policy of the project allows. A role the policies refuse is not listed. */
+        roles: {
+          /** @description The name a team's home gives it, else its own in words. */
+          label: string;
+          /** @description How many people hold the role now, all of whom have the permission. Suspended people do not count. 0 when nobody holds it yet. Null when some of its holders have the permission and others do not, or there were too many to ask about each. */
+          people: number | null;
+          role: string;
+        }[];
+        /** @description It shows what most colleagues should not see. */
+        sensitive: boolean;
+        /** @description It changes something. */
+        writes: boolean;
+      }[];
+      /** @description The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it. */
+      waiting: number;
+    };
+    PausableConnection: {
+      actions: string[];
+      host: string;
+      label: string;
+      name: string;
+      paused: {
+        at: string;
+        by: {
+          email: string;
+          name: string | null;
+        };
+        reason: string | null;
+      } | null;
+      /** @description The sends still pending that a pause ends as not sent. An app's count holds those of the actions on it. A connection's holds its own and those of every handler action that may call it. */
+      waiting: number;
+    };
+    PauseRequest: {
+      /** @description Why, for those who can read Access or the audit log: one line of plain text, at most 200 characters. Empty means none. */
+      reason?: string;
+    };
+    PersonActionRights: {
+      actions: {
+        action: string;
+        allowed: boolean;
+        /** @description The action is for every signed-in person, whatever role. */
+        everyone: boolean;
+        label: string;
+        more_rules: boolean;
+        /** @description The services it calls, by name. Empty for one on a record. */
+        services: string[];
+        /** @description What they may do with it now, or why they may not. */
+        text: string;
+        /** @description Their roles that the action names. Empty where not allowed. */
+        through: string[];
+      }[];
+      attributes: {
+        [key: string]: string[] | number;
+      };
+      /**
+       * @description The door the reading is for. A policy may say less by another.
+       * @constant
+       */
+      door: "browser";
+      email: string;
+      id: string;
+      roles: string[];
+      suspended: boolean;
+      title: string | null;
+    };
+    PersonAssistants: {
+      /** @description Each assistant they connected, newest first, at most 10. */
+      connections: {
+        client: {
+          id: string;
+          name: string | null;
+        };
+        tools: {
+          /** @description The app, the services or our records it is in. */
+          about: string;
+          /** @description Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), or choice (what the person chose for the connection). */
+          held_back_by: ("person" | "file" | "ceiling" | "choice") | null;
+          /** @enum {string} */
+          kind: "action" | "read";
+          label: string;
+          /** @description What its file gives an assistant, or null where it gives none. */
+          level: ("look" | "ask") | null;
+          /** @description The name an assistant calls it by. */
+          tool: string;
+        }[];
+        /** @description False where it was connected without apps:use, so it gets none. */
+        uses_apps: boolean;
+      }[];
+      email: string;
+      id: string;
+      roles: string[];
+      suspended: boolean;
+      /** @description For any assistant of theirs, before what they chose for one. */
+      tools: {
+        /** @description The app, the services or our records it is in. */
+        about: string;
+        /** @description Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), or choice (what the person chose for the connection). */
+        held_back_by: ("person" | "file" | "ceiling" | "choice") | null;
+        /** @enum {string} */
+        kind: "action" | "read";
+        label: string;
+        /** @description What its file gives an assistant, or null where it gives none. */
+        level: ("look" | "ask") | null;
+        /** @description The name an assistant calls it by. */
+        tool: string;
+      }[];
+    };
     QueryValue: QueryValue;
     Question: {
       answer_count: number;
@@ -4448,6 +5265,10 @@ export interface components {
       recorded: true;
     };
     Refusal: {
+      columns?: {
+        label?: string;
+        name: string;
+      }[];
       detail?: components["schemas"]["EngineDetail"];
       /** @enum {string} */
       error:
@@ -4476,6 +5297,8 @@ export interface components {
         | "records.field_out_of_range"
         | "records.field_scale"
         | "records.choice_unknown"
+        | "records.choice_count"
+        | "records.choice_repeated"
         | "records.person_unknown"
         | "records.type_retired"
         | "records.type_unknown"
@@ -4507,6 +5330,25 @@ export interface components {
         | "actions.field_unknown"
         | "actions.field_required"
         | "actions.connection_not_yet"
+        | "actions.press_id_required"
+        | "actions.press_reused"
+        | "actions.not_continued"
+        | "actions.outcome_unknown"
+        | "actions.outside_within"
+        | "actions.guest_waiting"
+        | "actions.guest_day"
+        | "actions.paused"
+        | "actions.key_held"
+        | "actions.app_changed"
+        | "actions.refused"
+        | "actions.row_changed"
+        | "actions.row_held"
+        | "actions.row_too_large"
+        | "actions.row_unconfirmed"
+        | "actions.row_unknown"
+        | "actions.choice_not_fetched"
+        | "actions.row_unsendable"
+        | "actions.unconfirmed"
         | "sync.unavailable"
         | "sync.review_unverified"
         | "sync.invalid"
@@ -4550,6 +5392,7 @@ export interface components {
         | "access.stale_revision"
         | "access.last_admin"
         | "access.self_suspend"
+        | "access.sensitive_self"
         | "access.password_sign_in_off"
         | "access.password_no_assignment"
         | "access.password_other_provider"
@@ -4559,6 +5402,7 @@ export interface components {
         | "demo_auth_limited"
         | "demo_disk_low"
         | "access.target_unavailable"
+        | "access.pause_not_found"
         | "curation.target_unavailable"
         | "saved.target_unavailable"
         | "saved.folder_unavailable"
@@ -4579,8 +5423,23 @@ export interface components {
         | "ops_not_found"
         | "question_not_found"
         | "map_tile_not_found"
+        | "app_not_found"
+        | "app_read_not_found"
+        | "app_part_not_found"
+        | "request_not_found"
         | "ask_question_not_found"
         | "ambiguous_name"
+        | "apps.paused"
+        | "assistants.answer_late"
+        | "assistants.choice_refused"
+        | "assistants.press_required"
+        | "assistants.record_unreadable"
+        | "assistants.request_answered"
+        | "assistants.request_changed"
+        | "assistants.requests_open"
+        | "app_changed"
+        | "app_token_refused"
+        | "app_work_limit"
         | "answer_too_large"
         | "answer_budget_full"
         | "answer_over_share"
@@ -4692,6 +5551,25 @@ export interface components {
         | "invalid_input";
       field: string | null;
       message: string;
+      row?: {
+        columns: {
+          format?: string;
+          label?: string;
+          name: string;
+          type: string | null;
+          value: string | boolean | null;
+        }[];
+        digest: string;
+        name?: {
+          dimension: string;
+          hidden: boolean;
+          key_label?: string;
+          /** @constant */
+          not_in_data?: true;
+          text: string | null;
+        };
+        read_at: string;
+      };
       rule: string | null;
       suggestion: string | null;
       team?: string;
@@ -4749,6 +5627,25 @@ export interface components {
     RevokedKey: {
       kid: string;
       revoked_at: string;
+    };
+    RoleAssistants: {
+      roles: {
+        role: string;
+        tools: {
+          /** @description The app, the services or our records it is in. */
+          about: string;
+          /** @description Null where an assistant gets it. Else the first that says no: person (their own rights), file (it names no level), ceiling (access/policies/assistant.yaml), or choice (what the person chose for the connection). */
+          held_back_by: ("person" | "file" | "ceiling" | "choice") | null;
+          /** @enum {string} */
+          kind: "action" | "read";
+          label: string;
+          /** @description What its file gives an assistant, or null where it gives none. */
+          level: ("look" | "ask") | null;
+          /** @description The name an assistant calls it by. */
+          tool: string;
+        }[];
+      }[];
+      truncated: boolean;
     };
     SavedBlock: {
       filters: {
@@ -5352,9 +6249,203 @@ export interface operations {
       };
     };
   };
+  list_action_sends: {
+    parameters: {
+      query?: {
+        /** @description true for what everyone sent, administrators only. */
+        everyone?: boolean;
+        limit?: number;
+        /** @description The next_cursor of the page before. */
+        cursor?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            next_cursor: string | null;
+            sends: {
+              action: string;
+              advice: string | null;
+              continue_until?: string;
+              continued_by?: string;
+              continues?: string;
+              effect: ("none" | "part" | "all" | "unknown") | null;
+              finished_at: string | null;
+              label: string;
+              last_finished?: string | null;
+              /** @constant */
+              local?: true;
+              message?: string;
+              on: {
+                key?: string;
+                label: string;
+                name?: string;
+                /** @constant */
+                name_hidden?: true;
+                /** @constant */
+                not_in_data?: true;
+                /** @enum {string} */
+                unnamed?: "changed" | "hidden" | "unread";
+                visible: boolean;
+              } | null;
+              opens: boolean;
+              reason:
+                | (
+                    | "grant_expired"
+                    | "access_changed"
+                    | "connection_changed"
+                    | "destination_refused"
+                    | "destination_unavailable"
+                    | "request_refused"
+                    | "response_too_large"
+                    | "sender_failed"
+                    | "answer_refused"
+                    | "token_refused"
+                    | "token_changes"
+                    | "handler_failed"
+                    | "paused"
+                    | "wait_over"
+                  )
+                | null;
+              requested_at: string;
+              send_id: string;
+              started_at: string | null;
+              /** @enum {string} */
+              status:
+                | "pending"
+                | "sending"
+                | "waiting"
+                | "done"
+                | "failed"
+                | "unknown";
+              steps?: {
+                finished: number;
+                name: string;
+                /** @enum {string} */
+                state: "finished" | "running" | "stopped";
+              }[];
+              waits?: number;
+              wakes_at?: string;
+              when_done?: {
+                confirmed: boolean;
+                title?: string;
+              };
+              who?: {
+                /** @enum {string} */
+                kind: "person" | "service_account" | "guest";
+                name: string | null;
+              };
+            }[];
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
   get_action_send: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description The name of a project's app whose page will be told the answer. */
+        app?: string;
+      };
       header?: never;
       path: {
         id: string;
@@ -5370,7 +6461,25 @@ export interface operations {
         };
         content: {
           "application/json": {
+            advice: string | null;
+            /** @enum {string} */
+            answer?: "shown" | "expired" | "theirs" | "withheld";
+            continue_until?: string;
+            continued_by?: string;
+            continues?: string;
+            /** @enum {string} */
+            does?: "create" | "read" | "update" | "delete";
+            effect: ("none" | "part" | "all" | "unknown") | null;
             finished_at: string | null;
+            last_finished?: string | null;
+            /** @constant */
+            local?: true;
+            masked?: {
+              column: string;
+              mask: string;
+              result: string;
+              tag: string;
+            }[];
             reason:
               | (
                   | "grant_expired"
@@ -5381,13 +6490,571 @@ export interface operations {
                   | "request_refused"
                   | "response_too_large"
                   | "sender_failed"
+                  | "answer_refused"
+                  | "token_refused"
+                  | "token_changes"
+                  | "handler_failed"
+                  | "paused"
+                  | "wait_over"
                 )
               | null;
             requested_at: string;
+            result?: {
+              [key: string]: components["schemas"]["__schema0"];
+            };
+            result_shape?: (
+              | {
+                  name: string;
+                  /** @enum {string} */
+                  type: "text" | "number" | "bool" | "date" | "url";
+                }
+              | {
+                  columns: {
+                    name: string;
+                    type: string;
+                  }[];
+                  name: string;
+                  /** @constant */
+                  type: "table";
+                }
+            )[];
+            run?: {
+              calls: {
+                expected?: boolean;
+                ms: number;
+                operation: string;
+                refused?: boolean;
+                service?: string;
+                started?: boolean;
+                status: number | null;
+                unclear?: boolean;
+                write?: boolean;
+              }[];
+              cause: string | null;
+              error: string | null;
+              masked?: {
+                column: string;
+                mask: string;
+                result: string;
+                tag: string;
+              }[];
+              message: string | null;
+              result?: {
+                [key: string]: components["schemas"]["__schema1"];
+              };
+              /** @enum {string} */
+              status: "done" | "failed" | "unknown" | "waiting";
+            };
             send_id: string;
             started_at: string | null;
             /** @enum {string} */
-            status: "pending" | "sending" | "done" | "failed";
+            status:
+              "pending" | "sending" | "waiting" | "done" | "failed" | "unknown";
+            steps?: {
+              finished: number;
+              name: string;
+              /** @enum {string} */
+              state: "finished" | "running" | "stopped";
+            }[];
+            waits?: number;
+            wakes_at?: string;
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  continue_action_send: {
+    parameters: {
+      query?: {
+        dry_run?: boolean;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          confirm?: string;
+          /** Format: uuid */
+          press_id?: string;
+          row_digest?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            changes?: {
+              /** Format: date */
+              attach_from: string;
+              attach_grain: string;
+              attach_metric: string;
+              /** Format: date */
+              attach_to: string;
+              backfill?: boolean;
+              /** @enum {string} */
+              change: "new" | "changed" | "unchanged";
+              id: string;
+              narrow?: {
+                [key: string]: string;
+              };
+              new: string;
+              old: string | null;
+              version: number;
+            }[];
+            confirm?: string;
+            continues?: {
+              changed: {
+                name: string;
+                was: string | boolean | null;
+              }[];
+              fields: {
+                name: string;
+                type: string;
+                unit: string | null;
+                value: components["schemas"]["__schema0"];
+              }[];
+              finished: string[];
+              services: string[];
+            };
+            counts?: {
+              changed: number;
+              new: number;
+              total: number;
+              unchanged: number;
+            };
+            record: {
+              id: string;
+              version: number;
+            } | null;
+            repeated?: boolean;
+            replaced?: {
+              /** Format: date */
+              attach_from: string;
+              attach_grain: string;
+              attach_metric: string;
+              /** Format: date */
+              attach_to: string;
+              id: string;
+              narrow?: {
+                [key: string]: string;
+              };
+              value: string;
+            }[];
+            request?: {
+              expires_at: string;
+              id: string;
+              link: string;
+            };
+            row?: {
+              columns: {
+                format?: string;
+                label?: string;
+                name: string;
+                type: string | null;
+                value: string | boolean | null;
+              }[];
+              digest: string;
+              name?: {
+                dimension: string;
+                hidden: boolean;
+                key_label?: string;
+                /** @constant */
+                not_in_data?: true;
+                text: string | null;
+              };
+              read_at: string;
+            };
+            send_id?: string;
+            /** @enum {string} */
+            status: "done" | "dry_run" | "pending" | "waiting";
+          };
+        };
+      };
+      /** @description Queued for the isolated jobs lane. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            changes?: {
+              /** Format: date */
+              attach_from: string;
+              attach_grain: string;
+              attach_metric: string;
+              /** Format: date */
+              attach_to: string;
+              backfill?: boolean;
+              /** @enum {string} */
+              change: "new" | "changed" | "unchanged";
+              id: string;
+              narrow?: {
+                [key: string]: string;
+              };
+              new: string;
+              old: string | null;
+              version: number;
+            }[];
+            confirm?: string;
+            continues?: {
+              changed: {
+                name: string;
+                was: string | boolean | null;
+              }[];
+              fields: {
+                name: string;
+                type: string;
+                unit: string | null;
+                value: components["schemas"]["__schema0"];
+              }[];
+              finished: string[];
+              services: string[];
+            };
+            counts?: {
+              changed: number;
+              new: number;
+              total: number;
+              unchanged: number;
+            };
+            record: {
+              id: string;
+              version: number;
+            } | null;
+            repeated?: boolean;
+            replaced?: {
+              /** Format: date */
+              attach_from: string;
+              attach_grain: string;
+              attach_metric: string;
+              /** Format: date */
+              attach_to: string;
+              id: string;
+              narrow?: {
+                [key: string]: string;
+              };
+              value: string;
+            }[];
+            request?: {
+              expires_at: string;
+              id: string;
+              link: string;
+            };
+            row?: {
+              columns: {
+                format?: string;
+                label?: string;
+                name: string;
+                type: string | null;
+                value: string | boolean | null;
+              }[];
+              digest: string;
+              name?: {
+                dimension: string;
+                hidden: boolean;
+                key_label?: string;
+                /** @constant */
+                not_in_data?: true;
+                text: string | null;
+              };
+              read_at: string;
+            };
+            send_id?: string;
+            /** @enum {string} */
+            status: "done" | "dry_run" | "pending" | "waiting";
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_action_limits: {
+    parameters: {
+      query?: {
+        /** @description The key of the row the action would start from. */
+        entity_key?: string;
+        /** @description The bare metric name, for an action on a metric, such as a budget. */
+        metric?: string;
+      };
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            action: string;
+            allowed: boolean;
+            /** @constant */
+            deletes?: true;
+            done?: string;
+            fields: {
+              left: {
+                /** @enum {string} */
+                op: "<" | "<=";
+                /** @enum {string} */
+                per: "person" | "everyone";
+                total: string;
+                value: number;
+                within: string;
+              } | null;
+              name: string;
+              per_press: {
+                /** @enum {string} */
+                op: "<" | "<=";
+                value: number;
+              } | null;
+              tighter: ("per_press" | "left") | null;
+              unit: string | null;
+              unit_column: string | null;
+            }[];
+            limits: {
+              /** @enum {string} */
+              op: "<" | "<=" | ">" | ">=" | "==" | "!=" | "in";
+              subject: string;
+              unit: string | null;
+              value:
+                | ((string | number | boolean) | (string | number | boolean)[])
+                | null;
+            }[];
+            more_rules: boolean;
+            presses_left: number | null;
+            /** @enum {string} */
+            presses_per?: "person" | "everyone";
+            row?: {
+              columns: {
+                format?: string;
+                label?: string;
+                name: string;
+                type: string | null;
+                value: string | boolean | null;
+              }[];
+              digest: string;
+              name?: {
+                dimension: string;
+                hidden: boolean;
+                key_label?: string;
+                /** @constant */
+                not_in_data?: true;
+                text: string | null;
+              };
+              read_at: string;
+            };
+            summary?: string;
+            text: string;
           };
         };
       };
@@ -5500,6 +7167,9 @@ export interface operations {
           | {
               entity_key: string;
               fields: components["schemas"]["ActionFields"];
+              /** Format: uuid */
+              press_id?: string;
+              row_digest?: string;
             }
           | {
               fields: components["schemas"]["ActionFields"];
@@ -5541,6 +7211,15 @@ export interface operations {
                 };
               }[];
               replace?: boolean;
+            }
+          | {
+              app_version?: string;
+              confirm?: string;
+              entity_key?: string;
+              fields: components["schemas"]["ActionFields"];
+              /** Format: uuid */
+              press_id?: string;
+              row_digest?: string;
             };
       };
     };
@@ -5570,6 +7249,21 @@ export interface operations {
               old: string | null;
               version: number;
             }[];
+            confirm?: string;
+            continues?: {
+              changed: {
+                name: string;
+                was: string | boolean | null;
+              }[];
+              fields: {
+                name: string;
+                type: string;
+                unit: string | null;
+                value: components["schemas"]["__schema0"];
+              }[];
+              finished: string[];
+              services: string[];
+            };
             counts?: {
               changed: number;
               new: number;
@@ -5580,6 +7274,7 @@ export interface operations {
               id: string;
               version: number;
             } | null;
+            repeated?: boolean;
             replaced?: {
               /** Format: date */
               attach_from: string;
@@ -5593,9 +7288,33 @@ export interface operations {
               };
               value: string;
             }[];
+            request?: {
+              expires_at: string;
+              id: string;
+              link: string;
+            };
+            row?: {
+              columns: {
+                format?: string;
+                label?: string;
+                name: string;
+                type: string | null;
+                value: string | boolean | null;
+              }[];
+              digest: string;
+              name?: {
+                dimension: string;
+                hidden: boolean;
+                key_label?: string;
+                /** @constant */
+                not_in_data?: true;
+                text: string | null;
+              };
+              read_at: string;
+            };
             send_id?: string;
             /** @enum {string} */
-            status: "done" | "dry_run" | "pending";
+            status: "done" | "dry_run" | "pending" | "waiting";
           };
         };
       };
@@ -5624,6 +7343,21 @@ export interface operations {
               old: string | null;
               version: number;
             }[];
+            confirm?: string;
+            continues?: {
+              changed: {
+                name: string;
+                was: string | boolean | null;
+              }[];
+              fields: {
+                name: string;
+                type: string;
+                unit: string | null;
+                value: components["schemas"]["__schema0"];
+              }[];
+              finished: string[];
+              services: string[];
+            };
             counts?: {
               changed: number;
               new: number;
@@ -5634,6 +7368,7 @@ export interface operations {
               id: string;
               version: number;
             } | null;
+            repeated?: boolean;
             replaced?: {
               /** Format: date */
               attach_from: string;
@@ -5647,9 +7382,33 @@ export interface operations {
               };
               value: string;
             }[];
+            request?: {
+              expires_at: string;
+              id: string;
+              link: string;
+            };
+            row?: {
+              columns: {
+                format?: string;
+                label?: string;
+                name: string;
+                type: string | null;
+                value: string | boolean | null;
+              }[];
+              digest: string;
+              name?: {
+                dimension: string;
+                hidden: boolean;
+                key_label?: string;
+                /** @constant */
+                not_in_data?: true;
+                text: string | null;
+              };
+              read_at: string;
+            };
             send_id?: string;
             /** @enum {string} */
-            status: "done" | "dry_run" | "pending";
+            status: "done" | "dry_run" | "pending" | "waiting";
           };
         };
       };
@@ -5791,7 +7550,7 @@ export interface operations {
               /** Format: uuid */
               assignment_id?: string;
               attributes: {
-                [key: string]: string[];
+                [key: string]: string[] | number;
               };
               matcher: {
                 [key: string]: string;
@@ -5862,6 +7621,98 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  list_action_rights: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActionRights"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -6041,6 +7892,129 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AccessResult"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  preview_access_change: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccessChange"];
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccessPreview"];
         };
       };
       /** @description The request is invalid. */
@@ -6380,6 +8354,359 @@ export interface operations {
       };
     };
   };
+  list_access_pauses: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccessPauses"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  pause_access: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        kind: "app" | "connection";
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["PauseRequest"];
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["PausableConnection"]
+            | components["schemas"]["Pausable"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  resume_access: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        kind: "app" | "connection";
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["PausableConnection"]
+            | components["schemas"]["Pausable"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
   list_access_roles: {
     parameters: {
       query?: never;
@@ -6426,6 +8753,118 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  list_role_assistants: {
+    parameters: {
+      query?: {
+        role?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleAssistants"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -6827,12 +9266,16 @@ export interface operations {
         };
         content: {
           "application/json": {
+            /** @description How many actions the project has, as many as who may do what with each lists. Left out for a reader without admin/read_access. */
+            actions?: number;
             next_cursor: string | null;
+            /** @description How many apps and connections the project has, as many as what can be paused lists. Left out for a reader without admin/read_access. */
+            pausable?: number;
             people: {
               access_now: ("allow" | "deny") | null;
               assignments?: {
                 attributes: {
-                  [key: string]: string[];
+                  [key: string]: string[] | number;
                 };
                 domain: string | null;
                 email: string | null;
@@ -7137,7 +9580,7 @@ export interface operations {
             /** @description The rules that give the roles, each with its id and revision. */
             assignments: {
               attributes: {
-                [key: string]: string[];
+                [key: string]: string[] | number;
               };
               domain: string | null;
               email: string | null;
@@ -7148,9 +9591,9 @@ export interface operations {
               revision: string;
               roles: string[];
             }[];
-            /** @description The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does. */
+            /** @description The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does. Of several rules the largest number holds. A name that is not here has no value, neither no limit nor 0: a policy that needs it refuses. */
             attributes: {
-              [key: string]: string[];
+              [key: string]: string[] | number;
             };
             /** @description How many datasets the project has. */
             datasets: number;
@@ -7260,6 +9703,230 @@ export interface operations {
             /** @description Those of together.target_folders where their roles together query none of the folder's datasets, so no write there passes yet. */
             unread_target_folders: string[];
           };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_person_actions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonActionRights"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_person_assistants: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonAssistants"];
         };
       };
       /** @description The request is invalid. */
@@ -9398,6 +12065,883 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Question"];
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  read_app_metrics: {
+    parameters: {
+      query?: never;
+      header?: {
+        "metrics-book-person"?: string;
+      };
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            metrics: {
+              dataset: string;
+              direction: string | null;
+              format: string | null;
+              label: string;
+              name: string;
+              short_name?: string;
+              text: string;
+              unit: string | null;
+            }[];
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  list_app_people: {
+    parameters: {
+      query: {
+        permission: string;
+      };
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            complete: boolean;
+            people: {
+              id: string;
+              name: string;
+              permissions: string[];
+            }[];
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  read_app_data: {
+    parameters: {
+      query?: never;
+      header?: {
+        "metrics-book-person"?: string;
+      };
+      path: {
+        name: string;
+        read: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          filters?: {
+            [key: string]: (string | number | boolean)[];
+          };
+          keys?: (string | number | boolean)[];
+          period?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            columns: {
+              dataset?: string;
+              description?: string;
+              direction: string | null;
+              format: string | null;
+              /** @enum {string} */
+              kind: "dimension" | "metric";
+              label: string;
+              name: string;
+              short_name?: string;
+              unit: string | null;
+            }[];
+            complete: boolean;
+            for: {
+              id: string;
+              /** @enum {string} */
+              kind: "person" | "service_account";
+            };
+            freshness: {
+              complete: boolean;
+              inputs: {
+                behind: boolean;
+                /** @constant */
+                frozen?: true;
+                label: string;
+                loaded_at: string | null;
+                node_id: string;
+                source_updated_at: string | null;
+              }[];
+              /** @constant */
+              live_input_withheld?: true;
+              transformed_at: string | null;
+            } | null;
+            masked: {
+              mask: string;
+              name: string;
+              tag: string;
+            }[];
+            period: {
+              from: string;
+              name: string;
+              to: string;
+            } | null;
+            read: string;
+            rows: {
+              [key: string]: {
+                full: string;
+                short: string;
+                value: string | boolean | null;
+              };
+            }[];
+            withheld: {
+              code: string;
+              message: string;
+              name: string;
+            }[];
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  create_app_token: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          origin: string;
+          part?: string;
+          person: string;
+          /** Format: uuid */
+          visit: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            expires_at: number;
+            permissions: string[];
+            token: string;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  set_app_work: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+        work: string;
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** Format: date */
+          due?: string;
+          for:
+            | {
+                people: string[];
+              }
+            | {
+                permission: string;
+                where?: {
+                  [key: string]: string[];
+                };
+              };
+          open: {
+            key?: string;
+            name: string;
+          };
+          title: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            app: string;
+            key: string;
+            waiting: boolean;
+            work: string;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  end_app_work: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+        work: string;
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            app: string;
+            key: string;
+            waiting: boolean;
+            work: string;
+          };
         };
       };
       /** @description Invalid input. */
@@ -17229,6 +20773,148 @@ export interface operations {
       };
     };
   };
+  choose_assistant_app: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        app: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @enum {string} */
+          level: "off" | "look" | "ask";
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            app: string;
+            /** @enum {string} */
+            level: "off" | "look" | "ask";
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
   list_metric_follows: {
     parameters: {
       query?: never;
@@ -18045,6 +21731,12 @@ export interface operations {
               withheld?: boolean;
             }[];
             timezone: string;
+            work?: {
+              app: string;
+              app_label: string;
+              label: string;
+              name: string;
+            }[];
           };
         };
       };
@@ -18216,6 +21908,12 @@ export interface operations {
               withheld?: boolean;
             }[];
             timezone: string;
+            work?: {
+              app: string;
+              app_label: string;
+              label: string;
+              name: string;
+            }[];
           };
         };
       };
@@ -18496,6 +22194,26 @@ export interface operations {
                     | "callback"
                     | "sender_failed";
                   uncertain: boolean;
+                }
+              | {
+                  app: string;
+                  app_label: string;
+                  by: string | null;
+                  /** @enum {string} */
+                  cause: "change" | "sign_in" | "reading";
+                  count: number;
+                  created_at: string;
+                  /** Format: uuid */
+                  id: string;
+                  /** @constant */
+                  kind: "access";
+                  message: string;
+                  people: (string | null)[];
+                  permission: string;
+                  permission_label: string;
+                  read_at: string | null;
+                  suspended: (string | null)[];
+                  suspended_count: number;
                 }
             )[];
             unread_count: number;
@@ -19685,6 +23403,116 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  list_own_requests: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            requests: {
+              asked_by: {
+                host: string | null;
+                /** @enum {string} */
+                kind: "assistant" | "cli" | "app";
+                name: string;
+                not_checked: boolean;
+              };
+              expires_at: string;
+              id: string;
+              in: {
+                label: string;
+                name: string;
+              };
+              key: string | null;
+              label: string;
+            }[];
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -21802,6 +25630,118 @@ export interface operations {
       };
     };
   };
+  list_own_work: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            counts: {
+              app: string;
+              count: number;
+              screen: string;
+            }[];
+            items: {
+              app: string;
+              app_label: string;
+              due: string | null;
+              label: string;
+              link: string;
+              open: {
+                key: string | null;
+                name: string;
+              };
+              screen: string;
+              title: string;
+              work: string;
+            }[];
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
   list_metric_owners: {
     parameters: {
       query?: {
@@ -22579,6 +26519,10 @@ export interface operations {
               truncated: boolean;
             };
             used_on?: {
+              apps?: {
+                label: string;
+                name: string;
+              }[];
               pages: number;
               reports: number;
             };
@@ -25895,12 +29839,85 @@ export interface operations {
             }[][];
             actions?: {
               confirm?: boolean;
-              entity: string;
-              fields: components["schemas"]["PageField"][];
+              /** @enum {string} */
+              does?: "create" | "read" | "delete";
+              done?: string;
+              entity?: string;
+              fields: {
+                datasets?: string[];
+                label?: string;
+                max?: number;
+                min?: number;
+                name: string;
+                of?: string;
+                options?: string[];
+                options_from?: {
+                  action: string;
+                  label: string;
+                  row: boolean;
+                  table: string;
+                  value: string;
+                };
+                required?: boolean;
+                scale?: number;
+                /** @enum {string} */
+                type:
+                  | "text"
+                  | "number"
+                  | "date"
+                  | "bool"
+                  | "choice"
+                  | "list"
+                  | "person"
+                  | "row";
+                unit?:
+                  | string
+                  | {
+                      column: string;
+                    };
+                within?: string;
+              }[];
+              from_row?: string[];
               label: string;
               labels?: string[];
               name: string;
-              roles: string[];
+              result?: (
+                | {
+                    columns: {
+                      name: string;
+                      policy_tags?: string[];
+                      /** @enum {string} */
+                      type:
+                        | "text"
+                        | "integer"
+                        | "decimal"
+                        | "bool"
+                        | "date"
+                        | "timestamp";
+                    }[];
+                    name: string;
+                    /** @constant */
+                    type: "table";
+                  }
+                | {
+                    max: number;
+                    name: string;
+                    /** @constant */
+                    type: "text";
+                  }
+                | {
+                    name: string;
+                    /** @enum {string} */
+                    type: "number" | "bool" | "date" | "url";
+                  }
+              )[];
+              roles: "everyone" | string[];
+              services?: {
+                [key: string]: string;
+              };
+              /** @constant */
+              starts_from?: "nothing";
+              summary?: string;
               target:
                 | {
                     /** @constant */
@@ -25910,6 +29927,22 @@ export interface operations {
                 | {
                     connection: string;
                     operation: string;
+                  }
+                | {
+                    connection: string;
+                    handler: string;
+                  }
+                | {
+                    connections: string[];
+                    handler: string;
+                  }
+                | {
+                    app: string;
+                    /** @constant */
+                    key_held?: true;
+                    object: string;
+                    operation: string;
+                    permission: string;
                   };
             }[];
             areas?: {
@@ -25926,6 +29959,7 @@ export interface operations {
             }[];
             /** @description Each block's key, by section and block as `sections` lists them, as a search hit and an address carry it (`#block=<section>.<block>-<key>`). Made of the block as this reader is sent it. Absent in prints and previews. */
             block_keys?: string[][];
+            class?: string[];
             csv: boolean;
             data_freshness?: {
               complete: boolean;
@@ -26034,36 +30068,56 @@ export interface operations {
             /** @enum {string} */
             kind: "dashboard" | "guide";
             labels?: string[];
-            /** @constant */
-            layout?: "fill";
+            layout?: string;
             layout_definition: {
               name: string;
               widths: {
                 desktop: {
                   below: "questions"[];
                   body: {
+                    columns: {
+                      class: string[];
+                      name: string;
+                      span: number;
+                      sticky: boolean;
+                    }[];
                     /** @enum {string} */
                     scroll: "page" | "block";
+                    stack: string[];
+                    tiles: {
+                      per_row: number;
+                    };
+                    top_band: string | null;
                   };
-                  parts: {
+                  settings: {
                     actions: {
+                      class: string[];
                       /** @enum {string} */
                       counts: "shown" | "hidden";
                       /** @enum {string} */
                       labels: "words" | "icons" | "auto";
                     };
                     filters: {
+                      class: string[];
                       name_when_stuck: boolean;
-                      /** @enum {string} */
-                      order: "period_first" | "as_listed";
+                      period_first: boolean;
                     };
                     freshness: {
+                      class: string[];
                       /** @enum {string} */
                       size: "chip" | "icon";
                     };
-                    questions: Record<string, never>;
-                    tabs: Record<string, never>;
+                    questions: {
+                      class: string[];
+                    };
+                    sections: {
+                      class: string[];
+                    };
+                    tabs: {
+                      class: string[];
+                    };
                     title: {
+                      class: string[];
                       /** @enum {string} */
                       crumb: "above" | "inline";
                       /** @enum {string} */
@@ -26073,7 +30127,9 @@ export interface operations {
                       /** @enum {string} */
                       subtitle: "hint" | "line";
                     };
-                    views: Record<string, never>;
+                    views: {
+                      class: string[];
+                    };
                   };
                   top: {
                     class: string[];
@@ -26084,6 +30140,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     middle: (
@@ -26093,6 +30154,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     row: string;
@@ -26105,6 +30171,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     sticky: boolean;
@@ -26114,28 +30185,49 @@ export interface operations {
                 phone: {
                   below: "questions"[];
                   body: {
+                    columns: {
+                      class: string[];
+                      name: string;
+                      span: number;
+                      sticky: boolean;
+                    }[];
                     /** @enum {string} */
                     scroll: "page" | "block";
+                    stack: string[];
+                    tiles: {
+                      per_row: number;
+                    };
+                    top_band: string | null;
                   };
-                  parts: {
+                  settings: {
                     actions: {
+                      class: string[];
                       /** @enum {string} */
                       counts: "shown" | "hidden";
                       /** @enum {string} */
                       labels: "words" | "icons" | "auto";
                     };
                     filters: {
+                      class: string[];
                       name_when_stuck: boolean;
-                      /** @enum {string} */
-                      order: "period_first" | "as_listed";
+                      period_first: boolean;
                     };
                     freshness: {
+                      class: string[];
                       /** @enum {string} */
                       size: "chip" | "icon";
                     };
-                    questions: Record<string, never>;
-                    tabs: Record<string, never>;
+                    questions: {
+                      class: string[];
+                    };
+                    sections: {
+                      class: string[];
+                    };
+                    tabs: {
+                      class: string[];
+                    };
                     title: {
+                      class: string[];
                       /** @enum {string} */
                       crumb: "above" | "inline";
                       /** @enum {string} */
@@ -26145,7 +30237,9 @@ export interface operations {
                       /** @enum {string} */
                       subtitle: "hint" | "line";
                     };
-                    views: Record<string, never>;
+                    views: {
+                      class: string[];
+                    };
                   };
                   top: {
                     class: string[];
@@ -26156,6 +30250,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     middle: (
@@ -26165,6 +30264,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     row: string;
@@ -26177,6 +30281,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     sticky: boolean;
@@ -26186,28 +30295,49 @@ export interface operations {
                 tablet: {
                   below: "questions"[];
                   body: {
+                    columns: {
+                      class: string[];
+                      name: string;
+                      span: number;
+                      sticky: boolean;
+                    }[];
                     /** @enum {string} */
                     scroll: "page" | "block";
+                    stack: string[];
+                    tiles: {
+                      per_row: number;
+                    };
+                    top_band: string | null;
                   };
-                  parts: {
+                  settings: {
                     actions: {
+                      class: string[];
                       /** @enum {string} */
                       counts: "shown" | "hidden";
                       /** @enum {string} */
                       labels: "words" | "icons" | "auto";
                     };
                     filters: {
+                      class: string[];
                       name_when_stuck: boolean;
-                      /** @enum {string} */
-                      order: "period_first" | "as_listed";
+                      period_first: boolean;
                     };
                     freshness: {
+                      class: string[];
                       /** @enum {string} */
                       size: "chip" | "icon";
                     };
-                    questions: Record<string, never>;
-                    tabs: Record<string, never>;
+                    questions: {
+                      class: string[];
+                    };
+                    sections: {
+                      class: string[];
+                    };
+                    tabs: {
+                      class: string[];
+                    };
                     title: {
+                      class: string[];
                       /** @enum {string} */
                       crumb: "above" | "inline";
                       /** @enum {string} */
@@ -26217,7 +30347,9 @@ export interface operations {
                       /** @enum {string} */
                       subtitle: "hint" | "line";
                     };
-                    views: Record<string, never>;
+                    views: {
+                      class: string[];
+                    };
                   };
                   top: {
                     class: string[];
@@ -26228,6 +30360,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     middle: (
@@ -26237,6 +30374,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     row: string;
@@ -26249,6 +30391,11 @@ export interface operations {
                       | "views"
                       | "freshness"
                       | "actions"
+                      | "actions.save"
+                      | "actions.usage"
+                      | "actions.alert"
+                      | "actions.export"
+                      | "actions.space"
                       | "questions"
                     )[];
                     sticky: boolean;
@@ -26260,6 +30407,56 @@ export interface operations {
             list?: {
               path: string;
               title: string;
+            };
+            live_left_out?: {
+              app: string;
+              label: string;
+            }[];
+            live_parts?: {
+              [key: string]: {
+                app: string;
+                by?: string;
+                columns: {
+                  [key: string]: {
+                    label: string;
+                    /** @enum {string} */
+                    type:
+                      | "text"
+                      | "integer"
+                      | "decimal"
+                      | "bool"
+                      | "date"
+                      | "timestamp";
+                    unit?: string;
+                  };
+                };
+                contract: string;
+                label: string;
+                origin: string;
+                part: string;
+                url: string;
+              };
+            };
+            live_tagged?: string[];
+            live_unchecked?: string[];
+            live_views?: {
+              [key: string]: {
+                app: string;
+                app_links?: {
+                  app: string;
+                  opens: string;
+                }[];
+                contract: string;
+                entity?: string;
+                label: string;
+                links?: string[];
+                origin: string;
+                path: string;
+                permission: string;
+                permission_label: string;
+                takes?: string[];
+                view: string;
+              };
             };
             metric_descriptors?: {
               items: {
@@ -26274,6 +30471,7 @@ export interface operations {
               };
               viewer: string;
             };
+            page_actions?: string[];
             parameter: {
               choices?: {
                 dataset: string;
@@ -26321,7 +30519,12 @@ export interface operations {
               blocks: {
                 [key: string]: components["schemas"]["__schema1"];
               }[];
+              class?: string[];
               hint?: string;
+              in?: string;
+              tiles?: {
+                per_row: number;
+              };
               title?: string;
             }[];
             subtitle: string;
@@ -29465,6 +33668,8 @@ export interface operations {
         to?: string;
         /** @description true also answers records narrowed on a dimension no narrow.<dimension> names: a note on one market shows on the all-markets chart. */
         include_narrower?: "true" | "false";
+        /** @description The name of a project's app whose page will be told the answer, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. A type the app's file does not list answers like a type that does not exist. */
+        app?: string;
       };
       header?: never;
       path: {
@@ -29626,6 +33831,8 @@ export interface operations {
         key?: string;
         page_size?: string;
         cursor?: string;
+        /** @description The name of a project's app whose page will be told the answer, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. A type the app's file does not list answers like a type that does not exist. */
+        app?: string;
       };
       header?: never;
       path: {
@@ -30452,6 +34659,384 @@ export interface operations {
       };
     };
   };
+  get_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["AssistantRequest"]
+            | components["schemas"]["AssistantRequestOutcome"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  approve_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The `digest` of what the page showed. */
+          digest: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            answered: boolean;
+            request: components["schemas"]["AssistantRequest"];
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  decline_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            answered: boolean;
+            request: components["schemas"]["AssistantRequest"];
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
   search: {
     parameters: {
       query: {
@@ -30982,6 +35567,50 @@ export interface operations {
         };
         content: {
           "application/json": {
+            apps?: {
+              actions: {
+                label: string;
+                name: string;
+                /** @constant */
+                starts_from?: "nothing";
+                to?: string;
+              }[];
+              app_links?: {
+                app: string;
+                opens: string;
+              }[];
+              /** @constant */
+              guest?: true;
+              label: string;
+              labels: {
+                [key: string]: string;
+              };
+              name: string;
+              opens: {
+                [key: string]: {
+                  entity?: string;
+                  path: string;
+                  permission: string;
+                  unmask?: string[];
+                };
+              };
+              origin: string;
+              pages: string[];
+              paused?: {
+                at: string;
+                by: string;
+              };
+              permissions: string[];
+              reads: string[];
+              records: string[];
+              screens: {
+                icon: string | null;
+                label: string;
+                name: string;
+                path: string;
+              }[];
+              version: string;
+            }[];
             csv: boolean;
             days: {
               /** @description The last complete day of each metric here with a source that is behind, by dataset.metric. */
@@ -31015,25 +35644,39 @@ export interface operations {
               /** @constant */
               book?: true;
               name: string;
-              pages: {
-                /** @constant */
-                app?: "goals";
-                badge: {
-                  dataset: string;
-                  metric: string;
-                } | null;
-                icon: string | null;
-                /** @enum {string} */
-                kind: "dashboard" | "guide";
-                path: string;
-                reading_minutes?: number;
-                subpages: {
-                  path: string;
-                  tab: string;
-                  title: string;
-                }[];
-                title: string;
-              }[];
+              /** @description The pages, and only for a person's own browser session the screens of the project's apps they may open, which alone have a `screen`: app is a name in `apps`, and the screen is at /apps/<app><path>. */
+              pages: (
+                | {
+                    /** @constant */
+                    app?: "goals";
+                    badge: {
+                      dataset: string;
+                      metric: string;
+                    } | null;
+                    icon: string | null;
+                    /** @enum {string} */
+                    kind: "dashboard" | "guide";
+                    path: string;
+                    reading_minutes?: number;
+                    subpages: {
+                      path: string;
+                      tab: string;
+                      title: string;
+                    }[];
+                    title: string;
+                  }
+                | {
+                    app: string;
+                    icon: string | null;
+                    label: string;
+                    path: string;
+                    paused?: {
+                      at: string;
+                      by: string;
+                    };
+                    screen: string | null;
+                  }
+              )[];
               teams?: string[];
             }[];
             guide_jobs: {
@@ -31073,6 +35716,80 @@ export interface operations {
               }[];
               team: string;
             }[];
+            parts?: {
+              nav?: {
+                code?: {
+                  sha256: string;
+                  text: string;
+                };
+                hide: string[];
+                order: string[];
+                /** @enum {string} */
+                place?: "side" | "top";
+                size?: number;
+                template: ("side" | "none") | string;
+              };
+              screens?: {
+                catalog?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                goals?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                home?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                questions?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                reports?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+              };
+            };
+            /** @constant */
+            sends?: true;
+            /** @constant */
+            sends_everyone?: true;
+            styles?: {
+              digest: string;
+              url: string;
+            };
             team_names?: {
               [key: string]: string;
             };
@@ -31092,6 +35809,7 @@ export interface operations {
                   | "questions"
                   | "reports"
                   | "pages"
+                  | "apps"
                   | "book"
                   | "settings"
                   | "admin"

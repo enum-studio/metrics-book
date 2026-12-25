@@ -5,7 +5,14 @@ import platform
 import signal
 import sys
 
-from metrics_book_runner.descendants import pid_namespace_is_own, process_status
+from metrics_book_runner.descendants import (
+    ACTION_UID,
+    FEED_UID,
+    HANDLER_UID,
+    SYNC_UID,
+    pid_namespace_is_own,
+    process_status,
+)
 from metrics_book_runner.protection import protect_process, protection_failure_message
 
 
@@ -21,7 +28,7 @@ def main() -> None:
         platform.system() != "Linux"
         or len(sys.argv) != 2
         or sys.argv[1] != str(uid)
-        or uid not in (1000, 1002, 1003)
+        or uid not in (1000, 1002, SYNC_UID, HANDLER_UID, ACTION_UID, FEED_UID)
         or os.getgid() != uid
         or os.getgroups()
         or set(status[b"Uid"].split()) != {str(uid).encode()}

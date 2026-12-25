@@ -52,7 +52,21 @@ name exactly, and answers false for any other: a figure the block limits with it
 export, a preview). `mb blocks list --json` states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
-`Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`
+`Anfra.theme` carries the scheme and CSS tokens.
+From contract 1.8, a drawn table with `{from: <app>.<part>, column: <name>}` columns gets them in its
+data beside the metrics, for the first 200 rows it was given. Such a column has
+`name` `<app>.<part>.<column>`, `kind` `"live"`, `live` (the app's label),
+`heading`, `full_name`, `type` and, where declared, `unit`; a row holds its value
+under that `name`, null where the app has none, where it left the row or the column out
+and where the row has no key: the data does not tell these apart. Draw the numbers first and listen
+with `mb.onData(draw)`: the values arrive with a later answer, and a row holds no
+such key until then, nor while the app isn't answering. Say on the drawing that
+they are live and from that app. Under the drawing the page itself writes the app's
+name, when it answered and Refresh, or that it isn't answering; the data holds no such
+state. A value is the app's data: write it with
+`textContent`. The script asks the app for nothing and gets no token, and a file
+or a picture holds the drawing without these values.
+`mb.action(name, body)`
 crosses the host bridge for actions declared on that page, and `mb.actions`
 names the ones the person may run. `mb.records(type, keys)` reads the current
 records of a type on an entity that the block lists under `records:`, for up to

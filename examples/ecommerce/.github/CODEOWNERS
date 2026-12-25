@@ -6,6 +6,10 @@
 /secrets/ @mbrummerstedt
 /stack.yml @mbrummerstedt
 /alerts/ @mbrummerstedt
+/apps/ @mbrummerstedt
+/handlers/ @mbrummerstedt
+/actions/ @mbrummerstedt
+/connections/ @mbrummerstedt
 /compose.yml @mbrummerstedt
 /.metrics_book/ @mbrummerstedt
 /.github/ @mbrummerstedt

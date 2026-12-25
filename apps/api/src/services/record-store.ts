@@ -1,101 +1,35 @@
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
 import { z } from "zod";
+import { doesToRecord } from "../access/action-decide.js";
 import {
   AuthorizerUnavailable,
   type AccessResource,
+  type Asking,
   type Authorizer,
 } from "../access/authorize.js";
 import { withoutLabelTags } from "../access/labels.js";
 import {
+  askingOf,
   recordTypeResource,
+  rolesNamed,
+  type CatalogAction,
   type PageCatalog,
   type RecordOwnerInputs,
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { needsConsent } from "../auth/client-ids.js";
+import { outOfBounds } from "./action-words.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
-import { RECORD_CODES } from "./codes.js";
 import { ServiceError, unavailable } from "./query.js";
+import {
+  editDistance,
+  recordRefusal,
+  refusalDetail,
+} from "./record-refusal.js";
 import type { NarrowRowRule } from "./row-scope.js";
 
 /** The SQLSTATE record_refuse raises, with {code, field, value, rule} as DETAIL. */
 export const RECORD_REFUSAL_SQLSTATE = "MBR01";
-
-type RecordRefusalCode = (typeof RECORD_CODES)[number];
-
-const STATUS: Record<RecordRefusalCode, 400 | 403 | 404 | 409> = {
-  "records.field_unknown": 400,
-  "records.field_required": 400,
-  "records.field_type": 400,
-  "records.field_too_long": 400,
-  "records.field_out_of_range": 400,
-  "records.field_scale": 400,
-  "records.choice_unknown": 400,
-  "records.person_unknown": 400,
-  "records.type_retired": 409,
-  "records.type_unknown": 404,
-  "records.target_invalid": 400,
-  "records.record_unknown": 404,
-  "records.edit_own": 403,
-  "records.edit_none": 403,
-  "records.follow_up_action_required": 403,
-  "records.period_taken": 409,
-  "records.split_and_total": 409,
-  "records.split_conflict": 409,
-  "records.split_value_case": 409,
-  "records.period_overlaps": 409,
-  "records.period_closed": 409,
-  "records.period_closed_has_target": 409,
-  "records.days_incomplete": 409,
-  "records.replace_uncovered": 409,
-};
-
-const SUGGESTION: Record<RecordRefusalCode, string> = {
-  "records.split_value_case": "Use the spelling of the existing split value.",
-  "records.split_and_total":
-    "Hide the existing total or split records before changing the budget level.",
-  "records.split_conflict":
-    "Use the existing split dimension, or hide its records before changing dimension.",
-  "records.field_unknown": "Send only the fields the record type declares.",
-  "records.field_required": "Send a value for every required field.",
-  "records.field_type": "Send the value as the field's declared type.",
-  "records.field_too_long": "Shorten the text to the field's maximum.",
-  "records.field_out_of_range": "Send a number within the field's limits.",
-  "records.field_scale":
-    "Send a number with no more decimals than the field declares.",
-  "records.choice_unknown": "Send one of the field's options.",
-  "records.person_unknown": "Send the id of a person who can sign in.",
-  "records.type_retired":
-    "Write to a record type the project declares; this one was removed.",
-  "records.type_unknown": "Write to a record type the project declares.",
-  "records.target_invalid":
-    "Attach the record the way its type declares: an entity key, or a metric and a date.",
-  "records.record_unknown": "List the type's records and use an id it returns.",
-  "records.edit_own": "Ask the record's author to change it.",
-  "records.edit_none": "Write a new record instead.",
-  "records.follow_up_action_required":
-    "Open the follow-up in Inbox and submit an explanation.",
-  "records.period_taken":
-    "Edit the record that holds this period, whose id is the value, instead of adding one.",
-  "records.period_overlaps":
-    "Use the grain of the record that holds the overlapping period, whose id is the value, or send replace: true with periods that cover it whole.",
-  "records.period_closed":
-    "Fill a closed period that has no target with backfill: true (mb budgets set --backfill). A closed target that exists changes only in a pull request that names the metric in expected_changes.",
-  "records.period_closed_has_target":
-    "Leave that closed period out: a closed target does not change. Backfill the periods that have none, or change this one in a pull request that names the metric in expected_changes.",
-  "records.days_incomplete":
-    "Send a value for every day of the month in one write; a day with no target to reach takes 0.",
-  "records.replace_uncovered":
-    "Send periods that cover the replaced record's whole period, or split it into months first.",
-};
-
-const problem = z.strictObject({
-  code: z.enum(RECORD_CODES),
-  field: z.string().nullable(),
-  value: z.json(),
-  rule: z.string(),
-  suggestion: z.string().optional(),
-});
 
 export type RecordTarget =
   | { entity_key: string }
@@ -229,21 +163,6 @@ const RECORD_COLUMNS = `r.id, r.type, r.entity_key, r.attach_metric, to_char(r.a
 const CURRENT = `select ${RECORD_COLUMNS} from record r
   cross join lateral (select * from record_version where record_id=r.id order by version desc limit 1) v`;
 
-export function editDistance(a: string, b: string): number {
-  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= a.length; i++) {
-    const current = [i];
-    for (let j = 1; j <= b.length; j++)
-      current[j] = Math.min(
-        (previous[j] ?? 0) + 1,
-        (current[j - 1] ?? 0) + 1,
-        (previous[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-    previous = current;
-  }
-  return previous[b.length] ?? 0;
-}
-
 /** What the store reads of the pages catalog: the record types and the actions that write them. */
 export type RecordCatalog = Pick<PageCatalog, "actions" | "record_types">;
 
@@ -266,7 +185,7 @@ export function writeRecordTypeResource(
         (explains !== undefined &&
           action.target.records === explains &&
           action.target.explanation === type))
-        ? action.roles
+        ? rolesNamed(action)
         : [],
     ),
   );
@@ -358,7 +277,7 @@ export function matchedOwnerRoles(
  * browser and the CLI write only on their live session.
  */
 function credential(principal: Principal): [string | null, string | null] {
-  const { connection } = principal;
+  const connection = principal.connection ?? principal.rests_on;
   if (principal.kind === "person")
     return connection?.kind === "oauth" && needsConsent(connection.id)
       ? ["oauth_grant", connection.id]
@@ -382,35 +301,15 @@ export function recordProblem(error: unknown) {
     .object({ code: z.literal(RECORD_REFUSAL_SQLSTATE), detail: z.string() })
     .safeParse(error);
   if (!parsed.success) return null;
-  return problem.parse(JSON.parse(parsed.data.detail));
+  return refusalDetail.parse(JSON.parse(parsed.data.detail));
 }
 
-export function recordRefusal(
-  type: string,
-  detail: z.infer<typeof problem>,
-  nearest: string | null = null,
-): never {
-  throw new ServiceError(
-    STATUS[detail.code],
-    detail.code,
-    `${detail.field ?? type}: ${detail.rule}`,
-    undefined,
-    {
-      field: detail.field ?? undefined,
-      value:
-        detail.value === null
-          ? undefined
-          : typeof detail.value === "object"
-            ? JSON.stringify(detail.value)
-            : detail.value,
-      rule: detail.rule,
-      suggestion:
-        nearest === null
-          ? (detail.suggestion ?? SUGGESTION[detail.code])
-          : `Send "${nearest}", the nearest option.`,
-    },
-  );
-}
+/**
+ * What else a write keeps, last in the write's transaction: its share of its action's
+ * totals, and the answer to the request it was approved for. It is told what was written,
+ * and undoes the write by throwing.
+ */
+type Settle = (client: PoolClient, written: unknown) => Promise<void>;
 
 /** The lock Postgres takes to order writers of one metric's period records. */
 async function lockMetric(client: PoolClient, type: string, metric: string) {
@@ -464,14 +363,24 @@ export function createRecordStore(
     return rows[0]?.attach_metric ?? "";
   }
 
-  async function refusal(type: string, error: unknown): Promise<never> {
+  /** With the action, a bound that it gives the field is said in words. */
+  async function refusal(
+    type: string,
+    error: unknown,
+    action?: CatalogAction,
+  ): Promise<never> {
     const detail = recordProblem(error);
     if (detail === null) throw error;
     const nearest =
       detail.code === "records.choice_unknown" && detail.field !== null
         ? await nearestOption(type, detail.field, detail.value)
         : null;
-    return recordRefusal(type, detail, nearest);
+    return recordRefusal(
+      type,
+      detail,
+      nearest,
+      action && outOfBounds(action, detail),
+    );
   }
 
   /**
@@ -566,8 +475,10 @@ export function createRecordStore(
     text: string,
     values: unknown[],
     period?: { type: string; metric: string },
+    settle?: Settle,
   ): Promise<QueryResult<Row>> {
-    if (!dryRun && period === undefined) return pool.query<Row>(text, values);
+    if (!dryRun && period === undefined && settle === undefined)
+      return pool.query<Row>(text, values);
     const client = await pool.connect();
     try {
       await client.query("begin isolation level read committed");
@@ -575,7 +486,10 @@ export function createRecordStore(
         await lockMetric(client, period.type, period.metric);
       const result = await client.query<Row>(text, values);
       await client.query("set constraints all immediate");
-      if (!dryRun) await client.query("commit");
+      if (!dryRun) {
+        await settle?.(client, result.rows[0]);
+        await client.query("commit");
+      }
       return result;
     } finally {
       await client.query("rollback").then(
@@ -590,23 +504,51 @@ export function createRecordStore(
     }
   }
 
+  /** What a write to a record type carries for the ceiling on assistants. */
+  function askingWrite(
+    type: string,
+    operation: "create" | "edit" | "hide",
+    id: string | null,
+    by: CatalogAction | undefined,
+  ): Asking {
+    const does = doesToRecord(
+      catalog.record_types.find((each) => each.name === type),
+      operation === "hide"
+        ? { hide: true }
+        : id === null
+          ? {}
+          : { record_id: id },
+    );
+    return by === undefined ? { does } : askingOf(by, does);
+  }
+
   /** Whether Cerbos lets the principal write the type's records of a metric, and why. */
   async function decideWrite(
     principal: Principal,
     type: string,
     metric: string,
     reader: Pick<Pool, "query">,
+    /** What the write does, and the action it is pressed by, where there is one. */
+    asked: {
+      operation: "create" | "edit" | "hide";
+      id?: string | null;
+      by?: CatalogAction | undefined;
+    },
     backfilling = false,
   ) {
     // A backfill is its own Cerbos action, so a project's policy can keep it
     // narrower than the write of an open period.
     const action = backfilling ? "backfill" : "write";
-    const { resource, owner } = await recordWriteInput(
+    const { resource: input, owner } = await recordWriteInput(
       reader,
       catalog,
       type,
       metric,
     );
+    const resource = {
+      ...input,
+      asking: askingWrite(type, asked.operation, asked.id ?? null, asked.by),
+    };
     let allowed: boolean;
     let matched: string[] = [];
     try {
@@ -657,6 +599,10 @@ export function createRecordStore(
     dryRun: boolean,
     transaction?: { client: PoolClient; denied: (values: unknown[]) => void },
     backfill = false,
+    settle?: Settle,
+    declaredBy?: CatalogAction,
+    /** The action of a hide, which its refusal does not name. */
+    hiddenBy?: CatalogAction,
   ): Promise<Written> {
     if (principal.kind === "anonymous")
       throw new ServiceError(403, "forbidden", "Sign in to write records.");
@@ -698,6 +644,7 @@ export function createRecordStore(
       type,
       metric,
       reader,
+      { operation, id, by: declaredBy ?? hiddenBy },
       backfilling,
     );
     let result: Written | null;
@@ -730,6 +677,8 @@ export function createRecordStore(
               text,
               values,
               owner !== undefined && id !== null ? { type, metric } : undefined,
+              // A refused write commits its audit row alone.
+              allowed ? settle : undefined,
             )
           : await transaction.client.query<{ result: Written | null }>(
               text,
@@ -739,7 +688,7 @@ export function createRecordStore(
       if (!row) throw new Error("record_apply returned no row");
       result = row.result;
     } catch (error) {
-      return refusal(type, error);
+      return refusal(type, error, declaredBy);
     }
     if (result === null)
       throw new ServiceError(
@@ -780,6 +729,8 @@ export function createRecordStore(
       dryRun = false,
       replace = false,
       backfill = false,
+      settle?: Settle,
+      action?: CatalogAction,
     ): Promise<BudgetBatch> {
       if (principal.impersonation)
         throw new ServiceError(
@@ -837,6 +788,7 @@ export function createRecordStore(
               "budget",
               metric,
               client,
+              { operation: "create", by: action },
             );
             const item = items[index];
             if (allowed || item === undefined) continue;
@@ -851,6 +803,9 @@ export function createRecordStore(
               fields,
               false,
               transaction,
+              false,
+              undefined,
+              action,
             ).catch((error: unknown) => {
               throw batchRefusal(error, index);
             });
@@ -868,6 +823,10 @@ export function createRecordStore(
             null,
             false,
             transaction,
+            false,
+            undefined,
+            undefined,
+            action,
           );
         const changes: BudgetChange[] = [];
         for (const [index, item] of items.entries()) {
@@ -885,6 +844,8 @@ export function createRecordStore(
                 false,
                 transaction,
                 backfill,
+                undefined,
+                action,
               ),
             );
           } catch (error) {
@@ -892,6 +853,7 @@ export function createRecordStore(
           }
         }
         await completeDays(client, "budget");
+        if (!dryRun) await settle?.(client, { changes, replaced });
         await client.query(dryRun ? "rollback" : "commit");
         completed = true;
         return { changes, replaced };
@@ -918,6 +880,8 @@ export function createRecordStore(
       annotationType: string,
       fields: RecordFields,
       dryRun = false,
+      settle?: Settle,
+      action?: CatalogAction,
     ): Promise<RecordWrite> {
       if (principal.kind !== "person")
         throw new ServiceError(
@@ -936,8 +900,14 @@ export function createRecordStore(
           principal,
           "write",
           [
-            writeRecordTypeResource(catalog, followUpType),
-            writeRecordTypeResource(catalog, annotationType, followUpType),
+            {
+              ...writeRecordTypeResource(catalog, followUpType),
+              asking: askingWrite(followUpType, "edit", id, action),
+            },
+            {
+              ...writeRecordTypeResource(catalog, annotationType, followUpType),
+              asking: askingWrite(annotationType, "create", null, action),
+            },
           ],
         );
         if (!canClose || !canAnnotate)
@@ -964,13 +934,15 @@ export function createRecordStore(
             annotationType,
             JSON.stringify(fields),
           ],
+          undefined,
+          settle,
         );
         const [row] = rows;
         if (!row) throw new Error("Missing follow-up result");
         return row.result;
       } catch (error) {
         if (error instanceof AuthorizerUnavailable) throw unavailable(error);
-        return refusal(annotationType, error);
+        return refusal(annotationType, error, action);
       }
     },
     async openAlertFollowUp(
@@ -1028,6 +1000,8 @@ export function createRecordStore(
       target: RecordTarget,
       fields: RecordFields,
       dryRun = false,
+      settle?: Settle,
+      action?: CatalogAction,
     ) =>
       apply(
         principal,
@@ -1038,6 +1012,10 @@ export function createRecordStore(
         target,
         fields,
         dryRun,
+        undefined,
+        false,
+        settle,
+        action,
       ).then(({ id, version }) => ({ id, version })),
 
     /** Writes the audit row and a new version with these fields. */
@@ -1048,10 +1026,23 @@ export function createRecordStore(
       id: string,
       fields: RecordFields,
       dryRun = false,
+      settle?: Settle,
+      action?: CatalogAction,
     ) =>
-      apply(principal, requestId, "edit", type, id, null, fields, dryRun).then(
-        ({ id, version }) => ({ id, version }),
-      ),
+      apply(
+        principal,
+        requestId,
+        "edit",
+        type,
+        id,
+        null,
+        fields,
+        dryRun,
+        undefined,
+        false,
+        settle,
+        action,
+      ).then(({ id, version }) => ({ id, version })),
 
     /** Writes the audit row and a hidden copy of the current version. */
     hideRecord: (
@@ -1060,7 +1051,24 @@ export function createRecordStore(
       type: string,
       id: string,
       dryRun = false,
-    ) => apply(principal, requestId, "hide", type, id, null, null, dryRun),
+      settle?: Settle,
+      action?: CatalogAction,
+    ) =>
+      apply(
+        principal,
+        requestId,
+        "hide",
+        type,
+        id,
+        null,
+        null,
+        dryRun,
+        undefined,
+        false,
+        settle,
+        undefined,
+        action,
+      ),
 
     /** The current, shown version of each record of the type on these keys. */
     async currentByKeys(
@@ -1098,6 +1106,8 @@ export function createRecordStore(
         narrower?: boolean;
         /** Each rule needs one of its narrow keys to hold an allowed value; a total holds none. */
         rowRules?: readonly NarrowRowRule[];
+        /** Leaves out the records an alert opened, as an assistant's read may. */
+        noFollowUps?: boolean;
       } = {},
     ): Promise<(StoredRecord & { matched_count: string })[]> {
       const order = bounds.newest === true ? "desc" : "asc";
@@ -1119,6 +1129,7 @@ export function createRecordStore(
              where r.narrow ? k.key and rule."values" @> jsonb_build_array(r.narrow->k.key)
            )
          )
+         and not ($10::boolean and exists (select from alert_follow_up f where f.record_id=r.id))
          order by r.attach_from ${order},r.created_at ${order},r.id ${order} limit $6`,
         [
           type,
@@ -1130,6 +1141,7 @@ export function createRecordStore(
           bounds.narrow === undefined ? null : JSON.stringify(bounds.narrow),
           JSON.stringify(bounds.rowRules ?? []),
           bounds.narrower === true,
+          bounds.noFollowUps === true,
         ],
       );
       return rows;
@@ -1152,6 +1164,8 @@ export function createRecordStore(
         rules: readonly (NarrowRowRule & { metric?: string })[];
         after?: { at: string; id: string };
         limit: number;
+        /** The metrics whose records an alert opened are left out. */
+        noFollowUps?: readonly string[];
       },
     ): Promise<(StoredRecord & { cursor: string })[]> {
       const { rows } = await pool.query<StoredRecord & { cursor: string }>(
@@ -1173,6 +1187,7 @@ export function createRecordStore(
            )
          )
          and ($8::timestamptz is null or (v.at, r.id) < ($8::timestamptz, $9::uuid))
+         and not (coalesce(r.attach_metric=any($11::text[]),false) and exists (select from alert_follow_up f where f.record_id=r.id))
          order by v.at desc, r.id desc limit $10`,
         [
           type,
@@ -1185,6 +1200,7 @@ export function createRecordStore(
           find.after?.at ?? null,
           find.after?.id ?? null,
           find.limit,
+          [...(find.noFollowUps ?? [])],
         ],
       );
       return rows;

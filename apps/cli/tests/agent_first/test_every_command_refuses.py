@@ -47,15 +47,35 @@ REFUSALS = [
     ("budgets owners total_net_sales_excl_vat", 2, NOT_A_PROJECT),
     ("blocks list --unknown", 2, "usage"),
     ("actions list", 2, NOT_A_PROJECT),
+    ("actions show", 2, "usage"),
+    ("actions options add_note kind", 2, NOT_A_PROJECT),
     ("actions status", 2, "usage"),
+    ("actions continue", 2, "usage"),
+    ("actions sent --limit 0", 2, "usage"),
+    ("actions test create_task", 2, NOT_A_PROJECT),
+    ("actions can refund --role support", 2, NOT_A_PROJECT),
+    ("actions can refund", 2, "usage"),
     ("page export missing", 2, "usage"),
-    ("actions run missing", 2, "usage"),
+    ("actions run missing --hide", 2, "usage"),
     ("alerts test missing", 2, "usage"),
     ("alerts preview", 2, "usage"),
     ("page add overview --title Overview", 2, NOT_A_PROJECT),
     ("page list", 2, NOT_A_PROJECT),
+    ("styles", 2, NOT_A_PROJECT),
+    ("layouts", 2, NOT_A_PROJECT),
+    ("layouts show standard", 2, NOT_A_PROJECT),
+    ("layouts new compact --extends standard", 2, NOT_A_PROJECT),
     ("metric columns", 2, NOT_A_PROJECT),
     ("packages lock", 2, NOT_A_PROJECT),
+    ("connections test crm", 2, NOT_A_PROJECT),
+    ("apps list", 2, NOT_A_PROJECT),
+    ("apps show purchasing", 2, NOT_A_PROJECT),
+    ("apps new purchasing", 2, NOT_A_PROJECT),
+    ("apps feed purchasing", 2, NOT_A_PROJECT),
+    ("apps verify purchasing", 2, NOT_A_PROJECT),
+    ("apps try purchasing", 2, NOT_A_PROJECT),
+    ("apps preview purchasing", 2, NOT_A_PROJECT),
+    ("assistants try purchasing", 2, NOT_A_PROJECT),
     ("python-packages-lock", 2, NOT_A_PROJECT),
     ("upgrade 9.8.7", 2, NOT_A_PROJECT),
     ("dev up", 2, NOT_A_PROJECT),
@@ -89,11 +109,16 @@ REFUSALS = [
     ("domains show people", 2, NOT_A_PROJECT),
     ("domains sync", 2, NOT_A_PROJECT),
     ("access policies sync", 2, NOT_A_PROJECT),
+    ("access policies new refund", 2, NOT_A_PROJECT),
     ("shell ui off", 2, NOT_A_PROJECT),
     ("shell sections off catalog", 2, NOT_A_PROJECT),
     ("shell sections on catalog", 2, NOT_A_PROJECT),
     ("shell links set metric --none", 2, NOT_A_PROJECT),
     ("shell links unset metric", 2, NOT_A_PROJECT),
+    ("shell parts", 2, NOT_A_PROJECT),
+    ("shell preview", 2, NOT_A_PROJECT),
+    ("shell template new tabs", 2, NOT_A_PROJECT),
+    ("shell template copy side", 2, NOT_A_PROJECT),
     ("labels show shopify", 2, NOT_A_PROJECT),
     ("labels apply shopify page:sales", 2, NOT_A_PROJECT),
     ("labels remove shopify page:sales", 2, NOT_A_PROJECT),
@@ -168,7 +193,10 @@ REMOTE_ARGV = {
     "alerts remove": "alerts remove 00000000-0000-4000-8000-000000000001",
     "page export": "page export missing --markdown --out page.md",
     "pages plan": "pages plan missing",
+    "actions show": "actions show add_note",
+    "actions sent": "actions sent",
     "actions status": "actions status 00000000-0000-4000-8000-000000000001",
+    "actions continue": "actions continue 00000000-0000-4000-8000-000000000001",
     "notifications settings": "notifications settings",
     "notifications set": "notifications set --channel inbox",
     "inbox": "inbox",
@@ -220,6 +248,7 @@ REMOTE_ARGV = {
     "access people list": "access people list",
     "access people view": "access people view missing",
     "access people explain": "access people explain first@example.com",
+    "access people actions": "access people actions first@example.com",
     "access people suspend": "access people suspend missing --reason request",
     "access people unsuspend": "access people unsuspend missing",
     "access assignments list": "access assignments list",
@@ -244,8 +273,14 @@ REMOTE_ARGV = {
         "access invitations revoke 12345678-1234-4234-9234-123456789abc --revision 1"
     ),
     "access roles": "access roles",
+    "access actions": "access actions",
+    "assistants show": "assistants show",
+    "assistants can": "assistants can find_order --as first@example.com",
     "access test": "access test --email first@example.com",
     "access password-link": "access password-link first@example.com",
+    "access pauses": "access pauses",
+    "access pause": "access pause app purchasing",
+    "access resume": "access resume connection shop",
     "auth login": "auth login",
     "auth status": "auth status",
     "auth token": "auth token",
@@ -379,6 +414,42 @@ def test_a_refusal_carries_every_field_and_the_exit_code_its_kind_has(
 
 
 PROMPTS = {"input", "getpass", "prompt", "confirm", "edit", "pager", "echo_via_pager"}
+STANDARD_INPUT = {"stdin", "__stdin__"}
+
+
+def asks(tree: ast.AST) -> list[int]:
+    """The lines that ask a person something: a prompt, or a read of this
+    process's standard input. Setting it to None reads nothing, and neither does
+    the pipe to a child process."""
+    modules = {"sys"} | {
+        alias.asname
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "sys" and alias.asname
+    }
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else ""
+            asked = (name or getattr(func, "id", "")) in PROMPTS
+        elif isinstance(node, ast.Attribute):
+            asked = (
+                node.attr in STANDARD_INPUT
+                and isinstance(node.ctx, ast.Load)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in modules
+            )
+        elif isinstance(node, ast.ImportFrom):
+            asked = node.module == "sys" and any(
+                alias.name in STANDARD_INPUT for alias in node.names
+            )
+        else:
+            asked = False
+        if asked:
+            lines.append(node.lineno)
+    return sorted(lines)
 
 
 def test_no_command_asks_a_question() -> None:
@@ -386,16 +457,26 @@ def test_no_command_asks_a_question() -> None:
     for path in SOURCE.rglob("*.py"):
         if "secrets" in path.relative_to(SOURCE).parts[:2] or path.stem == "secrets":
             continue
-        for node in ast.walk(ast.parse(path.read_text())):
-            if isinstance(node, ast.Call):
-                func = node.func
-                name = func.attr if isinstance(func, ast.Attribute) else ""
-                name = name or getattr(func, "id", "")
-                if name in PROMPTS:
-                    asking.append(f"{path.name}:{node.lineno}")
-            elif isinstance(node, ast.Attribute) and node.attr == "stdin":
-                asking.append(f"{path.name}:{node.lineno}")
+        asking += [f"{path.name}:{line}" for line in asks(ast.parse(path.read_text()))]
     assert asking == []
+
+
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        ("import sys\nsys.stdin.read()", [2]),
+        ("import sys as system\nsystem.stdin.readline()", [2]),
+        ("from sys import stdin\nstdin.read()", [1]),
+        ("import sys\nfor line in sys.__stdin__:\n    pass", [2]),
+        ("import sys\nasked = json.load(sys.stdin)", [2]),
+        ("input('ok?')", [1]),
+        ("typer.confirm('ok?')", [1]),
+        ("import sys\nsys.stdin = None", []),
+        ("process.stdin.close()", []),
+    ],
+)
+def test_what_counts_as_asking(source: str, lines: list[int]) -> None:
+    assert asks(ast.parse(source)) == lines
 
 
 def test_page_preview_requires_png_with_an_actionable_field() -> None:

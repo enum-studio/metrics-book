@@ -660,9 +660,8 @@ it("filters load history to failed runs and explains each without a secret value
     "What happened. The load stopped in Returns.",
   );
   expect(failed?.textContent).toContain("What to do.");
-  expect(failed?.querySelector("code")?.textContent).toBe(
-    "mb secrets set <NAME>",
-  );
+  expect(failed?.textContent).toContain("sets a new one");
+  expect(failed?.textContent).not.toContain("mb ");
   expect(
     failed?.querySelector('table[aria-label="Resource steps"]'),
   ).not.toBeNull();
@@ -779,7 +778,7 @@ it("explains a refused sync, its mapping with tags, its deliveries and how it is
     "The latest request failed, so Salesforce did not get this run's rows.",
   );
   expect(notice).toContain("Risk team, the sync's code owner");
-  expect(notice).toContain("mb sync status risk_review");
+  expect(notice).toContain("can see why it was refused");
   expect(
     [...document.querySelectorAll("main .pipeline-stats dt")].map(
       (term) => term.textContent,
@@ -801,7 +800,7 @@ it("explains a refused sync, its mapping with tags, its deliveries and how it is
   const deliveries = text('main section[aria-label="Delivery history"] table');
   expect(deliveries).toContain("Discard preview");
   expect(deliveries).toContain("2,339");
-  expect(deliveries).toContain("mb sync status risk_review");
+  expect(deliveries).toContain("Ask the sync's code owner why");
   const safe = text('section[aria-labelledby="sync-kept-safe"]');
   expect(safe).toContain(
     "Cerbos decides it before any row is read, and the audit log records it.",

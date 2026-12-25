@@ -1,10 +1,11 @@
+import type { ProjectStyles } from "../brand/load.js";
 import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import {
-  action,
   layoutDefinition,
   navigationTeams,
+  offeredAction,
   recordType,
 } from "../access/page-catalog.js";
 import { answer } from "../admin/routes.js";
@@ -62,6 +63,133 @@ const metric = z.object({ metric: z.string(), dataset: z.string() });
 const exportsAnswer = z.array(
   z.enum(["present", "markdown", "pdf", "pptx", "png"]),
 );
+/** A page of the project, or the core's own Goals screen. */
+const shellPage = z.object({
+  app: z.literal("goals").optional(),
+  path: z.string(),
+  title: z.string(),
+  kind: z.enum(["dashboard", "guide"]),
+  /** The sub pages the person may view, in tab order. */
+  subpages: z.array(
+    z.object({ path: z.string(), title: z.string(), tab: z.string() }),
+  ),
+  /** Computed by mb build for a guide; left out when the catalog has none. */
+  reading_minutes: z.number().optional(),
+  badge: metric.nullable(),
+  icon: z.string().nullable(),
+});
+const appPath = z.string();
+const appLink = z.object({ app: z.string(), opens: z.string() });
+/** Who paused it, by display name alone, and since when. Never an address or the reason. */
+const shellPaused = z.object({ by: z.string(), at: z.string() }).optional();
+/** Where shell.yml places a screen of an app this person may open, at /apps/<app><path>. */
+const shellAppScreen = z.object({
+  /** An app's name in `apps`. */
+  app: z.string(),
+  /** Null for the first of the app's screens the person holds. */
+  screen: z.string().nullable(),
+  label: z.string(),
+  icon: z.string().nullable(),
+  path: appPath,
+  /** Only while the app is paused: it gives nobody a token. */
+  paused: shellPaused,
+});
+/** An app with its own backend that this person may open, and what the shell lets it ask for. */
+const shellProjectApp = z.object({
+  name: z.string(),
+  label: z.string(),
+  /** Where the app runs in this deployment, the one origin its frame may have. */
+  origin: z.string(),
+  /** Changes with the app's file and with what this person holds in it: the frame is then loaded again. */
+  version: z.string(),
+  /** The screens whose permission the person holds. */
+  screens: z.array(
+    z.object({
+      name: z.string(),
+      label: z.string(),
+      icon: z.string().nullable(),
+      path: appPath,
+    }),
+  ),
+  /** The permissions the person holds, by name. */
+  permissions: z.array(z.string()),
+  /** On an open demo: the reader is a visitor, who opens it as a guest. */
+  guest: z.literal(true).optional(),
+  /** Only while a person has paused it: it gives nobody a token. */
+  paused: shellPaused,
+  /** The reads of the app's file whose permission the person holds, by name. */
+  reads: z.array(z.string()),
+  /** Every permission of the app, by name, in words. */
+  labels: z.record(z.string(), z.string()),
+  /**
+   * The actions the app's file lists that this person may run now, in the file's
+   * order. `to` is the label of the app one is sent to.
+   */
+  actions: z.array(
+    z.object({
+      name: z.string(),
+      label: z.string(),
+      /** Present where it starts from no object, so it takes no key. */
+      starts_from: z.literal("nothing").optional(),
+      to: z.string().optional(),
+    }),
+  ),
+  /** The record types and addresses the app's file lists, and those of its pages this person may open. */
+  records: z.array(z.string()),
+  pages: z.array(z.string()),
+  /** Other apps' entries under `opens` that the app's file lists under `links`. */
+  app_links: z.array(appLink).optional(),
+  opens: z.record(
+    z.string(),
+    z.object({
+      path: appPath,
+      permission: z.string(),
+      entity: z.string().optional(),
+      unmask: z.array(z.string()).optional(),
+    }),
+  ),
+});
+/** A front screen of the project's own: a page, or a screen of an app at /apps/<app><path>. */
+const frontScreen = z.union([
+  z.object({ page: z.string() }),
+  z.object({
+    app: z.string(),
+    screen: z.string(),
+    path: appPath,
+    label: z.string(),
+  }),
+]);
+const shellPartsAnswer = z.object({
+  nav: z
+    .object({
+      /** side or none, or the project's own script, shell/<name>.js. */
+      template: z.union([
+        z.enum(["side", "none"]),
+        z.string().regex(/^shell\/[a-z][a-z0-9_]*\.js$/u),
+      ]),
+      /** Where the host stands an own script. Only with one, as are size and code. */
+      place: z.enum(["side", "top"]).optional(),
+      /** The width of a side script or the height of a top one, in px. */
+      size: z.number().int().optional(),
+      /** The script's text, to run in the frame GET /nav-frame answers, and its SHA-256. */
+      code: z.object({ text: z.string(), sha256: z.string() }).optional(),
+      /** Buttons and lists the navigation leaves out; mb help parts nav lists them. */
+      hide: z.array(z.string()),
+      /** The order of its lists. */
+      order: z.array(z.string()),
+    })
+    .optional(),
+  /** Only the screens this person may open: a section left out shows ours. */
+  screens: z
+    .object({
+      home: frontScreen.optional(),
+      catalog: frontScreen.optional(),
+      goals: frontScreen.optional(),
+      questions: frontScreen.optional(),
+      reports: frontScreen.optional(),
+    })
+    .optional(),
+});
 const shellAnswer = z.object({
   days: dataDays,
   /** What a person reads for a stored value of a text dimension. Left out when nothing is named. */
@@ -72,22 +200,11 @@ const shellAnswer = z.object({
       teams: navigationTeams.optional(),
       /** True on the one group that is the Metrics Book; its pages are the guides, the first the start guide. */
       book: z.literal(true).optional(),
-      pages: z.array(
-        z.object({
-          app: z.literal("goals").optional(),
-          path: z.string(),
-          title: z.string(),
-          kind: z.enum(["dashboard", "guide"]),
-          /** The sub pages the person may view, in tab order. */
-          subpages: z.array(
-            z.object({ path: z.string(), title: z.string(), tab: z.string() }),
-          ),
-          /** Computed by mb build for a guide; left out when the catalog has none. */
-          reading_minutes: z.number().optional(),
-          badge: metric.nullable(),
-          icon: z.string().nullable(),
-        }),
-      ),
+      pages: z
+        .array(z.union([shellPage, shellAppScreen]))
+        .describe(
+          "The pages, and only for a person's own browser session the screens of the project's apps they may open, which alone have a `screen`: app is a name in `apps`, and the screen is at /apps/<app><path>.",
+        ),
     }),
   ),
   filters: z.array(
@@ -187,6 +304,20 @@ const shellAnswer = z.object({
    * template a link points to when our screen is off, or null for no link.
    */
   ui: uiSchema,
+  /** Left out when the person can open none, and for every caller but a person's own browser session. */
+  apps: z.array(shellProjectApp).optional(),
+  /** shell.yml `parts`. Left out when the project chose nothing this person may have. */
+  parts: shellPartsAnswer.optional(),
+  /**
+   * The project's stylesheet for its pages, the same for every principal: the
+   * classes a page's answer names, each written `own-<class>` in the file. The
+   * url changes with the file. Left out when the project has none.
+   */
+  styles: z.object({ url: z.string(), digest: z.string() }).optional(),
+  /** The person has a list of sends: they may run an action that sends to a service, have sent something, or may read everyone's. */
+  sends: z.literal(true).optional(),
+  /** The project has an action that sends and the person may read everyone's sends. */
+  sends_everyone: z.literal(true).optional(),
 });
 /** How long a browser tab may show an answer again, and what ends it. */
 const cacheAnswer = z.object({
@@ -201,6 +332,93 @@ const cacheAnswer = z.object({
 const pageAnswer = z.object({
   days: dataDays,
   reference_date: z.iso.date().optional(),
+  /**
+   * The parts of apps the page's tables take live columns from, and its tiles
+   * live figures (their `live` names each as app.part), for a person's own signed-in browser
+   * session and an app they may open and hold the part's permission in. The
+   * browser asks `url` with a token for that part alone (create_app_token).
+   */
+  live_parts: z
+    .record(
+      z.string(),
+      z.object({
+        app: z.string(),
+        part: z.string(),
+        label: z.string(),
+        origin: z.string(),
+        url: z.string(),
+        contract: z.string(),
+        /**
+         * The dimension whose keys are sent: a table's `rows`, or the entity
+         * of a tile's page. Absent for one figure, asked with the key "".
+         */
+        by: z.string().optional(),
+        /** Only the columns a block of this page asks for. */
+        columns: z.record(
+          z.string(),
+          z.object({
+            type: z.enum([
+              "text",
+              "integer",
+              "decimal",
+              "bool",
+              "date",
+              "timestamp",
+            ]),
+            label: z.string(),
+            unit: z.string().optional(),
+          }),
+        ),
+      }),
+    )
+    .optional(),
+  /**
+   * The views the page's `app` blocks frame (a block's `view` names each as
+   * app.view), for a person's own signed-in browser session and an app they
+   * may open and hold the view's permission in. The frame is at origin + path,
+   * with a token for that view alone (create_app_token, part = view).
+   */
+  live_views: z
+    .record(
+      z.string(),
+      z.object({
+        app: z.string(),
+        view: z.string(),
+        label: z.string(),
+        origin: z.string(),
+        path: z.string(),
+        contract: z.string(),
+        /** The dimension whose open entity replaces {key} in path. */
+        entity: z.string().optional(),
+        /** `period` and dimension filters of the page, sent in the address. */
+        takes: z.array(z.string()).optional(),
+        permission: z.string(),
+        permission_label: z.string(),
+        /** The app's listed pages this person may open. */
+        links: z.array(z.string()).optional(),
+        /** Other apps' entries the view's page may open (D12). */
+        app_links: z.array(appLink).optional(),
+      }),
+    )
+    .optional(),
+  /**
+   * The apps with a live column, figure or view on the page that this reader is
+   * not given: a column or figure whose `from` is not in live_parts is not drawn, and a view
+   * that is not in live_views is left out.
+   */
+  live_left_out: z
+    .array(z.object({ app: z.string(), label: z.string() }))
+    .optional(),
+  /**
+   * The `app.part` and `app.view` left out because what names them is tagged
+   * and may not leave for the app, for this reader.
+   */
+  live_tagged: z.array(z.string()).optional(),
+  /**
+   * The `app.part` and `app.view` left out because the api could not check what
+   * names them. Reading the page again asks again.
+   */
+  live_unchecked: z.array(z.string()).optional(),
   /** When the inputs of the page's metrics the viewer may see last loaded; `behind` after 36 hours. */
   data_freshness: pageDataFreshness.optional(),
   metric_descriptors: z
@@ -229,7 +447,13 @@ const pageAnswer = z.object({
       items: z.record(z.string(), drawnMetric),
     })
     .optional(),
-  actions: z.array(action).optional(),
+  actions: z.array(offeredAction).optional(),
+  /**
+   * The names in `actions` that the page's file lists as its own, in its order:
+   * those the person may run, each starting from nothing. Left out when there are
+   * none, and in a print and a preview.
+   */
+  page_actions: z.array(z.string()).optional(),
   record_types: z
     .array(
       z.object(recordType.shape).pick({
@@ -276,14 +500,20 @@ const pageAnswer = z.object({
   /** The page's labels (labels.yml): they organize, never decide access. */
   labels: z.array(z.string()).optional(),
   kind: z.enum(["dashboard", "guide"]),
-  /** `fill`: the page's one `custom` block fills the window, and its `height` counts only in an export. Left out on a page of sections. */
-  layout: z.literal("fill").optional(),
+  /**
+   * The page's layout by name: `fill` (the page's one block fills the window,
+   * and its `height` counts only in an export) or a file of the project's
+   * `layouts/`. Left out for `standard`.
+   */
+  layout: z.string().optional(),
+  /** The page's own `class`, from its file, for the project's stylesheet. */
+  class: z.array(z.string()).optional(),
   /**
    * The page's layout resolved into its desktop, tablet and phone widths:
    * the rows above the body, where the body scrolls, what stands below it
    * and each part's options. The web app draws the arrangement of the
    * window's width; an export, Present and a preview take the desktop's.
-   * These keys do nothing yet: top.groups, top.views and top.freshness.
+   * Some keys do nothing yet: body.top_band.
    */
   layout_definition: layoutDefinition,
   /** Computed by mb build for a guide. */
@@ -361,6 +591,11 @@ const pageAnswer = z.object({
       title: z.string().optional(),
       /** What the section's (?) says. A block's own is `hint` among its inputs. */
       hint: z.string().optional(),
+      class: z.array(z.string()).optional(),
+      /** The column of the layout the section stands in; left out, the first. */
+      in: z.string().optional(),
+      /** How many KPI tiles stand in one row here, in place of the layout's. */
+      tiles: z.object({ per_row: z.number() }).optional(),
       blocks: z.array(z.record(z.string(), z.json())),
     }),
   ),
@@ -385,6 +620,7 @@ export function pageRoutes(
   read: PageRead | undefined,
   logger: Logger,
   opened?: OpenedPages,
+  styles: ProjectStyles | null = null,
 ) {
   const routes = new Hono<RestEnv>();
   const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
@@ -398,11 +634,10 @@ export function pageRoutes(
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
-        c.json(
-          await pages.getShell(c.get("principal"), c.get("requestId"), {
-            home: true,
-          }),
-        ),
+        c.json({
+          ...(await pages.getWebShell(c.get("principal"), c.get("requestId"))),
+          ...(styles !== null && { styles }),
+        }),
       ),
   );
   routes.get(

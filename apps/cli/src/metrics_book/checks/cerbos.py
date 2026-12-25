@@ -50,6 +50,7 @@ from metrics_book.output.codes import ALERTS_CHANNEL_CLOSED
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.notification_operations import has_notifications
+from metrics_book.project.policy_reads import SUITE_SUFFIXES
 from metrics_book.project.slack_channels import (
     PREFIX,
     an_alert_names_a_channel,
@@ -65,8 +66,7 @@ ACCESS_FOLDER = "access"
 # suites beside them (`--tests` is deprecated in 0.57.0).
 MOUNTED = ("policies", "tests")
 # Cerbos compiles any file there that is not a suite or in testdata/ as a
-# policy; a suite is named exactly so, in lower case.
-SUITE_SUFFIXES = ("_test.yaml", "_test.yml", "_test.json")
+# policy, a subfolder such as policies/actions/ included (SUITE_SUFFIXES).
 SUITE_OPTIONS = frozenset({"now"})
 # The core's own suite for alerts that name a Slack channel, beside the project's.
 CHANNEL_SUITE = "core_alert_channels_test.yaml"
@@ -139,20 +139,9 @@ def compile_access(project: Path) -> str | None:
         refused = refused or _suite_refusal(access / "tests")
         if refused:
             return refused
-        image = base_images(project / COMPOSE_FILE)["cerbos"]
-    except (DevError, UnreadableError) as error:
+        image = cerbos_image(project)
+    except UnreadableError as error:
         return str(error)
-    if DIGEST not in image:
-        return (
-            f"{project / COMPOSE_FILE}: x-base-images.cerbos is {image}, which names "
-            f"no digest; pin it as <image>:<tag>{DIGEST}<digest>"
-        )
-    binary = installed_binary("cerbos")
-    if binary is None and shutil.which("docker") is None:
-        return (
-            f"docker is not installed; no installed cerbos matches {image}; "
-            "install Docker"
-        )
     # Core-required cases run through Cerbos itself, so mb check never implements CEL.
     with tempfile.TemporaryDirectory(prefix="mb-cerbos-") as work:
         for folder in folders:
@@ -168,42 +157,11 @@ def compile_access(project: Path) -> str | None:
         channels, channel_alerts = channel_policy_suite(project)
         if channel_alerts:
             (Path(work) / "tests" / CHANNEL_SUITE).write_text(yaml.safe_dump(channels))
-        if binary:
-            command = [
-                binary,
-                "compile",
-                "--no-color",
-                "--strict-evaluation",
-                "--test-output=json",
-                work,
-            ]
-        else:
-            command = [
-                *("docker", "run", "--rm", "--pull", "never", "--network", "none"),
-                *("--pids-limit", "512", "--init"),
-                *("--user", f"{os.getuid()}:{os.getgid()}"),
-                *("--read-only", "--cap-drop", "ALL"),
-                *("--security-opt", "no-new-privileges:true"),
-                *(_mount(Path(work) / folder.name) for folder in folders),
-                *(image, "compile", "--no-color", "--strict-evaluation"),
-                *("--test-output=json", "/access"),
-            ]
-        completed = subprocess.run(
-            command,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        completed = compile_folder(image, Path(work))
     code = completed.returncode
     said = (completed.stdout + completed.stderr).strip()
     if code == DOCKER_FAILED:
-        if "No such image" in said:
-            return (
-                "the cerbos image is not pulled, and mb check runs without a "
-                f"network; run: docker pull {image}"
-            )
-        return f"no installed cerbos matches {image}; docker could not run it ({said})"
+        return docker_refusal(image, said)
     if code == COMPILE_FAILED:
         return f"{access}: the policies do not compile (cerbos exit {code})\n{said}"
     if code not in (0, TESTS_FAILED):
@@ -237,6 +195,88 @@ def compile_access(project: Path) -> str | None:
             "mb init writes the default one, default_roles_test.yaml"
         )
     return None
+
+
+def cerbos_image(project: Path) -> str:
+    """The Cerbos the project pins, where this machine can run it. Raises
+    UnreadableError with the reason where it cannot."""
+    compose = project / COMPOSE_FILE
+    try:
+        image = base_images(compose)["cerbos"]
+    except DevError as error:
+        raise UnreadableError(str(error)) from error
+    if DIGEST not in image:
+        raise UnreadableError(
+            f"{compose}: x-base-images.cerbos is {image}, which names "
+            f"no digest; pin it as <image>:<tag>{DIGEST}<digest>"
+        )
+    if installed_binary("cerbos") is None and shutil.which("docker") is None:
+        raise UnreadableError(
+            f"docker is not installed; no installed cerbos matches {image}; "
+            "install Docker"
+        )
+    return image
+
+
+def shipped_image_refusal(project: Path) -> str | None:
+    """Why the Cerbos of compose.yml is not the one mb writes there, or None. mb check
+    holds the whole file to that; this is for a command that only runs the image."""
+    compose = project / COMPOSE_FILE
+    if compose.is_symlink():
+        return f"{compose} is a symlink; mb reads only what the project holds"
+    try:
+        pinned = base_images(compose)["cerbos"]
+        written = yaml.safe_load(project_compose("project"))["x-base-images"]["cerbos"]
+    except DevError as error:
+        return str(error)
+    if pinned == written:
+        return None
+    return (
+        f"{compose}: x-base-images.cerbos is {pinned}, and mb writes {written}; "
+        "mb check prints the command that writes the file again"
+    )
+
+
+def compile_folder(image: str, work: Path) -> subprocess.CompletedProcess[str]:
+    """Compile work's policies/ and run the suites in its tests/, strictly, in the
+    pinned Cerbos: the installed one, or Docker without a network."""
+    if binary := installed_binary("cerbos"):
+        command = [
+            binary,
+            "compile",
+            "--no-color",
+            "--strict-evaluation",
+            "--test-output=json",
+            str(work),
+        ]
+    else:
+        command = [
+            *("docker", "run", "--rm", "--pull", "never", "--network", "none"),
+            *("--pids-limit", "512", "--init"),
+            *("--user", f"{os.getuid()}:{os.getgid()}"),
+            *("--read-only", "--cap-drop", "ALL"),
+            *("--security-opt", "no-new-privileges:true"),
+            *(_mount(work / name) for name in MOUNTED),
+            *(image, "compile", "--no-color", "--strict-evaluation"),
+            *("--test-output=json", "/access"),
+        ]
+    return subprocess.run(
+        command,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def docker_refusal(image: str, said: str) -> str:
+    """Why docker did not start the pinned Cerbos."""
+    if "No such image" in said:
+        return (
+            "the cerbos image is not pulled, and mb check runs without a "
+            f"network; run: docker pull {image}"
+        )
+    return f"no installed cerbos matches {image}; docker could not run it ({said})"
 
 
 def follow_up_policy_suite(
@@ -321,7 +361,7 @@ def follow_up_policy_refusals(
 ) -> list[str]:
     results = [
         (case["name"], action["details"]["result"])
-        for suite, case, _, _, action in _actions(report)
+        for suite, case, _, _, action in report_actions(report)
         if str(suite.get("file", "")).endswith("core_alert_follow_ups_test.yaml")
     ]
     allowed = [
@@ -453,7 +493,7 @@ def channel_policy_refusals(
     """One refusal for each alert and channel the policy kept from it."""
     refused = dict.fromkeys(
         (case["name"], principal["name"])
-        for suite, case, principal, _, action in _actions(report)
+        for suite, case, principal, _, action in report_actions(report)
         if str(suite.get("file", "")).endswith(CHANNEL_SUITE)
         and action["details"]["result"] != PASSED
     )
@@ -739,7 +779,7 @@ def _suite_refusal(tests: Path) -> str | None:
     return None
 
 
-def _actions(report: dict[str, Any]) -> Iterator[tuple[dict[str, Any], ...]]:
+def report_actions(report: dict[str, Any]) -> Iterator[tuple[dict[str, Any], ...]]:
     """(suite, case, principal, resource, action) for each action Cerbos tested."""
     for suite in report["suites"]:
         for case in suite.get("testCases", []):
@@ -755,7 +795,7 @@ def _failures(report: dict[str, Any]) -> list[str]:
     return lines + [
         f"{suite['file']}: {case['name']}: {principal['name']} on "
         f"{resource['name']}, {action['name']}: {_outcome(action)}"
-        for suite, case, principal, resource, action in _actions(report)
+        for suite, case, principal, resource, action in report_actions(report)
         if action["details"]["result"] not in (PASSED, SKIPPED)
     ]
 
@@ -769,7 +809,7 @@ def _skipped(report: dict[str, Any]) -> list[str]:
     ]
     cases = dict.fromkeys(
         f"{suite['file']}: {case['name']}: skipped"
-        for suite, case, _, _, action in _actions(report)
+        for suite, case, _, _, action in report_actions(report)
         if action["details"]["result"] == SKIPPED
     )
     return suites + list(cases)

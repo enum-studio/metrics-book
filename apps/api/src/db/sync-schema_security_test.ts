@@ -1076,6 +1076,27 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "0156_grant_ends",
           "0157_ask_limits",
           "0158_installation",
+          "0159_action_sends",
+          "0160_action_release",
+          "0161_assigned_numbers",
+          "0162_action_totals",
+          "0163_action_units",
+          "0164_action_sent",
+          "0165_app_work",
+          "0166_paused",
+          "0167_utc_zone",
+          "0168_sensitive_permissions",
+          "0169_action_send_row",
+          "0170_action_send_not_in_data",
+          "0171_action_send_steps",
+          "0172_action_send_waits",
+          "0173_app_visit",
+          "0174_action_send_continue",
+          "0175_guest_visit",
+          "0176_guest_sends",
+          "0177_list_fields",
+          "0178_assistant_choice",
+          "0179_assistant_request",
         ]);
         const migrationHashes = await Promise.all(
           allEntries.map(async ({ tag }) => ({
@@ -1195,6 +1216,233 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           ).rows[0]?.inserts;
         expect(await intentInserts()).toBe(false);
         const afterDown: Record<string, () => Promise<void>> = {
+          "0179_assistant_request": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.assistant_request') as relation,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and proname like 'assistant\\_request\\_%') as functions,
+                  (select count(*)::int from pg_trigger where tgname='assistant_request_gone') as triggers,
+                  (select count(*)::int from pg_attribute where attrelid='public.action_send'::regclass
+                    and attname='asked_via' and not attisdropped) as columns`,
+            );
+            expect(rows).toEqual([
+              { relation: null, functions: 0, triggers: 0, columns: 0 },
+            ]);
+          },
+          "0178_assistant_choice": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.assistant_choice') as relation,
+                  (select count(*)::int from oauth_client where 'apps:use'=any(scopes)) as clients`,
+            );
+            expect(rows).toEqual([{ relation: null, clients: 0 }]);
+          },
+          "0177_list_fields": async () => {
+            const { rows } = await upgrade.query(
+              `select prosrc like '%''list''%' as lists from pg_proc
+                  where oid='public.declared_fields_problem(text,jsonb,jsonb)'::regprocedure`,
+            );
+            expect(rows).toEqual([{ lists: false }]);
+          },
+          "0176_guest_sends": async () => {
+            const { rows } = await upgrade.query(
+              `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and (proname in ('action_send_enqueue_guest','action_send_takes_guests')
+                      or proname in ('action_send_held','action_send_enqueue') and prosrc like '%anonymous%'
+                      or proname='prune_anonymous_history' and prosrc like '%action_send%')) as functions,
+                  (select count(*)::int from information_schema.columns where table_schema='public'
+                    and column_name in ('guest_address','guest_actions')) as columns,
+                  to_regclass('public.action_send_guest_idx') as index,
+                  (select pg_get_constraintdef(oid) like '%anonymous%' from pg_constraint
+                    where conname='action_send_requester_check') as guests`,
+            );
+            expect(rows).toEqual([
+              { functions: 0, columns: 0, index: null, guests: false },
+            ]);
+          },
+          "0175_guest_visit": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.audit_event_guest_visit_uidx') as index,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and proname='app_visit_record_guest') as functions`,
+            );
+            expect(rows).toEqual([{ index: null, functions: 0 }]);
+          },
+          "0174_action_send_continue": async () => {
+            const { rows } = await upgrade.query(
+              `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and (starts_with(proname,'action_send_continue') or proname in ('action_send_goes_on','action_send_finish_kept','action_total_carried')
+                      or prosrc like '%continue%' and prosrc like '%action_send%')) as functions,
+                  (select array_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text) from pg_proc p where p.pronamespace='public'::regnamespace
+                    and p.proname in ('action_send_take','action_send_next')) as taking,
+                  (select count(*)::int from information_schema.columns where table_schema='public' and table_name='action_send'
+                    and column_name in ('continues','chain_id','continued','continue_until')) as columns,
+                  (select count(*)::int from pg_class where relname in ('action_send_continues_idx','action_send_continue_until_idx')) as indexes`,
+            );
+            expect(rows).toEqual([
+              {
+                functions: 0,
+                taking: [
+                  "action_send_next()",
+                  "action_send_take(uuid,text,text,text,text)",
+                ],
+                columns: 0,
+                indexes: 0,
+              },
+            ]);
+          },
+          "0173_app_visit": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.app_visit') as relation,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and prosrc like '%app_visit%') as functions`,
+            );
+            expect(rows).toEqual([{ relation: null, functions: 0 }]);
+          },
+          "0172_action_send_waits": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.action_send_wait') as relation,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and (proname in ('action_send_wait','action_send_wake','action_send_wait_drop','action_send_release_changed')
+                      or prosrc ~ 'waits_until|paused_name|s[.]wrote|s[.]waits')) as functions,
+                  (select count(*)::int from pg_trigger where tgname='action_send_wait_drop') as triggers,
+                  (select count(*)::int from information_schema.columns where table_schema='public' and table_name='action_send'
+                    and column_name in ('waits','wakes_at','waits_until','woken_at','wrote','paused_name')) as columns,
+                  (select pg_get_constraintdef(oid) not like '%waiting%' from pg_constraint where conname='action_send_state_check') as states`,
+            );
+            expect(rows).toEqual([
+              {
+                relation: null,
+                functions: 0,
+                triggers: 0,
+                columns: 0,
+                states: true,
+              },
+            ]);
+          },
+          "0171_action_send_steps": async () => {
+            const { rows } = await upgrade.query(
+              `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and starts_with(proname,'action_send_step')) as functions,
+                  (select count(*)::int from information_schema.columns where table_schema='public'
+                    and table_name='action_send' and starts_with(column_name,'step_')) as columns,
+                  (select count(*)::int from pg_constraint where conname='action_send_steps_check') as checks`,
+            );
+            expect(rows).toEqual([{ functions: 0, columns: 0, checks: 0 }]);
+          },
+          "0170_action_send_not_in_data": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regprocedure('public.action_send_row_not_in_data(uuid)') as marks,
+                  (select count(*)::int from information_schema.columns where table_schema='public'
+                    and table_name='action_send' and column_name='row_not_in_data') as columns`,
+            );
+            expect(rows).toEqual([{ marks: null, columns: 0 }]);
+          },
+          "0169_action_send_row": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.action_send_row') as relation,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and starts_with(proname,'action_send_row')) as functions,
+                  (select count(*)::int from pg_trigger where tgname='action_send_row_drop') as triggers,
+                  (select count(*)::int from information_schema.columns where table_schema='public'
+                    and table_name='action_send' and column_name='row_digest') as columns`,
+            );
+            expect(rows).toEqual([
+              { relation: null, functions: 0, triggers: 0, columns: 0 },
+            ]);
+          },
+          "0168_sensitive_permissions": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.sensitive_role') as roles,to_regclass('public.sensitive_holder') as holders,
+                  (select array_agg(proname::text order by proname) from pg_proc where pronamespace='public'::regnamespace
+                    and (starts_with(proname,'access_apply') or starts_with(proname,'access_change_') or proname in ('access_other_admins','access_standing','access_suspended_admins','access_admin_suspended_since')
+                      or prosrc like '%sensitive%')) as functions,
+                  has_function_privilege('api_rw','public.access_apply(text,text,text,text,uuid,jsonb)','EXECUTE') as applies,
+                  (select count(*)::int from pg_trigger where starts_with(tgname,'access_sensitive')) as triggers,
+                  has_column_privilege('access_owner','public.notification','kind','INSERT') as tells,
+                  has_any_column_privilege('access_owner','public.audit_event','SELECT') as reads,
+                  has_function_privilege('migrator','public.access_person(text,text,boolean,boolean,text[],boolean,boolean)','EXECUTE') as asks,
+                  (select count(*)::int from pg_constraint where conname in ('notification_kind','notification_link')
+                    and pg_get_constraintdef(oid) like '%''access''%') as checks`,
+            );
+            expect(rows).toEqual([
+              {
+                roles: null,
+                holders: null,
+                functions: ["access_apply"],
+                applies: true,
+                triggers: 0,
+                tells: false,
+                reads: false,
+                asks: false,
+                checks: 0,
+              },
+            ]);
+          },
+          "0166_paused": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.paused') as relation,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and (proname in ('access_pause','action_send_pause','action_send_waiting') or prosrc like '%public.paused%')) as functions,
+                  (select count(*)::int from pg_constraint where conname='action_send_reason_check'
+                    and pg_get_constraintdef(oid) like '%paused%') as checks`,
+            );
+            expect(rows).toEqual([{ relation: null, functions: 0, checks: 0 }]);
+          },
+          "0165_app_work": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.app_work') as relation,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and (starts_with(proname,'app_work_') or prosrc like '%app_work%')) as functions,
+                  (select count(*)::int from information_schema.columns where table_schema='public'
+                    and table_name='notification' and starts_with(column_name,'work_')) as columns,
+                  (select count(*)::int from pg_constraint where pg_get_constraintdef(oid) like '%app_work%'
+                    or conname='notification_kind' and pg_get_constraintdef(oid) like '%work%') as checks`,
+            );
+            expect(rows).toEqual([
+              { relation: null, functions: 0, columns: 0, checks: 0 },
+            ]);
+          },
+          "0164_action_sent": async () => {
+            const { rows } = await upgrade.query(
+              `select (select count(*)::int from information_schema.columns where table_schema='public'
+                    and table_name='action_send' and column_name='effect') as columns,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and proname=any(array['action_send_ended','action_send_keep_effect','action_send_list'])) as functions`,
+            );
+            expect(rows).toEqual([{ columns: 0, functions: 0 }]);
+          },
+          "0163_action_units": async () => {
+            const { rows } = await upgrade.query(
+              `select (select count(*)::int from information_schema.columns where table_schema='public'
+                    and table_name='action_send' and column_name='decided_units') as columns,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and proname='action_send_enqueue' and pronargs=25) as enqueues`,
+            );
+            expect(rows).toEqual([{ columns: 0, enqueues: 0 }]);
+          },
+          "0162_action_totals": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.action_total') as relation,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and starts_with(proname,'action_total_')) as functions`,
+            );
+            expect(rows).toEqual([{ relation: null, functions: 0 }]);
+          },
+          "0161_assigned_numbers": async () => {
+            const { rows } = await upgrade.query(
+              `select access_valid_attributes('{"limit":1000}') as number, access_valid_attributes('{"markets":["DK"]}') as list`,
+            );
+            expect(rows).toEqual([{ number: false, list: true }]);
+          },
+          "0160_action_release": async () => {
+            const { rows } = await upgrade.query(
+              `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and (starts_with(proname,'action_send_release') or proname in ('action_send_next','action_send_held'))) as releases,
+                  (select count(*)::int from information_schema.columns where table_schema='public' and table_name='action_send'
+                    and column_name=any(array['needs_release','release_wanted_at','released_until','requested_attributes'])) as columns`,
+            );
+            expect(rows).toEqual([{ releases: 0, columns: 0 }]);
+          },
           "0107_record_budget_splits": async () => {
             const { rows } = await upgrade.query<{ column_name: string }>(
               "select column_name from information_schema.columns where table_schema='public' and table_name='record_published' order by ordinal_position",
@@ -1400,6 +1648,25 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
         }
         // Every check above ran, in down order: a skipped down file fails here.
         expect(ran).toEqual([
+          "0179_assistant_request",
+          "0178_assistant_choice",
+          "0177_list_fields",
+          "0176_guest_sends",
+          "0175_guest_visit",
+          "0174_action_send_continue",
+          "0173_app_visit",
+          "0172_action_send_waits",
+          "0171_action_send_steps",
+          "0170_action_send_not_in_data",
+          "0169_action_send_row",
+          "0168_sensitive_permissions",
+          "0166_paused",
+          "0165_app_work",
+          "0164_action_sent",
+          "0163_action_units",
+          "0162_action_totals",
+          "0161_assigned_numbers",
+          "0160_action_release",
           "0107_record_budget_splits",
           "0106_quality_score",
           "0105_questions_docs",

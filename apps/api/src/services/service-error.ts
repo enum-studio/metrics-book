@@ -1,4 +1,5 @@
 import type { EngineDetail } from "../semantic/engine-errors.js";
+import type { ShownRow } from "./action-row-shown.js";
 import {
   isNotFoundCode,
   NOT_FOUND_REFUSALS,
@@ -19,7 +20,12 @@ export type RefusalDetail = {
   suggestion?: string;
   /** The query engine's own error, redacted (semantic/engine-errors.ts). */
   detail?: EngineDetail;
+  /** A press's row: its name and the values it would send, for who has to confirm them. */
+  row?: ShownRow;
+  /** The columns the refusal is about, with what the catalog calls each. */
+  columns?: RefusedColumn[];
 };
+export type RefusedColumn = { name: string; label?: string };
 
 /** True only while notFound builds its error: the one way to make a not-found refusal. */
 let buildingNotFound = false;
@@ -36,9 +42,11 @@ export class ServiceError extends Error {
   readonly rule: string | null;
   readonly suggestion: string | null;
   readonly detail: EngineDetail | undefined;
+  readonly row: ShownRow | undefined;
+  readonly columns: readonly RefusedColumn[] | undefined;
 
   constructor(
-    readonly status: 400 | 403 | 404 | 409 | 429 | 501 | 502 | 503,
+    readonly status: 400 | 403 | 404 | 409 | 429 | 500 | 501 | 502 | 503,
     /** A code from codes.ts. */
     readonly code: ServiceCode,
     message: string,
@@ -58,6 +66,8 @@ export class ServiceError extends Error {
     this.rule = options.rule ?? null;
     this.suggestion = options.suggestion ?? null;
     this.detail = options.detail;
+    this.row = options.row;
+    this.columns = options.columns;
   }
 }
 

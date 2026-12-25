@@ -24,9 +24,22 @@ Client menus change; the server URL and OAuth contract are the same for all of t
 1. Open the connection in your client and follow its sign-in link.
 2. Sign in through your organisation's provider.
 3. Check the consent screen's person, client name, redirect host and scopes. Press Allow only for the connection you intended.
-4. Ask the agent to search for a business term, inspect its metric and dataset, then query it.
+4. Under "Your apps", say what it may do in each app: Off, Look, or Look and ask. Every app is Off until you switch it on. An app is listed when your project offers assistants something in it that your roles allow, and your client asked for `apps:use`.
+5. Ask the agent to search for a business term, inspect its metric and dataset, then query it.
 
 Registration alone grants nothing. Access tokens last one hour and are bound to this connector. A REST API token cannot be reused here.
+
+## What it may do in your apps
+
+**Look** lets it read what you can see in an app. **Look and ask** also lets it prepare changes, which wait for you to approve. Change it at any time under Settings, "My connected apps". It counts from the assistant's next call. Only you can change it, in your own browser: no assistant can raise its own level. Disconnecting ends the choices too, so an assistant you connect again starts from Off.
+
+A change it asks for waits for you under [Alerts](app:/alerts), and the assistant gives you a link to it. The page says what will change, shows the thing itself as it is now, and has what the assistant wrote apart from the rest. For a note or a target it names which one, with the old text under the new, and it says when something would be deleted. **Approve** does exactly what the page shows. If something changed after the assistant asked, the page says what, and nothing happens until you answer the new page. **Decline** ends it. Each waits for a day, and at most 20 wait at once. Disconnecting the assistant ends what it asked for: connected again, it has to ask again.
+
+Some entries are services outside your company, such as a shop or a shipping company. Where Look sends such a service what the assistant types, a line under its name says so: "Look also sends what the assistant types to The shop." An assistant could put a number it read here into what it types, so switch such a service on only if you are fine with that.
+
+If the page says that approving did not work, read what it says about the connection. "Nothing was approved" means that everything is as it was, except that an app you set lower may already be lower. "The assistant is not connected" means that you connect it again, also if it was connected before. If it may be connected, disconnect it under Settings, "My connected apps".
+
+An assistant that was connected before your project had this keeps reading metrics as before. To give it apps, connect it again.
 
 ## Staying connected
 
@@ -37,6 +50,8 @@ A connector stays connected for up to 30 days from the sign-in that connected it
 ## Ask for a number
 
 For example: "Find net sales, explain what it includes, and show it by month. Check the dataset before writing the query."
+
+A project can keep some things from its people's assistants, also what the person sees in the browser: [limit what assistants may do](/docs/guides/access-policies/#limit-what-assistants-may-do).
 
 The agent should use `search`, then `get_metric` and `get_dataset`, then `query`. `get_term` explains business terms. `trace_lineage` follows sources. `list_reports` and `get_report` find existing reports. `list_labels` and `get_label` show how the project groups its resources. `list_policy_tags` and `get_policy_tag` say which columns are masked, what the person sees instead and who sees the real values. The [API and MCP reference](/docs/reference/api-and-mcp/) lists every tool and today's query answer.
 

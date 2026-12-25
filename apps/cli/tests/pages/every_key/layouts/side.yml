@@ -1,0 +1,9 @@
+label: Detail with a summary beside it
+extends: standard
+body:
+  scroll: page
+  columns:
+    - { name: main, span: 4 }
+    - { name: summary, span: 2, sticky: true, class: summary-panel }
+tablet:
+  body: { stack: [summary, main] }

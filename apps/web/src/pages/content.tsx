@@ -7,7 +7,6 @@ import {
 } from "@metrics-book/charts/block-view";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Fragment,
   createContext,
   useContext,
   useEffect,
@@ -50,7 +49,8 @@ import { BlockBoundary } from "./blocks/block-boundary";
 import { FileLayout } from "./blocks/column-parts";
 import { ReportRenderer } from "./blocks/deferred";
 import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
-import { DashboardRow } from "./blocks/kpi-tiles";
+import { DashboardRow, TilesPerRow } from "./blocks/kpi-tiles";
+import { liveRefs } from "./blocks/table/live-data";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { filtersOfBlock } from "@metrics-book/charts/drawn-refs";
@@ -60,11 +60,14 @@ import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { useEntityName } from "./entity";
 import { EntityApplies, PictureEntity } from "./page-head";
+import { PageTop, type TopParts } from "./layout/page-top";
 import { placement } from "./layout/placement";
+import { classList, classNames } from "./layout/classes";
+import { SectionColumns } from "./layout/columns";
 import { BlockReachScope } from "./reach";
 import { useLayoutWidth } from "./layout/width";
 import { TitlePart } from "./layout/title-part";
-import { PreviewIdentity } from "./preview-context";
+import { Presenting, PreviewIdentity } from "./preview-context";
 import { Narrowed } from "./use-filters";
 import {
   PrintMode,
@@ -80,7 +83,7 @@ import {
   useSectionsLeft,
   type BlockReports,
 } from "./empty-sections";
-import { BlockIdContext } from "./page-read";
+import { BlockIdContext, BlocksShownContext } from "./page-read";
 import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { PageFailureNotices } from "./failures";
 import "./block-title.css";
@@ -95,6 +98,7 @@ const SPAN = {
   full: "lg:col-span-6",
   half: "lg:col-span-3",
   third: "lg:col-span-2",
+  two_thirds: "lg:col-span-4",
 } as const;
 const memberBlock = (block: Page["sections"][number]["blocks"][number]) =>
   "alerts" in block || "records" in block;
@@ -167,7 +171,13 @@ export const BlockControls = createContext<
 
 /** Adjacent native KPI blocks share the grid while retaining their own reads and order. */
 function sectionRows(section: PlacedSection, dashboard: boolean) {
-  const rows: { key: string; metrics: number; blocks: SectionBlock[] }[] = [];
+  const rows: {
+    key: string;
+    metrics: number;
+    /** The row's one block has a class of its own, which the row's box takes. */
+    classes?: string | undefined;
+    blocks: SectionBlock[];
+  }[] = [];
   for (const { block, index } of section.blocks) {
     for (const [name, inputs] of Object.entries<unknown>(block)) {
       const definition = inputsOf(inputs);
@@ -176,22 +186,34 @@ function sectionRows(section: PlacedSection, dashboard: boolean) {
         name === "kpi_tiles" &&
         widthOf(inputs) === "full" &&
         definition.draw === undefined
-          ? metricRefs(definition.metrics).length
+          ? metricRefs(definition.metrics).length +
+            liveRefs(definition.live).length
           : 0;
       const entry = { name, inputs, index };
+      // A shared row's blocks are no boxes of their own, so tiles with a class
+      // have a row to themselves and the row's box carries it.
+      const classes =
+        metrics > 0 ? classNames(classList(definition.class)) : undefined;
       const previous = rows.at(-1);
       // A block with a heading or a hint of its own starts a row under it.
       if (
         metrics > 0 &&
         definition.title === undefined &&
         definition.hint === undefined &&
+        classes === undefined &&
         previous !== undefined &&
+        previous.classes === undefined &&
         previous.metrics > 0
       ) {
         previous.metrics += metrics;
         previous.blocks.push(entry);
       } else {
-        rows.push({ key: `${name}${String(index)}`, metrics, blocks: [entry] });
+        rows.push({
+          key: `${name}${String(index)}`,
+          metrics,
+          classes,
+          blocks: [entry],
+        });
       }
     }
   }
@@ -236,7 +258,10 @@ function PictureHeader({
         <p className="font-semibold text-ink">{title}</p>
       )}
       {(words.length > 0 || entity !== undefined) && (
-        <p className="flex flex-wrap gap-x-4 gap-y-1 text-meta text-ink-secondary">
+        <p
+          data-mb-sealed=""
+          className="flex flex-wrap gap-x-4 gap-y-1 text-meta text-ink-secondary"
+        >
           {entity !== undefined && <span data-picture-entity>{entity}</span>}
           {/* A short phrase, such as a period, stays whole on one line. The
               gap parts them: a sign between two could end a line alone. */}
@@ -329,12 +354,15 @@ function PageBlock({
   name,
   inputs,
   blocks,
+  rowClassed = false,
   namedAbove,
   ...shared
 }: Omit<BlockProps, "inputs" | "width"> & {
   name: string;
   inputs: unknown;
   blocks: Readonly<Record<string, Block>>;
+  /** The row of tiles around the block carries its class. */
+  rowClassed?: boolean;
   /** The name what stands round the block already shows, which it does not repeat. */
   namedAbove?: string;
 }) {
@@ -352,6 +380,9 @@ function PageBlock({
     [inputs, name],
   );
   const width = widthOf(inputs);
+  const classed = rowClassed
+    ? undefined
+    : classNames(classList(inputsOf(inputs).class));
   const { place, filters, parameter } = shared;
   // A block has one day for all its numbers, its slowest source's.
   const blockFilters = useMemo(
@@ -464,7 +495,7 @@ function PageBlock({
             : "a4"
           : undefined
       }
-      className={`min-w-0 col-span-1 ${SPAN[width]} ${guide ? guideBlockClass(name) : ""} ${control === null ? "" : "block-host"}`}
+      className={`min-w-0 col-span-1 ${SPAN[width]} ${guide ? guideBlockClass(name) : ""} ${control === null ? "" : "block-host"}${classed === undefined ? "" : ` ${classed}`}`}
     >
       {control}
       {heading === undefined ? (
@@ -504,6 +535,7 @@ function ReportSection({
   interactive,
   left,
   held,
+  className,
   children,
 }: {
   /** The section among every page's, to keep what the reader unfolded. */
@@ -519,6 +551,8 @@ function ReportSection({
   left?: boolean;
   /** Reads out of sight until the sections above it have answered; it keeps its width, so its charts measure right. */
   held?: boolean;
+  /** The section's own class, from the page's file. */
+  className?: string | undefined;
   dashboard: boolean;
   /** A guide reads as an article: its titles take the kit's heading style. */
   guide: boolean;
@@ -539,7 +573,7 @@ function ReportSection({
   // A guide's section title is the prose's H2, with an anchor "On this page" links to.
   if (guide)
     return (
-      <section>
+      <section className={className}>
         {title && (
           <Hinted about={title} hint={hint} className="section-hinted">
             <h2 id={anchor ?? sectionAnchor(title)}>{title}</h2>
@@ -589,6 +623,7 @@ function ReportSection({
         [
           dashboard && "dashboard-section",
           held && "invisible absolute inset-x-0 h-0 overflow-hidden",
+          className,
         ]
           .filter(Boolean)
           .join(" ") || undefined
@@ -620,10 +655,15 @@ function ReportSection({
         className="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6"
         hidden={collapsible && !open}
       >
-        {/* An export or a picture of the page draws every tile folded. */}
-        <SectionBreakdowns value={interactive && shown}>
-          {children}
-        </SectionBreakdowns>
+        {/* A block that is not on the screen says nothing for the page. */}
+        <BlocksShownContext.Provider
+          value={!left && !held && (!collapsible || open)}
+        >
+          {/* An export or a picture of the page draws every tile folded. */}
+          <SectionBreakdowns value={interactive && shown}>
+            {children}
+          </SectionBreakdowns>
+        </BlocksShownContext.Provider>
       </div>
     </section>
   );
@@ -654,6 +694,7 @@ function PageBody({
   actions: headerActions,
   controls,
   tabs,
+  top,
   waiting,
   exportFormat,
   only,
@@ -680,6 +721,11 @@ function PageBody({
   controls?: ReactNode;
   /** The family's tabs: the header then names the family, the lede stays the page's own. */
   tabs?: ReactNode;
+  /**
+   * A dashboard's parts on screen, drawn where its layout's rows put them, in
+   * place of `actions`, `controls` and `tabs`.
+   */
+  top?: TopParts | undefined;
   /** Drawn in place of the sections while a filter the page needs is open. */
   waiting?: ReactNode;
   exportFormat?: ExportFormat;
@@ -696,7 +742,7 @@ function PageBody({
     filter;
   const dashboard =
     page.kind === "dashboard" &&
-    controls !== undefined &&
+    top !== undefined &&
     exportFormat === undefined;
   // A guide is read top to bottom like an article: one column, no folding.
   const guide = page.kind === "guide";
@@ -764,8 +810,16 @@ function PageBody({
   const leftTitles = sections.flatMap(({ index, title: name }) =>
     left.empty.has(index) && name ? [name] : [],
   );
-  const actions = useMemo(
-    () => [
+  // What a block's script may run: what the page offers this person, and never
+  // an action on an app's operation, which a table's row alone presses, with a
+  // key the person sees beside it.
+  const actions = useMemo(() => {
+    const runnable = new Set(
+      (page.actions ?? [])
+        .filter((action) => !("app" in action.target))
+        .map((action) => action.name),
+    );
+    return [
       ...new Set([
         ...sections.flatMap((section) =>
           section.blocks.flatMap(({ block }) =>
@@ -794,9 +848,8 @@ function PageBody({
           })
           .map((action) => action.name),
       ]),
-    ],
-    [sections, page.actions],
-  );
+    ].filter((name) => runnable.has(name));
+  }, [sections, page.actions]);
   const hasNaming = sections.some((section) =>
     section.blocks.some(({ block }) => "naming" in block),
   );
@@ -833,7 +886,6 @@ function PageBody({
     previewIdentity === undefined;
   const placed = placement(page.layout_definition, live ? width : "desktop");
   const fill = dashboard && placed.fills;
-  const bar = dashboard && placed.bar;
   // On screen the (?) beside the title opens with the subtitle. Paper, a slide
   // and a picture have nothing to open, so there it keeps its line.
   const folded = dashboard && print === null && previewIdentity === undefined;
@@ -891,23 +943,23 @@ function PageBody({
               <PictureEntity page={page} filters={filters} />
             ),
         };
-  // A page with sub pages: its tabs are part of the title's header where the
-  // layout puts them there. An entity's header carries its facts on a line of
-  // their own, so its tabs stand apart, unless the facts stand inline.
-  const tabsInHead =
-    tabs !== undefined &&
-    dashboard &&
-    !guide &&
-    placed.tabs !== "apart" &&
-    (parameter === null || placed.parts.title.facts === "inline");
-  const filtersInHead = dashboard && placed.filtersInHead;
-  // Only a dashboard's rows move; a guide keeps its own order.
-  const order = dashboard
-    ? placed.order
-    : (["head", "tabs", "filters"] as const);
-  // What the layout says of the title and its row, on the page on screen.
-  const headRow = dashboard && live ? placed.rows.head : undefined;
-  const headTitle = dashboard && live ? placed.parts.title : undefined;
+  // What the layout says of the title, on the page on screen.
+  const headTitle = dashboard && live ? placed.settings.title : undefined;
+  // The layout's columns are the screen's: a file, Present and paper take the
+  // sections in the page's own order.
+  const presenting = useContext(Presenting);
+  const columns =
+    live && !presenting && placed.columns.length > 1 ? placed.columns : [];
+  // One column is no box of its own: the sections' box is it.
+  const single =
+    live && placed.columns.length === 1 ? placed.columns[0] : undefined;
+  const columnOf = (section: PlacedSection) => {
+    const named = page.sections[section.index]?.in;
+    return (columns.find(({ name }) => name === named) ?? columns[0])?.name;
+  };
+  // A page with sub pages names their family in its header.
+  const tabbed =
+    top === undefined ? tabs !== undefined : top.tabs !== undefined;
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -934,12 +986,97 @@ function PageBody({
       filters={filters}
       theme={theme}
       entity={entity}
-      tabbed={tabs !== undefined}
+      tabbed={tabbed}
       folded={folded}
       subtitleLine={headTitle?.subtitle === "line"}
       exportFormat={exportFormat}
       waiting={Boolean(waiting)}
     />
+  );
+  const drawSection = (section: PlacedSection) => (
+    <PictureSection.Provider
+      key={JSON.stringify([page.path, section.title, section.index])}
+      value={section.title}
+    >
+      <ReportSection
+        id={`${page.path} ${String(section.index)}`}
+        breakdowns={section.blocks.some(({ block }) =>
+          tilesBreakDown(inputsOf(block.kpi_tiles)),
+        )}
+        title={section.title}
+        hint={section.hint}
+        className={classNames(page.sections[section.index]?.class)}
+        anchor={anchors.get(section.index)}
+        left={left.empty.has(section.index)}
+        held={left.held.has(section.index)}
+        dashboard={dashboard}
+        guide={guide}
+        interactive={
+          !guide &&
+          (top !== undefined || controls !== undefined) &&
+          exportFormat === undefined
+        }
+      >
+        <TilesPerRow.Provider
+          value={
+            page.sections[section.index]?.tiles?.per_row ?? placed.tilesPerRow
+          }
+        >
+          {sectionRows(section, dashboard).map((row) => {
+            const rendered = row.blocks.map(({ name, inputs, index }) => (
+              <PageBlock
+                key={`${name}${String(index)}`}
+                blocks={blocks}
+                name={name}
+                inputs={inputs}
+                place={{
+                  section: section.index,
+                  block: index,
+                }}
+                metricSearch={metricSearch}
+                areas={page.areas}
+                recordTypes={page.record_types}
+                hasNaming={hasNaming}
+                filters={filters}
+                filtered={page.filters.length > 0}
+                parameter={parameter}
+                theme={theme}
+                actions={actions}
+                rowClassed={row.classes !== undefined}
+              />
+            ));
+            // A grid of one block's tiles is that block's
+            // picture; tiles of several blocks are no one block.
+            const [alone, ...others] = row.blocks;
+            const gridPicture =
+              alone !== undefined &&
+              others.length === 0 &&
+              picturable(page, alone.name, alone.inputs)
+                ? {
+                    place: `${String(section.index)}.${String(alone.index)}`,
+                    name: section.title ?? "Numbers",
+                  }
+                : undefined;
+            return row.metrics > 0 ? (
+              // Tiles that share a grid share one download.
+              <BlockCsv
+                key={row.key}
+                name={section.title ?? "Numbers"}
+                inputs={NO_INPUTS}
+                picture={gridPicture}
+                className="col-span-full -mb-2"
+              >
+                <DashboardRow metrics={row.metrics} className={row.classes}>
+                  {rendered}
+                </DashboardRow>
+              </BlockCsv>
+            ) : (
+              rendered
+            );
+          })}
+        </TilesPerRow.Provider>
+      </ReportSection>
+    </PictureSection.Provider>
   );
   return (
     <CsvScope>
@@ -965,70 +1102,65 @@ function PageBody({
                     guide ? "guide-main" : fill ? "fill-page" : "contents"
                   }
                 >
-                  <span hidden data-export-filters>
+                  <span hidden data-export-filters data-mb-sealed="">
                     {filterWords.join("; ")}
                   </span>
-                  {order.map((piece) => (
-                    <Fragment key={piece}>
-                      {piece === "filters" && !filtersInHead && controls}
-                      {piece === "tabs" && !tabsInHead && tabs}
-                      {piece === "head" && (
-                        <header
-                          data-dashboard-heading={
-                            dashboard && !bar ? "" : undefined
-                          }
-                          data-tabs-beside={
-                            tabsInHead && !bar && placed.tabs === "beside"
-                              ? ""
-                              : undefined
-                          }
-                          className={[
-                            bar
-                              ? "fill-bar"
-                              : controls === undefined
-                                ? "mb-(--density-gap)"
-                                : guide
-                                  ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
-                                  : "page-head",
-                            headRow?.classes,
-                          ]
-                            .filter(Boolean)
-                            .join(" ")}
-                          data-mb-row={headRow?.name}
-                          data-title-size={headTitle?.size}
-                          data-crumb={headTitle?.crumb}
-                        >
-                          <div
-                            className={
-                              bar
-                                ? "fill-title"
-                                : guide
-                                  ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
-                                  : "page-head-title"
-                            }
+                  {dashboard ? (
+                    <PageTop
+                      placed={placed}
+                      parts={top}
+                      title={title}
+                      // An entity's header carries its facts on a line of
+                      // their own, so its tabs stand under it, unless the
+                      // facts stand inline.
+                      apart={
+                        parameter !== null &&
+                        placed.settings.title.facts !== "inline"
+                      }
+                      live={live}
+                      note={
+                        // The filter bar says it beside its dates, which it
+                        // leaves out below 1280 px (.filter-dates).
+                        live &&
+                        filters.soFar === true &&
+                        filters.compare !== "none" && (
+                          <p
+                            data-nothing-yet
+                            className="order-last col-span-full m-0 basis-full text-meta text-ink-muted xl:hidden"
                           >
-                            {title}
-                          </div>
-                          {headerActions}
-                          {tabsInHead && tabs}
-                          {filtersInHead && controls}
-                          {/* The filter bar says it beside its dates, which it
-                              leaves out below 1280 px (.filter-dates). */}
-                          {live &&
-                            dashboard &&
-                            filters.soFar === true &&
-                            filters.compare !== "none" && (
-                              <p
-                                data-nothing-yet
-                                className="order-last col-span-full m-0 basis-full text-meta text-ink-muted xl:hidden"
-                              >
-                                {NOTHING_COMPLETE}
-                              </p>
-                            )}
-                        </header>
-                      )}
-                    </Fragment>
-                  ))}
+                            {NOTHING_COMPLETE}
+                          </p>
+                        )
+                      }
+                    />
+                  ) : (
+                    // Only a dashboard's rows move; a guide keeps its own order.
+                    <>
+                      <header
+                        className={
+                          controls === undefined
+                            ? "mb-(--density-gap)"
+                            : guide
+                              ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                              : "page-head"
+                        }
+                      >
+                        <div
+                          className={
+                            guide
+                              ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
+                              : "page-head-title"
+                          }
+                          data-mb-part="title"
+                        >
+                          {title}
+                        </div>
+                        {headerActions}
+                      </header>
+                      {tabs}
+                      {controls}
+                    </>
+                  )}
                   {waiting}
                   {waiting === undefined && selectedSections.length === 0 && (
                     <EmptyState title="This page has no sections">
@@ -1045,102 +1177,37 @@ function PageBody({
                     >
                       <PageFailureNotices>
                         <div
-                          className={
+                          data-mb-part="sections"
+                          data-mb-column={single?.name}
+                          className={[
                             guide
                               ? "block-stack prose flex flex-col"
-                              : `block-stack flex flex-col ${reports === null ? "" : "relative"}`
-                          }
+                              : `block-stack flex flex-col ${reports === null ? "" : "relative"}`,
+                            classNames(single?.class),
+                            live && classNames(placed.settings.sections.class),
+                          ]
+                            .filter(Boolean)
+                            .join(" ")}
                         >
                           <Say.Provider value={reports?.say}>
-                            {sections.map((section) => (
-                              <PictureSection.Provider
-                                key={JSON.stringify([
-                                  page.path,
-                                  section.title,
-                                  section.index,
-                                ])}
-                                value={section.title}
+                            {columns.length === 0 ? (
+                              sections.map(drawSection)
+                            ) : (
+                              <SectionColumns
+                                columns={columns}
+                                stack={placed.stack}
+                                beside={width === "desktop"}
                               >
-                                <ReportSection
-                                  id={`${page.path} ${String(section.index)}`}
-                                  breakdowns={section.blocks.some(({ block }) =>
-                                    tilesBreakDown(inputsOf(block.kpi_tiles)),
-                                  )}
-                                  title={section.title}
-                                  hint={section.hint}
-                                  anchor={anchors.get(section.index)}
-                                  left={left.empty.has(section.index)}
-                                  held={left.held.has(section.index)}
-                                  dashboard={dashboard}
-                                  guide={guide}
-                                  interactive={
-                                    !guide &&
-                                    controls !== undefined &&
-                                    exportFormat === undefined
-                                  }
-                                >
-                                  {sectionRows(section, dashboard).map(
-                                    (row) => {
-                                      const rendered = row.blocks.map(
-                                        ({ name, inputs, index }) => (
-                                          <PageBlock
-                                            key={`${name}${String(index)}`}
-                                            blocks={blocks}
-                                            name={name}
-                                            inputs={inputs}
-                                            place={{
-                                              section: section.index,
-                                              block: index,
-                                            }}
-                                            metricSearch={metricSearch}
-                                            areas={page.areas}
-                                            recordTypes={page.record_types}
-                                            hasNaming={hasNaming}
-                                            filters={filters}
-                                            filtered={page.filters.length > 0}
-                                            parameter={parameter}
-                                            theme={theme}
-                                            actions={actions}
-                                          />
-                                        ),
-                                      );
-                                      // A grid of one block's tiles is that block's
-                                      // picture; tiles of several blocks are no one block.
-                                      const [alone, ...others] = row.blocks;
-                                      const gridPicture =
-                                        alone !== undefined &&
-                                        others.length === 0 &&
-                                        picturable(
-                                          page,
-                                          alone.name,
-                                          alone.inputs,
-                                        )
-                                          ? {
-                                              place: `${String(section.index)}.${String(alone.index)}`,
-                                              name: section.title ?? "Numbers",
-                                            }
-                                          : undefined;
-                                      return row.metrics > 0 ? (
-                                        // Tiles that share a grid share one download.
-                                        <BlockCsv
-                                          key={row.key}
-                                          name={section.title ?? "Numbers"}
-                                          inputs={NO_INPUTS}
-                                          picture={gridPicture}
-                                          className="col-span-full -mb-2"
-                                        >
-                                          <DashboardRow metrics={row.metrics}>
-                                            {rendered}
-                                          </DashboardRow>
-                                        </BlockCsv>
-                                      ) : (
-                                        rendered
-                                      );
-                                    },
-                                  )}
-                                </ReportSection>
-                              </PictureSection.Provider>
-                            ))}
+                                {(column) =>
+                                  sections
+                                    .filter(
+                                      (section) =>
+                                        columnOf(section) === column.name,
+                                    )
+                                    .map(drawSection)
+                                }
+                              </SectionColumns>
+                            )}
                             {/* One line in one place: that sections are still read, then which had nothing. The PDF names none. */}
                             {left.reading &&
                             (left.held.size > 0 || leftTitles.length > 0) ? (

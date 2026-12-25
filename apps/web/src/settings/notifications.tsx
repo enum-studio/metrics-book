@@ -57,6 +57,7 @@ export function NotificationForm({
   const routable = new Set([
     ...settings.rules.map(({ name }) => name),
     ...settings.questions.map(({ name }) => name),
+    ...(settings.work ?? []).map(({ name }) => name),
   ]);
   const overrides = Object.fromEntries(
     [...routable].flatMap((name) => {
@@ -119,6 +120,7 @@ export function NotificationForm({
           defaults={defaults}
           rules={settings.rules}
           questions={settings.questions}
+          work={settings.work}
           overrides={overrides}
           editable={Boolean(save)}
           mutedTeamRules={mutedTeamRules}

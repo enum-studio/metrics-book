@@ -26,6 +26,21 @@
   z-index: 2;
 }
 
+.large-view .data-matrix thead tr.data-bands > * {
+  height: 2.75rem;
+}
+
+/* Under a band the whole head sticks, so a band of two lines hides nothing. */
+.large-view .data-matrix thead:has(.data-bands) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.large-view .data-matrix thead:has(.data-bands) th {
+  top: auto;
+}
+
 .large-view :is(.data-matrix, .mb-pivot) thead tr > :first-child {
   z-index: 3;
 }

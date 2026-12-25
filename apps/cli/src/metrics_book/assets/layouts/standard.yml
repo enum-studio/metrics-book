@@ -15,7 +15,7 @@ top:
 body:
   scroll: page
 below: [questions]
-parts:
+settings:
   freshness: { size: icon }
   actions: { labels: auto }
 tablet:
@@ -39,5 +39,5 @@ phone:
       start: [title]
     - row: tabs
       start: [tabs]
-  parts:
+  settings:
     actions: { labels: icons, counts: hidden }

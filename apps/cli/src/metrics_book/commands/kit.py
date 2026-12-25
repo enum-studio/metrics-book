@@ -21,7 +21,7 @@ from metrics_book.kit.block import version
 from metrics_book.kit.checks import check_file
 from metrics_book.kit.components import for_project
 from metrics_book.kit.files import files_of
-from metrics_book.kit.render import SPECIMEN
+from metrics_book.kit.render import NAVIGATION, SPECIMEN
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
@@ -157,27 +157,61 @@ class Size(StrEnum):
     PHONE = "375x812"
 
 
+# The names the job keeps for what no page is, and the command that shoots each.
+OWN_PREVIEWS = {
+    SPECIMEN: "mb kit preview --specimen --json",
+    NAVIGATION: "mb shell preview --json",
+}
+PREVIEW_CODES = (
+    codes.KIT_PREVIEW_NO_STACK,
+    codes.KIT_PREVIEW_FAILED,
+    codes.KIT_PREVIEW_PENDING,
+    codes.KIT_PREVIEW_SYMLINK,
+    codes.PROJECT_UNUSABLE,
+    codes.USAGE,
+    codes.DEV_REFUSED,
+    codes.DEV_CHAIN_RUNNING,
+    codes.DEV_REMOTE_TARGET,
+    codes.DEV_REQUEST_ID_INVALID,
+    codes.DEV_RUN_FAILED,
+    codes.DEV_RUN_PENDING,
+    codes.DEV_RUN_STATUS_INVALID,
+    codes.FILESYSTEM,
+)
+SizeOption = Annotated[
+    list[Size] | None,
+    typer.Option(
+        "--size",
+        help="One of the four sizes; repeat for more. Every size by default.",
+    ),
+]
+TimeoutOption = Annotated[
+    int,
+    typer.Option(
+        "--timeout",
+        min=1,
+        help="Seconds to wait for the chain, then again for the shots. By "
+        "default the job's own budget, its wait for the api and a minute.",
+    ),
+]
+RequestOption = Annotated[
+    str | None,
+    typer.Option(
+        "--request",
+        help="Wait for an earlier run instead of asking again: the request "
+        "id a kit.preview.pending refusal names.",
+    ),
+]
+
+
 @app.command("preview")
 @refusing(
     "kit preview",
     (
         *render.CODES,
-        codes.KIT_PREVIEW_NO_STACK,
         codes.KIT_PREVIEW_TARGET,
-        codes.KIT_PREVIEW_FAILED,
-        codes.KIT_PREVIEW_PENDING,
-        codes.KIT_PREVIEW_SYMLINK,
-        codes.PROJECT_UNUSABLE,
-        codes.USAGE,
         codes.USAGE_CONFLICT,
-        codes.DEV_REFUSED,
-        codes.DEV_CHAIN_RUNNING,
-        codes.DEV_REMOTE_TARGET,
-        codes.DEV_REQUEST_ID_INVALID,
-        codes.DEV_RUN_FAILED,
-        codes.DEV_RUN_PENDING,
-        codes.DEV_RUN_STATUS_INVALID,
-        codes.FILESYSTEM,
+        *PREVIEW_CODES,
     ),
 )
 def preview_command(
@@ -196,30 +230,9 @@ def preview_command(
             "project's look (/kit-preview) and the sign-in page.",
         ),
     ] = False,
-    size: Annotated[
-        list[Size] | None,
-        typer.Option(
-            "--size",
-            help="One of the four sizes; repeat for more. Every size by default.",
-        ),
-    ] = None,
-    timeout: Annotated[
-        int,
-        typer.Option(
-            "--timeout",
-            min=1,
-            help="Seconds to wait for the chain, then again for the shots. By "
-            "default the job's own budget, its wait for the api and a minute.",
-        ),
-    ] = render.WAIT_SECONDS,
-    request: Annotated[
-        str | None,
-        typer.Option(
-            "--request",
-            help="Wait for an earlier run instead of asking again: the request "
-            "id a kit.preview.pending refusal names.",
-        ),
-    ] = None,
+    size: SizeOption = None,
+    timeout: TimeoutOption = render.WAIT_SECONDS,
+    request: RequestOption = None,
     json_output: JsonOption = False,
 ) -> None:
     """Shoot a page or report on the local dev stack and measure it (K6 layer 2).
@@ -228,7 +241,8 @@ def preview_command(
     with `mb dev up --json`. It runs the build chain as `mb dev run chain
     --wait` does, then the kit_preview job, which shoots 1920x1080, 1280x800,
     768x1024 and 375x812 in each mode brand.modes offers, as the stored
-    previews' account and role. It writes PNGs and measurements.json under
+    previews' account and role. The job writes PNGs and measurements.json to a
+    volume of the dev stack, and mb copies them into
     .metrics_book/state/kit-preview/<kind>-<target>/ and nothing else.
 
     Each finding has an `owner`. `project` findings are what the project's
@@ -262,10 +276,6 @@ def preview_command(
     Example: mb kit preview management/overview --json
     Example: mb kit preview --specimen --json
     """
-    from metrics_book.commands.dev import executor, stack_refused, workspace_here
-    from metrics_book.dev import DevError
-    from metrics_book.kit.preview import core_findings, preview, refusals
-
     if specimen and target is not None:
         raise refuse(
             codes.USAGE_CONFLICT,
@@ -284,21 +294,66 @@ def preview_command(
             suggestion="mb kit preview --specimen --json",
             exit_code=2,
         )
-    shown = "the specimen" if specimen else str(target)
+    if target in OWN_PREVIEWS:
+        raise refuse(
+            codes.KIT_PREVIEW_TARGET,
+            "The target must be a page path or a report path of this project; "
+            "the core's own previews have a command each.",
+            field="target",
+            value=str(target),
+            suggestion=OWN_PREVIEWS[str(target)],
+        )
+    run_preview(
+        "kit preview",
+        SPECIMEN if specimen else str(target),
+        "the specimen" if specimen else str(target),
+        size,
+        timeout=timeout,
+        request=request,
+        json_output=json_output,
+    )
+
+
+def run_preview(
+    command: str,
+    target: str,
+    shown: str,
+    size: list[Size] | None,
+    *,
+    timeout: int,
+    request: str | None,
+    json_output: bool,
+    asked_with: str | None = None,
+) -> None:
+    """Shoot and measure the target, then print it: the project's findings refuse,
+    the core's and the notes are listed. mb kit preview, mb shell preview and
+    mb page preview --width share it."""
+    from metrics_book.commands.dev import executor, stack_refused, workspace_here
+    from metrics_book.dev import DevError
+    from metrics_book.kit.preview import (
+        NOT_DRAWN,
+        core_findings,
+        note_findings,
+        preview,
+        refusals,
+    )
+
     workspace = workspace_here()
     try:
         document = preview(
             workspace,
             executor,
-            SPECIMEN if specimen else str(target),
+            target,
             [each.value for each in size or ()],
             timeout=timeout,
             request=request,
+            asked_with=asked_with,
         )
     except DevError as error:
         raise stack_refused(error) from error
     found = refusals(document)
     core = core_findings(document)
+    notes = note_findings(document)
     project_count = max(_count(document.get("project_count"), len(found)), len(found))
     core_count = _count(document.get("core_count"), len(core))
     note = (
@@ -321,7 +376,7 @@ def preview_command(
         if isinstance(png, dict)
     ]
     emit(
-        "kit preview",
+        command,
         Result(details=document),
         json_output=json_output,
         text="\n".join(
@@ -332,7 +387,16 @@ def preview_command(
                     f"{each['field']}: {each['rule']}"
                     for each in core
                 ),
+                *(
+                    f"note: {each['code']} {each['size']}: {each['rule']}"
+                    for each in notes
+                ),
                 *([note] if note else []),
+                *(
+                    [f"not drawn: {NOT_DRAWN['rule']} {NOT_DRAWN['suggestion']}"]
+                    if "not_drawn" in document
+                    else []
+                ),
                 f"{shown}: no render findings of this project's. Read the PNGs above.",
             ]
         ),

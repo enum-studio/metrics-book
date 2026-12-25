@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A page layout, layouts/<name>.yml, project format 1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "What the layout is for. Only the command line shows it."
+    },
+    "extends": {
+      "$ref": "#/$defs/name",
+      "description": "Another layout this one starts from, the core's or the project's, which itself extends nothing. Each key set here replaces that layout's; settings merge one option at a time.",
+      "examples": ["standard"]
+    },
+    "top": {
+      "$ref": "#/$defs/top"
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scroll": { "$ref": "#/$defs/scroll" },
+        "top_band": { "$ref": "#/$defs/top_band" },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Columns for sections, their spans 6 together. A section names one with in; without it, the first.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "span"],
+            "properties": {
+              "name": { "$ref": "#/$defs/name" },
+              "span": { "type": "integer", "minimum": 1, "maximum": 6 },
+              "sticky": { "type": "boolean" },
+              "class": { "$ref": "#/$defs/class" }
+            }
+          }
+        },
+        "tiles": { "$ref": "#/$defs/tiles" }
+      }
+    },
+    "below": { "$ref": "#/$defs/names" },
+    "top_bar": { "$ref": "#/$defs/names" },
+    "settings": { "$ref": "#/$defs/settings" },
+    "parts": {
+      "not": {},
+      "errorMessage": "what a layout sets of a part is under settings; parts is shell.yml's key",
+      "suggestion": "Rename parts to settings."
+    },
+    "tablet": { "$ref": "#/$defs/width" },
+    "phone": { "$ref": "#/$defs/width" }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$(?!\\n)",
+      "patternErrorMessage": "a name is a lower case letter and up to 31 letters, digits, _ or -"
+    },
+    "names": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "class": {
+      "anyOf": [
+        { "$ref": "#/$defs/name" },
+        {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/name" }
+        }
+      ],
+      "errorMessage": "a class is a name, or a list of names, like summary-panel"
+    },
+    "scroll": {
+      "enum": ["page", "block"]
+    },
+    "top_band": {
+      "type": "string",
+      "pattern": "^[0-9]{1,2}(\\.[0-9]{1,2})?rem$(?!\\n)",
+      "patternErrorMessage": "a top band is a height in rem, like 4rem",
+      "description": "Where scroll is block: the most the rows above the block may take. Not measured until the page preview draws those rows."
+    },
+    "tiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["per_row"],
+      "properties": {
+        "per_row": { "type": "integer", "minimum": 2, "maximum": 6 }
+      }
+    },
+    "top": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["row"],
+        "properties": {
+          "row": { "$ref": "#/$defs/name" },
+          "sticky": { "type": "boolean" },
+          "scroll": { "enum": ["wrap", "sideways"] },
+          "class": { "$ref": "#/$defs/class" },
+          "start": { "$ref": "#/$defs/names" },
+          "middle": { "$ref": "#/$defs/names" },
+          "end": { "$ref": "#/$defs/names" }
+        }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "description": "Each part's options and class, by the part's name."
+    },
+    "width": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What changes at this width: tablet changes the desktop, below 1024, and phone changes the tablet, below 640.",
+      "properties": {
+        "top": { "$ref": "#/$defs/top" },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "scroll": { "$ref": "#/$defs/scroll" },
+            "top_band": { "$ref": "#/$defs/top_band" },
+            "stack": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/name" },
+              "description": "The order the columns stack in, each named once."
+            },
+            "tiles": { "$ref": "#/$defs/tiles" }
+          }
+        },
+        "below": { "$ref": "#/$defs/names" },
+        "top_bar": { "$ref": "#/$defs/names" },
+        "settings": { "$ref": "#/$defs/settings" }
+      }
+    }
+  }
+}

@@ -1,11 +1,13 @@
 import type pg from "pg";
 import { z } from "zod";
+import type { Authorizer } from "../access/authorize.js";
 import { validPagePath } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { invalidName } from "./audit-name.js";
 import { unavailable } from "./query.js";
 import { notFound, ServiceError } from "./service-error.js";
+import type { openPages } from "./visibility.js";
 
 /**
  * A person's saved filters of one page (docs/specs/2026-11-30-web-polish-port.md,
@@ -148,7 +150,15 @@ REFUSALS.unstorable = () =>
     },
   );
 
-export function createSavedViews(deps: { pool: pg.Pool; audit: AuditLog }) {
+export function createSavedViews(deps: {
+  pool: pg.Pool;
+  audit: AuditLog;
+  /** An assistant is listed no view of a page it may not open. */
+  assistants?: {
+    authorizer: Pick<Authorizer, "forAssistant">;
+    openPages: ReturnType<typeof openPages>;
+  };
+}) {
   const { pool, audit } = deps;
   async function record(
     principal: Principal,
@@ -240,6 +250,16 @@ export function createSavedViews(deps: { pool: pg.Pool; audit: AuditLog }) {
       throw cause;
     }
   }
+  /** Every view for a person; for their assistant those of pages it may open. */
+  async function openTo(principal: Principal, rows: Row[]) {
+    const { assistants } = deps;
+    if (assistants?.authorizer.forAssistant?.(principal) !== true) return rows;
+    const open = await assistants.openPages(
+      principal,
+      rows.map((row) => row.page_path),
+    );
+    return rows.filter((row) => open.has(row.page_path));
+  }
   const present = (row: Row) =>
     savedViewShape.parse({ ...row, created_at: row.created_at.toISOString() });
   return {
@@ -259,8 +279,9 @@ export function createSavedViews(deps: { pool: pg.Pool; audit: AuditLog }) {
           .catch((cause: unknown) => {
             throw unavailable(cause);
           });
+        const listed = await openTo(principal, rows);
         await allow();
-        return { views: rows.map(present) };
+        return { views: listed.map(present) };
       });
     },
     create(principal: Principal, requestId: string, input: Input) {

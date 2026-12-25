@@ -1,10 +1,17 @@
+import {
+  fieldsTaken,
+  hiddenFromAssistant,
+  isAssistant,
+  tagsTaken,
+  type AssistantAlertDeps,
+} from "./assistant-alerts.js";
+import { maskedAlertFields } from "./alert-field-access.js";
 import { teamAlertRows } from "./team-alert-rows.js";
 import type pg from "pg";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import { databaseRolesForUser } from "../access/database-access.js";
 import {
-  actionResource,
   type CatalogAction,
   type AlertMaxMessages,
   type CatalogAlertRule,
@@ -26,6 +33,7 @@ import { rankGroups, type AlertGroup } from "./alerts-arithmetic.js";
 import { auditedRead } from "./audited-read.js";
 import { personalAlertRows } from "./personal-alert-rows.js";
 import type { MetricOwners } from "./metric-owners.js";
+import { ownName } from "./pauses.js";
 import { RUN_STATUS } from "./models-state.js";
 import {
   notFound,
@@ -44,7 +52,7 @@ import {
 import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
 import { alertLink, linkTarget, resolveStored } from "./links.js";
 import type { Ui } from "./ui.js";
-import { authorizeInChunks } from "./visibility.js";
+import { authorizeInChunks, mayRunEach } from "./visibility.js";
 
 /**
  * The policy tags of these notifications that are masked for the reader now,
@@ -184,6 +192,92 @@ export const deliveryNotificationShape = z.object({
   read_at: z.string().nullable(),
 });
 /**
+ * Told to the owner of an app: people gained a permission of it that its file marks
+ * `sensitive`. Names as they are now, and never an address (access-sensitive.ts).
+ */
+export const accessNotificationShape = z.object({
+  kind: z.literal("access"),
+  id: z.uuid(),
+  app: z.string(),
+  app_label: z.string(),
+  permission: z.string(),
+  permission_label: z.string(),
+  /** Who gained it, at most 20 names. Null is somebody without a name here. */
+  people: z.array(z.string().nullable()),
+  /** How many gained it at once. */
+  count: z.number().int(),
+  /** Who made the change, or null where nobody did or they have no name here. */
+  by: z.string().nullable(),
+  /** An administrator's change, a sign-in that met a rule, or a deployed file or policy. */
+  cause: z.enum(["change", "sign_in", "reading"]),
+  /**
+   * The administrators without whose suspension in the 24 hours before it the change would
+   * have been refused, at most 20 names. Null is somebody without a name here.
+   */
+  suspended: z.array(z.string().nullable()),
+  suspended_count: z.number().int(),
+  /** What happened, in one sentence. */
+  message: z.string(),
+  created_at: z.string(),
+  read_at: z.string().nullable(),
+});
+const storedGain = accessNotificationShape
+  .pick({
+    app: true,
+    app_label: true,
+    permission: true,
+    permission_label: true,
+    count: true,
+    cause: true,
+    suspended_count: true,
+  })
+  .extend({
+    people: z.array(z.string()),
+    by: z.string().nullable(),
+    suspended: z.array(z.string()),
+  });
+/** At most three names and how many others, or the number of `ones` where nobody has a name. */
+function counted(
+  names: readonly (string | null)[],
+  count: number,
+  [one, ones]: readonly [string, string],
+) {
+  const named = names.flatMap((name) => name ?? []).slice(0, 3);
+  const others = count - named.length;
+  return named.length === 0
+    ? `${String(count)} ${count === 1 ? one : ones}`
+    : [
+        ...named,
+        ...(others > 0
+          ? [`${String(others)} ${others === 1 ? "other" : "others"}`]
+          : []),
+      ]
+        .join(", ")
+        .replace(/, ([^,]*)$/u, " and $1");
+}
+function gainMessage(told: {
+  people: readonly (string | null)[];
+  count: number;
+  app_label: string;
+  permission_label: string;
+  by: string | null;
+  cause: z.infer<typeof storedGain>["cause"];
+  suspended: readonly (string | null)[];
+  suspended_count: number;
+}) {
+  const who = counted(told.people, told.count, ["person", "people"]);
+  const how = {
+    change: `${told.by ?? "An administrator"} changed their access.`,
+    sign_in: "They signed in, and a rule or an invitation gives it.",
+    reading: "The project's files and policies give it.",
+  }[told.cause];
+  const suspended =
+    told.suspended_count === 0
+      ? ""
+      : ` ${counted(told.suspended, told.suspended_count, ["administrator", "administrators"])} ${told.suspended_count === 1 ? "was" : "were"} suspended shortly before.`;
+  return `${who} can now do this in ${told.app_label}: ${told.permission_label}. ${how}${suspended}`;
+}
+/**
  * One entry of the inbox: the rows of one alert rule, period, metric and
  * severity on this page, or a single row that is not an alert. A rule and period of null mean the
  * entry is that one row.
@@ -212,6 +306,7 @@ export const inboxAnswer = z.object({
       notificationShape,
       questionNotificationShape,
       deliveryNotificationShape,
+      accessNotificationShape,
     ]),
   ),
   /** The rows of this page grouped per alert rule, period, metric and severity, in order of first appearance. */
@@ -257,9 +352,89 @@ export function createNotifications(
       principal: Principal,
       ids: readonly string[],
     ) => Promise<ReadonlySet<string>>;
+    /**
+     * What says whether an assistant may see a metric's value and an alert's
+     * filtered fields. Without it an assistant is told of no alert.
+     */
+    assistant?: {
+      pool: Parameters<typeof maskedAlertFields>[0]["pool"];
+      queries: AssistantAlertDeps["queries"];
+    };
   },
 ) {
   const { ui } = deps;
+  /**
+   * Which alert notices are left out whole for this assistant, so that neither
+   * the list nor a count tells of one: by metric, by rule, where it filters on a
+   * field withheld from them, and by a tag the notice showed in the clear.
+   * Nothing for a person.
+   */
+  async function keptFrom(principal: Principal) {
+    const nothing = { metrics: [], rules: [], tags: [], all: false };
+    if (!isAssistant(deps.authorizer, principal)) return nothing;
+    const { assistant } = deps;
+    if (assistant === undefined) return { ...nothing, all: true };
+    const { rows: told } = await pool.query<{
+      metric: string | null;
+      unmasked_tags: string[];
+    }>(
+      "select distinct metric,unmasked_tags from notification where recipient_user_id=$1 and inbox_visible and kind in ('alert','delivery')",
+      [principal.id],
+    );
+    const metrics = await hiddenFromAssistant(
+      {
+        pool,
+        authorizer: deps.authorizer,
+        datasets: deps.datasets,
+        queries: assistant.queries,
+      },
+      principal,
+      told.map(({ metric }) => metric),
+    );
+    // Only what the ceiling takes: a tag masked for the person too is told of
+    // as to them, with its values withheld.
+    const tags = await tagsTaken(deps.authorizer, principal, [
+      ...new Set(told.flatMap((item) => item.unmasked_tags)),
+    ]);
+    const { rows: filtered } = await pool.query<{
+      name: string;
+      filters: { field: string }[];
+    }>(
+      `select 'personal_'||replace(id::text,'-','') as name,filters from personal_alert_rule where user_id=$1 and jsonb_array_length(coalesce(filters,'[]'::jsonb))>0
+       union all select 'team_'||replace(id::text,'-',''),filters from team_alert_rule where jsonb_array_length(coalesce(filters,'[]'::jsonb))>0`,
+      [principal.id],
+    );
+    const masked = await fieldsTaken(
+      { pool: assistant.pool, authorizer: deps.authorizer },
+      principal,
+      filtered.flatMap(({ filters }) => filters.map(({ field }) => field)),
+    );
+    return {
+      metrics: [...metrics],
+      rules: filtered
+        .filter(({ filters }) => filters.some((f) => masked.has(f.field)))
+        .map(({ name }) => name),
+      tags: [...tags],
+      all: false,
+    };
+  }
+  /** Whether anything is left out at all. */
+  const keeps = ({
+    metrics,
+    rules,
+    tags,
+    all,
+  }: Awaited<ReturnType<typeof keptFrom>>) =>
+    all || metrics.length + rules.length + tags.length > 0;
+  /** The condition on `notification` for `keptFrom`, whose values start at $`at`. */
+  const notKept = (at: number) =>
+    ` and not coalesce(metric=any($${String(at)}::text[]),false) and not coalesce(rule=any($${String(at + 1)}::text[]),false) and not coalesce(unmasked_tags && $${String(at + 2)}::text[],false) and not ($${String(at + 3)}::boolean and kind in ('alert','delivery'))`;
+  const keptValues = (kept: Awaited<ReturnType<typeof keptFrom>>) => [
+    kept.metrics,
+    kept.rules,
+    kept.tags,
+    kept.all,
+  ];
   return {
     async list(
       principal: Principal,
@@ -278,9 +453,10 @@ export function createNotifications(
         principal,
         principal.id,
         async () => {
+          const kept = keptValues(await keptFrom(principal));
           const { rows: listed } = await pool.query<{
             [key: string]: unknown;
-            kind: "alert" | "question" | "delivery";
+            kind: "alert" | "question" | "delivery" | "access";
             question_id: string | null;
             metric: string;
             label: string | null;
@@ -311,6 +487,7 @@ export function createNotifications(
               and ($7::text is null or rule=$7)
               and ($8::date is null or period=$8)
               and ($3::uuid is null or (created_at,id)<(select created_at,id from notification where id=$3 and recipient_user_id=$1 and inbox_visible and ($6::boolean or personal_rule_id is null)))
+              ${notKept(10)}
               order by created_at desc,id desc limit 51`,
             [
               principal.id,
@@ -322,6 +499,7 @@ export function createNotifications(
               of.rule ?? null,
               of.period ?? null,
               principal.roles.includes("admin"),
+              ...kept,
             ],
           );
           const rows = listed.filter((row) => row.kind === "alert");
@@ -433,12 +611,13 @@ export function createNotifications(
                 follow_up_type: null,
               });
           const count = await pool.query<{ count: number }>(
-            "select count(*)::int as count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::text[] is null or metric=any($2::text[])) and ($3::boolean or personal_rule_id is null) and ($4::boolean or kind<>'delivery')",
+            `select count(*)::int as count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::text[] is null or metric=any($2::text[])) and ($3::boolean or personal_rule_id is null) and ($4::boolean or kind<>'delivery')${notKept(5)}`,
             [
               principal.id,
               metrics ?? null,
               !principal.impersonation,
               principal.roles.includes("admin"),
+              ...kept,
             ],
           );
           const page = rows.filter((row) => listed.indexOf(row) < 50);
@@ -456,11 +635,11 @@ export function createNotifications(
                   target.explanation !== undefined &&
                   explainableTypes.has(target.records),
               );
-          const grants = await authorizeInChunks(
+          const grants = await mayRunEach(
             deps.authorizer,
             principal,
-            "run",
-            candidates.map(actionResource),
+            candidates,
+            deps.actions ?? [],
           );
           const alerts = new Map(
             page
@@ -499,6 +678,31 @@ export function createNotifications(
               })
               .map((notice) => [notice.id, notice]),
           );
+          const gains = new Map(
+            listed.flatMap((row) =>
+              row.kind === "access"
+                ? [[row.id as string, storedGain.parse(row.group)] as const]
+                : [],
+            ),
+          );
+          const names = new Map(
+            gains.size === 0
+              ? []
+              : (
+                  await pool.query<{ id: string; name: string }>(
+                    `select id,name from "user" where id=any($1)`,
+                    [
+                      [...gains.values()].flatMap(
+                        ({ people, by, suspended }) => [
+                          ...people,
+                          ...suspended,
+                          ...(by === null ? [] : [by]),
+                        ],
+                      ),
+                    ],
+                  )
+                ).rows.map(({ id, name }) => [id, ownName(name)] as const),
+          );
           const notifications = listed.slice(0, 50).map((row) => {
             const alert = alerts.get(row.id as string);
             if (alert) return alert;
@@ -518,6 +722,23 @@ export function createNotifications(
                 message: CHANNEL_FAILURES[told.reason].message,
                 uncertain: CHANNEL_FAILURES[told.reason].uncertain ?? false,
                 ...alertLink(ui, told.alert, row.link as string),
+                created_at: (row.created_at as Date).toISOString(),
+                read_at: (row.read_at as Date | null)?.toISOString() ?? null,
+              });
+            }
+            const gain = gains.get(row.id as string);
+            if (gain !== undefined) {
+              const told = {
+                ...gain,
+                people: gain.people.map((id) => names.get(id) ?? null),
+                suspended: gain.suspended.map((id) => names.get(id) ?? null),
+                by: gain.by === null ? null : (names.get(gain.by) ?? null),
+              };
+              return accessNotificationShape.parse({
+                kind: "access",
+                id: row.id,
+                ...told,
+                message: gainMessage(told),
                 created_at: (row.created_at as Date).toISOString(),
                 read_at: (row.read_at as Date | null)?.toISOString() ?? null,
               });
@@ -641,11 +862,12 @@ export function createNotifications(
         principal.id,
         async () => {
           const { rows } = await pool.query<{ unread_count: number }>(
-            "select count(*)::int as unread_count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::boolean or personal_rule_id is null) and ($3::boolean or kind<>'delivery')",
+            `select count(*)::int as unread_count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::boolean or personal_rule_id is null) and ($3::boolean or kind<>'delivery')${notKept(4)}`,
             [
               principal.id,
               !principal.impersonation,
               principal.roles.includes("admin"),
+              ...keptValues(await keptFrom(principal)),
             ],
           );
           if (!rows[0]) throw new Error("Missing inbox count");
@@ -656,19 +878,50 @@ export function createNotifications(
     },
     async readAll(principal: Principal, requestId: string) {
       person(principal, true);
+      const kept = await keptFrom(principal);
+      const values = [principal.id, requestId, principal.via, principal.roles];
+      // What an assistant is not told of stays unread, so where there is some,
+      // each of the rest is marked by itself. One the inbox never shows cannot be
+      // marked, for anybody.
+      const each = keeps(kept);
       const { rows } = await pool
-        .query<{ read: boolean }>(
-          "select notification_read($1,null,$2,$3,$4) as read",
-          [principal.id, requestId, principal.via, principal.roles],
+        .query<{ read: boolean; marked: number }>(
+          each
+            ? `select coalesce(bool_and(notification_read($1,id,$2,$3,$4)),true) as read,count(*)::int as marked from notification where recipient_user_id=$1 and inbox_visible and read_at is null${notKept(5)}`
+            : "select notification_read($1,null,$2,$3,$4) as read",
+          each ? [...values, ...keptValues(kept)] : values,
         )
         .catch((cause: unknown) => {
           throw unavailable(cause);
         });
       if (!rows[0]?.read) throw unavailable();
+      // With none left to mark, nothing else puts the request on record.
+      if (each && rows[0].marked === 0)
+        await deps.audit
+          .record({
+            principal,
+            requestId,
+            resource: { kind: "notifications", id: principal.id },
+            action: "read_all",
+            decision: "allow",
+            status: "ok",
+          })
+          .catch((cause: unknown) => {
+            throw unavailable(cause);
+          });
       return { read: true };
     },
     async read(principal: Principal, id: string, requestId: string) {
       person(principal, true);
+      // One left out of an assistant's inbox is not there for it to mark.
+      const kept = await keptFrom(principal);
+      if (keeps(kept)) {
+        const { rows: told } = await pool.query(
+          `select 1 from notification where id=$2 and recipient_user_id=$1${notKept(3)}`,
+          [principal.id, id, ...keptValues(kept)],
+        );
+        if (told.length === 0) throw notFound("not_found");
+      }
       const { rows } = await pool.query<{ read: boolean }>(
         "select notification_read($1,$2,$3,$4,$5) as read",
         [principal.id, id, requestId, principal.via, principal.roles],
@@ -724,6 +977,8 @@ export function createAlertChecks(deps: {
   ui: Ui;
   /** The project's first day of the week, where a limit of messages a week starts over. */
   weekStarts?: string;
+  /** Says whether a test by an assistant may tell of a rule's metric. */
+  queries?: AssistantAlertDeps["queries"];
   now?: () => Date;
 }) {
   type Notice = {
@@ -892,6 +1147,7 @@ export function createAlertChecks(deps: {
           ? { alert_test: { actor: preview, request_id: check } }
           : {}),
         client_id: check,
+        nobody_calls: true,
       };
       try {
         let allowed = false;
@@ -1459,6 +1715,20 @@ export function createAlertChecks(deps: {
             );
           const rule = deps.rules.find((rule) => rule.name === name);
           if (!rule) throw notFound("not_found");
+          // As GET /alerts: an assistant is not told of a rule on a metric the
+          // ceiling takes from it, and reads none of its values here.
+          const watched = `${rule.metric.dataset}.${rule.metric.metric}`;
+          const hidden = await hiddenFromAssistant(
+            {
+              pool: deps.pool,
+              authorizer: deps.authorizer,
+              datasets: deps.datasets,
+              queries: deps.queries,
+            },
+            principal,
+            [watched],
+          );
+          if (hidden.has(watched)) throw notFound("not_found");
           const resolved = await recipients(requestId);
           const result = await evaluate(
             rule,

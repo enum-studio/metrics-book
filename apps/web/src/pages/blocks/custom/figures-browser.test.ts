@@ -24,6 +24,7 @@ const fixture =
   () => `<!doctype html><body><div id="root"></div><script type="module">
   import {createElement as h} from "react";
   import {createRoot} from "react-dom/client";
+  import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
   import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
   import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
   import {PreviewFrame} from "/src/pages/preview-context.ts";
@@ -38,7 +39,7 @@ const fixture =
   };
   const root = createRootRoute();
   const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h(CustomFrame, steady)});
-  createRoot(document.getElementById("root")).render(h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})})));
+  createRoot(document.getElementById("root")).render(h(QueryClientProvider, {client: new QueryClient()}, h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})}))));
 </script>`;
 
 it("writes numbers and names in the frame as the block does", async () => {

@@ -17,6 +17,10 @@ it("answers every top-level route segment of the router with the SPA in dev", ()
   expect(missing).toEqual([]);
 });
 
+it("answers a direct load of an app of the project", () => {
+  expect(screens.test("/apps/purchasing/orders")).toBe(true);
+});
+
 it("answers a direct load of the book", () => {
   expect(screens.test("/book")).toBe(true);
   expect(screens.test("/book/areas/sales")).toBe(true);

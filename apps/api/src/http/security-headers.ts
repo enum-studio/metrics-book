@@ -14,6 +14,28 @@ export const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+const FRAMES = `${CONTENT_SECURITY_POLICY}; frame-src 'self' `;
+
+/**
+ * Our policy for the page of a person who may open these apps of the project:
+ * the same, and it frames them beside our own pages and may ask them for a
+ * table's live columns. Only their own page carries it (spa/spa.ts), since a
+ * policy that names an app says it exists.
+ */
+export const shellPolicy = (origins: readonly string[]) =>
+  `${FRAMES}${origins.join(" ")}; connect-src 'self' ${origins.join(" ")}`;
+
+/** Whether a route's policy is shellPolicy of apps this stack declares, and no more. */
+const isShellPolicy = (own: string, declared: ReadonlySet<string>) => {
+  if (!own.startsWith(FRAMES)) return false;
+  const [framed = ""] = own.slice(FRAMES.length).split(";");
+  const origins = framed.split(" ");
+  return (
+    origins.every((origin) => declared.has(origin)) &&
+    own === shellPolicy(origins)
+  );
+};
+
 const REFERRER_POLICY = "strict-origin-when-cross-origin";
 
 /**
@@ -36,14 +58,19 @@ const KEPT_REFERRER_POLICIES: ReadonlySet<string> = new Set([
  *
  * Our policy is always sent first, and a route's own comes after it. A
  * browser enforces every policy it is sent. The authenticated constant
- * report-frame document and the loaded static docs replace ours.
+ * report-frame and nav-frame documents, the loaded static docs and the page of a
+ * person who may open an app of the project (shellPolicy) replace ours.
  * A route's
  * Referrer-Policy stays only if it is one of KEPT_REFERRER_POLICIES.
  */
 export function securityHeaders(
   docsPolicy?: string,
   framePolicy = REPORT_FRAME_POLICY,
+  /** The origins of the project's apps, the only ones a page may ever frame. */
+  appOrigins: readonly string[] = [],
+  navPolicy?: string,
 ): MiddlewareHandler {
+  const declared = new Set(appOrigins);
   return async (c, next) => {
     await next();
     const own = c.res.headers.get("content-security-policy");
@@ -53,18 +80,27 @@ export function securityHeaders(
         c.req.path === "/report-preview-frame") &&
       c.res.status === 200 &&
       own === framePolicy;
+    const navFrame =
+      (c.req.path === "/nav-frame" ||
+        c.req.path === "/app-preview/nav-frame") &&
+      c.res.status === 200 &&
+      own !== null &&
+      own === navPolicy;
+    const framed = reportFrame || navFrame;
     const docs =
       c.req.path.startsWith("/docs/") &&
       c.res.status === 200 &&
       docsPolicy !== undefined &&
       own === docsPolicy;
+    const shell =
+      c.res.status === 200 && own !== null && isShellPolicy(own, declared);
     c.header(
       "Content-Security-Policy",
-      reportFrame ? framePolicy : docs ? docsPolicy : CONTENT_SECURITY_POLICY,
+      framed ? own : docs ? docsPolicy : shell ? own : CONTENT_SECURITY_POLICY,
     );
-    if (!reportFrame && !docs && own !== null && own !== "")
+    if (!framed && !docs && !shell && own !== null && own !== "")
       c.header("Content-Security-Policy", own, { append: true });
-    c.header("X-Frame-Options", reportFrame ? "SAMEORIGIN" : "DENY");
+    c.header("X-Frame-Options", framed ? "SAMEORIGIN" : "DENY");
     c.header("X-Content-Type-Options", "nosniff");
     c.header(
       "Referrer-Policy",

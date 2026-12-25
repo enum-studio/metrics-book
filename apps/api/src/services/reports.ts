@@ -7,7 +7,7 @@ import type {
   AccessResource,
   AttributeValue,
 } from "../access/authorize.js";
-import { actionResource, type CatalogAction } from "../access/page-catalog.js";
+import { type CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { technicalOwnerFor } from "./metric-facts.js";
 import {
@@ -22,9 +22,11 @@ import { recordDatasets } from "./records.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import {
   authorizeInChunks,
+  entitiesOf,
   offeredActions,
   queryableEntities,
   visibleDatasets,
+  mayRunEach,
 } from "./visibility.js";
 import type { ReadPool } from "./catalog.js";
 import { linked, type LinkTarget } from "./links.js";
@@ -205,23 +207,16 @@ export function createReportService({
       project?.declared.filter(({ name }) => names.has(name)) ?? [];
     if (project === undefined || wanted.length === 0) return [];
     const [decisions, queryable, memberships] = await Promise.all([
-      authorizeInChunks(
-        authorizer,
-        principal,
-        "run",
-        wanted.map(actionResource),
-      ),
+      mayRunEach(authorizer, principal, wanted, project.declared),
       visibleDatasets(authorizer, catalog, principal, "query"),
       Promise.all(
-        [...new Set(wanted.map(({ entity }) => entity))].map(
-          async (entity) => ({
+        [...new Set(wanted.flatMap(entitiesOf))].map(async (entity) => ({
+          entity,
+          datasets: await recordDatasets(project.db, {
+            name: entity,
             entity,
-            datasets: await recordDatasets(project.db, {
-              name: entity,
-              entity,
-            }),
           }),
-        ),
+        })),
       ),
     ]);
     const run = new Set(

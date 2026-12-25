@@ -3,7 +3,9 @@ import {
   calendarDate,
   dateWords,
   dayHeading,
+  fullMoment,
   localDay,
+  momentWords,
   periodLabel,
 } from "./dates";
 
@@ -17,6 +19,17 @@ it("groups timestamps by local calendar day across UTC midnight and the daylight
   expect(dayHeading("2026-10-31T23:30:00Z", now)).toBe("Yesterday");
   expect(dayHeading("2026-10-24T12:00:00Z", now)).toBe("24 Oct 2026");
   expect(calendarDate("2026-11-16")).toBe("16 Nov 2026");
+});
+it("writes a moment in a sentence by the reader's own clock", () => {
+  vi.stubEnv("TZ", "Europe/Copenhagen");
+  const now = new Date("2026-12-24T09:00:00Z");
+  expect(momentWords("2026-12-24T08:05:00Z", now)).toBe("today at 09:05");
+  expect(momentWords("2026-12-23T22:59:00Z", now)).toBe("yesterday at 23:59");
+  expect(momentWords("2026-12-23T23:01:00Z", now)).toBe("today at 00:01");
+  expect(momentWords("2026-11-02T13:05:00Z", now)).toBe(
+    "on 2 Nov 2026 at 14:05",
+  );
+  expect(fullMoment("2026-11-02T13:05:00Z")).toBe("2 Nov 2026, 14:05 CET");
 });
 it.each([
   ["2026-10-01", "2026-11-01", "October 2026"],

@@ -27,6 +27,12 @@ import { deadlinedPool } from "../services/deadlined-pool.js";
 import { createAskLimits } from "../ask/limits.js";
 import { createAsk } from "../ask/service.js";
 import { createOpsAction } from "../services/ops-action.js";
+import { createApps } from "../services/apps.js";
+import { createAssistantChoices } from "../services/assistant-choices.js";
+import { createAssistantRequests } from "../services/assistant-requests.js";
+import { createAppReads } from "../services/app-reads.js";
+import { createAppHolders } from "../services/app-holders.js";
+import { createAppWork } from "../services/app-work.js";
 import { createGoalsService } from "../services/goals.js";
 import { createMyMetrics } from "../services/my-metrics.js";
 import { createNotifications } from "../services/alert-checks.js";
@@ -68,6 +74,52 @@ const act = createOpsAction({
 // check comes before any of their other dependencies, so these stand in for
 // the rest.
 const extra = {
+  // What it is asked of comes after whose browser session it is.
+  assistantRequests: createAssistantRequests({
+    pool,
+    audit,
+    authorizer,
+    calls: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
+    pages: { actions: [], connections: [], record_types: [] },
+  } as unknown as Parameters<typeof createAssistantRequests>[0]),
+  assistantChoices: createAssistantChoices({
+    pool,
+    audit,
+    access: {
+      tools: [],
+      labelOf: (name) => name,
+      verdicts: () => Promise.resolve([]),
+      switches: () => Promise.resolve([]),
+    },
+  }),
+  apps: createApps({
+    apps: [],
+    authorizer,
+    audit,
+    pool,
+    sign: () => Promise.reject(new Error("No app is declared here")),
+    limiter: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
+  }),
+  appReads: createAppReads({
+    apps: [],
+    authorizer,
+    audit,
+    limiter: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
+    calls: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
+    server: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
+  } as unknown as Parameters<typeof createAppReads>[0]),
+  appWork: createAppWork({
+    apps: [],
+    authorizer,
+    audit,
+    pool,
+    holders: createAppHolders({ pool, authorizer }),
+    limiter: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
+    peopleLimiter: createRateLimiter(pool, {
+      limit: 10000,
+      windowSeconds: 3600,
+    }),
+  }),
   askLimits: createAskLimits({
     pool: deadlinedPool(roleUrl("api_rw")),
     authorizer,
@@ -123,11 +175,17 @@ built.access.apps.set(declared.name, declared);
 
 type Route = {
   id: string;
-  method: "GET" | "POST" | "PUT";
+  method: "GET" | "POST" | "PUT" | "DELETE";
   path: string;
   body?: unknown;
   /** The route ends the person's sessions and connections: each credential gets a person of its own. */
   destructive?: boolean;
+  /**
+   * The code everybody the route lets in gets here, since nobody made the thing asked
+   * for. It tells a caller it is not for the same as one with nothing there, so no answer
+   * says who may call it: the service's own test does (assistant-requests.test.ts).
+   */
+  hides?: string;
 };
 // One route of each declared kind, and the three the document left unchecked.
 const ROUTES: Route[] = [
@@ -139,9 +197,67 @@ const ROUTES: Route[] = [
     path: "/me/preferences",
     body: { theme: "dark" },
   },
+  {
+    id: "create_app_token",
+    method: "POST",
+    path: "/apps/purchasing/token",
+    body: {
+      person: "someone-else",
+      origin: "https://purchasing.example.com",
+      visit: randomUUID(),
+    },
+  },
+  {
+    id: "read_app_data",
+    method: "POST",
+    path: "/apps/purchasing/reads/stock",
+    body: {},
+  },
+  {
+    id: "set_app_work",
+    method: "PUT",
+    path: "/apps/purchasing/work/order_to_approve/PO-1",
+    body: {
+      for: { permission: "edit_orders" },
+      title: "PO-1",
+      open: { name: "order", key: "PO-1" },
+    },
+  },
+  {
+    id: "end_app_work",
+    method: "DELETE",
+    path: "/apps/purchasing/work/order_to_approve/PO-1",
+  },
+  {
+    id: "list_app_people",
+    method: "GET",
+    path: "/apps/purchasing/people?permission=edit_orders",
+  },
+  { id: "list_own_work", method: "GET", path: "/me/work" },
   { id: "list_connections", method: "GET", path: "/admin/connections" },
   { id: "read_audit", method: "GET", path: "/admin/audit" },
   { id: "list_own_connections", method: "GET", path: "/me/connections" },
+  {
+    id: "choose_assistant_app",
+    method: "PUT",
+    path: "/me/connections/consent_missing/apps/purchasing",
+    body: { level: "off" },
+  },
+  { id: "list_own_requests", method: "GET", path: "/me/requests" },
+  { id: "get_request", method: "GET", path: `/requests/${randomUUID()}` },
+  {
+    id: "approve_request",
+    method: "POST",
+    path: `/requests/${randomUUID()}/approve`,
+    body: { digest: "0".repeat(64) },
+    hides: "request_not_found",
+  },
+  {
+    id: "decline_request",
+    method: "POST",
+    path: `/requests/${randomUUID()}/decline`,
+    hides: "request_not_found",
+  },
   {
     id: "sign_out_everywhere",
     method: "POST",
@@ -372,6 +488,7 @@ const UNMOUNTED: string[] = [
   "download_query_result",
   "evaluate_alerts",
   "find_records",
+  "get_action_limits",
   "get_action_send",
   "get_book",
   "get_book_area",
@@ -413,6 +530,8 @@ const UNMOUNTED: string[] = [
   "get_warehouse_resources",
   "list_access_assignments",
   "list_access_invitations",
+  "list_access_pauses",
+  "list_action_sends",
   "list_alert_editors",
   "list_alert_recipients",
   "list_catalog_sources",
@@ -504,6 +623,17 @@ describe("the credentials an operation lists are the credentials that get throug
         });
         const passed = response.status !== 401 && response.status !== 403;
         const claimed = lists(requirements ?? [], kind);
+        if (route.hides !== undefined) {
+          // A declared app's token changes nothing, so it is turned away before.
+          if (passed)
+            expect(await body(response), kind.name).toMatchObject({
+              error: route.hides,
+            });
+          expect(claimed, `${route.id} lists ${kind.name}`).toBe(
+            kind.scheme === "sessionCookie",
+          );
+          continue;
+        }
         if (passed !== claimed)
           mismatches.push(
             `${route.id} with ${kind.name}: answered ${String(response.status)} ${passed ? "" : await response.clone().text()}, the document ${claimed ? "lists" : "does not list"} it`,

@@ -18,7 +18,11 @@ import { createReportPreviews } from "../services/report-previews.js";
 import { databaseRateLimitStorage } from "../http/rate-limit-storage.js";
 import { createAdminActions } from "../services/admin-action.js";
 import { createAdminPeople } from "../services/admin-people.js";
-import { noAccessRoles } from "../../test/no-access-roles.js";
+import {
+  noAccessRoles,
+  noAssistantRights,
+} from "../../test/no-access-roles.js";
+import { noActionRights } from "../../test/no-action-rights.js";
 import { createConnections } from "../services/connections.js";
 import { createAuditRead } from "../services/audit-read.js";
 import { createOpsChain } from "../services/ops-chain.js";
@@ -454,6 +458,8 @@ function start(
       saved: createSaved({ pool, audit, resolve: targets }),
       adminPeople: createAdminPeople({
         accessRoles: noAccessRoles,
+        assistantRights: noAssistantRights,
+        actionRights: noActionRights,
         authorizer: createAuthorizer(cerbosUrl()),
         metricOwners: createMetricOwners({
           pool,
@@ -708,6 +714,7 @@ it("opens demo screens and me without granting access to settings data", async (
     "/api/v1/me/saved",
     "/api/v1/me/saved/state",
     "/api/v1/me/metrics",
+    "/api/v1/me/work",
     "/api/v1/admin/people",
     "/api/v1/admin/access/assignments",
     "/api/v1/admin/service-accounts",
@@ -753,6 +760,8 @@ it("opens demo screens and me without granting access to settings data", async (
     { method: "DELETE", path: "/api/v1/settings/warehouse-resources" },
     { method: "DELETE", path: "/api/v1/admin/connections/sample" },
     { method: "POST", path: "/api/v1/admin/access/changes" },
+    { method: "PUT", path: "/api/v1/admin/access/pauses/app/purchasing" },
+    { method: "DELETE", path: "/api/v1/admin/access/pauses/app/purchasing" },
   ]) {
     expect(
       (await app.request(write.path, { method: write.method })).status,
@@ -1510,6 +1519,7 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /book/*",
       "GET /catalog/*",
       "GET /goals",
+      "GET /nav-frame",
       "GET /pages/*",
       "GET /report-frame",
       "GET /reports/*",

@@ -8,7 +8,14 @@ import { EmptyState } from "../shell/states";
 import { sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
 import { ApiError } from "../api/client";
-import { ASSIGNMENTS_READ, assignmentsQuery, type Assignment } from "./access";
+import {
+  actionRightsQuery,
+  ASSIGNMENTS_READ,
+  assignmentsQuery,
+  pausesQuery,
+  type Assignment,
+  type Attributes,
+} from "./access";
 import {
   admits,
   ChangeRoles,
@@ -18,6 +25,8 @@ import {
   Suspension,
   TestAddress,
 } from "./access-forms";
+import { ActionRightsList } from "./action-rights";
+import { PausesList } from "./pauses";
 import { AccessTabs, useAccessFilter } from "./access-tabs";
 import { PEOPLE_READ, peopleQuery } from "./data";
 import { ImpersonateButton, impersonates, useImpersonate } from "./impersonate";
@@ -86,7 +95,6 @@ const found = (q: string, ...shown: (string | null | undefined)[]) => {
     .every((word) => text.includes(word));
 };
 type Name = (role: string) => string;
-type Attributes = Assignment["attributes"];
 const entryFound = (
   q: string,
   { email, person, roles, offered, status }: Entry,
@@ -376,6 +384,15 @@ export default function AccessPage() {
   const navigate = route.useNavigate();
   const people = useQuery(peopleQuery);
   const rules = useQuery(assignmentsQuery);
+  // The table asks much of the policies, so only its own tab reads it.
+  const actions = useQuery({
+    ...actionRightsQuery,
+    ...(tab !== "actions" && { enabled: false }),
+  });
+  const pauses = useQuery({
+    ...pausesQuery,
+    ...(tab !== "apps" && { enabled: false }),
+  });
   const { data: me } = useQuery(meQuery);
   // An address is personal data, so who is open stays out of the link.
   const [open, setOpen] = useState<{
@@ -427,18 +444,26 @@ export default function AccessPage() {
   if (open !== null && (!canRead || opened === undefined)) setOpen(null);
   if (doing !== null && !canRead) setDoing(null);
   const onRules = tab === "rules";
+  const onActions = tab === "actions";
+  const actionCount = people.data?.actions;
+  // A link to the tab stands also while the count is not in.
+  const actionsTab =
+    (actionCount ?? 0) > 0 || (onActions && actionCount === undefined);
+  const onApps = tab === "apps";
+  const appCount = people.data?.pausable;
+  const appsTab = (appCount ?? 0) > 0 || (onApps && appCount === undefined);
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h1 className="page-title">Access</h1>
+          {/* One string: the Hint reads it out, which it cannot do with pieces. */}
           <Hint about="this page">
-            Who can sign in and what they can do. Changes apply at once and go
-            to the audit log. All times are UTC.
+            {`Who can sign in and what they can do. Changes apply at once and go to the audit log.${onApps ? "" : " All times are UTC."}`}
           </Hint>
         </div>
         {/* Someone who may not read the page may not add to it either. */}
-        {!people.isError && !rules.isError && (
+        {!onActions && !onApps && !people.isError && !rules.isError && (
           <button
             type="button"
             className={PRIMARY}
@@ -461,123 +486,137 @@ export default function AccessPage() {
               }
             : undefined
         }
+        actions={actionsTab && !refused ? { count: actionCount } : undefined}
+        apps={appsTab && !refused ? { count: appCount } : undefined}
       />
-      <Result query={people} what="people">
-        {({ complete }) => (
-          <Result query={rules} what="access">
-            {({ complete: allRules }) => (
-              <>
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="w-full min-w-0 sm:w-72">
-                    <AdminSearch
-                      label={onRules ? "Search sign-in rules" : "Search people"}
-                      placeholder={
-                        onRules
-                          ? "Find a domain or group"
-                          : "Find a person or role"
-                      }
-                      value={q}
-                      onChange={setQ}
-                    />
+      {/* A refusal of the page is one of this tab too, whatever it read before. */}
+      {onActions && !refused ? (
+        <ActionRightsList query={actions} />
+      ) : onApps && !refused ? (
+        <PausesList query={pauses} />
+      ) : (
+        <Result query={people} what="people">
+          {({ complete }) => (
+            <Result query={rules} what="access">
+              {({ complete: allRules }) => (
+                <>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="w-full min-w-0 sm:w-72">
+                      <AdminSearch
+                        label={
+                          onRules ? "Search sign-in rules" : "Search people"
+                        }
+                        placeholder={
+                          onRules
+                            ? "Find a domain or group"
+                            : "Find a person or role"
+                        }
+                        value={q}
+                        onChange={setQ}
+                      />
+                    </div>
+                    {onRules ? (
+                      // Where an address not in the list is answered: would a
+                      // rule for its domain or group let it in?
+                      <button
+                        type="button"
+                        className={BUTTON}
+                        onClick={() => {
+                          setDoing({ kind: "test-any" });
+                        }}
+                      >
+                        Test an address
+                      </button>
+                    ) : (
+                      <Select
+                        aria-label="Who to show"
+                        value={show ?? ""}
+                        onChange={(event) => {
+                          const next = SHOWN.find(
+                            (each) => each.show === event.target.value,
+                          )?.show;
+                          void navigate({
+                            search: (previous) => ({ ...previous, show: next }),
+                            replace: true,
+                          });
+                        }}
+                      >
+                        {lists.map((list) => (
+                          <option key={list.label} value={list.show ?? ""}>
+                            {list.label} ({list.entries.length})
+                          </option>
+                        ))}
+                      </Select>
+                    )}
                   </div>
-                  {onRules ? (
-                    // Where an address not in the list is answered: would a
-                    // rule for its domain or group let it in?
-                    <button
-                      type="button"
-                      className={BUTTON}
-                      onClick={() => {
-                        setDoing({ kind: "test-any" });
+                  {onRules && signIn.length > 0 ? (
+                    <SignInRules
+                      rules={signIn}
+                      onOpen={(rule) => {
+                        setDoing({ kind: "change", rule });
                       }}
-                    >
-                      Test an address
-                    </button>
+                    />
+                  ) : !onRules &&
+                    listed !== undefined &&
+                    listed.entries.length > 0 ? (
+                    <People
+                      label={
+                        listed.show === undefined ? "People" : listed.label
+                      }
+                      entries={listed.entries}
+                      attributesOf={(entry) =>
+                        [...entry.own, ...sharedOf(entry)]
+                          // An open invitation limits nothing yet.
+                          .filter(
+                            ({ state }) =>
+                              state === "active" || entry.status !== "active",
+                          )
+                          .map(({ attributes }) => attributes)
+                      }
+                      impersonate={
+                        listed.show === undefined &&
+                        impersonates(people.data?.people ?? [])
+                      }
+                      onOpen={(email, opener) => {
+                        setOpen({ email, opener });
+                      }}
+                    />
+                  ) : typed !== "" ? (
+                    <EmptyState title="Nothing matches this search">
+                      Try another address, role or status.
+                    </EmptyState>
+                  ) : onRules ? (
+                    <EmptyState title="Nobody gets in without an invitation">
+                      Add a rule to let in everyone at a domain or in a group.
+                    </EmptyState>
                   ) : (
-                    <Select
-                      aria-label="Who to show"
-                      value={show ?? ""}
-                      onChange={(event) => {
-                        const next = SHOWN.find(
-                          (each) => each.show === event.target.value,
-                        )?.show;
-                        void navigate({
-                          search: (previous) => ({ ...previous, show: next }),
-                          replace: true,
-                        });
-                      }}
-                    >
-                      {lists.map((list) => (
-                        <option key={list.label} value={list.show ?? ""}>
-                          {list.label} ({list.entries.length})
-                        </option>
-                      ))}
-                    </Select>
+                    <EmptyState title={listed?.empty.title ?? ""}>
+                      {listed?.empty.text}
+                    </EmptyState>
                   )}
-                </div>
-                {onRules && signIn.length > 0 ? (
-                  <SignInRules
-                    rules={signIn}
-                    onOpen={(rule) => {
-                      setDoing({ kind: "change", rule });
-                    }}
-                  />
-                ) : !onRules &&
-                  listed !== undefined &&
-                  listed.entries.length > 0 ? (
-                  <People
-                    label={listed.show === undefined ? "People" : listed.label}
-                    entries={listed.entries}
-                    attributesOf={(entry) =>
-                      [...entry.own, ...sharedOf(entry)]
-                        // An open invitation limits nothing yet.
-                        .filter(
-                          ({ state }) =>
-                            state === "active" || entry.status !== "active",
-                        )
-                        .map(({ attributes }) => attributes)
-                    }
-                    impersonate={
-                      listed.show === undefined &&
-                      impersonates(people.data?.people ?? [])
-                    }
-                    onOpen={(email, opener) => {
-                      setOpen({ email, opener });
-                    }}
-                  />
-                ) : typed !== "" ? (
-                  <EmptyState title="Nothing matches this search">
-                    Try another address, role or status.
-                  </EmptyState>
-                ) : onRules ? (
-                  <EmptyState title="Nobody gets in without an invitation">
-                    Add a rule to let in everyone at a domain or in a group.
-                  </EmptyState>
-                ) : (
-                  <EmptyState title={listed?.empty.title ?? ""}>
-                    {listed?.empty.text}
-                  </EmptyState>
-                )}
-                {!complete && (
-                  <p className="page-note">
-                    Only the first {PEOPLE_READ.toLocaleString("en-GB")} people,
-                    by email address, are listed and searched.
-                  </p>
-                )}
-                {!allRules && (
-                  <p className="page-note">
-                    Only the first {ASSIGNMENTS_READ.toLocaleString("en-GB")}{" "}
-                    rules are listed and searched.
-                  </p>
-                )}
-              </>
-            )}
-          </Result>
-        )}
-      </Result>
+                  {!complete && (
+                    <p className="page-note">
+                      Only the first {PEOPLE_READ.toLocaleString("en-GB")}{" "}
+                      people, by email address, are listed and searched.
+                    </p>
+                  )}
+                  {!allRules && (
+                    <p className="page-note">
+                      Only the first {ASSIGNMENTS_READ.toLocaleString("en-GB")}{" "}
+                      rules are listed and searched.
+                    </p>
+                  )}
+                </>
+              )}
+            </Result>
+          )}
+        </Result>
+      )}
       {canRead && open !== null && opened !== undefined && (
         <PersonPanel
           entry={opened}
           shared={sharedOf(opened)}
+          hasActions={actionCount !== 0}
           isSelf={opened.person?.id != null && opened.person.id === me?.id}
           opener={open.opener}
           onAct={setDoing}

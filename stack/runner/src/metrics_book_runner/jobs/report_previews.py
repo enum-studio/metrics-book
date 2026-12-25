@@ -16,7 +16,7 @@ from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlsplit
 
 import httpx
@@ -243,6 +243,7 @@ FAILURE_CODES = frozenset(
         "preview_query_rate_limited",
         "preview_query_unavailable",
         "preview_did_not_settle",
+        "preview_script_unfinished",
         "preview_block_not_drawn",
         PAGE_NOT_READ,
         "preview_script_failed",
@@ -354,6 +355,7 @@ LOADING_SELECTOR = "[data-loading]"
 BLOCK_KINDS = frozenset(
     {
         "alerts",
+        "app",
         "areas",
         "bridge",
         "custom",
@@ -1263,6 +1265,8 @@ class BrowserRequests:
                 "/report-preview-frame",
                 "/brand/brand.json",
                 "/brand/look.css",
+                # The project's own classes on the page being drawn.
+                "/brand/project.css",
                 # A printed statement's masthead draws the project's own
                 # logo; these are the baked, checked files and no others.
                 "/brand/logo.svg",
@@ -1854,6 +1858,22 @@ def expose_page_drawings(page: Page) -> Generator[None]:
                 restore.dispose()
 
 
+class AppDrawing(Protocol):
+    """The app's own front page in place of a page or report: who answers it, when
+    it is drawn, and what its scripts threw (nav_preview, NavDrawing)."""
+
+    thrown: list[str]
+    touch: bool
+
+    def requests(
+        self, api: str, token: str, assets: Path, public: str
+    ) -> BrowserRequests: ...
+
+    def opened(self, page: Page) -> None: ...
+
+    def draw(self, page: Page, remaining: Callable[[int], float]) -> None: ...
+
+
 def render_page(
     browser: Browser,
     api: str,
@@ -1875,7 +1895,9 @@ def render_page(
     block: str | None = None,
     width: int | None = None,
     window_width: int | None = None,
+    app: AppDrawing | None = None,
 ) -> bytes:
+    # app opens the app's front page instead, for mb shell preview.
     # block names the one block of a page a picture shows, by its place; the
     # page is drawn as its export, in a window as wide as its reader's, at twice
     # the scale. The page holds the block at its own width there, and only its
@@ -1915,21 +1937,26 @@ def render_page(
         device_scale_factor=2 if output_format == "pptx" or block is not None else 1,
         color_scheme="dark" if theme == "dark" else "light",
         service_workers="block",
+        has_touch=app is not None and app.touch,
     )
     shutting_down = False
     proof: MainFrameConsole | None = None
     pending: list[tuple[str, object]] = []
     try:
-        policy = BrowserRequests(
-            api,
-            token,
-            assets,
-            datasets,
-            kind,
-            alert_rules,
-            page=path,
-            public=public,
-            opens_rows=opens_rows(filters),
+        policy = (
+            app.requests(api, token, assets, public)
+            if app is not None
+            else BrowserRequests(
+                api,
+                token,
+                assets,
+                datasets,
+                kind,
+                alert_rules,
+                page=path,
+                public=public,
+                opens_rows=opens_rows(filters),
+            )
         )
 
         def guard(route: Route) -> None:
@@ -1943,10 +1970,12 @@ def render_page(
                 if not shutting_down:
                     raise
 
-        if kind == "sign_in" and not policy.public:
+        if (kind == "sign_in" or app is not None) and not policy.public:
             raise ValueError("preview_host_refused")
         context.route("**/*", guard)
         page = context.new_page()
+        if app is not None:
+            app.opened(page)
         if main_console is not None:
             with suppress(Exception):
                 proof = MainFrameConsole(page)
@@ -1959,6 +1988,12 @@ def render_page(
                 page.close()
 
         def script_failed(error: Exception) -> None:
+            if app is not None:
+                # The app goes on without a drawing that threw: that it did is
+                # what the shot is for.
+                if len(app.thrown) < CONSOLE_MAX_MESSAGES:
+                    app.thrown.append(console_line(str(error)))
+                return
             failed.append(type(error).__name__)
             # Closing wakes goto/wait_for immediately; never wait 90 seconds
             # for a marker a crashed React/custom block cannot publish.
@@ -1987,7 +2022,17 @@ def render_page(
                 if message.type != "error" or kept >= CONSOLE_MAX_MESSAGES:
                     return
                 line = console_line(str(message.text))
-                if proof is None:
+                if (
+                    app is not None
+                    and main_console is not None
+                    and not message.args
+                    and line.startswith("Failed to load resource")
+                ):
+                    # The browser's own words, which no script can log: a call
+                    # always has an argument. A drawing's frame loads only images
+                    # and fonts, so a failure there informs as the app's do.
+                    main_console.append(line)
+                elif proof is None:
                     console.append(line)
                 else:
                     # Sorted when the shot ends, once the session has caught up.
@@ -2005,13 +2050,19 @@ def render_page(
                 if kind == "kit"
                 else policy.public + "/sign-in"
                 if kind == "sign_in"
+                else policy.public + "/"
+                if app is not None
                 else (policy.public or api)
                 + page_address(kind, path, theme, output_format, filters, block, width),
                 timeout=remaining(60000),
+                # A read the app is not answered would hold up its load event.
+                wait_until="load" if app is None else "domcontentloaded",
             )
             if response is None or response.status != 200:
                 raise ValueError("preview_host_refused")
-            if kind == "sign_in":
+            if app is not None:
+                app.draw(page, remaining)
+            elif kind == "sign_in":
                 # The api's page runs no script; it is drawn once it and its
                 # fonts have loaded.
                 page.wait_for_load_state("load", timeout=remaining(60000))

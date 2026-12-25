@@ -34,6 +34,10 @@ const PATHS = [
   ...definitionPaths.directories.map((path) => `${path}/`),
   ...LOCATIONS,
 ];
+// Required only when the folder is in a commit under review; every other path always is.
+const WHEN_PRESENT = definitionPaths.owners_when_present.map((path) =>
+  definitionPaths.files.includes(path) ? path : `${path}/`,
+);
 const treeEntry = z.object({
   path: z.string(),
   mode: z.string(),
@@ -285,7 +289,7 @@ export async function inspectSyncReview(
             trusted.includes(owner.toLowerCase()),
           ),
       );
-      requireCoverage(base.rules, trusted);
+      requireCoverage(base.rules, trusted, [...base.tree, ...candidate.tree]);
       const reviews = z
         .array(
           z.object({
@@ -435,8 +439,19 @@ function ownershipRules(text: string): OwnershipRule[] {
 }
 const ownersFor = (rules: OwnershipRule[], path: string) =>
   rules.findLast((rule) => rule.expression.test(path))?.owners ?? [];
-function requireCoverage(rules: OwnershipRule[], trusted: string[]) {
+function requireCoverage(
+  rules: OwnershipRule[],
+  trusted: string[],
+  entries: ReviewTreeEntry[],
+) {
   for (const path of PATHS) {
+    if (
+      WHEN_PRESENT.includes(path) &&
+      !entries.some((entry) =>
+        `${entry.path}/`.startsWith(`${path.replace(/\/$/, "")}/`),
+      )
+    )
+      continue;
     const name = path.replace(/\/$/, "");
     let candidates = rules
       .filter((rule) => rule.expression.test(name))

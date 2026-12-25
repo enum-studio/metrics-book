@@ -43,6 +43,7 @@ from metrics_book.dbt_packages import pinned_lock
 from metrics_book.definition_digest import definition_digest
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project import ProjectError, load_project, parse_yaml, sync_adapters
+from metrics_book.project.codeowners import REVIEW_PATHS
 from metrics_book.project.column_tags import Lineage, trace_lineage
 from metrics_book.project.policy_tags import load_policy_tags
 from metrics_book.project.sync_adapters import AdapterDescriptor
@@ -977,6 +978,70 @@ def test_ownership_edits_require_review(
     if committed:
         git(project, "add", "CODEOWNERS")
         git(project, "commit", "-m", "Exclude private files")
+    assert findings(project)[0]["code"] == "sync.review_required"
+
+
+def test_a_stylesheet_that_is_built_needs_a_trusted_owner(project: Path) -> None:
+    lines = [f"/{path} @example/data" for path in REVIEW_PATHS]
+    kept = [line for line in lines if line.split()[0] != "/styles.css"]
+    assert len(kept) == len(lines) - 1
+    (project / "CODEOWNERS").write_text("\n".join(kept) + "\n")
+    git(project, "add", "CODEOWNERS")
+    git(project, "commit", "-m", "Name each path")
+    git(project, "commit", "--allow-empty", "-m", "Merge")
+    git(project, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert findings(project) == []
+
+    (project / "styles.css").write_text(".panel { gap: 0; }\n")
+    git(project, "add", "styles.css")
+    git(project, "commit", "-m", "Add the stylesheet")
+    [finding] = check_root(project, adapters=(ADAPTER,))
+    # Before a merge every ownership refusal has the sync's code; the build has its own.
+    assert (finding["code"], finding["value"]) == ("sync.review_required", "styles.css")
+    assert "Add /styles.css @<owner>" in str(finding["suggestion"])
+    git(project, "commit", "--allow-empty", "-m", "Merge")
+    [finding] = check_build_root(project, adapters=(ADAPTER,))
+    assert (finding["code"], finding["value"]) == ("codeowners.coverage", "styles.css")
+
+
+@pytest.mark.parametrize("folder", ["apps", "handlers", "layouts", "shell"])
+def test_a_folder_that_is_built_needs_a_trusted_owner(
+    project: Path, folder: str
+) -> None:
+    lines = [f"/{path} @example/data" for path in REVIEW_PATHS]
+    kept = [
+        line
+        for line in lines
+        if line.split()[0] not in ("/apps/", "/handlers/", "/layouts/", "/shell/")
+        and line.split()[0] != "/styles.css"
+    ]
+    (project / "CODEOWNERS").write_text("\n".join(kept) + "\n")
+    git(project, "add", "CODEOWNERS")
+    git(project, "commit", "-m", "Name each path")
+    git(project, "commit", "--allow-empty", "-m", "Merge")
+    git(project, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert findings(project) == []
+    assert check_build_root(project, adapters=(ADAPTER,)) == []
+
+    # Not in git, and the build would still copy it.
+    (project / folder).mkdir()
+    (project / folder / "held.txt").write_text("")
+    [finding] = check_build_root(project, adapters=(ADAPTER,))
+    assert (finding["code"], finding["value"]) == (
+        "codeowners.coverage",
+        f"{folder}/",
+    )
+
+    git(project, "add", folder)
+    git(project, "commit", "-m", "Add the folder")
+    for check in (check_root, check_build_root):
+        [finding] = check(project, adapters=(ADAPTER,))
+        assert finding["value"] == f"{folder}/"
+
+    owner = project / "CODEOWNERS"
+    owner.write_text(owner.read_text() + f"/{folder}/ @example/author\n")
+    git(project, "add", "CODEOWNERS")
+    git(project, "commit", "-m", "Own it myself")
     assert findings(project)[0]["code"] == "sync.review_required"
 
 

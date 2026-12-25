@@ -157,8 +157,8 @@ describe("the CLI's device sign-in", () => {
     expect((await whoami(tokens.access_token)).status).toBe(403);
   });
 
-  it("refuses the MCP write scopes, which only the consent screen grants", async () => {
-    for (const scope of ["alerts:write", "questions:write"]) {
+  it("refuses the scopes of a connector, which only the consent screen grants", async () => {
+    for (const scope of ["alerts:write", "questions:write", "apps:use"]) {
       const refused = await post("/api/auth/device/code", {
         client_id: CLI_CLIENT_ID,
         scope: `metrics:read ${scope}`,

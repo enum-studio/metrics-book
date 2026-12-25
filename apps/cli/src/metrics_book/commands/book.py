@@ -171,6 +171,7 @@ def coverage(json_output: JsonOption = False) -> None:
     guides = [
         entry if isinstance(entry, str) else entry["page"]
         for entry in (group["pages"] if group else [])
+        if isinstance(entry, str) or "page" in entry
     ]
     guides = [name for name in guides if name in pages]
     named: set[str] = set()

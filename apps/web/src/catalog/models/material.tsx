@@ -184,7 +184,8 @@ function PreviewRows({
   subject: "model" | "raw table";
   catalog?: readonly CatalogColumn[];
 }) {
-  const [away, setAway] = useState(0);
+  const [gone, setGone] = useState<readonly number[]>([]);
+  const away = gone.length;
   const [every, setEvery] = useState(false);
   const [all, setAll] = useState(false);
   const cards = usePhone() || every;
@@ -268,7 +269,7 @@ function PreviewRows({
               .slice(1)
               .reverse()}
             keep={every}
-            onAway={setAway}
+            onAway={setGone}
             head={[
               // A card needs a title, and no column is sure to name its row.
               ...(cards ? ["Row"] : []),

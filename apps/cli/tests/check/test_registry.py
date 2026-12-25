@@ -30,6 +30,7 @@ PROJECT_CHECKS = {
     "assignments_retired",
     "access_admin_guard",
     "anonymous_access",
+    "assistants",
     "cerbos_compile",
     "project_files",
     "monitoring_config",
@@ -67,6 +68,7 @@ def test_each_kind_of_file_calls_for_its_own_checks() -> None:
         "access_admin_guard",
         "agent_readonly_access",
         "assignments_retired",
+        "assistants",
         "definition_files",
         "sync_definitions",
     }

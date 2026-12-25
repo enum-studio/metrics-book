@@ -85,11 +85,13 @@ mb shell links set question --none   # no link at all
 mb shell links unset metric
 ```
 
-Every command takes `--dry-run`, which shows the change as a diff, and `--json`. The sections are `home`, `catalog`, `search`, `inbox`, `goals`, `saved`, `questions`, `reports`, `pages`, `book`, `settings` and `admin`. The [Pages guide](/docs/guides/pages/#choose-what-the-web-app-serves) shows the YAML and lists the link kinds and their placeholders.
+Every command takes `--dry-run`, which shows the change as a diff, and `--json`. The sections are `home`, `catalog`, `search`, `inbox`, `goals`, `saved`, `questions`, `reports`, `pages`, `apps`, `book`, `settings` and `admin`. `apps` holds the project's [apps with their own backend](/docs/guides/apps-with-a-backend/), which stand among the pages in the sidebar, so turning `pages` off turns them off too. The [Pages guide](/docs/guides/pages/#choose-what-the-web-app-serves) shows the YAML and lists the link kinds and their placeholders.
 
 A section that is off is not served: its screen paths answer as a path that does not exist: 404 when signed in, 401 when signed out. Sign-in, consent, device approval, `/brand`, `/docs` and every `/api` route are always served, so MCP and the CLI still sign in when no screen is served. Turning a section off changes no access. Who may call a route is still decided by `access/` and Cerbos.
 
 `mb check` refuses a section or link kind it does not know and suggests the nearest name. It refuses a template that is not one absolute `https` URL with a plain host: no user name or password, no fragment, no spaces or control characters, none of `` ( ) [ ] < > " ' \ | ` ^ `` (square brackets only around an IPv6 host), no placeholder outside the path or query, and exactly its kind's placeholders, each written bare as `{name}`. It does not refuse sidebar groups or home metrics that name an off section: those are navigation data your frontend can read from `GET /api/v1/shell`, which returns the compiled `ui` block beside them.
+
+The answer also carries `parts` when `shell.yml` [chooses parts of the screen](/docs/guides/pages/#choose-each-part-of-the-screen): the navigation's `template`, `hide` and `order`, and under `screens` each front screen this caller may open, as `{page}` or, in a person's own browser session, `{app, screen, path, label}`. A project without `parts` has no such key, and a section left out of `screens` has its usual front screen.
 
 ## Links follow your choice
 
@@ -163,13 +165,16 @@ apps:
     redirect_uris: [https://portal.example.com/auth/callback]
     origins: [https://portal.example.com] # optional: browser calls from this origin
     scopes: [metrics:read, offline_access]
+    used_directly: true # optional: a person uses it, not an assistant
 ```
 
-The app becomes the OAuth client `app:portal`: a public client with no secret, the authorization code grant with PKCE (`S256`) and its refresh. Its token is for `/api/v1` only; [What each credential can do](#what-each-credential-can-do) lists what it opens. `scopes` holds at most `metrics:read`, `offline_access` and `profile`; `offline_access` lets the app refresh, and `profile` lets it read `GET /api/v1/me`. `origins` are the browser origins allowed to call `/api/v1`, the token endpoint and the revocation endpoint across origins. Leave it out for an app whose calls come from its own server.
+The app becomes the OAuth client `app:portal`: a public client with no secret, the authorization code grant with PKCE (`S256`) and its refresh. Its token is for `/api/v1` only; [What each credential can do](#what-each-credential-can-do) lists what it opens. `scopes` holds at most `metrics:read`, `offline_access` and `profile`; `offline_access` lets the app refresh, and `profile` lets it read `GET /api/v1/me`. `origins` are the browser origins allowed to call `/api/v1`, the token endpoint and the revocation endpoint across origins, and to load the brand's fonts for `/brand/app.css`. Leave it out for an app whose calls come from its own server.
 
 `mb check` refuses, each with a code of its own, a redirect URI or origin that is not `https` (except plain `http` on `localhost`, `127.0.0.1` and `[::1]`, on any port), a wildcard, an origin with a path, query or fragment, a repeated name and a scope outside the three. Each redirect URI and origin is taken exactly as written, so one a browser would read as another address is refused: a backslash, a missing `//`, a capital letter or a default port in the host, a missing path, a `.` or `..` segment. Write an international host in its punycode form, such as `xn--bcher-kva.example`.
 
 The API refuses the same at start, and also what only the deployment knows: an origin or redirect URI on the stack's own address (`PUBLIC_BASE_URL`), and plain `http` on a loopback host while `PUBLIC_BASE_URL` is `https`. `mb check` cannot know where the stack runs, so it allows loopback for development; a stack served over `https` needs an `https` app. Deploy, and the API makes, changes or removes the client to match the file.
+
+A project can keep things from its people's assistants, in [`access/policies/assistant.yaml`](/docs/guides/access-policies/#limit-what-assistants-may-do). An app is held to that too, since the API cannot tell who is behind it. Say `used_directly: true` for one whose screens a person uses themselves: it then shows them what Metrics Book shows. Leave it out where the app hands what it reads to a model or an agent.
 
 ### Develop on your machine
 

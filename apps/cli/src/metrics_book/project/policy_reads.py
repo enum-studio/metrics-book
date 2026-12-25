@@ -25,6 +25,8 @@ import yaml
 
 POLICIES = "access/policies"
 SUFFIXES = (".yaml", ".yml", ".json")
+# A file Cerbos reads as a test suite is named exactly so, in lower case.
+SUITE_SUFFIXES = ("_test.yaml", "_test.yml", "_test.json")
 # The principal and resource fields a condition may read: the question itself.
 FIELDS = frozenset({"P.id", "P.roles", "P.attr", "R.id", "R.kind", "R.attr"})
 # Functions whose value depends on their arguments alone.
@@ -63,7 +65,15 @@ HOLDERS = frozenset(
 )
 _ROOT = re.compile(r"(?<![\w.])(P|R|request|runtime|globals|G|auxData|aux_data)\.(\w+)")
 _CALL = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+_ASSIGNED = re.compile(
+    r"(?<![\w.])(?:P|request\s*\.\s*principal)\s*\.\s*attr\s*\.\s*([A-Za-z_]\w*)"
+)
+# What the api itself says of every person, so nobody is assigned one.
+CORE_ATTRIBUTES = frozenset({"principal_kind", "email", "via", "asked_via"})
 _OUTSIDE = re.compile(r"\b(request|runtime|auxData|aux_data|globals)\b")
+# The functions Cerbos answers from its own clock while it plans, so a plan does
+# not show them. A comment can sit before the bracket and hide a call.
+_CLOCK = re.compile(r"\b(?:now|timeSince)\s*\(|//")
 
 
 class _Strict(yaml.SafeLoader):
@@ -84,16 +94,31 @@ def _no_duplicates(loader: _Strict, node: yaml.MappingNode, deep: bool = False) 
 _Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_duplicates)
 
 
-def _expressions(value: Any, inside: bool = False) -> list[str]:
+def load_policy(path: Path) -> Any:
+    """A policy or suite as written, refusing a key written twice."""
+    return parse_policy(path.read_text())
+
+
+def parse_policy(text: str) -> Any:
+    return yaml.load(text, Loader=_Strict)
+
+
+def decides_by_default(policy: dict[Any, Any]) -> bool:
+    """Whether a resource policy answers a question that names no version and no
+    scope, as the api asks about assistants."""
+    return policy.get("version") == "default" and not policy.get("scope")
+
+
+def cel_expressions(value: Any, inside: bool = False) -> list[str]:
     if isinstance(value, str):
         return [value] if inside else []
     if isinstance(value, list):
-        return [each for item in value for each in _expressions(item, inside)]
+        return [each for item in value for each in cel_expressions(item, inside)]
     if isinstance(value, dict):
         return [
             each
             for key, item in value.items()
-            for each in _expressions(item, inside or key in HOLDERS)
+            for each in cel_expressions(item, inside or key in HOLDERS)
         ]
     return []
 
@@ -116,7 +141,7 @@ def expression_reads(expression: str) -> str | None:
     return None
 
 
-def _policy_files(folder: Path) -> list[Path]:
+def policy_files(folder: Path) -> list[Path]:
     """The files Cerbos compiles as policies: not a suite, nothing in testdata/."""
     return sorted(
         path
@@ -133,34 +158,59 @@ def policy_expressions(root: Path) -> int:
     can tell a policy set with nothing to read from a walk that finds nothing."""
     total = 0
     folder = root / POLICIES
-    for path in _policy_files(folder) if folder.is_dir() else []:
+    for path in policy_files(folder) if folder.is_dir() else []:
         try:
-            total += len(_expressions(yaml.load(path.read_text(), Loader=_Strict)))
+            total += len(cel_expressions(yaml.load(path.read_text(), Loader=_Strict)))
         except (yaml.YAMLError, UnicodeDecodeError, OSError):
             continue
     return total
 
 
-def policy_reads(root: Path) -> list[dict[str, str]]:
+def policy_attributes(root: Path) -> set[str]:
+    """The assigned values the project's policies read of a person, by name. A
+    file that does not parse has none here; the access check names it."""
+    folder = root / POLICIES
+    names: set[str] = set()
+    for path in policy_files(folder) if folder.is_dir() else []:
+        try:
+            document = yaml.load(path.read_text(), Loader=_Strict)
+        except (yaml.YAMLError, UnicodeDecodeError, OSError):
+            continue
+        for expression in cel_expressions(document):
+            names.update(_ASSIGNED.findall(expression))
+    return names - CORE_ATTRIBUTES
+
+
+def policy_reads(root: Path) -> list[dict[str, str | bool]]:
     """Each policy file of the project with a condition that reads more than the
-    question, as {"file", "reason"}; empty when none does. A folder that is
-    missing, or a file that does not parse, is a read too: nothing is known."""
+    question, as {"file", "reason", "clock"}; empty when none does. `clock` says
+    that the file may read the clock, so what Cerbos plans for it may be another
+    answer a moment later. A folder that is missing, or a file that does not
+    parse, is a read too, of the clock also: nothing is known."""
     folder = root / POLICIES
     if not folder.is_dir():
-        return [{"file": POLICIES, "reason": "the policies folder is missing"}]
-    found: list[dict[str, str]] = []
-    for path in _policy_files(folder):
+        return [
+            {
+                "file": POLICIES,
+                "reason": "the policies folder is missing",
+                "clock": True,
+            }
+        ]
+    found: list[dict[str, str | bool]] = []
+    for path in policy_files(folder):
         name = f"{POLICIES}/{path.relative_to(folder).as_posix()}"
         try:
             document = yaml.load(path.read_text(), Loader=_Strict)
         except (yaml.YAMLError, UnicodeDecodeError, OSError):
-            found.append({"file": name, "reason": "the file cannot be read"})
+            found.append(
+                {"file": name, "reason": "the file cannot be read", "clock": True}
+            )
             continue
-        for expression in _expressions(document):
-            reason = expression_reads(expression)
-            if reason is not None:
-                found.append({"file": name, "reason": reason})
-                break
+        expressions = cel_expressions(document)
+        reason = next(filter(None, map(expression_reads, expressions)), None)
+        if reason is not None:
+            clock = any(map(_CLOCK.search, expressions))
+            found.append({"file": name, "reason": reason, "clock": clock})
     return found
 
 

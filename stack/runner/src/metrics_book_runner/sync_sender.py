@@ -1,4 +1,5 @@
-"""Single-attempt sync upserts and declared connection actions. No grants issued.
+"""Single-attempt sync upserts, declared connection actions and app feed pages. No
+grants issued.
 
 Only reviewed adapters or deployed connection operations bind a sender.
 Each call resolves and vets all
@@ -14,17 +15,23 @@ import ssl
 import threading
 import time
 import zlib
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Literal
 from urllib.parse import quote, urlsplit
 
 import certifi
 import h11
 
+from metrics_book.project.action_result import MAX_ANSWER_BYTES
+from metrics_book.project.app_operations import AppOperation, load_app_operation
 from metrics_book.project.connection_operations import (
     ConnectionOperation,
     load_connection_operation,
+)
+from metrics_book.project.connection_sign_in import (
+    TokenChangesError,
+    TokenRefusedError,
 )
 from metrics_book.project.notification_operations import (
     NOTIFICATION_OPERATIONS,
@@ -32,6 +39,7 @@ from metrics_book.project.notification_operations import (
 )
 from metrics_book.project.sync_adapters import ADAPTERS, AdapterDescriptor
 from metrics_book.project.syncs import public_origin
+from metrics_book_runner.feed_page import FEED_PAGE_BYTES, FEED_SECONDS, FeedPage
 
 Reason = Literal[
     "ok",
@@ -43,7 +51,17 @@ Reason = Literal[
     "redirect",
     "http",
     "callback",
+    "token_refused",
+    "token_changes",
 ]
+
+# The longest a token and a send may take. An action's deadline can shorten the
+# first and refuse the second; it never cuts a send off.
+_TOKEN_SECONDS = 7
+_SEND_SECONDS = 5
+# What one request and its answer hold, unless a handler's action says otherwise.
+_REQUEST_BYTES = 32768
+_RESPONSE_BYTES = MAX_ANSWER_BYTES
 
 
 @dataclass(frozen=True)
@@ -53,6 +71,9 @@ class SendResult:
     request_bytes: int
     response_bytes: int
     elapsed_ms: int
+    # Writing the request itself began, so without an answer it may have arrived.
+    # A request for a token never sets it.
+    began: bool = False
 
 
 # Exact API vet() policy, tested against the same corpus. is_global differs
@@ -183,6 +204,115 @@ class _RefusedError(Exception):
         self.reason = reason
 
 
+@dataclass
+class _Answer:
+    """What one exchange measured, kept when it fails. The body is never shown."""
+
+    status: int | None = None
+    began: bool = False
+    received: int = 0
+    body: bytes = field(default=b"", repr=False)
+
+
+async def _exchange(
+    answer: _Answer,
+    host: str,
+    method: str,
+    target: str,
+    headers: Sequence[tuple[str, str]],
+    body: bytes,
+    response_bytes: int = _RESPONSE_BYTES,
+    any_status: bool = False,
+) -> None:
+    """One request to a vetted address of host, and its bounded 2xx answer, or its
+    answer of any status that is no redirect."""
+    addresses = await _resolve(host)
+    if not addresses or not all(map(is_public_address, addresses)):
+        raise _RefusedError("address")
+    reader, writer = await _connect(addresses[0], host)
+    try:
+        connection = h11.Connection(h11.CLIENT)
+        request = h11.Request(
+            method=method,
+            target=target,
+            headers=[
+                ("Host", host),
+                *headers,
+                ("Connection", "close"),
+                ("Accept-Encoding", "gzip, deflate"),
+            ],
+        )
+        # Yield between upload chunks so backpressure remains under the
+        # same deadline as DNS, TLS and response consumption.
+        for outgoing in (
+            request,
+            *(
+                h11.Data(data=body[offset : offset + 4096])
+                for offset in range(0, len(body), 4096)
+            ),
+            h11.EndOfMessage(),
+        ):
+            wire = connection.send(outgoing)
+            if wire is not None:
+                answer.began = True
+                writer.write(wire)
+            await writer.drain()
+        decoded = bytearray()
+        decoder: zlib._Decompress | None = None
+        encoded = 0
+        while True:
+            event = connection.next_event()
+            if event is h11.NEED_DATA:
+                connection.receive_data(await reader.read(8192))
+            elif isinstance(event, h11.InformationalResponse):
+                if event.status_code == 101:
+                    raise _RefusedError("invalid")
+            elif isinstance(event, h11.Response):
+                answer.status = event.status_code
+                if 300 <= answer.status < 400:
+                    raise _RefusedError("redirect")
+                encodings = [
+                    value.lower()
+                    for name, value in event.headers
+                    if name == b"content-encoding"
+                ]
+                if encodings:
+                    if encodings not in ([b"gzip"], [b"deflate"]):
+                        raise _RefusedError("invalid")
+                    decoder = zlib.decompressobj(31 if encodings == [b"gzip"] else 15)
+            elif isinstance(event, h11.Data):
+                encoded += len(event.data)
+                if encoded > 2 * response_bytes:
+                    raise _RefusedError("too_large")
+                chunk = (
+                    bytes(event.data)
+                    if decoder is None
+                    else decoder.decompress(
+                        event.data, response_bytes + 1 - answer.received
+                    )
+                )
+                if answer.received + len(chunk) > response_bytes:
+                    raise _RefusedError("too_large")
+                decoded.extend(chunk)
+                answer.received += len(chunk)
+                if decoder is not None and (
+                    decoder.unconsumed_tail or decoder.unused_data
+                ):
+                    raise _RefusedError("invalid")
+            elif isinstance(event, h11.EndOfMessage):
+                if decoder is not None and not decoder.eof:
+                    raise _RefusedError("invalid")
+                break
+            else:
+                raise _RefusedError("network")
+        if answer.status is None or not (any_status or 200 <= answer.status < 300):
+            raise _RefusedError("http")
+        answer.body = bytes(decoded)
+    finally:
+        # abort has no TLS shutdown wait which could extend the deadline.
+        writer.transport.abort()
+
+
 class SyncSender:
     """Bind a reviewed descriptor and exact origin; rows supply only key/body.
 
@@ -201,7 +331,12 @@ class SyncSender:
         origin: str,
     ) -> None:
         if isinstance(descriptor, ConnectionOperation):
-            declared = load_connection_operation(
+            load = (
+                load_app_operation
+                if isinstance(descriptor, AppOperation)
+                else load_connection_operation
+            )
+            declared = load(
                 descriptor.root, descriptor.connection, descriptor.operation
             )
             admitted = descriptor == declared and origin == declared.origin
@@ -219,6 +354,49 @@ class SyncSender:
         self._descriptor = descriptor
         self._host = host
 
+    async def _token(
+        self,
+        operation: ConnectionOperation,
+        secrets: Mapping[str, str],
+        send_id: str,
+        timestamp: int,
+    ) -> str | None:
+        """Trade the secrets for this send's token, once, at its declared address."""
+        try:
+            request = operation.token_request(
+                secrets, send_id=send_id, timestamp=timestamp
+            )
+        except (ValueError, KeyError):
+            raise _RefusedError("invalid") from None
+        if request is None:
+            return None
+        if len(request.body) > 131072 or not all(
+            _header_value(value, 32768) for _, value in request.headers
+        ):
+            raise _RefusedError("invalid")
+        answer = _Answer()
+        headers = [
+            *request.headers,
+            ("Content-Type", "application/x-www-form-urlencoded"),
+            ("Content-Length", str(len(request.body))),
+            ("Accept", "application/json"),
+            # Some token addresses refuse a caller without a name.
+            ("User-Agent", "metrics-book"),
+        ]
+        try:
+            await _exchange(
+                answer, request.host, "POST", request.target, headers, request.body
+            )
+            return operation.read_token(secrets, answer.body)
+        except TokenChangesError:
+            raise _RefusedError("token_changes") from None
+        except TokenRefusedError:
+            raise _RefusedError("token_refused") from None
+        except _RefusedError as error:
+            if error.reason == "http":
+                raise _RefusedError("token_refused") from None
+            raise
+
     async def send(
         self,
         key: str,
@@ -229,15 +407,56 @@ class SyncSender:
         fields: dict[str, object] | None = None,
         secrets: Mapping[str, str] | None = None,
         send_id: str = "",
+        deadline: float | None = None,
+        answered: Callable[[bytes, tuple[str, ...]], None] | None = None,
+        query: Sequence[tuple[str, str]] = (),
+        content_type: str = "application/json",
+        send_seconds: float = _SEND_SECONDS,
+        request_bytes: int = _REQUEST_BYTES,
+        response_bytes: int = _RESPONSE_BYTES,
+        any_status: bool = False,
+        tokens: dict[str, str] | None = None,
     ) -> SendResult:
+        """`deadline` is when time.monotonic() ends the caller: nothing begins that
+        could still run then. `answered` is for an action that declares a result: it
+        takes a successful body and the credentials that body could repeat.
+
+        The rest is for one call of a handler, on a declared connection operation:
+        `any_status` reads a 4xx or 5xx as an answer, and `tokens` keeps each
+        connection's token for the calls of one run. No call can change the method,
+        the host or a header."""
         started = time.monotonic()
-        status: int | None = None
-        received = 0
-        writer: asyncio.StreamWriter | None = None
+
+        def before_send() -> float:
+            """Seconds a token may take and leave the send its own."""
+            if deadline is None:
+                return _TOKEN_SECONDS
+            left = deadline - time.monotonic() - send_seconds
+            if left <= 0:
+                raise _RefusedError("timeout")
+            return min(left, _TOKEN_SECONDS)
+
+        answer = _Answer()
         reason: Reason = "ok"
         try:
-            async with asyncio.timeout(5):
-                if len(body) > 32768:
+            timestamp = int(time.time())
+            token: str | None = None
+            carried: tuple[str, ...] = ()
+            if isinstance(self._descriptor, ConnectionOperation) and secrets:
+                if len(body) > request_bytes:
+                    raise _RefusedError("too_large")
+                kept = tokens if tokens is not None else {}
+                token = kept.get(self._descriptor.connection)
+                if token is None:
+                    async with asyncio.timeout(before_send()):
+                        token = await self._token(
+                            self._descriptor, secrets, send_id, timestamp
+                        )
+                    if token is not None:
+                        kept[self._descriptor.connection] = token
+            before_send()
+            async with asyncio.timeout(send_seconds):
+                if len(body) > request_bytes:
                     raise _RefusedError("too_large")
                 if not isinstance(self._descriptor, ConnectionOperation) and (
                     key in ("", ".", "..")
@@ -260,7 +479,12 @@ class SyncSender:
                                 body,
                                 fields=fields or {},
                                 send_id=send_id,
-                                timestamp=int(time.time()),
+                                timestamp=timestamp,
+                                token=token,
+                                query=query,
+                            )
+                            carried = self._descriptor.sent_credentials(
+                                secrets, authentication, token
                             )
                     except (ValueError, KeyError):
                         raise _RefusedError("invalid") from None
@@ -275,100 +499,32 @@ class SyncSender:
                         if isinstance(self._descriptor, NotificationOperation)
                         else self._descriptor.path.replace("{key}", quote(key, safe=""))
                     )
-                # A DELETE without a body is framed without one.
+                # A GET or a DELETE without a body is framed without one.
                 framing = [
                     (
                         "Content-Type",
                         self._descriptor.content_type
                         if isinstance(self._descriptor, NotificationOperation)
-                        else "application/json",
+                        else content_type,
                     ),
                     ("Content-Length", str(len(body))),
                 ]
-                if not body and self._descriptor.method == "DELETE":
+                if not body and self._descriptor.method in ("GET", "DELETE"):
                     framing = []
-                addresses = await _resolve(self._host)
-                if not addresses or not all(map(is_public_address, addresses)):
-                    raise _RefusedError("address")
-                reader, writer = await _connect(addresses[0], self._host)
-                connection = h11.Connection(h11.CLIENT)
-                request = h11.Request(
-                    method=self._descriptor.method,
-                    target=target,
-                    headers=[
-                        ("Host", self._host),
-                        *authentication,
-                        *framing,
-                        ("Connection", "close"),
-                        ("Accept-Encoding", "gzip, deflate"),
-                    ],
+                await _exchange(
+                    answer,
+                    self._host,
+                    self._descriptor.method,
+                    target,
+                    [*authentication, *framing],
+                    body,
+                    response_bytes,
+                    any_status,
                 )
-                # Yield between upload chunks so backpressure remains under the
-                # same deadline as DNS, TLS and response consumption.
-                for outgoing in (
-                    request,
-                    *(
-                        h11.Data(data=body[offset : offset + 4096])
-                        for offset in range(0, len(body), 4096)
-                    ),
-                    h11.EndOfMessage(),
-                ):
-                    wire = connection.send(outgoing)
-                    if wire is not None:
-                        writer.write(wire)
-                    await writer.drain()
-                decoded = bytearray()
-                decoder: zlib._Decompress | None = None
-                encoded = 0
-                while True:
-                    event = connection.next_event()
-                    if event is h11.NEED_DATA:
-                        connection.receive_data(await reader.read(8192))
-                    elif isinstance(event, h11.InformationalResponse):
-                        if event.status_code == 101:
-                            raise _RefusedError("invalid")
-                    elif isinstance(event, h11.Response):
-                        status = event.status_code
-                        if 300 <= status < 400:
-                            raise _RefusedError("redirect")
-                        encodings = [
-                            value.lower()
-                            for name, value in event.headers
-                            if name == b"content-encoding"
-                        ]
-                        if encodings:
-                            if encodings not in ([b"gzip"], [b"deflate"]):
-                                raise _RefusedError("invalid")
-                            decoder = zlib.decompressobj(
-                                31 if encodings == [b"gzip"] else 15
-                            )
-                    elif isinstance(event, h11.Data):
-                        encoded += len(event.data)
-                        if encoded > 131072:
-                            raise _RefusedError("too_large")
-                        chunk = (
-                            bytes(event.data)
-                            if decoder is None
-                            else decoder.decompress(event.data, 65537 - received)
-                        )
-                        if received + len(chunk) > 65536:
-                            raise _RefusedError("too_large")
-                        decoded.extend(chunk)
-                        received += len(chunk)
-                        if decoder is not None and (
-                            decoder.unconsumed_tail or decoder.unused_data
-                        ):
-                            raise _RefusedError("invalid")
-                    elif isinstance(event, h11.EndOfMessage):
-                        if decoder is not None and not decoder.eof:
-                            raise _RefusedError("invalid")
-                        break
-                    else:
-                        raise _RefusedError("network")
-                if status is None or not 200 <= status < 300:
-                    raise _RefusedError("http")
                 if acknowledge is not None:
-                    await _thread_call(lambda: acknowledge(bytes(decoded)), "callback")
+                    await _thread_call(lambda: acknowledge(answer.body), "callback")
+                if answered is not None:
+                    answered(answer.body, carried)
         except _RefusedError as error:
             reason = error.reason
         except TimeoutError:
@@ -376,14 +532,70 @@ class SyncSender:
         except (OSError, ssl.SSLError, h11.ProtocolError, zlib.error, ValueError):
             # TLS, DNS and protocol errors can contain peer-controlled text.
             reason = "network"
-        finally:
-            if writer is not None:
-                # abort has no TLS shutdown wait which could extend the deadline.
-                writer.transport.abort()
         return SendResult(
             reason,
-            status,
+            answer.status,
             len(body),
-            received,
+            answer.received,
             int((time.monotonic() - started) * 1000),
+            answer.began,
         )
+
+
+class FeedReader:
+    """GET the pages of one declared feed, with the app's credential.
+
+    The origin and the path are fixed here; a caller supplies the app's own `after`
+    alone. Every page resolves, vets and dials again, under the same guard as a send:
+    https on port 443, a public address dialled as checked, no redirect, no proxy."""
+
+    def __init__(self, origin: str, path: str, credential: str) -> None:
+        host = urlsplit(origin).hostname
+        if (
+            not public_origin(origin)
+            or host is None
+            or not path.startswith("/")
+            or path.startswith("//")
+            or not all(c.isascii() and (c.isalnum() or c in "/._~-") for c in path)
+            or not _header_value(credential, 8192)
+        ):
+            raise ValueError("feed reader configuration refused")
+        self._host = host
+        self._path = path
+        self._credential = credential
+
+    async def _read(self, after: str | None, seconds: float) -> FeedPage:
+        answer = _Answer()
+        reason: Reason = "ok"
+        target = self._path
+        try:
+            if after is not None:
+                target += "?after=" + quote(after, safe="")
+            async with asyncio.timeout(min(seconds, FEED_SECONDS)):
+                await _exchange(
+                    answer,
+                    self._host,
+                    "GET",
+                    target,
+                    [
+                        ("Authorization", f"Bearer {self._credential}"),
+                        ("Accept", "application/json"),
+                        ("User-Agent", "metrics-book"),
+                    ],
+                    b"",
+                    FEED_PAGE_BYTES,
+                )
+            if answer.status != 200:
+                raise _RefusedError("http")
+        except _RefusedError as error:
+            reason = error.reason
+        except TimeoutError:
+            reason = "timeout"
+        except (OSError, ssl.SSLError, h11.ProtocolError, zlib.error, ValueError):
+            # TLS, DNS and protocol errors can contain peer-controlled text.
+            reason = "network"
+        return FeedPage(reason, answer.status, answer.body if reason == "ok" else b"")
+
+    def page(self, after: str | None, seconds: float) -> FeedPage:
+        """One page after the app's token, or the first of the whole table."""
+        return asyncio.run(self._read(after, seconds))

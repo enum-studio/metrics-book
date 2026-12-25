@@ -34,6 +34,7 @@ from metrics_book.semantic_rules.block_question_drift import (
     check_block_question_drift,
 )
 from metrics_book.semantic_rules.breakdown_metric import breakdown_metric_warnings
+from metrics_book.semantic_rules.buttons import button_warnings
 from metrics_book.semantic_rules.calendar_replay import calendar_replay_warnings
 from metrics_book.semantic_rules.goals import check_goals
 from metrics_book.semantic_rules.golden import check_golden
@@ -41,9 +42,11 @@ from metrics_book.semantic_rules.linked_files import linked_files
 from metrics_book.semantic_rules.page_about import check_page_about
 from metrics_book.semantic_rules.pages import check_pages
 from metrics_book.semantic_rules.raw_sql import check_raw_sql
+from metrics_book.semantic_rules.row_names import row_name_warnings
 from metrics_book.semantic_rules.row_permissions import validate_row_policy_sources
 from metrics_book.semantic_rules.rules import Problem, check_aml, section_warnings
 from metrics_book.semantic_rules.terms import check_terms
+from metrics_book.semantic_rules.total_changes import total_change_warnings
 from metrics_book.semantic_rules.unique_source import unique_source_warnings
 from metrics_book.semantic_rules.writes import check_writes
 from metrics_book.templates import TemplateError
@@ -60,6 +63,9 @@ RULE_SETS = (
     check_apps,
     check_golden,
     check_writes,
+    total_change_warnings,
+    button_warnings,
+    row_name_warnings,
     check_goals,
     check_pages,
     check_page_about,

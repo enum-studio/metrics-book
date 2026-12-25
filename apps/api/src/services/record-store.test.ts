@@ -184,6 +184,7 @@ describe("writes", () => {
       [`metric:${run}`],
     );
     const actions = createActionService({
+      assistants: "run_at_once",
       limiter: noLimit,
       actions: CATALOG.actions,
       recordTypes: CATALOG.record_types,
@@ -444,6 +445,35 @@ describe("refusals", () => {
       expect(await auditOf(request)).toEqual([]);
     },
   );
+
+  it("says the action's own most in words where the action is known", async () => {
+    const error = await refusal(
+      store.createRecord(
+        author,
+        randomUUID(),
+        "partner_note",
+        { entity_key: randomUUID() },
+        { text: "x", score: 11 },
+        false,
+        undefined,
+        {
+          name: "add_note",
+          label: "Add note",
+          roles: "everyone",
+          entity: "partner",
+          fields: [{ name: "score", type: "number", max: 10 }],
+          target: { records: "partner_note" },
+        },
+      ),
+    );
+    expect(error).toMatchObject({
+      status: 400,
+      code: "records.field_out_of_range",
+      field: "score",
+      value: 11,
+      message: "Score can be at most 10 each time you run Add note.",
+    });
+  });
 
   it("answers the database's refusal with its code, field, value, rule and the nearest option", async () => {
     const error = await refusal(

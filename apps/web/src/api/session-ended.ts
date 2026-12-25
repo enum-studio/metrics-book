@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { tellSigningOut } from "../apps/signing-out";
 import { meQuery } from "./account";
 import { ApiError } from "./client";
 import { forgetKept } from "./kept-answers";
@@ -59,6 +60,7 @@ export function onSessionEnd(
     if (sent || !(error instanceof ApiError) || error.status !== 401) return;
     if (client.getQueryData(meQuery.queryKey)?.kind !== "person") return;
     sent = true;
+    tellSigningOut();
     forgetKept();
     go(signInAddress(window.location.pathname));
   };

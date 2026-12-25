@@ -43,9 +43,13 @@ code `filesystem.error`, never a traceback.
 codes it can return, read from the command tree, so it cannot drift from the
 code.
 
-Stops being right when a command's answer is a stream that one document
-cannot hold. None is today: `mb dev logs` returns the last lines in `log`. A
-stream would need a line-by-line form with the same fields.
+One command streams. `mb apps try <app> --queued --watch --json` prints the
+same result document on one line for each send, `ok` false with its refusal
+where the send is not done, and a refusal that ends the watch is one more such
+line. `mb dev logs` returns the last lines in `log`.
+
+Stops being right when another command's answer is a stream that one document
+cannot hold. It needs the same line-by-line form with the same fields.
 
 ## Refusal codes are a published contract
 

@@ -198,7 +198,8 @@ function appDeclares(
   return name !== null && (apps.get(name)?.origins ?? []).includes(origin);
 }
 
-function declaresOrigin(
+/** Whether a declared frontend (access/apps.yml) names exactly this origin. */
+export function declaresOrigin(
   apps: ReadonlyMap<string, AppDeclaration>,
   origin: string,
 ): boolean {

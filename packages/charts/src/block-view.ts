@@ -36,7 +36,8 @@ export const EXPLAINED = ["bridge", "drivers"] as const;
  * and lists cannot: they read as part of the text around them.
  */
 export const drawnAlone = (kind: string) =>
-  !GUIDE_LISTS.includes(kind) && !GUIDE_WORDS.includes(kind);
+  // A view of an app is in no picture: its frame is the app's own.
+  kind !== "app" && !GUIDE_LISTS.includes(kind) && !GUIDE_WORDS.includes(kind);
 
 /**
  * Whether a block of this kind reads the guide's period, the last 90 days

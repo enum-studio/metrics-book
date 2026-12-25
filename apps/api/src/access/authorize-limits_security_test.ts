@@ -12,6 +12,20 @@ const person: Principal = {
   attributes: {},
   via: "browser",
   client_id: null,
+  connection: { kind: "session", id: "plan-limiter-session" },
+};
+/** The same person through a client they gave a sign-in to: one more question each. */
+const assistant: Principal = {
+  ...person,
+  via: "mcp",
+  client_id: "a-client",
+  connection: {
+    kind: "oauth",
+    id: "a-client",
+    sessionId: null,
+    issuedAt: 0,
+    expiresAt: 4_000_000_000,
+  },
 };
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -93,28 +107,35 @@ it("plans independent admin actions concurrently against real Cerbos", async () 
     await work;
   }
 });
-it("shares the eight-request limiter between admin plans and resource checks", async () => {
-  const proxy = await forwarder();
-  const plans = Array.from({ length: 16 }, () =>
-    proxy.authorizer.hasAdminPermission(person, ["read_audit"]),
-  );
-  const checks = Array.from({ length: 16 }, () =>
-    proxy.authorizer.authorize(person, "read_audit", [
-      { kind: "admin", id: "audit_event", attr: {} },
-    ]),
-  );
-  const work = Promise.all([...plans, ...checks]);
-  try {
-    await vi.waitFor(
-      () => {
-        expect(proxy.counts().entered).toBeGreaterThanOrEqual(8);
-      },
-      { timeout: 1000, interval: 20 },
+it.each([
+  { who: "a person", caller: person, asked: 32 },
+  // Each admin plan of an assistant asks for its ceiling too, in the same limiter.
+  { who: "an assistant", caller: assistant, asked: 48 },
+])(
+  "shares the eight-request limiter between admin plans and resource checks for $who",
+  async ({ caller, asked }) => {
+    const proxy = await forwarder();
+    const plans = Array.from({ length: 16 }, () =>
+      proxy.authorizer.hasAdminPermission(caller, ["read_audit"]),
     );
-  } finally {
-    proxy.release();
-    await work;
-  }
-  expect(proxy.counts().peak).toBeLessThanOrEqual(8);
-  expect(proxy.counts().entered).toBe(32);
-});
+    const checks = Array.from({ length: 16 }, () =>
+      proxy.authorizer.authorize(caller, "read_audit", [
+        { kind: "admin", id: "audit_event", attr: {} },
+      ]),
+    );
+    const work = Promise.all([...plans, ...checks]);
+    try {
+      await vi.waitFor(
+        () => {
+          expect(proxy.counts().entered).toBeGreaterThanOrEqual(8);
+        },
+        { timeout: 1000, interval: 20 },
+      );
+    } finally {
+      proxy.release();
+      await work;
+    }
+    expect(proxy.counts().peak).toBeLessThanOrEqual(8);
+    expect(proxy.counts().entered).toBe(asked);
+  },
+);

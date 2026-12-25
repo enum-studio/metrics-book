@@ -69,8 +69,15 @@ export const TAGS: readonly {
   },
   {
     name: "Notifications",
-    description: "A person's notifications and how they are delivered.",
-    prefixes: ["/me/notifications", "/me/notification-settings"],
+    description:
+      "A person's notifications, how they are delivered, what waits for them in the project's apps and what their assistants ask them for.",
+    prefixes: [
+      "/me/notifications",
+      "/me/notification-settings",
+      "/me/work",
+      "/me/requests",
+      "/requests",
+    ],
   },
   {
     name: "Metrics",
@@ -106,6 +113,7 @@ export const TAGS: readonly {
       "Pages, reports and their exports, the navigation shell, the street map and the cache version.",
     prefixes: [
       "/pages",
+      "/apps",
       "/reports",
       "/page-exports",
       "/page-export-render",
@@ -123,7 +131,7 @@ export const TAGS: readonly {
   {
     name: "Actions",
     description: "Actions a project declares, and the status of their sends.",
-    prefixes: ["/actions"],
+    prefixes: ["/actions", "/action-sends"],
   },
   {
     name: "Sync",
@@ -244,9 +252,11 @@ export function securityRequirements(
   extraScopes: readonly string[] = [],
 ): Record<string, string[]>[] {
   if (who === "renderer") return [{ renderTicket: [] }];
+  if (who === "service_account") return [{ bearerAuth: [] }];
   const appReads = readsOnlyRequest(method, path);
   const requirements: Record<string, string[]>[] = [];
-  if (who === "any" || who === "no_app") requirements.push({ bearerAuth: [] });
+  if (who === "any" || who === "no_app" || who === "session_or_service_account")
+    requirements.push({ bearerAuth: [] });
   if (who === "session_or_app_profile")
     // authenticate asks every token for the resource's scope, and the
     // service asks the app's token for profile: it needs both.

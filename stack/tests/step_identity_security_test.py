@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from metrics_book_runner import identity
+from metrics_book_runner import descendants, identity
 
 ROOT = Path(__file__).resolve().parents[2]
 STEP_PYTHON = str(Path(sys.executable).with_name("python-step"))
@@ -36,7 +36,7 @@ def test_step_interpreter_selector(
     assert command[command.index("--") + 1 :] == [expected, "-I"]
 
 
-@pytest.mark.parametrize("uid", [1000, 1002, 1003])
+@pytest.mark.parametrize("uid", [1000, 1002, 1003, 1004, 1005, 1006])
 def test_lane_keeps_the_protected_interpreter(worker_identity: None, uid: int) -> None:
     command = identity.lane_command(uid, [sys.executable, "-I"])
     assert command[command.index("--") + 1 :] == [sys.executable, "-I"]
@@ -49,6 +49,40 @@ def test_sync_keeps_the_protected_interpreter(worker_identity: None) -> None:
     )
     assert command[command.index("--") + 1] == sys.executable
     assert STEP_PYTHON not in command
+
+
+def test_a_sender_runs_as_the_action_lanes_user_and_a_sync_as_its_own(
+    worker_identity: None,
+) -> None:
+    sender = identity.sync_command("metrics_book_runner.action_lane")
+    assert {"--reuid=1005", "--regid=1005", "--clear-groups"} <= set(sender)
+    assert sender[sender.index("--") + 1] == sys.executable
+    assert STEP_PYTHON not in sender
+    for module in ("jobs.sync", "notification_child", "protection"):
+        command = identity.sync_command(
+            f"metrics_book_runner.{module}", state_uri="file:///state"
+        )
+        assert {"--reuid=1003", "--regid=1003", "--clear-groups"} <= set(command)
+    # The private state is the sync child's alone.
+    with pytest.raises(ValueError, match="action_state_uri_refused"):
+        identity.sync_command(
+            "metrics_book_runner.action_lane", state_uri="file:///state"
+        )
+
+
+@pytest.mark.parametrize("uid", [0, 999, 1001, 1007, 10001])
+def test_no_other_user_is_a_lanes(worker_identity: None, uid: int) -> None:
+    with pytest.raises(ValueError, match="lane_identity"):
+        identity.lane_command(uid, [sys.executable])
+
+
+def test_no_user_is_in_two_lanes() -> None:
+    assert {
+        "build": {1000, 1002},
+        "sync": {1003},
+        "actions": {1004, 1005},
+        "feeds": {1006},
+    } == descendants.LANE_UIDS
 
 
 def compose_files_defining_jobs() -> list[str]:

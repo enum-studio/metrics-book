@@ -62,6 +62,7 @@ const makeActions = (
   configured = connections,
 ) =>
   createActionService({
+    assistants: "run_at_once",
     pool,
     logger,
     authorizer,
@@ -104,7 +105,11 @@ const post = (
   from(target, `/api/v1/actions/send_task${suffix}`, {
     method: "POST",
     headers: { origin: BASE, cookie, "content-type": "application/json" },
-    body: JSON.stringify({ entity_key: key, fields: { text } }),
+    body: JSON.stringify({
+      entity_key: key,
+      fields: { text },
+      press_id: randomUUID(),
+    }),
   });
 const get = (id: string, cookie = writer) =>
   from(app, `/api/v1/actions/sends/${id}`, { headers: { cookie } });
@@ -133,7 +138,8 @@ afterAll(async () => {
   await migrator.query("delete from action_send");
   await Promise.all([auditPool.end(), database.stop()]);
 });
-it("requires a credential on both routes", async () => {
+it("requires a credential on every route", async () => {
+  expect((await from(app, "/api/v1/actions/send_task")).status).toBe(401);
   expect((await post(randomUUID(), "")).status).toBe(401);
   expect((await get(randomUUID(), "")).status).toBe(401);
 });
@@ -435,6 +441,27 @@ it("lets one caller hold 20 waiting sends, and others send meanwhile", async () 
   await sent(cookie);
 });
 
+it("counts a send whose handler waits among a caller's 20", async () => {
+  const cookie = await sender();
+  const ids: string[] = [];
+  for (let at = 0; at < 20; at += 1) ids.push(await sent(cookie));
+  const set = (status: string, of: string[]) =>
+    migrator.query(
+      "update action_send set status=$1,waits=1,started_at=now(),wakes_at=now()+interval '1 minute',waits_until=now()+interval '10 minutes' where id=any($2)",
+      [status, of],
+    );
+  // Waiting, woken and in the queue with a grant that ran out, and being run.
+  await set("waiting", ids.slice(0, 10));
+  await set("pending", ids.slice(10, 15));
+  await set("sending", ids.slice(15));
+  await migrator.query(
+    "update action_send_grant set issued_at=now()-interval '11 minutes',expires_at=now()-interval '1 minute' where send_id=any($1)",
+    [ids],
+  );
+  expect((await post(randomUUID(), cookie)).status).toBe(429);
+  await sent(await sender());
+});
+
 it("holds the bound when a caller's sends arrive at once", async () => {
   const cookie = await sender();
   const answers = await Promise.all(
@@ -545,7 +572,11 @@ it("never sends what a revoked sign-in of mb had waiting, and sends for the othe
       },
       randomUUID(),
       "send_task",
-      { entity_key: randomUUID(), fields: { text: "Follow up" } },
+      {
+        entity_key: randomUUID(),
+        fields: { text: "Follow up" },
+        press_id: randomUUID(),
+      },
       false,
     );
     if (!("send_id" in answer)) throw new Error("missing send id");
@@ -576,6 +607,7 @@ it("sends for a service account only while the key it asked with is not revoked"
         body: JSON.stringify({
           entity_key: randomUUID(),
           fields: { text: "Follow up" },
+          press_id: randomUUID(),
         }),
       },
     );
@@ -651,6 +683,11 @@ it("runs 120 actions a minute for a caller and audits the first refusal", async 
       ).rows,
     ).toEqual([]);
   }
+  // What they may do is counted with what they do.
+  const limits = await from(app, "/api/v1/actions/send_task", {
+    headers: { cookie },
+  });
+  expect(limits.status).toBe(429);
   const { rows } = await migrator.query<{ count: number }>(
     "select count(*)::int as count from audit_event where principal_id=$1 and resource_kind='action' and decision='deny' and status='rate_limited'",
     [id],

@@ -6,6 +6,7 @@ import {
 } from "@metrics-book/charts/block-view";
 import { createContext, useContext, type ReactNode } from "react";
 import { api, read } from "../../api/client";
+import { readFor } from "../../api/reader";
 import type { operations } from "../../api/schema";
 import type { Theme } from "../../shell/theme";
 import type { Page } from "../data";
@@ -21,6 +22,8 @@ import { FileLayout } from "./column-parts";
  * demo offer no picture.
  */
 export type PictureScope = {
+  /** Who reads the page, as `kind:id`: a picture read for anyone else is refused. */
+  person: string;
   path: string;
   parameter?: string;
   filters: FilterSearch;
@@ -170,6 +173,7 @@ export async function blockPicture(
     parseAs: "blob",
     signal,
   });
+  readFor(answer.response, scope.person);
   let result = await exportResult(
     await read(Promise.resolve(answer)),
     answer.response.status,
@@ -187,23 +191,11 @@ export async function blockPicture(
       parseAs: "blob",
       signal,
     });
+    readFor(polled.response, scope.person);
     result = await exportResult(
       await read<Blob>(Promise.resolve(polled)),
       polled.response.status,
     );
   }
   return result.file;
-}
-
-/** A file's name from a title, which may hold what no file name does. */
-export const fileName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, " ");
-
-/** Saves a file under a name made safe for every system. */
-export function saveFile(file: Blob, name: string) {
-  const url = URL.createObjectURL(file);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName(name);
-  anchor.click();
-  URL.revokeObjectURL(url);
 }

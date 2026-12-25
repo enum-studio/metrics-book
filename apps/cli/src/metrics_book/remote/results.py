@@ -208,10 +208,12 @@ def remote_refusal(
         # unexpected failures can carry credential bytes in arbitrary fields.
         # A 502 or 503 in that contract is the api's own coded refusal, such
         # as a plan the masking check cannot bind: its field, rule and
-        # suggestion say what to change. An unhandled 500 never shows.
+        # suggestion say what to change. An unhandled 500 never shows; the one
+        # coded 500 is a record write that may have been saved.
         if (
             (
                 status_code < 500
+                or (status_code == 500 and api_error == codes.ACTIONS_OUTCOME_UNKNOWN)
                 or (status_code == 501 and api_error == codes.PAGES_EXPORT_NOT_YET)
                 or (status_code in (502, 503) and api_error != "internal")
             )
@@ -275,6 +277,19 @@ def remote_refusal(
                     if _looks_credential(safe_suggestion)
                     else _display_text(safe_suggestion)
                 )
+        if (
+            api_error
+            in (
+                codes.ACTIONS_ROW_UNCONFIRMED,
+                codes.ACTIONS_ROW_CHANGED,
+                codes.ACTIONS_UNCONFIRMED,
+            )
+            and body.get("row") is not None
+        ):
+            # A person confirms exactly these values, so they are kept as an answer's
+            # payload is, and not cut or cleaned as a refusal's words are. A delete of a
+            # row that nothing names has none.
+            details["row"] = body["row"]
         engine = body.get("detail")
         if (
             api_error

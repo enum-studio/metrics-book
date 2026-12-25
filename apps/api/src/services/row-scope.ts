@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Queryable } from "./freshness.js";
-import type { Principal } from "../access/principal.js";
+import { assignedTexts, type Principal } from "../access/principal.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { notFound, ServiceError } from "./service-error.js";
@@ -32,9 +32,9 @@ export function resolvedRowRules(
 ) {
   return (catalog.rowRules?.(dataset) ?? []).map((rule) => ({
     ...rule,
-    values: Object.hasOwn(principal.attributes, rule.attribute)
-      ? [...new Set(principal.attributes[rule.attribute])].sort()
-      : [],
+    values: [
+      ...new Set(assignedTexts(principal.attributes, rule.attribute)),
+    ].sort(),
   }));
 }
 export function rowScopeFingerprint(
@@ -75,7 +75,15 @@ export async function publishedRowPolicies(
     "select name,attrs->'row_scoped' as scoped,attrs->>'semantic_source_digest' as digest from catalog_node where kind='dataset' and layer='semantic' and id=any($1::text[])",
     [datasets.map((name) => `dataset:${name}`)],
   );
-  const result = new Map<string, { protected: boolean; matches: boolean }>();
+  const result = new Map<
+    string,
+    {
+      protected: boolean;
+      matches: boolean;
+      /** Both say that no rule is on it. False also where one of them does not say. */
+      open: boolean;
+    }
+  >();
   for (const name of datasets) {
     const live = rows.find((row) => row.name === name);
     const baked = Boolean(catalog.rowRules?.(name).length);
@@ -86,6 +94,10 @@ export async function publishedRowPolicies(
         live.scoped !== false);
     result.set(name, {
       protected: protectedSource,
+      open:
+        !protectedSource &&
+        catalog.rowRules !== undefined &&
+        live?.scoped === false,
       matches:
         !protectedSource ||
         (baked &&

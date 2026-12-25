@@ -1,3 +1,4 @@
+import { hiddenFromAssistant } from "./assistant-alerts.js";
 import type pg from "pg";
 import type { ResultWriterSlots } from "./page-read-lanes.js";
 import { CURRENT_CATALOG, authorizedAlertSource } from "./alert-source.js";
@@ -390,7 +391,19 @@ export function createAlertService({
           throw error;
         }
       });
-      const available = checked.filter((rule) => rule !== undefined);
+      const admitted = checked.filter((rule) => rule !== undefined);
+      const metricOf = ({ rule }: (typeof admitted)[number]) =>
+        `${rule.metric.dataset}.${rule.metric.metric}`;
+      // Whether one fires says what its value is, so an assistant is told of
+      // none it may not see.
+      const withheld = await hiddenFromAssistant(
+        { pool, authorizer, datasets, queries },
+        principal,
+        admitted.map(metricOf),
+      );
+      const available = admitted.filter(
+        (each) => !withheld.has(metricOf(each)),
+      );
       // A refused rule must fail the request before any other rule reads data.
       const evaluated = await byRule(
         available,

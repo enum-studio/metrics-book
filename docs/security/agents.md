@@ -168,7 +168,7 @@ networks, database roles, guarded fetchers and the authorized export path:
 | export authorization and verification | `apps/api/src/services/sync*.ts`, `apps/api/src/access/sync-principal.ts`, `apps/api/src/rest/sync.ts`, `apps/api/src/rest/verify.ts`; `apps/api/src/db/sync*.ts`, migrations 0038-0041 and the down migrations for 0038, 0040 and 0041; `apps/cli/src/metrics_book/verify/` |
 | published export readers | `stack/runner/src/metrics_book_runner/warehouses/`, including `export.py`, run grants and prune lease coordination |
 | sync delivery and confinement | runner `sync_destination.py`, `sync_worker.py`, `sync_control.py`, `jobs/sync.py`; `.semgrep/rules/sync_sender_confined.yml` and fixtures; `stack/tests/fixtures/public_addresses.json` and both language consumers |
-| process identity and cleanup | runner `identity.py`, `protection.py`, `descendants.py`, `lane_reaper.py`, `context.py`, `entry.py`, `cli.py`, including uid-1002 renderer compatibility |
+| process identity and cleanup | runner `identity.py`, `protection.py`, `descendants.py`, `lane_reaper.py`, `lane_environment.py`, `context.py`, `entry.py`, `cli.py`: build uids 1000 and 1002 (renderer), sync 1003, actions 1005 (sender) and 1004 (handler), feeds 1006 (`feed_child.py`, which `feed_fetch.py` holds) |
 | sync policy, role setup and catalog | `apps/cli/src/metrics_book/assets/stack/postgres/init/03_sync_roles.sql`, `apps/cli/src/metrics_book/assets/project/access/policies/sync.yaml`, `apps/cli/src/metrics_book/sync_catalog.py` |
 | sync preview and monitoring | `stack/runner/src/metrics_book_runner/sync_preview.py`, `stack/runner/src/metrics_book_runner/sync_monitoring.py` |
 
@@ -189,9 +189,12 @@ agent. It answers these, in writing, in the pull request:
    atomic decision audit precede warehouse reads and every send, with bounded
    single-use grants, insert-only results and reads of one published run's files?
 7. Does a new container have the full hardening (rule 4)? Do uid-1003 sync state
-   and credentials resist uid-1000 steps and uid-1002 renderers? Does cleanup
+   and credentials resist uid-1000 steps, uid-1002 renderers and the action
+   lane's uids 1005 and 1004, and the uid-1005 sender every other one? Does the uid-1006
+   child of a feed reach nothing but its pipes and the network? Does no
+   uid belong to two lanes, and no lane hold another's secrets? Does cleanup
    prove lane quiescence before releasing locks or restarting only that lane,
-   keeping the peer lane alive without a privileged broadcast?
+   keeping the peer lanes alive without a privileged broadcast?
 8. Is every new dependency, image, skill and Action pinned?
 9. Do the area's security tests and the scanners pass?
 10. Did a boundary move? Then `threat_model.md` changes in the same pull
@@ -215,7 +218,13 @@ agent. It answers these, in writing, in the pull request:
   `apps/api/src/http/guarded-fetch.ts`. Sync HTTP uses only the isolated core
   `stack/runner/src/metrics_book_runner/sync_sender.py`, for reviewed idempotent
   PUT/PATCH to one public HTTPS origin, and single-use API-granted actions bound
-  to a deployed connection's exact POST/PUT/PATCH allow entry. Notification
+  to a deployed connection's exact GET/POST/PUT/PATCH/DELETE allow entry. Such an
+  action may first POST to the one token address its connection declares under
+  `auth` (`client_credentials`, `refresh_token` or `jwt` with `exchange`), through the
+  same guard, once for a send. A handler makes no request: the same sender makes each
+  call it asks for, after checking it against the action's `uses`. An action on a declared app's
+  operation goes the same way: one signed POST to the declared path at the app's
+  origin, for a person alone. Notification
   delivery binds only the core's fixed Resend and Slack operations. This is no
   general Python fetch exception.
   - Right: a CIMD document's fetch goes through the guarded fetcher, so a
@@ -242,6 +251,46 @@ agent. It answers these, in writing, in the pull request:
     address the key's document names. No URL outside the named transports
     joins them. The sync path adds no API relay,
     network or destination credential in API. See `threat_model.md` for each scope.
+  - What a page shows live from an app is the one browser call: the person's browser asks the app that
+    `apps/<name>.yml` declares, since the api calls nobody
+    (`apps/web/src/pages/blocks/table/live-ask.ts`). It serves a table's live columns, a tile's figure and a
+    drawing's columns. Only that origin, or the operator's `APP_ORIGINS`; a redirect is refused, no cookie, a
+    token for that one part, at most 200 keys a request, a tagged column's keys only where the app's reviewed
+    file lists the tag under `unmask` and the person sees the value unmasked, and never a masked key, and the
+    answer is checked and handled as data. A figure without a key sends one empty key. It is one line in
+    `.semgrep-exceptions.yml`; a second call from a page to an app is a new decision.
+  - The feeds job reads what an app of `apps/<name>.yml` declares under `feeds`. It is the
+    Python guard's one read that no grant issues: `FeedReader` in `sync_sender.py`, which only
+    `stack/runner/src/metrics_book_runner/feed_child.py` may use (`feed-reader-confined`), in a
+    process of its own as uid 1006 that holds the app's token and nothing else. GET
+    alone, to the declared path at the app's origin or the operator's `APP_ORIGINS`, with
+    `SOURCES__<APP>__TOKEN` as a Bearer token. https on port 443, a public address checked and
+    dialled for each page, no redirect, no proxy, 5 MiB and 30 seconds a page, 5 minutes an
+    app. The answer is data: checked against the declared columns, and never in a log, a
+    step or an error.
+  - `mb apps try` sends a signed operation from a developer's machine to that
+    machine alone (`apps/cli/src/metrics_book/app_backends/try_operation.py`): POST
+    over http to a loopback address, no name looked up, no redirect, no proxy of
+    the environment, a bounded answer, signed with the local key only. With `--queued`
+    (`app_backends/local_delivery.py`) it sends, in the same way, what a person pressed on
+    the running `mb dev up` stack of that checkout. It takes each send through the
+    database functions and with the rights of the sender, `sync_grant_consumer`, once,
+    and never one that goes to a connection.
+  - `mb apps preview` starts a browser on a developer's machine, and its one way out is a
+    proxy of the CLI's own (`apps/cli/src/metrics_book/app_backends/preview_proxy.py`):
+    on `127.0.0.1` for that run, to the development stack's origin and one app's loopback
+    origin, each dialled at a literal loopback address, and nothing else. It is not the
+    preview job's browser, which keeps no network of its own.
+  - `mb apps verify` calls an app from the machine that runs the command, never from
+    the stack. Its client (`apps/cli/src/metrics_book/app_backends/verify.py`) is for
+    that alone: GET, and for each part under `provides` one OPTIONS preflight and
+    POSTs with no keys, one with no token and one with each wrong token, and for each
+    feed one GET with no credential and one with a value made up for the call, to the
+    origin in `apps/<name>.yml` or `--url`,
+    over https or to this machine, no redirect, no proxy or credential of the environment, a bounded
+    answer that is never unpacked, and one deadline for all of them. The tokens it
+    sends are signed with a key made for the call. An app may be on a network only that
+    machine reaches, so a private address is not refused.
 - **No SQL to anfra but its own.** `runCompiled` in
   `apps/api/src/semantic/engine.ts` is the only sender of `lang: "sql"`, and
   it takes only a `RunnableSql`: SQL anfra compiled for the same request, from

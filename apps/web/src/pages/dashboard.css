@@ -36,7 +36,10 @@
   }
 
   /* A saved grouping can be the only control above the heading. */
-  .page-controls:has(> [data-views]) + [data-dashboard-heading] {
+  /* Or in the box a row of views alone takes, never in the filters' bar, a
+     fieldset. :where keeps the weight of the first. */
+  .page-controls:has(> [data-views], > :where(div[data-mb-row]) > [data-views])
+    + [data-dashboard-heading] {
     margin-block-start: var(--space-4);
   }
 }
@@ -347,20 +350,27 @@
     display: none;
   }
 
+  /* The bar fills the strip, so its buttons end at the right edge after one
+     chip or none. */
   .page-controls > .page-filters {
+    flex: 1 0 auto;
     margin-block: 0;
     padding-block: 0;
   }
 
-  /* The strip paints to both edges, including when the controls fit. */
-  .page-controls:has(> [data-dashboard-filters]) {
+  /* The strip paints to both edges, including when the controls fit: first on
+     the page, or wherever a layout's rows put it under the title and tabs. */
+  .page-controls:has(> [data-dashboard-filters]),
+  :is([data-dashboard-heading], .fill-bar)
+    ~ .page-controls:has(> .page-filters) {
     margin-block: 0 var(--space-3);
     padding-block: var(--space-2);
     border-block-end: 1px solid var(--mb-border);
     background: var(--mb-surface);
   }
 
-  .page-controls > [data-dashboard-filters] {
+  .page-controls > [data-dashboard-filters],
+  :is([data-dashboard-heading], .fill-bar) ~ .page-controls > .page-filters {
     border-block-end: 0;
   }
 }
@@ -396,13 +406,51 @@
     display: block;
   }
 
-  .filter-actions :is([data-export-menu], .relative) > .mb-button {
+  .filter-actions
+    :is([data-export-menu], .relative, [data-export-notice])
+    > .mb-button {
     padding-inline: calc(var(--space-1) * 2.5);
   }
 }
 
-/* A phone's strip scrolls the filters sideways; the buttons stay at its end,
-   on the strip's own surface, so they are never scrolled off. */
+/* The page's own actions keep their words from 640: an icon says how to save or
+   export, and not what this page makes. A layout of icons alone still holds. */
+@media (width >= 640px) {
+  :is(.filter-actions, .page-actions):not([data-labels="icons"])
+    > [data-start-action]
+    > .button-words {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    clip-path: none;
+  }
+
+  :is(.filter-actions, .page-actions):not([data-labels="icons"])
+    > [data-start-action]
+    > .button-icon {
+    display: none;
+  }
+}
+
+/* The boxes around the bar's buttons (filter-bar.tsx, StripEnd) take no part
+   in the bar from 640, where the menu is never open; a dialog's own colour
+   would still reach the buttons. */
+[data-strip-end],
+[data-strip-menu]:not([open]),
+[data-strip-menu]:not([open]) > [data-strip-items] {
+  display: contents;
+}
+
+[data-strip-menu]:not([open]) {
+  color: inherit;
+}
+
+[data-strip-end] > [data-strip-more] {
+  display: none;
+}
+
+/* A phone's strip scrolls the filters sideways; the buttons stay at its right
+   edge, on the strip's own surface, so nothing shows past them. */
 @media (width < 640px) {
   .filter-end {
     display: contents;
@@ -420,20 +468,169 @@
     }
   }
 
-  .filter-actions {
+  [data-strip-end] {
     position: sticky;
-    inset-inline-end: 0;
-    z-index: 1;
-    margin-inline: auto calc(var(--sheet-pad-x) * -1);
-    padding-inline: var(--space-2) var(--sheet-pad-x);
+    /* A sticky box stops at the strip's padding; this one goes to its edge. */
+    inset-inline-end: calc(var(--sheet-pad-x, 0px) * -1);
+    z-index: 2;
+    display: flex;
+    flex: none;
+    align-self: stretch;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline: auto calc(var(--sheet-pad-x, 0px) * -1);
+    padding-inline: var(--space-2) var(--sheet-pad-x, 0px);
     background: var(--mb-surface);
   }
 
-  .filter-actions .mb-button {
+  .dark:where([data-page-inset="none"]) [data-strip-end] {
+    background: var(--mb-page);
+  }
+
+  [data-strip-end]:not(:has(a, button:not([data-strip-more]))) {
+    display: none;
+  }
+
+  .filter-actions .mb-button,
+  [data-strip-end] > [data-strip-more] {
     justify-content: center;
     inline-size: var(--tap);
     min-inline-size: 0;
     padding-inline: 0;
+  }
+
+  [data-strip-end] > [data-strip-more] {
+    min-block-size: var(--tap);
+  }
+
+  [data-strip-end][data-folded] > [data-strip-more] {
+    display: inline-flex;
+  }
+
+  /* Folded away by visibility, so the notices, which are fixed to the
+     window, still show and are still announced. */
+  [data-folded] > [data-strip-menu]:not([open]) .filter-actions {
+    position: absolute;
+    visibility: hidden;
+    overflow: hidden;
+    inline-size: 0;
+    block-size: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  [data-folded] > [data-strip-menu]:not([open]) .saved-undo {
+    visibility: visible;
+  }
+
+  /* What an export says while it works or why it was refused, its file's link,
+     and why Save failed, is a notice like the one after Save: in the box it would widen the
+     buttons over the chips, or fold them and it with them. An export's stands
+     above Save's, by the room that takes (saved/undo.tsx). */
+  [data-strip-menu]:not([open])
+    :is(
+      [data-export-menu] > :is([role="status"], [data-export-notice]),
+      .saved-fail
+    ) {
+    position: fixed;
+    inset-block-end: var(--space-4);
+    inset-inline: var(--space-4);
+    z-index: 49;
+    visibility: visible;
+    inline-size: fit-content;
+    max-inline-size: none;
+    margin: 0 auto;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--mb-border);
+    border-radius: var(--radius-card);
+    background: var(--mb-surface-raised);
+    box-shadow: var(--shadow);
+    font-size: var(--type-meta);
+    white-space: normal;
+  }
+
+  [data-strip-menu]:not([open])
+    [data-export-menu]
+    > :is([role="status"], [data-export-notice]) {
+    inset-block-end: calc(var(--space-4) + var(--save-notice-room, 0px));
+  }
+
+  /* A file's link keeps its words; the strip's other buttons are icons. */
+  [data-strip-menu]:not([open]) [data-export-notice] > a.mb-button {
+    inline-size: auto;
+    padding-inline: var(--space-3);
+  }
+
+  /* The strip's fade would hide a notice along with what is past its box. */
+  .page-controls:has(
+    [data-strip-menu]:not([open])
+      :is(
+        [data-export-menu] > :is([role="status"], [data-export-notice]),
+        .saved-fail,
+        .saved-undo:not(:empty)
+      )
+  ) {
+    mask-image: none;
+  }
+
+  /* In the sheet each button is a row that says what it does. */
+  [data-strip-menu][open] .filter-actions,
+  [data-strip-menu][open] .filter-actions .resource-meta {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1);
+    inline-size: auto;
+    max-inline-size: none;
+    background: transparent;
+  }
+
+  /* A count stays the size of its words. */
+  [data-strip-menu][open] .resource-meta > :is(.u-chip, .badge) {
+    align-self: flex-start;
+    margin-inline-start: var(--space-3);
+  }
+
+  [data-strip-menu][open] .filter-actions .mb-button {
+    justify-content: flex-start;
+    inline-size: 100%;
+    max-inline-size: none;
+    min-block-size: calc(var(--space-6) * 2);
+    padding-inline: var(--space-3);
+    border-color: transparent;
+    background: transparent;
+  }
+
+  /* One of many rows here, so the page's own action is not filled. */
+  [data-strip-menu][open] .filter-actions .mb-button.primary {
+    color: var(--mb-ink);
+  }
+
+  [data-strip-menu][open] .filter-actions :is(.button-words, .u-text) {
+    position: static;
+    overflow: visible;
+    inline-size: auto;
+    block-size: auto;
+    clip-path: none;
+  }
+
+  /* A row has room for the whole label, on two lines where it needs them. */
+  [data-strip-menu][open] .filter-actions [data-start-action] .button-words {
+    max-inline-size: none;
+    text-align: start;
+    white-space: normal;
+  }
+
+  [data-strip-menu][open] .filter-actions .button-icon {
+    display: block;
+  }
+
+  [data-strip-menu][open] [data-export-notice] {
+    padding-inline: var(--space-3);
+  }
+
+  [data-strip-menu][open] .saved-undo {
+    position: static;
+    transform: none;
   }
 
   .filter-actions:not([data-counts="shown"])
@@ -515,5 +712,25 @@
 
   .dashboard-section [data-block="table"] .data-matrix thead tr > :first-child {
     z-index: 3;
+  }
+
+  .dashboard-section [data-block="table"] .data-matrix thead tr.data-bands > * {
+    height: 2.75rem;
+  }
+
+  /* Under a band the whole head sticks, so a band of two lines hides
+     nothing, as in the large view. */
+  .dashboard-section [data-block="table"] .data-matrix thead:has(.data-bands) {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+
+  .dashboard-section
+    [data-block="table"]
+    .data-matrix
+    thead:has(.data-bands)
+    th {
+    top: auto;
   }
 }

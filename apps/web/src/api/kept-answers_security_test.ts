@@ -219,6 +219,7 @@ it("never keeps the admin screens or a query read as static", async () => {
     "people",
     "access",
     "ai-spending",
+    "sent",
     "service-accounts",
   ])
     client.setQueryData([head], { rows: [] });

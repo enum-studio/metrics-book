@@ -1,0 +1,22 @@
+{
+  "description": "One send to an app's operation. Python makes the body and the signature with the sender's own functions; operations() of @metrics-book/app accepts them.",
+  "secret": "synthetic-signing-key-of-32-byte",
+  "stack": "https://metrics.example.com",
+  "origin": "https://purchasing.example.com",
+  "contract": "trial-1",
+  "operation": "receive_order",
+  "permission": "edit_orders",
+  "path": "/metrics-book/operations/receive_order",
+  "id": "0b9f6c1e-3a52-4f0e-9a5d-6c1f2b7e8a10",
+  "timestamp": 1798000000,
+  "person": "person-1",
+  "attributes": ["markets"],
+  "assigned": {
+    "markets": ["DK"],
+    "teams": ["north"]
+  },
+  "object": "PO-1042",
+  "fields": "{\"comment\": \"Alle kasser på plads\", \"quantity\": 3}",
+  "body": "{\"contract\":\"trial-1\",\"stack\":\"https://metrics.example.com\",\"origin\":\"https://purchasing.example.com\",\"operation\":\"receive_order\",\"permission\":\"edit_orders\",\"id\":\"0b9f6c1e-3a52-4f0e-9a5d-6c1f2b7e8a10\",\"person\":{\"id\":\"person-1\",\"attributes\":{\"markets\":[\"DK\"]}},\"key\":\"PO-1042\",\"fields\":{\"comment\": \"Alle kasser på plads\", \"quantity\": 3}}",
+  "signature": "v1,RBvehO4Xa6tTjZW13Z3aKCMEQHxw7Y96yl/R36izzXA="
+}

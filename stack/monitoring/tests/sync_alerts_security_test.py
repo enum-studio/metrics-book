@@ -15,7 +15,11 @@ from test_monitoring_config import (
 
 from metrics_book.project import ProjectError, Schedule, as_refusal, parse_yaml
 from metrics_book_runner.schedule import effective_schedules, render_crontab
-from metrics_book_runner.sync_monitoring import SyncHealth, report_sync_health
+from metrics_book_runner.sync_monitoring import (
+    SyncHealth,
+    health_metrics,
+    report_sync_health,
+)
 
 __all__ = ["state"]
 
@@ -164,6 +168,57 @@ def test_sync_alert_firing_and_recovery_without_publish_failure(
         # The healthy end of the same replayed timeline: nothing fires at now.
         recovered = firing(origin, now)
         assert not set(expected.values()) & recovered
+
+
+@pytest.mark.parametrize(
+    "said,fires",
+    [
+        # Said once for a stopped lane, and every later word was lost.
+        ("1,_,_,_,_,_,_,_,_,_,0,0", True),
+        # A worker that ended and was started again within the two minutes. The rule
+        # is evaluated from the sixth sample on.
+        ("0,_,0,_,0,_,1,_,_,0,_,0", False),
+    ],
+)
+def test_a_parked_action_lane_alerts_beside_a_healthy_sync_lane(
+    state: Path,
+    rules_engine: Callable[[Path], AbstractContextManager[tuple[str, str]]],
+    replay: Callable[..., None],
+    said: str,
+    fires: bool,
+) -> None:
+    enable_sync(state)
+    now = int(time.time()) // 30 * 30
+    at = datetime.now(UTC)
+    healthy = health_metrics(SyncHealth(at, at, True), at)
+    with rules_engine(state) as (database, origin):
+        series = "\n".join(
+            [
+                f'metrics_book_action_lane_stopped{{job="actions"}} {said}',
+                # The sync lane reports all along, and clears nothing.
+                *(
+                    line.rsplit(" ", 1)[0] + " " + ",".join([value] * 12)
+                    for line in healthy.splitlines()
+                    for value in [line.rsplit(" ", 1)[1]]
+                ),
+            ]
+        )
+        assert "action" not in healthy
+        replay(state, database, origin, series, now)
+        # The rule saw the stop while it was evaluated, four and a half minutes ago.
+        seen = httpx.get(
+            origin + "/api/v1/query",
+            params={
+                "query": "last_over_time(metrics_book_action_lane_stopped[1d])",
+                "time": now - 270,
+            },
+            trust_env=False,
+        ).json()["data"]["result"]
+        assert [point["value"][1] for point in seen] == ["1"]
+        fired = firing(origin, now, history=True)
+        assert ("metrics_book_action_lane_stopped" in fired) == fires
+        assert "metrics_book_sync_observer_failed" not in fired
+        assert "metrics_book_action_lane_stopped" not in firing(origin, now)
 
 
 def test_native_gatus_receives_aggregate_failure_and_recovery(

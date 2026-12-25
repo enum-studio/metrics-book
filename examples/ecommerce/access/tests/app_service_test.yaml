@@ -1,0 +1,87 @@
+name: AppService
+description: Only the service account an app's file names speaks for the app's backend.
+principals:
+  purchasing_account:
+    id: purchasing
+    roles: [app_backend]
+    attr: { principal_kind: service_account }
+  other_account:
+    id: payroll
+    roles: [app_backend]
+    attr: { principal_kind: service_account }
+  person_named_alike:
+    id: purchasing
+    roles: [admin]
+    attr: { principal_kind: person }
+  account_without_kind:
+    id: purchasing
+    roles: [app_backend]
+resources:
+  purchasing:
+    kind: app_service
+    id: purchasing
+    attr: { app: purchasing, service_account: purchasing }
+  no_account:
+    kind: app_service
+    id: purchasing
+    attr: { app: purchasing }
+  empty_account:
+    kind: app_service
+    id: purchasing
+    attr: { app: purchasing, service_account: "" }
+  list_account:
+    kind: app_service
+    id: purchasing
+    attr: { app: purchasing, service_account: [purchasing] }
+  null_account:
+    kind: app_service
+    id: purchasing
+    attr: { app: purchasing, service_account: null }
+tests:
+  - name: The app's own account sets work, lists people and reads, and no one else does
+    input:
+      principals:
+        [
+          purchasing_account,
+          other_account,
+          person_named_alike,
+          account_without_kind,
+          admin,
+          admin_service,
+          viewer,
+        ]
+      resources: [purchasing]
+      actions: [set_work, list_people, read]
+    expected:
+      - principals: [purchasing_account]
+        resources: [purchasing]
+        actions:
+          set_work: EFFECT_ALLOW
+          list_people: EFFECT_ALLOW
+          read: EFFECT_ALLOW
+      - principals:
+          [
+            other_account,
+            person_named_alike,
+            account_without_kind,
+            admin,
+            admin_service,
+            viewer,
+          ]
+        resources: [purchasing]
+        actions:
+          set_work: EFFECT_DENY
+          list_people: EFFECT_DENY
+          read: EFFECT_DENY
+  - name: An app that names no account, or not as text, is served to no one
+    input:
+      principals: [purchasing_account, other_account, admin, admin_service]
+      resources: [no_account, empty_account, list_account, null_account]
+      actions: [set_work, list_people, read]
+    expected:
+      - principals: [purchasing_account, other_account, admin, admin_service]
+        resources: [no_account, empty_account, list_account, null_account]
+        actions:
+          set_work: EFFECT_DENY
+          list_people: EFFECT_DENY
+          read: EFFECT_DENY

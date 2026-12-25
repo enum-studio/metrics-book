@@ -31,7 +31,7 @@ import {
   warehouseIsMetered,
   warehouseResourceMetadata,
 } from "../services/warehouse-resource-metadata.js";
-import { oauthClient, user } from "./auth-schema.js";
+import { oauthClient, oauthConsent, user } from "./auth-schema.js";
 
 /*
  * The run records and the job queue. The api owns these migrations; the
@@ -515,6 +515,16 @@ export const auditEvent = pgTable(
       "audit_event_open_prefetch_check",
       sql`${table.action} <> 'open_prefetch' or ${table.prefetchId} is not null`,
     ),
+    // A guest's visit of an app, and what they held in it, once (app_visit_record_guest).
+    uniqueIndex("audit_event_guest_visit_uidx")
+      .on(table.principalId, table.resourceId, table.reason)
+      .where(
+        sql`${table.principalKind} = 'anonymous' and ${table.action} = 'open_app' and ${table.decision} = 'allow'`,
+      ),
+    // What a person's assistant did last (services/assistant-connections.ts).
+    index("audit_event_assistant_idx")
+      .on(table.principalId, table.clientId, table.id)
+      .where(sql`${table.via} = 'mcp'`),
     // The admin audit read pages newest first by (at, id).
     index("audit_event_at_id_idx").on(table.at, table.id),
     check(
@@ -548,7 +558,7 @@ export const queryRate = pgTable(
     }),
     check(
       "query_rate_bucket_check",
-      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start','action')`,
+      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start','action','app_work_message')`,
     ),
     check("query_rate_count_check", sql`${table.count} >= 1`),
     // The sweep deletes windows a day old; without this it reads the whole table.
@@ -3336,7 +3346,12 @@ export const notification = pgTable(
      * `alert`, `question` for an event on a question
      * (docs/decisions/saved_usage_questions.md), or `delivery` for an admin:
      * an alert did not reach its Slack channel. Its group says which and why,
-     * never a value (docs/decisions/notification_delivery.md).
+     * never a value (docs/decisions/notification_delivery.md). `work` is one
+     * message about a piece of an app's work: it is never in the inbox, where
+     * the work itself is listed (services/app-work.ts).
+     * `access` tells an app's owner that people gained a `sensitive` permission of
+     * it: their ids, never an address. It is in the inbox alone, and
+     * access_sensitive_tell alone writes it.
      */
     kind: text("kind").notNull().default("alert"),
     rule: text("rule").notNull(),
@@ -3372,6 +3387,12 @@ export const notification = pgTable(
     questionLabel: text("question_label"),
     /** Who the question went to, as its page names them. */
     questionRoutedTo: text("question_routed_to"),
+    /** The piece a `work` message is about; its title is read when it is sent. */
+    workId: uuid("work_id").references(() => appWork.id, {
+      onDelete: "cascade",
+    }),
+    /** The app's label and its work's, as the app's file had them. */
+    workLabel: text("work_label"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -3394,9 +3415,29 @@ export const notification = pgTable(
       and ${table.value} is null and ${table.change} is null and not ${table.withheld} and ${table.followUp} is null
       and ${table.catalogSyncId} is null and ${table.semanticSourceDigest} is null and ${table.personalRuleId} is null and ${table.teamRuleId} is null
       and ${table.questionId} is null and ${table.questionEvent} is null and ${table.questionLabel} is null and ${table.questionRoutedTo} is null
+      and cardinality(${table.unmaskedTags})=0)
+      or (${table.kind}='work' and ${table.rule} ~ '^work:[a-z][a-z0-9_]{0,62}/[a-z][a-z0-9_]{0,62}$' and not ${table.inboxVisible}
+      and ${table.severity} is null and ${table.metric} is null and ${table.period} is null
+      and ${table.value} is null and ${table.change} is null and ${table.group}='{}'::jsonb and not ${table.withheld} and ${table.followUp} is null
+      and ${table.catalogSyncId} is null and ${table.semanticSourceDigest} is null and ${table.personalRuleId} is null and ${table.teamRuleId} is null
+      and ${table.questionId} is null and ${table.questionEvent} is null and ${table.questionLabel} is null and ${table.questionRoutedTo} is null
+      and cardinality(${table.unmaskedTags})=0)
+      or (${table.kind}='access' and ${table.rule} ~ '^access:[a-z][a-z0-9_]{0,62}/[a-z][a-z0-9_]{0,62}$'
+      and ${table.group} ?& array['app','permission','app_label','permission_label','people','count','by','cause','suspended','suspended_count']
+      and ${table.group} - array['app','permission','app_label','permission_label','people','count','by','cause','suspended','suspended_count']='{}'::jsonb
+      and ${table.severity} is null and ${table.metric} is null and ${table.period} is null
+      and ${table.value} is null and ${table.change} is null and not ${table.withheld} and ${table.followUp} is null
+      and ${table.catalogSyncId} is null and ${table.semanticSourceDigest} is null and ${table.personalRuleId} is null and ${table.teamRuleId} is null
+      and ${table.questionId} is null and ${table.questionEvent} is null and ${table.questionLabel} is null and ${table.questionRoutedTo} is null
       and cardinality(${table.unmaskedTags})=0)`,
     ),
+    check(
+      "notification_work",
+      sql`(${table.kind}='work')=(${table.workId} is not null) and (${table.kind}='work')=(${table.workLabel} is not null)
+      and (${table.workLabel} is null or (char_length(${table.workLabel}) >= 1 and char_length(${table.workLabel}) <= 200 and ${table.workLabel} !~ '[[:cntrl:]]'))`,
+    ),
     index("notification_question_idx").on(table.questionId),
+    index("notification_work_idx").on(table.workId),
     unique("notification_once").on(
       table.recipientUserId,
       table.rule,
@@ -3432,7 +3473,10 @@ export const notification = pgTable(
     ),
     check(
       "notification_link",
-      sql`(${table.kind} in ('alert','delivery') and ${table.link} ~ '^/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+$') or (${table.kind}='question' and ${table.link}='/questions/'||${table.questionId}::text)`,
+      sql`(${table.kind} in ('alert','delivery') and ${table.link} ~ '^/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+$') or (${table.kind}='question' and ${table.link}='/questions/'||${table.questionId}::text)
+      or (${table.kind}='work' and octet_length(${table.link}) <= 800 and ${table.link} ~ '^/apps/[a-z][a-z0-9_]{0,62}(/[A-Za-z0-9._~%-]+)*([?][A-Za-z0-9._~%=&-]*)?$'
+      and ${table.link} !~ '/[.][.]?([/?]|$)')
+      or (${table.kind}='access' and ${table.link}='/inbox')`,
     ),
   ],
 );
@@ -3444,7 +3488,8 @@ export const actionSend = pgTable(
     action: text("action").notNull(),
     connection: text("connection").notNull(),
     operation: text("operation").notNull(),
-    entityKey: text("entity_key").notNull(),
+    /** Null for a send that starts from no row. */
+    entityKey: text("entity_key"),
     fields: jsonb("fields").notNull(),
     requestedBy: text("requested_by").notNull(),
     requestedByKind: text("requested_by_kind").notNull(),
@@ -3460,11 +3505,84 @@ export const actionSend = pgTable(
     actionEntity: text("action_entity"),
     keyDimension: text("key_dimension"),
     requiredDatasets: text("required_datasets").array(),
+    /** The id of the press that asked: one press queues one send. */
+    pressId: uuid("press_id"),
+    /** How long a handler may run, so a run is not taken for abandoned. */
+    runSeconds: integer("run_seconds"),
+    /** Whether it leaves only after the api asked again and released it. */
+    needsRelease: boolean("needs_release").notNull().default(false),
+    /** When the sender last asked for the release. Empty once it was given. */
+    releaseWantedAt: timestamp("release_wanted_at", { withTimezone: true }),
+    releasedUntil: timestamp("released_until", { withTimezone: true }),
+    /** What the person was assigned when they pressed, for action_send_take. */
+    requestedAttributes: jsonb("requested_attributes"),
+    /** What each number the policy decided on counted at the press, by field. */
+    decidedUnits: jsonb("decided_units"),
+    /** The digest of the row's values the person confirmed (`from_row`). */
+    rowDigest: text("row_digest"),
+    /**
+     * The row was not in our data at the press, and the person was shown so. No name
+     * was known then, and none is given afterwards.
+     */
+    rowNotInData: boolean("row_not_in_data").notNull().default(false),
+    /** The steps of the action's file as it was queued. Null where it names none. */
+    stepNames: text("step_names").array(),
+    /** How often the handler named each of them. */
+    stepCounts: integer("step_counts").array(),
+    /** The one it named last, by its place from 1, and the one before that. */
+    stepNow: integer("step_now"),
+    stepBefore: integer("step_before"),
+    /** How often its handler has ended a run with "look again later". */
+    waits: integer("waits").notNull().default(0),
+    /** When it is woken, and after that its place in the queue. */
+    wakesAt: timestamp("wakes_at", { withTimezone: true }),
+    /** The end of the time its action gives the whole of it. */
+    waitsUntil: timestamp("waits_until", { withTimezone: true }),
+    /** When the run of the last wake began. `started_at` is the first run's. */
+    wokenAt: timestamp("woken_at", { withTimezone: true }),
+    /**
+     * A call of an earlier run may have changed something at a service. However it
+     * ends, it is then never one that surely did nothing.
+     */
+    wrote: boolean("wrote").notNull().default(false),
+    /** The app or connection whose pause ended it. */
+    pausedName: text("paused_name"),
+    /**
+     * The send this one goes on from, where a person pressed Continue. Each send is
+     * gone on from once.
+     */
+    continues: uuid("continues"),
+    /** The first send of the chain it goes on with. Null for one that is a first. */
+    chainId: uuid("chain_id"),
+    /** How often its chain was continued up to this one. */
+    continued: integer("continued").notNull().default(0),
+    /**
+     * Until when a send that stopped may be continued. Null where its handler did not
+     * ask for that, or where the action has changed since. What it kept for it is in
+     * `action_send_wait` and `action_send_row`, and is gone by then.
+     */
+    continueUntil: timestamp("continue_until", { withTimezone: true }),
+    /**
+     * What it did at the service, kept once it ended: the record it is read from
+     * goes after a day. Null before that, and where nothing was left to read.
+     */
+    effect: text("effect"),
+    /**
+     * Only a guest's send has one: a digest, under a key the api holds, of the
+     * address it came from, which the hour's cap counts by. The api cannot read it.
+     */
+    guestAddress: text("guest_address"),
+    /**
+     * The door a person's assistant asked through, where the person approved this send
+     * for it (assistant_request). Such a send leaves only once all that an assistant is
+     * asked about was asked again. Null for a press of somebody's own.
+     */
+    askedVia: text("asked_via"),
   },
   (t) => [
     check(
       "action_send_scope_check",
-      sql`(${t.actionEntity} is null and ${t.keyDimension} is null and ${t.requiredDatasets} is null) or (${t.actionEntity} is not null and length(${t.actionEntity}) > 0 and (${t.keyDimension} is null or length(${t.keyDimension}) > 0) and ${t.requiredDatasets} is not null and cardinality(${t.requiredDatasets}) > 0 and array_position(${t.requiredDatasets}, null) is null and array_position(${t.requiredDatasets}, '') is null)`,
+      sql`(${t.actionEntity} is null and ${t.keyDimension} is null and ${t.requiredDatasets} is null) or (${t.actionEntity} is null and ${t.keyDimension} is null and ${t.requiredDatasets} is not null and cardinality(${t.requiredDatasets}) = 0) or (${t.actionEntity} is not null and length(${t.actionEntity}) > 0 and (${t.keyDimension} is null or length(${t.keyDimension}) > 0) and ${t.requiredDatasets} is not null and cardinality(${t.requiredDatasets}) > 0 and array_position(${t.requiredDatasets}, null) is null and array_position(${t.requiredDatasets}, '') is null)`,
     ),
     check(
       "action_send_names_check",
@@ -3472,19 +3590,25 @@ export const actionSend = pgTable(
     ),
     check(
       "action_send_body_check",
-      sql`length(${t.entityKey}) >= 1 and length(${t.entityKey}) <= 1024 and jsonb_typeof(${t.fields}) = 'object' and octet_length(jsonb_build_object('action', ${t.action}, 'entity_key', ${t.entityKey}, 'fields', ${t.fields})::text) <= 32768`,
+      sql`(${t.entityKey} is null or (length(${t.entityKey}) >= 1 and length(${t.entityKey}) <= 1024)) and jsonb_typeof(${t.fields}) = 'object' and octet_length(jsonb_build_object('action', ${t.action}, 'entity_key', ${t.entityKey}, 'fields', ${t.fields})::text) <= 32768`,
     ),
     check(
       "action_send_requester_check",
-      sql`length(${t.requestedBy}) >= 1 and length(${t.requestedBy}) <= 256 and ${t.requestedByKind} in ('person','service_account')`,
+      sql`length(${t.requestedBy}) >= 1 and length(${t.requestedBy}) <= 256 and (${t.requestedByKind} in ('person','service_account') or (${t.requestedByKind} = 'anonymous' and ${t.requestedBy} ~ '^guest:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'))`,
+    ),
+    // One step, asked once, of nothing in the warehouse: a guest's send never waits
+    // for a wake or a release, and nobody goes on with it.
+    check(
+      "action_send_guest_check",
+      sql`case when ${t.requestedByKind} = 'anonymous' then ${t.waits} = 0 and ${t.continues} is null and ${t.stepNames} is null and ${t.actionEntity} is null and (${t.guestAddress} is null or ${t.guestAddress} ~ '^[a-f0-9]{64}$') else ${t.guestAddress} is null end`,
     ),
     check(
       "action_send_state_check",
-      sql`(${t.status} = 'pending' and ${t.reason} is null and ${t.startedAt} is null and ${t.finishedAt} is null) or (${t.status} = 'sending' and ${t.reason} is null and ${t.startedAt} is not null and ${t.finishedAt} is null) or (${t.status} = 'done' and ${t.reason} is null and ${t.startedAt} is not null and ${t.finishedAt} is not null) or (${t.status} = 'failed' and ${t.reason} is not null and ${t.finishedAt} is not null)`,
+      sql`(${t.status} = 'pending' and ${t.reason} is null and (${t.startedAt} is null or ${t.waits} > 0) and ${t.finishedAt} is null) or (${t.status} = 'waiting' and ${t.reason} is null and ${t.waits} > 0 and ${t.finishedAt} is null) or (${t.status} = 'sending' and ${t.reason} is null and ${t.startedAt} is not null and ${t.finishedAt} is null) or (${t.status} = 'done' and ${t.reason} is null and ${t.startedAt} is not null and ${t.finishedAt} is not null) or (${t.status} = 'failed' and ${t.reason} is not null and ${t.finishedAt} is not null)`,
     ),
     check(
       "action_send_reason_check",
-      sql`${t.reason} is null or ${t.reason} in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed')`,
+      sql`${t.reason} is null or ${t.reason} in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed','paused','wait_over')`,
     ),
     check(
       "action_send_times_check",
@@ -3498,6 +3622,61 @@ export const actionSend = pgTable(
       "action_send_operation_digest_check",
       sql`${t.operationDigest} ~ '^[a-f0-9]{64}$'`,
     ),
+    check(
+      "action_send_run_seconds_check",
+      sql`${t.runSeconds} is null or (${t.runSeconds} >= 0 and ${t.runSeconds} <= 3600)`,
+    ),
+    check(
+      "action_send_decided_units_check",
+      sql`${t.decidedUnits} is null or jsonb_typeof(${t.decidedUnits}) = 'object'`,
+    ),
+    check(
+      "action_send_effect_check",
+      sql`${t.effect} is null or (${t.effect} in ('none','part','all','unknown') and ${t.status} in ('done','failed') and (${t.effect} <> 'all' or ${t.status} = 'done') and (${t.effect} <> 'none' or (${t.status} = 'failed' and ${t.reason} is distinct from 'sender_failed' and not ${t.wrote})))`,
+    ),
+    check(
+      "action_send_waits_check",
+      sql`(${t.waits} = 0 and ${t.wakesAt} is null and ${t.waitsUntil} is null and ${t.wokenAt} is null) or (${t.waits} >= 1 and ${t.waits} <= 60 and ${t.startedAt} is not null and ${t.wakesAt} is not null and ${t.waitsUntil} is not null and ${t.wakesAt} > ${t.startedAt} and ${t.wakesAt} <= ${t.waitsUntil} and ${t.waitsUntil} <= ${t.startedAt} + interval '1 hour' and (${t.wokenAt} is null or (isfinite(${t.wokenAt}) and ${t.wokenAt} >= ${t.startedAt})))`,
+    ),
+    check(
+      "action_send_asked_via_check",
+      sql`${t.askedVia} is null or (${t.askedVia} in ('assistant','cli','api') and ${t.requestedByKind} = 'person' and ${t.needsRelease})`,
+    ),
+    check(
+      "action_send_paused_name_check",
+      sql`${t.pausedName} is null or (${t.reason} is not null and ${t.reason} = 'paused')`,
+    ),
+    check(
+      "action_send_steps_check",
+      sql`(${t.stepNames} is null and ${t.stepCounts} is null and ${t.stepNow} is null and ${t.stepBefore} is null) or (${t.stepNames} is not null and ${t.stepCounts} is not null and cardinality(${t.stepNames}) between 1 and 20 and array_position(${t.stepNames}, null) is null and array_position(${t.stepNames}, '') is null and length(array_to_string(${t.stepNames}, '')) <= 1200 and cardinality(${t.stepCounts}) = cardinality(${t.stepNames}) and array_position(${t.stepCounts}, null) is null and 0 <= all(${t.stepCounts}) and 1000 * (${t.continued} + 1) >= all(${t.stepCounts}) and (${t.stepNow} is null or (${t.stepNow} >= 1 and ${t.stepNow} <= cardinality(${t.stepNames}))) and (${t.stepBefore} is null or ((${t.stepNow} is not null or ${t.continues} is not null) and ${t.stepBefore} >= 1 and ${t.stepBefore} <= cardinality(${t.stepNames}))))`,
+    ),
+    check(
+      "action_send_continues_check",
+      sql`(${t.continues} is null and ${t.chainId} is null and ${t.continued} = 0) or (${t.continues} is not null and ${t.chainId} is not null and ${t.continues} <> ${t.id} and ${t.chainId} <> ${t.id} and ${t.continued} >= 1 and ${t.continued} <= 5 and ${t.requestedByKind} = 'person')`,
+    ),
+    check(
+      "action_send_continue_until_check",
+      sql`${t.continueUntil} is null or (${t.status} = 'failed' and ${t.reason} = 'destination_refused' and ${t.startedAt} is not null and ${t.continued} < 5 and ${t.requestedByKind} = 'person' and ${t.continueUntil} > ${t.finishedAt} and ${t.continueUntil} <= ${t.finishedAt} + interval '24 hours')`,
+    ),
+    foreignKey({
+      name: "action_send_continues_fk",
+      columns: [t.continues],
+      foreignColumns: [t.id],
+    }),
+    foreignKey({
+      name: "action_send_chain_id_fk",
+      columns: [t.chainId],
+      foreignColumns: [t.id],
+    }),
+    uniqueIndex("action_send_continues_idx")
+      .on(t.continues)
+      .where(sql`${t.continues} is not null`),
+    index("action_send_continue_until_idx")
+      .on(t.continueUntil)
+      .where(sql`${t.continueUntil} is not null`),
+    uniqueIndex("action_send_press_idx")
+      .on(t.requestedByKind, t.requestedBy, t.pressId)
+      .where(sql`${t.pressId} is not null`),
     unique("action_send_binding_unique").on(
       t.id,
       t.connection,
@@ -3505,9 +3684,25 @@ export const actionSend = pgTable(
       t.bodyDigest,
       t.operationDigest,
     ),
+    index("action_send_requested_idx").on(t.requestedAt, t.id),
+    index("action_send_requester_idx").on(
+      t.requestedByKind,
+      t.requestedBy,
+      t.requestedAt,
+      t.id,
+    ),
+    index("action_send_effect_idx")
+      .on(t.status, t.finishedAt, t.id)
+      .where(sql`${t.effect} is null and ${t.finishedAt} is not null`),
     index("action_send_pending_idx")
       .on(t.requestedAt)
       .where(sql`${t.status} = 'pending'`),
+    index("action_send_waiting_idx")
+      .on(t.wakesAt)
+      .where(sql`${t.status} = 'waiting'`),
+    index("action_send_guest_idx")
+      .on(t.requestedAt)
+      .where(sql`${t.requestedByKind} = 'anonymous'`),
   ],
 );
 export const actionSendGrant = pgTable(
@@ -3550,6 +3745,460 @@ export const actionSendGrant = pgTable(
     check(
       "action_send_grant_expiry_check",
       sql`isfinite(${t.issuedAt}) and ${t.expiresAt} > ${t.issuedAt} and ${t.expiresAt} <= ${t.issuedAt} + interval '600 seconds' and (${t.consumedAt} is null or (${t.consumedAt} >= ${t.issuedAt} and ${t.consumedAt} < ${t.expiresAt}))`,
+    ),
+  ],
+);
+
+/**
+ * What a send gave back, for 24 hours and only for whoever asked. Backups leave
+ * its rows out: nothing from a destination is kept longer.
+ */
+export const actionSendResult = pgTable(
+  "action_send_result",
+  {
+    sendId: uuid("send_id")
+      .primaryKey()
+      .references(() => actionSend.id, { onDelete: "cascade" }),
+    result: jsonb("result"),
+    run: jsonb("run"),
+    keptAt: timestamp("kept_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    check(
+      "action_send_result_shape_check",
+      sql`(${t.result} is null or (jsonb_typeof(${t.result}) = 'object' and octet_length(${t.result}::text) <= 2097152)) and (${t.run} is null or (jsonb_typeof(${t.run}) = 'object' and octet_length(${t.run}::text) <= 524288))`,
+    ),
+  ],
+);
+
+/**
+ * What the api read of the row for an action with `from_row`, by column, for its
+ * handler. A trigger deletes it when the send ends, whatever its end, and backups
+ * leave its rows out. One that may be continued has its row until then, so that the
+ * person is told which value changed.
+ */
+export const actionSendRow = pgTable(
+  "action_send_row",
+  {
+    sendId: uuid("send_id")
+      .primaryKey()
+      .references(() => actionSend.id, { onDelete: "cascade" }),
+    columns: jsonb("columns").notNull(),
+  },
+  (t) => [
+    check(
+      "action_send_row_columns_check",
+      sql`jsonb_typeof(${t.columns}) = 'object' and ${t.columns} <> '{}'::jsonb and octet_length(${t.columns}::text) <= 32768`,
+    ),
+  ],
+);
+
+/**
+ * What a run left for the next one, where its handler asked to be woken: its own
+ * state, and what the whole send has used of its limits. The state is text and never
+ * read here. A trigger deletes it when the send ends, whatever its end, and backups
+ * leave its rows out. One that ended and may be continued has its row until then, for
+ * 24 hours at most.
+ */
+export const actionSendWait = pgTable(
+  "action_send_wait",
+  {
+    sendId: uuid("send_id")
+      .primaryKey()
+      .references(() => actionSend.id, { onDelete: "cascade" }),
+    state: text("state").notNull(),
+    /** The calls that went out, and for how long its runs have worked. */
+    calls: integer("calls").notNull(),
+    ranMs: integer("ran_ms").notNull(),
+  },
+  (t) => [
+    check(
+      "action_send_wait_state_check",
+      sql`${t.state} is json object and octet_length(${t.state}) <= 8192`,
+    ),
+    check(
+      "action_send_wait_used_check",
+      sql`${t.calls} >= 0 and ${t.calls} <= 1000 and ${t.ranMs} >= 0 and ${t.ranMs} <= 3600000`,
+    ),
+  ],
+);
+
+/**
+ * What a press adds to a running total of its action. It is reserved before the
+ * action's policy is asked, and settled with the send or the record it was for.
+ * One never settled stops counting when it expires. It has no foreign key to the
+ * send: one whose send is gone still counts.
+ */
+export const actionTotal = pgTable(
+  "action_total",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    action: text("action").notNull(),
+    total: text("total").notNull(),
+    /** What a sum counts, such as EUR: no two are added up. Empty for a count. */
+    unit: text("unit").notNull().default(""),
+    /** What it adds: a sum's amount, or how many for a count. */
+    amount: numeric("amount").notNull(),
+    /** Which lock orders its presses: one per person, or one for everyone. */
+    onePerson: boolean("one_person").notNull(),
+    requestedBy: text("requested_by").notNull(),
+    requestedByKind: text("requested_by_kind").notNull(),
+    pressId: uuid("press_id").notNull(),
+    reservedAt: timestamp("reserved_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    /** Null for a record, which is written as it is settled. */
+    sendId: uuid("send_id"),
+  },
+  (t) => [
+    check(
+      "action_total_names_check",
+      sql`${t.action} ~ '^[a-z][a-z0-9_]{0,62}$' and ${t.total} ~ '^[a-z][a-z0-9_]{0,62}$'`,
+    ),
+    // NaN sorts above infinity, so this refuses it too.
+    check(
+      "action_total_amount_check",
+      sql`${t.amount} >= 0 and ${t.amount} < 'Infinity'::numeric`,
+    ),
+    check(
+      "action_total_requester_check",
+      sql`length(${t.requestedBy}) >= 1 and length(${t.requestedBy}) <= 256 and ${t.requestedByKind} in ('person','service_account')`,
+    ),
+    check(
+      "action_total_times_check",
+      sql`isfinite(${t.reservedAt}) and isfinite(${t.expiresAt}) and ${t.expiresAt} > ${t.reservedAt} and (${t.settledAt} is null or isfinite(${t.settledAt})) and (${t.sendId} is null or ${t.settledAt} is not null)`,
+    ),
+    uniqueIndex("action_total_press_idx").on(
+      t.requestedByKind,
+      t.requestedBy,
+      t.pressId,
+      t.action,
+      t.total,
+      t.unit,
+    ),
+    index("action_total_window_idx").on(t.action, t.total, t.reservedAt),
+    index("action_total_send_idx").on(t.sendId),
+  ],
+);
+
+/**
+ * Something that waits for people in an app of the project
+ * (docs/specs/2026-12-23-apps-and-their-contracts.md, D9), set by the app's own
+ * service account. It is for the people named, or for everyone who holds a
+ * permission and whose assigned values match `where_values`; who that is, is
+ * worked out when someone looks. An ended row stays for 30 days, and the
+ * messages about it with it. Only the functions of 0165 read or write it.
+ */
+export const appWork = pgTable(
+  "app_work",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    app: text("app").notNull(),
+    work: text("work").notNull(),
+    /** The app's own name for the piece, such as an order's number. */
+    key: text("key").notNull(),
+    /** As the app named them: an id nobody has is kept and matches nobody. */
+    forPeople: text("for_people").array(),
+    forPermission: text("for_permission"),
+    whereValues: jsonb("where_values")
+      .$type<Record<string, string[]>>()
+      .notNull()
+      .default({}),
+    title: text("title").notNull(),
+    /** An entry of the app's `opens`, never an address. */
+    openName: text("open_name").notNull(),
+    openKey: text("open_key"),
+    due: date("due"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [
+    check(
+      "app_work_names_check",
+      sql`${t.app} ~ '^[a-z][a-z0-9_]{0,62}$' and ${t.work} ~ '^[a-z][a-z0-9_]{0,62}$' and ${t.openName} ~ '^[a-z][a-z0-9_]{0,62}$'`,
+    ),
+    check(
+      "app_work_key_check",
+      sql`char_length(${t.key}) >= 1 and char_length(${t.key}) <= 200 and ${t.key} !~ '[[:cntrl:]]'`,
+    ),
+    check(
+      "app_work_title_check",
+      sql`char_length(${t.title}) >= 1 and char_length(${t.title}) <= 140 and ${t.title} !~ '[[:cntrl:]]' and ${t.title} !~* '://|www[.]'`,
+    ),
+    check(
+      "app_work_open_key_check",
+      sql`${t.openKey} is null or (char_length(${t.openKey}) >= 1 and char_length(${t.openKey}) <= 200 and ${t.openKey} !~ '[[:cntrl:]]')`,
+    ),
+    check(
+      "app_work_for_check",
+      sql`(${t.forPeople} is null) <> (${t.forPermission} is null)`,
+    ),
+    check(
+      "app_work_people_check",
+      sql`${t.forPeople} is null or (cardinality(${t.forPeople}) >= 1 and cardinality(${t.forPeople}) <= 50 and array_position(${t.forPeople}, null) is null)`,
+    ),
+    check(
+      "app_work_where_check",
+      sql`jsonb_typeof(${t.whereValues}) = 'object' and octet_length(${t.whereValues}::text) <= 2048 and (${t.forPermission} is not null or ${t.whereValues} = '{}'::jsonb)`,
+    ),
+    check("app_work_due_check", sql`${t.due} is null or isfinite(${t.due})`),
+    uniqueIndex("app_work_open_idx")
+      .on(t.app, t.work, t.key)
+      .where(sql`${t.endedAt} is null`),
+    index("app_work_permission_idx")
+      .on(t.app, t.forPermission)
+      .where(sql`${t.endedAt} is null`),
+    index("app_work_people_idx")
+      .using("gin", t.forPeople)
+      .where(sql`${t.endedAt} is null`),
+    index("app_work_ended_idx")
+      .on(t.endedAt)
+      .where(sql`${t.endedAt} is not null`),
+  ],
+);
+
+/**
+ * Which roles give a `sensitive` permission of an app, as the api last read it from
+ * Cerbos (services/access-sensitive.ts), which the database cannot ask. `sure` says
+ * that the role alone gives it, whoever holds it. Only access_sensitive_set writes it.
+ */
+export const sensitiveRole = pgTable(
+  "sensitive_role",
+  {
+    app: text("app").notNull(),
+    permission: text("permission").notNull(),
+    role: text("role").notNull(),
+    sure: boolean("sure").notNull(),
+    appLabel: text("app_label").notNull(),
+    permissionLabel: text("permission_label").notNull(),
+    /** The address the app's file names, who is told. */
+    owner: text("owner").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.app, t.permission, t.role] }),
+    check(
+      "sensitive_role_names",
+      sql`${t.app} ~ '^[a-z][a-z0-9_]{0,62}$' and ${t.permission} ~ '^[a-z][a-z0-9_]{0,62}$' and length(${t.role}) >= 1`,
+    ),
+    check(
+      "sensitive_role_labels",
+      sql`char_length(${t.appLabel}) >= 1 and char_length(${t.appLabel}) <= 1000 and char_length(${t.permissionLabel}) >= 1 and char_length(${t.permissionLabel}) <= 1000 and length(${t.owner}) >= 1`,
+    ),
+  ],
+);
+
+/**
+ * Who holds a `sensitive` permission now, so that a gain is what was not here before
+ * and is told once. Where the role alone does not decide it, `basis` is a digest of the
+ * person's roles and values: another one counts as a gain. Only
+ * access_sensitive_record writes it.
+ */
+export const sensitiveHolder = pgTable(
+  "sensitive_holder",
+  {
+    personId: text("person_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    app: text("app").notNull(),
+    permission: text("permission").notNull(),
+    sure: boolean("sure").notNull(),
+    basis: text("basis").notNull(),
+    since: timestamp("since", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.app, t.permission] })],
+);
+
+/**
+ * One person's opening of an app, or of one part or view of it, until the first night over
+ * a day later (docs/specs/2026-12-23-apps-and-their-contracts.md, D3). It is what makes the
+ * audit one row an opening and one a change of what the person holds, and not one a
+ * token. Only app_visit_record reads or writes it, and app_visit_prune deletes from it.
+ */
+export const appVisit = pgTable(
+  "app_visit",
+  {
+    personId: text("person_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    app: text("app").notNull(),
+    /** The shell makes it, so it counts beside the person and never alone. */
+    id: uuid("id").notNull(),
+    /** The part or view its tokens are for; empty for the app's own screen. */
+    part: text("part").notNull(),
+    permissionsDigest: bytea("permissions_digest").notNull(),
+    /** The session that opened it: the same id from another one is another opening. */
+    sessionId: text("session_id"),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({
+      name: "app_visit_pk",
+      columns: [t.personId, t.app, t.id, t.part],
+    }),
+    check("app_visit_app_check", sql`${t.app} ~ '^[a-z][a-z0-9_]{0,62}$'`),
+    check("app_visit_part_check", sql`${t.part} ~ '^([a-z][a-z0-9_]{0,62})?$'`),
+    check(
+      "app_visit_digest_check",
+      sql`octet_length(${t.permissionsDigest}) = 32`,
+    ),
+    check("app_visit_opened_check", sql`isfinite(${t.openedAt})`),
+    index("app_visit_opened_idx").on(t.openedAt),
+  ],
+);
+
+/**
+ * What a person lets one connected assistant do in one app, on one outside service or
+ * with our own records (docs/specs/2026-12-23-what-an-assistant-may-do.md). No row is
+ * Off. It hangs on the consent, which is one person and one client, so whatever ends the
+ * connection ends its choices in the same transaction and a new one starts from none.
+ * Only services/assistant-choices.ts writes it, from the person's own browser session.
+ */
+export const assistantChoice = pgTable(
+  "assistant_choice",
+  {
+    consentId: text("consent_id")
+      .notNull()
+      .references(() => oauthConsent.id, { onDelete: "cascade" }),
+    /** An app, a connection, which share one namespace, or `@records`. */
+    app: text("app").notNull(),
+    level: text("level").notNull(),
+    chosenAt: timestamp("chosen_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    primaryKey({ name: "assistant_choice_pk", columns: [t.consentId, t.app] }),
+    check(
+      "assistant_choice_app_check",
+      sql`${t.app} ~ '^(@records|[a-z][a-z0-9_]{0,126})$'`,
+    ),
+    check("assistant_choice_level_check", sql`${t.level} in ('look','ask')`),
+  ],
+);
+
+/**
+ * A change a person's assistant asked for, which waits until the person answers it in
+ * their own browser (docs/specs/2026-12-23-what-an-assistant-may-do.md, M3). `body` is
+ * the whole press and `shown` what the person would have seen when it was asked. Both
+ * go the moment it is answered or over. An approval is an ordinary send or record of the
+ * person's, which the row names. Only the functions of migration 0179 write it.
+ */
+export const assistantRequest = pgTable(
+  "assistant_request",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    personId: text("person_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** The OAuth client it came from. A client's name is read when it is shown. */
+    clientId: text("client_id").notNull(),
+    /** The door it came through, which stays what a policy reads as `asked_via`. */
+    door: text("door").notNull(),
+    action: text("action").notNull(),
+    /** What the action's file gave an assistant then; null for one that is no tool. */
+    level: text("level"),
+    /** The key of its row or, for a record on a metric, the metric. */
+    entityKey: text("entity_key"),
+    body: jsonb("body"),
+    bodyDigest: text("body_digest").notNull(),
+    shown: jsonb("shown"),
+    /** The press the assistant named: sent again it answers with this request. */
+    pressId: uuid("press_id"),
+    /** The api request it was asked with, for its rows in audit_event. */
+    requestId: uuid("request_id").notNull(),
+    state: text("state").notNull().default("waiting"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    sendId: uuid("send_id").references(() => actionSend.id),
+    recordId: uuid("record_id"),
+  },
+  (t) => [
+    check(
+      "assistant_request_names_check",
+      sql`${t.action} ~ '^[a-z][a-z0-9_]{0,62}$' and length(${t.clientId}) >= 1 and length(${t.clientId}) <= 2048 and ${t.door} in ('assistant','cli','api') and (${t.level} is null or ${t.level} = 'ask') and (${t.entityKey} is null or (length(${t.entityKey}) >= 1 and length(${t.entityKey}) <= 1024))`,
+    ),
+    check(
+      "assistant_request_state_check",
+      sql`(${t.state} = 'waiting' and ${t.body} is not null and ${t.shown} is not null and ${t.answeredAt} is null) or (${t.state} in ('approved','declined','expired','gone') and ${t.body} is null and ${t.shown} is null and ${t.answeredAt} is not null)`,
+    ),
+    check(
+      "assistant_request_became_check",
+      sql`(${t.state} = 'approved' or (${t.sendId} is null and ${t.recordId} is null)) and (${t.sendId} is null or ${t.recordId} is null)`,
+    ),
+    check(
+      "assistant_request_size_check",
+      sql`octet_length(${t.body}::text) <= 262144 and octet_length(${t.shown}::text) <= 524288`,
+    ),
+    check(
+      "assistant_request_digest_check",
+      sql`${t.bodyDigest} ~ '^[a-f0-9]{64}$'`,
+    ),
+    check(
+      "assistant_request_times_check",
+      sql`isfinite(${t.createdAt}) and isfinite(${t.expiresAt}) and ${t.expiresAt} > ${t.createdAt}`,
+    ),
+    uniqueIndex("assistant_request_waiting_idx")
+      .on(t.personId, t.clientId, t.action, t.bodyDigest)
+      .where(sql`${t.state} = 'waiting'`),
+    uniqueIndex("assistant_request_press_idx")
+      .on(t.personId, t.clientId, t.pressId)
+      .where(sql`${t.pressId} is not null`),
+    uniqueIndex("assistant_request_send_idx")
+      .on(t.sendId)
+      .where(sql`${t.sendId} is not null`),
+    index("assistant_request_expires_idx")
+      .on(t.expiresAt)
+      .where(sql`${t.state} = 'waiting'`),
+    index("assistant_request_client_idx").on(
+      t.personId,
+      t.clientId,
+      t.createdAt,
+    ),
+  ],
+);
+
+/**
+ * An app or a connection that a person paused at once, in Access or with `mb`
+ * (docs/specs/2026-12-23-apps-and-their-contracts.md, D2). Both share one namespace, so
+ * the name alone says what is held. Git still says what exists: a name that is gone from
+ * the project holds nothing. Only access_pause writes it.
+ */
+export const paused = pgTable(
+  "paused",
+  {
+    name: text("name").primaryKey(),
+    /** The person's id. No foreign key: what they paused stays paused without them. */
+    pausedBy: text("paused_by").notNull(),
+    pausedAt: timestamp("paused_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    /** Why, for those who read Access or the audit log: never told to who only meets the pause. */
+    reason: text("reason"),
+  },
+  (t) => [
+    check("paused_name_check", sql`${t.name} ~ '^[a-z][a-z0-9_]{0,62}$'`),
+    check(
+      "paused_by_check",
+      sql`length(${t.pausedBy}) >= 1 and length(${t.pausedBy}) <= 256`,
+    ),
+    check("paused_at_check", sql`isfinite(${t.pausedAt})`),
+    check(
+      "paused_reason_check",
+      // Not `between`: first in a longer rule, a restored database writes it without the
+      // brackets a new one has, and the restore test compares the two.
+      sql`${t.reason} is null or (char_length(${t.reason}) >= 1 and char_length(${t.reason}) <= 200 and btrim(${t.reason})=${t.reason} and ${t.reason} !~ '[[:cntrl:]\\u0080-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]')`,
     ),
   ],
 );
@@ -4063,8 +4712,20 @@ export const deliveryConfiguration = pgTable(
     digest: text("digest").notNull(),
     actionBindings: text("action_bindings").array().notNull(),
     channels: text("channels").array().notNull(),
+    /**
+     * The bindings a guest of an open demo may send: empty where anonymous access is
+     * off. The take asks here too, so a deploy without one ends what still waits.
+     */
+    guestActions: text("guest_actions")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
   },
   (table) => [
+    check(
+      "delivery_configuration_guest_actions",
+      sql`array_position(${table.guestActions},null) is null`,
+    ),
     check("delivery_configuration_singleton", sql`${table.singleton}`),
     check(
       "delivery_configuration_project",

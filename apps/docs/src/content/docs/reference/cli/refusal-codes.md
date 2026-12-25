@@ -44,18 +44,125 @@ and add a line under Changes. Do not delete the row.
 | Code | Status |
 |---|---|
 | `action_not_found` | current |
+| `actions.app_unlisted` | current |
 | `actions.batch_duplicate` | current |
 | `actions.batch_size` | current |
+| `actions.choice_not_fetched` | current |
 | `actions.confirm_required` | current |
 | `actions.field_required` | current |
 | `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
+| `actions.list_invalid` | current |
+| `actions.not_approved` | current |
+| `actions.not_continued` | current |
+| `actions.options_from_invalid` | current |
+| `actions.options_from_tagged` | current |
+| `actions.outcome_unknown` | current |
+| `actions.key_held` | current |
+| `actions.outside_within` | current |
+| `actions.paused` | current |
+| `actions.refused` | current |
+| `actions.press_id_required` | current |
+| `actions.press_reused` | current |
+| `actions.from_row_filled` | current |
+| `actions.from_row_tagged` | current |
+| `actions.row_changed` | current |
+| `actions.row_held` | current |
+| `actions.row_of_invalid` | current |
+| `actions.row_of_tagged` | current |
+| `actions.row_too_large` | current |
+| `actions.row_unconfirmed` | current |
+| `actions.row_unknown` | current |
+| `actions.row_unsendable` | current |
+| `actions.unmask_in_app` | current |
+| `actions.unconfirmed` | current |
+| `apps.contract_newer` | current |
+| `apps.exists` | current |
+| `apps.feed_type_changed` | current |
+| `apps.feed_untagged_personal` | current |
+| `apps.frame_ancestors` | current |
+| `apps.guests_closed` | current |
+| `apps.invalid` | current |
+| `apps.manifest_differs` | current |
+| `apps.manifest_invalid` | current |
+| `apps.masked_filter` | current |
 | `apps.name_repeated` | current |
+| `apps.name_taken` | current |
+| `apps.not_answering` | current |
+| `apps.not_found` | current |
+| `apps.open_conflict` | current |
+| `apps.open_entity` | current |
+| `apps.open_key` | current |
 | `apps.not_https` | current |
+| `apps.open_not_entity_key` | current |
+| `apps.origin_invalid` | current |
 | `apps.origin_not_bare` | current |
+| `apps.origin_not_https` | current |
+| `apps.origin_shared` | current |
+| `apps.owner_missing` | current |
+| `apps.owner_unreviewed` | current |
+| `apps.permission_unheld` | current |
+| `apps.policies_outdated` | current |
+| `apps.policy_invalid` | current |
+| `apps.policy_untested` | current |
+| `apps.preview_font_missing` | current |
+| `apps.preview_no_address` | current |
+| `apps.preview_no_frame` | current |
+| `apps.preview_no_holder` | current |
+| `apps.preview_not_installed` | current |
+| `apps.preview_not_local` | current |
 | `apps.redirect_invalid` | current |
 | `apps.scope_not_allowed` | current |
+| `apps.screen_unreachable` | current |
+| `apps.secret_missing` | current |
+| `apps.sensitive_for_everyone` | current |
+| `apps.service_account_shared` | current |
+| `apps.starter_folder` | current |
+| `apps.token_accepted` | current |
+| `apps.unknown_action` | current |
+| `apps.unknown_app` | current |
+| `apps.unknown_column` | current |
+| `apps.unknown_dimension` | current |
+| `apps.unknown_metric` | current |
+| `apps.unknown_open` | current |
+| `apps.unknown_page` | current |
+| `apps.unknown_permission` | current |
+| `apps.unknown_policy` | current |
+| `apps.unknown_policy_tag` | current |
+| `apps.unknown_record_type` | current |
+| `apps.unknown_role` | current |
+| `apps.unknown_screen` | current |
+| `apps.unknown_service_account` | current |
 | `apps.wildcard` | current |
+| `apps.write_without_mark` | current |
+| `apps.unknown_part` | current |
+| `apps.provides_key` | current |
+| `apps.live_not_served` | current |
+| `apps.live_order` | current |
+| `apps.live_repeated` | current |
+| `apps.live_sort` | current |
+| `apps.live_no_metric` | current |
+| `apps.try_no_key` | current |
+| `apps.try_not_local` | current |
+| `apps.try_unexpected` | current |
+| `apps.unknown_view` | current |
+| `apps.view_entity` | current |
+| `apps.view_key` | current |
+| `apps.view_limit` | current |
+| `apps.view_takes` | current |
+| `assistants.allow_without_effect` | current |
+| `assistants.client_unproven` | current |
+| `assistants.deny_by_role` | current |
+| `assistants.hard_to_choose` | current |
+| `assistants.level_not_fitting` | current |
+| `assistants.metric_by_name` | current |
+| `assistants.name_taken` | current |
+| `assistants.never_asked` | current |
+| `assistants.policies_outdated` | current |
+| `assistants.run_not_allowed` | current |
+| `assistants.sends_out` | current |
+| `assistants.tool_unknown` | current |
+| `assistants.try_failed` | current |
 | `benchmark_warehouse_bills` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
@@ -90,6 +197,11 @@ and add a line under Changes. Do not delete the row.
 | `kit.preview.pending` | current |
 | `kit.preview.symlink` | current |
 | `kit.preview.target` | current |
+| `nav.current_marked` | current |
+| `nav.every_entry_reachable` | current |
+| `nav.everything_fits` | current |
+| `nav.falls_back` | current |
+| `nav.readable` | current |
 | `kit.render.chart_label` | current |
 | `kit.render.clipped` | current |
 | `kit.render.contrast` | current |
@@ -106,18 +218,23 @@ and add a line under Changes. Do not delete the row.
 | `pages.column_role_needs_draw` | current |
 | `pages.column_role_pair` | current |
 | `pages.column_role_repeated` | current |
+| `pages.record_key` | current |
 | `pages.statement_fact` | current |
 | `pages.about_missing` | current |
 | `pages.about_opens_not_offered` | current |
+| `pages.block_part_dropped` | current |
 | `pages.about_unknown_section` | current |
 | `pages.about_repeated` | current |
 | `pages.about_too_many` | current |
+| `pages.action_needs_row` | current |
+| `pages.app_action` | current |
+| `pages.app_open` | current |
 | `pages.block_about_missing` | current |
 | `pages.block_question_repeated` | current |
 | `pages.block_question_stale` | current |
 | `pages.block_questions_not_compared` | current |
-| `pages.block_title_repeated` | current |
 | `pages.block_title_missing` | current |
+| `pages.block_title_repeated` | current |
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
 | `partial_build_unsupported` | current |
@@ -130,6 +247,8 @@ and add a line under Changes. Do not delete the row.
 | `quality.questions_not_local` | current |
 | `quality.response_invalid` | current |
 | `quality.tests_missing` | current |
+| `records.choice_count` | current |
+| `records.choice_repeated` | current |
 | `records.field_unknown` | current |
 | `pipelines.reserved_name` | current |
 | `pipelines.settings_invalid` | current |
@@ -145,10 +264,39 @@ and add a line under Changes. Do not delete the row.
 | `build.disk_floor` | current |
 | `build.duckdb_headroom` | current |
 | `step.out_of_memory` | current |
+| `styles.class_unknown` | current |
+| `styles.class_unused` | current |
+| `styles.contrast` | current |
+| `styles.file` | current |
+| `styles.hides` | current |
+| `styles.import` | current |
+| `styles.important` | current |
+| `styles.math` | current |
+| `styles.media` | current |
+| `styles.overrides_kit` | current |
+| `styles.property` | current |
+| `styles.selector` | current |
+| `styles.syntax` | current |
+| `styles.too_large` | current |
+| `styles.value` | current |
 | `step.host_out_of_memory` | current |
 | `publish.lake_refused` | current |
 | `publish.served_tables` | current |
 | `lake.setting_out_of_range` | current |
+| `layouts.column_unknown` | current |
+| `layouts.exists` | current |
+| `layouts.extends` | current |
+| `layouts.group_conflict` | current |
+| `layouts.limit` | current |
+| `layouts.name` | current |
+| `layouts.option` | current |
+| `layouts.part_missing` | current |
+| `layouts.part_twice` | current |
+| `layouts.part_unknown` | current |
+| `layouts.span` | current |
+| `layouts.sticky_twice` | current |
+| `layouts.top_bar` | current |
+| `layouts.unknown` | current |
 | `lake.location_refused` | current |
 | `lake.option_refused` | current |
 | `lake.catalog_missing` | current |
@@ -214,17 +362,66 @@ and add a line under Changes. Do not delete the row.
 | `semantic.tag_count` | current |
 | `semantic.tag_value` | current |
 | `semantic.unique_source_other_fact` | current |
+| `actions.assigned_minimum` | current |
+| `actions.assistant_door` | current |
+| `actions.batch_unlimited` | current |
+| `actions.cerbos_unavailable` | current |
+| `actions.label_long` | current |
+| `actions.no_button` | current |
+| `actions.row_names_differ` | current |
+| `actions.row_unnamed` | current |
+| `actions.decide_on_missing` | current |
+| `actions.decide_on_unused` | current |
+| `actions.delete_unconfirmed` | current |
 | `actions.entity_mismatch` | current |
+| `actions.everyone_closed` | current |
+| `actions.everyone_invalid` | current |
+| `actions.everyone_total` | current |
 | `actions.field_duplicate` | current |
+| `actions.field_bound` | current |
 | `actions.field_limits` | current |
 | `actions.field_unknown` | current |
 | `actions.field_wider` | current |
+| `actions.handler_call_undeclared` | current |
+| `actions.handler_import` | current |
+| `actions.handler_invalid` | current |
+| `actions.handler_missing` | current |
+| `actions.handler_resume_invalid` | current |
+| `actions.handler_step_undeclared` | current |
+| `actions.handler_untested` | current |
+| `actions.handler_wait_undeclared` | current |
 | `actions.invalid` | current |
 | `actions.owners_not_owned` | current |
+| `actions.policy_invalid` | current |
+| `actions.policy_missing` | current |
+| `actions.policy_placeholder` | current |
+| `actions.read_writes` | current |
+| `actions.secret_undeclared` | current |
+| `actions.test_failed` | current |
+| `actions.test_invalid` | current |
+| `actions.test_missing` | current |
+| `actions.test_not_run` | current |
+| `actions.total_invalid` | current |
+| `actions.total_restarts` | current |
+| `actions.unit_editable` | current |
+| `actions.unit_missing` | current |
+| `actions.unit_unknown` | current |
+| `actions.unknown` | current |
+| `actions.unknown_app` | current |
 | `actions.unknown_connection` | current |
 | `actions.unknown_dimension` | current |
 | `actions.unknown_operation` | current |
+| `actions.unknown_policy_tag` | current |
 | `actions.unknown_record_type` | current |
+| `actions.unscoped` | current |
+| `actions.value_missing` | current |
+| `actions.within_unknown` | current |
+| `actions.write_reads` | current |
+| `scenarios.failed` | current |
+| `scenarios.missing` | current |
+| `scenarios.unknown_name` | current |
+| `scenarios.value_missing` | current |
+| `scenarios.wrong_reason` | current |
 | `alerts.channel_closed` | current |
 | `alerts.channel_policy_tag` | current |
 | `alerts.channel_row_rule` | current |
@@ -255,9 +452,12 @@ and add a line under Changes. Do not delete the row.
 | `alerts.invalid_period` | current |
 | `alert_editors.not_member` | current |
 | `alert_editors.unknown_team` | current |
+| `connections.auth_incomplete` | current |
 | `connections.auth_invalid` | current |
+| `connections.auth_unknown` | current |
 | `connections.header_invalid` | current |
 | `connections.invalid` | current |
+| `connections.key_in_address` | current |
 | `connections.kind_unsupported` | current |
 | `connections.operation_duplicate` | current |
 | `connections.origin_invalid` | current |
@@ -266,7 +466,13 @@ and add a line under Changes. Do not delete the row.
 | `connections.secret_name_invalid` | current |
 | `connections.secret_undeclared` | current |
 | `connections.secrets_invalid` | current |
+| `connections.test_failed` | current |
+| `connections.test_invalid` | current |
+| `connections.test_missing` | current |
+| `connections.token_url_unsafe` | current |
+| `connections.unknown` | current |
 | `records.field_duplicate` | current |
+| `records.field_bound` | current |
 | `records.field_limits` | current |
 | `records.invalid` | current |
 | `pages.block_export_off` | current |
@@ -341,10 +547,14 @@ and add a line under Changes. Do not delete the row.
 | `access.password_no_assignment` | current |
 | `access.password_other_provider` | current |
 | `access.password_sign_in_off` | current |
+| `access.pause_not_found` | current |
 | `access.policies_overwrite` | current |
+| `access.policy_exists` | current |
+| `access.policy_name` | current |
 | `access.recovery_local_only` | current |
 | `access.scope_required` | current |
 | `access.self_suspend` | current |
+| `access.sensitive_self` | current |
 | `access.sensitivity_tag_retired` | current |
 | `access.stale_revision` | current |
 | `access.target_unavailable` | current |
@@ -428,6 +638,7 @@ and add a line under Changes. Do not delete the row.
 | `codeowners.owner` | current |
 | `codeowners.path` | current |
 | `codeowners.pattern` | current |
+| `codeowners.shadowed` | current |
 | `codeowners.size` | current |
 | `codeowners.syntax` | current |
 | `codeowners.unsafe` | current |
@@ -605,6 +816,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.table_sort` | current |
 | `pages.table_splits` | current |
 | `pages.table_totals` | current |
+| `pages.top_band_over` | current |
 | `pages.unknown_icon` | current |
 | `pages.block_export_off` | current |
 | `pages.unknown_action` | current |
@@ -757,8 +969,20 @@ and add a line under Changes. Do not delete the row.
 | `shell.link_kind_unknown` | current |
 | `shell.link_not_https` | current |
 | `shell.link_placeholder` | current |
+| `shell.part_choice` | current |
+| `shell.part_unknown` | current |
+| `shell.screen_audience` | current |
+| `shell.screen_off` | current |
 | `shell.section_unknown` | current |
 | `shell.sections_without_ui` | current |
+| `shell.setting_unknown` | current |
+| `shell.template_behind` | current |
+| `shell.template_class` | current |
+| `shell.template_exists` | current |
+| `shell.template_literal` | current |
+| `shell.template_missing` | current |
+| `shell.template_name` | current |
+| `shell.template_unsafe` | current |
 | `shell.unknown_default` | current |
 | `sign_in_line_control_character` | current |
 | `sign_in_line_length` | current |
@@ -1304,6 +1528,72 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-24: `actions.options_from_tagged` added: the column whose values `options_from` offers has a
+  policy tag that `unmask` does not name. `mb build` refuses it too.
+- 2026-12-24: `actions.row_of_tagged` added: the key of a `type: row` field has a policy tag that
+  `unmask` does not name, in the action or on the app's operation. `mb build` refuses it too.
+  `actions.key_held` now also covers a picked key, for a connection as well as for an app.
+- 2026-12-24: `actions.list_invalid` added for a `list` field that `mb check` refuses, and
+  `records.choice_count` and `records.choice_repeated` for a list with too few or too many
+  choices, or one twice.
+- 2026-12-24: `actions.options_from_invalid` and `actions.row_of_invalid` added for a
+  `row` field and `options_from` that `mb check` refuses, and `actions.row_unknown` and
+  `actions.choice_not_fetched` for a press with a row or a choice the person was not given.
+- 2026-12-24: `actions.row_unnamed` and `actions.row_names_differ` added, both warnings: nothing
+  names the rows an action starts from, or two tables name them differently, so whoever confirms
+  it reads the key alone. `actions.row_unconfirmed` and `actions.row_changed` also cover the name
+  of the row, for an action with `confirm: true` and for a press that carries its digest. Both
+  cover as well that the row is not in the data yet, where no row rule is on it.
+- 2026-12-24: `actions.row_unconfirmed`, `actions.row_changed`, `actions.row_held` and
+  `actions.row_too_large` added for an action with `from_row`, which sends columns of its row:
+  the person confirms the values, and one they see masked is never sent.
+  `actions.row_unsendable` added for a value of the row that holds a NUL character.
+  `actions.from_row_tagged`, `actions.unmask_in_app` and `actions.from_row_filled` added for the
+  same key in `mb check`. `mb build` refuses the first two as well.
+- 2026-12-24: `codeowners.shadowed` added, a warning: the project has CODEOWNERS files in
+  more than one of `.github/`, its root and `docs/`, and GitHub reads only the first.
+- 2026-12-24: `pages.record_key` added, a warning: a table lists a record action with an
+  `entity` where the table's key is not the primary key of the entity's model.
+- 2026-12-24: `pages.app_action` also refuses a table that lists an action on a connection with
+  an `entity` where the table's key is not the primary key of the entity's model.
+- 2026-12-24: `pages.app_action` also refuses a table's `fill` that a row cannot give an app
+  action's field, such as a live column, a number field fed by text or a tagged column the
+  operation does not unmask. An action with a handler takes no tagged column, whatever
+  its own `unmask` says, and a `fill` for an action that no row offers is refused.
+- 2026-12-24: `pages.action_needs_row` added: an action that starts on a row cannot stand
+  under a page's own `actions`, or above the records of a `records` block.
+- 2026-12-24: `actions.key_held` added: the key of a governed row may not leave for an app,
+  since its column has a policy tag that the operation does not unmask or that the person
+  sees masked. `pages.app_action` now refuses an action on an app's operation only where the
+  block is no table, or its rows are not the operation's `entity`. `mb build` refuses it too.
+- 2026-12-24: `apps.unknown_open`, `apps.open_entity`, `apps.open_key` and
+  `apps.open_conflict` added for a table's `open`, which opens an entry of an app's `opens`
+  by the row's key. `pages.app_open` added: an HTML report cannot open one.
+- 2026-12-24: `apps.preview_not_installed`, `apps.preview_no_address`,
+  `apps.preview_not_local`, `apps.preview_no_holder` and `apps.preview_no_frame`
+  added for `mb apps preview`, which also returns `apps.preview_font_missing` and, as a
+  warning, `styles.class_unknown` in its findings.
+- 2026-12-24: `actions.unknown_app`, `actions.app_unlisted` and `actions.secret_undeclared`
+  added for an action on an app's operation: the app must be one of the project's, its file
+  must list the action, and `secrets.yml` must name its signing key. `pages.app_action`
+  added: a page block or an HTML app cannot offer an app's action yet. `apps.try_no_key`,
+  `apps.try_not_local` and `apps.try_unexpected` added for `mb apps try`.
+- 2026-12-24: `access.pause_not_found` added for `mb access pause` and `resume`: the project
+  has no app or connection of that name. `actions.paused` added for `mb actions run` and
+  `show`: a person paused the app or a connection the action uses.
+- 2026-12-24: `actions.not_continued` added for `mb actions continue`: a send cannot be gone
+  on with, and `value` says why. `actions.handler_resume_invalid` added: a handler's
+  `action.fail` lets the person continue without a state, in an action that only reads,
+  or where the handler never reads `action.state`.
+- 2026-12-24: `actions.handler_step_undeclared` added: a handler names a step with
+  `action.step` that its action does not list under `steps`.
+- 2026-12-24: `actions.handler_wait_undeclared` added: a handler calls `action.again`
+  and its action has no `waits`, or not that wait.
+- 2026-12-24: `actions.label_long` added, a warning: an action's `label` is over 28
+  characters, and its button cuts it.
+- 2026-12-24: `actions.no_button` added, a warning: no screen has a button for an action.
+  A connection with `auth: refresh_token` must now say `changes: false`
+  (`connections.auth_incomplete`, `connections.auth_invalid`).
 - 2026-12-23: `quality.questions_not_local` and
   `quality.questions_not_all_served` added. `mb quality --questions` asks only
   `mb dev` on this machine, with a sign-in that gets every question.
@@ -1337,6 +1627,89 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   anfra's credential file. `sync_warehouse_unsupported` removed: every project that
   runs can sync. `mb build` and `mb dev up` also refuse a cloud type with
   `warehouse.build_not_ready`, before anything is built or stopped.
+- 2026-12-23: the `styles.*` codes added for a project's stylesheet, `styles.css`,
+  and the `class` a page or a layout writes: a class no rule of the file defines is
+  now refused with `styles.class_unknown`. `styles.class_unused` and
+  `styles.overrides_kit` are notes and refuse nothing.
+- 2026-12-23: `layouts.exists` added for `mb layouts new`, which never overwrites a
+  file. `pages.top_band_over` added, a note of `mb page preview --width` and
+  `mb kit preview`: the rows over a block that fills the window take more than the
+  layout's `top_band`. It refuses nothing. `mb page preview --width` also returns
+  `usage.conflict` and the `kit.*` codes.
+- 2026-12-23: the `layouts.*` codes added for a project's page layouts,
+  `layouts/<name>.yml`, and the `layout`, `class` and `in` a page or `shell.yml`
+  writes. `pages.block_part_dropped` added, a warning: the layout gives a block
+  too little room for one of its parts. `pages.fill_layout` now names the layout.
+- 2026-12-23: `scenarios.failed`, `scenarios.wrong_reason`, `scenarios.missing`,
+  `scenarios.unknown_name` and `scenarios.value_missing` added: `mb check` asks who may run
+  a project's actions, from the tests in `tests/actions/` that say `who`. `mb actions test`
+  gives the first and the fourth. `actions.test_not_run` also says that nobody was asked, and
+  is refused under `mb check --all`.
+- 2026-12-23: `actions.total_restarts` added, a warning: a change gives a running total
+  another name, action or unit, so it finds none of the earlier presses.
+  `actions.everyone_total` added, a warning: `roles: everyone` with one total for all.
+  With `roles: everyone`, `actions.policy_placeholder` is an error, and
+  `scenarios.missing` asks for a test that refuses a person. `mb actions can` also
+  gives `actions.everyone_invalid`.
+- 2026-12-23: `actions.everyone_invalid` added for `roles: everyone` on an action that has no
+  `policy`, writes a record or lists the word among roles, which is a warning where the
+  action has no policy. `actions.everyone_closed` added: `access/policies/actions.yaml` has
+  no rule for it yet, and the suggestion is the rule.
+- 2026-12-23: `actions.total_invalid` added for an action with running totals, and
+  `actions.batch_unlimited`, a warning: a policy limits each budget, and no total limits
+  the 400 that one request may send.
+- 2026-12-23: `actions.unit_missing` and `actions.unit_unknown` added: a number the policy of
+  an action decides on, or a total sums, says what it counts, and its policy compares a unit
+  column with text in capitals. `actions.unit_editable` added, a warning: a role
+  of the action may also write the column that says it.
+- 2026-12-23: `nav.falls_back`, `nav.every_entry_reachable`, `nav.current_marked`,
+  `nav.everything_fits` and `nav.readable` added, from `mb shell preview`. Each is the
+  rule of that name in `mb help parts nav`. A page named `_nav` or `_specimen` is refused
+  as `project.unusable`: the core's own previews use the two names.
+- 2026-12-23: `actions.value_missing` and `actions.cerbos_unavailable` added for
+  `mb actions can`: a value the answer rests on was not given, and the pinned Cerbos
+  could not be asked. `access.policy_exists` and `access.policy_name` added for
+  `mb access policies new`. `actions.refused` and `actions.outside_within` are also a no
+  of `mb actions can`.
+- 2026-12-23: `actions.assistant_door` added, a warning: an action's policy tells an
+  assistant apart, and no assistant comes through that door yet.
+- 2026-12-23: `actions.policy_placeholder` added, a warning: a rule still has the sentence
+  `mb access policies new` wrote, so nobody finished it.
+- 2026-12-23: `actions.assigned_minimum` added, a warning: the policy of an action takes an
+  assigned number as a minimum, and it is the most a person may.
+- 2026-12-23: `actions.policy_missing`, `actions.policy_invalid`,
+  `actions.decide_on_missing` and `actions.decide_on_unused` added for an action with a policy of its own.
+  `actions.refused` is that policy refusing a press.
+- 2026-12-23: `actions.handler_missing`, `actions.handler_invalid`,
+  `actions.handler_import`, `actions.handler_call_undeclared` and
+  `actions.handler_untested` added for an action with a handler. `actions.unknown`,
+  `actions.test_missing`, `actions.test_invalid` and `actions.test_failed` come from
+  `mb actions test`.
+- 2026-12-23: `actions.outcome_unknown` added: nobody can tell whether a record write was
+  saved. It had `remote.refused`.
+- 2026-12-23: `actions.press_id_required`, `actions.press_reused`,
+  `actions.outside_within` and `actions.unconfirmed` added for a send through the API.
+- 2026-12-23: `actions.test_not_run` added, a warning: `mb check` runs a handler's test
+  only behind a wall, and lists it where the computer has none.
+- 2026-12-23: `actions.unscoped`, `actions.read_writes`, `actions.within_unknown` and
+  `actions.unknown_policy_tag` added for an action that says what it does.
+  `actions.delete_unconfirmed` is a delete with `confirm: false`, which had
+  `actions.confirm_required`. That code stays for a delete that leaves `confirm` out.
+- 2026-12-23: `connections.auth_unknown`, `connections.auth_incomplete` and
+  `connections.token_url_unsafe` added. A way to sign in that does not exist or misses
+  a setting had `connections.invalid`. A token address is https on a public host, and no
+  allowed operation may reach it. `connections.key_in_address` is a warning: a key under
+  `auth.query` can end up in the service's logs. `connections.unknown`,
+  `connections.test_missing`, `connections.test_invalid` and `connections.test_failed`
+  come from `mb connections test`.
+- 2026-12-23: 32 codes added under `apps.` for `apps/<name>.yml`, an app with its
+  own backend, such as `apps.owner_missing`, `apps.owner_unreviewed`, `apps.name_taken`,
+  `apps.sensitive_for_everyone` and `apps.unknown_permission`.
+  `apps.unknown_role`, `apps.permission_unheld` and `apps.screen_unreachable` are
+  warnings. `apps.origin_not_bare` now also covers an app's `origin`.
+- 2026-12-23: `apps.exists` and `apps.starter_folder` added for `mb apps new`, and
+  `apps.manifest_invalid`, `apps.manifest_differs`, `apps.frame_ancestors`,
+  `apps.token_accepted` and `apps.not_answering` for `mb apps verify`.
 - 2026-12-23: `policy_tags.source_column_undeclared` added. A source column that a
   model reads and no YAML declares carries no tag, and nothing said so.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
@@ -1812,3 +2185,18 @@ Metric reading metadata refuses these forms:
 | areas.unknown_domain | Name the area file after the first part of an existing metric domain. |
 | areas.unknown_metric | List existing metric keys. The finding suggests the nearest key. |
 | areas.metric_domain | Give each listed metric this area's domain tag. |
+- 2026-12-23: `actions.write_reads` added: an action that creates, updates or deletes
+  and uses no operation that writes.
+- 2026-12-24: `apps.guests_closed` added. `mb check` and `mb build` refuse
+  `guests: true` on a permission of an app in a project without
+  `access/anonymous.yml`: it would open the permission to anyone.
+- 2026-12-24: `assistants.level_not_fitting`, `assistants.name_taken` and
+  `assistants.run_not_allowed` added, for `assistants:` of an action and of an app's read,
+  and two warnings, `assistants.hard_to_choose` and `assistants.sends_out`.
+- 2026-12-24: `assistants.tool_unknown` added. `mb assistants can` answers it for a name
+  that no action and no read of an app has.
+- 2026-12-24: `actions.not_approved` added. `mb actions run` and `mb budgets set` answer it
+  where the person did not approve the change in their browser, and `value` says whether it was
+  `declined`, `expired` or `gone`. Nothing was changed.
+- 2026-12-24: `assistants.try_failed` added. `mb assistants try` answers it for a tool that
+  refused its call, and for a person whose assistant gets none of the tools.

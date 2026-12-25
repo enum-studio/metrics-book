@@ -63,6 +63,7 @@ import {
 import { AppliesHereContext } from "../applies-here";
 import type { MetricRef } from "../data";
 import { usePageNameOf } from "../value-names";
+import { LiveSideContext } from "./live-side";
 import {
   filtersFor,
   metricKey,
@@ -107,6 +108,8 @@ import {
 } from "./breakdown";
 import { BlockEmpty, BlockFailure, FilteredNoData } from "./state";
 import "./tiles.css";
+import { perRowProps } from "./tiles-per-row";
+import "./tiles-per-row.css";
 import { CsvInPlace, useCsvLines } from "./block-csv";
 import { completeColumns } from "./csv";
 import { SeeRowsButton } from "../../rows/number";
@@ -205,14 +208,28 @@ const LeftOutTiles = createContext<
   ((block: string, count: number) => void) | undefined
 >(undefined);
 
+/** What heads the file of a page's tiles. */
+const tileHeadings = (page: PageFilters) => [
+  "metric",
+  "value",
+  "comparison",
+  ...completeColumns(page).headings,
+];
+
+/** How many tiles stand in one row: the section's, else the layout's. */
+export const TilesPerRow = createContext(4);
+
 /**
  * The row that adjacent blocks' tiles share on a dashboard. Its layout goes by
  * how many tiles it draws, so those left out are not counted.
  */
 export function DashboardRow({
   metrics,
+  className,
   children,
 }: {
+  /** The class of the row's one block, whose own box the row dissolves. */
+  className?: string | undefined;
   metrics: number;
   children: ReactNode;
 }) {
@@ -223,10 +240,17 @@ export function DashboardRow({
     );
   }, []);
   const out = [...left.values()].reduce((sum, count) => sum + count, 0);
+  const perRow = useContext(TilesPerRow);
   return (
     <div
-      data-metric-count={metrics - out}
-      className="dashboard-metrics col-span-full"
+      // The count rules are for four in a row (dashboard.css).
+      data-metric-count={perRow === 4 ? metrics - out : undefined}
+      {...perRowProps(perRow, metrics - out)}
+      className={
+        className === undefined
+          ? "dashboard-metrics col-span-full"
+          : `dashboard-metrics col-span-full ${className}`
+      }
     >
       <DashboardTiles.Provider value={true}>
         <LeftOutTiles.Provider value={report}>{children}</LeftOutTiles.Provider>
@@ -389,7 +413,7 @@ function TileView({
   // The file keeps the stored value, as a table's does.
   const complete = completeColumns(page);
   useCsvLines(
-    ["metric", "value", "comparison", ...complete.headings],
+    tileHeadings(page),
     data === undefined || error !== null
       ? null
       : [
@@ -640,6 +664,7 @@ function TileView({
       {limited && about !== undefined && (
         <span
           data-figure-about
+          data-mb-sealed=""
           data-behind-hint={drawn ? "" : undefined}
           className="text-meta text-ink-secondary wrap-anywhere"
         >
@@ -1047,6 +1072,9 @@ export default function KpiTiles(props: BlockProps) {
   const viewerFailure = usePageViewerFailure();
   const read = useBlockRead();
   const metrics = metricRefs(props.inputs.metrics);
+  // On the dashboard's shared row, the row says how many stand in one.
+  const shared = useContext(DashboardTiles);
+  const perRow = useContext(TilesPerRow);
   // A section's toggle unfolds all of its tiles; a block no section holds,
   // such as one in a person's space, draws its own.
   const section = useContext(SectionBreakdowns);
@@ -1074,25 +1102,44 @@ export default function KpiTiles(props: BlockProps) {
       return next;
     });
   }, []);
+  const { useLiveTiles } = useContext(LiveSideContext);
+  const live = useLiveTiles(
+    props.inputs.live,
+    props.parameter,
+    tileHeadings(props.filters).length,
+  );
   const block = useId();
   const report = useContext(LeftOutTiles);
-  const count = leftOut.size;
+  const count = leftOut.size + live.absent;
   useLayoutEffect(() => {
     report?.(block, count);
     return () => report?.(block, 0);
   }, [report, block, count]);
   if (metrics.length === 0)
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
-  if (brandError !== null) return <BlockFailure error={brandError} />;
+  // What is left out is said while the tiles load or fail too.
+  const without = (state: ReactNode) => (
+    <>
+      {state}
+      {live.under}
+    </>
+  );
+  if (brandError !== null) return without(<BlockFailure error={brandError} />);
   if (viewer === null && viewerFailure !== null)
-    return <BlockFailure error={viewerFailure} />;
-  if (brand === undefined) return <Loading what="the tiles" />;
+    return without(<BlockFailure error={viewerFailure} />);
+  if (brand === undefined) return without(<Loading what="the tiles" />);
   const layout = brand.components.kpi_tiles.layout;
   const row = (
     <div
+      {...(shared
+        ? {}
+        : perRowProps(
+            perRow,
+            metrics.length - leftOut.size + live.tiles.length,
+          ))}
       className="mb-kpi-row"
       data-layout={layout}
-      hidden={leftOut.size === metrics.length}
+      hidden={leftOut.size === metrics.length && live.tiles.length === 0}
     >
       {section === undefined && tilesBreakDown(props.inputs) && (
         <div data-tools data-own-toggle>
@@ -1145,6 +1192,7 @@ export default function KpiTiles(props: BlockProps) {
           />
         ))
       )}
+      {live.tiles}
     </div>
   );
   return (
@@ -1160,6 +1208,7 @@ export default function KpiTiles(props: BlockProps) {
           )}
         </p>
       )}
+      {live.under}
     </>
   );
 }

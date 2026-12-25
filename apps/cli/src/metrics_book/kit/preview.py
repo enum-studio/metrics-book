@@ -1,26 +1,39 @@
 """mb kit preview: the kit render (design kit, K6 layer 2) on the local dev stack.
+mb shell preview shoots the navigation through it, with NAVIGATION as the target.
 
 It starts nothing. It runs the dev stack's build chain the way
 `mb dev run chain --wait` does, then requests the kit_preview job through the
-same route with the target and sizes, waits for it, and reads what the job
-wrote under the project's .metrics_book/state/kit-preview/. Every render
-finding the project owns is a refusal; the core's are listed for information
-(metrics_book.kit.render, owner). The render checks are not part of mb check.
+same route with the target and sizes, waits for it, and copies what the job
+wrote out of the jobs container into the project's
+.metrics_book/state/kit-preview/. Every render finding the project owns is a
+refusal; the core's are listed for information (metrics_book.kit.render,
+owner). The render checks are not part of mb check.
 
-The jobs container can write that folder, so nothing in it is trusted: a link
-anywhere on the way is refused, and measurements.json is read as data.
+The job writes a volume of the dev stack, never the project, and nothing in it
+is trusted: only measurements.json and the PNGs it lists under the names the
+job gives are copied. Each arrives as a tar stream read no further than its
+limit, and mb writes the file itself, only for one regular member of that
+name. A link at the file's own name, or anywhere under the project's folder,
+is refused, and measurements.json is read as data.
 """
 
+import io
 import json
 import os
 import re
-from collections.abc import Sequence
+import tarfile
+import tempfile
+from collections.abc import Callable, Sequence
+from contextlib import suppress
 from pathlib import Path
+from typing import Final
 
 from metrics_book.dev import DevError, stack
-from metrics_book.dev.process import Executor
+from metrics_book.dev.process import CaptureTooLargeError, Executor
 from metrics_book.dev.workspace import Workspace
 from metrics_book.kit.render import (
+    NAVIGATION,
+    NOTES,
     PROJECT,
     SIZE_NAMES,
     SPECIMEN,
@@ -35,15 +48,45 @@ from metrics_book.report_catalog import report_catalog
 STATE = Path(".metrics_book/state/kit-preview")
 MEASUREMENTS = "measurements.json"
 MEASUREMENTS_MAX_BYTES = 16 * 1024 * 1024
+# Where the dev overlay mounts the job's volume in the jobs container.
+JOB_FOLDER = "/data/kit-preview"
+# The job's own limit on one PNG (jobs/report_previews.py).
+PNG_MAX_BYTES = 5 * 1024 * 1024
+# The most one run shoots: three pages, at each size, light and dark.
+PNGS_MOST = 3 * len(SIZE_NAMES) * 2
 STEP_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
-PNG_FILE = re.compile(r"(?:kit-|sign-in-)?\d{3,4}x\d{3,4}-(light|dark)\.png")
-NO_STACK = refuse(
-    codes.KIT_PREVIEW_NO_STACK,
-    "mb kit preview starts nothing; the local dev stack must be running.",
-    field="stack",
-    value="stopped",
-    suggestion="mb dev up --json",
+PNG_FILE = re.compile(
+    r"(?:kit-|sign-in-|many-|none-)?\d{3,4}x\d{3,4}-(light|dark)\.png"
 )
+
+
+def no_stack(command: str) -> RefusalError:
+    return refuse(
+        codes.KIT_PREVIEW_NO_STACK,
+        f"{command} starts nothing; the local dev stack must be running.",
+        field="stack",
+        value="stopped",
+        suggestion="mb dev up --json",
+    )
+
+
+# What a shot of a page leaves out, for a reader who would take it for the whole
+# page (docs/specs/2026-12-18-page-layouts.md, L11).
+NOT_DRAWN: Final = {
+    "parts": ["filters", "tabs", "views", "freshness", "actions", "questions"],
+    "columns": True,
+    "top_band_measured": False,
+    "rule": "The preview draws the title and the sections. It draws no layout rows "
+    "and no columns, so it does not measure the layout's top_band.",
+    "suggestion": "Look at the rows and columns in the web app: mb dev up --json",
+}
+
+
+def asked_as(kind: str, target: str) -> str:
+    """The command that asks for this target."""
+    if kind == "nav":
+        return "mb shell preview"
+    return "mb kit preview " + ("--specimen" if kind == "specimen" else target)
 
 
 def target_kind(root: Path, target: str) -> str:
@@ -78,17 +121,24 @@ def preview(
     *,
     timeout: int,
     request: str | None = None,
+    asked_with: str | None = None,
 ) -> dict[str, object]:
     """Shoot and measure the target; the job's document, or a RefusalError.
 
     With request, it waits for that earlier kit_preview request instead of
-    running the chain and asking again.
+    running the chain and asking again. asked_with is the command a refusal
+    names, where the caller is neither mb kit preview nor mb shell preview.
     """
     root = workspace.project.root
-    kind = "specimen" if target == SPECIMEN else target_kind(root, target)
+    kind = {SPECIMEN: "specimen", NAVIGATION: "nav"}.get(target) or target_kind(
+        root, target
+    )
+    command = asked_with or ("mb shell preview" if kind == "nav" else "mb kit preview")
     asked = list(dict.fromkeys(sizes)) or list(SIZE_NAMES)
     folder = STATE / folder_name(kind, target)
     unlinked(root, folder / MEASUREMENTS)
+    # Before the chain: a folder mb cannot write refuses in seconds.
+    _writable(root, folder)
     chain: dict[str, object] | None = None
     if request is None:
         try:
@@ -97,11 +147,11 @@ def preview(
             )
         except RefusalError as error:
             if _stopped(error):
-                raise NO_STACK from None
+                raise no_stack(command) from None
             raise
         except DevError as error:
-            raise NO_STACK from error
-        (root / STATE).mkdir(parents=True, exist_ok=True)
+            raise no_stack(command) from error
+    _cleared(root, folder)
     try:
         job = stack.run_job(
             workspace,
@@ -115,7 +165,7 @@ def preview(
         )
     except RefusalError as error:
         if _stopped(error):
-            raise NO_STACK from None
+            raise no_stack(command) from None
         first = error.refusals[0].code if error.refusals else None
         if first == codes.DEV_RUN_FAILED:
             code = error.details.get("failed_code")
@@ -144,39 +194,63 @@ def preview(
                         waiting,
                         f"The kit_preview run was still going after {timeout} s; "
                         "it continues.",
-                        "mb kit preview "
-                        + ("--specimen" if kind == "specimen" else target)
-                        + f" --request {waiting} --json",
+                        f"{asked_with or asked_as(kind, target)} "
+                        f"--request {waiting} --json",
                     )
                 ],
                 details={"chain": chain, "job": error.details},
             ) from None
         raise
-    document = _read(root, folder / MEASUREMENTS)
-    if document.get("run_id") != job.get("run_id"):
-        raise RefusalError(
-            [
-                Refusal(
-                    codes.KIT_PREVIEW_FAILED,
-                    "measurements.json",
-                    str(job.get("run_id")),
-                    "The measurements on disk are not this run's.",
-                    "Check that `mb dev up` ran in this checkout, then retry.",
+    try:
+        copy = stack.jobs_copier(workspace, executor)
+        with tempfile.TemporaryDirectory(dir=root / folder, prefix=".copy-") as staged:
+            _copied(
+                copy,
+                root,
+                folder / MEASUREMENTS,
+                Path(staged),
+                MEASUREMENTS_MAX_BYTES,
+            )
+            document = _read(root, folder / MEASUREMENTS)
+            if document.get("run_id") != job.get("run_id"):
+                raise RefusalError(
+                    [
+                        Refusal(
+                            codes.KIT_PREVIEW_FAILED,
+                            "measurements.json",
+                            str(job.get("run_id")),
+                            "The measurements the job wrote are not this run's.",
+                            "A later run of this target replaces them. "
+                            "Run the preview again.",
+                        )
+                    ],
+                    details={"chain": chain, "job": job},
                 )
-            ],
-            details={"chain": chain, "job": job},
-        )
-    listed = document.get("pngs")
-    pngs = [
-        {**png, "path": (folder / str(png["file"])).as_posix()}
-        for png in (listed if isinstance(listed, list) else [])
-        if isinstance(png, dict) and PNG_FILE.fullmatch(str(png.get("file")))
-    ]
-    for png in pngs:
-        unlinked(root, Path(str(png["path"])))
+            listed = document.get("pngs")
+            pngs = [
+                {**png, "path": (folder / str(png["file"])).as_posix()}
+                for png in (listed if isinstance(listed, list) else [])
+                if isinstance(png, dict) and PNG_FILE.fullmatch(str(png.get("file")))
+            ]
+            names = list(dict.fromkeys(str(png["file"]) for png in pngs))
+            if len(names) > PNGS_MOST:
+                raise refuse(
+                    codes.KIT_PREVIEW_FAILED,
+                    f"One run shoots at most {PNGS_MOST} PNGs.",
+                    field="measurements.json",
+                    value=len(names),
+                    suggestion="Read the step's code with `mb dev logs jobs --json`.",
+                )
+            for name in names:
+                _copied(copy, root, folder / name, Path(staged), PNG_MAX_BYTES)
+    except DevError as error:
+        raise no_stack(command) from error
+    except OSError:
+        raise _unwritable(folder) from None
     return {
         "target": target,
         "kind": kind,
+        **({"not_drawn": NOT_DRAWN} if kind == "page" else {}),
         "role": document.get("role"),
         "modes": document.get("modes"),
         "sizes": document.get("sizes"),
@@ -197,7 +271,9 @@ def preview(
 
 def refuses(each: dict[str, object]) -> bool:
     """The project's findings refuse, and so does a frame nothing was measured
-    in, whoever owns it: an unmeasured frame never passes."""
+    in, whoever owns it: an unmeasured frame never passes. A note never does."""
+    if each.get("code") in NOTES:
+        return False
     return each.get("owner", PROJECT) == PROJECT or (
         each.get("code") == codes.KIT_RENDER_ERROR and each.get("value") == UNMEASURED
     )
@@ -226,7 +302,19 @@ def core_findings(document: dict[str, object]) -> list[dict[str, object]]:
     return [
         each
         for each in (found if isinstance(found, list) else [])
-        if isinstance(each, dict) and not refuses(each)
+        if isinstance(each, dict)
+        and not refuses(each)
+        and each.get("code") not in NOTES
+    ]
+
+
+def note_findings(document: dict[str, object]) -> list[dict[str, object]]:
+    """The notes: facts to weigh, which neither refuse nor wait for the core."""
+    found = document.get("measurements")
+    return [
+        each
+        for each in (found if isinstance(found, list) else [])
+        if isinstance(each, dict) and each.get("code") in NOTES
     ]
 
 
@@ -240,11 +328,120 @@ def unlinked(root: Path, path: Path) -> None:
             raise refuse(
                 codes.KIT_PREVIEW_SYMLINK,
                 "Nothing under .metrics_book/state/kit-preview may be a link; "
-                "mb kit preview reads only what the job wrote there.",
+                "a preview reads only what the job wrote there.",
                 field=shown,
                 value="symlink",
                 suggestion=f"rm {shown}",
             )
+
+
+def _unwritable(folder: Path) -> RefusalError:
+    shown = STATE.as_posix()
+    return refuse(
+        codes.KIT_PREVIEW_FAILED,
+        f"mb must be able to write {folder.as_posix()}. A dev stack of an earlier "
+        f"version could leave {shown} owned by root; remove it, with sudo if "
+        "that is refused.",
+        field=shown,
+        value="unwritable",
+        suggestion=f"rm -r {shown}",
+    )
+
+
+def _writable(root: Path, folder: Path) -> None:
+    """Refuses, before the chain runs, a folder that is there and mb cannot
+    write."""
+    for part in (STATE, folder):
+        if (root / part).is_dir() and not os.access(root / part, os.W_OK | os.X_OK):
+            raise _unwritable(folder)
+
+
+def _cleared(root: Path, folder: Path) -> None:
+    """Makes the target's folder, kept to its owner where mb owns it, and removes
+    earlier shots and measurements, as the job does in its own folder."""
+    try:
+        for part in (STATE, folder):
+            (root / part).mkdir(mode=0o700, parents=True, exist_ok=True)
+            unlinked(root, part)
+            with suppress(OSError):
+                (root / part).chmod(0o700)
+        for name in sorted(os.listdir(root / folder)):
+            if PNG_FILE.fullmatch(name) or name == MEASUREMENTS:
+                unlinked(root, folder / name)
+                (root / folder / name).unlink()
+    except OSError:
+        raise _unwritable(folder) from None
+
+
+def _copied(
+    copy: Callable[[str, int], bytes],
+    root: Path,
+    path: Path,
+    staged: Path,
+    most: int,
+) -> None:
+    """One file of the job's folder into the project's. The tar stream that
+    arrives is untrusted: mb writes its content only when it holds one regular
+    member of the file's name and at most most bytes, and it never unpacks it,
+    so no link or folder is ever made here."""
+    source = f"{JOB_FOLDER}/{path.parent.name}/{path.name}"
+    content = None
+    too_large = f"It is larger than the {most} bytes allowed."
+    why = "What Docker sent is not that one file."
+    try:
+        with tarfile.open(fileobj=io.BytesIO(copy(source, most)), mode="r:") as sent:
+            members = sent.getmembers()
+            if len(members) == 1 and members[0].name == path.name:
+                (member,) = members
+                if member.issym() or member.islnk():
+                    raise refuse(
+                        codes.KIT_PREVIEW_SYMLINK,
+                        "A preview copies only what the job wrote, never a link.",
+                        field=source,
+                        value="symlink",
+                        suggestion="Run the preview again; "
+                        "the job replaces what it wrote.",
+                    )
+                regular = member.type in (tarfile.REGTYPE, tarfile.AREGTYPE)
+                if regular and member.size <= most:
+                    held = sent.extractfile(member)
+                    content = None if held is None else held.read()
+                elif regular:
+                    why = too_large
+    except CaptureTooLargeError:
+        why = too_large
+    except DevError as error:
+        # It timed out, or Docker refused: an engine that is off, no such file.
+        why = f"Docker did not copy it: {str(error).rstrip('.')}."
+    except (
+        OSError,
+        ValueError,
+        # A size no file has, or headers chained without end.
+        OverflowError,
+        RecursionError,
+        tarfile.TarError,
+    ):
+        content = None
+    if content is None:
+        raise refuse(
+            codes.KIT_PREVIEW_FAILED,
+            (
+                "The kit_preview job's measurements were not copied. "
+                if path.name == MEASUREMENTS
+                else "A listed PNG was not copied. "
+            )
+            + why,
+            field=path.name,
+            value=source,
+            suggestion="Read the step's code with `mb dev logs jobs --json`.",
+        )
+    arrived = staged / path.name
+    descriptor = os.open(arrived, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "wb") as file:
+        os.fchmod(descriptor, 0o600)
+        file.write(content)
+    unlinked(root, path)
+    arrived.replace(root / path)
 
 
 def _stopped(error: RefusalError) -> bool:

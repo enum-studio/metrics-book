@@ -11,6 +11,7 @@ import {
   served,
   type Ui,
 } from "../../../api/src/services/ui-core";
+import { isAppEntry } from "../apps/contract";
 import type { Shell } from "../pages/data";
 import { shellQueryKey } from "../pages/shell-key";
 
@@ -42,12 +43,36 @@ export const useSectionOn = (section: Section) => sectionOn(useUi(), section);
 
 /**
  * Whether a shell group's entry has a screen to open: Goals needs the goals
- * section, every other page the pages section. Lists of shell entries keep
- * only these, as the sidebar does.
+ * section, an app's screen the apps section, every other page the pages
+ * section. Lists of shell entries keep only these, as the sidebar does.
  */
 export function entryOn(ui: Ui, entry: { app?: string }) {
-  return sectionOn(ui, entry.app === "goals" ? "goals" : "pages");
+  return sectionOn(
+    ui,
+    entry.app === undefined
+      ? "pages"
+      : entry.app === "goals"
+        ? "goals"
+        : "apps",
+  );
 }
+
+/**
+ * Whether the navigation has groups to draw: the project's pages, or an app a
+ * group lists while the pages are off.
+ */
+export function groupsOn(shell: Pick<Shell, "ui" | "groups"> | undefined) {
+  const ui = uiOf(shell);
+  return (
+    sectionOn(ui, "pages") ||
+    (shell?.groups ?? []).some(({ pages }) =>
+      pages.some((entry) => isAppEntry(entry) && entryOn(ui, entry)),
+    )
+  );
+}
+
+export const useGroupsOn = () =>
+  groupsOn(useQuery<Shell>({ queryKey: shellQueryKey, enabled: false }).data);
 
 /** The section a path belongs to: its first segment, and the home for "/". */
 export function sectionOfPath(path: string): Section | undefined {

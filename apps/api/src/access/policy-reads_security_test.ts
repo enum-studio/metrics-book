@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createLogger } from "../log.js";
-import { decisionStoreAge, POLICY_READS_FILE } from "./policy-reads.js";
+import {
+  decisionStoreAge,
+  POLICY_READS_FILE,
+  policyReadsMore,
+} from "./policy-reads.js";
 
 // The api keeps a Cerbos answer across requests only while the image says
 // every policy reads nothing but the question (policy-reads.ts). Anything
@@ -64,4 +68,47 @@ it.each([
   expect(decisionStoreAge(root, logger)).toBe(0);
   expect(lines).toHaveLength(1);
   expect(String(lines[0]?.msg)).toContain(POLICY_READS_FILE);
+});
+
+it("names the action policies whose answer may be another a moment later", () => {
+  const more = (content: string | null, policy?: string) =>
+    policyReadsMore(project(content).root, ["refund", "restock", undefined])(
+      policy,
+    );
+  const reading = (...files: string[]) =>
+    JSON.stringify({
+      version: 1,
+      reads: files.map((file) => ({ file, reason: "calls now()" })),
+    });
+  expect(more(reading(), "refund")).toBe(false);
+  const refund = reading("access/policies/actions/refund.yaml");
+  expect(more(refund, "refund")).toBe(true);
+  expect(more(refund, "restock")).toBe(false);
+  // An action without a policy of its own is answered by the shared files.
+  expect(more(refund)).toBe(false);
+  expect(more(reading("access/policies/common.yaml"))).toBe(true);
+  // What another file holds may be shared by every policy.
+  for (const file of [
+    "access/policies/common.yaml",
+    "access/policies/actions/common.yml",
+  ])
+    expect(more(reading(file), "refund"), file).toBe(true);
+  // A listed file that does not read the clock says what its plan says. The
+  // image of the api holds no policy, so the list alone decides.
+  const listed = (clock: boolean) =>
+    JSON.stringify({
+      version: 1,
+      reads: [
+        {
+          file: "access/policies/actions/refund.yaml",
+          reason: "calls double()",
+          clock,
+        },
+      ],
+    });
+  expect(more(listed(false), "refund")).toBe(false);
+  expect(more(listed(true), "refund")).toBe(true);
+  // Without the list nobody knows.
+  expect(more(null, "refund")).toBe(true);
+  expect(more("not json", "refund")).toBe(true);
 });

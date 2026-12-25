@@ -77,6 +77,14 @@ import {
   adminPeopleRoutes,
 } from "./rest/admin-people.js";
 import type { AdminPeople } from "./services/admin-people.js";
+import type { AssistantCalls } from "./services/assistant-calls.js";
+import { assistantChoiceRoutes } from "./rest/assistant-choices.js";
+import { assistantRequestRoutes } from "./rest/assistant-requests.js";
+import type { AssistantRequests } from "./services/assistant-requests.js";
+import {
+  type AssistantChoices,
+  readAnswer,
+} from "./services/assistant-choices.js";
 import { opsReadRoutes } from "./ops/read-routes.js";
 import { opsUsageRoutes } from "./rest/ops-usage.js";
 import type { OpsUsage } from "./services/ops-usage.js";
@@ -106,6 +114,7 @@ import { type Auth, sessionCookieName } from "./auth/auth.js";
 import {
   challenge,
   createAuthenticate,
+  type publishedKeys,
   resourcesFor,
   sessionPerson,
 } from "./auth/authenticate.js";
@@ -117,9 +126,15 @@ import {
   failureBucket,
   peerHopHeaders,
 } from "./auth/client-address.js";
-import { answerFailedPage } from "./auth/access-parts.js";
+import { answerFailedPage, connectionFailedPage } from "./auth/access-parts.js";
 import { readConsentRequest } from "./auth/consent.js";
-import { CONSENT_PAGE_HEADERS, consentPage } from "./auth/consent-page.js";
+import { GUEST_PREFIX } from "./auth/app-token.js";
+import { guestAddress, guestOf } from "./auth/guest.js";
+import {
+  CONSENT_PAGE_HEADERS,
+  consentPage,
+  type ConsentRequest,
+} from "./auth/consent-page.js";
 import { describeError } from "./auth/database-errors.js";
 import {
   deviceAnsweredPage,
@@ -127,6 +142,7 @@ import {
   deviceReviewPage,
 } from "./auth/device-page.js";
 import { field, normalizeUserCode, RESTRICTED_SCOPES } from "./auth/oauth.js";
+import { APPS_USE_SCOPE } from "./auth/requested-scope.js";
 import { AUTH_BASE_PATH, servedAuthRoutes } from "./auth/routes.js";
 import { uniformClientRefusal } from "./auth/service-accounts.js";
 import {
@@ -160,8 +176,10 @@ import { bodyLimit } from "./http/body-limit.js";
 import { MAX_URL_LENGTH } from "./http/url-limit.js";
 import { createGate, asksForPage, signInRedirect } from "./http/gate.js";
 import { originCheck } from "./http/origin-check.js";
+import { clearOldCookies } from "./http/old-cookies.js";
+import { plainCookieHeader } from "./http/cookie-header.js";
 import { compression } from "./http/compression.js";
-import { declaredAppCors } from "./http/cors.js";
+import { declaredAppCors, declaresOrigin } from "./http/cors.js";
 import { GENERATION_HEADER, generationOf } from "./services/answer-version.js";
 import { bearerCredential, isCrossSite } from "./http/same-origin.js";
 import {
@@ -210,6 +228,10 @@ import { pageRoutes } from "./rest/pages.js";
 import { actionRoutes } from "./rest/actions.js";
 import type { ActionService } from "./services/actions.js";
 import { recordRoutes } from "./rest/records.js";
+import { appRoutes } from "./rest/apps.js";
+import type { AppReads } from "./services/app-reads.js";
+import type { AppWork } from "./services/app-work.js";
+import { type Apps, ownBrowserSession } from "./services/apps.js";
 import { reportRoutes } from "./rest/reports.js";
 import { reportPreviewRoutes } from "./rest/report-previews.js";
 import type { createReportPreviews } from "./services/report-previews.js";
@@ -224,11 +246,12 @@ import {
 import type { CatalogService } from "./services/catalog.js";
 import type { createSearchService } from "./services/search.js";
 import type { createPageService } from "./services/pages.js";
-import type { RecordService } from "./services/records.js";
+import type { RecordAdmission, RecordService } from "./services/records.js";
 import type { createReportService } from "./services/reports.js";
 import { VERSION } from "./version.js";
 import { signedInPage } from "./auth/signed-in-page.js";
 import { reportFrameRoutes, reportFramePolicy } from "./spa/report-frame.js";
+import { navFramePolicy, navFrameRoutes } from "./spa/nav-frame.js";
 import { reportPreviewHostRoutes } from "./spa/report-preview.js";
 import { metricsRoutes } from "./ops/metrics-routes.js";
 import type { OpsMetrics } from "./services/ops-metrics.js";
@@ -313,7 +336,17 @@ export type AppDeps = {
   pageRead?: PageRead;
   openedPages?: OpenedPages;
   recordService?: RecordService;
+  /** Counts what a person's own browser reads of records; main.ts builds it. */
+  recordAdmission?: RecordAdmission;
   actionService?: ActionService;
+  /** The project's apps with a backend of their own; main.ts builds it when apps/ has one. */
+  apps?: Apps;
+  /** The reads an app's file declares; served with `apps`. */
+  appReads?: AppReads;
+  /** What waits for people in the apps, and who holds what in one; served with `apps`. */
+  appWork?: AppWork;
+  /** The provider's public keys, when the runtime reads them elsewhere too. */
+  signingKeys?: ReturnType<typeof publishedKeys>;
   reportPreviews?: ReturnType<typeof createReportPreviews>;
   pagePreviews?: ReturnType<typeof createReportPreviews>;
   pagePreview?: Spa;
@@ -323,6 +356,15 @@ export type AppDeps = {
   /** Lists and revokes connections, behind /api/v1/admin; main.ts builds it. */
   connections?: Connections;
   adminPeople?: AdminPeople;
+  /** What a person lets each connected assistant do; absent, the consent page asks nothing of it. */
+  assistantChoices?: AssistantChoices;
+  /** What assistants ask of people, and their answers. */
+  assistantRequests?: Pick<
+    AssistantRequests,
+    "read" | "mine" | "approve" | "decline"
+  >;
+  /** The project's own tools for a person's assistant; absent, the connector has none. */
+  assistantCalls?: AssistantCalls;
   accessManagement?: AccessManagement;
   metricOwners?: MetricOwners;
   teamCuration?: TeamCuration;
@@ -398,6 +440,7 @@ export function createApp(
     createCredentialHold((earlier) =>
       checkChanges(deps.auth.deadlinePool, "auth", earlier),
     ),
+    deps.signingKeys,
   );
   // Resolving a credential is the request's auth time (http/timing.ts).
   // Every answer names whom it was read for, the principal a route resolved.
@@ -458,6 +501,9 @@ export function createApp(
   // at the first middleware, and each middleware added after it is timed.
   app.use(requestTiming((c) => routePath(c, -1)));
   timeEveryMiddleware(app);
+  // Before anything reads a cookie: the checks here and Better Auth read the
+  // header with two parsers, which must find the same cookies in it.
+  app.use(plainCookieHeader(deps.auth.baseUrl));
   // Every text answer is compressed for a client that accepts it, around
   // every other middleware so each reads and writes the plain body
   // (http/compression.ts).
@@ -475,14 +521,19 @@ export function createApp(
     securityHeaders(
       deps.docs?.contentSecurityPolicy,
       reportFramePolicy(deps.auth.baseUrl),
+      deps.apps?.origins,
+      navFramePolicy(deps.auth.baseUrl, deps.brand ?? DEFAULT_BRAND),
     ),
   );
+  if (deps.auth.baseUrl.protocol === "https:") app.use(clearOldCookies());
   app.use(async (c, next) => {
     if (
       c.req.path.startsWith("/api/v1/") ||
       c.req.path === "/page-preview" ||
       c.req.path === "/kit-preview" ||
       c.req.path.startsWith("/page-preview/assets/") ||
+      c.req.path === "/app-preview" ||
+      c.req.path.startsWith("/app-preview/") ||
       c.req.path === "/report-preview" ||
       c.req.path === "/report-preview-frame" ||
       c.req.path.startsWith("/report-preview/assets/")
@@ -679,7 +730,15 @@ export function createApp(
               ? "assets"
               : "requests",
           );
-          if (!hasCredential && anonymousMayReach(c.req.method, c.req.path))
+          if (
+            !hasCredential &&
+            anonymousMayReach(
+              c.req.method,
+              c.req.path,
+              deps.auth.guestApps,
+              deps.auth.guestActions,
+            )
+          )
             c.set("principal", anonymousPrincipal(anonymous, "api"));
         }
         await next();
@@ -773,7 +832,13 @@ export function createApp(
       new Map([[MCP_PATH, challenge(resources.mcp)]]),
       isScreen,
       (method, path) =>
-        deps.auth.anonymous !== null && anonymousMayReach(method, path),
+        deps.auth.anonymous !== null &&
+        anonymousMayReach(
+          method,
+          path,
+          deps.auth.guestApps,
+          deps.auth.guestActions,
+        ),
       publicFontPaths(brand),
     ),
   );
@@ -787,7 +852,15 @@ export function createApp(
 
   // The brand's files, public because the sign-in page shows them before a
   // session. Each path is named in public-paths.ts.
-  app.route("/", brandRoutes(brand));
+  const appOrigins: ReadonlySet<string> = new Set(deps.apps?.origins);
+  app.route(
+    "/",
+    brandRoutes(
+      brand,
+      (origin) =>
+        appOrigins.has(origin) || declaresOrigin(declaredApps(), origin),
+    ),
+  );
 
   const { queryLimiter } = deps;
   const metricRows =
@@ -829,6 +902,7 @@ export function createApp(
             questions: deps.questions,
             syncRequests: deps.syncRequests,
             recordService: deps.recordService,
+            assistantCalls: deps.assistantCalls,
             logger: deps.logger,
             info: serverInfo(brand, deps.auth.baseUrl),
           }
@@ -903,6 +977,26 @@ export function createApp(
       ),
     );
 
+  if (deps.assistantRequests !== undefined)
+    app.route(
+      "/api/v1",
+      assistantRequestRoutes(
+        authenticate,
+        resources.api,
+        deps.assistantRequests,
+        crossSite,
+      ),
+    );
+  if (deps.assistantChoices !== undefined)
+    app.route(
+      "/api/v1",
+      assistantChoiceRoutes(
+        authenticate,
+        resources.api,
+        deps.assistantChoices,
+        crossSite,
+      ),
+    );
   if (deps.teamAlerts)
     app.route(
       "/api/v1",
@@ -1119,6 +1213,19 @@ export function createApp(
       "/api/v1",
       myMetricsRoutes(authenticate, resources.api, deps.myMetrics),
     );
+  if (deps.apps !== undefined)
+    app.route(
+      "/api/v1",
+      appRoutes(
+        authenticate,
+        resources.api,
+        deps.apps,
+        deps.appReads,
+        deps.appWork,
+        crossSite,
+        deps.auth,
+      ),
+    );
   if (deps.goals !== undefined)
     app.route("/api/v1", goalsRoutes(authenticate, resources.api, deps.goals));
   if (deps.mapTiles !== undefined)
@@ -1266,17 +1373,49 @@ export function createApp(
         deps.pageRead,
         deps.logger,
         deps.openedPages,
+        brand.styles,
       ),
     );
   if (deps.actionService !== undefined)
     app.route(
       "/api/v1",
-      actionRoutes(authenticate, resources.api, deps.actionService, crossSite),
+      actionRoutes(
+        authenticate,
+        resources.api,
+        deps.actionService,
+        crossSite,
+        async (c, principal) => {
+          const { guestActions, guestAddressKey, guestKey } = deps.auth;
+          const id =
+            principal.kind === "anonymous" && guestActions.size > 0
+              ? guestOf(guestKey, c.req.header("cookie"))
+              : undefined;
+          if (id === undefined) return principal;
+          // The address the demo's own allowances count this request by.
+          const address = failureBucket(
+            clientAddress(c, (await deps.auth.$context).options),
+          );
+          return {
+            ...principal,
+            id: `${GUEST_PREFIX}${id}`,
+            guest: {
+              id,
+              actions: guestActions,
+              address: guestAddress(guestAddressKey, address),
+            },
+          };
+        },
+      ),
     );
   if (deps.recordService !== undefined)
     app.route(
       "/api/v1",
-      recordRoutes(authenticate, resources.api, deps.recordService),
+      recordRoutes(
+        authenticate,
+        resources.api,
+        deps.recordService,
+        deps.recordAdmission,
+      ),
     );
   if (previews !== undefined)
     app.route(
@@ -1320,9 +1459,17 @@ export function createApp(
           c.env,
         );
       },
+      // Decided for the same principal the API resolves, so a page seen as
+      // someone else frames no app.
+      deps.apps &&
+        (async (c) =>
+          (await deps.apps?.frameOrigins(
+            await authenticate(c, resources.api),
+          )) ?? []),
     ),
   );
   app.route("/", reportFrameRoutes(deps.auth, ui));
+  app.route("/", navFrameRoutes(deps.auth, brand));
   app.route(
     "/",
     reportPreviewHostRoutes(
@@ -1331,6 +1478,10 @@ export function createApp(
       deps.reportPreview ?? NO_SPA,
       reportFramePolicy(deps.auth.baseUrl),
       deps.pagePreview ?? NO_SPA,
+      {
+        spa: deps.spa ?? NO_SPA,
+        navPolicy: navFramePolicy(deps.auth.baseUrl, brand),
+      },
     ),
   );
 
@@ -1601,6 +1752,20 @@ export function createApp(
     );
   });
 
+  /** Whether a request may be given apps: one that asks for them, and is no app of this project. */
+  const asksForApps = ({ client, scopes }: ConsentRequest) =>
+    client.registeredBy !== "declared" && scopes.includes(APPS_USE_SCOPE);
+  /** The person whose session the page is for, as every route of the api reads them. */
+  const ownPerson = async (c: Context<AppEnv>, id: string) => {
+    const principal = await authenticate(c, resources.api);
+    if (principal.id === id && ownBrowserSession(principal)) return principal;
+    throw new ServiceError(
+      403,
+      "forbidden",
+      "Only your own signed-in browser session answers a connection request.",
+    );
+  };
+
   // The page a client's authorization request ends at, once a person is signed
   // in. Only the provider's own signed query is believed (consent.ts).
   app.get("/consent", async (c) => {
@@ -1613,15 +1778,21 @@ export function createApp(
       session.user,
       signedQueryOf(c.req.url),
     );
-    if (request === null)
-      return c.json(
-        {
-          error:
-            "This request has expired or is not one this server made. Start again from the app.",
-        },
-        400,
+    if (request === null) return c.json({ error: REQUEST_REFUSED }, 400);
+    if (deps.assistantChoices === undefined || !asksForApps(request))
+      return c.html(consentPage(request, shown), 200, consentHeaders);
+    const choices = deps.assistantChoices;
+    return answer(c, async () => {
+      const apps = await choices.offered(
+        await ownPerson(c, session.user.id),
+        request.client.id,
       );
-    return c.html(consentPage(request, shown), 200, consentHeaders);
+      return c.html(
+        consentPage({ ...request, apps }, shown),
+        200,
+        consentHeaders,
+      );
+    });
   });
 
   // The person's answer, through the provider's handler so its session check,
@@ -1634,35 +1805,141 @@ export function createApp(
     if (session === null) return c.json({ error: "unauthorized" }, 401);
     const refusal = crossSiteRefusal(c, "A consent can only be given");
     if (refusal !== null) return refusal;
-    const { decision, oauth_query } = await c.req.parseBody();
+    // Every value of a field given twice, so that no second one goes unseen.
+    const form = await c.req.parseBody({ all: true });
+    const { decision, oauth_query } = form;
     if (
       typeof oauth_query !== "string" ||
       (decision !== "allow" && decision !== "deny")
     )
       return c.json({ error: "decision and oauth_query are required" }, 400);
-    const answered = await authHandler(
-      jsonRequest(c, `${AUTH_BASE_PATH}/oauth2/consent`, {
-        accept: decision === "allow",
-        oauth_query,
-      }),
-    );
-    if (answered.status === 503)
-      return c.html(
-        answerFailedPage(shown, decision === "allow"),
-        503,
-        consentHeaders,
-      );
-    const answer: unknown = await answered.clone().json();
-    const url =
-      typeof answer === "object" && answer !== null && "url" in answer
-        ? answer.url
-        : undefined;
-    if (!answered.ok || typeof url !== "string")
-      return refusalFrom(c, answered, "The answer was not accepted.");
-    return new Response(null, {
-      status: 303,
-      headers: { location: url, "cache-control": "no-store" },
-    });
+    /**
+     * `store` keeps what goes with the consent. The provider writes its consent before
+     * the last things that can fail, one of them a lookup at the client's own host. So
+     * `end` answers whatever comes back without a code, and a failed store. Of the refusals
+     * before that write, 401, 403, 503 and what is thrown as ours are passed on.
+     */
+    const accept = async (after?: {
+      /** Where the client is sent back to, from the provider's own signed query. */
+      redirectUri: string;
+      store: () => Promise<boolean>;
+      end: () => Promise<Response>;
+    }): Promise<Response> => {
+      let answered: Response;
+      try {
+        answered = await authHandler(
+          jsonRequest(c, `${AUTH_BASE_PATH}/oauth2/consent`, {
+            accept: decision === "allow",
+            oauth_query,
+          }),
+        );
+      } catch (error) {
+        // Our own refusals are thrown before the provider writes anything.
+        if (after === undefined || error instanceof HTTPException) throw error;
+        deps.logger.error("consent not answered", {
+          request_id: c.get("requestId"),
+          ...describeError(error),
+        });
+        return after.end();
+      }
+      if (answered.status === 503)
+        return c.html(
+          answerFailedPage(shown, decision === "allow"),
+          503,
+          consentHeaders,
+        );
+      const answer: unknown = await answered
+        .clone()
+        .json()
+        .catch(() => null);
+      const url =
+        typeof answer === "object" && answer !== null && "url" in answer
+          ? answer.url
+          : undefined;
+      if (!answered.ok || typeof url !== "string")
+        return after === undefined ||
+          answered.status === 401 ||
+          answered.status === 403
+          ? refusalFrom(c, answered, "The answer was not accepted.")
+          : after.end();
+      // It says some failures with a 200 and the address of an error page.
+      if (
+        after !== undefined &&
+        (!carriesCode(url, after.redirectUri) || !(await after.store()))
+      )
+        return after.end();
+      return new Response(null, {
+        status: 303,
+        headers: { location: url, "cache-control": "no-store" },
+      });
+    };
+    const choices = deps.assistantChoices;
+    if (decision === "allow" && choices !== undefined)
+      return answer(c, async () => {
+        const request = await readConsentRequest(
+          deps.auth,
+          session.user,
+          oauth_query,
+        );
+        // Never on to the provider: it can take a query whose client could not be read
+        // here, and would write a consent with none of these choices.
+        if (request === null) return c.json({ error: REQUEST_REFUSED }, 400);
+        const person = await ownPerson(c, session.user.id);
+        const chosen = readAnswer(
+          asksForApps(request)
+            ? await choices.switches(person, request.client.id)
+            : [],
+          form,
+        );
+        const { id, registeredBy } = request.client;
+        const requestId = c.get("requestId");
+        const worked = (what: string, work: Promise<unknown>) =>
+          work.then(
+            () => true,
+            (error: unknown) => {
+              const cause = error instanceof ServiceError ? error.cause : null;
+              deps.logger.error(what, {
+                request_id: requestId,
+                ...describeError(cause ?? error),
+              });
+              return false;
+            },
+          );
+        // What the answer takes away goes first: where it cannot, nothing is approved.
+        if (
+          !(await worked(
+            "choices for an assistant not narrowed",
+            choices.narrow(person, requestId, id, chosen),
+          ))
+        )
+          return c.html(answerFailedPage(shown, true), 503, consentHeaders);
+        return accept({
+          redirectUri: request.redirectUri,
+          store: () =>
+            worked(
+              "choices for an assistant not stored",
+              choices.answer(person, requestId, id, chosen),
+            ),
+          // The consent can stand by now, and the client would have its code on its next
+          // try with no page. So it is ended, as the person's own disconnect ends it.
+          end: async () => {
+            const ended = await worked(
+              "connection whose approval failed not ended",
+              choices.end(person, requestId, id),
+            );
+            return c.html(
+              connectionFailedPage(
+                shown,
+                registeredBy === "declared" ? "app" : "assistant",
+                ended,
+              ),
+              503,
+              consentHeaders,
+            );
+          },
+        });
+      });
+    return accept();
   });
 
   // Where a sign-in ends when the project serves no screens (ui.enabled: false).
@@ -1870,6 +2147,29 @@ export function cookieCrossSiteRefusal(
   what: string,
 ): Response | null {
   return bearerCredential(c) ? null : crossSiteRefusal(c, what);
+}
+
+/** The words for a signed query that is expired, forged or of a client nobody can read. */
+const REQUEST_REFUSED =
+  "This request has expired, is not one this server made, or is from an app that could not be read. Start again from the app.";
+
+/**
+ * Whether the address an answer sends the client to is one of a yes. The client's own
+ * redirect address may hold a parameter by either name, so only what the provider put
+ * there counts: a code that is not the client's own, and no error beside the client's.
+ */
+function carriesCode(url: string, redirectUri: string): boolean {
+  const given = URL.parse(url)?.searchParams;
+  const own = URL.parse(redirectUri)?.searchParams;
+  if (given === undefined || own === undefined) return false;
+  const [code, ...more] = given.getAll("code");
+  return (
+    code !== undefined &&
+    more.length === 0 &&
+    !own.getAll("code").includes(code) &&
+    JSON.stringify(given.getAll("error")) ===
+      JSON.stringify(own.getAll("error"))
+  );
 }
 
 /**

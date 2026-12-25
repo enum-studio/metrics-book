@@ -147,6 +147,7 @@ export function ViewTabs({
   needed = [],
   choices = {},
   sections = [],
+  className,
 }: {
   path: string;
   filters: readonly string[];
@@ -155,10 +156,12 @@ export function ViewTabs({
   /** What the page's trends and tables are drawn by, for a new view's name. */
   choices?: Choices;
   sections?: Page["sections"];
+  /** The views part's own class in the layout. */
+  className?: string | undefined;
 }) {
   const me = useQuery(meQuery);
   const viewing = useViewing();
-  const row = { path, filters, needed, choices, sections };
+  const row = { path, filters, needed, choices, sections, className };
   // Only a person has views of their own; anyone else would only collect a
   // 401. While viewing as someone else, each request would also be audited as
   // a refusal, so the list waits until the browser is on its own account.
@@ -188,6 +191,7 @@ type RowProps = {
   needed: readonly string[];
   choices: Choices;
   sections: Page["sections"];
+  className?: string | undefined;
 };
 
 function OwnViews(row: RowProps) {
@@ -217,6 +221,7 @@ function TabRow({
   needed,
   choices,
   sections,
+  className,
   views,
   editable,
   failed = false,
@@ -403,7 +408,12 @@ function TabRow({
   )
     return null;
   return (
-    <div ref={row} className="views-bar" data-views>
+    <div
+      ref={row}
+      className={className ? `views-bar ${className}` : "views-bar"}
+      data-views
+      data-mb-part="views"
+    >
       <div className="views-line">
         {(tabs.length > 0 || failed) && (
           <div className="views" role="group" aria-label="Saved views">

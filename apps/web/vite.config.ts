@@ -240,6 +240,9 @@ export default defineConfig({
             "scripts/**/*.stack.test.ts",
           ],
           fileParallelism: false,
+          // Stopping a whole stack takes longer than Vitest's ten seconds
+          // where the machine is busy, and says nothing about the screens.
+          hookTimeout: 60_000,
         },
       },
     ],

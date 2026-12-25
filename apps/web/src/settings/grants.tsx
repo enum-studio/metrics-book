@@ -3,12 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EmptyState, ErrorState } from "../shell/states";
 import { connectionsQuery, revokeConnection } from "../admin/data";
 import { ConfirmButton, Result, stamp } from "../admin/ui";
+import { LEVEL_WORDS } from "./assistant-levels";
 import { DataRow, DataTable } from "../shell/data-table";
 
-const SCOPE_LABELS: Readonly<Record<string, string>> = {
+export const SCOPE_LABELS: Readonly<Record<string, string>> = {
   "metrics:read": "Read metrics",
   "alerts:write": "Manage personal alerts",
   "questions:write": "Ask questions",
+  "apps:use": "Use apps",
   "access:write": "Manage access",
   "secrets:read": "Read secret names",
   "limits:write": "Change AI spending limits",
@@ -17,17 +19,12 @@ const SCOPE_LABELS: Readonly<Record<string, string>> = {
   offline_access: "Stay connected",
 };
 
-export function Grants({
-  own,
-  search = "",
-}: {
-  own: boolean;
-  search?: string;
-}) {
+/** Everybody's connections, for whoever manages access. A person's own are in assistants.tsx. */
+export function Grants({ search = "" }: { search?: string }) {
   const client = useQueryClient();
-  const query = useQuery(connectionsQuery(own));
+  const query = useQuery(connectionsQuery(false));
   const revoke = useMutation({
-    mutationFn: (id: string) => revokeConnection(own, id),
+    mutationFn: (id: string) => revokeConnection(false, id),
     onSuccess: () => client.invalidateQueries({ queryKey: ["connections"] }),
   });
   return (
@@ -55,7 +52,7 @@ export function Grants({
                 <DataTable
                   label="Connected apps"
                   head={[
-                    ...(own ? [] : ["Person"]),
+                    "Person",
                     "App",
                     "Permissions",
                     "Connected",
@@ -70,7 +67,7 @@ export function Grants({
                       <DataRow
                         key={grant.id}
                         cells={[
-                          ...(own ? [] : [grant.person.email]),
+                          grant.person.email,
                           <span key="app">
                             <bdi className="font-medium text-ink [overflow-wrap:anywhere]">
                               {name.slice(0, 64)}
@@ -79,9 +76,19 @@ export function Grants({
                               {grant.kind === "cli" ? "Command line" : "MCP"}
                             </span>
                           </span>,
-                          grant.scopes
-                            .map((scope) => SCOPE_LABELS[scope] ?? scope)
-                            .join(", "),
+                          <span key="permissions">
+                            {grant.scopes
+                              .map((scope) => SCOPE_LABELS[scope] ?? scope)
+                              .join(", ")}
+                            {grant.apps?.map(({ name: app, label, level }) => (
+                              <span
+                                key={app}
+                                className="block text-meta text-ink-muted"
+                              >
+                                {label}: {LEVEL_WORDS[level]}
+                              </span>
+                            ))}
+                          </span>,
                           stamp(grant.created_at),
                           grant.expires_at === null
                             ? "Unknown"

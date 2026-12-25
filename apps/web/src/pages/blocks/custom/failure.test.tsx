@@ -32,6 +32,7 @@ it("shows an error in place of a block whose script fails, and keeps a drawing t
         const html = `<!doctype html><body><script type="module">
           import {createElement} from "react";
           import {createRoot} from "react-dom/client";
+          import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
           import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
           import {pageFilters} from "/src/pages/filters.ts";
           // Short, so every frame is in view: a browser draws none below the fold.
@@ -44,7 +45,7 @@ it("shows an error in place of a block whose script fails, and keeps a drawing t
             const place = document.createElement("div");
             place.id = id;
             document.body.append(place);
-            createRoot(place).render(createElement(CustomFrame, {...shared, script}));
+            createRoot(place).render(createElement(QueryClientProvider, {client: new QueryClient()}, createElement(CustomFrame, {...shared, script})));
           }
         </script>`;
         response.setHeader("content-type", "text/html");

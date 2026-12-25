@@ -1571,7 +1571,7 @@ The SPA's and CLI's types come from that file.
 | Reports | `GET /reports`, `GET /reports/{path}`, `GET /reports/{path}/definition`, `GET /reports/{path}/preview` |
 | Profile and personal connections | `GET /me`, `PUT /me/preferences`, `GET /me/connections`, `DELETE /me/connections/{id}`, `POST /me/sign-out-everywhere` |
 | Team homes | `GET /me/home`, `GET /curation/teams`, `GET /curation/teams/{role}`, `POST /curation/changes` |
-| People and access | `GET /admin/people`, `POST /admin/access-test`, `GET /admin/access/roles`, `GET /admin/access/assignments`, `GET /admin/access/invitations`, `POST /admin/access/changes` |
+| People and access | `GET /admin/people`, `POST /admin/access-test`, `GET /admin/access/roles`, `GET /admin/access/actions`, `GET /admin/people/{id}/actions`, `GET /admin/access/assignments`, `GET /admin/access/invitations`, `POST /admin/access/changes` |
 | Administrative connections and audit | `GET /admin/connections`, `DELETE /admin/connections/{id}`, `GET /admin/audit` |
 | Service accounts and keys | `GET /admin/service-accounts`, `POST /admin/service-accounts/{name}/keys`, `DELETE /admin/service-accounts/{name}/keys/{kid}`, `POST /admin/service-accounts/{name}/api-keys`, `DELETE /admin/service-accounts/{name}/api-keys/{id}` |
 | Operations evidence | `GET /ops/whoami`, `GET /ops/top`, `GET /ops/runs/{id}`, `GET /ops/queries`, `GET /ops/diff/{sha}`, `GET /ops/check`, `GET /ops/doctor`, `GET /ops/disk/{request_id}`, `GET /ops/usage`, `GET /ops/metrics` |

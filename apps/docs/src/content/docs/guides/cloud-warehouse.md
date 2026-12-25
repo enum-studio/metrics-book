@@ -152,6 +152,8 @@ BigQuery bills two things. The bytes that loading, building and copying read cos
 
 A small project pays for the number of queries, not for its data. BigQuery counts at least 10 MB for each table a query reads. On 24 December 2026 one run of the example shop, at a tenth of its full size, billed 6.5 GB: about 4 cents. Four such runs a day stay within the free TiB. The 120 questions asked after it billed nothing.
 
+The [feeds of an app](/docs/guides/apps-with-a-backend/) load each hour, apart from the chain, so each hour adds a few small queries for every feed. `max_chain_runs_per_day` does not count them, and the daily warehouse limit does.
+
 Three limits keep the bill where you want it:
 
 | Limit | Where | What it stops |

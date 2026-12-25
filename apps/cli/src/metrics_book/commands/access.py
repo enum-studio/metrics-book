@@ -1,20 +1,32 @@
 import json
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from metrics_book.output import codes
+from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.remote import JsonObject
 from metrics_book.remote.access import (
+    action_rights_text,
     apply_change,
     change_file,
     explain_person,
     issue_password_link,
+    list_action_rights,
+    list_pauses,
     list_roles,
+    paused_text,
+    pauses_text,
+    person_actions,
+    person_actions_text,
     person_text,
+    preview_change,
+    preview_text,
     read_access,
+    set_paused,
     test_address,
 )
 from metrics_book.remote.options import DryRunOption, JsonOption, UrlOption
@@ -23,10 +35,15 @@ app = typer.Typer(
     help=(
         "Manage people's database access as a signed-in person. "
         "Writes require explicit access:write approval. "
+        "--preview on a change says what it opens in the project's apps, and for whom. "
+        "Nobody gives a sensitive permission to themselves while another administrator "
+        "could. "
         "Agents run access-changing commands only when a person tells them to."
     )
 )
-ATTRIBUTE_PARSE_SUGGESTION = "Use a JSON file containing string-array attributes."
+ATTRIBUTE_PARSE_SUGGESTION = (
+    "Use a JSON file of attributes, each a string array or one number."
+)
 people = typer.Typer(help="Read people and explicitly suspend or unsuspend sign-in.")
 assignments = typer.Typer(help="Read and change provider-bound role assignments.")
 invitations = typer.Typer(
@@ -36,7 +53,7 @@ app.add_typer(people, name="people")
 app.add_typer(assignments, name="assignments")
 app.add_typer(invitations, name="invitations")
 policies = typer.Typer(
-    help="Refresh the project's access policy files from the core's copy."
+    help="Write an action's own policy, and refresh the core's policy files."
 )
 app.add_typer(policies, name="policies")
 
@@ -47,7 +64,9 @@ AttributesOption = Annotated[
     Path | None,
     typer.Option(
         "--attributes",
-        help="JSON file of string-array attributes; default is an empty object.",
+        help="JSON file of attributes, each a string array or one number, the most "
+        'the person may, like {"markets": ["DK"], "refund_limit": 1000}; default is '
+        "an empty object.",
     ),
 ]
 RevisionOption = Annotated[
@@ -60,7 +79,30 @@ LimitOption = Annotated[int, typer.Option("--limit", help="Page size, from 1 to 
 CursorOption = Annotated[
     str | None, typer.Option("--cursor", help="Cursor from the previous page.")
 ]
+PreviewOption = Annotated[
+    bool,
+    typer.Option(
+        "--preview",
+        help="Ask the deployment what the change would open in the project's apps, for "
+        "whom, and who is told; change nothing. Needs a login, not access:write. "
+        "Not with --dry-run.",
+    ),
+]
 ACCESS_CODES = (*codes.REMOTE_CODES, *codes.ACCESS_CODES)
+CHANGE_CODES = (codes.USAGE, *ACCESS_CODES)
+
+
+class Pausable(StrEnum):
+    """What a person can pause."""
+
+    app = "app"
+    connection = "connection"
+
+
+KindArgument = Annotated[Pausable, typer.Argument(help="app or connection.")]
+NameArgument = Annotated[
+    str, typer.Argument(help="Its file's name, as mb access pauses lists it.")
+]
 
 
 def answer(name: str, result: Result, json_output: bool) -> None:
@@ -74,8 +116,28 @@ def answer(name: str, result: Result, json_output: bool) -> None:
 
 
 def write(
-    name: str, change: JsonObject, url: str | None, dry_run: bool, json_output: bool
+    name: str,
+    change: JsonObject,
+    url: str | None,
+    dry_run: bool,
+    json_output: bool,
+    preview: bool,
 ) -> None:
+    if preview and dry_run:
+        raise refuse(
+            codes.USAGE,
+            "--preview asks the deployment and --dry-run makes no request, so only "
+            "one of them",
+            field="--preview",
+            suggestion="Keep --preview to see what the change opens, or --dry-run to "
+            "see the request.",
+            exit_code=2,
+        )
+    if preview:
+        result = preview_change(change, url=url)
+        data = result.details["data"]
+        assert isinstance(data, dict)
+        emit(name, result, json_output=json_output, text=preview_text(data))
     answer(name, apply_change(change, url=url, dry_run=dry_run), json_output)
 
 
@@ -125,7 +187,11 @@ def explain(
 
     The policies decide it, as for the person's next request. --json holds what
     the roles open together, what each opens alone, the policy tags whose values
-    stay hidden from them, and the rules that give the roles.
+    stay hidden from them, and the rules that give the roles and attributes.
+
+    A number among the attributes is the most they may, and "At most" names the
+    rule that gives the one that holds. A number nobody gave them is not listed: a
+    policy that needs it refuses them, so it is neither no limit nor 0.
 
     Example: mb access people explain person@example.com --json
     """
@@ -140,8 +206,35 @@ def explain(
     )
 
 
+@people.command("actions")
+@refusing("access people actions", ACCESS_CODES)
+def actions_of(
+    person: Annotated[str, typer.Argument(help="The person's address or ID.")],
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show what one person may do with each action now, and through which role.
+
+    It is what mb actions show tells that person themselves, with no row named:
+    their own values, how much each time and what is left of their totals. Where a
+    rule cannot be read it says that more rules apply. It says why, where they may
+    not. A help and never the decision, which each press makes with the real values.
+
+    Example: mb access people actions person@example.com --json
+    """
+    result = person_actions(person, url=url)
+    data = result.details["data"]
+    assert isinstance(data, dict)
+    emit(
+        "access people actions",
+        result,
+        json_output=json_output,
+        text=person_actions_text(data),
+    )
+
+
 @people.command("suspend")
-@refusing("access people suspend", ACCESS_CODES)
+@refusing("access people suspend", CHANGE_CODES)
 def suspend(
     identifier: str,
     reason: Annotated[
@@ -149,6 +242,7 @@ def suspend(
     ],
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Suspend sign-in and revoke the person's connections. Repeats are safe.
@@ -161,15 +255,17 @@ def suspend(
         url,
         dry_run,
         json_output,
+        preview,
     )
 
 
 @people.command("unsuspend")
-@refusing("access people unsuspend", ACCESS_CODES)
+@refusing("access people unsuspend", CHANGE_CODES)
 def unsuspend(
     identifier: str,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Restore sign-in eligibility. Repeats are safe.
@@ -182,6 +278,7 @@ def unsuspend(
         url,
         dry_run,
         json_output,
+        preview,
     )
 
 
@@ -256,7 +353,7 @@ def view_invitation(
 
 
 @assignments.command("create")
-@refusing("access assignments create", ACCESS_CODES)
+@refusing("access assignments create", CHANGE_CODES)
 def create_assignment(
     provider: Annotated[
         str, typer.Option("--provider", help="Provider that proves the identity.")
@@ -274,6 +371,7 @@ def create_assignment(
     attributes: AttributesOption = None,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Create exactly one address, domain or group assignment. Duplicate creates refuse.
@@ -297,11 +395,11 @@ def create_assignment(
             if value is not None
         }
     )
-    write("access assignments create", change, url, dry_run, json_output)
+    write("access assignments create", change, url, dry_run, json_output, preview)
 
 
 @invitations.command("create")
-@refusing("access invitations create", ACCESS_CODES)
+@refusing("access invitations create", CHANGE_CODES)
 def create_invitation(
     email: Annotated[
         str, typer.Option("--email", help="Address that must prove provider ownership.")
@@ -311,6 +409,7 @@ def create_invitation(
     attributes: AttributesOption = None,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Create an address grant with manual delivery. No email is sent.
@@ -331,11 +430,12 @@ def create_invitation(
         url,
         dry_run,
         json_output,
+        preview,
     )
 
 
 @assignments.command("edit")
-@refusing("access assignments edit", ACCESS_CODES)
+@refusing("access assignments edit", CHANGE_CODES)
 def edit_assignment(
     identifier: str,
     revision: RevisionOption,
@@ -343,6 +443,7 @@ def edit_assignment(
     attributes: AttributesOption = None,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Replace roles and attributes at an explicit revision. Never retries writes.
@@ -363,16 +464,18 @@ def edit_assignment(
         url,
         dry_run,
         json_output,
+        preview,
     )
 
 
 @assignments.command("revoke")
-@refusing("access assignments revoke", ACCESS_CODES)
+@refusing("access assignments revoke", CHANGE_CODES)
 def revoke_assignment(
     identifier: str,
     revision: RevisionOption,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Revoke an assignment at its displayed revision. Repeats are safe.
@@ -385,16 +488,18 @@ def revoke_assignment(
         url,
         dry_run,
         json_output,
+        preview,
     )
 
 
 @invitations.command("revoke")
-@refusing("access invitations revoke", ACCESS_CODES)
+@refusing("access invitations revoke", CHANGE_CODES)
 def revoke_invitation(
     identifier: str,
     revision: RevisionOption,
     url: UrlOption = None,
     dry_run: DryRunOption = False,
+    preview: PreviewOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Revoke an invitation at its displayed revision. Repeats are safe.
@@ -407,6 +512,7 @@ def revoke_invitation(
         url,
         dry_run,
         json_output,
+        preview,
     )
 
 
@@ -422,6 +528,29 @@ def roles(url: UrlOption = None, json_output: JsonOption = False) -> None:
     Example: mb access roles --json
     """
     answer("access roles", list_roles(url=url), json_output)
+
+
+@app.command("actions")
+@refusing("access actions", ACCESS_CODES)
+def actions(url: UrlOption = None, json_output: JsonOption = False) -> None:
+    """List the actions, and what each role may do with them.
+
+    Each role that may run an action has a line: how many people hold it, on which
+    rows, how much each time and how much in total. A person's own values stand as
+    names, such as own markets. The words are read from the action's policy, and
+    what cannot be read says that more rules apply.
+
+    Example: mb access actions --json
+    """
+    result = list_action_rights(url=url)
+    data = result.details["data"]
+    assert isinstance(data, dict)
+    emit(
+        "access actions",
+        result,
+        json_output=json_output,
+        text=action_rights_text(data),
+    )
 
 
 @app.command("test")
@@ -475,6 +604,105 @@ def password_link(
         diff = result.details.get("diff")
         text = diff if isinstance(diff, str) else json.dumps(result.details, indent=2)
     emit("access password-link", result, json_output=json_output, text=text)
+
+
+@app.command("pauses")
+@refusing("access pauses", ACCESS_CODES)
+def pauses(url: UrlOption = None, json_output: JsonOption = False) -> None:
+    """List the project's apps and connections, and which are paused by whom and why.
+
+    waiting counts the sends still pending that a pause ends as not sent: for an app
+    those of the actions on it, for a connection its own and those of every handler
+    that may call it. A connection also shows its host and the actions that go
+    through it. With --json an app also says its owner and permissions: what people
+    can do there, the roles that give each as the policies decide, and how many
+    people hold the role, or null where only some of them have it or there were too
+    many to ask about.
+
+    Example: mb access pauses --json
+    """
+    result = list_pauses(url=url)
+    data = result.details["data"]
+    assert isinstance(data, dict)
+    emit("access pauses", result, json_output=json_output, text=pauses_text(data))
+
+
+def _set_paused(
+    command: str,
+    kind: Pausable,
+    name: str,
+    hold: bool,
+    url: str | None,
+    dry_run: bool,
+    json_output: bool,
+    reason: str | None = None,
+) -> None:
+    result = set_paused(
+        kind.value, name, hold=hold, url=url, dry_run=dry_run, reason=reason
+    )
+    data = result.details.get("data")
+    emit(
+        command,
+        result,
+        json_output=json_output,
+        text=paused_text(kind.value, data)
+        if isinstance(data, dict)
+        else str(result.details["diff"]),
+    )
+
+
+@app.command("pause")
+@refusing("access pause", ACCESS_CODES)
+def pause(
+    kind: KindArgument,
+    name: NameArgument,
+    reason: Annotated[
+        str | None,
+        typer.Option(
+            help="Why: one line, at most 200 characters, for those who can read "
+            "Access or the audit log."
+        ),
+    ] = None,
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Stop an app or a connection at once, for everyone. Repeats are safe.
+
+    Needs an admin and the person's explicit access:write grant (mb login
+    --scopes access:write). A paused app opens for nobody, its server is refused,
+    what waits in it is not shown or told, and its feeds keep their last rows. A
+    paused app or connection takes no new action, and what waits to be sent to it
+    ends as failed with the reason paused: nothing was sent. What is being sent
+    already goes on.
+    It changes no file, and a deploy keeps it. A restore keeps the pauses of its
+    backup. Other people are told at most who made it, by display name, never
+    --reason. To change a reason, resume and pause again. Agents run this only
+    when a person tells them to.
+
+    Example: mb access pause connection shop --reason "Double orders" --dry-run --json
+    """
+    _set_paused("access pause", kind, name, True, url, dry_run, json_output, reason)
+
+
+@app.command("resume")
+@refusing("access resume", ACCESS_CODES)
+def resume(
+    kind: KindArgument,
+    name: NameArgument,
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Let a paused app or connection work again. Repeats are safe.
+
+    Needs the same grant as mb access pause. An app's open work is listed again. A
+    send that the pause ended stays ended: press the action again. Agents run this
+    only when a person tells them to.
+
+    Example: mb access resume app purchasing --dry-run --json
+    """
+    _set_paused("access resume", kind, name, False, url, dry_run, json_output)
 
 
 @app.command("bootstrap")
@@ -625,4 +853,63 @@ def sync_policies(
         result,
         json_output=json_output,
         text="\n".join(lines),
+    )
+
+
+@policies.command("new")
+@refusing(
+    "access policies new",
+    (
+        codes.ACCESS_POLICY_EXISTS,
+        codes.ACCESS_POLICY_NAME,
+        codes.PROJECT_UNUSABLE,
+        codes.FILESYSTEM,
+        codes.SYMLINK,
+    ),
+)
+def new_policy(
+    name: Annotated[
+        str, typer.Argument(help="The policy: what `policy:` in the action names.")
+    ],
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Write an action's own Cerbos policy and its test, to change into your rule.
+
+    Writes access/policies/actions/NAME.yaml and access/tests/NAME_test.yaml, both
+    or neither, with one case allowed and one refused. They pass mb check once an
+    action names the policy, with a warning (actions.policy_placeholder) until you
+    write the rule's sentence. Where the action says roles: everyone it is refused
+    until then, and a test must refuse a person. It never overwrites a file.
+
+    Where an action already says `policy: NAME`, the rule has a condition for each
+    value under its `decide_on`, with a value of its own to compare with: change
+    those. Otherwise the rule reads no value and lets in every person with the role,
+    so it narrows nothing yet: `narrows` in the answer is then false. `next` lists
+    what is left to do. Changes only files: a person reviews and merges a policy.
+
+    Example: mb access policies new refund --json
+    """
+    from metrics_book.commands import project_unusable
+    from metrics_book.new_action_policy import write_policy
+    from metrics_book.project import ProjectError, find_root
+
+    try:
+        result = write_policy(find_root(), name, dry_run=dry_run)
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    steps = result.details["next"]
+    assert isinstance(steps, list)
+    emit(
+        "access policies new",
+        result,
+        json_output=json_output,
+        text=str(result.details["diff"]).rstrip("\n")
+        if dry_run
+        else "\n".join(
+            [
+                *(f"wrote {each}" for each in result.changed),
+                *(f"{at}. {step}" for at, step in enumerate(steps, 1)),
+            ]
+        ),
     )

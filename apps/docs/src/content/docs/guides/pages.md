@@ -134,10 +134,11 @@ A guide is asked nothing. A sub page's blocks are its own and take nothing from 
 
 ## Arrange sections, filters and exports
 
-Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column. From 1024 px wide on a screen, blocks side by side in one row share a height: their cards reach the row's foot, a tile's weekly line sits at its tile's foot, and a `notice` keeps its own height. A drawing beside a taller block grows to the row's height, with its `height` as the least; a PDF and a print keep each block's own height.
+Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half`, `third` or `two_thirds`. Full is the default. Below 1024 px the layout stacks into one column. From 1024 px wide on a screen, blocks side by side in one row share a height: their cards reach the row's foot, a tile's weekly line sits at its tile's foot, and a `notice` keeps its own height. A drawing beside a taller block grows to the row's height, with its `height` as the least; a PDF and a print keep each block's own height.
 
 - For a data app, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Every point compares with its own day, week or month, so a metric whose history is shorter than the comparison shows no value for the steps before it starts, and a step without rows is a gap. A drawing script gets one comparison point for each of the trend's points. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page. Rows with no value in the sorted column come last in both directions. A narrow block hides columns that do not fit, the last ones first, so put the ones that matter most first; on a phone each row is a card with every value. A table can also [join columns from several datasets and end with a Total row](#join-datasets-in-a-table).
 - A reader can draw a trend by day, week, month, quarter or year with the menu beside Chart and Table. It offers the steps that give the chart 3 to 120 points, and the page opens on yours. Where the period gives your step fewer than 3 points, such as "Last 7 days" by month, the chart opens on the finest step in its menu instead and compares as the page does; yours stays in the menu. A chart with a `window` keeps its step, as does one with `grain_switch: false` or `draw`. A chart with a `window` keeps its stretch of time, and one you draw by month compares with last year at every step. A chart of days drawn by week compares with whole weeks earlier, so every week meets one with as many days. Nothing is read until a reader picks a step; then that chart alone is read again. The step stands in the address as `trend.net_sales.grain=week`, named by the chart's first metric, so it stays with its chart when you move a section. Charts that share a first metric are numbered from the top, the second `trend.net_sales.2.grain`: put one above the other and they trade names, so give each chart its own first metric where you can. A copied link, a saved view and an export therefore show the same chart. Agents pass the same key, as `--filter trend.net_sales.grain=week` on `mb page export` and `mb pages plan` or in the `filters` of `get_page`; a step the chart does not offer, or a name no chart has, is refused with `pages.grain_not_offered`, which lists the ones that work. On the page, such a step is ignored. Where a metric means nothing by day, such as a monthly target, set its `grain: month` in `semantic/metric_values.yml`. That setting does two things: the metric's own page opens by month, and the menu of every chart that holds the metric starts at month. It counts the same when the dataset or the file's `defaults` sets it, and it never takes away the step you set on the chart. `grain_switch: false` on a trend takes the menu away, and a trend with `draw` has none.
+- Use `app` to hold a view of an app with its own backend, such as `- app: {view: purchasing.order_timeline, height: 400}`. The app draws it in a frame on its own origin, and no file holds it. See [Put a view on a page](/docs/guides/apps-with-a-backend/#put-a-view-on-a-page).
 - A reader can open a `trend`, `table`, `pivot` or `profit_and_loss` block over the page with View large. It shows all the block's columns, opens with the numbers already on the page and needs no setting.
 - An amount or a count in a `table` or `pivot` is short, at three significant digits, when its column reaches 10,000: `AED 9.03M`, `AED 678K`, `AED 9.87K`. The column's largest row decides for all of it. The Total and the change follow their own column's rows, so a large Total never shortens small rows, and a number under 1,000 stands in full. A rate, a ratio, a duration, an average, a price per visit and a metric without its `unit:` and `rollup:` tags always stand in full. Sorting uses the full number. It shows on hover, in View large and in Present, and a screen reader says it. A language without a short form for a number's size, such as German below a million, writes it in full. The CSV, PDF, PowerPoint, Markdown and `get_page` always have the full one. This needs no setting, and the short form follows the project's locale. A `profit_and_loss` block, a trend's table view, a waterfall's table and a table drawn by a script, its Total row included, are not shortened.
 - A period that is still running includes today so far, and its change compares complete days only. On 10 May, Month to date shows the number for 1 to 10 May. Its change is 1 to 9 May against 1 to 9 May last year, and says "to 9 May". A day is complete once every source behind a number was read after the day ended in the project's time zone (`time_zone` under `brand` in `stack.yml`, UTC without it), so a load at noon does not complete today. When one source is late, only the changes that read it stop earlier. Today compares with nothing. Neither does Month, Quarter or Year to date on its first day, nor Week to date on the first day of a week.
@@ -576,7 +577,7 @@ The sidebar shows the page's title and keeps it marked on every product. Opened 
 
 The list shows each product's display name, with its key behind it. It takes the name from the block that already gives one: the `label` of a `statement` on the page or its tabs, else the `label` of a table of products there, else the `label` of the table or map that links to the page. Without one it shows keys. `mb page list --json` gives the dimension as `entity_label`. The list is an ordinary governed query, so dataset access, row rules and masking apply. A masked name shows the key, and a masked key offers nothing. The list is read when it opens. An entity opened from a link has its name read once the page is idle. A list of more than 1,000 shows 1,000 of them and searches the rest by name or exact key. A key of only dots, or one that holds a backslash or a control character, has no address, so it is not offered and gets no link.
 
-Use `{app: goals}` as a group entry to link the Goals page, as the ecommerce template does after `management/overview`. It is an app screen, not a page file, so it has no `pages/` definition. The sidebar shows it only while a goal plan (`goals/<year>.yml`) is deployed and hides it otherwise.
+Use `{app: goals}` as a group entry to link the Goals page, as the ecommerce template does after `management/overview`. It is an app screen, not a page file, so it has no `pages/` definition. The sidebar shows it only while a goal plan (`goals/<year>.yml`) is deployed and hides it otherwise. `{app: <name>}` and `{app: <name>, screen: <screen>}` name an [app with its own backend](/docs/guides/apps-with-a-backend/); `mb check` reads them, and the sidebar leaves them out until apps are served.
 
 ## Choose the home's key numbers
 
@@ -606,6 +607,66 @@ home:
 
 A team's numbers lead the home of whoever picks the team in the Team switcher, under a title that names it, such as "Key numbers · Marketing". With no team picked, a person sees the numbers of their first team in `shell.yml`'s order, and never another team's: where that team has none, the project's lead. Switching team changes the numbers, the title and the team's pages on the home at once. Where an admin [curated the team's home](#curate-a-teams-home) with metrics, those lead instead, in the team's order. A person's own pins lead before both. `home.metrics` is for everyone else: a reader in no team, a team with no list, a team none of whose numbers the reader may see, and the demo's visitor. A reader gets a team's list only when they can see a group that names the team. `mb check` refuses a team no group names, with a close team name or how to declare it, and a team listed twice.
 
+## Shape a Page with a layout
+
+A layout says where each part of a Page stands: the title, tabs, filters, saved views, freshness, actions and questions in rows above the sections, and the sections in one to three columns. It says so for three widths: desktop, `tablet` below 1024 px and `phone` below 640 px. The core ships `standard`, which every Page gets unless something names another, and `fill`, where one block fills the window. Every part stays on the Page at every width: a layout decides where a reader finds Export, never whether. A guide takes no layout.
+
+A Page gets the first layout that is named by: its own `layout`, the `layout` of the menu group in `shell.yml` that lists it (or, for a sub page, its parent), `layout` at the top of `shell.yml`, and `standard`. `mb page list --json` gives each Page's `layout` and `layout_from` (`page`, `group:<name>`, `shell` or `core`).
+
+```yaml
+# shell.yml
+layout: compact
+groups:
+  - name: Maps
+    layout: fill
+    pages: [stores/map]
+```
+
+A project's own layout is `layouts/<name>.yml`. Start it from one of the core's and change only what differs, so it keeps the core's later fixes:
+
+```bash
+mb layouts --json
+mb layouts show standard --json
+mb layouts new compact --extends standard
+```
+
+`mb layouts` lists each layout, what it extends and how many Pages use it. `show` prints one at its three widths with each part's options, the default marked. `new` writes `extends` alone, never overwrites a file and does not edit `shell.yml` or a Page: it prints the line to add. `mb shell parts` lists the project's default layout, the others and what each Page uses.
+
+A layout whose body scrolls the block says the most the rows above it may take, `body: {scroll: block, top_band: 4rem}`, with a width's own where it differs. `mb page preview PATH --width 375` draws the Page on the local stack at 375, 768, 1280 or 1920 px. The preview draws the title and the sections, not yet the filters, tabs, buttons or columns, so look at those in the web app. It therefore does not measure `top_band` yet, and its output says so (`not_drawn` in the JSON).
+
+## Give a Page a look of your own
+
+Colours, fonts and corners for every Page belong to the brand. For one Page, section, block, row, column or part, write a class in `styles.css` at the project's root and name it with `class`:
+
+```yaml
+# pages/finance/month_end.yml
+sections:
+  - title: Where we landed
+    class: summary-panel
+    blocks:
+      - kpi_tiles: { metrics: [net_revenue], class: headline }
+```
+
+```css
+/* styles.css */
+.summary-panel {
+  padding: var(--mb-space-4);
+  border-radius: var(--mb-radius-card);
+  background: var(--mb-sunken);
+}
+.headline .mb-kpi-value {
+  font-size: var(--mb-type-display);
+}
+```
+
+`styles.css` says how a part looks. The layout says where it stands and how wide it is. Whoever wants another shape draws the part. So a width is `width` on the block or the `span` of a layout's column, a place is a layout's row or column, and another shape is `draw` on the block.
+
+Every selector starts with a class of your own, and every size, space, corner, font and colour is a token. `mb check` refuses, with the line and what to write instead, whatever hides, moves, covers, fades, sizes or arranges something, loads a file, or puts text under 4.5:1 on its ground in light or dark. It also refuses a `class` that no rule defines.
+
+The filter chips take a look too: `--mb-chip-ink` and `--mb-chip-ground` on `[data-mb-chip]`, with a border, corners, padding and an icon size. No rule can hide a chip. What tells a reader that a value is masked, late, failed or part of a total keeps the core's look, and so do dialogs, the menu and the sign-in page.
+
+The two kit classes `mb-card` and `mb-panel` need no rule of yours. `mb styles` lists each class and what uses it, and `mb help styles` lists every property, name and value you may write.
+
 ## Choose what the web app serves
 
 An optional `ui` block in `shell.yml` says which screens the web app serves and where a link goes when our screen for it is off. Every key is optional, and a project without `ui` serves everything.
@@ -614,13 +675,59 @@ An optional `ui` block in `shell.yml` says which screens the web app serves and 
 ui:
   enabled: true # false serves no screens; the API, MCP and docs stay
   sections:
-    off: [goals, admin] # home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin
+    off: [goals, admin] # home, catalog, search, inbox, goals, saved, questions, reports, pages, apps, book, settings, admin
   links:
     metric: https://portal.example.com/metrics/{dataset}/{name}
     question: null # no link at all
 ```
 
-Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({name}), `report` and `page` ({path}) and `question` ({id}). A template is an absolute `https` URL that uses exactly its kind's placeholders, or `null`. `mb check` refuses an unknown section or kind with the nearest name (`shell.section_unknown`, `shell.link_kind_unknown`), `sections` with `enabled: false` (`shell.sections_without_ui`), and a bad template (`shell.link_placeholder`, `shell.link_not_https`). Groups and home may name a section that is off: our web app hides those entries, and a custom frontend still reads them. A link whose section is off and has no template goes out with no link. `GET /api/v1/shell` returns the compiled block as `ui`. [Build your own frontend](/docs/guides/build-your-own-frontend/) covers `mb shell`, links and the contract.
+Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({name}), `report` and `page` ({path}) and `question` ({id}). A template is an absolute `https` URL that uses exactly its kind's placeholders, or `null`. `mb check` refuses an unknown section or kind with the nearest name (`shell.section_unknown`, `shell.link_kind_unknown`), `sections` with `enabled: false` (`shell.sections_without_ui`), and a bad template (`shell.link_placeholder`, `shell.link_not_https`). Groups and home may name a section that is off: our web app hides those entries, and a custom frontend still reads them. A link whose section is off and has no template goes out with no link. With `apps` off the project's [apps](/docs/guides/apps-with-a-backend/) are not opened, listed or given a token, and with `pages` off there are none either. `GET /api/v1/shell` returns the compiled block as `ui`. [Build your own frontend](/docs/guides/build-your-own-frontend/) covers `mb shell`, links and the contract.
+
+## Choose each part of the screen
+
+`parts` in `shell.yml` says what the project chose for the navigation and for the front screen of a section. A part left out is ours, so a project without `parts` looks and works as before.
+
+```yaml
+parts:
+  nav:
+    template: side # side (ours), none or your own shell/<name>.js
+    settings:
+      hide: [resources, help] # search, alerts, help, home, groups, resources, teams, space
+      order: [search, home, groups] # search, home, teams, space, groups, resources
+  home: { screen: { page: sales/overview } }
+  goals: { screen: { app: planning, screen: targets } }
+```
+
+`hide` takes a button or list out of the navigation, and its screen still opens by address and from links. `none` shows the logo and the account button with no list. The navigation cannot be off.
+
+### Draw the navigation yourself
+
+`mb shell template new tabs` writes `shell/tabs.js`, a small working navigation, and `mb shell template copy side` writes a copy of ours. Neither overwrites a file or edits `shell.yml`; both print the line to add:
+
+```yaml
+parts:
+  nav:
+    template: shell/tabs.js
+    settings:
+      place: top # side (the default) or top
+      size: 64 # px: side 56 to 480 (256), top 40 to 120 (56)
+```
+
+There is no bar of ours over the screen to choose: a bar on top is a drawing of your own with `place: top`, and `mb help parts nav` has a short one that passes the preview. If it fails, the person gets our navigation at the side.
+
+The script runs in a sandboxed frame. It gets the navigation object, with only the entries the person may open, and asks the app to open one after a press. It makes no call, stores nothing and imports nothing. `mb help parts nav` gives the whole runtime, the settings and the checks. `mb check` refuses a missing file or a link (`shell.template_missing`), a call or storage (`shell.template_unsafe`), a typed colour or size (`shell.template_literal`) and an `mb-` class the kit lacks (`shell.template_class`). It notes when our side navigation has changed since your copy (`shell.template_behind`) and warns when `shell/` has no owner in `CODEOWNERS`. If the script throws or draws nothing, the person gets our navigation, at the side.
+
+With the local stack running (`mb dev up`), `mb shell preview` shows you the result:
+
+```bash
+mb shell preview --json
+```
+
+It draws the front page at 1920, 1280, 768 and 375 px, in light and dark, with the menu open on the narrow ones, and once more with 40 long entries and with none. The pictures go to `.metrics_book/state/kit-preview/nav/`. It then uses the navigation as a person would and refuses when your script did not start (`nav.falls_back`, with its first error), Tab or Enter misses an entry (`nav.every_entry_reachable`), the open entry is not marked for a screen reader (`nav.current_marked`), something is cut off (`nav.everything_fits`), or text is faint or a target small (`nav.readable`). It reads as a service account, so check apps, alerts and your own space by signing in.
+
+`home`, `catalog`, `goals`, `questions` and `reports` take `screen`: a page under `pages/` or a screen of an [app](/docs/guides/apps-with-a-backend/). It replaces the section's front screen alone, so a metric still opens on our metric screen, and a team's home stays ours. A person who may not open the replacement gets our screen, and so does everyone while the section, or the `pages` or `apps` section the replacement needs, is off. A screen of an app is shown only in a person's own browser session.
+
+`mb shell parts` lists each part, what the project chose and what else it could choose, with `--json`. `mb help parts nav` gives the navigation's settings and rules. `mb check` refuses a part, setting or choice the core lacks and says what would pass (`shell.part_unknown`, `shell.setting_unknown`, `shell.part_choice`), and a page, app or screen that does not exist (`pages.unknown_page`, `apps.unknown_app`, `apps.unknown_screen`). It warns, without failing, when fewer people may open a replacement than see the section (`shell.screen_audience`): a page whose audience, or whose parent page's audience, is not `everyone` and does not list `viewer`, or a screen whose permission `viewer` does not hold.
 
 ## Curate a team's home
 
@@ -666,6 +773,28 @@ When a policy tag denies a reader every aggregate of a column's metric, the tabl
 
 The CSV, the Markdown export, `get_page`, PDF and PowerPoint hold the joined columns and the Total row. The Page's CSV is one file, written from the rows on the screen. Markdown links the stored CSV of each dataset instead, since the server stores one result per query.
 
+## Show live columns from an app
+
+A table can show, beside its numbers, facts that only an [app with its own backend](/docs/guides/apps-with-a-backend/) knows, such as what is on order right now. The app declares them under `provides` in `apps/<name>.yml`, and `by` names the key its rows are matched on. The table takes each after its own columns:
+
+```yaml
+- table:
+    rows: products.product_sku # the same field as by
+    columns:
+      - {metric: stock_on_hand}
+      - {from: purchasing.on_order, column: units}
+```
+
+- The table is read first and stands without the app. The person's browser then asks the app for the keys of the rows shown.
+- The app's columns stand together at the right in one tinted band. Its line names the app and says "live" and when it answered, with Refresh. Two apps are two bands. Below 1024 the line is a strip over the cards and each card holds the values in a tinted part.
+- While the app is asked the cells hold grey bars. "None" stands where the app answered `null`. A row or a column the app leaves out, or answers with an empty text, stays empty. A date is written in words, and a timestamp in the reader's own time. An app that does not answer is said once in the band, with Try again, which asks again for the parts of that app that did not answer. Refresh asks all of them.
+- To restyle these parts, target `[data-mb-live="source"]`, `"band"`, `"cell"` or `"tile"` in `styles.css` (`mb help styles`).
+- A live column has no sort, filter, total or comparison. It is not in a CSV, the Markdown export, `get_page`, a PDF or a scheduled message. A CSV, the Markdown export, `get_page` and a PDF say which app's columns are missing: a table's CSV in the heading of an empty column after its own, the CSV of tiles in a line after them. The exception is the CSV link a drawn table's drawing reads: where that link is the stored result's own file, the file holds no note.
+- Who lacks the app's permission sees the table without it, and the page says once, under the first block that lost something, "What comes from Purchasing is left out here: you don't have access to it." Where the page still shows something of that app, the line starts "Some of what comes from Purchasing". So do an assistant, an API key, a demo visitor and an admin viewing as someone.
+- The table keeps at least one metric column. A table with `draw` takes live columns as any table, and its drawing gets them in its data. A table with a list of `rows` takes none yet, and neither do drawn tiles, a chart or a header.
+
+A `kpi_tiles` block takes one as a tile, after its own metrics, such as `{from: purchasing.ad_spend, column: today}`. A part without `by` is one figure on any page. A part with `by` stands on the entity page of that field and shows the open entity's value. A live tile has no comparison, sparkline, breakdown or link.
+
 ## Switch a table between groups
 
 Give `rows` a list and one table answers by channel, by country and by customer type. The reader switches with buttons above it, and the metric columns stay the same:
@@ -695,7 +824,7 @@ Give `rows` a list and one table answers by channel, by country and by customer 
 - Only the chosen group is read. Pressing a button reads that table again and nothing else on the Page.
 - The choice stands in the address as `table.<first dimension>.by=<dimension>`, so a shared link, a saved view, the CSV, an export and `get_page` all follow it. A second table that opens on the same dimension is `table.<first dimension>.2.by`.
 - Every dataset in the table must hold every dimension on offer. Otherwise `mb check` refuses with `pages.table_dataset`. A reader who may not open the dataset that decides a group's rows does not get its button.
-- Such a table has metric columns only, and no `segments` or `actions` (`pages.table_splits`).
+- Such a table has metric columns only, no `segments`, and under `actions` only those that start from nothing (`pages.table_splits`).
 - Each metric must give every group the number it has when narrowed to that group. `mb check` proves it and refuses with `pages.table_dataset`, naming what stopped the proof and a form that passes. It reads facts that reach the dimension through active many-to-one or one-to-one joins of one column, a value alone between brackets or commas under `| with_relationships(...)` on the joins its pins leave, a balance on a calendar's last day kept with `keep_grains(<calendar>)`, and a dimension that is a column or `@sql` of its own columns with `case when then else end`.
 
 The largest group wins every ranking by size. `change` on a metric column adds its change beside it, against the comparison the reader picked, and works in a table with one `rows` too:
@@ -747,7 +876,71 @@ It refuses what it cannot prove:
 - `pages.table_breakdown_fan_out`: more than one many-to-one join leads from the finer dimension to the rows.
 - `pages.table_breakdown_same`: the finer dimension is the rows' own.
 - `pages.where_is_breakdown`: a column's `where` is on the finer dimension itself, so every other part would be empty.
-- `pages.table_breakdown_unsupported`: `segments`, `actions`, a dimension column or a metric of another dataset than the table's, or a table with no metric column.
+- `pages.table_breakdown_unsupported`: `segments`, an action that starts on a row, a dimension column or a metric of another dataset than the table's, or a table with no metric column.
+
+## Open an app from a table row
+
+A row's name can open the thing it names in an [app with a backend](/docs/guides/apps-with-a-backend/). The app's file says where, and which column holds the key:
+
+```yaml
+# apps/purchasing.yml
+opens:
+  supplier: {path: "/suppliers/{key}", entity: suppliers.supplier_id, permission: see_orders}
+```
+
+```yaml
+# a page
+- table:
+    rows: suppliers.supplier_id
+    label: supplier_name
+    columns: [purchase_value]
+    open: {app: purchasing, name: supplier}
+```
+
+- The entry has an `entity`, a model's unique key, and the table's `rows` are that key. Its path holds `{key}`. The key is written there as one segment, so it cannot leave the path.
+- Who holds the entry's `permission` gets the link. Everyone else reads the same table without it, and so does everyone while the app is paused.
+- A masked or empty key has no link. A column with a policy tag needs `unmask: [tag]` on the entry, and then each reader's own right decides.
+- A printed page, a PDF and a preview draw no such link.
+- `open` does not go beside `link`, `filter`, `draw` or a list of `rows`, and an HTML report cannot use it. `mb check` refuses each with what would pass.
+
+## Act in an app from a table row
+
+A row can also ask an app to do something, such as approve the order it stands for. The app's file says what the row's key is, and the action goes on the table as any other:
+
+```yaml
+# apps/purchasing.yml
+operations:
+  approve_order:
+    path: /metrics-book/operations/approve_order
+    object: purchase_order
+    permission: edit_orders
+    entity: purchase_orders.order_id
+```
+
+```yaml
+# a page
+- table:
+    rows: purchase_orders.order_id
+    columns: [purchase_value, purchase_orders.note]
+    actions: [approve_order]
+    fill:
+      approve_order:
+        amount: purchase_value
+        comment: purchase_orders.note
+```
+
+- Who holds the operation's `permission` gets the button. It opens the panel every action has, which says where the request goes and asks once more before it sends.
+- The row gives its key. The person types the action's fields, unless `fill` says which columns of the table they start from.
+- `fill` is by action, then field, a column as `columns` names it. The example is for an action with a number field `amount` and a text field `comment`. Nothing is matched by name. The person sees each value and can change it, and what stands in the panel is what is sent. Where they change a filled value, the panel says so under the field, such as "100 to 120", until it is changed back.
+- An action with a handler that a row offers takes `fill` in the same way, with the same rules for columns and values. If the person may change it, it is a field; if it must be what our data says, the api reads it: name that column under the action's `from_row`, never in both. The panel lists those under "Also sent from this row", and the person confirms them. Where the person may not do the action on that row, the panel says so in one sentence, with no field and no button to press. A column with a policy tag never fills a field of such an action, whatever its `unmask` says, because a filled value is kept with the send and in backups for good, while a value under `from_row` is deleted when the send ends: list the column there instead. An action that sends one operation, writes a record or starts from nothing has no `fill`, and neither has an app's operation without an `entity`.
+- A column that is masked for the person, or empty on the row, leaves its field empty. So does a value a `choice` field does not list, and a `date` field's value that is not a plain date. A number stands as the row holds it, not rounded or formatted, so a percentage fills as its ratio: a cell that shows 12.3% fills 0.123. A `number` field stays empty where its value would be rounded on the way, such as a 19 digit id.
+- The values are taken when the panel opens.
+- A column that fills is a plain metric or dimension column: not a live, change or record column, not one limited by `where`, not the row's key, and not one that `segments` give several values for one row. A `bool` field is never filled, and a `number` field takes a numeric column.
+- The key is checked at every press against the rows the person may see. A column with a policy tag needs `unmask: [tag]` on the operation, and then each reader's own right decides. That holds for the key and for every column `fill` names, dimension or metric. A filled value is kept with the send and in backups for good, also a tagged one. A row whose key is masked says so in place of the button.
+- `mb check` and `mb build` refuse a `fill` column whose tags are not all under the operation's `unmask`, and for an action with a handler any tagged column. A tag a later run adds counts too: the field then opens empty. So does a metric's field in a project with policy tags from the moment a new run is served until the catalog has synced it.
+- While the app is paused, the row says that instead. When the app, or what the person may do in it, has changed since the Page was drawn, nothing is sent and they are told to reload.
+- The app's own server decides for each object, such as refusing an order that is already closed.
+- Only a table whose `rows` are the operation's `entity` offers it, never one with a list of `rows` or `draw`. `mb check` refuses the rest (`pages.app_action`).
 
 ## Narrow the Page from a table row
 
@@ -927,11 +1120,35 @@ Dry-run applies server authorization and input checks and writes a dry-run audit
 
 ### What an action can send
 
-An action with a `connection` target sends one `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `DELETE` sends none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The person sees whether the request was accepted; the answer's content is not read.
+An action with a `connection` target sends one `GET`, `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `GET` and a `DELETE` send none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. A press from a table's row sends the row's key, and the api reads it as a value of the primary key of the entity's model. So a table lists an action with an `entity` only where `rows` is a dimension of that model and the table's key is its primary key; a table that links by another name or has a breakdown is keyed by `rows`, so there `rows` is the primary key. Where the model has no primary key, `rows` is the `entity`. `mb check` refuses the rest (`pages.app_action`), and warns of an action that writes a record on such a table (`pages.record_key`). A row whose key is masked for the person has no button. An action that sends a `DELETE` sets `confirm: true`. The screen says whether the request was accepted; a declared `result` comes back to the person who asked, in the same panel, under Sent and in `mb actions status`. The page Sent and `mb actions sent` list what you sent, and an administrator sees everyone's there. The name shown on the page Sent is today's, looked up for whoever reads it; the key is what was sent, and the audit keeps the key alone. A press sends once: after a lost answer, run `mb actions run` again with its `--press-id`. `mb help actions` has the rest: creating and reading without a row, `within`, handlers and deletes.
 
-A request leaves only while the person who asked for it is not suspended, still holds the roles they asked with and has the same row attributes. It also stops when they signed out everywhere, set a new password or had that sign-in of `mb` revoked. A service account's request stops when the key it asked with was revoked. A stopped request ends as failed with the reason `access_changed`. One person, or one service account, may have 20 requests waiting and run 120 actions a minute, dry runs included. Over a limit the answer is `rate_limited` and says when to try again.
+`does` says what the action does: `create`, `read`, `update` or `delete`. Left out, a `DELETE` is `delete` and anything else is `update`. A `read` may use only an operation that reads: a `GET`, or a `POST` with `reads: true` under `allow`. A `create` starts from no row, and so does a `read` without an `entity`. No row rule can narrow those, so `mb check` asks for `within: markets` on a field, which holds what is typed to the person's own `markets` and needs `required: true` beside it, or for `unscoped:` with the reason why everyone with the role may. The service must apply the value: Metrics Book holds only what may be typed. So `within` counts only where the value is sent, which for a `GET` or a `DELETE` is in the path, as in `/markets/{market}/products`. A `read` of a row needs `{entity_key}` there in the same way. `uses` lists the operations an action may call, and `result` declares a table that it gives back, of at most 1,000 rows from an answer of at most 64 KiB. `mb help actions` explains each with an example.
 
-A connection with one secret needs nothing more: a name ending `__TOKEN` is sent as a Bearer token, `__API_KEY` as `X-API-Key`. Anything else is written under `auth`, with up to four secrets named `CONNECTION__<NAME>__<SOMETHING>`:
+An action that starts from nothing has a button in one of three places. List it under `actions:` of a `table` or a `records` block, and the button stands at the right over that block. List it under `actions:` of the page itself, beside `title:` and `sections:`, and it stands with the page's own buttons, under More actions on a phone. The first create listed is the filled button. A lookup (`does: read`) changes nothing, so its button is outlined wherever it stands. On a phone a table or records block has one row: the first action listed, and More actions with the others, the download and the large view. A button has room for about 28 characters of the label: a longer one is cut, and `mb check` warns (`actions.label_long`).
+
+```yaml
+title: Products
+actions: [create_product]
+sections:
+  - blocks:
+      - table:
+          rows: products.name
+          columns: [{ metric: sales, dataset: shop }]
+          actions: [create_product, look_up_rates]
+      - records: { type: product_note, actions: [look_up_rates] }
+```
+
+Only whoever may run the action sees its button. An action that starts on a row cannot stand on the page or on a `records` block: `mb check` refuses it with `pages.action_needs_row`. A table lists both kinds, and puts the ones about a row on each row.
+
+The panel's title says the row by its name, and its key stands on the line below; a row with no name is titled by its key. The name is the `label` that the entity's page gives, else the one `label` that the tables of those rows have, and `mb check` warns where there is none (`actions.row_unnamed`) or two differ (`actions.row_names_differ`). It is read as the reader: a masked name says "name hidden from you", and a row they may not see is refused. A key that no row has yet goes on by its key alone, and the api says that it is not in our data yet. Where a row rule is on that data, or the action needs the row, it is refused as a row they may not see.
+
+The panel shows what the action gave back. After a create it lists the declared `result` first, with a link that names the site it opens, then what you sent, and Create another opens an empty form. Where the action names an `entity`, the panel says that the new row is in your numbers only after the next load. After a read the fields stay over the answer, so the reader can ask again, and a table can be copied or saved as CSV. A `decimal` column shows one number of decimals, the most that any of its values has; the copy and the file hold each value as it came. The answer is kept for 24 hours, also under Sent, for the person who asked alone. An administrator sees there that an answer was given, and not what it was.
+
+An action that takes several calls has a handler: `target: {connection: shop, handler: add_product}` names `handlers/add_product.py`, a short Python file with `def run(action, call)`. It decides which of the operations under `uses` to call, in which order and with which body, and ends with `action.done(...)` or `action.fail("...")`. It may call up to four connections. The sender makes every call. The handler runs apart from it, without network, files or secrets, and secrets are taken out of the answers it reads. When a call that writes was made and the handler did not reach its end, the person is told to check the service, and nothing is sent again. `limits` sets how long and how much one run may take. List `steps: [Create the product, Add the pictures, Publish]` in the action's file and name each with `action.step("Add the pictures")` as it begins: the panel and the page Sent then show what is finished and what is running, and of a run that broke off the last step that finished, in those words. Where a service needs minutes, end the run with `return action.again(after=30, state={"job": job_id})` and allow it with `waits: {pause_seconds: 10, wakes: 20}` in the action's file: the handler is run again after so many seconds with `action.state`, the person sees "Looks again at 14:20" and can close the panel, and their access is asked again before each run. Pausing the app or the connection ends it at its next look. Where a run can stop halfway, end it with `return action.fail("The shop refused the pictures.", resume=True, state={"product": product})`: the person reads what is done already and gets a button Continue, in the panel and on Sent, for 24 hours. It shows what goes again and what of the row changed since, and then the handler runs once more with `action.state` and does the rest. After a call that got no clear answer there is no Continue, since nobody knows what was done, and none where nothing was done, since starting again is the same. Every handler has a test in `tests/actions/<name>.yml`, and `mb actions test <name>` runs it without sending anything. `mb check` runs it too when the action, its handler or a connection it calls changed. In a create or a read without `unscoped`, each call has to carry the values typed in the fields with `within`, or the row's key.
+
+A request leaves only while the person who asked for it is not suspended, still holds the roles they asked with and has the same assigned values: any change to them ends it, a raised limit too. It also stops when they signed out everywhere, set a new password or had that sign-in of `mb` revoked. A service account's request stops when the key it asked with was revoked. The same is asked before each run of a handler that waits, and at Continue. A stopped request ends as failed with the reason `access_changed`, and the panel says that access or the sign-in changed and to press again. An action with a policy of its own, or with a `within` field, is asked about again just before it leaves, with the row as it is then. One person, or one service account, may have 20 requests waiting, those whose handler waits to look again included, and run 120 actions a minute, dry runs included. Over a limit the answer is `rate_limited` and says when to try again.
+
+A connection with one secret needs nothing more: a name ending `__TOKEN` is sent as a Bearer token, `__API_KEY` as `X-API-Key`. Anything else is written under `auth`, with up to eight secrets named `CONNECTION__<NAME>__<SOMETHING>`:
 
 ```yaml
 # connections/crm.yml
@@ -953,15 +1170,28 @@ allow:
 | `headers` | each secret in the named header, after its `prefix` |
 | `basic: {username, password}` | Basic auth; `password` may be left out |
 | `url` | the secret is the whole URL, as for an incoming webhook. It must be on `origin`; only its path and query are used, and `allow` entries have no `path` |
+| `query: {name, secret}` | the secret in the address, after the path. The service's own logs may keep it, so `mb check` warns |
+| `client_credentials: {url, client_id, client_secret}` | the token the service gives for an id and a secret, fetched for each send |
+| `jwt: {algorithm, key}` | a token signed with a private key, or with `exchange: {url}` the token it is traded for. `key_field` reads the key from a JSON file, such as a Google service account |
+| `refresh_token: {url, client_id, refresh_token, changes: false}` | the token the service gives for a refresh token that stays the same. `changes` has no default: a service that changes it at each use says `true`, which is refused |
 | `sign: {scheme: standard_webhooks}` | the [Standard Webhooks](https://www.standardwebhooks.com) headers; the secret is `whsec_...` |
 | `sign: {scheme: hmac_sha256, header}` | an HMAC of the body in `header`, `hex` (default) or `base64` by `encoding`, after an optional `prefix` |
 
-`headers` outside `auth` are public and fixed, so `mb check` refuses a credential's name there; `{send_id}` in one is the send's id, for an idempotency key. Secrets are read only by the jobs service. Changing the origin, method, path, `secret_names`, `auth` or `headers` stops requests already queued.
+`headers` outside `auth` are public and fixed, so `mb check` refuses a credential's name there; `{send_id}` in one is the send's id, for an idempotency key. Secrets are read only by the jobs service.
+
+A token goes in `Authorization` as a Bearer token; `header` and `prefix` change that. Its address may be on another host, is `https` on a public one, and no operation in `allow` may reach it. The token request goes through the same checks as the call and must be answered within 7 seconds. `mb help connections` lists every setting with an example.
+
+To see what a connection sends, write `tests/connections/NAME.yml` with made-up secrets and run `mb connections test NAME`. It sends nothing, reads no secret and shows each secret as its name. `mb check` runs it when the connection or its test changed.
+
+Changing the origin, method, path, `secret_names`, `auth` or `headers` stops requests already queued.
+
+A connection may say the service's name as a person reads it, such as `label: Business Central`. The action panel and the advice of a send use it. Without it the file's name is written out.
 
 ## Preview a change and check what readers get
 
 1. Run `mb check`, then `mb dev up --core /absolute/path/to/metrics-book --json` to build and start the development stack with your edits. Open the returned web preview URL and test the Page with sample data. [Run the stack from source](/docs/guides/one-vm/#try-it-before-deployment)
 2. Run `mb dev run chain --wait --json` to refresh stored previews after the build if the first chain is already complete. Jobs render light and dark PNGs when the `report_preview` account is configured and can read the Page and the requested data.
+   To see your edits at one width before a deployment, run `mb page preview sales/overview --width 768 --json` on the running stack.
 3. Replace `PREVIEW_URL` with the web preview URL. Sign in with `mb login --url PREVIEW_URL --json` using an eligible role. Run `mb page preview sales/overview --png --theme dark --out sales-overview.png --url PREVIEW_URL --json`. The response names `rendered_at` and `git_sha` so you can check which build produced the image.
 4. Compare the live Page against `mb page export sales/overview --markdown --out sales-overview.md --url PREVIEW_URL --json`. Use `--pdf` or `--pptx` for those files. Add repeated `--filter name=value` options or `--parameter KEY` for an entity Page. Keep files with warehouse data private.
 
@@ -986,7 +1216,9 @@ apps:
     links: ["stores/[store]"]
 ```
 
-The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide, every action that calls a connection and every action with `confirm: true`, then posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
+An HTML app or a `custom` block cannot list an action of an app (`target: {app, operation}`): `mb check` refuses it. [A Page's table](#act-in-an-app-from-a-table-row) offers one from a row, the app's own page calls `mb.action`, and `mb actions run` works.
+
+The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. An action that starts from nothing takes `{fields}` alone. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide, every action that sends outside the stack (to a connection, a handler or an app) and every action with `confirm: true`, with everything in one dialog (what the row is called, the values, what else goes with it, and that a delete deletes), and posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
 
 A `<form>` does not submit inside the frame, so save from a button's click (`type="button"`). A refused save rejects with a message the app can show.
 

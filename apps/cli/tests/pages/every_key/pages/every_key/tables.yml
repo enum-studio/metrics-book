@@ -15,6 +15,7 @@ sections:
     blocks:
       # Split by buttons, with every key of a split and a filter of its own.
       - table:
+          class: quiet
           title: A table
           about:
             - question: What does this table show?
@@ -58,6 +59,12 @@ sections:
           screen: collapsed
           totals: true
           exports: [present]
+      # A column an app's own server answers, after the table's own.
+      - table:
+          rows: dim_products_base__products.product
+          columns:
+            - total_net_sales_excl_vat
+            - { from: purchasing.on_order, column: units }
       # A column that opens the page of what it names, by its key and by itself.
       - table:
           rows: fct_orders_base__orders.order
@@ -71,6 +78,14 @@ sections:
             - { record: order_note, show: latest }
           segments: { fulfillment_status: [fulfilled, partial] }
           actions: [add_order_note]
+      # Rows that open a screen of an app, by their key, and offer its action,
+      # whose field starts from a column.
+      - table:
+          rows: fct_orders_base__orders.order_id
+          columns: [number_of_orders]
+          open: { app: purchasing, name: order }
+          actions: [hold_order]
+          fill: { hold_order: { comment: number_of_orders } }
       # Rows that narrow the page.
       - table:
           rows: fct_orders_base__orders.channel
@@ -90,6 +105,7 @@ sections:
                 role: group,
               }
       - pivot:
+          class: quiet
           title: A pivot
           about:
             - question: What does this pivot show?

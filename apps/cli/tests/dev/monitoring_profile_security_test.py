@@ -82,13 +82,22 @@ def test_monitoring_start_checks_before_docker_and_pins_every_call(
         original_run(self, argv, cwd, env)
 
     def up(
-        workspace: Workspace, executor: Executor, *, with_monitoring: bool = False
+        workspace: Workspace,
+        executor: Executor,
+        *,
+        with_monitoring: bool = False,
+        app_origins: tuple[tuple[str, str], ...] = (),
     ) -> stack.Stack:
         nonlocal checking
         checking = with_monitoring
         docker.clear()
         try:
-            return original_up(workspace, executor, with_monitoring=with_monitoring)
+            return original_up(
+                workspace,
+                executor,
+                with_monitoring=with_monitoring,
+                app_origins=app_origins,
+            )
         finally:
             checking = False
             monkeypatch.delenv("DOCKER_CONTEXT", raising=False)

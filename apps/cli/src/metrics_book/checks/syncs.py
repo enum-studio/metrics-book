@@ -30,8 +30,11 @@ from metrics_book.project import (
 )
 from metrics_book.project.codeowners import (
     CODEOWNERS_PATHS,
+    WHEN_PRESENT,
+    base_unverified,
     compare_ownership,
     git,
+    protected_commit,
     read_ownership,
 )
 from metrics_book.project.domains import load_domains, tag_domains
@@ -500,53 +503,14 @@ def check_unmask(
                 )
 
 
-ORIGIN = "refs/remotes/origin/"
-
-
 def _ownership(
     root: Path, syncs: tuple[SyncDefinition, ...], protected_base: str | None
 ) -> None:
-    problem = "shallow repository"
+    base = protected_commit(root, protected_base)
     try:
-        if git(root, "rev-parse", "--is-shallow-repository").strip() != b"false":
-            raise ValueError(problem)
-        problem = "invalid or self-referencing branch"
-        current = git(root, "branch", "--show-current").decode().strip()
-        if protected_base is None:
-            reference = git(root, "symbolic-ref", ORIGIN + "HEAD").decode().strip()
-            name = reference.removeprefix(ORIGIN)
-        else:
-            name = protected_base
-            reference = ORIGIN + name
-            upstream = (
-                git(
-                    root,
-                    "for-each-ref",
-                    "--format=%(upstream)",
-                    "refs/heads/" + current,
-                )
-                .decode()
-                .strip()
-            )
-            if not name or reference == upstream or upstream == "refs/heads/" + name:
-                raise ValueError(problem)
-        if git(root, "check-ref-format", "--branch", name).decode().strip() != name:
-            raise ValueError(problem)
-        if not reference.startswith(ORIGIN) or name == current:
-            raise ValueError(problem)
-        if git(root, "for-each-ref", "--format=%(symref)", reference).strip():
-            raise ValueError(problem)
-        base = git(root, "show-ref", "--verify", "--hash", reference).decode().strip()
-        problem = "base is not an ancestor"
         git(root, "merge-base", "--is-ancestor", base, "HEAD")
-    except (RefusalError, ValueError):
-        raise refuse(
-            codes.SYNC_REVIEW_UNVERIFIED,
-            "A full checkout and protected ancestor branch are required",
-            field="protected_base",
-            value=problem,
-            suggestion="Fetch full history; use origin's distinct ancestor branch.",
-        ) from None
+    except RefusalError:
+        raise base_unverified("base is not an ancestor") from None
     try:
         for arguments in (
             ("diff", "--name-only", "HEAD", "--", *CODEOWNERS_PATHS),
@@ -622,7 +586,16 @@ def check_build_root(
             raise _package_lock_error("uncommitted")
         base = git(root, "rev-parse", "HEAD^1").decode().strip()
         trusted = frozenset(read_ownership(root, revision=base).owners_for("syncs.yml"))
-        compare_ownership(root, base, "HEAD", trusted)
+        _, head = compare_ownership(root, base, "HEAD", trusted)
+        # The build copies the folder on disk, which HEAD may not hold.
+        head.require_data_owners(
+            trusted,
+            tuple(
+                each
+                for each in WHEN_PRESENT
+                if os.path.lexists(root / each.removesuffix("/"))
+            ),
+        )
         if any(sync.owner.lower() not in trusted for sync in syncs):
             raise refuse(
                 codes.SYNC_REVIEW_REQUIRED,
