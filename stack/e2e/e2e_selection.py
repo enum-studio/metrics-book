@@ -184,8 +184,8 @@ GROUP_SECONDS = {
     # Planned, not measured: one stack that runs no chain, and six runs of
     # mb apps try --queued.
     "test_app_press": 500,
-    # Planned, not measured: one stack that runs no chain, and its api, anfra and
-    # jobs started a second time.
+    # Observed: 558 s on the test VM beside another run, 25 December 2026. One stack
+    # that runs no chain, and its api, anfra and jobs started a second time.
     "test_demo_with_app": 600,
     # Planned, not measured: one stack that runs one small chain, a second mb dev
     # up and eight shots of one app.
