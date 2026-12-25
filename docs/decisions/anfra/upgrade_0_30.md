@@ -6,7 +6,7 @@ One changes how anfra runs here, and the core puts it back:
 
 | Release | Change | What the core does |
 | --- | --- | --- |
-| 0.29.0 | anfra no longer starts anfra-node with one worker. anfra-node's own default counts: half the container's cores | Sets `ANFRA_NODE_ENV_ANFRA_WORKERS=1` wherever it starts anfra |
+| 0.29.0 | anfra no longer starts anfra-node with one worker. anfra-node's own default counts: half of the cores the container may use | Sets `ANFRA_NODE_ENV_ANFRA_WORKERS=1` wherever it starts anfra |
 | 0.29.0 | anfra can record traces, and `core.status` says where they go | Nothing: it is off, and the parser drops the new key |
 | 0.29.0 | `core.search` is refused under `--restrict-to` | Nothing: the core never passes that flag |
 | 0.30.0 | How long an idle data source stays open is a setting | Nothing yet (see below) |
@@ -163,10 +163,10 @@ measurements.
 | `project_images_security_test.py`: the running image has one worker and sends no trace | 28 passed | 492 s |
 | Compose, anfra render and image pin security tests | 284 passed | 49 s |
 | anfra serving and served tables security tests | 126 passed | 963 s |
-| Eval image and grader security tests | 97 of 109 passed, none failed. 11 cases of `test_models_cannot_hide_from_sqlfluff` and `test_grading_restores_seed_attributes`, which start no anfra, were cut off by the time limit | about 45 min |
+| Eval image and grader security tests | 97 of 108 passed, none failed. 11 cases of `test_models_cannot_hide_from_sqlfluff` and `test_grading_restores_seed_attributes`, which start no anfra, were cut off by the time limit | about 45 min |
 | Semantic rules against the image, among them the shared lists of holistics/anfra#267, and lineage | 17 passed | 245 s |
 | API: `src/semantic` and 6 engine, masking and health files | 2,070 passed. `plan-parser-memory_security_test.ts` failed once on a loaded host: it passed three times alone on this branch and once on `main`, reads the api's own memory and starts no anfra | 423 s |
 | API: 49 more files that ask anfra: queries, pages, exports, alerts, rows, masking, MCP | 48 files, 2,031 tests passed. `connection-recovery.test.ts` failed on `main` the same way. The test was out of date, and #1232 corrects it | 887 s |
 | Web: `src/reports` | 124 passed. "retries a real query limit once" failed on `main` the same way, and #1232 corrects the test | 626 s |
-| CLI: anfra check, secrets, shipped files, sizing, help, agent files | 1,575 passed. Two of the 4 failures were this change's and are fixed. The other two fail on `main` too | 506 s |
+| CLI: anfra check, secrets, shipped files, sizing, help, agent files | 1,575 passed. Two of the 4 failures were this change's and are fixed. The other two failed on `main` too, corrected in #1229 and #1223 | 506 s |
 | `MB_RECORD_WARNING_DECISIONS=1`: 11,411 warning decisions compiled again on 0.30.0 | 2 passed: every decision agrees with the compile, and both digests are 0.28.0's | 831 s |
