@@ -7,7 +7,6 @@ import os
 import subprocess
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -187,34 +186,8 @@ def require_every_part(
     )
 
 
-APPROVED_COUNT_BREAKDOWNS = frozenset(
-    (
-        "ecommerce_customers",
-        "number_of_returning_customers",
-        f"fct_ecommerce_high_level__customer_lifetimes.{field}",
-        "breakdown",
-    )
-    for field in (
-        "acquisition_channel",
-        "customer_first_order_date",
-        "customer_id",
-        "days_to_second_order",
-        "first_order_main_product_category",
-        "gross_profit_within_365_days_excl_vat_eur",
-        "has_finished_365_days",
-        "has_finished_90_days",
-        "lifecycle_stage",
-        "net_sales_within_365_days_excl_vat_eur",
-        "net_sales_within_90_days_excl_vat_eur",
-        "number_of_orders_within_365_days",
-        "number_of_orders_within_90_days",
-        "rfm_segment",
-    )
-)
-
-
-# A warned field whose numbers moved is accepted only for these reasons.
-ACCEPTED_MOVED_REASONS = frozenset(("empty_count", "scope_context"))
+# A warned field whose numbers moved is accepted only for this reason.
+ACCEPTED_MOVED_REASONS = frozenset(("scope_context",))
 
 
 def unexplained_observation(row: list[Any], coarse: bool) -> bool:
@@ -227,30 +200,10 @@ def unexplained_observation(row: list[Any], coarse: bool) -> bool:
     ) or reason == "unexplained"
 
 
-def approved_empty_count(
-    pair: tuple[str, str, str, str], total: list[Any], rows: list[list[Any]]
-) -> bool:
-    # The accepted engine change makes these formerly null counts zero. A
-    # repeated zero on an empty population need not equal the ungrouped total.
-    return (
-        pair in APPROVED_COUNT_BREAKDOWNS
-        and (total[0] is None or Decimal(str(total[0])) != 0)
-        and bool(rows)
-        and all(row[1] is not None and Decimal(str(row[1])) == 0 for row in rows)
-    )
-
-
-def require_approved_warning_delta(rows: list[list[str]]) -> None:
-    pairs = {tuple(row) for row in rows}
-    assert len(rows) == len(pairs) == 7948
-    assert pairs >= APPROVED_COUNT_BREAKDOWNS
+def require_approved_warned_pairs(rows: list[list[str]]) -> None:
+    assert len(rows) == len({tuple(row) for row in rows}) == 8273
     assert warned_pairs_digest(rows) == (
-        "1b4c661d6eef11628988640310d4b507b831b7e39042326d8b4219b23b026349"
-    )
-    previous = [row for row in rows if tuple(row) not in APPROVED_COUNT_BREAKDOWNS]
-    assert len(previous) == 7934
-    assert warned_pairs_digest(previous) == (
-        "4569f0851b80b21d6ba514e3ec474198ddc8dfe97a2f37cb21772c9a48e7b68d"
+        "02a1be07bef14f5645f0e13bb27e8f430db7cb2acaee078af6ecf99e2b989641"
     )
 
 
