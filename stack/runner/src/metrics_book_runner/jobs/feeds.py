@@ -113,7 +113,15 @@ class Run:
 
     def miss(self, app: str) -> None:
         """After the steps of its feeds, one for the app as for a pipeline whose load
-        failed: the Pipelines screen reads how an app stands from it."""
+        failed: the Pipelines screen reads how an app stands from it. A load that
+        failed has left that step itself."""
+        last = self.context.connection.execute(
+            "select status from run_step where run_id = %s and name = %s "
+            "and kind = 'dlt_pipeline' order by id desc limit 1",
+            (self.context.run_id, app),
+        ).fetchone()
+        if last == ("failed",):
+            return
         self.record(
             app,
             datetime.now(UTC),

@@ -42,7 +42,7 @@ const RUNS = `select id,job,status,started_at,finished_at,
   case when status='failed' then (
     select name from run_step where run_id=r.id and run_step.status='failed'
       and name not like 'source_proof:%' and name <> 'lake_raw_copy'
-      and split_part(name,'.',1) <> 'feed_tables'
+      and split_part(name,'.',1) <> 'feed tables'
     order by kind in ('dbt_build','dlt_pipeline'),started_at,id limit 1
   ) end as step
 from (

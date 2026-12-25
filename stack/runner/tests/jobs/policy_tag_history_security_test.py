@@ -68,7 +68,12 @@ class History:
         return context.run_id
 
     def end(
-        self, error: str, commit: str, loaded: str = "", *, went_on: str = ""
+        self,
+        error: str,
+        commit: str,
+        loaded: str = "",
+        *,
+        went_on: tuple[str, str] | None = None,
     ) -> None:
         """A chain that left no build step. It went on after the one that failed."""
         run = self.start(commit)
@@ -78,10 +83,10 @@ class History:
                 "update run_step set status = %s where run_id = %s", (loaded, run)
             )
         if went_on:
-            self.step(went_on, "ops")
+            self.step(*went_on)
             self.context.connection.execute(
                 "update run_step set status = 'failed' where run_id = %s and name = %s",
-                (run, went_on),
+                (run, went_on[0]),
             )
         records.finish_run(
             self.context.connection, run, "failed", error, release_locks=False
@@ -364,7 +369,11 @@ def test_a_build_without_a_record_counts_for_a_table_it_may_have_left(
     assert unknown(history.found(), STAGING)
     # So had one whose raw lake was not copied, or with no table for a feed: the build
     # goes on after that.
-    for went_on in ("lake_raw_copy", "feed_tables", "feed_tables.purchasing"):
+    for went_on in (
+        ("lake_raw_copy", "dbt_build"),
+        ("feed tables", "dlt_pipeline"),
+        ("feed tables.purchasing", "ops"),
+    ):
         history.build(kept=())
         history.end("cannot save the step", other, loaded="passed", went_on=went_on)
         assert unknown(history.found(), STAGING), went_on

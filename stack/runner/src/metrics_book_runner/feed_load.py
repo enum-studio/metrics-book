@@ -35,7 +35,11 @@ from metrics_book_runner.feed_read import (
     kept_rows,
 )
 from metrics_book_runner.refusals import refusal_in
-from metrics_book_runner.warehouses import Warehouse, load_warehouse
+from metrics_book_runner.warehouses import (
+    Warehouse,
+    WarehouseRefusal,
+    load_warehouse,
+)
 
 INPUT: Final = "feeds.json"
 STATE_KEY: Final = "feed"
@@ -201,22 +205,26 @@ def one_source(app: str, resources: Sequence[DltResource]) -> DltSource:
     return dlt.source(lambda: resources, name=app)()
 
 
-def make_tables(root: Path, apps: Collection[str]) -> dict[str, str]:
+def make_tables(root: Path, apps: Collection[str]) -> dict[str, object]:
     """Every declared feed's table where it is missing, or misses a column. A table
     with rows keeps them, and one whose type changed is left for the feeds job to
     refuse: the rows it holds still fit the models.
 
-    Answers the apps where that failed, with why. One stops no other."""
+    Answers the apps where that failed, with why, and what the warehouse refused.
+    One stops no other."""
     warehouse = load_warehouse(load_project(root).stack.warehouse)
     failed: dict[str, str] = {}
+    refused: list[str] = []
     for app in apps_with_feeds(root):
         if app.name not in apps:
             continue
         try:
             make_app_tables(warehouse, app)
+        except WarehouseRefusal as error:
+            refused.append(str(error))
         except Exception as error:
             failed[app.name] = failure_said(error, "feeds.tables_failed")
-    return failed
+    return {"failed": failed, "refused": refused}
 
 
 def make_app_tables(warehouse: Warehouse, app: AppFile) -> None:
@@ -284,7 +292,7 @@ def child(
     try:
         with silenced():
             if feeds_input is None:
-                result.write_text(json.dumps({"failed": make_tables(root, apps)}))
+                result.write_text(json.dumps(make_tables(root, apps)))
             else:
                 result.write_text(json.dumps(load_feeds(root, feeds_input)))
     except Exception as error:

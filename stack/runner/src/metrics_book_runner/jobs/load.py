@@ -243,7 +243,7 @@ def load_packages(
         if definitions:
             packages.append("records")
         fed = [app.name for app in apps_with_feeds(root)] if feeds else []
-        context.warehouse.prepare_load([f"raw_{name}" for name in packages])
+        context.warehouse.prepare_load([f"raw_{name}" for name in (*packages, *fed)])
         for package in packages:
             result = work / f"{package}.json"
             source_path = f"pipelines/{package}/__init__.py"
@@ -391,24 +391,10 @@ def ensure_feed_tables(
     """A table for every declared feed, empty until the feeds job loads it, so a
     model on a feed builds before the app has answered once. Asks no app anything.
 
-    What goes wrong with one app's tables stops neither the next app nor the run: the
-    tables it had are still there, and the build says so where one it reads is not."""
-    # Imported here, as in main(): it imports this module.
-    from metrics_book_runner.feed_load import failure_said
-
-    ready = []
-    for app in apps:
-        started, tick = datetime.now(UTC), time.monotonic()
-        try:
-            # Each app's place alone: a dataset of another project's refuses this one.
-            context.warehouse.prepare_load([f"raw_{app}"])
-        except Exception as error:
-            said = failure_said(error, "feeds.tables_failed")
-            feed_tables_failed(context, app, started, tick, said)
-        else:
-            ready.append(app)
-    if not ready:
-        return
+    What goes wrong while they are made stops neither the next app nor the run: the
+    tables that were there still are, and the build says so where one it reads is not.
+    What the warehouse refuses stops the run, for a build could then read tables that
+    are not this app's."""
     context.warehouse.refuse_unsafe_build_file()
     started, tick = datetime.now(UTC), time.monotonic()
     try:
@@ -416,16 +402,19 @@ def ensure_feed_tables(
             context,
             FEED_TABLES_STEP,
             folder,
-            ["--feed-tables", *ready],
+            ["--feed-tables", *apps],
             floor=floor,
             ceiling=scratch_ceiling(folder[1], floor, pinned),
         )
-    except StepFailed as error:
+    except (StepFailed, StepRefusal, TimeoutError) as error:
         # Its own step says how it ended.
-        failed = dict.fromkeys(ready, f"feeds.tables_failed: {error}")
+        failed = dict.fromkeys(apps, f"feeds.tables_failed: {type(error).__name__}")
     else:
-        failed = fields(read_json(result), {"failed": dict})["failed"]
-    for app in ready:
+        made = fields(read_json(result), {"failed": dict, "refused": list})
+        if made["refused"]:
+            raise PipelineError(str(made["refused"][0]))
+        failed = made["failed"]
+    for app in apps:
         if app in failed:
             feed_tables_failed(context, app, started, tick, str(failed[app]))
 
@@ -565,8 +554,8 @@ def read_record_versions(
     )
 
 
-# The load step that makes the feeds' tables. No pipeline or app is named so.
-FEED_TABLES_STEP = "feed_tables"
+# The load step that makes the feeds' tables. No pipeline or app can have its name.
+FEED_TABLES_STEP = "feed tables"
 # How long rows already read may take to load, while no build can start.
 FEED_LOAD_SECONDS = 1800
 VERSIONS_DETAIL = "record_versions"

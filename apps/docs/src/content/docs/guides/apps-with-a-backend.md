@@ -342,7 +342,7 @@ Take the change number from one counter row, in the transaction that changes the
 
 A wrong value, a redirect or an app that does not answer fails that feed. Its last good table stays, the chain builds from it on time, and the run names the feed, the rule and the column, never the value. The job calls only an https address on the internet, so it skips an app on your own machine.
 
-A model reads the table as a dbt source, `raw_purchasing.orders`. The table is there, empty, before the first load. If the warehouse cannot make it, the chain says so in its run and goes on.
+A model reads the table as a dbt source, `raw_purchasing.orders`. The table is there, empty, before the first load. If the warehouse cannot make it, the chain says so in its run and goes on. If `raw_purchasing` belongs to another project, the chain stops before it builds anything from it.
 
 ### Make metrics of a feed
 

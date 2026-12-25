@@ -682,7 +682,7 @@ with model as (
                                           and s.status = 'failed'
                                           and s.name <> 'lake_raw_copy'
                                           and split_part(s.name, '.', 1)
-                                            <> 'feed_tables')))))
+                                            <> 'feed tables')))))
 ), built as (
   select model.id as model, model."table", model.mart, model.never, model.named,
          a.run_id, a.git_sha,
