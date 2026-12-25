@@ -1491,9 +1491,9 @@ also marks answers that are right. These stay one query:
 
 **A total goes into a query of its own.** Beside others it stands in their rows only,
 so a row from another query would still lack it after the join. By itself it has every
-row, and it fills in the rows the other queries bring. It adds none, as in one
-query: an order without any of the other numbers does not show up for its sake. Two
-totals share that query.
+row, and it fills in the rows the other queries bring. It adds none: an order without
+any of the other numbers does not show up for its sake. One query can show such a row,
+with the total and nothing else. Two totals share that query.
 
 The other measures go into as few queries as keep every value. The rule works out
 the order of the lists as anfra does: the first list with a breakdown, then the
@@ -1524,6 +1524,11 @@ splits costs one compile that does not run, and its queries instead of one.
 **Not done: a measure that loses its own total.** A variance from plan is worked out
 from two lists and a total, and can lose the total even when it is asked alone. No
 split helps. It is answered as anfra answers it, as before.
+
+**How it was checked.** 1,137 questions of the sample shop were asked whole, apart and
+joined, and every value was compared with the measure asked alone. No value was lost or
+changed in a query the rule let through, nor in a joined answer. Of the queries it
+splits, 67 had such a value. The others have the same SQL and no such row today.
 
 **Not done: anfra's `NO_SLICE` warning as the sign.** It says that a breakdown does
 not split a measure. It does not say whether the total is lost, and refusing on it

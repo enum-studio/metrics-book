@@ -1576,19 +1576,21 @@ it(`identifies ignored filters and breakdowns with real metric scopes ${rotation
     expect(empty.warnings).toEqual([]);
     const nulls = await completedQuery(queries, {
       dataset: "ecommerce_customers",
-      aql: "explore { dimensions { fct_ecommerce_high_level__customer_lifetimes.customer_id } measures { number_of_ordering_customers, number_of_new_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }",
+      aql: "explore { dimensions { fct_orders_base__orders.order_id } measures { number_of_ordering_customers, repeat_purchase_rate_within_90_days } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }",
     });
     expect(nulls.result.records.length).toBeGreaterThan(0);
-    const newCustomers = nulls.result.fields.indexOf("number_of_new_customers");
-    expect(
-      nulls.result.records.every((row) => row[newCustomers] === null),
-    ).toBe(true);
+    const repeatRate = nulls.result.fields.indexOf(
+      "repeat_purchase_rate_within_90_days",
+    );
+    expect(nulls.result.records.every((row) => row[repeatRate] === null)).toBe(
+      true,
+    );
     expect(
       nulls.warnings.some(
         (warning) =>
           warning.code === "breakdown_not_applied" &&
           "metric" in warning &&
-          warning.metric === "number_of_new_customers",
+          warning.metric === "repeat_purchase_rate_within_90_days",
       ),
     ).toBe(false);
     const varies = await completedQuery(queries, {
