@@ -11,7 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { api, ApiError } from "../api/client";
 import { viewingQuery } from "../shell/viewing";
 import {
@@ -1281,6 +1281,14 @@ it("shows key ages, rotation deadlines and generation commands", async () => {
 });
 
 it("shows a suspended person as suspended and unsuspends them only when asked", async () => {
+  // A sign-in this year is shown without its year, so the year is fixed.
+  vi.useFakeTimers({
+    toFake: ["Date"],
+    now: Date.parse("2026-11-20T12:00:00Z"),
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const suspended = person("sus@example.com", {
     id: "sus",
     suspended: true,

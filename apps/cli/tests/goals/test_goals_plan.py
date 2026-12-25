@@ -205,14 +205,15 @@ def test_a_goal_needs_its_own_direction(goal_project: Path, direction: str) -> N
     load_goal_plan(goal_project, 2026)
 
 
-def test_the_template_plan_passes(tmp_path: Path) -> None:
+@pytest.mark.parametrize("year", [2026, 2027])
+def test_the_template_plan_passes(tmp_path: Path, year: int) -> None:
     root = project(tmp_path / "ecommerce", template="ecommerce")
-    plan = load_goal_plan(root, 2026)
+    plan = load_goal_plan(root, year)
     assert plan.tree.metric == "total_expected_contribution_profit_excl_vat"
     assert plan.tree.target.kind == "budget"
     assert plan.tree.target.value is None
     assert len(plan.guardrails) == 3
-    team_plan = load_goal_plan(root, 2026, team="marketing")
+    team_plan = load_goal_plan(root, year, team="marketing")
     assert team_plan.team == "marketing"
     assert team_plan.root == "total_marketing_spend_excl_vat"
     assert [node.metric for node in team_plan.tree.children] == [
@@ -230,8 +231,13 @@ def test_the_registered_semantic_check_reads_an_installed_plan(
 
 def test_the_template_owns_and_removes_its_goal_plan(tmp_path: Path) -> None:
     root = project(tmp_path / "ecommerce", template="ecommerce")
-    assert "goals/2026.yml" in read_lock(root)["ecommerce"].files
-    assert "goals/2026/marketing.yml" in read_lock(root)["ecommerce"].files
+    plans = [
+        "goals/2026.yml",
+        "goals/2026/marketing.yml",
+        "goals/2027.yml",
+        "goals/2027/marketing.yml",
+    ]
+    assert set(plans) <= set(read_lock(root)["ecommerce"].files)
     assert (root / "goals/2026.yml").read_text().startswith("# template: ecommerce@1\n")
     remove_template(
         load_project(root),
@@ -240,8 +246,7 @@ def test_the_template_owns_and_removes_its_goal_plan(tmp_path: Path) -> None:
         installed_templates(),
         keep_data=True,
     )
-    assert not (root / "goals/2026.yml").exists()
-    assert not (root / "goals/2026/marketing.yml").exists()
+    assert not any((root / plan).exists() for plan in plans)
     assert load_goal_plans(root) == ()
     assert load_project(root).root == root
 
