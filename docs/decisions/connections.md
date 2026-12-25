@@ -3,15 +3,20 @@
 An action should be able to use an ordinary API: send once, send and check the
 job later, or fetch a file for a row.
 
-**Built:** credentials and signing in for a token (below), `GET`, `DELETE` and
-`{entity_key}` in a path, what an action does, handlers with several connections, and
-results, through the API, the sender and `mb` (below), and the screens that start an
-action from nothing and show its result, a handler that waits (`again`, "Waiting" below), and one that a person continues (`resume`,
-"Continuing" below).
-**Not built:** files and saved records. Each key and handler call of the specs that is not built says "not
-built yet" with what to use today, so nobody takes it for a typing mistake
-(`metrics_book.project.not_built`, `handlers/child.py`). Without a handler an action sends one fixed JSON body, and gets back
-whether it was accepted and the one table its `result` declares.
+**Built:** credentials and signing in for a token (below), `GET`, `DELETE` and `{entity_key}` in
+a path, what an action does, handlers with several connections, and results, through the API,
+the sender and `mb` (below). The screens start an action from nothing and show its result. A handler can
+wait (`again`, "Waiting" below), and a person can continue one that stopped (`resume`, "Continuing"
+below). Running totals, an action's own policy and a question before the send leaves are built
+too, and an assistant may look, or ask for a change that its person presses
+([access](access.md)).
+**Not built:** a file as a result and passing one on to the next call, saved records, several rows
+at once (`rows: 50`), a sign-in script (`auth.script`), a client certificate, and a refresh token that
+changes at each use. An assistant cannot make a change by itself (`run`). A field has no `current`:
+that was dropped. `mb check` and a handler's error say "not built yet" of a key or a call of the specs
+that is not built, with what to use today, so nobody takes it for a typing mistake
+(`metrics_book.project.not_built`, `handlers/child.py`). Without a handler an action sends one fixed JSON
+body, and gets back whether it was accepted and the one table its `result` declares.
 
 **The connection says what may be called. A handler says how.** A handler is a
 short Python file, written for the action by whoever builds it. It chooses the

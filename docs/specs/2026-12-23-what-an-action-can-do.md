@@ -22,22 +22,33 @@ It widens D5 and D6 of [Apps and their contracts](2026-12-23-apps-and-their-cont
 [Calling outside APIs from an action](../decisions/connections.md). [The overview](2026-12-23-apps-actions-parts-overview.md) says what must stay true and in which order
 this is built.
 
-Status: written for the maintainer's review. Nothing here is built, apart from what the text
-calls built. Of A1 and A2 the action file, handlers with several connections, the checks,
-the catalog, the sender and the api's half are built, so every kind of action and every
-handler runs, over the API and `mb`
-([Calling outside APIs from an action](../decisions/connections.md)). The screens that start
-a create or a read and show what came back are built. Of A3 `row`, `list`, `options_from` on a
-`choice` or a `list` and `steps` are built; `current` is not. A key of this spec that is not built is refused as "not built yet",
-with what to use today. What was sent has a list, each
-person's own and everyone's for an administrator, on the page Sent, over the API and in
-`mb actions sent`. Of A5, `decide_on`, `policy`,
-`submit`, the release before sending, the decision log turned off, numbers as assigned
-values, `totals` for each unit, `roles: everyone`, `mb access policies new`, `mb actions can`, units and the filter
-shown (R6), with what is left of a total, over the API, `mb actions show` and in the row drawer are built; in an assistant's
-tool it is not. `mb actions can` asks `run`, `within` and `submit`, and says
-in its answer that it does not ask who may query the dataset or see the row. It never prints
-a limit.
+Status: written for the maintainer's review, and most of it is built. This is what stands on 25
+December 2026.
+
+- **A1 and A2, built:** the action file, every `does`, `from_row`, `within`, results with tables,
+  and handlers with several connections, over the API and `mb`
+  ([Calling outside APIs from an action](../decisions/connections.md)). So are the sign-ins S1
+  calls built.
+- **A3, built:** `row`, `list` and `options_from` on a `choice` or a `list`, `steps`, the screens that
+  start a create or a read and show what came back, and the page Sent. It lists each person's
+  own sends, and everyone's for an administrator, also over the API and in `mb actions sent`.
+- **A5, built:** `decide_on`, `policy`, `submit`, the release before sending, Cerbos's decision log
+  turned off, numbers as assigned values, units, `totals`, `roles: everyone`,
+  `mb access policies new` and `mb actions can`. `mb actions can` asks `run`, `within` and
+  `submit`, says that it does not ask who may query the dataset or see the row, and never
+  prints a limit. The filter (R6), with what is left of a total, is shown over the API, in
+  `mb actions show`, in the row drawer and in Access.
+- **An assistant has its tools.** An action with `assistants: look` or `ask` is one, and a change
+  waits for the person's press ([What an assistant may
+  do](2026-12-23-what-an-assistant-may-do.md)). The tool does not state the person's limit before
+  they try.
+
+**Not built:** several rows at once (`rows: 50`), a sign-in script (`auth.script`), a client
+certificate (`auth.client_certificate`), passing a file on from one call to the next, a refresh
+token that changes at each use, the `check:` of a connection, `mb connections add`, `check` and
+`authorize`, passing a prepared action on to a colleague, and `actions.unlimited`. A field's own
+`current` was dropped, as C1 says. `mb check` refuses a key that is not built as "not built yet",
+with what to use today.
 
 ## What is fixed, and what is the maker's
 
@@ -243,7 +254,7 @@ tests. A person merges it.
 | Only my own | a policy: `R.attr.row.owner_email == P.attr.email` |
 | Only in this state, or up to this amount | a policy, as in R2 |
 | Only so much in a day | `totals:` and a policy, as in R6 |
-| Only people, or never from an assistant | a policy on `principal_kind` or `asked_via`, which stays `assistant` when the person presses for one. `cli` may be a person or their agent, so it proves neither. Not yet for assistants: no action comes through their door, and `mb check` warns (`actions.assistant_door`) |
+| Only people, or never from an assistant | a policy on `principal_kind` or `asked_via`, which stays `assistant` when the person presses for one. `cli` may be a person or their agent, so it proves neither |
 | Somebody else must approve | an app; or a record that says "asked", and an action on it whose policy refuses the one who asked |
 | Most people should not see that it exists | `roles:`; an app's permission with `sensitive: true` |
 
@@ -265,7 +276,7 @@ wrong?
 | on what | orders in Denmark that are open | the row rules of the `entity`, and the policy |
 | how much at once | up to 1,000 | the policy |
 | how much in all | up to 5,000 a day | `totals:` and the policy, below |
-| through which door | an assistant only up to 200 (not yet: no action comes through the assistant's door) | the policy, on `asked_via` |
+| through which door | an assistant only up to 200 | the policy, on `asked_via` |
 | and beyond it | a sentence that says why, or a colleague who may | the rule's `output`, and "pass it on" below |
 
 **One source for seeing and doing.** A person's markets are assigned once. The same value
@@ -310,7 +321,8 @@ admin rights. `GET /api/v1/actions/{name}` gives what it says, for a row too wit
 - the screen says "Up to 1,000 in Denmark" beside the field, before anything is typed, and the
   field stops there;
 - a list draws the button only on the rows where this person may press it;
-- the tool an assistant gets states the same limit, so it does not try what will be refused;
+- the tool an assistant gets states the same limit, so it does not try what will be refused (not
+  built);
 - `mb actions show refund` prints it for whoever is signed in. `mb actions can` does not: it
   runs tests in Cerbos from the project's files, and a test needs values, so it says yes or no.
 

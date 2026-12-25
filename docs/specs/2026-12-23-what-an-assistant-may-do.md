@@ -8,6 +8,12 @@ the person, and may have less.**
 It belongs to [apps and their contracts](2026-12-23-apps-and-their-contracts.md) and [what an
 action can do](2026-12-23-what-an-action-can-do.md), and replaces D14 of the first.
 
+Status, 25 December 2026: M1, M2 and M3 are built, so an assistant can look, and ask for a change
+that its person then presses. **Not built:** M4, which is `run`, a change without a press:
+`mb check` refuses the word (`assistants.run_not_allowed`). Nor are `press: sign_in`, a pause of
+one client or of all assistants, and what `mb verify` was to say of assistants. An app or a
+connection can be paused, and that stops its tools.
+
 ## The rule
 
 What an assistant may do is the overlap of four answers. Each can only take away.
@@ -235,10 +241,10 @@ account runs what its roles allow, as today.
 
 It needs actions with a kind (A2), fine rights (A5) and apps with operations (7), so it comes
 in round 2, before the branch lands. Each step gets a security review.
-**M1 is built** (`docs/decisions/access.md`, "A person's assistant is asked about twice"), and
-so is **M2** (the same file, "What a person lets their assistant do hangs on their consent" and
-"An assistant's tool is a press or a read") and **M3** (there, "An assistant asks, and the person
-presses", which says what became of the elicitation). M4 is not.
+The decisions of the built steps are in `docs/decisions/access.md`: **M1** in "A person's
+assistant is asked about twice", **M2** in "What a person lets their assistant do hangs on their
+consent" and "An assistant's tool is a press or a read", and **M3** in "An assistant asks, and the
+person presses", which says what became of the elicitation. M4 is not built.
 A rule of the ceiling reads the thing's own `kind` and `name`, and the action a question is for
 as `action`, `""` where there is none.
 

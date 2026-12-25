@@ -6,6 +6,14 @@ each door, and nothing else. This page says how. It belongs to [what an action c
 do](2026-12-23-what-an-action-can-do.md), [apps](2026-12-23-apps-and-their-contracts.md) and
 [what an assistant may do](2026-12-23-what-an-assistant-may-do.md).
 
+Status, 25 December 2026. **Built:** T1, and of T2 `who`, `via`, `outcome`, `missing` and `so_far`,
+the decision as one function that the route and the check both ask, and cases made from the
+tests that end `done` ([Calling outside APIs from an action](../decisions/connections.md)). `via`
+takes `browser`, `mb` and `app`. **Not built:** the tests as plain sentences; T3, so
+`scenarios.nothing_notices` and what changed for people since the base branch; T4, so
+`mb actions try` and `tests/apps/`; and T5, so `via: assistant`. `mb apps try` and
+`mb assistants try` exist, and compare nothing with what a test expects.
+
 ## What is missing today
 
 - **The tests of access hold a copy.** A Cerbos test names an action and types its roles

@@ -16,6 +16,11 @@ Five specs belong together and land on one branch:
 This page is the one to read first. It says what Metrics Book is for, what in these specs
 could hurt that in two years, the rules that prevent it, and the order to build in.
 
+Status, 25 December 2026: of round 1, A1 to A3, A5, P1, B1 to B3, 8 and T1 are built, and most
+of T2. Of round 2, 7, 8b, 9, 10, P2 to P4 and M1 to M3 are built. Not built: A4, which is a sign-in
+script of the project's own and passing a file on; T3; and all of round 3. Each spec says in its
+own status what a built step still lacks.
+
 ## What Metrics Book is for
 
 First, governed numbers from one semantic layer, for people and for agents. Second, acting on

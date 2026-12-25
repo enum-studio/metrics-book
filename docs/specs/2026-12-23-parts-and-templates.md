@@ -17,7 +17,8 @@ this is built.
 
 Status: written for the maintainer's review, and changed after a general and a security
 review. P1, P2, P3 and P4 are built on `feature/apps`. D4 holds the measurements of a
-project's own drawing, and D8 says what `mb shell preview` tests and what it cannot.
+project's own drawing, and D8 says what `mb shell preview` tests and what it cannot. Not
+built: `template:` for the marks in a block, and an own frontend that can write.
 
 ## The design on one page
 

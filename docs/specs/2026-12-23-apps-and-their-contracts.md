@@ -17,21 +17,26 @@ template](2026-12-23-parts-and-templates.md). Both land on the same branch.
 [The overview](2026-12-23-apps-actions-parts-overview.md) says what must stay true and in which order
 this is built.
 
-Status: written for the maintainer's review, and changed after a general and a
-security review of the design. Built so far: the project side of step B1,
-which is the file, its checks, policies and catalog, and `mb apps list` and `show`
-([decisions](../decisions/apps.md)); pausing an app or a connection (D2) in the api, `mb`, Access, the
-sender and the feeds job; and of B2 the token, the frame and the bridge with
-`can`, `title`, `path`, `unsaved`, `notice`, `open` for pages, `records` and `token`. An app
-opens in the web app. Of B2 also `/brand/app.css` (D13), whose names `packages/kit/promise.yml`
-lists, and the table of visits (D3). Of B3:
-`@metrics-book/app`, the starter with a server and no database, `mb apps new` and `verify`,
-`mb dev up --app`, and the reads (D7, and asking for a person in D18). Step 9: the feeds job (D8), the
-package's `feed`, the starter's feed and `mb apps feed`. Step 10: the routes for work and
-people (D9, D10), the messages, the web app's list and counts, and the package's `work`.
-`mb apps try` is built (D15), and `mb apps preview` (D13): in the themes the project offers,
-with a browser on the developer's machine. Also of B3 the SDK's session, for an app that draws its
-pages on its server or has a session of its own (D3).
+Status: written for the maintainer's review, and changed after a general and a security review
+of the design. The [decisions](../decisions/apps.md) say how the built parts were settled. This is
+what stands on 25 December 2026.
+
+- **B1, built:** the file, its checks, policies and catalog, `mb apps list` and `show`, the
+  permissions in Access, and pausing an app or a connection (D2) in the api, `mb`, Access, the sender
+  and the feeds job.
+- **B2, built:** the token, the frame and the bridge, `/brand/app.css` (D13), whose names
+  `packages/kit/promise.yml` lists, and the table of visits (D3).
+- **B3, built:** `@metrics-book/app`, also for an app that draws its pages on its server or has a
+  session of its own (D3), the starter, `mb dev up --app`, and `mb apps new`, `verify`, `try` (D15) and
+  `preview` (D13), which takes pictures in the themes the project offers, with a browser on the
+  developer's machine.
+- **Steps 7 to 11, built:** operations and `mb.action`; reads (D7), and asking for a person (D18);
+  live columns, figures and views on a page (D17); feeds (D8) with `mb apps feed`; work and people
+  (D9, D10) with the messages, the list and the counts; and an app's tools for an assistant (D14).
+
+**Not built:** saved records and files as a result (A2), what [the actions
+spec](2026-12-23-what-an-action-can-do.md) lists as not built, a feed page by page and the test
+vectors in `mb apps try`, a second signing key, and step 12.
 
 ## The design on one page
 
