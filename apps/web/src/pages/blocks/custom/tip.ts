@@ -1,4 +1,5 @@
 import { record } from "../../../reports/calls";
+import { spelled } from "../../../reports/unseen";
 
 /**
  * A hover box a drawing asks the page to show (`mb.tip`). The words are the
@@ -17,9 +18,15 @@ export type TipShown = {
 
 /**
  * Shows a drawing's hover box, or closes it (null). `inside` says whether the
- * reader is in the drawing now. False where it may not show.
+ * reader is in the drawing now. `pointing`: their mouse is over it, so the box
+ * lets the pointer through; any other box takes the tap that lands on it. False
+ * where it may not show.
  */
-export type ShowTip = (tip: TipShown | null, inside: () => boolean) => boolean;
+export type ShowTip = (
+  tip: TipShown | null,
+  inside: () => boolean,
+  pointing?: boolean,
+) => boolean;
 
 export const TIP_TITLE_MOST = 120;
 export const TIP_ROWS_MOST = 10;
@@ -27,10 +34,17 @@ export const TIP_NAME_MOST = 120;
 export const TIP_VALUE_MOST = 60;
 /** How many boxes a drawing may ask for in a second: one a frame of the screen. */
 export const TIPS_A_SECOND = 70;
+/**
+ * After Escape a drawing shows no new box for this long. On the page the key is
+ * taken for the box, so a script that put one back at once would keep every later
+ * Escape from the dialog around the drawing.
+ */
+export const TIP_QUIET_MS = 1000;
 
-// A line break, a control character, or one that turns the reading direction.
-const UNSEEN = /[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u;
-// A tag or an address. Neither would work, and a reader would see its source.
+// Something a reader sees. The empty braille pattern counts as a symbol.
+const SEEN = /(?!\u2800)[\p{L}\p{N}\p{P}\p{S}]/u;
+// A tag, or an address that starts with a scheme or www. Neither would work, and
+// a reader would see its source. A bare "example.com" is not told from a name.
 const MARKUP = /<[/!]?[a-z][^<>]*>|:\/\/|\bwww\./iu;
 const TOKEN = /^(?:(--mb-[a-z0-9-]{1,60})|var\((--mb-[a-z0-9-]{1,60})\))$/u;
 const COLOR =
@@ -61,7 +75,8 @@ export function tipOf(request: Record<string, unknown>): TipShown | string {
   const text = (value: unknown, most: number): value is string =>
     typeof value === "string" &&
     value.length <= most &&
-    !UNSEEN.test(value) &&
+    // No line break, and no mark that draws nothing or turns the direction.
+    spelled(value) === value &&
     !MARKUP.test(value);
   if (!text(title, TIP_TITLE_MOST))
     return `A tip's title is plain text on one line, at most ${String(TIP_TITLE_MOST)} characters`;
@@ -73,16 +88,18 @@ export function tipOf(request: Record<string, unknown>): TipShown | string {
     const { name, value = "", color } = row;
     if (!text(name, TIP_NAME_MOST) || !text(value, TIP_VALUE_MOST))
       return `A tip's row is plain text on one line: a name of at most ${String(TIP_NAME_MOST)} characters and a value of at most ${String(TIP_VALUE_MOST)}`;
+    if (!SEEN.test(name)) return "A tip's row needs a name";
     if (color === undefined || color === null) {
       shown.push({ name, value });
       continue;
     }
     const swatch = typeof color === "string" ? colorOf(color) : undefined;
     if (swatch === undefined)
-      return "A tip's color is a token of the look (--mb-...), #rrggbb or rgb(r, g, b)";
+      return "A tip's color is a token of the look (--mb-...), a hex color or an rgb color";
     shown.push({ name, value, color: swatch });
   }
-  if (title === "" && shown.length === 0) return "A tip needs a title or a row";
+  if (!SEEN.test(title) && shown.length === 0)
+    return "A tip needs a title or a row";
   return {
     title,
     rows: shown,
@@ -104,5 +121,63 @@ export function tipRate(now: () => number = () => performance.now()) {
     }
     count += 1;
     return count <= TIPS_A_SECOND;
+  };
+}
+
+/**
+ * Whether the reader is still in the drawing, for its hover box alone. A press in
+ * a drawing and the focus stand for a reader who is there (`readerIn`), and a
+ * script can take the focus again, so on their own they would let it put a box
+ * over the page's controls once the mouse is there. A mouse that moves on the page,
+ * or any press on it, puts the reader out: the box closes and none is shown until
+ * the pointer is over the drawing again, or a press or a Tab is heard. Every event
+ * told here is the browser's own.
+ */
+export function tipReader(
+  close: () => void,
+  now: () => number = () => performance.now(),
+) {
+  let out = false;
+  /** When the reader was last on the page: a press told late counts for nothing. */
+  let since = Number.NEGATIVE_INFINITY;
+  let quiet = Number.NEGATIVE_INFINITY;
+  let pointing = false;
+  return {
+    /** The pointer on the page: over the drawing's frame, on its box, or elsewhere. */
+    pointer: (
+      { type, pointerType }: Pick<PointerEvent, "type" | "pointerType">,
+      at: number,
+      place: "drawing" | "box" | "page",
+    ) => {
+      if (place === "drawing") {
+        if (pointerType === "touch") return;
+        out = false;
+        pointing = pointerType === "mouse";
+        return;
+      }
+      pointing = false;
+      // The page moved under a pointer at rest, as when Tab scrolls it.
+      if (type === "pointerover") return;
+      since = at;
+      if (out) return;
+      out = true;
+      // A tap on the box closes it once it is over (DrawingTip): closed now, the
+      // click would land on what lies under it.
+      if (place !== "box" || type !== "pointerdown") close();
+    },
+    /** A press in the drawing (its key or kind of pointer), or a Tab on either side. */
+    heard: (what: string | undefined, at: number) => {
+      if (what === "Escape") {
+        quiet = now() + TIP_QUIET_MS;
+        close();
+        return;
+      }
+      if (at < since) return;
+      out = false;
+      if (what === "mouse") pointing = true;
+      else if (what === "touch" || what === "pen") pointing = false;
+    },
+    in: () => !out && now() >= quiet,
+    pointing: () => pointing,
   };
 }

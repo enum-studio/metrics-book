@@ -68,12 +68,17 @@ mark.addEventListener("pointerleave", (event) => { if (event.pointerType === "mo
 
 The page draws the box in its own look and places it, whole in the window. Everything is
 plain text on one line: a title of at most 120 characters, at most 10 rows, a name of at
-most 120 and a value of at most 60. A tag or a web address in it is refused, and a `color`
-is a token of the look (`--mb-...`), `#rrggbb` or `rgb(r, g, b)`. Write values with
-`mb.format`, and shorten a long name yourself. It shows only while the reader's pointer or
-focus is in the drawing, and closes when they leave, scroll or press Escape. The answer is a
-promise: true when it shows, false where it may not (nobody is in the drawing, an export, a
-print, Present, a preview), and an error that says what to change in `content`. Nothing
+most 120 and a value of at most 60. Every row needs a name a reader can see. A tag, an
+invisible character and an address that starts with `www.` or a scheme such as `https://` are
+refused; an address without one, such as `example.com`, is not caught, so leave it out
+yourself. A `color` is a token of the look (`--mb-...`), `#rrggbb` or `rgb(r, g, b)`. Write
+values with `mb.format`, and shorten a long name yourself. It shows only while the reader's
+pointer or focus is in the drawing, and closes when they leave, scroll or press Escape. Once
+the mouse moves on the page outside the drawing, or the page is pressed, none shows until the
+pointer is back over the drawing, or the reader presses in it or presses Tab. After Escape
+none shows for a second. A tap on the box closes it. The answer is a promise: true when it
+shows, false where it may not (nobody is in the drawing, an export, a print, Present, a
+preview), and an error that says what to change in `content`. Nothing
 needs to wait for it. Call it as often as the pointer moves: one message a frame is sent. For the
 keyboard, call it when a mark takes the focus. A screen reader does not hear the box, so give
 each mark an `aria-label` with the same words. Take your own box out when you use it, or both

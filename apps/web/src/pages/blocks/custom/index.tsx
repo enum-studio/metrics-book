@@ -270,7 +270,7 @@ export function CustomFrame({
   // The drawing's own hover box, which the page draws (DrawingTip).
   const tips = useRef<ShowTip>(null);
   const showTip = useCallback<ShowTip>(
-    (tip, inside) => tips.current?.(tip, inside) ?? false,
+    (tip, inside, pointing) => tips.current?.(tip, inside, pointing) ?? false,
     [],
   );
   const showRows = useCallback(
@@ -512,8 +512,11 @@ export function CustomFrame({
           line.listening = false;
           // A fault after the block has drawn leaves the drawing standing,
           // unless what stands is an older answer under a newer choice.
-          if (!drawn || line.stale)
+          if (!drawn || line.stale) {
             setError(new Error("Custom block script failed"));
+            // The drawing is hidden now, and its box with it.
+            showTip(null, () => false);
+          }
         },
         onSettled(state) {
           // The window to fit opens when it first draws, as the export waits.

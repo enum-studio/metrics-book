@@ -257,11 +257,15 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   `mb.tip(null)` closes it. The page draws it over everything, so a drawing lower than the box
   does not cut it. `x` and `y` are `event.clientX` and `event.clientY`; `touch: true` keeps the
   box clear of a finger. The words are plain text on one line: a title of at most 120
-  characters, at most 10 rows, a name of at most 120 and a value of at most 60. A tag or a web
-  address is refused, and `color` is a token of the look such as `--mb-accent`, `#rrggbb` or
-  `rgb(r, g, b)`. It shows only while the reader's pointer or focus is in the drawing, closes
-  when they leave, scroll or press Escape, and does nothing in an export, a print, Present or a
-  preview. It answers true when it shows, false where it may not, and an error that says what to
+  characters, at most 10 rows, a name of at most 120 and a value of at most 60. Every row needs
+  a name a reader can see. A tag, an invisible character and an address that starts with `www.`
+  or a scheme such as `https://` are refused; an address without one, such as `example.com`, is
+  not caught. `color` is a token of the look such as `--mb-accent`, `#rrggbb` or
+  `rgb(r, g, b)`. The box shows only while the reader's pointer or focus is in the drawing, and
+  closes when they leave, scroll or press Escape. Once the mouse moves on the page outside the
+  drawing, or the page is pressed, none shows until the pointer is back over the drawing, or the
+  reader presses in it or presses Tab. After Escape none shows for a second. A tap on the box
+  closes it. It does nothing in an export, a print, Present or a preview. It answers true when it shows, false where it may not, and an error that says what to
   change. A screen reader does not hear it: give each mark an `aria-label` with the same words.
 - A number withheld from the reader is left out of `rows`, `columns` and
   `totals`, and named in `withheld` with its `heading`. Say so in the drawing

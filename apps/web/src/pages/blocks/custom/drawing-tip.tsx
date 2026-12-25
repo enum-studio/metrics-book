@@ -8,19 +8,15 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useTopLayer } from "../../../shell/hint";
-import type { ShowTip, TipShown } from "./tip";
+import { TIP_QUIET_MS, type ShowTip, type TipShown } from "./tip";
 
 /** How far the box stands from the pointer, and from a finger, which covers more. */
 const GAP = 12;
 const FINGER = 28;
 /** How near the window's edge it may come. */
 const EDGE = 8;
-/**
- * After Escape a drawing shows no new box for this long. The key is taken for
- * the box, so a script that put one back at once would keep every later Escape
- * from the dialog around the drawing.
- */
-const QUIET_MS = 1000;
+/** The longest a press on the box keeps it: past this a browser makes no tap of it. */
+const HELD_MS = 1000;
 
 const between = (value: number, least: number, most: number) =>
   Math.max(least, Math.min(value, most));
@@ -68,10 +64,12 @@ const inWindow = (at: DOMRect) =>
 /**
  * The hover box of a drawing (`mb.tip`), which the page draws over everything,
  * so the edge of a low frame does not cut it. The script gives words and a spot,
- * and nothing else: the page draws them as its own tooltip, takes no pointer and
- * no focus for them, and closes the box once the reader has left the drawing. It
- * holds its own state, as a pointer moving over a drawing asks for a new box each
- * frame and nothing around it changes.
+ * and nothing else: the page draws them as its own tooltip, takes no focus for
+ * them, and closes the box once the reader has left the drawing. A mouse over the
+ * drawing passes through the box. A box shown for a finger or the keyboard takes
+ * the tap on it and closes, so that tap does not reach what it covers. It holds its
+ * own state, as a pointer moving over a drawing asks for a new box each frame and
+ * nothing around it changes.
  *
  * A screen reader hears nothing here: the mark in the drawing has its own label.
  */
@@ -91,14 +89,17 @@ export function DrawingTip({
   /** False in a view without a reader, and while a dialog waits for an answer. */
   allowed: () => boolean;
 }) {
-  const [tip, setTip] = useState<TipShown | null>(null);
+  const [tip, setTip] = useState<(TipShown & { through: boolean }) | null>(
+    null,
+  );
   const inside = useRef<() => boolean>(() => false);
   const quiet = useRef(Number.NEGATIVE_INFINITY);
+  const held = useRef(false);
   const panel = useRef<HTMLSpanElement>(null);
   const nothing = useRef<HTMLElement>(null);
   const close = useCallback((escaped = false) => {
-    if (escaped) quiet.current = performance.now() + QUIET_MS;
-    setTip(null);
+    if (escaped) quiet.current = performance.now() + TIP_QUIET_MS;
+    if (!held.current) setTip(null);
   }, []);
   // Read as they are now, by listeners that stay while the box moves.
   const now = useRef({ inner, where, allowed });
@@ -106,23 +107,26 @@ export function DrawingTip({
 
   useImperativeHandle<ShowTip, ShowTip>(
     show,
-    () => (asked, reader) => {
-      const at = now.current.where();
-      if (
-        asked === null ||
-        at === null ||
-        !inWindow(at) ||
-        !now.current.allowed() ||
-        performance.now() < quiet.current ||
-        !reader()
-      ) {
-        setTip(null);
-        return asked === null;
-      }
-      inside.current = reader;
-      setTip(asked);
-      return true;
-    },
+    () =>
+      (asked, reader, pointing = false) => {
+        // Closed or moved under a finger, the tap would land on what it covers.
+        if (held.current) return asked === null;
+        const at = now.current.where();
+        if (
+          asked === null ||
+          at === null ||
+          !inWindow(at) ||
+          !now.current.allowed() ||
+          performance.now() < quiet.current ||
+          !reader()
+        ) {
+          setTip(null);
+          return asked === null;
+        }
+        inside.current = reader;
+        setTip({ ...asked, through: pointing });
+        return true;
+      },
     [],
   );
 
@@ -167,6 +171,26 @@ export function DrawingTip({
       childList: true,
     });
     check();
+    // A press on the box is over with its click, which goes no further.
+    const box = panel.current;
+    let over: number | undefined;
+    const release = () => {
+      window.clearTimeout(over);
+      held.current = false;
+      close();
+    };
+    const hold = () => {
+      window.clearTimeout(over);
+      held.current = true;
+      over = window.setTimeout(release, HELD_MS);
+    };
+    const tapped = (event: Event) => {
+      event.stopPropagation();
+      release();
+    };
+    box?.addEventListener("pointerdown", hold);
+    box?.addEventListener("pointercancel", release);
+    box?.addEventListener("click", tapped);
     const frames = [outer.current, now.current.inner()];
     for (const frame of frames) frame?.addEventListener("pointerleave", left);
     window.addEventListener("scroll", gone, true);
@@ -174,6 +198,11 @@ export function DrawingTip({
     window.addEventListener("blur", moved);
     document.addEventListener("focusin", moved);
     return () => {
+      window.clearTimeout(over);
+      held.current = false;
+      box?.removeEventListener("pointerdown", hold);
+      box?.removeEventListener("pointercancel", release);
+      box?.removeEventListener("click", tapped);
       dialogs.disconnect();
       for (const frame of frames)
         frame?.removeEventListener("pointerleave", left);
@@ -190,7 +219,7 @@ export function DrawingTip({
       ref={panel}
       popover="manual"
       aria-hidden="true"
-      data-drawing-tip=""
+      data-drawing-tip={tip.through ? "through" : ""}
       className="mb-tooltip hint-panel"
     >
       {tip.title !== "" && <span className="explained-title">{tip.title}</span>}

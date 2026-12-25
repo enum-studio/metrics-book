@@ -1639,24 +1639,46 @@ file and grants no read or write operation.
   words out of its frame to be drawn by the page. The host reads a title, at most ten rows of
   a name and a value, a colour for each row and a spot (`tipOf` in
   `pages/blocks/custom/tip.ts`), and nothing else that is sent. The words are drawn as text
-  nodes, held to a length, and refused with a control character, one that turns the reading
-  direction, a tag or a web address. A colour is a `--mb-` token, `#rrggbb` or `rgb()`, set
-  as a background colour alone, so it can load nothing. The page draws the box as the look's
-  tooltip, sets its size and places it beside the spot, which is clamped to the drawing's
-  frame, and whole in the window. It has no link and no control, and takes no pointer, no focus
-  and no place in a screen reader's tree, so what stands under it still gets the click. A
-  drawing is heard at most 70 times a second. A box shows only while the reader is in the
-  drawing: the pointer is over its frame, the focus is in it, or their own press or Tab went in
-  and nothing on the page has had one since (`readerIn` in `bridge.ts`). It closes when the
-  pointer leaves, the reader moves to the page, the page scrolls or changes size, a dialog the
-  drawing is not in opens, or the drawing starts again or goes. It takes no place from a hint
-  or a card that is open. It is never drawn in an export, a print, Present or a preview. The
-  key Escape closes it, and the drawing then shows none for a second, so a script cannot keep
-  taking Escape from the dialog around it. What is left: the words are the script's, so it can
-  write a false sentence in a tooltip beside its own frame, as it can inside it. The box may
-  cover part of the page around the frame while the reader points there. And a script can take
-  the focus, which counts as the reader being in the drawing until they press elsewhere. It
-  gains no press, no data and no access by any of these.
+  nodes, held to a length, and refused with a line break, a mark that draws nothing or turns
+  the reading direction (`spelled` in `reports/unseen.ts`), a tag, or an address that starts
+  with `www.` or has `://` in it. An address without a scheme, such as `example.com`, is not
+  caught: nothing tells it from a name, and it is text, never a link. Every row needs a name
+  with a visible character, and a box without rows such a title. A colour is a `--mb-` token,
+  `#rrggbb` or `rgb()`, set as a background colour alone, so it can load nothing. The page
+  draws the box as the look's tooltip, sets its size and places it beside the spot, which is
+  clamped to the drawing's frame, and whole in the window. It has no link and no control, and
+  takes no focus and no place in a screen reader's tree. A drawing is heard at most 70 times a
+  second.
+  A box shows only while the reader is in the drawing, by a rule of its own (`tipReader` in
+  `tip.ts`) on top of the shared one (`readerIn` in `bridge.ts`: the pointer is over the
+  frame, the focus is in it, or their own press or Tab went in and nothing on the page has had
+  one since). A mouse that moves on the page outside the frame, or any press there, puts the
+  reader out: the box closes, and none is shown until the pointer is over the frame again, a
+  new press counts in the drawing, or Tab is pressed. So a script that asks on a timer and
+  takes the focus back gets no box over the page's controls once the mouse is among them. Only
+  the browser's own events count, and a press told late, from a frame a script held up, does
+  not bring the reader back. The box also closes when the pointer leaves the frame, the focus
+  moves to the page, the page scrolls or changes size, a dialog the drawing is not in opens,
+  or the drawing fails, starts again or goes. It takes no place from a hint or a card that is
+  open. It is never drawn in an export, a print, Present or a preview.
+  A mouse over the drawing passes through its box, so the box does not get in the way of the
+  marks. A box shown for a finger or the keyboard takes the press on it: from the press to its
+  click, or for a second, a script can neither close nor move the box, and the click closes it
+  and goes no further. So a tap on it does not reach the control it covers. Which of the two
+  it is comes from the browser's events and never from the script.
+  Escape closes the box, and the drawing then shows none for a second. With the focus on the
+  page, the page takes the key for the box, and the second lets the next Escape reach the
+  dialog around the drawing. With the focus in the frame only the frame hears the key: the
+  plugin's code there, which runs before the script, tells the host on the port the script
+  never holds (`hearPresses`), and the host starts the same second. Tab is told there too.
+  Neither counts as a press for anything else.
+  What is left: the words are the script's, so it can write a false sentence in a tooltip
+  beside its own frame, as it can inside it. The box may cover part of the page around the
+  frame while the reader is in the drawing. A script can take the focus, which counts as the
+  reader being in the drawing until the mouse moves on the page, the page is pressed or the
+  focus moves back to it; a box shown that way takes the click on it. On a device with both, a
+  finger that taps the page while a mouse rests over the drawing taps through the box. A
+  script gains no press, no data and no access by any of these.
   Tests: `services/catalog_security_test.ts` (the statement against Postgres:
   visibility, masking with and without the role, a lineage lock that changes
   nothing, a dataset with row rules, a metric over a dataset the reader may not
@@ -1666,7 +1688,8 @@ file and grants no read or write operation.
   `pages/blocks/custom/metric_name_security_test.ts` (the press gate, the card over
   a dialog, the keyboard, the rows), `metric-figures.test.ts`,
   `pages/blocks/custom/tip_security_test.tsx` (what a hover box may hold, and when it closes),
-  `pages/blocks/custom/drawing_tip_security_test.ts` (the box over a low drawing in a browser).
+  `pages/blocks/custom/drawing_tip_security_test.ts` (the box over a low drawing in a
+  browser, a script that keeps asking once the mouse is on the page, a tap on the box).
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
   it stands in. The browser's host refuses a dataset, page or action only a

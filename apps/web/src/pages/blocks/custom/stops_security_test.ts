@@ -97,11 +97,12 @@ async function tell(
   [presses, answers]: readonly [MessagePort, MessagePort],
   pointer: boolean,
   at: number,
+  what?: string,
 ) {
   const heard = new Promise((resolve) => {
     answers.onmessage = resolve;
   });
-  presses.postMessage([pointer, at]);
+  presses.postMessage([pointer, at, what]);
   await heard;
 }
 
@@ -145,6 +146,19 @@ it("closes both ports of a drawing that is taken down", async () => {
   answers.addEventListener("close", () => closed.push("answers"));
   unmount();
   await expect.poll(() => closed.toSorted()).toEqual(["answers", "presses"]);
+});
+
+it("takes no Tab and no Escape in a drawing for a press", async () => {
+  const one = drawing();
+  searching();
+  const ports = await press(one, Date.now() - 500);
+  expect(one.choose()).toBe(true);
+  for (const what of ["Tab", "Escape"]) {
+    await tell(ports, false, Date.now(), what);
+    expect(() => one.choose(), what).toThrow("One choice at a time");
+  }
+  await tell(ports, false, Date.now(), "a");
+  expect(one.choose()).toBe(true);
 });
 
 /** The page's own window. */

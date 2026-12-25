@@ -30,7 +30,7 @@ import {
   type NameShown,
 } from "../drawn-marks";
 import { resolveMetricSource } from "./metric-figures";
-import { tipOf, tipRate, type ShowTip } from "./tip";
+import { tipOf, tipRate, tipReader, type ShowTip } from "./tip";
 
 export { pageOpener };
 export type { DrawnChoices, Offered } from "../drawn-marks";
@@ -157,7 +157,7 @@ export const pressIn = (drawing: object) => ({
  * Whether the reader is in this drawing now: the pointer is over it, the focus is
  * in its frame, or a press or a Tab of theirs went in and nothing on the page has
  * had one since. A script can take the focus, so this alone never opens anything
- * that can be pressed.
+ * that can be pressed. The hover box holds the reader to more (`tipReader`).
  */
 function readerIn(drawing: object, frame: HTMLIFrameElement | undefined) {
   if (frame?.isConnected !== true) return false;
@@ -169,6 +169,48 @@ function readerIn(drawing: object, frame: HTMLIFrameElement | undefined) {
     activeElement === frame &&
     (outer == null || outer.ownerDocument.activeElement === outer)
   );
+}
+
+/**
+ * Tells a drawing's hover box where the reader's pointer is on the page around
+ * its frame, and of a Tab there. Only the browser's own events count.
+ */
+function hearReader(
+  frame: HTMLIFrameElement,
+  reader: ReturnType<typeof tipReader>,
+) {
+  const view = frame.ownerDocument.defaultView ?? window;
+  const own: (EventTarget | null)[] = [frame, view.frameElement];
+  const onPointer = (event: PointerEvent) => {
+    if (!event.isTrusted) return;
+    const { target } = event;
+    reader.pointer(
+      event,
+      happened(event, event.currentTarget as Window),
+      own.includes(target)
+        ? "drawing"
+        : target instanceof Element &&
+            target.closest("[data-drawing-tip]") !== null
+          ? "box"
+          : "page",
+    );
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (event.isTrusted && event.key === "Tab")
+      reader.heard("Tab", happened(event, event.currentTarget as Window));
+  };
+  const pages = new Set([window, view]);
+  const types = ["pointerover", "pointermove", "pointerdown"] as const;
+  for (const page of pages) {
+    for (const type of types) page.addEventListener(type, onPointer, true);
+    page.addEventListener("keydown", onKey, true);
+  }
+  return () => {
+    for (const page of pages) {
+      for (const type of types) page.removeEventListener(type, onPointer, true);
+      page.removeEventListener("keydown", onKey, true);
+    }
+  };
 }
 
 /** What a screen reader hears on the stop before a drawing and the one after. */
@@ -200,6 +242,11 @@ export function hearPresses(
   drawing: object,
   frame: HTMLIFrameElement,
   words: { into: string; back: string } = STOP_WORDS,
+  /**
+   * Hears each press that counted, by its key or kind of pointer, and Tab and
+   * Escape, which are no press and change nothing here.
+   */
+  told?: (what: string | undefined, at: number) => void,
 ) {
   const edges: { stop: HTMLElement; back: boolean }[] = [];
   const view = frame.ownerDocument.defaultView ?? window;
@@ -223,13 +270,18 @@ export function hearPresses(
     port = given;
     answers = second;
     port.onmessage = ({
-      data: [pointer, at],
-    }: MessageEvent<[pointer: boolean, at: number]>) => {
+      data: [pointer, at, what],
+    }: MessageEvent<[pointer: boolean, at: number, what?: string]>) => {
       second.postMessage(true);
+      if (what === "Tab" || what === "Escape") {
+        told?.(what, at);
+        return;
+      }
       if (at < moved) return;
       moved = at;
       if (pointer) entered = drawing;
       latest = entered === drawing ? { drawing, used: false } : undefined;
+      if (latest !== undefined) told?.(what, at);
       leaveStops();
     };
   };
@@ -349,18 +401,20 @@ export const HEARD_PRESSES = `      // The reader's presses in this frame, told 
         answers.port1.onmessage = () => { told.shift()?.(); };
         // What the browser counts as a gesture: a mouse pressed, a finger or
         // pen lifted without scrolling, or a key. Tab only passes through, as
-        // does the Shift held with it. The host is told which of the two it was,
-        // as a key counts only from a reader who is in the drawing, and when it
-        // was (happened): a script can hold this frame up until the reader is
-        // elsewhere. It is told before anything the script may have replaced runs.
+        // does the Shift held with it, and Escape is none: the host hears Tab and
+        // Escape for the hover box alone. It is told which of the two it was, as a
+        // key counts only from a reader who is in the drawing, when it was
+        // (happened), as a script can hold this frame up until the reader is
+        // elsewhere, and which key or kind of pointer. It is told before anything
+        // the script may have replaced runs.
         const on = (type, counts) => context.window.addEventListener(type, event => {
           if (event.isTrusted !== true || !counts(event)) return;
-          tell([type !== "keydown", now() - (since() - stamp(event))]);
+          tell([type !== "keydown", now() - (since() - stamp(event)), type === "keydown" ? key(event) : pointer(event)]);
           heard = new Promise(resolve => { told.push(resolve); });
         }, true);
         on("pointerdown", event => pointer(event) === "mouse");
         on("pointerup", event => pointer(event) !== "mouse");
-        on("keydown", event => !repeat(event) && key(event) !== "Escape" && key(event) !== "Tab" && key(event) !== "Shift");
+        on("keydown", event => !repeat(event) && key(event) !== "Shift");
         context.window.parent.postMessage({type: "${PRESSES}"}, "*", [presses.port2, answers.port2]);
       }
 `;
@@ -555,7 +609,10 @@ export function blockPlugin(
   }).replaceAll("<", "\\u003c");
   const arrived = pastArrival();
   let frame: HTMLIFrameElement | undefined;
-  const inside = () => readerIn(drawing, frame);
+  const reader = tipReader(() => {
+    showTip?.(null, inside);
+  });
+  const inside = () => reader.in() && readerIn(drawing, frame);
   const mayTip = tipRate();
   return {
     name: "block",
@@ -569,7 +626,14 @@ export function blockPlugin(
       },
       mount(context) {
         frame = context.frame;
-        const { stops, deaf } = hearPresses(drawing, context.frame);
+        const { stops, deaf } = hearPresses(
+          drawing,
+          context.frame,
+          STOP_WORDS,
+          reader.heard,
+        );
+        const unheard =
+          showTip === undefined ? undefined : hearReader(context.frame, reader);
         // Not in a file, which nobody Tabs through, nor beside a script that
         // has not said it listens, which stands as it did before it could.
         let listening = false;
@@ -621,6 +685,7 @@ export function blockPlugin(
           if (nameBus !== undefined) nameBus.closed = undefined;
           detach?.();
           deaf();
+          unheard?.();
         };
       },
       calls: {
@@ -806,7 +871,7 @@ export function blockPlugin(
             if (!mayTip()) return false;
             const tip = tipOf(request);
             if (typeof tip === "string") throw forbidden(tip);
-            return showTip?.(tip, inside) ?? false;
+            return showTip?.(tip, inside, reader.pointing()) ?? false;
           },
         },
         fit: {

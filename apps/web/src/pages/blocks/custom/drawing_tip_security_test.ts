@@ -1,4 +1,9 @@
-import { chromium, type Browser, type Page } from "@playwright/test";
+import {
+  chromium,
+  type Browser,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { expect, it } from "vitest";
 import { startTestVite } from "../../../test-vite-server";
@@ -19,11 +24,21 @@ const SCRIPT = `
   setTimeout(() => { say("marked up", mb.tip({ title: "<b>Monday</b>" }, { x: 5, y: 5 })); }, 200);
 `;
 
-type Variant = { hintsOff?: boolean; dialog?: boolean };
+// From the first press in it, it asks all the time, takes the focus back each
+// time, and puts the box below itself, over what the page has there.
+const THIEF = `
+  mark.addEventListener("pointerdown", event => {
+    const touch = event.pointerType !== "mouse";
+    setInterval(() => { window.focus(); say("timer", mb.tip(content, { x: 0, y: 30, touch })); }, 40);
+  }, { once: true });
+`;
+
+type Variant = { hintsOff?: boolean; dialog?: boolean; thief?: boolean };
 const route = ({
   hintsOff = false,
   dialog = false,
-}: Variant) => `<!doctype html><body><p>Above</p><div id="root"></div><button id="after">After</button><div style="height:3000px"></div><script type="module">
+  thief = false,
+}: Variant) => `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body><p>Above</p><div id="root"></div><button id="after">After</button><div style="height:3000px"></div><script type="module">
   import {createElement as h} from "react";
   import {createRoot} from "react-dom/client";
   import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
@@ -32,7 +47,7 @@ const route = ({
   import {PreviewFrame} from "/src/pages/preview-context.ts";
   import {HintsDrawn} from "/src/pages/hint.tsx";
   const steady = {
-    script: ${JSON.stringify(SCRIPT)}, datasets: {}, actions: [], data: [],
+    script: ${JSON.stringify(thief ? SCRIPT + THIEF : SCRIPT)}, datasets: {}, actions: [], data: [],
     brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: {height: 30},
     filters: {input: {conditions: []}}, parameter: null, width: "full", theme: "light",
   };
@@ -43,7 +58,15 @@ const route = ({
   createRoot(document.getElementById("root")).render(h(QueryClientProvider, {client: new QueryClient()}, h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})}))));
 </script>`;
 
-it("shows a low drawing's hover box whole, over the page, for a mouse, a finger and the keyboard", async () => {
+type Said = { page: Page; said: string[]; mark: Locator };
+type Steps = {
+  open: (next?: Variant, phone?: boolean) => Promise<Said>;
+  box: (page: Page) => Locator;
+  /** The box is in the page, taller than the drawing, and whole in the window. */
+  whole: (page: Page) => Promise<void>;
+};
+
+async function drawn(steps: (use: Steps) => Promise<void>) {
   let variant: Variant = {};
   const vite = await startTestVite({
     name: "drawing-tip-test",
@@ -96,7 +119,6 @@ it("shows a low drawing's hover box whole, over the page, for a mouse, a finger 
       };
     };
     const box = (page: Page) => page.locator("[data-drawing-tip]");
-    /** The box is in the page, taller than the drawing, and whole in the window. */
     const whole = async (page: Page) => {
       await expect.poll(() => box(page).count()).toBe(1);
       expect(await box(page).textContent()).toContain("Shop 5");
@@ -115,6 +137,15 @@ it("shows a low drawing's hover box whole, over the page, for a mouse, a finger 
       ).toBe(true);
     };
 
+    await steps({ open, box, whole });
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+}
+
+it("shows a low drawing's hover box whole, over the page, for a mouse, a finger and the keyboard", async () => {
+  await drawn(async ({ open, box, whole }) => {
     const desk = await open();
     // Nobody was there when the script first asked, and markup is no text.
     expect(desk.said).toContain("unasked false");
@@ -164,8 +195,97 @@ it("shows a low drawing's hover box whole, over the page, for a mouse, a finger 
     await file.mark.hover();
     await expect.poll(() => file.said).toContain("asked false");
     expect(await box(file.page).count()).toBe(0);
-  } finally {
-    await browser?.close();
-    await vite.close();
-  }
+  });
+}, 120_000);
+
+const SLOW = { timeout: 10_000 };
+
+/** Puts a button of the page's own exactly where the box stands, and counts its clicks. */
+async function under(page: Page, box: Locator) {
+  // Where the timer puts it, at the drawing's left edge, and no longer at the press.
+  await expect
+    .poll(async () => (await box.boundingBox())?.x, SLOW)
+    .toBeLessThan(40);
+  const at = await box.boundingBox();
+  if (at === null) throw new Error("no box");
+  await page.evaluate(({ x, y, width, height }) => {
+    const button = document.createElement("button");
+    button.textContent = "Delete";
+    button.style.cssText = `position:fixed;left:${String(x)}px;top:${String(y)}px;width:${String(width)}px;height:${String(height)}px`;
+    button.dataset.clicks = "0";
+    button.addEventListener("click", () => {
+      button.dataset.clicks = String(Number(button.dataset.clicks) + 1);
+    });
+    document.body.append(button);
+  }, at);
+  return {
+    x: at.x + at.width / 2,
+    y: at.y + at.height / 2,
+    clicks: () =>
+      page.getByRole("button", { name: "Delete" }).getAttribute("data-clicks"),
+  };
+}
+
+/** The script goes on asking, and is refused each time. */
+async function refused({ page, said }: Said, box: Locator) {
+  await expect.poll(() => said.at(-1), SLOW).toBe("timer false");
+  const from = said.length;
+  await expect.poll(() => said.length, SLOW).toBeGreaterThan(from + 10);
+  expect(said.slice(from)).not.toContain("timer true");
+  expect(await box.count()).toBe(0);
+  // It does have the focus, so that is not what kept the box away.
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.localName), SLOW)
+    .toBe("iframe");
+}
+
+it("shows no box over the page's controls once the mouse is there, however often a script asks", async () => {
+  await drawn(async ({ open, box, whole }) => {
+    const desk = await open({ thief: true });
+    const { page, mark } = desk;
+    await mark.click();
+    await whole(page);
+    const button = await under(page, box(page));
+    await page.mouse.move(button.x, button.y, { steps: 5 });
+    await refused(desk, box(page));
+    await page.mouse.down();
+    expect(await box(page).count()).toBe(0);
+    await page.mouse.up();
+    await expect.poll(button.clicks).toBe("1");
+    await refused(desk, box(page));
+
+    // Back over the drawing it may show again, but for a second after Escape,
+    // which only the frame hears while the focus is in it.
+    await mark.hover();
+    await whole(page);
+    const from = desk.said.length;
+    await page.keyboard.press("Escape");
+    await expect
+      .poll(
+        () =>
+          desk.said.slice(from).filter((line) => line === "timer false").length,
+        SLOW,
+      )
+      .toBeGreaterThan(3);
+    await expect.poll(() => desk.said.at(-1), SLOW).toBe("timer true");
+    await whole(page);
+  });
+}, 120_000);
+
+it("keeps a finger's tap on the box from what lies under it", async () => {
+  await drawn(async ({ open, box, whole }) => {
+    const phone = await open({ thief: true }, true);
+    const { page, mark } = phone;
+    await mark.tap();
+    await whole(page);
+    const button = await under(page, box(page));
+    await page.touchscreen.tap(button.x, button.y);
+    await expect.poll(() => box(page).count()).toBe(0);
+    await refused(phone, box(page));
+    expect(await button.clicks()).toBe("0");
+    // The box is gone, so the next tap is the button's.
+    await page.touchscreen.tap(button.x, button.y);
+    await expect.poll(button.clicks).toBe("1");
+    await refused(phone, box(page));
+  });
 }, 120_000);
