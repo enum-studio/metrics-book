@@ -247,5 +247,26 @@
         "anchor": "limit-how-often-an-alert-writes-to-you"
       }
     ]
+  },
+  {
+    "slug": "actions",
+    "path": "help/actions",
+    "title": "Do something from a page",
+    "description": "Send an order, approve what your assistant asked for, and see what came of it.",
+    "screens": [
+      "/sent",
+      "/requests/*"
+    ],
+    "feature": null,
+    "order": 15,
+    "section": "follow",
+    "digest": "496ecbd145cb474d",
+    "jobs": [
+      {
+        "title": "See what came of it",
+        "line": "Find what you sent and whether it went through.",
+        "anchor": "see-what-came-of-it"
+      }
+    ]
   }
 ]

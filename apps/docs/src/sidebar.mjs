@@ -21,6 +21,7 @@ export const USE_PAGES = [
   "alerts",
   "hidden-values",
   "alert-rules",
+  "actions",
 ];
 
 /** The sections of "Using Metrics Book", in the app's order (R1 of the guides spec). */
@@ -40,7 +41,7 @@ export const USE_SECTIONS = [
   {
     key: "follow",
     label: "Keep track",
-    pages: ["saved", "questions", "alerts", "alert-rules"],
+    pages: ["saved", "questions", "alerts", "alert-rules", "actions"],
   },
 ];
 

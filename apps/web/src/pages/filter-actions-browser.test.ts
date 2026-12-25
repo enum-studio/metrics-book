@@ -120,10 +120,11 @@ const look = (page: Page, to: "start" | "end") =>
     const gap = Number.parseFloat(
       getComputedStyle(one(".page-controls fieldset")).columnGap,
     );
-    // Every point from the buttons' left edge to their right one is theirs. That one
-    // is the window's but for a part of a pixel, which `short` tells.
+    // Every point from the buttons' left edge to their right one is theirs, a pixel
+    // in from each, since a place may fall between two. `short` tells how far the
+    // right one is from the window's.
     const through: number[] = [];
-    for (let x = box.left + 1; x < Math.min(innerWidth, box.right); x += 4)
+    for (let x = box.left + 1; x < Math.min(innerWidth, box.right) - 1; x += 4)
       for (const y of [box.top + 1, box.top + box.height / 2, box.bottom - 1])
         if (!end.contains(document.elementFromPoint(x, y))) through.push(x);
     return {

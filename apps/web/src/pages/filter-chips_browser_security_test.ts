@@ -461,9 +461,20 @@ it("gives the page itself what a class on it says", async () => {
 it("draws the core's page the same with a stylesheet none of whose classes is on it", async () => {
   const page = await open([1280, 800]);
   try {
-    // The page alone: the menu beside it settles by a shade as fonts land.
-    const shot = () =>
-      page.locator("main").screenshot({ animations: "disabled" });
+    // The page alone: the menu beside it settles by a shade as fonts land. Taken
+    // until two in a row are the same, so neither picture is of a page still moving.
+    const shot = async () => {
+      let last: Buffer | undefined;
+      for (let tries = 0; tries < 20; tries += 1) {
+        const next = await page
+          .locator("main")
+          .screenshot({ animations: "disabled" });
+        if (last?.equals(next) === true) return next;
+        last = next;
+        await page.waitForTimeout(100);
+      }
+      throw new Error("the page never stood still");
+    };
     await look(page, "");
     const before = await shot();
     const [css = ""] = Object.values(hostile);
