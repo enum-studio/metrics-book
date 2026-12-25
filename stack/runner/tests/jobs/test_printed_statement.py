@@ -18,6 +18,9 @@ from jobs.pdf_text import pdf_text, squash
 ROOT = Path(__file__).resolve().parents[4]
 # A shoe the sample shop sells in every month, so each block has rows to print.
 PAGE = "print_probe/prd_0222"
+# The sample's days end on a fixed one, so "this year" has none once the next year
+# has begun. Last year has rows in both.
+PERIOD: dict[str, object] = {"period": "last_year"}
 # Every section of the probe page, in order.
 TITLES = [
     "Filler A",
@@ -112,7 +115,7 @@ def export_file(
 def test_a_printed_statement_has_no_controls_and_no_heading_at_a_page_foot(
     preview_stack, monkeypatch, image_render_child, tmp_path
 ) -> None:
-    pdf = export_file(preview_stack, monkeypatch, image_render_child, PAGE)
+    pdf = export_file(preview_stack, monkeypatch, image_render_child, PAGE, PERIOD)
     (tmp_path / "statement.pdf").write_bytes(pdf)
     pages = [squash("".join(runs)) for runs in pdf_text(pdf)]
     # The page counter paints first on every page; drop it and read the content.
@@ -181,7 +184,7 @@ def test_an_entity_prints_under_a_key_that_holds_a_slash_and_a_percent_sign(
     # request list and the render credential's, each of which decodes it. The
     # preview project gives the orders' traffic source these characters.
     page = "key_probe/google 50%25 1%2F2"
-    pdf = export_file(preview_stack, monkeypatch, image_render_child, page)
+    pdf = export_file(preview_stack, monkeypatch, image_render_child, page, PERIOD)
     text = squash("".join("".join(runs) for runs in pdf_text(pdf)))
     key = squash("google 50% 1/2")
     heading, orders = text.split("Ordersofthiskey", 1)

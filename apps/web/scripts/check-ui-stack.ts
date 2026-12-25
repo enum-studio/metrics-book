@@ -109,6 +109,11 @@ export const seedRuns = () => {
   python("runs");
 };
 
+/** The run that read the sample, the morning after its last day. */
+export const seedSampleRead = () => {
+  python("sample-read");
+};
+
 function gitSha(): string {
   return execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: REPOSITORY,
