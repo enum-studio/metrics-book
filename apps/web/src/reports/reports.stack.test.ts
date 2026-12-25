@@ -560,8 +560,11 @@ const FLASH_DATED = 9;
 /**
  * The signed-in person's query tokens. The answer warm-up reads beside them
  * as its own service account, under its own limit, and is never counted here.
+ * Nor is a limit the person has beside their queries, such as the one on calls
+ * about requests: it is kept in the same bucket under a longer id.
  */
-const PERSON_QUERIES = "bucket = 'query' and principal_kind = 'person'";
+const PERSON_QUERIES =
+  "bucket = 'query' and principal_kind = 'person' and principal_id in (select id from \"user\")";
 
 async function fillQueryLimit(pool: ReturnType<typeof deadlinedPool>) {
   const { rows } = await pool.query<{ left: string }>(
