@@ -7,7 +7,7 @@ key: no more is given for this.
 import subprocess
 from pathlib import Path
 
-from feed_support import TOKEN
+from feed_support import TOKEN, made_certificate
 from runner_support import wait_until
 from test_secret_reach_security_test import jobs_network, running_job
 from testkit.postgres import Database
@@ -183,6 +183,62 @@ assert kept["found"] == {
 assert kept["looked"] and kept["authorities"] > 50 and kept["page"], kept
 assert child.returncode == 0 and not lane_processes("feeds")
 
+# Whole pages over real TLS, by the child's own steps: only the address the name has,
+# where the dial goes and the authority are the test's.
+import gzip, ssl, threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from metrics_book_runner.feed_page import FEED_PAGE_BYTES
+asked = []
+class App(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        return
+    def do_GET(self):
+        asked.append((self.path, self.headers["Authorization"], self.headers["Host"]))
+        body = b"x" * FEED_PAGE_BYTES if len(asked) == 1 else b"{}"
+        body = gzip.compress(body)
+        self.send_response(200)
+        self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+app = HTTPServer(("127.0.0.1", 0), App)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain("/project/certificate.pem", "/project/private.pem")
+app.socket = context.wrap_socket(app.socket, server_side=True)
+threading.Thread(target=app.serve_forever, daemon=True).start()
+fetches = r"""
+import asyncio, socket, ssl, sys
+from metrics_book_runner import sync_sender
+from metrics_book_runner.feed_child import serve
+from metrics_book_runner.feed_confine import confine
+from metrics_book_runner.protection import protect_feed_child
+real_lookup, real_open = socket.getaddrinfo, asyncio.open_connection
+def lookup(host, port, *given, **named):
+    if host != "purchasing.example.com":
+        return real_lookup(host, port, *given, **named)
+    assert real_lookup("localhost", port, *given, **named)
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", port))]
+async def dial(address, port, **named):
+    assert (address, port) == ("8.8.8.8", 443)
+    return await real_open("127.0.0.1", PORT, **named)
+socket.getaddrinfo, asyncio.open_connection = lookup, dial
+authority = open("/project/certificate.pem").read()
+sync_sender._tls_context = lambda: ssl.create_default_context(cadata=authority)
+protect_feed_child()
+confine()
+serve(sys.stdin.buffer, sys.stdout.buffer)
+""".replace("PORT", str(app.server_port))
+feed_fetch.start_feed_child = lambda: started_with(fetches)
+with feed_fetch.reading(ORIGIN, "/feeds/orders", TOKEN) as reader:
+    first, second = reader.page(None, 30), reader.page("a b", 30)
+    assert (first.reason, first.status) == ("ok", 200), first
+    assert first.body == b"x" * FEED_PAGE_BYTES
+    assert (second.reason, second.body) == ("ok", b"{}"), second
+app.shutdown()
+sent = ("Bearer " + TOKEN, "purchasing.example.com")
+assert asked == [("/feeds/orders", *sent), ("/feeds/orders?after=a%20b", *sent)], asked
+assert not lane_processes("feeds") and not feed_fetch.is_stuck()
+
 # Whatever it starts and ignores is gone when the read ends. The build's step stays.
 ESCAPES = """
 import os, signal, sys, time
@@ -197,7 +253,6 @@ if os.fork() == 0:
     time.sleep(300)
 %s
 """
-start_feed_child = feed_fetch.start_feed_child
 for ends in ("time.sleep(300)", "os.wait(); os._exit(0)"):
     code = ESCAPES % (HEAD.pack(0, 200, 9), ends)
     feed_fetch.start_feed_child = lambda: started_with(code)
@@ -216,7 +271,7 @@ for ends in ("time.sleep(300)", "os.wait(); os._exit(0)"):
             raise AssertionError("a child that stays was taken for one that ended")
         assert gone(escaped) and not lane_processes("feeds")
         assert not feed_fetch.is_stuck() and step.poll() is None
-feed_fetch.start_feed_child = start_feed_child
+feed_fetch.start_feed_child = identity.start_feed_child
 feed_fetch.GRACE_SECONDS = 20.0
 
 # What a killed worker left behind goes before the next feed is read, also one that ends
@@ -248,6 +303,7 @@ print("every probe passed", flush=True)
 def test_a_feeds_child_in_the_jobs_image_holds_nothing_and_leaves_nothing(
     database: Database, tmp_path: Path, uid_image: str
 ) -> None:
+    private, certificate = made_certificate(tmp_path)
     with running_job(
         database,
         tmp_path,
@@ -255,7 +311,11 @@ def test_a_feeds_child_in_the_jobs_image_holds_nothing_and_leaves_nothing(
         "sops",
         body="exec(compile(open('/project/feed_probe.py').read(), 'probe', 'exec'),"
         " {'__name__': 'probe'})",
-        scripts={"feed_probe.py": f"TOKEN = {TOKEN!r}\n" + BODY},
+        scripts={
+            "feed_probe.py": f"TOKEN = {TOKEN!r}\n" + BODY,
+            "certificate.pem": certificate.read_text(),
+            "private.pem": private.read_text(),
+        },
         pids_limit=512,
         use_init=True,
     ) as (name, connection):

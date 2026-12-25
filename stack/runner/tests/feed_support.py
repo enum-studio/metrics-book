@@ -122,8 +122,8 @@ def stand_in(monkeypatch: pytest.MonkeyPatch, start: Callable[[], Any]) -> list[
     return cleaned
 
 
-@contextmanager
-def served(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FeedApp]:
+def made_certificate(folder: Path) -> tuple[Path, Path]:
+    """The app's key and its certificate, which is its own authority."""
     private, certificate = folder / "private.pem", folder / "certificate.pem"
     subprocess.run(
         [
@@ -135,6 +135,12 @@ def served(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FeedApp]:
         check=True,
         capture_output=True,
     )
+    return private, certificate
+
+
+@contextmanager
+def served(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FeedApp]:
+    private, certificate = made_certificate(folder)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(certificate, private)
     app = FeedApp()
