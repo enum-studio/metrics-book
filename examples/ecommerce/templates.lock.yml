@@ -19,6 +19,8 @@ templates:
       blocks/step_chart.js: 12d024c44539ebc08047bcfd2c6862b73d39b7b12e29ad3bc31434fdb37e86b0
       goals/2026.yml: 149e4a1a726c31f342c4fa3e17e83cc5ad0f084a8d8207a18c24ad5124ee2b79
       goals/2026/marketing.yml: 3f2396a9725c5f4acc769f955734bef7791418d2f95c1c1a7477265c56c41681
+      goals/2027.yml: cc602aa348758e8bbb2882d1a80f221d3c684067e24ffb914dbb751a94698f6c
+      goals/2027/marketing.yml: 0d43bfce810fad0619ef6f5523b30624adf2d449d9dc1c79d91d12c66edd1636
       pages/guides/how-the-shop-makes-money.yml: c46d985d56d8f9cb5814bebb184cfd6ec76fee2ad507c4fd1ab3e454cb11d8fe
       pages/guides/how-we-work-here.yml: e37ae62af142c32a20261d3d17f594e9d43fa7b3e4967e0b60e8c8a2624f849a
       pages/guides/reading-a-metric-name.yml: 27738cc5c7d8b9d5adf5ffc917155857c20f30a141f98b8913d614df97802b9f

@@ -378,7 +378,7 @@ def test_every_file_the_page_catalog_reads_is_compared(sample_project: Path) -> 
         "layouts/private.yml",
         "styles.css",
         "blocks/private.js",
-        "goals/2027.yml",
+        "goals/2028.yml",
         "actions/private.yml",
         "records/private.yml",
         "connections/private.yml",

@@ -122,6 +122,9 @@ of the latest completed chain whose steps all passed. Dates are shown in UTC.
   environment variable, the field name in a dataset's field table.
 - A test that calls `startStack` is named `*.stack.test.ts`.
 - The Vitest `stack` project builds `dist/` once before its tests.
+- The sample of such a stack ends on a fixed day (`scripts/sample-day.ts`), and
+  a page takes its period from the real one. A test that needs rows on a page
+  opens it with `?period=last_year`, and Goals with `?period=2026-Q4`.
 
 ## Check
 
@@ -140,7 +143,9 @@ uv run pytest apps/web/scripts/test_check_ui_seed_security_test.py
 the template's sample build. Its `check_ui` database is recreated each run,
 separate from the api tests' rows. Its project is `examples/ecommerce` as `mb build`
 stages it, its catalog seeded by the real catalog job and cached under
-`.metrics_book/state/check-ui/seed/` until an input changes. It signs in as
+`.metrics_book/state/check-ui/seed/` until an input changes. The run it seeds as
+the one that read the sample is of the morning after the sample's last day, so
+the book and the guides end there whatever day it is. It signs in as
 `dev@metrics-book.test` through the dev sign-in and shoots every route of the
 spec's table at 1920, 1280, 768 and 375 px (wide monitor, laptop, tablet,
 phone) in light and dark into
