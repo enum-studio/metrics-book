@@ -9,11 +9,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from bigquery_support import OWNER_EMAIL
-from cloud_build_support import Shop, run_schema
+from bigquery_support import OWNER_EMAIL, throwaway_service_account
+from cloud_build_support import SETTINGS, Shop, run_schema
 from marts_copy_support import key_digest
+from testkit.dbt import run_dbt
 from warehouses_support import served_path
 
+from metrics_book.dbt_profile import write_profile
+from metrics_book.project import WarehouseConfig
 from metrics_book_runner.artifacts import read_bundle
 from metrics_book_runner.context import is_lake_step
 from metrics_book_runner.identity import CHOOM
@@ -22,6 +25,7 @@ from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import (
     WarehouseRefusal,
+    bigquery,
     lake_steps,
     pipeline_child,
 )
@@ -63,6 +67,52 @@ def test_the_credential_reaches_the_copy_alone_and_no_record_of_it(
 def assert_no_key(key: str, text: str) -> None:
     # A line of it, however the text it stands in was quoted.
     assert not any(line in text for line in key.splitlines()[1:-1])
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_dbts_documentation_step_shows_no_line_of_the_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damaged: bool
+) -> None:
+    """dbt itself, with the profile a BigQuery project gets. It reaches no network:
+    the key's tokens come from a port of this machine that nothing listens on."""
+    monkeypatch.setattr(
+        bigquery.cloud_sql, "GOOGLE_TOKEN_ENDPOINT", "http://127.0.0.1:9/token"
+    )
+    owner = throwaway_service_account()
+    monkeypatch.setenv(OWNER_VARIABLE, json.dumps(owner))
+    warehouse = bigquery.warehouse(WarehouseConfig("bigquery", SETTINGS))
+    key = owner["private_key"]
+    environment = warehouse.dbt_environment("00000000-0000-4000-8000-000000000001")
+    if damaged:
+        first, *rest = key.splitlines()
+        key = "\n".join([first, *(line[:-2] for line in rest[:-1]), rest[-1]])
+        environment["DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY"] = key
+    write_profile(tmp_path, warehouse.dbt_target(), "prod")
+    (tmp_path / "dbt_project.yml").write_text(
+        "name: documented\nversion: '1.0'\nprofile: metrics_book\n"
+    )
+    (tmp_path / "models").mkdir()
+    (tmp_path / "models/one.sql").write_text("select 1 as number")
+    done = run_dbt(
+        "--debug",
+        "docs",
+        "generate",
+        "--project-dir",
+        str(tmp_path),
+        "--profiles-dir",
+        str(tmp_path),
+        environment={**os.environ, **environment},
+        check=False,
+        timeout=100,
+    )
+    output = done.stdout + done.stderr
+    # It got as far as the key, so there was something to show.
+    assert done.returncode != 0
+    assert ("deserialize" if damaged else "127.0.0.1") in output, output[-3000:]
+    assert_no_key(key, output)
+    for path in tmp_path.rglob("*"):
+        if path.is_file():
+            assert_no_key(key, path.read_text(errors="replace"))
 
 
 def test_nothing_that_is_served_names_the_cloud(shop: Shop, tmp_path: Path) -> None:
