@@ -531,6 +531,7 @@ def api_startup_categories(output: str) -> list[str]:
             "connection terminated",
             "query read timeout",
             "statement timeout",
+            "lock timeout",
         ),
         "database_missing_relation": ("does not exist", "undefined_table"),
         "database_constraint": ("violates check constraint", "23514"),
