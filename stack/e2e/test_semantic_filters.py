@@ -1524,9 +1524,15 @@ def test_warning_oracle(
                             )
                             reason = "cohort_month_grain"
                         elif (
+                            # The api refuses a breakdown that would lose a
+                            # total of another metric in the scope
+                            # (measures_not_together), so the breakdown was
+                            # asked for this metric alone. Every row of it must
+                            # still say 1, and so must the complement.
                             metric == "share_of_net_sales_with_cost_recorded"
                             and close(total, ["1"], Decimal("0.000001"))
-                            and same_scope
+                            and grouped_metric is not None
+                            and grouped_metric["scope"] in (scope, (metric,))
                             and len(group_rows) > 1
                             and all(
                                 close(total, row[1:], Decimal("0.000001"))
