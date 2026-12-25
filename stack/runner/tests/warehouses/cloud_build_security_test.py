@@ -5,6 +5,9 @@ import json
 import os
 import subprocess
 import sys
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -69,14 +72,39 @@ def assert_no_key(key: str, text: str) -> None:
     assert not any(line in text for line in key.splitlines()[1:-1])
 
 
+@pytest.fixture
+def refusing_token_address() -> Iterator[str]:
+    """A token address on this machine that refuses every key, as Google's does."""
+
+    class Refusal(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            body = b'{"error": "invalid_grant"}'
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Refusal) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield f"http://127.0.0.1:{server.server_port}/token"
+        server.shutdown()
+
+
 @pytest.mark.parametrize("damaged", [False, True])
 def test_dbts_documentation_step_shows_no_line_of_the_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damaged: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    refusing_token_address: str,
+    damaged: bool,
 ) -> None:
-    """dbt itself, with the profile a BigQuery project gets. It reaches no network:
-    the key's tokens come from a port of this machine that nothing listens on."""
+    """dbt itself, with the profile a BigQuery project gets."""
     monkeypatch.setattr(
-        bigquery.cloud_sql, "GOOGLE_TOKEN_ENDPOINT", "http://127.0.0.1:9/token"
+        bigquery.cloud_sql, "GOOGLE_TOKEN_ENDPOINT", refusing_token_address
     )
     owner = throwaway_service_account()
     monkeypatch.setenv(OWNER_VARIABLE, json.dumps(owner))
@@ -108,7 +136,7 @@ def test_dbts_documentation_step_shows_no_line_of_the_key(
     output = done.stdout + done.stderr
     # It got as far as the key, so there was something to show.
     assert done.returncode != 0
-    assert ("deserialize" if damaged else "127.0.0.1") in output, output[-3000:]
+    assert ("deserialize" if damaged else "invalid_grant") in output, output[-3000:]
     assert_no_key(key, output)
     for path in tmp_path.rglob("*"):
         if path.is_file():
