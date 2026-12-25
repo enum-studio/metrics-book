@@ -84,6 +84,10 @@ it("lists what waits by app, each piece with its kind, its day and the app's scr
     client.setQueryData(workQuery.queryKey, WORK);
   });
   expect(waiting()?.querySelector("h2")?.textContent).toBe("Waiting for you");
+  // No box says that there is nothing here, below what waits.
+  expect(document.querySelector("main")?.textContent).not.toContain(
+    "No alerts yet",
+  );
   const groups = [...(waiting()?.querySelectorAll("tbody") ?? [])];
   expect(
     groups.map((group) => [
