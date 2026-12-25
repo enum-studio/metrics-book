@@ -82,6 +82,23 @@ def test_a_rule_that_tells_an_assistant_apart_is_warned_about(
     assert [each.severity for each in said] == (["warning"] if warned else [])
 
 
+@pytest.mark.parametrize("level", ["look", "ask"])
+def test_a_rule_about_the_assistant_of_an_action_it_may_use_holds(
+    refund: Path, level: str
+) -> None:
+    policy = refund / "access/policies/actions/refund.yaml"
+    document = yaml.safe_load(policy.read_text())
+    rule = document["resourcePolicy"]["rules"][0]
+    rule["condition"] = {"match": {"expr": 'P.attr.asked_via != "assistant"'}}
+    policy.write_text(yaml.safe_dump(document))
+    action = refund / "actions/refund.yml"
+    action.write_text(
+        yaml.safe_dump(yaml.safe_load(action.read_text()) | {"assistants": level})
+    )
+
+    assert "actions.assistant_door" not in {each.code for each in found(refund)}
+
+
 def test_a_policy_that_is_named_exists(refund: Path) -> None:
     (refund / POLICY).unlink()
     assert codes(refund) == [("actions.policy_missing", "refund")]

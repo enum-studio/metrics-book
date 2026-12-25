@@ -2100,15 +2100,15 @@ def check_writes(
             "uses mb counts as the person",
             "Do not count on this rule to hold an agent back. Limit the person, or "
             "do not give the role that may run it to whoever hands their sign-in "
-            "to an agent. An action that reads comes through this door once its file "
-            "says assistants: look.",
+            "to an agent. An action comes through this door once its file says "
+            "assistants: look, for one that reads, or assistants: ask.",
             severity="warning",
         )
         for file, read in own_policies.items()
         if read.names_assistant
         and not any(
             d.document.get("policy") == file.stem
-            and d.document.get("assistants") == "look"
+            and d.document.get("assistants") in ("look", "ask")
             for d in definitions["actions"].values()
         )
     ]

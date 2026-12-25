@@ -10,7 +10,7 @@ the starter, and `mb apps list`, `show`, `new`, `feed` and `verify`. In the api:
 the routes for work and people, the apps in `/shell`, the page's `frame-src` and `APP_ORIGINS`. In the
 web app: the frame, the bridge and the entries in the navigation. In the runner: the feeds job. An app
 opens, reads, gives its tables back and says what waits for people, which the inbox page lists. What it
-accepts is checked and not run.
+accepts is sent as an action is ([Calling outside APIs from an action](connections.md)).
 
 ## Decision
 

@@ -424,7 +424,7 @@ triple-quoted string.
 | `P.id`, `P.roles`, `P.attr.<assigned>` | the person or service account and their assigned values: a list of text, or one number |
 | `P.attr.principal_kind` | `person` or `service_account` |
 | `P.attr.email` | a person's address, only where their sign-in verified it |
-| `P.attr.via`, `P.attr.asked_via` | the door: `browser`, `cli` or `api`. `cli` may be a person or their agent, and counts as the person. A person's connector comes through `assistant`, for an action with `assistants: look` (`mb help assistants`) |
+| `P.attr.via`, `P.attr.asked_via` | the door: `browser`, `cli` or `api`. `cli` may be a person or their agent, and counts as the person. A person's connector comes through `assistant`, for an action with `assistants: look` or `ask` (`mb help assistants`). What it asked for keeps `asked_via` as `assistant` when a person approves it, and again before it is sent |
 
 **`roles: everyone` leaves it all to the policy.** Write the word, not a list, where no role
 says who may, such as "only the owner of the row":
@@ -618,7 +618,7 @@ policy is never asked about. Hide those one at a time first.
 | `actions.unit_unknown` | `unit` is no word or currency we know, or names a column that is not under `decide_on.row`; or the policy compares that column with text that is not trimmed and in capitals |
 | `actions.unit_editable` | a warning: a role of the action may also write the column that says the unit |
 | `actions.policy_placeholder` | a warning: a rule still has the sentence `mb access policies new` wrote. Refused where an action with `roles: everyone` names the policy |
-| `actions.assistant_door` | a warning: a rule tells an assistant apart, and no action with this policy has `assistants: look`. No assistant comes through this door, so the rule holds nothing back |
+| `actions.assistant_door` | a warning: a rule tells an assistant apart, and no action with this policy has `assistants: look` or `ask`. No assistant comes through this door, so the rule holds nothing back |
 
 A policy changes in git with a reviewer. Propose the rule with its tests; a person merges it.
 
