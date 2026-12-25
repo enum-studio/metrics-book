@@ -49,7 +49,37 @@ characters; `days`: `{from, to}` as dates, for a number that is not the page's p
 as one point of a series or a comparison). The host opens rows only for a number it can
 name exactly, and answers false for any other: a figure the block limits with its own
 `where`, a drawing with `period: false` that gives no `days`, and a page that cannot (an
-export, a preview). `mb blocks list --json` states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
+export, a preview).
+
+`mb.tip(content, at)` shows a hover box over the whole page, so a drawing lower than the box
+does not cut it (from contract 1.9). `content` is `{title, rows: [{name, value, color}]}` and
+`at` is `{x, y, touch}`, the spot in the drawing's own pixels, as `event.clientX` and
+`clientY` give it; `mb.tip(null)` closes it:
+
+```js
+mark.addEventListener("pointermove", (event) => {
+  mb.tip(
+    { title: "Monday", rows: [{ name: "Orders", value: mb.format(12, "number_of_orders"), color: "--mb-accent" }] },
+    { x: event.clientX, y: event.clientY, touch: event.pointerType === "touch" },
+  );
+});
+mark.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse") mb.tip(null); });
+```
+
+The page draws the box in its own look and places it, whole in the window. Everything is
+plain text on one line: a title of at most 120 characters, at most 10 rows, a name of at
+most 120 and a value of at most 60. A tag or a web address in it is refused, and a `color`
+is a token of the look (`--mb-...`), `#rrggbb` or `rgb(r, g, b)`. Write values with
+`mb.format`, and shorten a long name yourself. It shows only while the reader's pointer or
+focus is in the drawing, and closes when they leave, scroll or press Escape. The answer is a
+promise: true when it shows, false where it may not (nobody is in the drawing, an export, a
+print, Present, a preview), and an error that says what to change in `content`. Nothing
+needs to wait for it. Call it as often as the pointer moves: one message a frame is sent. For the
+keyboard, call it when a mark takes the focus. A screen reader does not hear the box, so give
+each mark an `aria-label` with the same words. Take your own box out when you use it, or both
+show; a box a script draws in its own frame works as before.
+
+`mb blocks list --json` states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens.

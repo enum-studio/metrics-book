@@ -1635,6 +1635,28 @@ file and grants no read or write operation.
   and a value to 300 characters, and a number must be finite, because the panel prints
   them. The api decides what the reader may see of the rows, so naming a group gives
   nothing a click on the table's number would not.
+  `mb.tip` shows a drawing's hover box, and is the one message that carries a script's own
+  words out of its frame to be drawn by the page. The host reads a title, at most ten rows of
+  a name and a value, a colour for each row and a spot (`tipOf` in
+  `pages/blocks/custom/tip.ts`), and nothing else that is sent. The words are drawn as text
+  nodes, held to a length, and refused with a control character, one that turns the reading
+  direction, a tag or a web address. A colour is a `--mb-` token, `#rrggbb` or `rgb()`, set
+  as a background colour alone, so it can load nothing. The page draws the box as the look's
+  tooltip, sets its size and places it beside the spot, which is clamped to the drawing's
+  frame, and whole in the window. It has no link and no control, and takes no pointer, no focus
+  and no place in a screen reader's tree, so what stands under it still gets the click. A
+  drawing is heard at most 70 times a second. A box shows only while the reader is in the
+  drawing: the pointer is over its frame, the focus is in it, or their own press or Tab went in
+  and nothing on the page has had one since (`readerIn` in `bridge.ts`). It closes when the
+  pointer leaves, the reader moves to the page, the page scrolls or changes size, a dialog the
+  drawing is not in opens, or the drawing starts again or goes. It takes no place from a hint
+  or a card that is open. It is never drawn in an export, a print, Present or a preview. The
+  key Escape closes it, and the drawing then shows none for a second, so a script cannot keep
+  taking Escape from the dialog around it. What is left: the words are the script's, so it can
+  write a false sentence in a tooltip beside its own frame, as it can inside it. The box may
+  cover part of the page around the frame while the reader points there. And a script can take
+  the focus, which counts as the reader being in the drawing until they press elsewhere. It
+  gains no press, no data and no access by any of these.
   Tests: `services/catalog_security_test.ts` (the statement against Postgres:
   visibility, masking with and without the role, a lineage lock that changes
   nothing, a dataset with row rules, a metric over a dataset the reader may not
@@ -1642,7 +1664,9 @@ file and grants no read or write operation.
   `pages/blocks/custom/metric-name.test.tsx`,
   `pages/blocks/custom/metric_security_test.ts`,
   `pages/blocks/custom/metric_name_security_test.ts` (the press gate, the card over
-  a dialog, the keyboard, the rows), `metric-figures.test.ts`.
+  a dialog, the keyboard, the rows), `metric-figures.test.ts`,
+  `pages/blocks/custom/tip_security_test.tsx` (what a hover box may hold, and when it closes),
+  `pages/blocks/custom/drawing_tip_security_test.ts` (the box over a low drawing in a browser).
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
   it stands in. The browser's host refuses a dataset, page or action only a

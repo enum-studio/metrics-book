@@ -1,0 +1,171 @@
+import { chromium, type Browser, type Page } from "@playwright/test";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { expect, it } from "vitest";
+import { startTestVite } from "../../../test-vite-server";
+
+// A drawing lower than its hover box: the page draws the box (`mb.tip`) over
+// everything, so the frame does not cut it, and only while a reader is there.
+const SCRIPT = `
+  document.body.innerHTML = '<button id="mark" aria-label="Monday: 12 orders" style="display:block;width:100%;height:30px;border:0">Monday</button>';
+  const mark = document.getElementById("mark");
+  const content = { title: "Monday", rows: Array.from({ length: 6 }, (_, index) => ({ name: "Shop " + index, value: String(index), color: "--mb-accent" })) };
+  const say = (what, answer) => answer.then(shown => console.log(what + " " + shown), error => console.log(what + " " + error.message));
+  const tip = (x, y, touch) => say("asked", mb.tip(content, { x, y, touch }));
+  mark.addEventListener("pointermove", event => { if (event.pointerType === "mouse") tip(event.clientX, event.clientY); });
+  mark.addEventListener("pointerup", event => { if (event.pointerType !== "mouse") tip(event.clientX, event.clientY, true); });
+  mark.addEventListener("focus", () => { if (mark.matches(":focus-visible")) tip(40, 15); });
+  mark.addEventListener("blur", () => { void mb.tip(null); });
+  say("unasked", mb.tip(content, { x: 5, y: 5 }));
+  setTimeout(() => { say("marked up", mb.tip({ title: "<b>Monday</b>" }, { x: 5, y: 5 })); }, 200);
+`;
+
+type Variant = { hintsOff?: boolean; dialog?: boolean };
+const route = ({
+  hintsOff = false,
+  dialog = false,
+}: Variant) => `<!doctype html><body><p>Above</p><div id="root"></div><button id="after">After</button><div style="height:3000px"></div><script type="module">
+  import {createElement as h} from "react";
+  import {createRoot} from "react-dom/client";
+  import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
+  import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
+  import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
+  import {PreviewFrame} from "/src/pages/preview-context.ts";
+  import {HintsDrawn} from "/src/pages/hint.tsx";
+  const steady = {
+    script: ${JSON.stringify(SCRIPT)}, datasets: {}, actions: [], data: [],
+    brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: {height: 30},
+    filters: {input: {conditions: []}}, parameter: null, width: "full", theme: "light",
+  };
+  const large = (element) => { if (element && !element.open) element.showModal(); };
+  const Drawing = () => ${dialog ? 'h("dialog", {ref: large, style: {width: "340px"}}, h(CustomFrame, steady))' : "h(CustomFrame, steady)"};
+  const root = createRootRoute();
+  const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h(HintsDrawn.Provider, {value: ${String(!hintsOff)}}, h(Drawing))});
+  createRoot(document.getElementById("root")).render(h(QueryClientProvider, {client: new QueryClient()}, h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})}))));
+</script>`;
+
+it("shows a low drawing's hover box whole, over the page, for a mouse, a finger and the keyboard", async () => {
+  let variant: Variant = {};
+  const vite = await startTestVite({
+    name: "drawing-tip-test",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const url = request.url ?? "";
+        if (url === "/drawing") {
+          response.setHeader("content-type", "text/html");
+          response.end("<!doctype html><title>Report</title>");
+        } else if (url.startsWith("/pages/")) {
+          response.setHeader("content-type", "text/html");
+          void server.transformIndexHtml(url, route(variant)).then((html) => {
+            response.end(html);
+          }, next);
+        } else next();
+      });
+    },
+  });
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch();
+    const open = async (next: Variant = {}, phone = false) => {
+      variant = next;
+      const context = await browser?.newContext(
+        phone
+          ? {
+              viewport: { width: 375, height: 700 },
+              hasTouch: true,
+              isMobile: true,
+            }
+          : { viewport: { width: 1280, height: 800 } },
+      );
+      const page = await context?.newPage();
+      if (page === undefined) throw new Error("no page");
+      const said: string[] = [];
+      page.on("console", (message) => said.push(message.text()));
+      await page.goto(`${vite.origin}/pages/sales/overview`);
+      await expect
+        .poll(() => said.filter((line) => /^(unasked|marked up)/u.test(line)), {
+          timeout: 30_000,
+        })
+        .toHaveLength(2);
+      return {
+        page,
+        said,
+        mark: page
+          .frameLocator("iframe")
+          .frameLocator("iframe")
+          .locator("#mark"),
+      };
+    };
+    const box = (page: Page) => page.locator("[data-drawing-tip]");
+    /** The box is in the page, taller than the drawing, and whole in the window. */
+    const whole = async (page: Page) => {
+      await expect.poll(() => box(page).count()).toBe(1);
+      expect(await box(page).textContent()).toContain("Shop 5");
+      const at = await box(page).boundingBox();
+      const drawn = await page.locator("iframe").first().boundingBox();
+      const size = page.viewportSize();
+      if (at === null || drawn === null || size === null)
+        throw new Error("nothing is drawn");
+      expect(at.height).toBeGreaterThan(drawn.height);
+      expect(at.x).toBeGreaterThanOrEqual(0);
+      expect(at.y).toBeGreaterThanOrEqual(0);
+      expect(at.x + at.width).toBeLessThanOrEqual(size.width);
+      expect(at.y + at.height).toBeLessThanOrEqual(size.height);
+      expect(
+        await box(page).evaluate((element) => element.matches(":popover-open")),
+      ).toBe(true);
+    };
+
+    const desk = await open();
+    // Nobody was there when the script first asked, and markup is no text.
+    expect(desk.said).toContain("unasked false");
+    expect(desk.said.find((line) => line.startsWith("marked up"))).toContain(
+      "plain text",
+    );
+    expect(await box(desk.page).count()).toBe(0);
+    await desk.mark.hover();
+    await whole(desk.page);
+    // Leaving the drawing closes it, though the script never asks for that.
+    await desk.page.mouse.move(600, 700);
+    await expect.poll(() => box(desk.page).count()).toBe(0);
+    await desk.mark.hover();
+    await whole(desk.page);
+    await desk.page.mouse.wheel(0, 200);
+    await expect.poll(() => box(desk.page).count()).toBe(0);
+
+    // The keyboard: Tab onto the mark shows it, Escape and leaving close it.
+    const keys = await open();
+    await keys.page.keyboard.press("Tab");
+    await whole(keys.page);
+    await keys.page.keyboard.press("Escape");
+    await expect.poll(() => box(keys.page).count()).toBe(0);
+    const left = await open();
+    await left.page.keyboard.press("Tab");
+    await whole(left.page);
+    await left.page.keyboard.press("Tab");
+    await expect.poll(() => box(left.page).count()).toBe(0);
+
+    // A finger on a phone, and a press elsewhere on the page.
+    const phone = await open({}, true);
+    await phone.mark.tap();
+    await whole(phone.page);
+    await phone.page.locator("#after").tap();
+    await expect.poll(() => box(phone.page).count()).toBe(0);
+
+    // The large view is a modal dialog: the box stands inside it.
+    const large = await open({ dialog: true });
+    await large.mark.hover();
+    await whole(large.page);
+    expect(
+      await box(large.page).evaluate((el) => el.closest("dialog") !== null),
+    ).toBe(true);
+
+    // An export, a print and a stored preview have nobody who points.
+    const file = await open({ hintsOff: true });
+    await file.mark.hover();
+    await expect.poll(() => file.said).toContain("asked false");
+    expect(await box(file.page).count()).toBe(0);
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+}, 120_000);

@@ -67,6 +67,8 @@ import { PageDefinition } from "../../definition-context";
 import { useBlockRead } from "../../page-read";
 import { usePageValueNames } from "../../value-names";
 import { customDataQuery } from "./data";
+import { DrawingTip } from "./drawing-tip";
+import type { ShowTip } from "./tip";
 import {
   frameHead,
   NO_LOOK,
@@ -265,6 +267,12 @@ export function CustomFrame({
       watch.disconnect();
     };
   }, [named, closeName, foreignDialog]);
+  // The drawing's own hover box, which the page draws (DrawingTip).
+  const tips = useRef<ShowTip>(null);
+  const showTip = useCallback<ShowTip>(
+    (tip, inside) => tips.current?.(tip, inside) ?? false,
+    [],
+  );
   const showRows = useCallback(
     (
       key: string,
@@ -487,6 +495,7 @@ export function CustomFrame({
               change: askChange,
               showName,
               showRows,
+              showTip,
               nameBus,
             },
           ),
@@ -548,8 +557,9 @@ export function CustomFrame({
       window.clearTimeout(silent);
       window.clearTimeout(settling.current);
       settling.current = undefined;
-      // A card belongs to the drawing that opened it.
+      // A card and a hover box belong to the drawing that opened them.
       setNamed(null);
+      showTip(null, () => false);
       mounted.current?.unmount();
       mounted.current = undefined;
       stream.current = undefined;
@@ -577,6 +587,7 @@ export function CustomFrame({
     framePath,
     showName,
     showRows,
+    showTip,
     nameBus,
   ]);
   useEffect(() => {
@@ -597,6 +608,13 @@ export function CustomFrame({
           allowed={() => !foreignDialog()}
         />
       )}
+      <DrawingTip
+        show={tips}
+        outer={frame}
+        inner={() => mounted.current?.frame}
+        where={() => drawingRect(frame.current, mounted.current?.frame)}
+        allowed={() => withCards && !foreignDialog()}
+      />
       {/* A drawing that is the whole block has no row of controls of its own. */}
       {!framed && (
         <div

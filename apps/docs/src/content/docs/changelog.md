@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**New**
+
+- A drawing can show its hover box over the whole page: `mb.tip({title, rows: [{name, value, color}]}, {x, y, touch})`, and `mb.tip(null)` closes it. A box a script drew in its own frame was cut off when the drawing was lower than the box. The page now draws it, in the look's own tooltip, as plain text. A script that draws its own box works as before. The contract is 1.9 (`mb help reports`).
+
 **Fixed**
 
 - A metric's description no longer shows `[[some_metric]]` with its brackets. A metric marked `hidden: true` has no page to link, so its label stands there as plain words. A name the app does not know, or that the reader may not see, reads as its words.

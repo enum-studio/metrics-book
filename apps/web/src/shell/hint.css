@@ -135,3 +135,41 @@ button:has(> .explained) {
   margin-block-start: var(--space-2);
   font-weight: 600;
 }
+
+/* A drawing's hover box (blocks/custom/drawing-tip.tsx): never in the way of
+   the pointer, and nothing to press. */
+[data-drawing-tip] {
+  pointer-events: none;
+  user-select: none;
+}
+
+.drawing-tip-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.drawing-tip-swatch {
+  flex: none;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 2px;
+}
+
+.drawing-tip-name {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.drawing-tip-value {
+  flex: none;
+  max-inline-size: 60%;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  [data-drawing-tip] {
+    display: none;
+  }
+}
