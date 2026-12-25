@@ -165,60 +165,80 @@ describe("visibleDatasets, against Cerbos with the example policies", () => {
     },
   );
 
-  it("lists exactly the datasets describeDataset lets through, for every role", async () => {
-    const unused = () =>
-      Promise.reject(new Error("the test does not use this"));
-    const engine: SemanticEngine = {
-      timeoutMs: 30_000,
-      weekStarts: "monday",
-      show: () =>
-        Promise.resolve({
-          object: { kind: "dataset" as const, fqn: "d", name: "d" },
-          diagnostics: [],
+  // Three calls for each dataset. A person describes all 123 at once, the largest burst.
+  // An assistant is asked about twice, so it describes them in groups that fit the queue.
+  it.each([
+    ["a person", 123, atBrowser],
+    ["an assistant", 40, person],
+  ] as const)(
+    "lists to %s exactly the datasets describeDataset lets through, %i at a time, for every role",
+    async (_who, together, asking) => {
+      const unused = () =>
+        Promise.reject(new Error("the test does not use this"));
+      const engine: SemanticEngine = {
+        timeoutMs: 30_000,
+        weekStarts: "monday",
+        show: () =>
+          Promise.resolve({
+            object: { kind: "dataset" as const, fqn: "d", name: "d" },
+            diagnostics: [],
+          }),
+        query: unused,
+        queryRows: unused,
+        compile: unused,
+        lineage: unused,
+        search: unused,
+        validate: unused,
+        status: unused,
+      };
+      const service = createQueryService({
+        ui: DEFAULT_UI,
+        pool: api,
+        results: createQueryResultStore(api),
+        catalog,
+        authorizer: cerbos,
+        engine,
+        audit: createAuditLog(auditPool, api),
+        limiter: createRateLimiter(api, {
+          limit: 10_000,
+          windowSeconds: 86400,
         }),
-      query: unused,
-      queryRows: unused,
-      compile: unused,
-      lineage: unused,
-      search: unused,
-      validate: unused,
-      status: unused,
-    };
-    const service = createQueryService({
-      ui: DEFAULT_UI,
-      pool: api,
-      results: createQueryResultStore(api),
-      catalog,
-      authorizer: cerbos,
-      engine,
-      audit: createAuditLog(auditPool, api),
-      limiter: createRateLimiter(api, { limit: 10_000, windowSeconds: 86400 }),
-      publicBaseUrl: new URL("https://metrics.example.com"),
-    });
-    for (const [roles] of VISIBLE) {
-      // All 123 are described at once, three calls each: a person's largest burst.
-      const principal = atBrowser(roles);
-      const listed = new Set(await visibleDatasets(cerbos, catalog, principal));
-      const names = [...KINDS.keys()];
-      const described = await Promise.all(
-        names.map((name) =>
-          service.describeDataset(principal, name).then(
-            () => true,
-            (error: unknown) => {
-              if (!(error instanceof ServiceError) || error.status !== 404)
-                throw error;
-              return false;
-            },
-          ),
-        ),
-      );
-      names.forEach((name, index) => {
-        expect(listed.has(name), `${roles.join("+")} ${name}`).toBe(
-          described[index],
-        );
+        publicBaseUrl: new URL("https://metrics.example.com"),
       });
-    }
-  });
+      for (const [roles] of VISIBLE) {
+        const principal = asking(roles);
+        const listed = new Set(
+          await visibleDatasets(cerbos, catalog, principal),
+        );
+        const names = [...KINDS.keys()];
+        const described: boolean[] = [];
+        for (let from = 0; from < names.length; from += together)
+          described.push(
+            ...(await Promise.all(
+              names.slice(from, from + together).map((name) =>
+                service.describeDataset(principal, name).then(
+                  () => true,
+                  (error: unknown) => {
+                    if (
+                      !(error instanceof ServiceError) ||
+                      error.status !== 404
+                    )
+                      throw error;
+                    return false;
+                  },
+                ),
+              ),
+            )),
+          );
+        expect(described).toHaveLength(names.length);
+        names.forEach((name, index) => {
+          expect(listed.has(name), `${roles.join("+")} ${name}`).toBe(
+            described[index],
+          );
+        });
+      }
+    },
+  );
 
   it("asks Cerbos in three batches of at most 50, once each", async () => {
     const batches: number[] = [];

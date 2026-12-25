@@ -931,29 +931,36 @@ describe("answering", () => {
     ).toBe(false);
   });
 
-  it.each(["deleting the consent", "revoking its tokens"])(
-    "ends with the connection: %s",
-    async (how) => {
-      const who = await buyer();
-      const id = idOf(await ask(who));
-      const digest = await digestOf(who.cookie, id);
-      if (how === "deleting the consent")
-        await migrator.query("delete from oauth_consent where client_id=$1", [
+  // One sign-in of a client that holds several, such as mb on another machine, ends what
+  // waits for the whole client: the request does not say which of them asked.
+  it.each([
+    "deleting the consent",
+    "revoking its tokens",
+    "revoking one of its sign-ins",
+  ])("ends with the connection: %s", async (how) => {
+    const who = await buyer();
+    const id = idOf(await ask(who));
+    const digest = await digestOf(who.cookie, id);
+    if (how === "deleting the consent")
+      await migrator.query("delete from oauth_consent where client_id=$1", [
+        who.client,
+      ]);
+    else
+      await migrator.query(
+        "insert into oauth_revocation(user_id,client_id,session_id,revoked_at) values($1,$2,$3,now())",
+        [
+          who.id,
           who.client,
-        ]);
-      else
-        await migrator.query(
-          "insert into oauth_revocation(user_id,client_id,revoked_at) values($1,$2,now())",
-          [who.id, who.client],
-        );
-      expect(await kept(id)).toMatchObject({ state: "gone", body: null });
-      expect(await press(who.cookie, id, digest)).toMatchObject({
-        answered: false,
-        request: { state: "gone" },
-      });
-      expect(await sends()).toEqual([]);
-    },
-  );
+          how === "revoking one of its sign-ins" ? "another-sign-in" : null,
+        ],
+      );
+    expect(await kept(id)).toMatchObject({ state: "gone", body: null });
+    expect(await press(who.cookie, id, digest)).toMatchObject({
+      answered: false,
+      request: { state: "gone" },
+    });
+    expect(await sends()).toEqual([]);
+  });
 });
 
 it("says that a handler deletes as soon as it may, and takes no approval of the page before", async () => {
