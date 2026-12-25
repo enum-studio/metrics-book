@@ -6,8 +6,8 @@ description: Upgrade the core pin and managed files while preserving project def
 Your project's `stack.yml` pins its core version. The core and project have separate git histories, so an upgrade changes the pin and generated files rather than merging the core into your repository.
 
 ```yaml
-format: 3
-core: 0.3.0
+format: 5
+core: <version>
 ```
 
 `format` versions the project interface: configuration, schemas, folder layout and definition conventions. `core` names the software version. A change that makes an existing valid project fail requires a major core version and a format migration.
@@ -32,6 +32,78 @@ The migration from format 1 to 2 makes the design kit's file checks and two pale
 The migration from format 2 to 3 gives each model one name: `mb check` refuses a model whose `alias:` is not its name (`models.one_name`). An alias let the warehouse, AML and every query use one name while the catalog, lineage and `mb check` used another. The migration renames each of your own aliased models to its alias: `<name>.sql` moves to `<alias>.sql`, the `alias:` line goes, and every whole-word mention of the old name in `transform/`, `conventions.yml` and the template lock's `fill:` edits becomes the new one, so every `ref()`, unit test and staging adapter follows. Every relation in the warehouse keeps its name. `details.migrated` lists `models_renamed`, `aliases_left` for an alias it did not apply (one set in a model's SQL or `dbt_project.yml`, one that is not a plain name, is over 51 characters or is another model's name), each with a suggestion, and `templates_to_install`. For each template listed there, run `mb templates install <id>`: it replaces every copy you have not edited with the template's renamed model.
 
 The migration from format 3 to 4 moves your marts into DuckLake. It rewrites a mart's materialization, which format 3 wrote as `external` on `duckdb` and `table` elsewhere, to `materialized: table`, deletes the zstd `options` line, renames `partition_by` to `partitioned_by`, and replaces `transform/macros/generate_schema_name.sql` when it is still the format 3 text. A template copy you had not edited stays unedited in `templates.lock.yml`. `details.migrated` lists `materializations_left` for a mart whose materialization it does not know and `schema_macro` when you edited the macro, each with a suggestion. The first run after the upgrade rebuilds every mart, and no rollback reaches a run published before it.
+
+## Upgrading to format 5
+
+Format 5 makes DuckDB serve every project. It removes the Postgres warehouse, serving from BigQuery or Snowflake, and the Railway target.
+
+### A project on Postgres
+
+**Export first. Rows that no source still holds are lost unless you export them before the upgrade.** The next chain loads from the sources and builds every mart again. Nothing is copied out of the old warehouse database.
+
+`mb upgrade` sets `warehouse.type: duckdb` with no settings. It lists for your agent:
+
+- `materializations_left`: a mart whose materialization the DuckLake cannot hold.
+- `sql_left`: a function, operator, type or Jinja branch in a model's SQL that only Postgres has, a Jinja `if` or `{{ ... }}` that names `postgres` among them. It reads the SQL as text, so `mb check` has the last word.
+
+A deployment that sets `MB_DELIVERY_ROLES=sync_postgres` does not start. With `sops` or `env`, a person runs `mb secrets provision --enable-delivery` again, which writes `sync`. With Infisical, whose delivery setup is manual, a person sets it to `sync` by hand and takes `WAREHOUSE_EXPORT_READER_PASSWORD` out of the Compose override before deleting its line from the host file.
+
+### A project on BigQuery or Snowflake
+
+**A Snowflake project stays on the version it runs**, or sets `warehouse.type: duckdb`. Snowflake is planned as a place to build, and `mb check` refuses it with `warehouse.build_not_ready`.
+
+A BigQuery project can upgrade. BigQuery now only builds: read [Build in BigQuery](/docs/guides/cloud-warehouse/) first.
+
+- The first run builds and copies every mart. An incremental mart keeps only the rows that its sources still hold, so export any other rows first.
+- The core refuses a dataset that it did not make, with `publish_foreign_marts`. The raw, staging and intermediate datasets of the old version are such datasets. Export the rows that no source still holds, then a person deletes those datasets, or gives the stack a new Google Cloud project.
+
+`mb upgrade` keeps the type and removes the settings that only serving read: `reader_service_account`, `extra_outbound_hosts`, `reader_user` and `reader_role`. A person later deletes the old `marts`, `serving` and `marts__*` datasets or schemas and the reader's service account or user. Until then that account still works for whoever holds its key.
+
+### Every project
+
+**A person removes the secret names this version no longer has.** When to do it depends on the project's secrets provider. `mb upgrade` reads names only, never a value, and removes none itself.
+
+- With `sops`, remove them before the build: `mb check` and `mb build` refuse a stored name the version does not know, and anfra does not start with one. `secrets_left` lists each name with its container and the exact command. A notice names each secrets file it could not read. Run each command, then commit the changed files with the upgrade:
+
+  ```bash
+  mb secrets remove WAREHOUSE_DATABASE_URL --container jobs
+  ```
+
+  The commit before the upgrade still holds the old encrypted files. That is your copy for going back.
+- With Infisical, remove them just before you deploy the new version, and not sooner: the version you run needs them if it restarts. Copy their values somewhere safe, then delete them from the folders `/jobs`, `/serve_init` and `/anfra`. The new version does not start with one left in `/serve_init` or `/anfra`. One left in `/jobs` stops nothing, so then run the new version's `mb secrets check`: it names any that is left, in `/jobs` too.
+- With `env`, remove them when you deploy. First run the new version's `mb secrets provision` with the same options you used before: the `--host-env` and `--compose-override` paths, `--postgres-host` if your Postgres has another name, and `--enable-delivery` if you use it. It writes the override without the old names. On Dokploy, copy that override to its File Mount before you go on. Then delete their lines from the host file. In the other order Compose refuses to start, because the old override still asks for them. In the host file each name starts with its container, as in `JOBS_WAREHOUSE_DATABASE_URL`, `SERVE_INIT_WAREHOUSE_READER_DATABASE_URL` and `ANFRA_PGPASSWORD`. If you set the variables on a platform and use no override, delete them there.
+
+| Container | Names |
+|---|---|
+| `jobs` | `BENCHMARK_WAREHOUSE_DATABASE_URL`, `WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON`, `WAREHOUSE_DATABASE_URL`, `WAREHOUSE_DIAGNOSTICS_DATABASE_URL`, `WAREHOUSE_EXPORT_READER_DATABASE_URL`, `WAREHOUSE_PUBLISHER_DATABASE_URL`, `WAREHOUSE_READER_DATABASE_URL`, `WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY` |
+| `serve_init` | `WAREHOUSE_READER_DATABASE_URL` |
+| `anfra` | `PGPASSWORD`, `WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON`, `WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY` |
+
+**After the new version serves, a person drops the old warehouse databases.** Every deployment's Postgres has them, on DuckDB too. They keep their data, their login roles and those roles' passwords. Postgres refuses each of those logins, so nothing breaks while they are there. Going back to the version before needs them, so drop them when you are sure:
+
+```bash
+docker compose exec -T postgres psql --username=postgres --set=ON_ERROR_STOP=1 <<'SQL'
+drop database if exists warehouse;
+drop database if exists warehouse_benchmark;
+drop role if exists warehouse_publisher;
+drop role if exists warehouse_publication;
+drop role if exists warehouse_reader;
+drop role if exists warehouse_diagnostics;
+drop role if exists benchmark_owner;
+drop role if exists warehouse;
+SQL
+```
+
+Leave the role `warehouse_export_reader`. A migration needs its name, and Postgres takes its login and password away at the next start.
+
+Then delete these lines from the host's environment file: `WAREHOUSE_PASSWORD`, `WAREHOUSE_PUBLISHER_PASSWORD`, `WAREHOUSE_READER_PASSWORD`, `WAREHOUSE_DIAGNOSTICS_PASSWORD`, `BENCHMARK_OWNER_PASSWORD` and `WAREHOUSE_EXPORT_READER_PASSWORD`.
+
+Also:
+
+- `mb upgrade` deletes `compose.warehouse_gateway.yml` and the gateway's script. Take that file out of `COMPOSE_FILE` and out of any `-f` list in your deploy command.
+- A project that deployed to Railway moves to [a VM](/docs/deploy/vm/) or [Dokploy or Coolify](/docs/deploy/dokploy-coolify/). There is no Railway build target.
+
+## Files you edited
 
 `details.kept` lists generated agent configs or ignore files whose current bytes differ from the managed lock.
 An older project without `.metrics_book/managed.lock.yml` keeps these files too; it has no recorded hashes to prove they are unchanged.

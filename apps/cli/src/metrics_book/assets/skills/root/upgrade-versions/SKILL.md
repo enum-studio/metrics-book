@@ -1,6 +1,6 @@
 ---
 name: upgrade-versions
-description: Bump one pinned Metrics Book component, rerun the compatibility probe and both warehouse end-to-end tests, and record evidence for review.
+description: Bump one pinned Metrics Book component, rerun the compatibility probe and the end-to-end tests, and record evidence for review.
 ---
 
 # Upgrade one pinned component
@@ -29,7 +29,7 @@ the command it ends with, which pins exactly that commit, then `mb skills sync`.
 
 Run `uv run python stack/probe/run_probe.py` and inspect its recorded answers
 against the spec's probe criteria, including publish visibility and query time.
-Run `uv run pytest stack/e2e -q` on both duckdb and postgres, plus the changed
+Run `uv run pytest stack/e2e -q`, plus the changed
 area's checks and `mb check --all`. Use containers named for this worktree;
 remove only containers you started.
 

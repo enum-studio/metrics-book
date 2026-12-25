@@ -65,8 +65,7 @@ from metrics_book.project import load_project
 from metrics_book.remote.device import begin_login, poll_login
 from metrics_book.sizing import ANFRA_PROCESSES_MAX, JOBS, POSTGRES
 
-# scale_1 builds at the smallest host's limits: jobs', and on a postgres
-# warehouse Postgres's, where the build runs.
+# scale_1 builds at the smallest host's limits: jobs' and Postgres's.
 SMALLEST_HOST_PINS = {
     JOBS.pin_memory: f"{JOBS.floor_memory_mib}m",
     POSTGRES.pin_memory: f"{POSTGRES.floor_memory_mib}m",
@@ -187,7 +186,7 @@ with psycopg.connect(
 # Waits in the jobs container on one connection until the query returns a row,
 # and prints whether it did before the deadline. One exec covers the whole
 # wait. Polling from the host cost a compose ps, a docker inspect and a compose
-# exec of Python every POLL_SECONDS for as long as a chain ran: scale_1_postgres,
+# exec of Python every POLL_SECONDS for as long as a chain ran: the scale 1 group,
 # the longest chain of a full run, spent 404 host CPU-seconds where groups with
 # a 0.1 DuckDB chain spent about 170 (12-CPU test VM, 8 December 2026).
 WAIT_SQL = """
@@ -809,14 +808,6 @@ def clean_copy(
         yield clean
 
 
-def check_clean_copy(
-    root: Path, *flags: str, base: str | None = None, head: str | None = None
-) -> Any:
-    """mb check on a clean_copy of root."""
-    with clean_copy(root, base=base, head=head) as clean:
-        return local(clean, "check", *flags)
-
-
 def local(root: Path, *arguments: str) -> Any:
     result = json.loads(run([str(MB), *arguments, "--json"], cwd=root))
     if arguments[0] == "fmt" and (root / "test-monitoring").is_dir():
@@ -1041,13 +1032,14 @@ try {
                 )
             )
             return migrated
-        variable = {
-            ("jobs_rw", "metrics_book"): "DATABASE_URL",
-            ("warehouse", "warehouse"): "WAREHOUSE_DATABASE_URL",
-            ("warehouse_reader", "warehouse"): "WAREHOUSE_READER_DATABASE_URL",
-        }[user, database]
+        if (user, database) != ("jobs_rw", "metrics_book"):
+            raise KeyError((user, database))
         rows: list[dict[str, Any]] = self.jobs_python(
-            READ_SQL, variable, query, json.dumps(parameters), user=OUTSIDE_BUILD_LANE
+            READ_SQL,
+            "DATABASE_URL",
+            query,
+            json.dumps(parameters),
+            user=OUTSIDE_BUILD_LANE,
         )
         return rows
 
@@ -1556,22 +1548,8 @@ with urllib.request.urlopen(request, timeout=300) as response:
         return observed
 
     def served(self) -> str | None:
-        """served_run, or None on Postgres before its first publish; DuckDB
-        names its unpublished catalogs .unpublished."""
-        if self.warehouse == "duckdb":
-            return self.served_run()
-        (made,) = self.sql(
-            "warehouse",
-            "warehouse",
-            "select to_regclass('serving.served_run') is not null as made",
-        )
-        rows = made["made"] and self.sql(
-            "warehouse",
-            "warehouse",
-            "select run_id::text as run from serving.served_run "
-            "order by published_at desc limit 1",
-        )
-        return rows[0]["run"] if rows else None
+        """served_run; an unpublished catalog is named .unpublished."""
+        return self.served_run()
 
     def jobs_restarts(self) -> int:
         container = self.services()["jobs"]["ID"]
@@ -1607,23 +1585,16 @@ with urllib.request.urlopen(request, timeout=300) as response:
 
     def served_run(self) -> str:
         """The run whose marts anfra reads now."""
-        if self.warehouse == "duckdb":
-            path = self.jobs_python(
-                """
+        path = self.jobs_python(
+            """
 import json, os, yaml
 from pathlib import Path
 manifest = Path.from_uri(os.environ['ANFRA_CONFIG_URI']) / 'data_sources.yml'
 print(json.dumps(yaml.safe_load(manifest.read_text())['data_sources']['serve']['connection']['path']))
 """,
-                user=OUTSIDE_BUILD_LANE,
-            )
-            return served_run_of(Path(path.split("?")[0]))
-        (row,) = self.sql(
-            "warehouse",
-            "warehouse",
-            "select run_id from serving.served_run order by published_at desc limit 1",
+            user=OUTSIDE_BUILD_LANE,
         )
-        return str(row["run_id"])
+        return served_run_of(Path(path.split("?")[0]))
 
 
 def served_run_of(path: Path) -> str:
@@ -1821,7 +1792,7 @@ def tear_down(root: Path) -> None:
 SUMMARY = pytest.StashKey[list[str]]()
 STACKS = pytest.StashKey["GroupStacks"]()
 CORE_TAGS = pytest.StashKey[list[str]]()
-WAREHOUSES = ("duckdb", "postgres")
+WAREHOUSES = ("duckdb",)
 
 
 @dataclass(frozen=True)
@@ -1833,7 +1804,6 @@ class Group:
     prepare: str | None = None
     with_monitoring: bool = False
     record_notes: bool = False
-    only_warehouses: tuple[str, ...] | None = None
 
     def prepare_copy(self) -> Callable[[Path], None] | None:
         if self.prepare is None and not self.record_notes:
@@ -1860,7 +1830,6 @@ GROUPS = {
             "template_previews_security_test",
             with_monitoring=True,
             record_notes=True,
-            only_warehouses=("duckdb",),
         )
         for name, modules in MAIN_GROUPS.items()
     },
@@ -1869,13 +1838,11 @@ GROUPS = {
         "template_previews_security_test",
         with_monitoring=True,
         record_notes=True,
-        only_warehouses=("duckdb",),
     ),
     # A copy that starts at format 3 and is upgraded by mb upgrade (prepare).
     "format_upgrade": Group(
         ("test_format_4_upgrade",),
         "test_format_4_upgrade",
-        only_warehouses=("duckdb",),
     ),
     "scale_1": Group(
         (
@@ -1885,33 +1852,11 @@ GROUPS = {
         "volume_previews_security_test",
         with_monitoring=True,
     ),
-    # The Postgres report preview proof reads this chain, and its named store
-    # observation restarts jobs, so it runs last.
-    "sample": Group(
-        (
-            "test_end_to_end",
-            "test_semantic_filters",
-            "policy_tags_security_test",
-            "full_template_previews_security_test",
-        ),
-        "full_template_previews_security_test",
-        record_notes=True,
-        only_warehouses=("postgres",),
-    ),
-    "bootstrap_failure": Group(
-        ("test_end_to_end",), "bootstrap_prepare", only_warehouses=("postgres",)
-    ),
+    "bootstrap_failure": Group(("test_end_to_end",), "bootstrap_prepare"),
     # Refreshes images, commits and edits budgets throughout. Sample scale
     # survives every dev up through the group's job environment.
     **{
-        name: Group(
-            ("test_phase_7",),
-            "test_phase_7",
-            with_monitoring=True,
-            only_warehouses=("duckdb",)
-            if name in {"ops", "monitoring"}
-            else ("postgres",),
-        )
+        name: Group(("test_phase_7",), "test_phase_7", with_monitoring=True)
         for name in OPERATIONS_GROUPS
     },
 }
@@ -1927,7 +1872,6 @@ FIXTURES = {
     "volume_previews_security_test": "stack",
     "test_semantic_filters": "stack",
     "policy_tags_security_test": "stack",
-    "full_template_previews_security_test": "stack",
     "test_anfra_upgrade": "stack",
     "test_format_4_upgrade": "stack",
     "test_phase_eight_screens": "screens",
@@ -1940,18 +1884,13 @@ OWN_MODULES = (
 )
 # Tests that start a stack of their own, each one its own xdist unit.
 OWN_STACKS = (
-    "test_a_failed_startup_bootstrap_does_not_stop_jobs_or_the_next_publish",
+    "test_a_broken_manifest_at_the_start_stops_neither_jobs_nor_the_next_publish",
     "test_removing_the_template_leaves_a_project_that_passes_every_check",
-    "test_railway_images_run_without_shared_files_or_baked_passwords",
 )
 OWN_GROUPS = dict(
     zip(
         OWN_STACKS,
-        (
-            "bootstrap_failure",
-            "template_removal",
-            "railway",
-        ),
+        ("bootstrap_failure", "template_removal"),
         strict=True,
     )
 )
@@ -1969,7 +1908,7 @@ def module_group(module: str, warehouse: str) -> str | None:
             for name, group in GROUPS.items()
             if name not in CASE_GROUPS
             and module in group.modules
-            and (group.only_warehouses is None or warehouse in group.only_warehouses)
+            and warehouse in WAREHOUSES
         ),
         None,
     )
@@ -2088,20 +2027,13 @@ def selected_groups(config: pytest.Config) -> list[tuple[str, str]]:
         if any(
             here.is_relative_to(path) or path.stem in group.modules for path in paths
         )
-        for warehouse in (
-            group.only_warehouses
-            or tuple(
-                sorted(
-                    {
-                        w
-                        for module in group.modules
-                        if module + ".py" not in decisions
-                        or decisions[module + ".py"]["ran"]
-                        for test in OPERATIONS_GROUPS.get(name, (None,))
-                        for w in warehouses(module, test)
-                    }
-                )
-            )
+        for warehouse in sorted(
+            {
+                w
+                for module in group.modules
+                if module + ".py" not in decisions or decisions[module + ".py"]["ran"]
+                for w in warehouses(module)
+            }
         )
         if name in OPERATIONS_GROUPS
         or name == "bootstrap_failure"

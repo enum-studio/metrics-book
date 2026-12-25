@@ -83,9 +83,9 @@ def test_an_unordered_fact_mart_is_refused_with_the_form_to_write(code: str) -> 
     (message,) = date_order("fct_orders__orders", code)
     assert "select * from final order by <date>" in message
     assert "performance.md" in message
-    # A warehouse that prunes by partition or cluster has its own route.
-    assert "partition_by or cluster_by" in message
-    assert "models.date_ordered_prefixes off" in message
+    assert "sorted_by: <date>" in message
+    # The settings of a cloud warehouse are named only where dbt builds in one.
+    assert "cluster_by" not in message
 
 
 def test_a_select_inside_parentheses_after_the_order_by_does_not_hide_it() -> None:

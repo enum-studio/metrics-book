@@ -138,14 +138,11 @@ def measure(
         found = sizing.neighbours(capture, project)
     if settings is None:
         settings = sizing.read_settings(env_files or (), os.environ)
-    warehouse, source = sizing.project_warehouse()
     return sizing.size(
         host,
         settings,
         project=project,
         neighbours=found,
-        warehouse=warehouse,
-        warehouse_source=source,
     )
 
 
@@ -157,7 +154,6 @@ def summary(result: sizing.Sizing) -> str:
         f"({result.budget_memory.source}), "
         f"{sizing.cpus_text(result.budget_cpus.value)} CPUs "
         f"({result.budget_cpus.source}), CPU mode {result.cpu_mode}",
-        f"warehouse: {result.warehouse or 'not postgres'} ({result.warehouse_source})",
     ]
     for name, values in result.services.items():
         cpus = values["cpus"]
@@ -200,9 +196,7 @@ def show(
     """Show the host, the stack's budget and every sized limit, with why.
 
     Measures the Docker host (docker info) and the other containers on it, reads
-    the sizing settings from the stack env files and the shell and the
-    warehouse from the project's stack.yml, here or in a folder above (on
-    postgres, Postgres takes the build's share), and reports each
+    the sizing settings from the stack env files and the shell, and reports each
     value with its source (default from host, operator override, clamped to
     bound), the rule that produced it and its bounds. Exits 1 when a setting is
     refused, so it doubles as the check before a deploy. Changes nothing.
@@ -246,8 +240,7 @@ def apply(
     """Write the sized service limits where compose reads them.
 
     Writes the jobs, anfra, api, Postgres and Cerbos limits, Postgres's memory
-    settings and the api's anfra query slots to --to. Run it in the project's
-    checkout: the split follows the warehouse its stack.yml names. It refuses
+    settings and the api's anfra query slots to --to. It refuses
     a file it did not write. Run it at every deploy and upgrade and after
     resizing the host, then recreate the sized services. mb dev up sizes its
     own stack on every start.

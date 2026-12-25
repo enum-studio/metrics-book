@@ -4608,8 +4608,6 @@ export interface components {
         | "ask_in_search.person_unknown"
         | "warehouse_resources.admin_required"
         | "warehouse_resources.changed"
-        | "warehouse_resources.unsupported"
-        | "warehouse_resources.unbounded"
         | "invalid_cursor"
         | "invalid_dataset"
         | "invalid_decision"
@@ -5005,7 +5003,7 @@ export interface components {
       soft_percent: number;
     };
     /** @enum {string} */
-    WarehouseResourceProvider: "duckdb" | "bigquery" | "snowflake" | "postgres";
+    WarehouseResourceProvider: "duckdb" | "bigquery" | "snowflake";
     WarehouseResources: {
       configured: boolean;
       policy: components["schemas"]["WarehouseResourcePolicy"];

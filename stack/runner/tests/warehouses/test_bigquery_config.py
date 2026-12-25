@@ -3,12 +3,12 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
+from uuid import uuid4
 
-import psycopg
 import pytest
-import yaml
 from bigquery_support import (
     OWNER_EMAIL,
     EmulatedWarehouse,
@@ -18,25 +18,22 @@ from bigquery_support import (
 from bigquery_support import emulator as emulator
 from google.cloud.bigquery import Client, ScalarQueryParameter, SchemaField, Table
 from requests import Response
-from testkit.postgres import Database
 
 from metrics_book.dbt_profile import write_profile
-from metrics_book.project import Project, WarehouseConfig, load_project
+from metrics_book.project import Project, WarehouseConfig
 from metrics_book.secrets import load_manifest
-from metrics_book_runner import cli
+from metrics_book_runner.jobs import bench
 from metrics_book_runner.warehouses import (
     StoragePart,
     WarehouseError,
     WarehouseRefusal,
-    load_warehouse,
 )
+from metrics_book_runner.warehouses.bigquery import warehouse as configured
 
 OWNER = "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON"
-READER = "WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON"
 SETTINGS = {
     "project": "test",
     "location": "EU",
-    "reader_service_account": "reader@test.iam.gserviceaccount.com",
     "max_bytes_billed_per_query": 123456,
     "max_chain_runs_per_day": 3,
 }
@@ -50,11 +47,10 @@ def test_profile_names_secrets_and_dbt_parse_loads_them(
     owner = throwaway_service_account()
     owner["project_id"] = "credential-project"
     monkeypatch.setenv(OWNER, json.dumps(owner))
-    warehouse = load_warehouse(CONFIG)
+    warehouse = configured(CONFIG)
     profile = write_profile(tmp_path, warehouse.dbt_target(), "prod")
     assert warehouse.dbt_target()["maximum_bytes_billed"] == 123456
     assert warehouse.dbt_target()["job_retries"] == 1
-    warehouse.prepare_serving(tmp_path / "absent.json", tmp_path / "serving")
     environment = warehouse.dbt_environment("00000000-0000-4000-8000-000000000001")
     for key in ("private_key", "private_key_id", "client_email"):
         assert environment[f"DBT_ENV_SECRET_BIGQUERY_{key.upper()}"] == owner[key]
@@ -67,7 +63,6 @@ def test_profile_names_secrets_and_dbt_parse_loads_them(
             )
             for key in ("private_key_id", "client_email"):
                 assert owner[key].encode() not in path.read_bytes()
-    assert owner["private_key"] not in json.dumps(warehouse.anfra_data_source())
     destination = warehouse.dlt_destination()
     assert destination.config_params["location"] == "EU"
     assert destination.config_params["credentials"]["project_id"] == "test"
@@ -78,48 +73,66 @@ def test_profile_names_secrets_and_dbt_parse_loads_them(
     }
 
 
-def test_serving_needs_no_credentials(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("precision", "scale", "expected"),
+    [
+        # BigQuery refuses NUMERIC(38, 2): at most 29 digits go before the point.
+        (38, 2, "NUMERIC(31,2)"),
+        (38, 9, "NUMERIC(38,9)"),
+        (18, 4, "NUMERIC(18,4)"),
+        (38, 0, "BIGNUMERIC(38,0)"),
+        (38, 12, "BIGNUMERIC(38,12)"),
+        (None, None, "NUMERIC(38,9)"),
+    ],
+)
+def test_dlt_asks_for_decimals_bigquery_has(
+    monkeypatch: pytest.MonkeyPatch,
+    precision: int | None,
+    scale: int | None,
+    expected: str,
 ) -> None:
-    monkeypatch.delenv(OWNER, raising=False)
-    monkeypatch.delenv(READER, raising=False)
-    warehouse = load_warehouse(CONFIG)
-    warehouse.create_unpublished_views(tmp_path / "absent.json")
-    assert warehouse.serving_catalog_missing() is False
-    warehouse.prepare_serving(tmp_path / "absent.json", tmp_path)
-    assert yaml.safe_load((tmp_path / "data_sources.template.yml").read_text()) == {
-        "data_sources": {
-            "serve": {
-                "type": "bigquery",
-                "settings": {"maximum_bytes_billed": 123456},
-                "connection": {"project_id": "test"},
-            }
-        }
-    }
-    assert (
-        tmp_path / "data_sources.credential"
-    ).read_text() == f"credentials_json {READER}\n"
-    assert set(json.loads((tmp_path / "gateway/outbound_hosts.json").read_text())) == {
-        "bigquery.googleapis.com",
-        "bigquerystorage.googleapis.com",
-        "oauth2.googleapis.com",
-        "www.googleapis.com",
-    }
+    monkeypatch.setenv(OWNER, json.dumps(throwaway_service_account()))
+    types = configured(CONFIG).dlt_destination().capabilities().get_type_mapper()
+    column: Any = {"name": "value", "data_type": "decimal"}
+    if precision is not None:
+        column |= {"precision": precision, "scale": scale}
+    assert types.to_destination_type(column, {"name": "t", "columns": {}}) == expected
 
 
 def test_settings_and_child_environment() -> None:
     from metrics_book_runner.warehouses.bigquery import child_environment
 
     with pytest.raises(WarehouseError, match="typo"):
-        load_warehouse(WarehouseConfig("bigquery", {**SETTINGS, "typo": 1}))
-    assert child_environment("dlt_pipeline", {OWNER, READER}).inherited == {OWNER}
-    assert child_environment("dbt_build", {OWNER, READER}).supplied == {
+        configured(WarehouseConfig("bigquery", {**SETTINGS, "typo": 1}))
+    declared = {OWNER, "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY"}
+    assert child_environment("dlt_pipeline", declared).inherited == {OWNER}
+    assert child_environment("dbt_build", declared).supplied == {
         "DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY",
         "DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY_ID",
         "DBT_ENV_SECRET_BIGQUERY_CLIENT_EMAIL",
     }
     with pytest.raises(WarehouseError, match="benchmark_warehouse_bills"):
-        load_warehouse(CONFIG).benchmark_size_bytes()
+        configured(CONFIG).benchmark_size_bytes()
+
+
+def test_a_refused_benchmark_leaves_its_reason_as_the_result() -> None:
+    recorded: list[dict[str, Any]] = []
+    context: Any = SimpleNamespace(
+        warehouse=configured(CONFIG),
+        run_id=str(uuid4()),
+        git_sha="a" * 40,
+        redact=str,
+        _confirm_locks=lambda _: None,
+        record_step=lambda *_, detail, **__: recorded.append(detail["result"]),
+    )
+    # The api passes the reason on for a run whose error starts with this.
+    with pytest.raises(
+        WarehouseRefusal, match=r"^benchmark_warehouse_bills: "
+    ) as error:
+        bench.isolated_target(context)
+    [check] = recorded[0]["checks"]
+    assert (check["code"], check["passed"]) == ("benchmark_warehouse_bills", False)
+    assert check["suggestion"] == error.value.suggestion
 
 
 @pytest.mark.parametrize(
@@ -140,23 +153,6 @@ def test_malformed_credentials_never_echo_input(
     assert OWNER in str(caught.value)
     assert "private-marker" not in str(caught.value)
     assert caught.value.__suppress_context__
-
-
-def test_reader_cannot_be_owner(monkeypatch: pytest.MonkeyPatch) -> None:
-    owner = json.dumps(throwaway_service_account())
-    monkeypatch.setenv(OWNER, owner)
-    monkeypatch.setenv(READER, owner)
-    with pytest.raises(WarehouseError) as caught:
-        load_warehouse(CONFIG).dbt_environment("unused")
-    assert caught.value.code == "warehouse_reader_is_owner"
-
-
-@pytest.mark.parametrize(
-    "sql", ["select 1; select 2", "delete from marts.orders where true"]
-)
-def test_explain_refuses_non_queries_before_login(sql: str) -> None:
-    with pytest.raises(WarehouseError, match="exactly one query"):
-        load_warehouse(CONFIG).explain(sql)
 
 
 def test_real_driver_metadata_query_and_dry_run(emulator: Client) -> None:
@@ -213,67 +209,37 @@ def test_warehouse_plans_storage_and_catalog(
     emulator: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     warehouse = EmulatedWarehouse(CONFIG, emulator)
-    assert warehouse.current_run() is None
-    with pytest.raises(WarehouseError, match="no run has been published"):
-        warehouse.dbt_catalog_environment()
-    plan = warehouse.explain("select 1")
+    plan = warehouse.explain_model("select 1")
     assert plan.sql == "select 1" and plan.format == "json"
     assert json.loads(plan.plan)["total_bytes_processed"] >= 0
     assert json.loads(plan.plan)["referenced_tables"] == []
-    assert warehouse.logins[-1] == READER
-    warehouse.explain_model("select 1")
-    assert warehouse.logins[-1] == OWNER
     with pytest.raises(WarehouseError, match="diagnostics_sql"):
         warehouse.explain_model("delete from missing.orders where true")
     with monkeypatch.context() as missing_project:
         missing_project.setattr(emulator, "project", "missing")
         with pytest.raises(WarehouseError, match=r"^diagnostics_failed$"):
             warehouse.explain_model("select 1")
-    driver = warehouse._driver(OWNER)
+    driver = warehouse._driver()
     driver.create_dataset("storage", "EU", {})
     assert StoragePart("schema", "storage", 0) in warehouse.storage().parts
     driver.delete_dataset("storage")
-    from bigquery_support import build, manifest
-
     run_id = "00000000-0000-4000-8000-000000000001"
-    build(warehouse, run_id, 1, "fct")
-    warehouse.publish(run_id, export_models=(), manifest=manifest("fct"))
-    assert warehouse.current_run() == run_id
     monkeypatch.setenv(OWNER, json.dumps(throwaway_service_account()))
-    assert warehouse.dbt_catalog_environment()["MB_RUN_ID"] == run_id
-    driver.delete_dataset("serving")
+    assert warehouse.dbt_catalog_environment(run_id)["MB_RUN_ID"] == run_id
 
 
 def test_secrets_only_apply_to_this_warehouse(project: Project) -> None:
     manifest = load_manifest(project.root)
-    for name in (OWNER, READER):
-        secret = manifest.get(name)
-        used_by = ("jobs", "anfra") if name == READER else ("jobs",)
-        assert secret is not None and secret.used_by == used_by
-        for kind in ("duckdb", "postgres", "snowflake", "bigquery"):
-            stack = replace(project.stack, warehouse=WarehouseConfig(kind, {}))
-            assert (manifest.applying_to(stack).get(name) is not None) == (
-                kind == "bigquery"
-            )
+    secret = manifest.get(OWNER)
+    assert secret is not None and secret.used_by == ("jobs",)
+    for kind in ("duckdb", "snowflake", "bigquery"):
+        stack = replace(project.stack, warehouse=WarehouseConfig(kind, {}))
+        assert (manifest.applying_to(stack).get(OWNER) is not None) == (
+            kind == "bigquery"
+        )
 
 
-def test_bench_records_refusal(database: Database, project: Project) -> None:
-    stack_path = project.root / "stack.yml"
-    document = yaml.safe_load(stack_path.read_text())
-    document["warehouse"] = {"type": "bigquery", "settings": SETTINGS}
-    stack_path.write_text(yaml.safe_dump(document))
-    result = cli.execute(
-        load_project(project.root), "bench", trigger="manual", arguments={}
-    )
-    assert result.status == "failed"
-    assert "benchmark_warehouse_bills" in (result.error or "")
-    with psycopg.connect(database.url("jobs_rw")) as connection:
-        assert connection.execute(
-            "select error from run where job = 'bench'"
-        ).fetchone() == (result.error,)
-
-
-@pytest.mark.parametrize("key", ["project", "location", "reader_service_account"])
+@pytest.mark.parametrize("key", ["project", "location"])
 @pytest.mark.parametrize(
     "value",
     [
@@ -291,7 +257,7 @@ def test_bench_records_refusal(database: Database, project: Project) -> None:
 )
 def test_direct_settings_are_plain_values(key: str, value: str) -> None:
     with pytest.raises(WarehouseRefusal) as caught:
-        load_warehouse(WarehouseConfig("bigquery", {**SETTINGS, key: value}))
+        configured(WarehouseConfig("bigquery", {**SETTINGS, key: value}))
     assert caught.value.code == "warehouse_setting_not_plain"
     assert caught.value.field == f"warehouse.settings.{key}"
     assert caught.value.value == value
@@ -310,7 +276,7 @@ def test_query_caps_are_refused_at_both_entry_points(
         )
     assert caught.value.code == "warehouse_byte_cap"
     with pytest.raises(WarehouseRefusal) as caught:
-        load_warehouse(
+        configured(
             WarehouseConfig("bigquery", {**SETTINGS, "max_bytes_billed_per_query": cap})
         )
     assert caught.value.code == "warehouse_byte_cap"
@@ -320,9 +286,10 @@ def test_invalid_cap_is_refused_with_python_optimization() -> None:
     script = """
 import json, sys
 from metrics_book.project import WarehouseConfig
-from metrics_book_runner.warehouses import WarehouseRefusal, load_warehouse
+from metrics_book_runner.warehouses import WarehouseRefusal
+from metrics_book_runner.warehouses.bigquery import warehouse as configured
 try:
-    load_warehouse(WarehouseConfig('bigquery', json.loads(sys.stdin.read())))
+    configured(WarehouseConfig('bigquery', json.loads(sys.stdin.read())))
 except WarehouseRefusal as error:
     print(error.code)
 else:
@@ -353,52 +320,16 @@ def test_production_client_ignores_emulator_host(
         driver.client.close()
 
 
-@pytest.mark.parametrize("configured", [False, True])
-def test_owner_email_comparison_is_case_insensitive(
-    configured: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = throwaway_service_account()
-    monkeypatch.setenv(OWNER, json.dumps(owner))
-    settings = dict(SETTINGS)
-    if configured:
-        settings["reader_service_account"] = owner["client_email"].upper()
-    else:
-        monkeypatch.setenv(
-            READER, json.dumps({**owner, "client_email": owner["client_email"].upper()})
-        )
-    with pytest.raises(WarehouseRefusal) as caught:
-        load_warehouse(WarehouseConfig("bigquery", settings)).dbt_environment("unused")
-    assert caught.value.code == "warehouse_reader_is_owner"
-
-
-def test_reader_login_rechecks_an_owner_already_known(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    owner = throwaway_service_account()
-    monkeypatch.setenv(OWNER, json.dumps(owner))
-    warehouse = load_warehouse(CONFIG)
-    warehouse.dbt_environment("unused")
-    monkeypatch.delenv(OWNER)
-    monkeypatch.setenv(
-        READER, json.dumps({**owner, "client_email": owner["client_email"].upper()})
-    )
-    with pytest.raises(WarehouseRefusal) as caught:
-        warehouse._login(READER)
-    assert caught.value.code == "warehouse_reader_is_owner"
-
-
 @pytest.mark.parametrize("key", ["project", "location"])
 def test_dbt_parse_cannot_render_a_setting_template(
     key: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(OWNER, json.dumps(throwaway_service_account()))
-    warehouse = load_warehouse(CONFIG)
+    warehouse = configured(CONFIG)
     write_profile(tmp_path, warehouse.dbt_target(), "prod")
     settings = {**SETTINGS, key: "{{ 'rendered_setting_marker' }}"}
     try:
-        unsafe_target = load_warehouse(
-            WarehouseConfig("bigquery", settings)
-        ).dbt_target()
+        unsafe_target = configured(WarehouseConfig("bigquery", settings)).dbt_target()
     except WarehouseRefusal as error:
         assert error.code == "warehouse_setting_not_plain"
     else:

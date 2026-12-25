@@ -105,6 +105,15 @@ def maintenance_refusal(schedule: Schedule, index: int) -> dict[str, str] | None
             "rule": "Sync schedules would overwrite the sync observer's metrics",
             "suggestion": "Remove this schedule; use syncs.yml triggers instead",
         }
+    if schedule.job == "copy_raw":
+        return {
+            "code": codes.COPY_RAW_STARTED_BY_HAND,
+            "field": f"schedules[{index}].job",
+            "value": "copy_raw",
+            "rule": "copy_raw reads every raw row of the cloud warehouse, which bills "
+            "it, so a person starts it after reading its plan",
+            "suggestion": "Remove this schedule; run mbr run copy_raw in jobs instead",
+        }
     # With them the job would refuse every request, and the default would be gone.
     if schedule.sources and schedule.job in {entry.job for entry in DEFAULTS}:
         return sources_job_refusal(schedule, index)

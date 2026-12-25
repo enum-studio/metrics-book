@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from fnmatch import fnmatchcase
 from pathlib import Path
 from types import ModuleType
@@ -1001,8 +1002,9 @@ def test_internal_infisical_scope_refuses_launcher_controls(
 @pytest.mark.parametrize(
     "container,name",
     [
-        ("anfra", "PGPASSWORD"),
-        ("serve_init", "WAREHOUSE_READER_DATABASE_URL"),
+        # anfra and serve_init are given no secret: they hold no login at all.
+        ("anfra", None),
+        ("serve_init", None),
         ("gatus", "GATUS_TOKEN"),
         ("victoriametrics", "MONITORING_API_KEY"),
         ("vmalert", "VICTORIAMETRICS_PASSWORD"),
@@ -1021,7 +1023,7 @@ def test_internal_launch_is_fixed_and_scoped(
     launch_probe: Path,
     monkeypatch: pytest.MonkeyPatch,
     container: str,
-    name: str,
+    name: str | None,
     rotated_name: str,
 ) -> None:
     if container == "restore":
@@ -1033,8 +1035,13 @@ def test_internal_launch_is_fixed_and_scoped(
         ):
             monkeypatch.setenv(setting, "synthetic-public-setting")
     monkeypatch.setenv("MB_JOBS_IMAGE", "synthetic:init")
-    infisical.hold(f"/{container}", **{name: "synthetic-reader"})
-    infisical.hold("/jobs", SOURCES__EXAMPLE__API_KEY="synthetic-jobs-only")
+    given = {name} if name else set()
+    infisical.hold(f"/{container}", **dict.fromkeys(given, "synthetic-reader"))
+    infisical.hold(
+        "/jobs",
+        SOURCES__EXAMPLE__API_KEY="synthetic-jobs-only",
+        WAREHOUSE_BIGQUERY_CREDENTIALS_JSON="synthetic-jobs-only",
+    )
     monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_ID", "synthetic-host")
     monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET", "synthetic-identity")
     for ambient in (
@@ -1043,7 +1050,8 @@ def test_internal_launch_is_fixed_and_scoped(
         "COMPOSE_PROFILES",
         "HTTP_PROXY",
         "PGPASSWORD",
-        "WAREHOUSE_READER_DATABASE_URL",
+        "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON",
+        "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY",
     ):
         monkeypatch.setenv(ambient, "synthetic-ambient")
     monkeypatch.setenv("INFISICAL_TOKEN", "synthetic-ambient-token")
@@ -1126,10 +1134,9 @@ def test_internal_launch_is_fixed_and_scoped(
     from metrics_book.commands.secrets import SERVICE_ENVIRONMENT
 
     allowed += sorted(SERVICE_ENVIRONMENT.get(container, ()))
-    assert set(probe["names"]) == {name} | runtime_names | (
+    assert set(probe["names"]) == given | runtime_names | (
         set(os.environ) & set(allowed)
     )
-    assert name in probe["names"]
     assert not set(probe["names"]) & {
         "INFISICAL_TOKEN",
         "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID",
@@ -1137,7 +1144,9 @@ def test_internal_launch_is_fixed_and_scoped(
         "SOURCES__EXAMPLE__API_KEY",
         "COMPOSE_FILE",
         "UNDECLARED_AMBIENT",
-        ({"PGPASSWORD", "WAREHOUSE_READER_DATABASE_URL"} - {name}).pop(),
+        "PGPASSWORD",
+        "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON",
+        "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY",
     }
     assert probe["argv"][:5] == [
         "compose",
@@ -1158,7 +1167,7 @@ def test_internal_launch_is_fixed_and_scoped(
             container,
         ]
     assert probe["argv"][probe["argv"].index("--project-name") + 1] == "acme_shop"
-    if container not in {"vmalert", "restore"}:
+    if name and container not in {"vmalert", "restore"}:
         assert (
             yaml.safe_load(probe["model"])["services"][container]["environment"][name]
             is None
@@ -1168,10 +1177,9 @@ def test_internal_launch_is_fixed_and_scoped(
     assert json.loads(started.stdout)["changed"] == [container]
     assert "argv" not in json.loads(started.stdout)
     if container == "anfra":
-        assert name not in json.loads(launch_probe.with_suffix(".ps").read_text())
         assert set(json.loads(launch_probe.with_suffix(".ps").read_text())) == set(
             probe["names"]
-        ) - {name}
+        )
     assert "synthetic-reader" not in started.output
 
 
@@ -1221,19 +1229,13 @@ def test_internal_model_needs_no_monitor_credentials(
     model = internal_model("anfra", tmp_path)
     core = yaml.safe_load((repo_root / "stack/compose.yml").read_text())
     assert set(model["services"]) == {"anfra", "serve_init"}
-    assert model["networks"] == {
-        n: core["networks"][n] for n in ("query", "warehouse", "data")
-    }
+    assert model["networks"] == {n: core["networks"][n] for n in ("query", "data")}
     assert model["volumes"] == {
         n: core["volumes"][n] for n in ("marts", "anfra_config", "anfra_scratch")
     }
-    for container, name in (
-        ("anfra", "PGPASSWORD"),
-        ("serve_init", "WAREHOUSE_READER_DATABASE_URL"),
-    ):
+    for container in ("anfra", "serve_init"):
         expected = core["services"][container]
         expected.pop("depends_on")
-        expected["environment"][name] = None
         assert model["services"][container] == expected
     path = tmp_path / "internal.yml"
     path.write_text(yaml.safe_dump(model))
@@ -1461,10 +1463,10 @@ def test_internal_launch_refuses_unencodable_values_as_json(
     monkeypatch: pytest.MonkeyPatch,
     value: str,
 ) -> None:
-    infisical.hold("/serve_init", WAREHOUSE_READER_DATABASE_URL=value)
+    infisical.hold("/postgres_exporter", DATA_SOURCE_NAME=value)
     monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_ID", "synthetic-host")
     monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET", "synthetic-identity")
-    result = mb("start", "--container", "serve_init", "--json")
+    result = mb("start", "--container", "postgres_exporter", "--json")
     assert result.exit_code == 1
     assert json.loads(result.stdout)["refusals"][0]["code"] == "secrets.refused"
     assert_refusal(
@@ -1495,10 +1497,8 @@ def test_internal_provider_failure_is_private(
     monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_ID", "synthetic-host")
     monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET", "synthetic-identity")
     monkeypatch.setenv("FAKE_INFISICAL_FAIL", failure)
-    infisical.hold(
-        "/serve_init", WAREHOUSE_READER_DATABASE_URL="synthetic-leaked-value"
-    )
-    result = mb("start", "--container", "serve_init", "--json")
+    infisical.hold("/postgres_exporter", DATA_SOURCE_NAME="synthetic-leaked-value")
+    result = mb("start", "--container", "postgres_exporter", "--json")
     assert result.exit_code == 1
     assert json.loads(result.stdout)["refusals"][0]["code"] == "secrets.refused"
     assert_refusal(result, field, state)
@@ -1509,10 +1509,9 @@ def test_internal_provider_failure_is_private(
 @pytest.mark.parametrize("contents", ["empty", "null", "blank", " ", "\t\n", "\u00a0"])
 @pytest.mark.parametrize(
     "container,name",
-    [("anfra", "PGPASSWORD"), ("serve_init", "WAREHOUSE_READER_DATABASE_URL")],
+    [("gatus", "GATUS_TOKEN"), ("postgres_exporter", "DATA_SOURCE_NAME")],
 )
 def test_internal_requires_applied_credentials(
-    project: Path,
     infisical: Fake,
     mb: Mb,
     launch_probe: Path,
@@ -1521,8 +1520,17 @@ def test_internal_requires_applied_credentials(
     container: str,
     name: str,
 ) -> None:
-    path = project / "stack.yml"
-    path.write_text(path.read_text().replace("type: duckdb", "type: postgres"))
+    # No name of a container started this way is required today, so the case makes
+    # one required: the launcher must refuse an empty value whichever name it is.
+    monkeypatch.setattr(
+        "metrics_book.commands.secrets.load_manifest",
+        lambda root: SecretsManifest(
+            tuple(
+                replace(secret, required=True) if secret.name == name else secret
+                for secret in load_manifest(root).secrets
+            )
+        ),
+    )
     monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_ID", "synthetic-host")
     monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET", "synthetic-identity")
     if contents not in {"empty", "null"}:
@@ -1602,11 +1610,7 @@ def test_internal_start_with_real_compose_ignores_project_inputs(
     identifier = f"mb_{worktree[:12]}_host_probe_{uuid4().hex[:12]}"
     image = identifier + ":probe"
     stack = project / "stack.yml"
-    stack.write_text(
-        stack.read_text()
-        .replace("acme_shop", identifier)
-        .replace("type: duckdb", "type: postgres")
-    )
+    stack.write_text(stack.read_text().replace("acme_shop", identifier))
     (project / ".env").write_text(
         "COMPOSE_FILE=compose.override.yml\nMB_JOBS_IMAGE=hostile.invalid/evil\nLOG_LEVEL=synthetic-hostile\n"
     )
@@ -1631,8 +1635,9 @@ def test_internal_start_with_real_compose_ignores_project_inputs(
     monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
     monkeypatch.delenv("LOG_LEVEL", raising=False)
     canary = "synthetic$literal${UNEXPANDED}"
-    infisical.hold("/anfra", PGPASSWORD=canary)
-    infisical.hold("/serve_init", WAREHOUSE_READER_DATABASE_URL=canary)
+    # A warehouse login on the host reaches neither serving container.
+    monkeypatch.setenv("WAREHOUSE_BIGQUERY_CREDENTIALS_JSON", canary)
+    monkeypatch.setenv("PGPASSWORD", canary)
     infisical.hold("/restore", BACKUP_AGE_IDENTITY=canary)
     (tmp_path / "backups").mkdir()
     monkeypatch.setenv("BACKUP_PATH", str(tmp_path / "backups"))
@@ -1689,9 +1694,8 @@ def test_internal_start_with_real_compose_ignores_project_inputs(
         "if sys.argv[1] == 'status': sys.exit(0)\n"
         "serving = sys.argv[1] == 'serve'\n"
         "restoring = sys.argv[1] == 'restore'\n"
-        "name = ('BACKUP_AGE_IDENTITY' if restoring else 'PGPASSWORD' if serving "
-        "else 'WAREHOUSE_READER_DATABASE_URL')\n"
-        f"if os.environ.get(name) != {canary!r}: sys.exit(43)\n"
+        f"held = [n for n, value in os.environ.items() if value == {canary!r}]\n"
+        "if held != (['BACKUP_AGE_IDENTITY'] if restoring else []): sys.exit(43)\n"
         "if not serving and os.environ.get('LOG_LEVEL') != 'info': sys.exit(44)\n"
         "if not serving and not restoring:\n"
         " from pathlib import Path\n"
@@ -1731,9 +1735,7 @@ def test_internal_start_with_real_compose_ignores_project_inputs(
     docker("build", "--quiet", "--tag", image, str(context))
     try:
         # Other stacks can exhaust Docker's automatic address pools.
-        for index, network in enumerate(
-            ("query", "warehouse", "data", "restore_sandbox")
-        ):
+        for index, network in enumerate(("query", "data", "restore_sandbox")):
             docker(
                 "network",
                 "create",

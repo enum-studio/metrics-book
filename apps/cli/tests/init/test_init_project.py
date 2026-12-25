@@ -64,7 +64,7 @@ def test_init_writes_a_project_that_loads_pinned_to_this_mb(tmp_path: Path) -> N
     assert project == load_project(tmp_path / "acme")
     assert project.stack == StackConfig(
         name="acme",
-        format=4,
+        format=5,
         core=__version__,
         warehouse=WarehouseConfig("duckdb", {}),
         secrets_provider="sops",
@@ -112,7 +112,6 @@ def test_init_writes_the_project_layout(acme: Path) -> None:
     assert files == {
         "stack.yml",
         "compose.yml",
-        "compose.warehouse_gateway.yml",
         "AGENTS.md",
         "secrets.yml",
         "shell.yml",
@@ -171,11 +170,9 @@ def test_init_writes_the_project_layout(acme: Path) -> None:
         *stack,
     }
     assert stack == {
-        ".metrics_book/stack/runner/src/metrics_book_runner/warehouse_gateway.py",
         ".metrics_book/stack/postgres/init/01_roles_and_databases.sh",
         ".metrics_book/stack/postgres/init/02_access_owner.sql",
         ".metrics_book/stack/postgres/init/03_sync_roles.sql",
-        ".metrics_book/stack/postgres/init/04_publication.sql",
         ".metrics_book/stack/postgres/init/05_sender_hba.sh",
         # Run by mb secrets provision with bash, never by the entrypoint.
         ".metrics_book/stack/postgres/init/activate_sender",

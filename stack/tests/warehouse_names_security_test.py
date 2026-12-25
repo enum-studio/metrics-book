@@ -6,7 +6,6 @@ from uuid import uuid4
 import pytest
 
 from metrics_book_runner import warehouses
-from metrics_book_runner.sync_destination import _stage_refusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,10 +13,13 @@ ALLOWLIST = (
     "apps/cli/src/metrics_book/schemas/stack.schema.json",
     "apps/cli/src/metrics_book/secrets/core.yml",
     "apps/cli/src/metrics_book/project/warehouse_traits.yml",
+    # A cloud warehouse's column types and the lake's type for each, which mb check
+    # and the copy both read. Its copied_types() holds the one comparison of a name,
+    # so the code that asks holds none.
+    "apps/cli/src/metrics_book/project/cloud_types.py",
     "apps/cli/src/metrics_book/dbt_rules/dialect.py",
     "apps/cli/src/metrics_book/dbt_rules/dialect_functions/bigquery.txt",
     "apps/cli/src/metrics_book/dbt_rules/dialect_functions/snowflake.txt",
-    "apps/cli/src/metrics_book/anfra_check/dialect.py",
     "stack/project/jobs.Dockerfile",
     "apps/cli/src/metrics_book/dev/shipped/project/jobs.Dockerfile",
     # These bundled standards document the portable forms and the storage
@@ -34,19 +36,19 @@ ALLOWLIST = (
 # before the name search, and the type-comparison scan reads the whole file.
 DISPATCH_MACRO_FILES = ("apps/cli/src/metrics_book/assets/project/json_values.sql",)
 DISPATCH_MACRO_DEFINITION = re.compile(
-    rb"{%[-+]?\s*macro\s+(?:bigquery|snowflake|duckdb|postgres)__\w+"
+    rb"{%[-+]?\s*macro\s+(?:bigquery|snowflake|duckdb)__\w+"
 )
 # Files exempt from the bigquery and snowflake name search only. The
 # type-comparison scan still reads them, so their pinned lines below bite.
-NAME_SEARCH_ALLOWLIST = ("apps/cli/src/metrics_book/dbt_profile.py",)
+NAME_SEARCH_ALLOWLIST = (
+    "apps/cli/src/metrics_book/dbt_profile.py",
+    # The format 4 to 5 migration names the types and the settings it rewrites.
+    "apps/cli/src/metrics_book/upgrade/format_5.py",
+)
 # Narrow exceptions for comparisons against "duckdb" or "postgres", each pinned
 # to the exact text of the lines it may match, so a new switch in the same file
 # is still caught. Each is a real rule 11 gap reported for follow-up.
 TYPE_COMPARISON_ALLOWLIST = {
-    # The dbt profile writer's own --warehouse choice picks which profile to write.
-    "apps/cli/src/metrics_book/dbt_profile.py": (
-        'if arguments.warehouse == "duckdb":',
-    ),
     # A dbt pre-hook macro that runs only where dbt's adapter is DuckDB.
     "apps/cli/src/metrics_book/assets/project/profiling.sql": (
         '{%- if target.type == "duckdb"',
@@ -67,6 +69,8 @@ TYPE_COMPARISON_ALLOWLIST = {
         # Format 4 renamed DuckLake's partition key on duckdb projects only.
         'duckdb = _warehouse_type(root) == "duckdb"',
     ),
+    # The format 4 to 5 migration moves a project off the type format 5 dropped.
+    "apps/cli/src/metrics_book/upgrade/format_5.py": ('postgres = kind == "postgres"',),
 }
 TYPE_COMPARISON = re.compile(
     rb"""(?:type|warehouse|kind|adapter)\w*(?:\s*\([^()\n]*\))?\s*(?:==|!=|\bnot\s+in\b|\bin\b)\s*[(\[{]?\s*["'](?:duckdb|postgres)["']"""
@@ -84,30 +88,25 @@ COPY_SOURCE = (
 
 
 @pytest.mark.parametrize("materialization", [None, "table", "external"])
-def test_sync_support_uses_the_runner_publish_contract(
+def test_publish_contract_reads_what_the_runner_ships(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, materialization: str | None
 ) -> None:
-    contract = tmp_path / "publish_materialization.json"
-    contract.write_text(
-        json.dumps({"future": materialization, "duckdb": "unsupported"})
-    )
+    contract = {"future": materialization, "duckdb": None}
+    (tmp_path / "publish_materialization.json").write_text(json.dumps(contract))
     monkeypatch.setattr(warehouses, "__file__", str(tmp_path / "__init__.py"))
-    warehouse = DuckdbWarehouse(build_path=tmp_path / "build", marts=tmp_path)
-    with pytest.raises(warehouses.WarehouseRefusal) as caught:
-        warehouses.require_sync_supported(warehouse)
-    assert caught.value.code == "sync_warehouse_unsupported"
-    warehouse.type = "future"
-    warehouses.require_sync_supported(warehouse)
+    assert warehouses.publish_contract("future") == contract
 
 
 @pytest.mark.parametrize(
     "content,error_type",
     [
         (None, "FileNotFoundError"),
+        ("{}", "ValueError"),
         ("{", "JSONDecodeError"),
         ("[]", "ValueError"),
         ("null", "ValueError"),
         ('{"duckdb": "unknown"}', "ValueError"),
+        ('{"duckdb": "unsupported"}', "ValueError"),
         ('{"duckdb": []}', "ValueError"),
         ('{"duckdb": {}}', "ValueError"),
         ('{"duckdb": true}', "ValueError"),
@@ -125,19 +124,14 @@ def test_bad_publish_contract_refuses_cleanly(
     if content is not None:
         (tmp_path / "publish_materialization.json").write_text(content)
     monkeypatch.setattr(warehouses, "__file__", str(tmp_path / "__init__.py"))
-    warehouse = DuckdbWarehouse(build_path=tmp_path / "build", marts=tmp_path)
     with pytest.raises(warehouses.WarehouseRefusal) as caught:
-        warehouses.require_sync_supported(warehouse)
-    staged = _stage_refusal(caught.value)
-    assert staged.code == caught.value.code == "sync.unavailable"
-    assert staged.field == caught.value.field == "publish_materialization.json"
-    assert staged.value == caught.value.value == error_type
-    assert (
-        staged.suggestion
-        == caught.value.suggestion
-        == ("Reinstall the pinned core with its shipped publish contract.")
+        warehouses.publish_contract("duckdb")
+    assert caught.value.code == "project.unusable"
+    assert caught.value.field == "publish_materialization.json"
+    assert caught.value.value == error_type
+    assert caught.value.suggestion == (
+        "Reinstall the pinned core with its shipped publish contract."
     )
-    assert "Remove the sync" not in staged.suggestion
 
 
 @pytest.mark.parametrize("content", [None, "{", "[]", "{}", '{"duckdb": []}'])
@@ -157,7 +151,7 @@ def test_publish_validates_contract_before_store_writes(
         "publish_materialization.json",
     )
     with pytest.raises(warehouses.WarehouseRefusal) as contract:
-        warehouses.publish_contract(warehouse.type, code="project.unusable")
+        warehouses.publish_contract(warehouse.type)
     assert contract.value.code == caught.value.code
     for attribute in ("field", "value", "rule", "suggestion"):
         assert getattr(caught.value, attribute) == getattr(contract.value, attribute)
@@ -275,14 +269,14 @@ def test_generated_copy_is_exempt_only_while_equal_to_its_source(
         (tmp_path / area).mkdir(parents=True)
     source = tmp_path / COPY_SOURCE
     source.parent.mkdir(parents=True, exist_ok=True)
-    source.write_text('{"bigquery": "unsupported"}')
+    source.write_text('{"bigquery": null}')
     copy = tmp_path / COPY
     copy.parent.mkdir(parents=True)
-    copy.write_text('{"bigquery": "unsupported"}')
+    copy.write_text('{"bigquery": null}')
     sibling = copy.with_name("other.json")
     assert warehouse_name_hits(tmp_path) == []
-    copy.write_text('{"bigquery": "supported"}')
-    sibling.write_text('{"bigquery": "unsupported"}')
+    copy.write_text('{"bigquery": "table"}')
+    sibling.write_text('{"bigquery": null}')
     assert warehouse_name_hits(tmp_path) == [
         sibling.relative_to(tmp_path).as_posix(),
         COPY,
@@ -340,12 +334,11 @@ def test_a_name_search_exempt_file_still_gets_the_type_comparison_scan(
     for area in ("stack/runner/src", "apps/api/src", "apps/web/src", "apps/cli/src"):
         (tmp_path / area).mkdir(parents=True)
     relative = NAME_SEARCH_ALLOWLIST[0]
-    (line,) = TYPE_COMPARISON_ALLOWLIST[relative]
     path = tmp_path / relative
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"    {line}\n    kind = 'bigquery'\n")
+    path.write_text("    kind = 'bigquery'\n")
     assert warehouse_name_hits(tmp_path) == []
-    path.write_text(f"    {line}\n    if warehouse.type == 'postgres':\n")
+    path.write_text("    if warehouse.type == 'postgres':\n")
     assert warehouse_name_hits(tmp_path) == [relative]
 
 

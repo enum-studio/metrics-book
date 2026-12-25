@@ -73,7 +73,9 @@ def test_check_and_build_refuse_stale_names_keylessly(
 def test_set_refuses_a_name_not_in_this_image(
     project: Path, keys_dir: Path, mb: Mb
 ) -> None:
-    result = mb("set", "PGPASSWORD", "--container", "anfra", "--json")
+    result = mb(
+        "set", "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON", "--container", "jobs", "--json"
+    )
     assert result.exit_code == 1
     refusal = json.loads(result.stdout)["refusals"][0]
     assert refusal["code"] == "secrets.refused"

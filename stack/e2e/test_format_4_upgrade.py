@@ -1,4 +1,4 @@
-"""A deployed format 3 project moves to format 4, DuckLake marts.
+"""A deployed format 3 project moves past format 4, DuckLake marts, to today's.
 
 The group's copy of the example starts at format 3: each mart external, as
 format 3 wrote it, and the format 3 schema macro. prepare runs `mb upgrade`'s
@@ -25,6 +25,7 @@ from e2e_support import CORE_ROOT, E2eStack, JobRun, commit_project, run
 from test_anfra_upgrade import QUERIES
 
 from metrics_book import __version__
+from metrics_book.project import FORMAT
 from metrics_book.semantic_rules.golden import read_golden
 from metrics_book.templates.lock import file_digest, read_lock, write_lock
 from metrics_book.upgrade.format_4 import EXTERNAL, OPTIONS_COMMENT
@@ -66,7 +67,7 @@ print(json.dumps({**document, **result.details, "checked": checked}, default=str
 """
 # The stack.yml header is the project's own text: the migration moves the
 # format key and leaves the comment above it.
-HEADER = ("Project format 4;", "Project format 3;")
+HEADER = (f"Project format {FORMAT};", "Project format 3;")
 
 UNSEAL = """
 import json, os, stat, sys
@@ -109,8 +110,9 @@ def to_format_3(root: Path) -> list[str]:
     shutil.copyfile(FROZEN_MACRO, root / SCHEMA_MACRO)
     stack = root / "stack.yml"
     text = stack.read_text()
-    assert "\nformat: 4\n" in text and HEADER[0] in text
-    stack.write_text(text.replace("\nformat: 4\n", "\nformat: 3\n").replace(*HEADER))
+    today = f"\nformat: {FORMAT}\n"
+    assert today in text and HEADER[0] in text
+    stack.write_text(text.replace(today, "\nformat: 3\n").replace(*HEADER))
     return marts
 
 

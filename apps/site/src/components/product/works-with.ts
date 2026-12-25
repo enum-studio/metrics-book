@@ -3,8 +3,8 @@
 export const WORKS_WITH = {
   dlt: "Loads your sources",
   "dbt Core": "Models and tests them",
-  DuckDB: "The default warehouse",
-  Postgres: "The app database, and a warehouse",
+  DuckDB: "Serves every project",
+  Postgres: "The app database",
   anfra: "Holds the governed metrics",
   Cerbos: "Decides every request",
   "Claude Code": "Set up by mb init",

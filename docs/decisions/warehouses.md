@@ -1,15 +1,42 @@
-# Keep cloud adapters in optional jobs images
+# DuckDB serves, and a cloud warehouse only builds
+
+DuckDB serves every project. Postgres is the app database, not a warehouse.
+With `bigquery`, dlt loads and dbt builds in BigQuery, and each run's finished marts are copied to DuckDB on the server, which publishes, serves and rolls back.
+`bigquery` is supported: the whole stack passed on a real account on 24 December 2026 ("Real account run: bigquery" below). That run was a small shop on a laptop, and the docs say so. No run has measured a server or a mart of many gigabytes.
+`snowflake` is planned as a place to build, and `mb check` refuses it with `warehouse.build_not_ready`.
+The design, and why serving from a cloud warehouse or from Postgres was removed on 23 December 2026, is in `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`.
+One way of serving means one set of answers, one security boundary for anfra and no bill per question.
+A support claim for a warehouse still needs a recorded real-account run.
+Revisit this if a project needs pages over data that one server cannot hold.
+
+## Real account run: bigquery
+
+`apps/site/src/pages/test_warehouse_status.py` reads this section: without it the site and
+the docs may not call BigQuery supported.
+
+Date: 2026-12-24
+Commit: 0c08bdb9
+
+`stack/e2e_real/test_real_account.py` on a disposable project, in Docker on a laptop, with the
+e-commerce example at scale 0.1.
+
+```json
+{
+  "result": "passed",
+  "steps": {
+    "first_chain": {"seconds": 437.1, "billed_bytes": 6547308544},
+    "golden_questions": {"asked": 120, "right": 120, "to_the_last_decimal": 110, "billed_bytes": 0},
+    "second_chain": {"seconds": 358.9, "billed_bytes": 6566182912},
+    "rollback": {"seconds": 6.5, "billed_bytes": 0},
+    "prune": {"seconds": 4.9, "billed_bytes": 0}
+  }
+}
+```
+
+## Keep cloud adapters in optional jobs images
 
 Optional extras keep the default jobs image small and pin each cloud adapter's dependencies.
 Image selection reads the runner manifest, bundled into CLI wheels for release builds.
-BigQuery and Snowflake are in early access, not yet supported. The modules exist, and no run has passed against a real account.
-
-Martin chose the name "early access" for this status on 1 December 2026. It replaces "planned" in the docs, the site and the SQL standard.
-It means we set up the first projects on each warehouse with the people who want one and check every number together.
-It changes no evidence rule: a support claim still needs a recorded real-account run for that warehouse.
-The threat model, the specs and the records written before that day still say "planned"; they mean this status.
-It stops being right for a warehouse when its real-account run is recorded here.
-
 `docker image inspect --format '{{.Size}}'` measured these bytes on 2026-11-03 (`linux/arm64`).
 
 | Jobs image | Bytes |
@@ -21,54 +48,6 @@ It stops being right for a warehouse when its real-account run is recorded here.
 
 The plain image shrank by 225,808 bytes (0.0214%) from the independently rebuilt base, within the 1% guard.
 Revisit separate images if dependency changes make their size differences negligible.
-
-## Replay publication history from recorded steps
-
-The planned cloud adapters use Postgres `run_step` as their only publication history.
-Snowflake and BigQuery share the same replay.
-Passed non-bench publish and rollback steps replay in step ID order.
-Publish detail records `run_id`, `marts` and `empty`.
-A republish moves one unique run to the front; rollback discards newer entries.
-Legacy publish rows without marts are not rollback targets.
-
-The served marker remains authoritative for what readers see.
-Before switching, publish reconciles a disagreeing marker with a passed step marked
-`reconciled: true`, closing any saved rollback intent.
-An older known marker records rollback.
-An unknown marker records publish with marts from its relations only when its
-run row has a latest passed, non-bench build; otherwise it records `marts: []`.
-A forged marker for a real, passed, never-published run can select planted marts.
-A planted `SECRET` can serve on rollback, while a missing name can refuse the
-only target until the next publish.
-The warehouse owner key already has that reach.
-A reconcile row's `published_at` is reconcile time.
-Connector error number 2003 can mean "not authorized" as well as a missing
-object, so a lost privilege can receive rename advice.
-Retention follows the recorded publish as its own step, so a failed drop cannot
-turn a landed publish into a failed publication.
-DuckDB and Postgres keep their current behavior apart from richer publish detail.
-
-This removes the independent warehouse ledger and its validation surface.
-Restore Postgres before the next flip after recovery.
-Rollback can use only restored history and refuses missing run schemas.
-A writer can still finish one flip after losing its lock.
-Revisit this choice if independently recoverable publication history becomes a requirement.
-SWAP atomicity and reader grant transfer still require a real-account run.
-
-BigQuery replaces each mart view and drops extras, then writes `_MB_SERVED_RUN`
-last, after rechecking the lock. A query during the flip can read two runs.
-Mixed views after a crash or API error remain until the next switch.
-The failed run is the signal; the worker does not retry the failed request.
-With monitoring configured, the failure is reported and alerts after two minutes.
-The next scheduled or manually requested publish replaces the views.
-A stale view statement already in flight can leave a dangling view if the next
-holder's retention drops its source. The marker recheck cannot fence an in-flight
-statement. Reconcile records no recoverable marts when the marker's source is gone.
-No warehouse ledger or view-definition parser remains.
-Dataset labels and the configured owner ACL gate deletion. Neither protects
-against a principal that can rewrite both. Real IAM must restrict those writers.
-BigQuery replacement behavior, persisted ACLs, reader denial, switch-window
-duration, server deadlines and byte-cap refusals need a real-account run.
 
 ## Retain schemas when pruning Snowflake
 
@@ -111,100 +90,66 @@ Real-account SHOW output and objects in other databases remain unproven.
 Revisit retaining schemas only when deletion can prove that no unreviewed object
 will be removed, including concurrent creation and objects hidden from the role.
 
-## Build each run separately, then switch readers
+## Build each run in its own dataset
 
-BigQuery builds marts in a dataset per run. Snowflake builds in a schema per run.
-Both use `marts__<first 12 UUID hex>` so a failed build cannot replace served data.
-`serving` holds serving state; `marts` holds the stable reader relations.
-Publication refuses a foreign `marts`. Use a dedicated project or database.
-The stable names keep AML and callers independent of the run identifier.
-Snowflake stages views and swaps the staged schema with `MARTS`.
-BigQuery has no equivalent multi-view atomic switch, so it replaces views one by one.
-Revisit this design if schemas become too numerous or readers need stronger isolation than the platform offers.
-
-## Roll back from the served marker and recorded evidence
-
-Both modules expose `current_run` and `rollback_target` through the shared protocol.
-Rollback picks the newest retained non-empty run other than current.
-It refuses a missing dataset or schema and legacy history without saved marts.
-Snowflake recreates the selected views in a staged schema and swaps it into service.
-The intended contract is one atomic schema change with reader grants transferred.
-BigQuery changes views separately and writes the served marker last.
-During either publish or rollback, a BigQuery query can read two runs.
-A crash can leave mixed views until the next switch; monitoring does not repair them.
-Revisit Snowflake SWAP if the real-account run disproves atomicity or grant transfer.
-Revisit BigQuery if any report needs a consistent snapshot across the switch window.
-
-## Keep recovery targets, and treat cleanup as separate work
-
-Retention keeps the last three recorded runs plus the newest non-empty run.
-On DuckDB a saved target's run replaces the run it was built on, so the three are three chains (`budgets.md`).
-It also protects the served marker's run and the run just published.
-Ownership checks gate deletion; cleanup failures are recorded after the passed publication.
+BigQuery builds marts in a dataset per run, `marts__<first 12 UUID hex>`, so a failed build cannot replace what is served.
+A dataset is deleted, copied from or built into only when its run labels, this
+installation's id and its whole access list are right. The id is one row of the
+app database, `installation`, so two stacks in one Google Cloud project leave each
+other's datasets alone. A restored copy of that database has the same id and must
+use another project. None of this protects against a principal that can rewrite
+labels and access lists. Real IAM must restrict those writers.
 Prune examines dependencies only inside the configured project or database.
-Dependents in other projects or databases are invisible. Drops are not transactional.
-A later drop can fail after earlier drops landed. These are residual risks.
+Dependents elsewhere are invisible. Drops are not transactional, so a later drop can fail after earlier drops landed.
 No backup covers the cloud warehouse; reloading cannot recover rows a source has lost.
-Revisit retention when three runs cannot meet recovery needs or retained storage costs too much.
-Revisit prune when cross-project dependencies require a complete dependency inventory or atomic deletion.
+
+A build starts from the served run's dataset: its incremental marts are copied into the new run's before dbt starts.
+A build of part of the project copies every served mart it leaves out as well, because a model it builds may read one and the next run starts from this dataset. Copy jobs are free, and each kept run then stores a full set of marts.
+On the server such a mart stays as the served generation has it, so no query reads it.
+A view or a function that reads a mart names the dataset of the run that made it, so a build that leaves one out is refused. Building it unasked was not chosen: a run would then build, and be billed for, more than a person named.
+A materialized view of a mart is refused in every build, because dbt refreshes one that is there and keeps its old SQL.
+So a run whose tests or copy failed, or that was rolled back, is never built on.
+If the served dataset has lost such a mart, or if nothing is served though runs were published and the project has an incremental mart, the run refuses with `build.served_mart_missing` before it builds, because building the mart from nothing would drop every row its sources no longer hold.
+It refuses before the load where a run built the same commit before.
+A person then restores what is missing, or runs with `full_refresh`.
+The dataset of a run goes when its sealed generation does, and a failed run's goes when the next build starts.
+Where the server does not serve the run published last, as with a lost volume or an older backup, every published run's dataset stays until another run is published.
+The dataset of a run the app database does not know, after a restore of that database, is never dropped by the core.
+Revisit the copy when a project's kept copies cost more than its queries.
+
+## Copy a mart by the partitions BigQuery says have changed
+
+A mart that is `incremental` and partitioned by a date or time column is copied to the server by its changed partitions, and every other mart whole.
+A partition is read when BigQuery's record of it, its rows, logical bytes or modified time, moved between the start of the build and its end, or when the served lake holds another number of its rows.
+No column of the project decides it: a filter on `created_at` misses a later change, and one on `updated_at` misses a deleted row.
+No state is kept between runs, so a failed run or a rollback has nothing to put right.
+In doubt the mart is read whole, because reading too much costs money and reading too little serves a wrong number.
+The step that counts the lake's rows holds no credential, and runs before the limits are checked.
+Google does not say how soon `INFORMATION_SCHEMA.PARTITIONS` shows a change, and the view is in preview. A late record of an update that keeps the number of rows would serve the old value, so a table that changed after its newest partition is read whole.
+On the trial account the view showed each of 35 writes at once.
+Revisit the comparison if whole reads for that reason become common.
+Revisit when a project changes a few rows in many partitions each night, which reads each of them whole, or when a warehouse without such a record builds.
+The rules are in D5 of `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`.
+
+## Turn JIT off on the stack's Postgres
+
+The stack's Postgres runs with `jit=off`, a server flag in the postgres `command`.
+It was measured on 22 November 2026, when Postgres still served marts: on one CPU, JIT compiled each parallel worker's code and took 10.8 s of a 15.8 s query.
+Postgres is now only the app database, whose queries are short, so compiled expressions have even less to pay back.
+Revisit JIT when an app database query runs long enough to pay back its compile time.
+Measure with `explain (analyze)` and `jit` on and off.
 
 ## What remains unproven
 
-These are what the warehouse work could not prove, plus the limits recorded above.
-Stand-ins, hand-written artifacts and offline compilation cannot close them.
+Both tests of `stack/e2e_real` passed on a real BigQuery account. What they showed is in `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`, under "What the real account showed". Stand-ins, hand-written artifacts and offline compilation cannot close these.
 
-Both warehouses:
 - That the contract forms run on a real warehouse, and that contract type names match what each warehouse reports.
-- That anfra answers on real BigQuery or Snowflake with this spelling. The tier 3 run proves duckdb and postgres.
-- A real reader login through anfra's credential renderer, `stack/secrets/anfra_render.sh`.
-- A whole real query through the warehouse gateway, gRPC to `bigquerystorage`, stage downloads, and whether any host is missing from the list.
 - The real `catalog.json` of each dbt adapter. The fixture is hand-written from dbt's documented shape.
-- Compiled SQL's answers. `PERCENTILE_CONT` on BigQuery is analytic only, and one or more golden queries that use it may fail on the real account.
+- BigQuery: the stack on a Linux server, a mart of many gigabytes, and server deadlines.
+- BigQuery: how soon `INFORMATION_SCHEMA.PARTITIONS` shows a write on a busy day. Google promises nothing.
+- Snowflake: key-pair login, dlt's stage load, dbt build, session parameters, stage hostnames, SHOW output, objects in other databases and `DROP SCHEMA ... RESTRICT`.
 
-BigQuery:
-- Real IAM (authorized dataset and reader refused on run datasets), real non-atomic window length, real `maximum_bytes_billed` refusal.
-- Real login, dlt load, dbt build, and location handling by anfra.
-
-Snowflake:
-- SHOW output on a real account, and objects in other databases.
-- SWAP on a real account and its grants; quoted lower-case columns against unquoted `marts.<name>` (fakesnow is case-insensitive); timing.
-- Key-pair login, dlt's stage load, dbt build, session parameters on a real warehouse, stage hostnames.
-- That dependents in other databases are invisible to pruning, and real `DROP SCHEMA ... RESTRICT`.
-
-Only a maintainer runs the real-account harness because it requires a real account and spends money.
+Only a maintainer runs the real-account tests, because they need a real account and spend money (`docs/agents/checking.md`).
 After a passing run, the reviewer records a section headed `Real account run: <name>` at level two.
 It must contain `Date: YYYY-MM-DD`, `Commit: <git sha>` and a fenced JSON object with `result: "passed"` from the run.
 The status guard requires that evidence separately for each warehouse before accepting a support claim.
-No such section is written in Phase 12.
-
-## Refuse syncs on the cloud warehouses and keep three hooks silent
-
-BigQuery and Snowflake are in early access, not yet supported, and syncs are not available on them. No real account has run any of this.
-Reverse ETL added four hooks to the warehouse protocol after these modules were written.
-- `read_published` refuses with `sync_warehouse_unsupported`, suggesting "Remove the sync from syncs.yml."
-- `mb check` gives the same refusal before any run: `publish_materialization.json` declares `"unsupported"` for both, and a warehouse with no entry is refused too.
-- `publish` accepts `export_models` and ignores it, because no export is read here and marts must still be served.
-- `prune_published` returns no generations, because no export generation can exist here and a refusal would fail every prune job.
-- `remove_stale_staging` returns 0 without a connection: BigQuery stages nothing, and Snowflake removes stale staging in its next write session.
-Revisit these when a cloud warehouse implements `read_published` and its real-account contract test passes.
-
-## Turn JIT off on the stack's Postgres, and index the stock table's day
-
-The stack's Postgres runs with `jit=off`, and `fct_ecommerce_high_level__variant_days` has a Postgres-only index on `calendar_date`.
-Together they took the inventory report's six queries from 43.9 s to 11.3 s of wall time per load.
-DuckDB answers the same queries in about 2.5 s.
-
-Measured on 22 November 2026 on `stack/e2e/volume_previews_security_test.py[postgres]` at scale 1: Postgres 18.7, one CPU and 1 GiB, 2 parallel workers, and 2,512,809 stock rows (420 MB).
-- The totals query compiles to 39 CTEs and reads the stock table 31 times: each first-day or last-day measure finds the date, then sums that day's rows.
-- JIT compiled each parallel worker's code on the one CPU. In the totals query it took 10.8 s of 15.8 s.
-- JIT off alone: 28.4 s. The index alone: 25.3 s. Both: 11.3 s.
-- Turning parallel query off as well saved another 2.1 s. Parallel stays on, because `shm_size` was sized for it.
-- Through the api, with both in place, the report's queries took 12.5 s and 11.5 s on its two loads, down from 50.4 s and 48.4 s. DuckDB's stayed at 2.6 s and 1.7 s.
-
-`jit=off` is a server flag in the postgres `command`, also in the Railway image's `CMD`.
-The index is dbt-postgres's own `indexes` config, rendered only when `target.type` is `postgres`.
-DuckDB's marts are `external` Parquet, so DuckDB gets no index.
-
-Revisit JIT when Postgres gets several CPUs and the marts' scans run long enough that compiled expressions pay back their compile time.
-Measure with `explain (analyze)` and `jit` on and off.
-Revisit the index when a query mostly filters the stock table on something other than its day.

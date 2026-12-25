@@ -36,9 +36,7 @@ import type { Secrets } from "./secrets.js";
 import type { AheadRequest } from "./compile-ahead.js";
 
 /**
- * A query that anfra has not answered in this long is given up on. Postgres
- * ends one after the same time (READ_TIMEOUT_MS in the runner's postgres.py);
- * raise both together.
+ * A query that anfra has not answered in this long is given up on.
  */
 export const ANFRA_TIMEOUT_MS = 30_000;
 /** How long closing waits for kept answers still being written or dropped. */
@@ -58,7 +56,6 @@ export function createOpsRuntime(deps: {
   audit: AuditLog;
   limiter: RateLimiter;
   catalog: DatasetCatalog;
-  admitWarehouseQuery?: () => Promise<void>;
   /** Derived from AUTH_SECRET: without it no stored compiled SQL is read back. */
   maskingKey?: Buffer | undefined;
   /** Readers' anfra admission, which compiles ahead wait behind. */
@@ -109,7 +106,6 @@ export function createOpsRuntime(deps: {
   // Each anfra call is a span of its request (http/timing.ts).
   const engine = timeEngine(
     createSemanticEngine({
-      admitWarehouseQuery: deps.admitWarehouseQuery,
       anfraUrl: deps.anfraUrl,
       weekStarts: deps.weekStarts,
       timeoutMs: ANFRA_TIMEOUT_MS,

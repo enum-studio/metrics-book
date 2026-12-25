@@ -13,20 +13,22 @@ def lake_build(store, marts, *, seconds=300):
     import tempfile as _tempfile, time as _time
     from metrics_book_runner.identity import child_command as _child_command
     from metrics_book_runner.warehouses import lake as _lake
+    from metrics_book_runner.warehouses import raw_copies as _raw_copies
 
     environment = {'PATH': '/usr/bin:/bin',
                    _lake.EXTENSION_DIRECTORY: _os.environ[_lake.EXTENSION_DIRECTORY]}
 
     class Context:
-        # The app database, which has no copy of a raw lake on record: neither
-        # a last copy that passed nor a last try.
+        # The app database, which has no copy of a raw lake on record, neither a
+        # last copy that passed nor a last try, and no run a cloud warehouse built.
         connection = property(lambda self: self)
 
         def execute(self, sql, parameters):
+            self.row = None if sql == _raw_copies.OUTDATED else (None, None)
             return self
 
         def fetchone(self):
-            return (None, None)
+            return self.row
 
         def run_watched_step(self, name, kind, argv, env=None, *,
                              timeout_seconds=None, watch=None, secrets=(),

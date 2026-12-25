@@ -65,32 +65,6 @@
     with ordinality as elements(element, element_position)
 {%- endmacro %}
 
-{% macro postgres__unnest_json_array(relation, column, columns_to_keep) -%}
-    select
-        {{ _json_kept_columns(relation, columns_to_keep) }}elements.element,
-        elements.element_position
-    from {{ relation }}
-    cross join
-        lateral
-        jsonb_array_elements(
-            case
-                when {{ relation }}.{{ column }} is null
-                then cast('[]' as jsonb)
-                when jsonb_typeof(cast({{ relation }}.{{ column }} as jsonb)) = 'array'
-                then cast({{ relation }}.{{ column }} as jsonb)
-                else
-                    jsonb_build_array(
-                        cast(
-                            'unnest_json_array: {{ relation }}.{{ column }} holds JSON '
-                            || jsonb_typeof(cast({{ relation }}.{{ column }} as jsonb))
-                            || ', not an array' as integer
-                        )
-                    )
-            end
-        )
-    with ordinality as elements(element, element_position)
-{%- endmacro %}
-
 {% macro bigquery__unnest_json_array(relation, column, columns_to_keep) -%}
     select
         {{ _json_kept_columns(relation, columns_to_keep) }}element,
@@ -162,10 +136,6 @@
 
 {% macro duckdb__json_value_text(column, keys) -%}
     json_extract_string({{ column }}, '{{ (["$"] + keys) | join(".") }}')
-{%- endmacro %}
-
-{% macro postgres__json_value_text(column, keys) -%}
-    ({{ column }} #>> '{{ "{" ~ keys | join(",") ~ "}" }}')
 {%- endmacro %}
 
 {% macro bigquery__json_value_text(column, keys) -%}

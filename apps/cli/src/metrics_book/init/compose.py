@@ -24,7 +24,6 @@ STACK = ".metrics_book/stack"
 
 def project_compose(
     name: str,
-    source: str = "compose.yml",
     *,
     syncs_enabled: bool = False,
     connection_actions_enabled: bool = False,
@@ -38,7 +37,7 @@ def project_compose(
     binds from beside it is bound from the project's copy in .metrics_book/stack.
     Syncs, connection actions and notifications share the jobs lane's private state.
     """
-    core = (ASSETS / source).read_text()
+    core = (ASSETS / "compose.yml").read_text()
     # The core's first paragraph is about the core's own file and tests.
     _, _, body = core.partition("\n\n")
 
@@ -64,4 +63,4 @@ def project_compose(
         "${MB_TEXTFILES_PATH:-./monitoring/textfiles}",
         f"${{MB_TEXTFILES_PATH:-./{STACK}/monitoring/textfiles}}",
     )
-    return (HEADER + "\n" + body) if source == "compose.yml" else body
+    return HEADER + "\n" + body

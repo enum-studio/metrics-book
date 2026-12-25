@@ -1762,32 +1762,6 @@ test.each(["success", "rows", "failure", "abort"])(
   },
 );
 
-test("resource admission stops JSON and streaming queries before HTTP", async () => {
-  const admitWarehouseQuery = vi.fn(() =>
-    Promise.reject(new Error("budget refused")),
-  );
-  const options = {
-    anfraUrl,
-    timeoutMs: 1000,
-    weekStarts: "monday",
-    admitWarehouseQuery,
-  };
-  await expect(
-    createAnfraSender(options)("/core.query", {
-      ...STREAM_QUERY,
-      page_size: 10,
-    }),
-  ).rejects.toThrow("budget refused");
-  await expect(
-    createAnfraStreamSender(options)("/core.query", STREAM_QUERY, 20),
-  ).rejects.toThrow("budget refused");
-  expect(admitWarehouseQuery).toHaveBeenCalledTimes(2);
-  expect(received).toHaveLength(0);
-  await createAnfraSender(options)("/core.status", {});
-  expect(admitWarehouseQuery).toHaveBeenCalledTimes(2);
-  expect(received.map((request) => request.url)).toEqual(["/api/core.status"]);
-});
-
 test("only the api sets a compile's reference time, as a UTC instant, and never on a query", async () => {
   const engine = createSemanticEngine(options());
   jsonResponse = (response) => {

@@ -108,18 +108,6 @@ def test_a_chain_hands_its_selection_to_transform_and_prunes_after_it(
     assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
 
 
-@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
-def test_a_chain_refuses_a_selection_its_warehouse_cannot_serve_before_loading(
-    unbuilt_chained: Project, runs: Runs
-) -> None:
-    context = runs.start("chain")
-    context.args = {"select": "fct_orders+"}
-    with pytest.raises(WarehouseRefusal) as refused:
-        chain.run(context)
-    assert refused.value.code == "partial_build_unsupported"
-    assert steps(context.run_id) == []
-
-
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 def test_a_chain_refuses_a_served_run_missing_from_marts_before_loading(
     chained: Project, built_runs: Runs, warehouse: Warehouse

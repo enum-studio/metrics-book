@@ -55,6 +55,7 @@ from metrics_book.project.syncs import (
     refuse_sync,
     safe_input,
 )
+from metrics_book.project.warehouse_traits import SERVING_WAREHOUSE
 from metrics_book.secrets import SecretsError, load_manifest
 from metrics_book.secrets.manifest import SYNC_DESTINATION_NAME
 from metrics_book.semantic_rules.aml import AmlBlock, AmlReadError, read_repo
@@ -103,21 +104,18 @@ def publish_materialization(warehouse_type: str) -> str | None:
         if materialization not in PUBLISH_MATERIALIZATIONS:
             raise refuse(
                 codes.PROJECT_UNUSABLE,
-                "Publish materialization must be null, table, external or unsupported.",
+                "Publish materialization must be null, table or external.",
                 field=f"{name}.{warehouse}",
                 value=json.dumps(materialization),
                 suggestion="Reinstall the pinned core with its shipped assets.",
             )
-    if declared.get(warehouse_type, "unsupported") == "unsupported":
-        field, rule, suggestion = codes.SYNC_DELIVERY_REFUSALS[
-            codes.SYNC_WAREHOUSE_UNSUPPORTED
-        ]
+    if warehouse_type not in declared:
         raise refuse(
-            codes.SYNC_WAREHOUSE_UNSUPPORTED,
-            rule,
-            field=field,
-            value=warehouse_type,
-            suggestion=suggestion,
+            codes.PROJECT_UNUSABLE,
+            "The shipped publish contract must name every warehouse type.",
+            field=f"{name}.{warehouse_type}",
+            value="missing",
+            suggestion="Reinstall the pinned core with its shipped assets.",
         )
     required = declared[warehouse_type]
     return required if isinstance(required, str) else None
@@ -169,7 +167,7 @@ def declared_fields(
 ) -> tuple[SyncField, ...]:
     """Each field the sync sends with the tags its column declares, before
     check_unmask decides whether the sync may send it."""
-    materialization = publish_materialization(project.stack.warehouse.type)
+    materialization = publish_materialization(SERVING_WAREHOUSE)
     schema_macro = "transform/macros/generate_schema_name.sql"
     for name, shipped, suggestion in (
         (

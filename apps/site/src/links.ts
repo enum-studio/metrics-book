@@ -98,6 +98,7 @@ export const LINKS = {
   cost: "/docs/cost/",
   quickstart: "/docs/quickstart/",
   deployWarehouses: "/docs/deploy/warehouses/",
+  cloudWarehouse: "/docs/guides/cloud-warehouse/",
   changelog: "/docs/changelog/",
   howItWorks: "/docs/concepts/how-it-works/",
   securityModel: "/docs/concepts/security/",

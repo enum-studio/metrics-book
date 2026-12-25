@@ -94,7 +94,11 @@ def capture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, object
             {
                 "text": str(f),
                 "json": json.dumps(
-                    {k: v for k, v in asdict(f).items() if k != "rule_id"}
+                    {
+                        k: v
+                        for k, v in asdict(f).items()
+                        if k != "rule_id" and (k, v) != ("refusal", None)
+                    }
                 ),
             }
             for f in found

@@ -10,7 +10,7 @@ from testkit.dbt import run_dbt
 from metrics_book import dbt_profile
 
 
-@pytest.mark.parametrize("kind", ["duckdb", "postgres", "bigquery", "snowflake"])
+@pytest.mark.parametrize("kind", ["duckdb", "bigquery", "snowflake"])
 def test_stand_in_parses_offline(kind: str, tmp_path: Path, repo_root: Path) -> None:
     target = dbt_profile.stand_in_target(kind)
     dockerfile = (repo_root / "stack/project/jobs.Dockerfile").read_text()

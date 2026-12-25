@@ -100,9 +100,6 @@ def test_eval_tools_outside_the_node_workspace_keep_root_lints_only() -> None:
 
 
 def test_a_file_of_the_stack_calls_for_the_stacks_own_tests() -> None:
-    assert "stack_tests" in names(
-        ["stack/runner/src/metrics_book_runner/warehouse_gateway.py"]
-    )
     assert "stack_tests" in names(["stack/compose.yml"])
     assert "stack_tests" in names(["stack/postgres/init/01_roles_and_databases.sh"])
     assert "stack_tests" in names(["stack/tests/compose_security_test.py"])
@@ -344,3 +341,26 @@ def test_no_project_file_is_named_like_a_github_action(folder: Path) -> None:
         if ".github" not in path.relative_to(folder).parts
     ]
     assert named == []
+
+
+@pytest.mark.parametrize(
+    ("name", "file"),
+    [
+        ("hadolint", "stack/project/old.Dockerfile"),
+        ("shellcheck", "stack/old.sh"),
+        ("shfmt_check", "stack/old.sh"),
+    ],
+)
+def test_a_deleted_dockerfile_or_script_is_given_to_no_linter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, file: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    kept = Path(file).with_name(f"kept{Path(file).suffix}")
+    [check] = [check for check in checks_for([kept], all=False) if check.name == name]
+    kept.parent.mkdir(parents=True)
+    kept.write_text("")
+
+    assert invocations(check, [Path(file)]) == []
+    [invocation] = invocations(check, [Path(file), kept])
+    assert kept.as_posix() in invocation.argv
+    assert file not in invocation.argv

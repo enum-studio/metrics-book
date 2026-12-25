@@ -155,16 +155,11 @@ def test_monitoring_api_key_is_not_given_to_gatus_or_job_children(
         "vmalert",
     )
     assert manifest.get("VICTORIAMETRICS_ADMIN_KEY").used_by == ("victoriametrics",)
-    monitored = set().union(*MONITOR_NAMES.values()) | {
-        "BACKUP_DATABASE_URL",
-        "WAREHOUSE_DIAGNOSTICS_DATABASE_URL",
-        "BENCHMARK_WAREHOUSE_DATABASE_URL",
-    }
+    monitored = set().union(*MONITOR_NAMES.values()) | {"BACKUP_DATABASE_URL"}
     declared = {s.name for s in manifest.for_container("jobs")}
-    for warehouse in ("duckdb", "postgres"):
-        for kind in ("dlt_pipeline", "dbt_build"):
-            policy = child_environment(WarehouseConfig(warehouse, {}), kind, declared)
-            assert not monitored & (policy.inherited | policy.supplied)
+    for kind in ("dlt_pipeline", "dbt_build"):
+        policy = child_environment(WarehouseConfig("duckdb", {}), kind, declared)
+        assert not monitored & (policy.inherited | policy.supplied)
     services = yaml.safe_load((repo_root / "stack/compose.yml").read_text())["services"]
     for container in ("gatus", "jobs"):
         assert "MONITORING_API_KEY" not in services[container]["environment"]

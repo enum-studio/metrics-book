@@ -257,8 +257,6 @@ An ambiguous name lists only visible candidates.
 | `views.person_required` | 403 | Sign in with your own account in the browser or the CLI to save views. |
 | `warehouse_resources.admin_required` | 403 | Ask an administrator to sign in and manage warehouse resources. |
 | `warehouse_resources.changed` | 409 | Reload Warehouse resources, review the changes and save again. |
-| `warehouse_resources.unbounded` | 409 | The warehouse hard limit is active and this query has no verified maximum cost. Open a saved result, or ask an administrator to review Warehouse resources. |
-| `warehouse_resources.unsupported` | 409 | This warehouse has no resource controls: leave them unset. |
 
 REST and MCP validate arguments before calling services. These adapter
 refusals use `invalid_input` (400 in REST), with an input echo capped at 120

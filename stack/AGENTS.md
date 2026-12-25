@@ -13,10 +13,8 @@ in `docs/security/agents.md`, rule 3.
 - `compose.yml`: the services `api`, `postgres`, `restore_sandbox`, `anfra`,
   `cerbos`, `serve_init`, `jobs` and `restore`, their networks
   and volumes.
-- `compose.warehouse_gateway.yml`: the optional relay and gateway, their internal networks,
-  anfra's proxy environment.
 - `postgres/init/`: the server's first-start scripts, which create the roles
-  and the `metrics_book` and `warehouse` databases.
+  and the `metrics_book` database.
 - `postgres/sandbox/`: the first-start script of `restore_sandbox`, the capped
   server the monthly restore test runs on, alone with `restore` on its network.
 - `cerbos/`: Cerbos's own config. Policies live in a project's `access/`.
@@ -32,14 +30,10 @@ in `docs/security/agents.md`, rule 3.
 | Network             | Internal | Who                                                   |
 | ------------------- | -------- | ----------------------------------------------------- |
 | `edge`              | no       | the proxy and `api`                                   |
-| `egress`            | no       | `jobs`, to reach sources, embedding providers and reviewed sync destinations; the warehouse overlay also adds `warehouse_gateway` |
+| `egress`            | no       | `jobs`, to reach sources, embedding providers and reviewed sync destinations |
 | `app`               | yes      | `api`, `cerbos`, `postgres`                           |
-| `warehouse_relay` | yes | `anfra`, `warehouse_relay`; overlay only |
-| `warehouse_gateway` | yes | `warehouse_relay`, `warehouse_gateway`; overlay only |
-| `warehouse`         | yes      | `anfra`, `postgres` only |
 | `query`             | yes      | `api`, `anfra`                                        |
 | `report_preview`    | yes      | `api`, `jobs`, for the existing authenticated renderer only |
-| `warehouse`         | yes      | `anfra`, `postgres`                                  |
 | `data`              | yes      | `jobs`, `restore`, `serve_init`, `postgres`           |
 | `restore_sandbox`   | yes      | `restore`, `restore_sandbox` only                     |
 | `monitoring`        | yes      | `api` and the six monitoring containers               |
@@ -49,47 +43,10 @@ in `docs/security/agents.md`, rule 3.
 `anfra`, `cerbos` and `postgres` are on neither `edge` nor `egress`, so they
 have no direct route out. Only `api` publishes a port.
 
-The optional gateway overlay relays only CONNECT to port 443 on hosts in
-`anfra_config/gateway/outbound_hosts.json`. It rereads that file for each connection,
-refuses non-public DNS answers even when listed, and dials the checked address.
-Only canal-query receives the proxy variables. The gateway holds no secret.
-`compose.warehouse_gateway.yml` adds the services and networks only for a
-warehouse that needs them. `mb build` prints its COMPOSE_FILE value, and
-`mb dev` includes the file at every stage, including monitoring. The dev subnet
-uses the checkout's .176/28 and .192/28; restore_sandbox uses .160/28. The base
-stack keeps its original networks.
-
-The gateway uses the pinned Python slim image and one read-only script bind,
-with no project image or /project mount. It mounts only the read-only `gateway`
-subdirectory of anfra_config. Directory mounting preserves atomic list replacement
-without exposing sibling manifests or catalogs.
-Its listener binds only the gateway network alias, never the egress interface.
-Health connects to that alias and closes without a request; this emits no log.
-
-Anfra serve exposes every command according to `anfra serve --help`.
-The reviewer measured unauthenticated core.show, core.validate and core.ingest.
-Reaching those commands bypasses Cerbos and audit_event, violating rules 4 and 5.
-In anfra 0.22, canal query uses a private Unix socket with no TCP listener.
-The gateway and anfra share no network. This boundary holds on any kernel.
-Anfra and warehouse_relay share one internal network; warehouse_relay and the
-gateway share another. The relay has no egress, warehouse or data network.
-It runs pinned socat with a fixed destination, no credential and no mounts.
-Its 32 children sit above the gateway's 16-tunnel cap. Direct clients get coded
-refusals; canal-query reduces a refusal to "...: Forbidden" (422 query_failed).
-Two routes remain, each needing a bug reachable by bytes: the relay's forwarding,
-from the gateway or any listed host; and canal-query's proxy, HTTP or TLS client,
-from a compromised gateway. Both the relay and gateway copy tunnel bytes unchanged.
-Gateway code execution alone cannot connect to anfra's API listener.
-Landlock was removed after the reviewer demonstrated MSG_FASTOPEN bypassing it.
-Upstream fixes this in 33cb713db016; MPTCP is outside its TCP rules by design
-in 854277e2cc8c. No special kernel or Landlock ABI is required.
-The gateway does not authorize peer addresses; the relay changes the peer address
-without changing its allowlist, DNS checks or checked-address dial.
-Under code execution its in-process allowlist is lost. It can reach egress hosts
-and jobs' egress interface, carrying what it sees, including account and user names
-and opaque TLS bytes. Its listener binds only the internal gateway interface.
-mb check compares the whole overlay and the script's bytes with shipped assets.
-There is no gateway-to-anfra exception.
+`anfra serve` exposes every command, and unauthenticated `core.show`,
+`core.validate` and `core.ingest` bypass Cerbos and `audit_event` (rules 4 and 5).
+So anfra shares its one network with the api alone. It reads the marts' files and
+connects to no database and has no cloud credential.
 
 ## Volumes
 
@@ -99,14 +56,10 @@ There is no gateway-to-anfra exception.
 | `restore_pgdata` | `restore_sandbox` writes, `restore` measures it read-only |
 | `build` | `jobs` only, at `/data/build`; holds `build.duckdb` and, by default, the DuckLake (`LAKE_URI`, `file:///data/build/lake`) |
 | `marts` | `jobs` and `serve_init` write as uid 1001, `anfra` reads; at `/data/marts`, mode 2750, so no step writes it |
-| `anfra_config` | disk: `jobs` and `serve_init` write as uid 1001, `anfra` reads the volume; the optional `warehouse_gateway` reads only its `gateway` subdirectory; manifest, DuckDB catalogs and empty typed views before a first publish, so no step may write it (`docs/operations/serving-state.md`) |
+| `anfra_config` | disk: `jobs` and `serve_init` write as uid 1001, `anfra` reads the volume; manifest, DuckDB catalogs and empty typed views before a first publish, so no step may write it (`docs/operations/serving-state.md`) |
 | `anfra_scratch` | `anfra` only, at `/data/anfra_scratch`; what its large queries spill, a folder for each process; a start clears those of dead ones (`docs/decisions/serve_storage.md`) |
 
-On Postgres, `serve_init` writes the data-source file with the warehouse reader's
-login. It has no warehouse owner login. Jobs uses its owner login once at
-worker startup to create missing unpublished typed marts views and reader
-grants. It locks and rechecks published history, never replaces existing views,
-and logs `serving_bootstrap_failed` without stopping jobs on failure. Catalog
+`serve_init` writes anfra's data-source file and holds no login. Catalog
 jobs only read the served identity in a read-only transaction.
 The jobs schedule observer reports a lost
 DuckDB catalog through `metrics_book_serving_catalog_missing`; the alert fires
@@ -154,7 +107,7 @@ URI from the environment (`MARTS_URI`, `ANFRA_URL`, `CERBOS_URL`,
   image is pinned by digest.
 - No secret is ever written in `compose.yml`. Each container's entrypoint
   gets its own secrets from the provider at start.
-  The 11 bootstrap password names belong to `postgres` alone. Extra env mappings
+  The 9 bootstrap password names belong to `postgres` alone. Extra env mappings
   go in the operator's second external names-only override, loaded last.
 
 A new container gets all of the above and only the networks it needs
@@ -163,7 +116,7 @@ A new container gets all of the above and only the networks it needs
 Syncs add no network, row-bearing API control path or destination credential in
 API. The existing `report_preview` connection keeps its renderer-only credential
 and route controls. API/Cerbos/audit issues Postgres grants before isolated sync
-reads/sends; `Warehouse` uses a dedicated export reader or read-only file ACLs.
+reads/sends; `Warehouse` reads the lake through read-only file ACLs.
 Provisioned sync roles remain inert until operator setup. Issue 16 owns private
 state mounts, image/credential wiring and activation; issue 17 owns full integration
 proof. Neither design approval nor these standing rules enable a real recipient.

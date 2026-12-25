@@ -124,10 +124,6 @@ def sops_images(
     root = tmp_path_factory.mktemp("sops") / "project"
     shutil.copytree(Path(__file__).resolve().parents[4] / "examples/ecommerce", root)
     (root / "access/assignments.yml").write_text("[]\n")
-    stack_file = root / "stack.yml"
-    stack_file.write_text(
-        stack_file.read_text().replace("type: duckdb", "type: postgres")
-    )
     # Synthetic credentials must never enter the catalog job's image.
     for relative, contents in (
         ("semantic/.anfra/data_sources.yml", "password: synthetic-catalog-password\n"),
@@ -388,8 +384,9 @@ def test_each_image_holds_its_containers_secret_names_root_owned(
     given = {
         "api": ("api", "AUTH_SECRET", API_USER),
         "jobs": ("jobs", "DATABASE_URL", "1000:1000"),
-        "serve_init": ("jobs", "WAREHOUSE_READER_DATABASE_URL", "1000:1000"),
-        "anfra": ("anfra", "PGPASSWORD", "1000:1000"),
+        # Neither serving container is given a secret.
+        "serve_init": ("jobs", None, "1000:1000"),
+        "anfra": ("anfra", None, "1000:1000"),
     }
     for service, (image, name, user) in given.items():
         path = f"/project/secret_names/{service}"

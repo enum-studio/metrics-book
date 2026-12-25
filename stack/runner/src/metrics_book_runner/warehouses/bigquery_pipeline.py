@@ -1,5 +1,6 @@
 """Observe and stop only the durably registered BigQuery jobs of one invocation."""
 
+import sys
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
@@ -12,10 +13,11 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from google.api_core.client_options import ClientOptions
-from google.api_core.exceptions import NotFound
-from google.api_core.retry import Retry
+from google.api_core.exceptions import BadGateway, GatewayTimeout, NotFound
+from google.api_core.retry import Retry, if_transient_error
 from google.cloud import bigquery
 from google.cloud.bigquery.enums import QueryApiMethod
+from requests.exceptions import Timeout
 
 from metrics_book_runner.warehouses.pipeline_child import (
     BYTE_CAP,
@@ -41,6 +43,9 @@ if TYPE_CHECKING:
 
 LABEL = "metrics_book_invocation"
 REQUEST_SECONDS = 5
+# How long BigQuery may leave every question about the jobs unanswered, and how long the
+# jobs of a child that has ended may take to settle.
+PATIENCE_SECONDS = 30
 CANCEL_WORKERS = 32
 CANCEL_REQUEST_SECONDS = 1
 NO_RETRY = Retry(predicate=lambda _: False)
@@ -122,6 +127,26 @@ def _unobservable(*args: Any, **kwargs: Any) -> Any:
     raise RuntimeError("warehouse_pipeline_unobservable_bigquery_operation")
 
 
+def billed_bytes(
+    job: bigquery.QueryJob | bigquery.LoadJob | bigquery.CopyJob,
+) -> int | None:
+    """What the job was billed, or None while BigQuery has not said. A query that
+    failed, as dlt's first one does for a table it is about to make, never gets a
+    number: BigQuery bills nothing for it. A script whose last step failed, and work
+    that was cancelled, do get one. Should it be missing, they count as the most they
+    can have cost, so that no load waits for a number that never comes."""
+    if not isinstance(job, bigquery.QueryJob):
+        return 0
+    amount: int | None = job.total_bytes_billed
+    error = job.error_result if job.state == "DONE" else None
+    if amount is not None or not error:
+        return amount
+    if error.get("reason") == "stopped" or job.statement_type == "SCRIPT":
+        most: int | None = job.maximum_bytes_billed
+        return most
+    return 0
+
+
 def install_child(raw_identity: str, cap: int, project: str, location: str) -> None:
     identity = UUID(raw_identity).hex
     if cap <= 0:
@@ -164,6 +189,8 @@ class BigQueryPipeline:
         self.billed: dict[str, int] = {}
         self.terminal: set[str] = set()
         self.next_sample = 0
+        self.unanswered: dict[str, float] = {}
+        self.silent_since: float | None = None
 
     @property
     def environment(self) -> Mapping[str, str]:
@@ -217,6 +244,30 @@ class BigQueryPipeline:
             raise RuntimeError("warehouse_pipeline_bigquery_unverified_job")
         return job
 
+    def _unanswered(self, key: str, error: Exception) -> None:
+        """Lets a lost answer about one job pass, and raises it when that job, or every
+        job asked about, went unanswered for too long. Each has its own byte cap
+        meanwhile."""
+        if not (
+            if_transient_error(error)
+            # Google's sign-in marks its own passing errors so.
+            or getattr(error, "retryable", False)
+            or isinstance(error, (Timeout, BadGateway, GatewayTimeout))
+        ):
+            raise error
+        now = monotonic()
+        if self.silent_since is None:
+            self.silent_since = now
+        if not self.unanswered:
+            print(
+                "mbr: BigQuery did not say how a job is doing "
+                f"({type(error).__name__}); asking again",
+                file=sys.stderr,
+            )
+        since = min(self.silent_since, self.unanswered.setdefault(key, now))
+        if now - since > PATIENCE_SECONDS:
+            raise error
+
     def _pending(self) -> list[Submission]:
         return [item for item in self.submissions() if item.key not in self.terminal]
 
@@ -232,14 +283,19 @@ class BigQueryPipeline:
                     self.next_sample = start + offset
                     complete = False
                     break
-                job = self._job(client, item, remaining)
+                try:
+                    job = self._job(client, item, remaining)
+                except Exception as error:
+                    self._unanswered(item.key, error)
+                    complete = False
+                    continue
+                self.unanswered.pop(item.key, None)
+                self.silent_since = None
                 if job is None or job.state in ACTIVE_STATES:
                     complete = False
                 if job is None:
                     continue
-                amount = (
-                    job.total_bytes_billed if isinstance(job, bigquery.QueryJob) else 0
-                )
+                amount = billed_bytes(job)
                 if amount is None:
                     complete = False
                     continue
@@ -250,7 +306,7 @@ class BigQueryPipeline:
 
     def observe(self, *, final: bool) -> PipelineObservation:
         with self.client_factory() as client:
-            final_deadline = monotonic() + REQUEST_SECONDS if final else 0
+            final_deadline = monotonic() + PATIENCE_SECONDS if final else 0
             while True:
                 result = self._sample(client)
                 if result.settled or monotonic() >= final_deadline:
@@ -269,12 +325,7 @@ class BigQueryPipeline:
                     if job is None:
                         return True, None
                     if job.state == "DONE":
-                        amount = (
-                            job.total_bytes_billed
-                            if isinstance(job, bigquery.QueryJob)
-                            else 0
-                        )
-                        return True, amount
+                        return True, billed_bytes(job)
                     client.cancel_job(
                         item.key,
                         project=item.project,

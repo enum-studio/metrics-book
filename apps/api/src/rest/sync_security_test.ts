@@ -294,7 +294,7 @@ it.each([
         acknowledged_rows: 2,
         suggestion: "project value",
         refusal_reason: "project value",
-        ...(code === "sync_warehouse_unsupported"
+        ...(code === "sync.unavailable"
           ? {
               attempted_requests: null,
               attempted_bytes: null,
@@ -343,9 +343,9 @@ with psycopg.connect(os.environ['DATABASE_URL'], autocommit=True) as connection:
         rows: 2,
         bytes: 20,
         requests: 1,
-        attempted_requests: code === "sync_warehouse_unsupported" ? null : 3,
-        attempted_bytes: code === "sync_warehouse_unsupported" ? null : 60,
-        acknowledged_rows: code === "sync_warehouse_unsupported" ? null : 2,
+        attempted_requests: code === "sync.unavailable" ? null : 3,
+        attempted_bytes: code === "sync.unavailable" ? null : 60,
+        acknowledged_rows: code === "sync.unavailable" ? null : 2,
       });
     if (code === "sync.definition_changed")
       expect(body).toMatchObject({

@@ -503,10 +503,10 @@ def read_run_manifest(
     target: str | None = None,
 ) -> Mapping[str, object]:
     """Read successful evidence, permitting this locked run before it finishes
-    with current=True. failed=True reads this locked run's own failed build in
-    its place, to say what it left behind. published=True also permits a failed
-    chain's successful published/cataloged build at this SHA. The manifest
-    supplies blockers, never ownership."""
+    with current=True. failed=True reads this locked run's own build though it
+    is never served, failed or passed, to say what it left behind.
+    published=True also permits a failed chain's successful published/cataloged
+    build at this SHA. The manifest supplies blockers, never ownership."""
     step_id, status, sha, run_status, finished, digest, trigger = build_evidence(
         context, run_id
     )
@@ -532,7 +532,9 @@ def read_run_manifest(
             "order by started_at desc, id desc limit 1) in ('passed', 'skipped')",
             (run_id, run_id, context.git_sha),
         ).fetchone() == (True,)
-    if status != ("failed" if failed and own_build else "passed") or not (
+    if status not in (
+        ("failed", "passed") if failed and own_build else ("passed",)
+    ) or not (
         (run_status == "passed" and finished is not None)
         or (own_build and run_status == "running" and finished is None)
         or completed

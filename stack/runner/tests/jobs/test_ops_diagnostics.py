@@ -3,6 +3,7 @@ import shutil
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from types import ModuleType
 from uuid import uuid4
 
 import psycopg
@@ -17,13 +18,10 @@ from jobs_support import (
     set_net_sales,
     steps,
 )
-from psycopg.conninfo import make_conninfo
-from psycopg.sql import SQL, Identifier
 from psycopg.types.json import Jsonb
 from rollback_support import three_runs
 from runner_support import GIT_SHA, StubWarehouse
 from testkit.postgres import Database
-from warehouses.warehouses_support import warehouse_url
 
 from metrics_book_runner import records
 from metrics_book_runner.artifacts import read_run_manifest
@@ -31,20 +29,8 @@ from metrics_book_runner.cli import take_and_run
 from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.jobs import ops_explain, publish, transform
 from metrics_book_runner.lock import take_build_lock
-from metrics_book_runner.warehouses import Warehouse, WarehouseError
+from metrics_book_runner.warehouses import Warehouse, WarehouseError, diagnostics
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse, run_schema
-
-
-@pytest.fixture(autouse=True)
-def diagnostic_logins(database: Database, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(
-        "WAREHOUSE_READER_DATABASE_URL", warehouse_url(database, "warehouse_reader")
-    )
-    monkeypatch.setenv(
-        "WAREHOUSE_DIAGNOSTICS_DATABASE_URL",
-        warehouse_url(database, "warehouse_diagnostics"),
-    )
 
 
 def published(runs: Runs) -> str:
@@ -255,26 +241,28 @@ def test_query_requires_the_api_selected_dataset(
     assert steps(context.run_id) == []
 
 
-@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
-def test_explain_plan_over_256_kib_refuses(runs: Runs, database: Database) -> None:
-    # The folded filter constant expands PostgreSQL's JSON plan beyond the cap.
-    (runs.project.root / "transform/models/staging/stg_long_plan.sql").write_text(
-        "select * from {{ ref('stg_orders') }} where order_id = '{{ \"é\" * 50000 }}'"
-    )
+@pytest.mark.parametrize("bound", [ops_explain, diagnostics])
+def test_explain_plan_over_the_cap_refuses(
+    runs: Runs,
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    bound: ModuleType,
+) -> None:
     published(runs)
+    monkeypatch.setattr(bound, "MAX_PLAN_BYTES", 32)
     query_id = str(uuid4())
     with psycopg.connect(database.url("api_rw")) as connection:
         connection.execute(
             "insert into query_execution (request_id,sql,git_sha) values (%s,%s,%s)",
             (
                 query_id,
-                "select * from marts.fct_orders where order_id = repeat('é', 50000)",
+                "select * from marts.fct_orders",
                 GIT_SHA,
             ),
         )
     targets: tuple[dict[str, object], ...] = (
         {"target": f"query:{query_id}", "dataset": "orders"},
-        {"target": "model:model.runner_fixture.stg_long_plan"},
+        {"target": "model:model.runner_fixture.stg_orders"},
     )
     for args in targets:
         request_id = enqueue(database, "ops_explain", args)
@@ -533,19 +521,13 @@ def test_rollback_refuses_empty_target(
     runs: Runs, warehouse: Warehouse, database: Database
 ) -> None:
     _, target, current = three_runs(runs)
-    if isinstance(warehouse, DuckdbWarehouse):
-        for entry in (warehouse.marts / target).iterdir():
-            # A generation holds a folder per mart now, files within.
-            if entry.is_dir():
-                shutil.rmtree(entry)
-            else:
-                entry.unlink()
-    else:
-        assert isinstance(warehouse, PostgresWarehouse)
-        with psycopg.connect(warehouse.url) as connection:
-            connection.execute(
-                SQL("drop schema {} cascade").format(Identifier(run_schema(target)))
-            )
+    assert isinstance(warehouse, DuckdbWarehouse)
+    for entry in (warehouse.marts / target).iterdir():
+        # A generation holds a folder per mart now, files within.
+        if entry.is_dir():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
     _, status, error = queued(runs, database)
     assert (status, error) == ("failed", "RollbackError: rollback_empty_target")
     assert served_run(warehouse) == current
@@ -555,14 +537,10 @@ def test_rollback_refuses_empty_target(
 def test_join_plan_never_contains_raw_email(
     runs: Runs, warehouse: Warehouse, database: Database
 ) -> None:
-    if isinstance(warehouse, DuckdbWarehouse):
-        import duckdb
+    import duckdb
 
-        connection = duckdb.connect(str(warehouse.build_path))
-    else:
-        assert isinstance(warehouse, PostgresWarehouse)
-        connection = psycopg.connect(warehouse.url)
-    with connection:
+    assert isinstance(warehouse, DuckdbWarehouse)
+    with duckdb.connect(str(warehouse.build_path)) as connection:
         connection.execute("create schema probe_raw")
         connection.execute(
             "create table probe_raw.customers as "
@@ -648,37 +626,15 @@ def test_publish_after_interrupted_rollback_drops_rolled_away_run(
     assert served_run(warehouse) == target
 
 
-def observe_switches(
-    warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
-) -> list[str]:
+def observe_switches(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     switches: list[str] = []
-    if isinstance(warehouse, DuckdbWarehouse):
-        original_activate = DuckdbWarehouse._activate
+    original_activate = DuckdbWarehouse._activate
 
-        def activate(
-            self: DuckdbWarehouse, run_id: str, path: Path | None = None
-        ) -> None:
-            original_activate(self, run_id, path=path)
-            switches.append(run_id)
+    def activate(self: DuckdbWarehouse, run_id: str, path: Path | None = None) -> None:
+        original_activate(self, run_id, path=path)
+        switches.append(run_id)
 
-        monkeypatch.setattr(DuckdbWarehouse, "_activate", activate)
-    else:
-        from metrics_book_runner.warehouses import postgres
-
-        original_serve = postgres.serve
-
-        def serve(
-            connection: psycopg.Connection,
-            schema: str,
-            *,
-            reader: Identifier = postgres.READER,
-            empty: bool = False,
-            marts: tuple[str, ...] | None = None,
-        ) -> None:
-            switches.append(schema)
-            original_serve(connection, schema, reader=reader, empty=empty, marts=marts)
-
-        monkeypatch.setattr(postgres, "serve", serve)
+    monkeypatch.setattr(DuckdbWarehouse, "_activate", activate)
     return switches
 
 
@@ -712,7 +668,7 @@ def test_rollback_intent_survives_only_a_benchmark_publish(
     else:
         set_net_sales(runs.project, "4")
         published(runs)
-    switches = observe_switches(warehouse, monkeypatch)
+    switches = observe_switches(monkeypatch)
     run_id, status, error = queued(runs, database)
     assert status == "passed", error
     (item,) = result(run_id)["items"]
@@ -736,7 +692,7 @@ def test_rollback_lock_loss_at_warehouse_boundary(
 ) -> None:
     _, target, current = three_runs(runs)
     original = type(warehouse).rollback
-    switches = observe_switches(warehouse, monkeypatch)
+    switches = observe_switches(monkeypatch)
 
     def lose_at_boundary(
         self: Warehouse, *, expected: tuple[str, str] | None = None
@@ -772,21 +728,22 @@ def test_rollback_lock_loss_at_warehouse_boundary(
         assert len(switches) == 1
 
 
-@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 @pytest.mark.usefixtures("rollback_runs")
-def test_owner_login_failure_never_claims_a_switch_started(
+def test_an_unreadable_warehouse_never_claims_a_switch_started(
     runs: Runs,
     warehouse: Warehouse,
     database: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _, _, current = three_runs(runs)
-    assert isinstance(warehouse, PostgresWarehouse)
-    monkeypatch.setenv(
-        "WAREHOUSE_DATABASE_URL",
-        make_conninfo(warehouse.url, password="invalid_test_login"),
-    )
-    run_id, status, error = queued(runs, database)
+
+    def unreadable(self: Warehouse) -> str | None:
+        raise OSError("synthetic private path")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(type(warehouse), "current_run", unreadable)
+        run_id, status, error = queued(runs, database)
     assert (status, error) == ("failed", "RollbackError: rollback_failed")
     assert not any(step.name == "rollback_target" for step in steps(run_id))
     assert served_run(warehouse) == current

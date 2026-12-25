@@ -11,11 +11,7 @@ import {
 } from "../../test/database.js";
 import { migrateDatabase } from "./migrate.js";
 
-const ROLES = [
-  "sync_grant_consumer",
-  "sync_result_writer",
-  "warehouse_export_reader",
-];
+const ROLES = ["sync_grant_consumer", "sync_result_writer"];
 const SYNTHETIC = "a".repeat(48);
 // pg_hba.conf includes this file; only postgres and root can write its directory.
 const SENDER_HBA = "/var/lib/postgresql/18/docker/metrics-book-sender-hba.conf";
@@ -48,9 +44,6 @@ function operator(
     MB_DELIVERY_ROLES: mode,
     SYNC_GRANT_CONSUMER_PASSWORD: SYNTHETIC,
     ...(mode === "consumer" ? {} : { SYNC_RESULT_WRITER_PASSWORD: SYNTHETIC }),
-    ...(mode === "sync_postgres"
-      ? { WAREHOUSE_EXPORT_READER_PASSWORD: SYNTHETIC }
-      : {}),
   };
   const result = spawnSync(
     "docker",
@@ -163,17 +156,12 @@ it("activates only opted-in delivery roles and health replay preserves an operat
         ],
         [
           "sync",
-          ROLES.slice(0, 2),
-          "host metrics_book sync_grant_consumer,sync_result_writer all scram-sha-256\n",
-        ],
-        [
-          "sync_postgres",
           ROLES,
-          "host metrics_book sync_grant_consumer,sync_result_writer all scram-sha-256\nhost warehouse warehouse_export_reader all scram-sha-256\n",
+          "host metrics_book sync_grant_consumer,sync_result_writer all scram-sha-256\n",
         ],
       ] satisfies [string, string[], string][]) {
         await admin.query(
-          "alter role sync_grant_consumer nologin password null; alter role sync_result_writer nologin password null; alter role warehouse_export_reader nologin password null",
+          "alter role sync_grant_consumer nologin password null; alter role sync_result_writer nologin password null",
         );
         const configured = operator("05_sender_hba.sh", mode);
         expect(configured.status, configured.stderr).toBe(0);
@@ -220,7 +208,7 @@ it("activates only opted-in delivery roles and health replay preserves an operat
       expect(ownerAndMode()).toEqual(["postgres 700", "postgres 600"]);
       await activationIsHiddenFromMonitoring(admin);
       await admin.query(
-        "alter role sync_grant_consumer nologin; alter role sync_result_writer nologin superuser; alter role warehouse_export_reader nologin",
+        "alter role sync_grant_consumer nologin; alter role sync_result_writer nologin superuser",
       );
       try {
         const refused = operator("activate_sender", "consumer");

@@ -63,6 +63,7 @@ from metrics_book_runner.artifacts import (
 )
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.dbt_select import (
+    EVALUATOR_PACKAGE,
     columns_of,
     depends_on,
     hooks_of,
@@ -71,13 +72,13 @@ from metrics_book_runner.dbt_select import (
 from metrics_book_runner.jobs import load as load_job
 from metrics_book_runner.report import LOAD_STEP
 from metrics_book_runner.warehouses import WarehouseError, manifest_mart_nodes
+from metrics_book_runner.warehouses.run_schemas import run_schema
 
 # The step that asks dbt what a build will run. Its `building` detail, written
 # just before dbt starts, is all a run that died without results leaves behind.
 SELECT_STEP = "dbt select"
 # mb check builds dbt_project_evaluator on its own to lint the project; a run
 # builds and reads none of it.
-EVALUATOR_PACKAGE = "dbt_project_evaluator"
 # What dbt build runs, and what another node can read.
 BUILT_TYPES = frozenset({"model", "seed", "snapshot", "test", "unit_test", "function"})
 READ_TYPES = frozenset({"model", "seed", "snapshot", "function"})
@@ -101,7 +102,7 @@ CUT_OFF_BUILDS = (
     "and b.kind = 'dbt_build' and b.detail ? 'nothing_built')"
 )
 # A build after it that never said what it would run. Only an earlier core left
-# one: every build on a warehouse that takes partial builds now has a select step.
+# one: every build but a benchmark's now has a select step.
 UNKNOWN_BUILD = (
     "select exists (select 1 from run_step s join run r on r.id = s.run_id "
     "where r.trigger <> 'bench' and s.kind = 'dbt_build' and s.id > %(latest)s "
@@ -360,10 +361,18 @@ def overrides_changed(
 
 
 def manifest_of(context: JobContext, run_id: str) -> tuple[dict[str, Any], object]:
-    """The manifest the run's bundle holds, and its baseline or None."""
+    """The manifest the run's bundle holds, and its baseline or None.
+
+    A cloud build puts each run's marts in a dataset of the run. The marts get the name
+    they have in this run, or every one would count as moved, and so as changed."""
     document = read_bundle(context, run_id)
     manifest = fields(document, {"manifest": dict})["manifest"]
     validate(manifest)
+    own, this = run_schema(run_id), run_schema(context.run_id)
+    for unique_id in manifest_mart_nodes(manifest):
+        node = manifest["nodes"][unique_id]
+        if node.get("relation_name"):
+            node["relation_name"] = node["relation_name"].replace(own, this)
     return manifest, document.get("baseline")
 
 
@@ -641,10 +650,10 @@ def left_out_views(
     building: Collection[str],
     changed_sql: Collection[str] | None,
 ) -> list[str]:
-    """The models, seeds and snapshots this build leaves out that are, or may
-    still be, a view with other SQL than this manifest gives them. The warehouse
-    runs a view's old SQL over the parents this build makes, while the policy tag
-    check traces the new SQL. What was a view and is a table now is still that view
+    """The models, seeds, snapshots and functions this build leaves out that are, or
+    may still be, a view or a function with other SQL than this manifest gives it.
+    The warehouse runs the old SQL over the parents this build makes, while the policy
+    tag check traces the new SQL. What was a view and is a table now is still that view
     until it is built, and so is what takes a view's name. changed_sql None is no
     answer, which leaves every view in doubt.
 
@@ -665,8 +674,12 @@ def left_out_views(
         unique_id
         for unique_id, node in built_nodes(manifest)
         # A unit test's name is free text, and it leaves no view.
-        if unique_id.split(".", 1)[0] in ("model", "seed", "snapshot")
-        and (unique_id in stored or node.get("relation_name") in stored)
+        if unique_id.split(".", 1)[0] in ("model", "seed", "snapshot", "function")
+        and (
+            unique_id.startswith("function.")
+            or unique_id in stored
+            or node.get("relation_name") in stored
+        )
         and unique_id not in building
         # Nothing reads its relation any more.
         and materialized(node) != "ephemeral"

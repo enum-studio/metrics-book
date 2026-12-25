@@ -4,8 +4,8 @@ They hold the project's own models only, a template's copied in among them: a
 template's models are the project's. A package from the hub has models called `fct_`
 and `int_` that carry none of our tests.
 
-Contracts need no comparison with the catalog's types: dbt-duckdb and dbt-postgres
-both enforce a mart's contract as the model builds (docs/design/ecommerce_marts.md).
+Contracts need no comparison with the catalog's types: dbt-duckdb
+enforces a mart's contract as the model builds (docs/design/ecommerce_marts.md).
 """
 
 import re
@@ -21,6 +21,14 @@ from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.dbt_rules.adapter_traits import lake_marts
 from metrics_book.dbt_rules.projects import conventions_root
 from metrics_book.marts import MartLayout
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal
+from metrics_book.project.cloud_types import (
+    LAKE_TYPES,
+    cast_advice,
+    copied_types,
+    lake_type,
+)
 from metrics_book.project.profile_settings import (
     column_profile,
     model_setting_problems,
@@ -64,6 +72,8 @@ class Failure:
     subject: str
     message: str
     rule_id: str | None = None
+    # Set when an agent can match the failure by a code.
+    refusal: Refusal | None = None
 
     def __str__(self) -> str:
         return f"{self.file}: {self.subject}: {self.message}"
@@ -116,17 +126,19 @@ def manifest_failures(
                     node, root, conventions=style, exceptions=model_exceptions
                 ),
                 *_contract_failures(node, root, conventions=style, excepted=excepted),
+                *_copy_type_failures(node, adapter, root),
                 *_date_order_failures(
                     node,
                     root,
+                    adapter=adapter,
                     conventions=style,
                     exceptions=model_exceptions,
-                    adapter=adapter,
                 ),
                 *_relation_name_failures(node, root),
                 *_alias_failures(node, root),
                 *_partition_failures(node, adapter, root),
-                *_mart_materialization_failures(node, adapter, root),
+                *_partition_mapping_failures(node, adapter, root),
+                *_mart_materialization_failures(node, root),
                 *_profile_setting_failures(
                     node, tested.get(node["unique_id"], {}), root
                 ),
@@ -367,6 +379,51 @@ def _contract_failures(
     return failures
 
 
+COPY_TYPE_RULE = (
+    f"The copy into DuckDB takes {', '.join(LAKE_TYPES)} and an ARRAY of one of these."
+)
+
+
+def _copy_type_failures(
+    node: Document, adapter: str | None, root: Path
+) -> list[Failure]:
+    """The declared types of a mart built in the cloud that the copy would refuse,
+    found before a run spends anything."""
+    if not copied_types(adapter) or model_layer(node["fqn"]) != "marts":
+        return []
+    columns = {column["name"]: column for column in node["columns"].values()}
+    refused: dict[str, str] = {}
+    for name, column in columns.items():
+        parent, nested, _ = name.partition(".")
+        declared = column["data_type"]
+        if nested:
+            # A nested field makes its parent a STRUCT, declared or not.
+            if not columns.get(parent, {}).get("data_type"):
+                refused[parent] = "STRUCT"
+        elif declared and lake_type(declared) is None:
+            refused[name] = declared
+    failures = []
+    for name, declared in refused.items():
+        subject = f"{node['name']}.{name}"
+        suggestion = cast_advice(name, declared)
+        failures.append(
+            Failure(
+                _file(node, root),
+                subject,
+                f"is {declared}, which the copy into DuckDB cannot take; {suggestion}",
+                codes.COPY_TYPE_REFUSED,
+                Refusal(
+                    codes.COPY_TYPE_REFUSED,
+                    subject,
+                    declared,
+                    COPY_TYPE_RULE,
+                    suggestion,
+                ),
+            )
+        )
+    return failures
+
+
 DATE_ORDER_RULE = "models.date_ordered_prefixes"
 ORDERED_TAIL = re.compile(r"\border\s+by\b", re.IGNORECASE)
 FINAL_SELECT = re.compile(r"\bselect\b", re.IGNORECASE)
@@ -380,24 +437,32 @@ def _date_order_failures(
     node: Document,
     root: Path,
     *,
+    adapter: str | None = None,
     conventions: Conventions = DEFAULTS,
     exceptions: Exceptions | None = None,
-    adapter: str | None = None,
 ) -> list[Failure]:
-    """A fact mart ends its final select ordered by its date, so the warehouse can
-    skip the rows a date window misses (docs/standards/performance.md, Storage).
-    On duckdb, `sorted_by` orders it instead; another adapter ignores that key."""
+    """A fact mart is ordered by its date, so DuckDB can skip the rows a date window
+    misses (docs/standards/performance.md, Storage). `sorted_by` orders it on every
+    warehouse. Where dbt builds in the lake a final `order by` does too. The copy
+    from a cloud warehouse reads no order, and sorts by the partition or the cluster
+    columns where `sorted_by` names none."""
+    config = node.get("config", {})
+    copied = adapter is not None and not lake_marts(adapter)
     if (
         DATE_ORDER_RULE in conventions.off
         or not node["name"].startswith(conventions.date_ordered_prefixes)
         or not node["original_file_path"].endswith(".sql")
         # A view or an ephemeral model stores no rows to order.
-        or node.get("config", {}).get("materialized") in ("view", "ephemeral")
+        or config.get("materialized") in ("view", "ephemeral")
         # A manifest without the model's code says nothing about its order.
         or not isinstance(node.get("raw_code"), str)
-        or _final_select_is_ordered(node["raw_code"])
         # DuckLake keeps the order `sorted_by` names, on insert and on merge.
-        or (lake_marts(adapter) and node.get("config", {}).get("sorted_by"))
+        or config.get("sorted_by")
+        or (
+            (config.get("partition_by") or config.get("cluster_by"))
+            if copied
+            else _final_select_is_ordered(node["raw_code"])
+        )
         or (exceptions is not None and exceptions.waives(DATE_ORDER_RULE, node["name"]))
     ):
         return []
@@ -405,13 +470,14 @@ def _date_order_failures(
         Failure(
             (root / node["original_file_path"]).as_posix(),
             node["name"],
-            "ends unordered; on duckdb set `sorted_by: <date>` in its config, or "
-            "end its final select with `select * from final order by <date>`, "
-            "where <date> is the column the semantic layer joins to the date "
-            "dimension. On a warehouse that prunes by partition or cluster "
-            "rather than row order, turn models.date_ordered_prefixes "
-            "off in conventions.yml and set partition_by or cluster_by on the "
-            "date instead (docs/standards/performance.md, Storage)",
+            "ends unordered; set `sorted_by: <date>` in its config, or "
+            + (
+                "`partition_by` or `cluster_by` on it"
+                if copied
+                else "end its final select with `select * from final order by <date>`"
+            )
+            + ", where <date> is the column the semantic layer joins to the date "
+            "dimension (docs/standards/performance.md, Storage)",
             DATE_ORDER_RULE,
         )
     ]
@@ -556,6 +622,35 @@ def _partition_failures(
     ]
 
 
+PARTITION_MAPPING_RULE = "dbt_rules.partition_mapping"
+
+
+def _partition_mapping_failures(
+    node: Document, adapter: str | None, root: Path
+) -> list[Failure]:
+    """A cloud warehouse's `partition_by` is a mapping. dbt-duckdb takes names, and says
+    so only when it builds the table: an incremental mart that is there already passes
+    until its next full refresh."""
+    config = node.get("config", {})
+    # dbt-duckdb reads partition_by only where partitioned_by is empty.
+    if (
+        not lake_marts(adapter)
+        or config.get("partitioned_by")
+        or not isinstance(config.get("partition_by"), Mapping)
+    ):
+        return []
+    return [
+        Failure(
+            (root / node["original_file_path"]).as_posix(),
+            node["name"],
+            f"{PARTITION_MAPPING_RULE}: partition_by is a mapping, which only a cloud "
+            "warehouse takes; remove it, and on a large mart set `partitioned_by` to "
+            "a list of columns or date parts (docs/standards/performance.md, Storage)",
+            PARTITION_MAPPING_RULE,
+        )
+    ]
+
+
 PROFILE_SETTING_RULE = "dbt_rules.profile_setting"
 
 
@@ -596,25 +691,23 @@ MART_MATERIALIZATION_RULE = "dbt_rules.mart_materialization"
 MART_MATERIALIZATIONS = ("table", "incremental")
 
 
-def _mart_materialization_failures(
-    node: Document, adapter: str | None, root: Path
-) -> list[Failure]:
-    """On duckdb a mart is a table of the lake, which publish serves as files:
-    a view or an ephemeral model there leaves nothing to serve, and `external`
-    is gone (docs/specs/2026-12-09-ducklake-marts.md, D8 and D13)."""
+def _mart_materialization_failures(node: Document, root: Path) -> list[Failure]:
+    """A served mart is a table of the lake, which publish serves as files: a
+    view or an ephemeral model leaves nothing to serve, and `external` is gone
+    (docs/specs/2026-12-09-ducklake-marts.md, D8 and D13). DuckDB serves every
+    project, so this holds wherever dbt builds."""
     materialized = node.get("config", {}).get("materialized")
     if (
-        not lake_marts(adapter)
-        or model_layer(node["fqn"]) != "marts"
-        or materialized in MART_MATERIALIZATIONS
+        materialized in MART_MATERIALIZATIONS
+        or model_layer(node.get("fqn", [])) != "marts"
     ):
         return []
     return [
         Failure(
             (root / node["original_file_path"]).as_posix(),
             node["name"],
-            f"{MART_MATERIALIZATION_RULE}: materialized is {materialized!r}; on "
-            "duckdb a mart is a table of the lake, built as `table` or "
+            f"{MART_MATERIALIZATION_RULE}: materialized is {materialized!r}; a "
+            "served mart is a table of the lake, built as `table` or "
             "`incremental`; set `materialized: table` in its config, or move the "
             "model out of marts/ (docs/standards/modeling.md, Incremental or full)",
             MART_MATERIALIZATION_RULE,

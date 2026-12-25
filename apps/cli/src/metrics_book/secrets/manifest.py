@@ -241,7 +241,6 @@ PROJECT_RESERVED_NAMES = (
     "MB_DEMO_MIN_FREE_DISK_PERCENT",
     "SYNC_GRANT_CONSUMER_PASSWORD",
     "SYNC_RESULT_WRITER_PASSWORD",
-    "WAREHOUSE_EXPORT_READER_PASSWORD",
     "MB_TEXTFILES_PATH",
     # The runner sets these for its own children: dlt's config and state
     # folders, dlt telemetry off, and the marts root it hands over.
@@ -466,6 +465,8 @@ def read_yaml(path: Path) -> object:
         return parse_yaml(str(path), path.read_text(newline=""))
     except ProjectError as error:
         refusal = QUOTED_BY_YAML.sub("which this file may not use", str(error))
+    except UnicodeError:
+        refusal = f"{path} is not UTF-8 text."
     raise SecretsError(refusal)
 
 
@@ -576,9 +577,7 @@ def load_manifest(project_root: Path) -> SecretsManifest:
     if syncs_enabled or has_connection_actions(project_root) or notifications_enabled:
         required.add("SYNC_GRANT_DATABASE_URL")
     if syncs_enabled:
-        required.update(
-            {"SYNC_RESULT_WRITER_DATABASE_URL", "WAREHOUSE_EXPORT_READER_DATABASE_URL"}
-        )
+        required.add("SYNC_RESULT_WRITER_DATABASE_URL")
     core = tuple(
         replace(secret, required=True) if secret.name in required else secret
         for secret in core

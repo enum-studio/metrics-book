@@ -21,7 +21,6 @@ BIGQUERY_PART = r"`[^\"`\\.\x00-\x1f\x7f-\x9f]+`"
 # adapter not named here, or a manifest naming none, takes plain parts only.
 QUOTED_PART = {
     "duckdb": DOUBLE_QUOTED_PART,
-    "postgres": DOUBLE_QUOTED_PART,
     "redshift": DOUBLE_QUOTED_PART,
     "snowflake": DOUBLE_QUOTED_PART,
     "bigquery": BIGQUERY_PART,
@@ -95,24 +94,20 @@ def _database_identity(adapter: object, name: str, *, quoted: bool) -> str:
     compare equal only when they name one database. DuckDB matches catalog
     names case-insensitively, so ASCII capitals fold there. Snowflake
     resolves an unquoted name to uppercase and takes a quoted one exactly
-    (https://docs.snowflake.com/en/sql-reference/identifiers-syntax);
-    Postgres folds an unquoted name to lowercase and takes a quoted one
-    exactly. Every other adapter is compared exactly, as written."""
+    (https://docs.snowflake.com/en/sql-reference/identifiers-syntax).
+    Every other adapter is compared exactly, as written."""
     if adapter == "duckdb":
         return name.translate(ASCII_LOWER)
     if adapter == "snowflake" and not quoted:
         return name.translate(ASCII_UPPER)
-    if adapter == "postgres" and not quoted:
-        return name.translate(ASCII_LOWER)
     return name
 
 
 def _target_identity(adapter: object, database: str) -> str:
-    """The warehouse's own database (the dbt target's database, BigQuery
-    project or Postgres dbname) as the adapter resolves it. The Snowflake
-    adapter validates its configured database as an unquoted identifier
-    (letters, digits, _ and $), so it resolves to uppercase; Postgres
-    connects to the dbname exactly."""
+    """The warehouse's own database (the dbt target's database or BigQuery
+    project) as the adapter resolves it. The Snowflake adapter validates its
+    configured database as an unquoted identifier (letters, digits, _ and $),
+    so it resolves to uppercase."""
     return _database_identity(adapter, database, quoted=adapter != "snowflake")
 
 

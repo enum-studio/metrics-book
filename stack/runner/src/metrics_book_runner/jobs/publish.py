@@ -31,10 +31,6 @@ from metrics_book_runner.warehouses import (
     WarehouseRefusal,
     manifest_marts,
 )
-from metrics_book_runner.warehouses.run_schemas import (
-    ReplayPublication,
-    replay_publications,
-)
 
 
 class PublishError(RuntimeError):
@@ -120,34 +116,6 @@ def publish_built(
             suggestion="Use distinct lower snake case aliases in the dbt manifest.",
         ) from None
     warehouse = context.warehouse
-    if isinstance(warehouse, ReplayPublication):
-        marker = warehouse.served_marts()
-        history = replay_publications(context.connection)
-        if marker is not None and (not history or history[0].run_id != marker.run_id):
-            kind = (
-                "rollback"
-                if any(run.run_id == marker.run_id for run in history)
-                else "publish"
-            )
-            evidence = context.connection.execute(
-                "select s.status from run_step s join run r on r.id=s.run_id "
-                "where r.id=%s and r.trigger <> 'bench' "
-                "and s.kind='dbt_build' and s.name=%s order by s.id desc limit 1",
-                (marker.run_id, BUILD_STEP),
-            ).fetchone()
-            context.record_step(
-                "reconcile_" + kind,
-                kind,
-                started_at=datetime.now(UTC),
-                wall_ms=0,
-                status="passed",
-                detail={
-                    "run_id": marker.run_id,
-                    "marts": list(marker.marts) if evidence == ("passed",) else [],
-                    "empty": marker.empty,
-                    "reconciled": True,
-                },
-            )
     started_at, start = datetime.now(UTC), time.monotonic()
     try:
         served_before = warehouse.current_run()
@@ -161,8 +129,8 @@ def publish_built(
             empty=empty,
             manifest=manifest,
             export_models=frozenset(sync.model for sync in context.project.syncs),
-            # Named only when set: only duckdb, which builds part of a project,
-            # is asked for either.
+            # Named only when set: only a records_refresh sets one, and it runs on
+            # duckdb alone.
             **({"tables_later": True} if tables_later else {}),
             **({"replace_served": True} if replace_served else {}),
         )
@@ -205,8 +173,6 @@ def publish_built(
 
     if alerts:
         record_cleanup(context, "alert_check", run_id, enqueue_alerts)
-    if isinstance(warehouse, ReplayPublication):
-        record_cleanup(context, "retention", run_id, lambda: warehouse.retain(run_id))
     if read_question_ids(context.project.root):
         record_cleanup(
             context, DOCS_CLOSE_STEP, run_id, lambda: close_docs_gaps(context)

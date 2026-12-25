@@ -57,7 +57,6 @@ KEPT = {
     "deploy",
     "deploy/dokploy-coolify",
     "deploy/kubernetes",
-    "deploy/railway",
     "deploy/vm",
     "deploy/warehouses",
     "guides/access-policies",

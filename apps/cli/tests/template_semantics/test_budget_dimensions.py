@@ -1,7 +1,6 @@
 import shutil
-import subprocess as local_process
+import subprocess
 from pathlib import Path
-from types import ModuleType
 from uuid import uuid4
 
 import duckdb
@@ -46,10 +45,8 @@ def test_budget_controls_use_the_same_conformed_members_as_actuals() -> None:
             )
 
 
-@pytest.fixture(params=["duckdb", "postgres"])
-def compiled_budget_queries(
-    docker_engine: None, tmp_path: Path, request: pytest.FixtureRequest
-) -> list[str]:
+@pytest.fixture
+def compiled_budget_queries(docker_engine: None, tmp_path: Path) -> list[str]:
     project = testkit.project(tmp_path / "project")
     root = project / "semantic"
     shutil.copytree(TEMPLATE, root, dirs_exist_ok=True)
@@ -61,20 +58,6 @@ def compiled_budget_queries(
     require_image(image)
     repo = tmp_path / "compiled"
     stage(root, repo)
-    if request.param == "postgres":
-        source = {
-            "type": "postgresql",
-            "connection": {
-                "host": "127.0.0.1",
-                "port": 1,
-                "user": "compile_only",
-                "password": "not-a-secret",
-                "dbname": "compile_only",
-            },
-        }
-        (repo / ".anfra/data_sources.yml").write_text(
-            yaml.safe_dump({"data_sources": {"serve": source}})
-        )
     compiled = []
     with anfra.tool(image, [tmp_path], "budget-compile", workdir=repo) as container:
         queries = yaml.safe_load(
@@ -98,7 +81,7 @@ def compiled_budget_queries(
     return compiled
 
 
-def test_budget_queries_compile_on_each_warehouse(
+def test_budget_queries_compile(
     compiled_budget_queries: list[str],
 ) -> None:
     assert len(compiled_budget_queries) == 4
@@ -316,19 +299,16 @@ RECORD_TESTS = (
 )
 
 
-def build_with_budget_records(
-    process: ModuleType, warehouse: str, *options: str
-) -> None:
-    built = process.run(
+def build_with_budget_records(*options: str) -> None:
+    built = subprocess.run(
         [
             "bash",
             str(DEV_BUILD),
-            "--warehouse",
-            warehouse,
             "--budget-records",
             *options,
             BUDGET_SELECTOR,
         ],
+        check=False,
         capture_output=True,
         text=True,
         timeout=900,
@@ -338,9 +318,9 @@ def build_with_budget_records(
         assert f"PASS {test} " in built.stdout, test
 
 
-def test_the_dev_build_loads_budget_records_on_duckdb(tmp_path: Path) -> None:
+def test_the_dev_build_loads_budget_records(tmp_path: Path) -> None:
     kept = tmp_path / "kept"
-    build_with_budget_records(local_process, "duckdb", "--keep", str(kept))
+    build_with_budget_records("--keep", str(kept))
 
     # The kept build's marts are tables of the lake kept beside build.duckdb.
     with lake.connect(kept / lake.FOLDER, read_only=True) as connection:
@@ -356,9 +336,3 @@ def test_the_dev_build_loads_budget_records_on_duckdb(tmp_path: Path) -> None:
         ("se", "SE", None, "200.0200", 30),
         ("total", None, None, "100.0000", 30),
     ]
-
-
-def test_the_dev_build_loads_budget_records_on_postgres(
-    subprocess: ModuleType,
-) -> None:
-    build_with_budget_records(subprocess, "postgres")

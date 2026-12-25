@@ -23,13 +23,13 @@ def test_sealed_harness_refuses_another_target(tmp_path: Path) -> None:
     state.mkdir()
     with (
         pytest.raises(RefusalError) as raised,
-        dev_harness(project, {"type": "postgres"}, state=state, sealed=True),
+        dev_harness(project, {"type": "snowflake"}, state=state, sealed=True),
     ):
         pass
     [refusal] = raised.value.refusals
     assert refusal.code == "dbt_sealed_target"
     assert refusal.field == "target"
-    assert refusal.value == "postgres"
+    assert refusal.value == "snowflake"
     assert "own DuckDB catalog" in refusal.rule
     assert refusal.suggestion == SUGGESTION
     assert not (state / "profiles.yml").exists()

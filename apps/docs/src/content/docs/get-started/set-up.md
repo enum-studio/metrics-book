@@ -19,7 +19,7 @@ The whole stack runs on one Linux VM with Docker Engine 28 or newer. [What it co
 
 ## Connect your data
 
-dlt loads your sources, dbt models them, and DuckDB or Postgres stores them. Your agent adds a source as a pipeline in the project.
+dlt loads your sources, dbt models them, and DuckDB stores them. Your agent adds a source as a pipeline in the project.
 
 - [Integrations by kind](/docs/integrations/)
 - [Project conventions](/docs/guides/conventions/)

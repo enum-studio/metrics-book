@@ -1,5 +1,4 @@
--- Cluster administration only. App grants belong to the app grant migration;
--- retained-run SELECT grants belong to the warehouse export reader's lifecycle.
+-- Cluster administration only. App grants belong to the app grant migration.
 begin;
 set local lock_timeout = '1s';
 set local statement_timeout = '5s';
@@ -63,11 +62,22 @@ begin
   if not exists (select from pg_roles where rolname = 'sync_result_writer') then
     create role sync_result_writer nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
   end if;
+  -- Nothing logs in as this role and it reads nothing. Migration
+  -- 0038_reverse_etl.sql, which never changes, refuses to run without it.
   if not exists (select from pg_roles where rolname = 'warehouse_export_reader') then
     create role warehouse_export_reader nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
   end if;
+  -- A volume from before the postgres warehouse was removed holds a login and a
+  -- password for it. Both go on the next start.
+  if exists (
+    select from pg_authid where rolname = 'warehouse_export_reader'
+      and (rolcanlogin or rolpassword is not null)
+  ) then
+    alter role warehouse_export_reader nologin password null;
+  end if;
 
-  -- LOGIN and passwords are operator-owned. Never reset them on an upgrade.
+  -- LOGIN and passwords of the sync roles are operator-owned. Never reset them on
+  -- an upgrade.
   -- Memberships in either direction could bypass the separate-identity boundary.
   if exists (
     select from pg_roles
@@ -95,9 +105,6 @@ do $$ begin
   end if;
   if not has_database_privilege('sync_result_writer', 'metrics_book', 'CONNECT') then
     grant connect on database metrics_book to sync_result_writer;
-  end if;
-  if not has_database_privilege('warehouse_export_reader', 'warehouse', 'CONNECT') then
-    grant connect on database warehouse to warehouse_export_reader;
   end if;
 end $$;
 commit;

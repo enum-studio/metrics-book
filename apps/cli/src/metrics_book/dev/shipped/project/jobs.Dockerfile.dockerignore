@@ -97,7 +97,4 @@ secrets/*
 transform/target
 transform/dbt_packages
 transform/logs
-
-# The optional gateway is deployed beside the images.
-compose.warehouse_gateway.yml
 **/.DS_Store

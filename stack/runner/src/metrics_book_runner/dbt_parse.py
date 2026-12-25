@@ -14,11 +14,10 @@ parses again whatever changed. What it cannot check is that the file says what
 dbt wrote. So the worker reads it before the build starts: the select step
 parses and lists nodes, and runs no SQL, while a model's SQL can write any file
 of the run's folder, and the lineage step takes the policy tags from what it
-parses. A warehouse that has no select step keeps nothing. The file is kept
-only for that commit and that project folder, and while the core, dbt, the
-adapter and their versions are the ones that wrote it. It lives in the memory of
-the worker process, so nothing else writes it between runs, and a new worker
-starts cold. A benchmark's runs neither keep nor use it.
+parses. The file is kept only for that commit and that project folder, and while
+the core, dbt, the adapter and their versions are the ones that wrote it. It
+lives in the memory of the worker process, so nothing else writes it between
+runs, and a new worker starts cold. A benchmark's runs neither keep nor use it.
 """
 
 import hashlib

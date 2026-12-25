@@ -35,8 +35,8 @@ PYTHON_PACKAGE = "{python_package}"
 NODE_PACKAGE = "{node_package}"
 PACKAGE_MARKERS = {PYTHON_PACKAGE: "pyproject.toml", NODE_PACKAGE: "package.json"}
 SQL_DIALECT = "{sql_dialect}"
-# The core has no warehouse of its own: its templates run on duckdb and postgres,
-# and mb check --e2e builds them on both. They lint as duckdb.
+# The core has no warehouse of its own: its templates lint as duckdb, which
+# mb check --e2e builds them on.
 CORE_SQL_DIALECT = "duckdb"
 CHECK_DEADLINE_SECONDS = 1800
 

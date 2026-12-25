@@ -1306,7 +1306,6 @@ describe("a block that cannot be shown", () => {
     [400, "answer_too_large"],
     [400, "answer_over_share"],
     [409, "result_publication_failed"],
-    [409, "warehouse_resources.unbounded"],
   ] as const)(
     "ends the read on a limit or an outage (%s %s)",
     async (status, code) => {
