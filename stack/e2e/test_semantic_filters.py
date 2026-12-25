@@ -27,14 +27,12 @@ from e2e_support import CORE_ROOT, E2eStack, group_stack, shared_chain
 from test_end_to_end import SERVED_CATALOG
 from warning_sweep import (
     APPROVED_COUNT_BREAKDOWNS,
-    APPROVED_TARGET_BREAKDOWNS,
     COPY_PARENTS,
     WarningProjection,
     approved_empty_count,
     ask_alone_after_refusal,
     ask_around_known_refusals,
     combine_parts,
-    require_approved_target_breakdowns,
     require_approved_warning_delta,
     require_every_part,
     require_projection_membership,
@@ -1663,14 +1661,6 @@ def test_warning_oracle(
                             )
                         ):
                             reason = "scope_context"
-                    if (
-                        warned
-                        and not unchanged
-                        and not coarse
-                        and not reason
-                        and (dataset, metric, name, kind) in APPROVED_TARGET_BREAKDOWNS
-                    ):
-                        reason = "target_not_split"
                     seen.append(
                         [dataset, metric, name, kind, unchanged, warned, reason]
                     )
@@ -1698,9 +1688,6 @@ def test_warning_oracle(
                 json.dumps(data, indent=2)
             )
     assert not unexplained, unexplained
-    if FULL_WARNING_SWEEP:
-        for dataset in {row[0] for row in observations}:
-            require_approved_target_breakdowns(observations, dataset)
     warned = [
         [str(value) for value in row[:4]] for row in observations if row[5] is True
     ]
