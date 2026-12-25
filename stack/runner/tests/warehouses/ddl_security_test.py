@@ -8,6 +8,7 @@ import duckdb
 import pytest
 from warehouses_support import orders_manifest
 
+from metrics_book_runner.artifacts import ArtifactError
 from metrics_book_runner.warehouses import WarehouseError, ddl
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
@@ -157,7 +158,13 @@ def test_a_type_that_only_lowercases_to_ascii_is_refused(kind: str) -> None:
         ddl.create_empty_view(connection, "main", "empty", [("a", kind)])
 
 
-HOSTILE_CONTRACTS = [
+MISSING = "the key is left out"
+HOSTILE_CONTRACTS: list[object] = [
+    MISSING,
+    None,
+    7,
+    [],
+    {},
     "",
     "x; select 1",
     "x'",
@@ -182,7 +189,7 @@ HOSTILE_CONTRACTS = [
 @pytest.mark.parametrize("field", ["data_type", "alias", "name"])
 @pytest.mark.parametrize("hostile", [*HOSTILE_CONTRACTS, "nosuchtype"])
 def test_a_startup_contract_cannot_inject_and_writes_no_catalog(
-    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, field: str, hostile: str
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, field: str, hostile: object
 ) -> None:
     manifest = orders_manifest(tmp_path / "manifest.json")
     data = json.loads(manifest.read_text())
@@ -190,10 +197,14 @@ def test_a_startup_contract_cannot_inject_and_writes_no_catalog(
     if hostile == "nosuchtype" and field != "data_type":
         # An ordinary identifier is valid; this case tests its malformed shape.
         hostile = "x y"
-    (node if field == "alias" else node["columns"]["order_id"])[field] = hostile
+    holder = node if field == "alias" else node["columns"]["order_id"]
+    if hostile == MISSING:
+        del holder[field]
+    else:
+        holder[field] = hostile
     manifest.write_text(json.dumps(data))
     config = duckdb_warehouse.anfra_config
-    with pytest.raises(WarehouseError):
+    with pytest.raises((WarehouseError, ArtifactError)):
         duckdb_warehouse.prepare_serving(manifest, config)
     assert not list(config.glob("*.duckdb"))
     assert not (config / "data_sources.yml").exists()
