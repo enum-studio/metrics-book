@@ -44,8 +44,14 @@ _REFUSED: Final[dict[str, tuple[int | None, int | None]]] = {
     "mkdirat": (258, 34),
     "symlink": (88, None),
     "symlinkat": (266, 36),
+    "link": (86, None),
+    "linkat": (265, 37),
     "mknod": (133, None),
     "mknodat": (259, 33),
+    # Its queue would do the calls above without asking this filter.
+    "io_uring_setup": (425, 425),
+    "io_uring_enter": (426, 426),
+    "io_uring_register": (427, 427),
 }
 _CLONE: Final = (56, 220)
 _CLONE3: Final = 435

@@ -424,7 +424,7 @@ A link, a picture or a download cannot carry a token. An app that draws its page
 This is such an app, whole, in two files. The server draws a list of orders and one order, on Node's own server:
 
 ```ts
-// server.ts: npm install @metrics-book/app, then node server.ts
+// server.ts: install @metrics-book/app from its file, as above, then node server.ts
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import {

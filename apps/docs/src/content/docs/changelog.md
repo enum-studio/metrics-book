@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-There is a database migration, which the api applies when it starts.
+There is a database migration, which the api applies when it starts. It adds two indexes to the audit log, so with a long audit log the first start takes longer.
 
 **To upgrade**
 
@@ -40,6 +40,8 @@ Take a backup before the upgrade. The earlier version needs these migrations tak
 - The running totals of actions. After the upgrade is done again they start at nothing, so a person may do their whole limit once more until its time has passed
 - A number given to a person as their own limit. A person without it no longer has that value, so give it again after a new upgrade
 - The steps of each send, the visits of apps, what an app said was waiting for somebody, and everything a guest of an open demo sent. What people sent, and its result, stays
+
+Take them down newest first, from 0178 to 0158, with the files in [`apps/api/drizzle/down`](https://github.com/enum-studio/metrics-book/tree/main/apps/api/drizzle/down).
 
 Two things stop it until you have changed them: an app or a connection that is paused, and a permission marked `sensitive` that a role gives. The earlier version knows neither, so it would run what you stopped.
 

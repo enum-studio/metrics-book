@@ -159,6 +159,9 @@ attempt("write", write)
 attempt("shared memory", lambda: by_call("shmget", 0, 4096, 0o1600))
 attempt("folder", lambda: os.mkdir("/tmp/feed_child_made"))
 attempt("link", lambda: os.symlink("x", "/tmp/feed_child_linked"))
+# The empty file its own write left, so nothing but the filter refuses this one.
+attempt("hard link", lambda: os.link("/tmp/feed_child_wrote", "/tmp/feed_child_too"))
+attempt("queue", lambda: by_call("syscall", 425, 1, 0))
 looked = []
 def look():
     looked.extend(socket.getaddrinfo("localhost", 443))
@@ -179,7 +182,7 @@ assert kept["found"] == {
     "fork": "refused", "vfork": "refused", "exec": "refused", "spawn": "refused",
     "signal": "refused", "thread signal": "refused", "trace": "refused",
     "write": "OSError", "shared memory": "refused", "folder": "refused",
-    "link": "refused"}, kept
+    "link": "refused", "hard link": "refused", "queue": "refused"}, kept
 assert kept["looked"] and kept["authorities"] > 50 and kept["page"], kept
 assert child.returncode == 0 and not lane_processes("feeds")
 
