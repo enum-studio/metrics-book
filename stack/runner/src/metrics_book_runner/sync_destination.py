@@ -33,7 +33,6 @@ from dlt.destinations.file_batching import JsonlFileBatchIterator
 from dlt.extract import DltResource
 from dlt.pipeline.pipeline import Pipeline
 
-from metrics_book.output.codes import SYNC_WAREHOUSE_UNSUPPORTED
 from metrics_book.project.sync_adapters import ADAPTERS
 from metrics_book_runner.protection import private_sync_state
 from metrics_book_runner.sync_control import (
@@ -57,8 +56,6 @@ from metrics_book_runner.sync_sender import SyncSender
 from metrics_book_runner.warehouses import (
     Warehouse,
     WarehouseError,
-    WarehouseRefusal,
-    require_sync_supported,
 )
 from metrics_book_runner.warehouses.export import PublishedReader, selected_model
 
@@ -110,11 +107,6 @@ class DeliveryResult:
 
 
 def _stage_refusal(error: WarehouseError | DltException) -> SyncRefusedError:
-    if isinstance(error, WarehouseRefusal) and error.code == SYNC_WAREHOUSE_UNSUPPORTED:
-        return SyncRefusedError(
-            error.code,
-            value=error.value if isinstance(error.value, str) else None,
-        )
     code = (
         "sync.limit_exceeded"
         if isinstance(error, WarehouseError) and str(error) == "export_bounds"
@@ -768,12 +760,6 @@ class _Session:
             self._acknowledged_rows,
         )
 
-    def _require_supported(self, warehouse: Warehouse) -> None:
-        try:
-            require_sync_supported(warehouse)
-        except WarehouseRefusal as error:
-            raise _stage_refusal(error) from None
-
     def _read(
         self, warehouse: Warehouse, operation: Literal["read", "preview"]
     ) -> AbstractContextManager[PublishedReader]:
@@ -784,7 +770,6 @@ class _Session:
         )
 
     def run(self, warehouse: Warehouse, facts: Sequence[RunFact]) -> DeliveryResult:
-        self._require_supported(warehouse)
         self._credential_check()
         self._reconcile(facts)
         if self.pipeline.has_pending_data:
@@ -839,7 +824,6 @@ class _Session:
     def resume(
         self, warehouse: Warehouse, failed: str, facts: Sequence[RunFact]
     ) -> DeliveryResult:
-        self._require_supported(warehouse)
         self._credential_check()
         self._reconcile(facts)
         self._pending(self.pipeline, failed, facts)
@@ -907,7 +891,6 @@ class _Session:
         preview_rows: int = 0,
         local: bool = False,
     ) -> PreviewResult:
-        self._require_supported(warehouse)
         if preview_rows < 0 or preview_rows > 20 or (preview_rows and not local):
             raise SyncRefusedError("sync.preview_local_only", value=preview_rows)
         self._reconcile(facts)

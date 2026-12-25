@@ -20,8 +20,7 @@ import { lock } from "../database.js";
  */
 
 /**
- * cli-ops-jobs runs jobs, and the postgres recovery cases, on the fixed
- * warehouse, warehouse_benchmark, restore_sandbox and metrics_book backup
+ * cli-ops-jobs runs jobs on the fixed restore_sandbox and metrics_book backup
  * databases. It holds those while every other file runs beside it.
  */
 export function holdFixedDatabases() {
@@ -101,15 +100,14 @@ export const RECOVERY_STATES = [
   "stamp_ahead",
 ] as const;
 
-/** The recovery cases for one warehouse: the explicit expectation, then each unrecorded state. */
+/** The recovery cases: the explicit expectation, then each unrecorded state. */
 export function recoveryTests(
-  warehouse: "duckdb" | "postgres",
   explicit: boolean,
   states: readonly (typeof RECOVERY_STATES)[number][],
 ) {
   let stack: CliStack;
   beforeAll(async () => {
-    stack = await startCliStack({ ops: true, opsWarehouse: warehouse });
+    stack = await startCliStack({ ops: true });
   }, 240_000);
   beforeEach(async () => {
     await opsTestQuery(
@@ -127,7 +125,7 @@ export function recoveryTests(
     await stack.close();
   });
   if (explicit)
-    it(`explicit rollback expectation survives lost replies and recovery on ${warehouse}`, async () => {
+    it(`explicit rollback expectation survives lost replies and recovery on duckdb`, async () => {
       try {
         await stack.prepareOpsJobs(true);
         const person = await stack.opsIdentity(["admin"], "person");
@@ -230,7 +228,7 @@ export function recoveryTests(
     }, 240_000);
 
   for (const state of states) {
-    it(`CLI recovers an unrecorded ${state} on ${warehouse}`, async () => {
+    it(`CLI recovers an unrecorded ${state} on duckdb`, async () => {
       try {
         await stack.prepareOpsJobs(true);
         const person = await stack.opsIdentity(["admin"], "person");

@@ -232,8 +232,7 @@ Each decision says when it stops being right.
   tell a rotation, run `show` first and note the hint.
 - **`generate` writes hexadecimal**, `generate: N` meaning N random bytes from
   the standard library's `secrets`. Only `AUTH_SECRET` is marked: `GATUS_TOKEN`
-  must equal a value in Gatus's own config, outside the containers mb writes, and
-  `PGPASSWORD` must equal the password inside a database URL.
+  must equal a value in Gatus's own config, outside the containers mb writes.
 - **Set dates.** Under sops, the date of the last commit that touched the name's
   line in the container's file; sops writes fresh ciphertext on every save, so
   the date can be later than the value's, never earlier, and is empty before the

@@ -116,15 +116,12 @@ DECIDED_TASK_TEST = {
 }
 
 
-def recipient_subnet(group: str, warehouse: str, offset: int) -> str:
+def recipient_subnet(group: str, offset: int) -> str:
     identity = hashlib.sha256(os.environ["MB_E2E_RUN_ID"].encode()).digest()
     index = ("reverse_etl_legacy", "reverse_etl_sync", *REVERSE_ETL_SYNC_GROUPS).index(
         group
-    ) * 2 + (
-        "duckdb",
-        "postgres",
-    ).index(warehouse)
-    return f"11.{identity[0]}.{identity[1]}.{index * 32 + offset}/28"
+    )
+    return f"11.{identity[0]}.{identity[1]}.{index * 64 + offset}/28"
 
 
 def git(root: Path, *args: str) -> str:
@@ -349,9 +346,7 @@ limit 17
     ):
         compose["networks"][name] = {
             "internal": True,
-            "ipam": {
-                "config": [{"subnet": recipient_subnet(group, warehouse, offset)}]
-            },
+            "ipam": {"config": [{"subnet": recipient_subnet(group, offset)}]},
         }
         compose["services"][service]["networks"].append(name)
     compose["services"]["api"]["volumes"].append(
@@ -939,7 +934,6 @@ print(json.dumps(project_build_commands(locate(Path(root),Path(core)),sha,
                         ],
                         "SYNC_GRANT_DATABASE_URL": "postgresql://sync_grant_consumer:synthetic-only@postgres/metrics_book",
                         "SYNC_RESULT_WRITER_DATABASE_URL": "postgresql://sync_result_writer:synthetic-only@postgres/metrics_book",
-                        "WAREHOUSE_EXPORT_READER_DATABASE_URL": "postgresql://warehouse_export_reader:synthetic-only@postgres/warehouse",
                         "SYNC_API_ORIGIN": stack.url,
                         "CONNECTION__ACTION_FIXTURE__TOKEN": "synthetic-only-action",
                     }
@@ -952,13 +946,10 @@ print(json.dumps(project_build_commands(locate(Path(root),Path(core)),sha,
                 )
                 # The opt-in mb secrets provision --enable-delivery makes: it
                 # names the roles, and the shipped pg_hba.conf and
-                # 05_sender_hba.sh turn that into rules. Both warehouse cases
-                # log in as the export reader to prove its confinement, so
-                # both use sync_postgres. That is one role wider than a DuckDB
-                # operator gets, where provision chooses sync.
+                # 05_sender_hba.sh turn that into rules.
                 assert len(delivery_logins(load_project(root))) >= 2
                 compose["services"]["postgres"]["environment"]["MB_DELIVERY_ROLES"] = (
-                    "sync_postgres"
+                    "sync"
                 )
                 compose_file.write_text(yaml.safe_dump(compose, sort_keys=False))
                 # Recreated with the opt-in; its health check writes the rules.
@@ -973,9 +964,7 @@ print(json.dumps(project_build_commands(locate(Path(root),Path(core)),sha,
                     "--set=ON_ERROR_STOP=1",
                     "--command",
                     "alter role sync_grant_consumer login password 'synthetic-only'; "
-                    "alter role sync_result_writer login password 'synthetic-only'; "
-                    "alter role warehouse_export_reader login "
-                    "password 'synthetic-only';",
+                    "alter role sync_result_writer login password 'synthetic-only';",
                 )
                 stack.compose(
                     "up", "--detach", "--wait", "api", "jobs", "cerbos", "anfra"
@@ -1015,10 +1004,9 @@ def assert_shipped_sender_rules(stack: E2eStack) -> None:
     ).strip()
     errors, pairs = rows.split("|")
     assert errors == "0", rows
-    # Exactly the sync_postgres pairs: no other role or database is admitted.
+    # Exactly the sync pairs: no other role or database is admitted.
     assert pairs == (
-        "metrics_book:sync_grant_consumer,metrics_book:sync_result_writer,"
-        "warehouse:warehouse_export_reader"
+        "metrics_book:sync_grant_consumer,metrics_book:sync_result_writer"
     ), rows
 
 

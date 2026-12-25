@@ -7,8 +7,6 @@ runner names its target prod and everything else names it dev.
 
 On duckdb the target attaches a DuckLake beside the build file as `lake`, which
 the project's `generate_database_name` builds every mart in (metrics_book.lake).
-On postgres it reads DBT_ENV_SECRET_WAREHOUSE_PASSWORD, and the marts schema also
-needs MB_RUN_ID (macros/generate_schema_name.sql).
 
 As a command, `python -m metrics_book.dbt_profile`, it is what dev_build.sh calls.
 """
@@ -180,35 +178,12 @@ def duckdb_memory_limit(cgroup: Path, held_bytes: int = 0) -> str:
     return f"{budget['duckdb_memory_limit_mib']['value']}MiB"
 
 
-def postgres_target(port: int) -> Target:
-    """Builds into the warehouse on 127.0.0.1:port."""
-    return {
-        "type": "postgres",
-        "host": "127.0.0.1",
-        "port": port,
-        "user": "warehouse",
-        "password": "{{ env_var('DBT_ENV_SECRET_WAREHOUSE_PASSWORD') }}",
-        "dbname": "warehouse",
-        "schema": "public",
-        "threads": THREADS,
-    }
-
-
 def stand_in_target(warehouse_type: str) -> Target:
     targets: dict[str, Target] = {
         "duckdb": {
             "type": "duckdb",
             "path": ":memory:",
             "config_options": {**lake.CLOSED, **DUCKDB_LOCK},
-        },
-        "postgres": {
-            "type": "postgres",
-            "host": "localhost",
-            "port": 5432,
-            "user": "parse",
-            "password": "",
-            "dbname": "parse",
-            "schema": "parse",
         },
         "bigquery": {
             "type": "bigquery",
@@ -238,9 +213,7 @@ def stand_in_target(warehouse_type: str) -> Target:
 STAND_IN_ENVIRONMENT = {"SNOWFLAKE_DISABLE_PLATFORM_DETECTION": "true"}
 
 # The dbt packages that hold dbt's own macros and each adapter's.
-ADAPTER_PACKAGES = frozenset(
-    {"dbt", "dbt_duckdb", "dbt_postgres", "dbt_bigquery", "dbt_snowflake"}
-)
+ADAPTER_PACKAGES = frozenset({"dbt", "dbt_duckdb", "dbt_bigquery", "dbt_snowflake"})
 
 
 def write_profile(out_dir: Path, target: Target, target_name: str) -> Path:
@@ -257,21 +230,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m metrics_book.dbt_profile", description=__doc__
     )
-    parser.add_argument("--warehouse", choices=("duckdb", "postgres"), required=True)
-    parser.add_argument("--duckdb-path", type=Path, help="the file, for duckdb")
-    parser.add_argument("--postgres-port", type=int, help="on 127.0.0.1, for postgres")
+    parser.add_argument("--duckdb-path", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     arguments = parser.parse_args(argv)
 
-    if arguments.warehouse == "duckdb":
-        if arguments.duckdb_path is None:
-            parser.error("--duckdb-path is required for duckdb")
-        target = duckdb_target(arguments.duckdb_path)
-        lake.prepare(lake.folder_of(arguments.duckdb_path))
-    else:
-        if arguments.postgres_port is None:
-            parser.error("--postgres-port is required for postgres")
-        target = postgres_target(arguments.postgres_port)
+    target = duckdb_target(arguments.duckdb_path)
+    lake.prepare(lake.folder_of(arguments.duckdb_path))
     write_profile(arguments.out_dir, target, DEV_TARGET)
     return 0
 

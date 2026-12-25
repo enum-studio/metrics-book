@@ -17,6 +17,7 @@ from metrics_book_runner.jobs import policy_tag_lineage
 from metrics_book_runner.jobs.policy_tag_lineage import (
     FAILED_STEP,
     STEP,
+    Judged,
     earlier_tags,
     held_tags,
     keeps_rows,
@@ -457,6 +458,29 @@ def test_a_failed_build_the_check_cannot_judge_leaves_no_word_on_its_rows(
     # The type alone: a message can quote a value.
     expected = [("failed", {"cause": "ValueError"})] if failure == "judge" else []
     assert found == expected
+
+
+def test_a_build_whose_marts_did_not_reach_the_lake_is_judged_like_a_failed_one(
+    history: History, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cloud build passes its tests, and the copy into the lake then fails."""
+    broken, fix = "b" * 40, "c" * 40
+
+    def judge(_context: object, *, failed: bool) -> Judged:
+        assert failed
+        return Judged({}, manifest(), False, [], {}, {}, {}, 0, 0)
+
+    monkeypatch.setattr(policy_tag_lineage, "judge", judge)
+    history.build(kept=())
+    run = history.start(broken)
+    history.step("dbt build", "dbt_build", lake_failed=True)
+    for id in (MART, STAGING):
+        history.step(id, "dbt_model", unique_id=id)
+    # Until it is judged, its rows may hold every tag.
+    assert unknown(history.found(fix), STAGING)
+    history.context.run_id = run
+    record_failed_build(history.context)
+    assert history.found(fix) == {}
 
 
 def test_what_a_failed_build_held_keeps_every_tag_the_check_found() -> None:

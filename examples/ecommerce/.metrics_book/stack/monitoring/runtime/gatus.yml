@@ -33,6 +33,9 @@ external-endpoints:
     token: ${GATUS_TOKEN}
     heartbeat:
       interval: 4260s
+  - name: copy_raw
+    group: jobs
+    token: ${GATUS_TOKEN}
   - name: expire_query_results
     group: jobs
     token: ${GATUS_TOKEN}

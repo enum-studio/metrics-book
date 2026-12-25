@@ -1046,7 +1046,6 @@ def test_no_sync_project_needs_no_sync_worker_or_credential(
     for name in (
         "SYNC_GRANT_DATABASE_URL",
         "SYNC_RESULT_WRITER_DATABASE_URL",
-        "WAREHOUSE_EXPORT_READER_DATABASE_URL",
     ):
         monkeypatch.delenv(name, raising=False)
     with embedded_lane_entry():

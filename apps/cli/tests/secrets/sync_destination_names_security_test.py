@@ -162,10 +162,10 @@ def test_suffix_the_destination_kind_does_not_define_is_refused(
     "name",
     [
         "DESTINATION__DUCKDB__TOKEN",
-        "DESTINATION__POSTGRES__API_KEY",
+        "DESTINATION__BIGQUERY__API_KEY",
         "DESTINATION__DUCKDB__CREDENTIALS__TOKEN",
-        "DESTINATION__POSTGRES__CREDENTIALS__API_KEY",
-        "DESTINATION__POSTGRES__CREDENTIALS__PASSWORD",
+        "DESTINATION__BIGQUERY__CREDENTIALS__API_KEY",
+        "DESTINATION__BIGQUERY__CREDENTIALS__PASSWORD",
     ],
 )
 def test_sync_cannot_claim_a_warehouse_destination(tmp_path: Path, name: str) -> None:

@@ -9,7 +9,7 @@ from typing import Any
 
 import duckdb
 
-from metrics_book_runner.warehouses import WarehouseError, native
+from metrics_book_runner.warehouses import WarehouseError, native, raw_copies
 from metrics_book_runner.warehouses.pruning import Catalog, PruneBlockerError
 
 
@@ -155,6 +155,10 @@ def main(configuration: list[str]) -> None:
                             ]
                     elif operation == "sources":
                         result = warehouse._source_tables(args[0])
+                    elif operation == "dlt_columns":
+                        result = raw_copies.made_by_dlt(args[0])
+                    elif operation == "raw_held":
+                        result = warehouse._raw_held(args[0])
                     elif operation == "raw_lake_schemas":
                         warehouse._refuse_unsafe_build_paths()
                         result = sorted(warehouse.raw_lake.schemas())

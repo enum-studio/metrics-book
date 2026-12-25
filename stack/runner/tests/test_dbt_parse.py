@@ -57,7 +57,7 @@ def test_a_build_seeds_only_later_runs_of_its_commit_and_project(
     for later in (
         run(project, "b" * 40),
         run(other),
-        run(project, adapter="postgres"),
+        run(project, adapter="bigquery"),
         run(project, secrets=("rotated",)),
     ):
         parse = kept()

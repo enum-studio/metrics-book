@@ -44,9 +44,6 @@ models:
       sorted_by: order_created_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are lake tables
-      # and take no index (performance.md, Storage).
-      indexes: "{{ [{'columns': ['order_created_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
         labels: [profit]
@@ -178,9 +175,6 @@ models:
       sorted_by: ad_spend_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are lake tables
-      # and take no index (performance.md, Storage).
-      indexes: "{{ [{'columns': ['ad_spend_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
         labels: [marketing]
@@ -278,8 +272,7 @@ models:
       <<: *layer
       # Each run builds the whole grid, because dead stock and lost sales look
       # back across history, and writes only the rows that differ
-      # (macros/changed_rows_incremental.sql). Postgres rebuilds it: the demo
-      # warehouse gains nothing from deleting rows it must then vacuum.
+      # (macros/changed_rows_incremental.sql).
       materialized: "{{ 'incremental' if target.type == 'duckdb' else 'table' }}"
       incremental_strategy: changed_rows
       unique_key: variant_day_sk
@@ -290,9 +283,6 @@ models:
       sorted_by: calendar_date
       contract:
         enforced: true
-      # Stock measures read one day of a period: its first or last. DuckDB's
-      # marts are lake tables and take no index.
-      indexes: "{{ [{'columns': ['calendar_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
         labels: [inventory]
@@ -490,9 +480,6 @@ models:
       sorted_by: customer_first_order_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are lake tables
-      # and take no index (performance.md, Storage).
-      indexes: "{{ [{'columns': ['customer_first_order_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
         labels: [customers]
@@ -635,9 +622,6 @@ models:
       sorted_by: cohort_month_start_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are lake tables
-      # and take no index (performance.md, Storage).
-      indexes: "{{ [{'columns': ['cohort_month_start_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
         labels: [customers]
@@ -694,9 +678,6 @@ models:
       sorted_by: cohort_month_start_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are lake tables
-      # and take no index (performance.md, Storage).
-      indexes: "{{ [{'columns': ['cohort_month_start_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
         labels: [marketing]

@@ -36,7 +36,7 @@ models:
         data_tests:
           - not_null
       - name: complaint_created_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the case was opened, in UTC.
         tags: ["template:ecommerce"]
         data_tests:
@@ -66,8 +66,8 @@ models:
         data_tests:
           - not_null
       - name: complaint_first_responded_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the shop first replied to the customer, in UTC. Null means nobody has answered yet.
       - name: complaint_resolved_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the case was resolved, in UTC. Null means the case is still open.

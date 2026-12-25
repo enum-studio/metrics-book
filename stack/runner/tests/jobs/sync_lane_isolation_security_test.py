@@ -30,7 +30,6 @@ def test_selected_sync_environment(
         "DESTINATION__SECOND__TOKEN",
         "SYNC_GRANT_DATABASE_URL",
         "SYNC_RESULT_WRITER_DATABASE_URL",
-        "WAREHOUSE_EXPORT_READER_DATABASE_URL",
     )
     entries = yaml.safe_load((context.project.root / "secrets.yml").read_text())
     collisions = ("DBT_ENV_SECRET_DEST_A", "SOURCES__SHOP__DEST_B")
@@ -82,17 +81,8 @@ def test_selected_sync_environment(
         )
         for name, secret in zip(("first", "second"), names[:2], strict=True)
     )
-    context.project = replace(
-        context.project,
-        syncs=definitions,
-        stack=replace(
-            context.project.stack,
-            warehouse=replace(context.project.stack.warehouse, type="postgres"),
-        ),
-    )
-    context.sync_environment = SyncEnvironmentPolicy(
-        frozenset(names[2:4]), frozenset({names[4]})
-    )
+    context.project = replace(context.project, syncs=definitions)
+    context.sync_environment = SyncEnvironmentPolicy(frozenset(names[2:4]))
     first, second = definitions
     destination = replace(first.destination, secret_names=("SOURCES__SHOP__DEST_B",))
     invalid = replace(first, destination=destination)

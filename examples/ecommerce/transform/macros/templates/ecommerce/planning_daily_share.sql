@@ -1,6 +1,6 @@
 {# Divide integer ten-thousandths before converting back: DuckDB decimal division returns a float.
-   DuckDB's divide() and Postgres' / on bigint both truncate toward zero (divide(-7, 2) is -3 on
-   DuckDB 1.5), so a negative budget gets the same daily shares on both warehouses. DuckDB gets a
+   DuckDB's divide() truncates toward zero (divide(-7, 2) is -3 on DuckDB 1.5), and so must every
+   other dialect, so a negative budget gets the same daily shares everywhere. DuckDB gets a
    function, not its // operator, because the SQL linter parses a function call in every dialect.
    BigQuery's DIV truncates toward zero too; it takes numeric for every decimal, since a BigQuery
    NUMERIC allows at most 29 integer digits. Snowflake's / on two integers returns a decimal, which

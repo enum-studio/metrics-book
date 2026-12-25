@@ -48,7 +48,7 @@ def test_dbt_lock_is_a_definition_input(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "warehouse",
     [
-        "type: postgres\n  settings: {}",
+        "type: bigquery\n  settings: {}",
         "type: duckdb\n  settings: {path: other.duckdb}",
     ],
 )

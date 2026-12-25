@@ -117,7 +117,8 @@ def test_a_position_is_the_place_in_the_manifest_that_applies(root: Path) -> Non
     assert [(each["position"], each["name"]) for each in catalog] == list(
         enumerate((secret.name for secret in applying.secrets), start=1)
     )
-    assert "WAREHOUSE_DATABASE_URL" not in {each["name"] for each in catalog}
+    # duckdb has no server, so no warehouse credential applies.
+    assert not [each for each in catalog if each["name"].startswith("WAREHOUSE_")]
 
 
 def test_the_list_prints_the_position_an_audit_row_names_a_secret_by(

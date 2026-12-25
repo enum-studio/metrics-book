@@ -28,6 +28,22 @@ LAKE_SETTING_OUT_OF_RANGE: Final = "lake.setting_out_of_range"
 LAKE_LOCATION_REFUSED: Final = "lake.location_refused"
 LAKE_OPTION_REFUSED: Final = "lake.option_refused"
 LAKE_CATALOG_MISSING: Final = "lake.catalog_missing"
+# The copy of finished marts from a cloud warehouse into the lake
+# (docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md).
+COPY_OVER_LIMIT: Final = "copy.over_limit"
+COPY_ROWS_DIFFER: Final = "copy.rows_differ"
+COPY_PLAN_REFUSED: Final = "copy.plan_refused"
+COPY_STEP_ALIVE: Final = "copy.step_alive"
+COPY_FAILED: Final = "copy.failed"
+COPY_REPLY_MALFORMED: Final = "copy.reply_malformed"
+# copy_raw, which brings what only the cloud warehouse holds before a move to duckdb.
+COPY_RAW_ARGUMENT: Final = "copy.raw_argument"
+COPY_RAW_IN_USE: Final = "copy.raw_in_use"
+COPY_RAW_NOTHING_SERVED: Final = "copy.raw_nothing_served"
+COPY_RAW_OUTDATED: Final = "copy.raw_outdated"
+COPY_RAW_STARTED_BY_HAND: Final = "copy.raw_started_by_hand"
+COPY_RAW_UNKNOWN: Final = "copy.raw_unknown"
+COPY_RAW_WAREHOUSE: Final = "copy.raw_warehouse"
 MAP_TILES_ARCHIVE_INVALID: Final = "map_tiles.archive_invalid"
 MAP_TILES_FETCH_REFUSED: Final = "map_tiles.fetch_refused"
 MAP_TILES_PLACES_INVALID: Final = "map_tiles.places_invalid"
@@ -40,8 +56,9 @@ PERF_RULES_INVALID: Final = "perf_rules_invalid"
 WAREHOUSE_SCHEDULE_INVALID: Final = "warehouse.schedule_invalid"
 WAREHOUSE_SCHEDULE_BUDGET: Final = "warehouse.schedule_budget"
 WAREHOUSE_DROPS_INVALID: Final = "warehouse_drops.invalid"
-WAREHOUSE_TYPE_INVALID: Final = "warehouse_type_invalid"
+WAREHOUSE_BUILD_NOT_READY: Final = "warehouse.build_not_ready"
 WAREHOUSE_SWITCH: Final = "warehouse_switch"
+COPY_TYPE_REFUSED: Final = "copy.type_refused"
 DBT_PACKAGES_LOCKED: Final = "dbt_packages_locked"
 DBT_CHILD_TIMEOUT: Final = "dbt_child_timeout"
 DBT_LINT_COMPILE: Final = "dbt_lint_compile"
@@ -52,7 +69,6 @@ MODEL_FOLDER_NO_README: Final = "model_folder.no_readme"
 MODEL_FOLDER_README_UNUSABLE: Final = "model_folder.readme_unusable"
 DIALECT_ADAPTER_MISSING: Final = "dialect_adapter_missing"
 DIALECT_TABLE_NAME: Final = "dialect_table_name"
-DIALECT_GOLDEN_COMPILE: Final = "dialect_golden_compile"
 
 SVG_TOO_LARGE: Final = "svg_too_large"
 SVG_NOT_UTF8: Final = "svg_not_utf8"
@@ -319,10 +335,13 @@ OPS_CONFIRMATION_REQUIRED: Final = "ops.confirmation_required"
 OPS_WRITE_REQUIRED: Final = "ops.write_required"
 EXPORT_UNSEALED_GENERATION: Final = "export_unsealed_generation"
 ROLLBACK_BEFORE_UPGRADE: Final = "rollback_before_upgrade"
-ROLLBACK_REFUSALS: Final = (
+BENCHMARK_WAREHOUSE_BILLS: Final = "benchmark_warehouse_bills"
+# What a worker refuses with a reason of its own, which the api passes on.
+OPS_JOB_REFUSALS: Final = (
     EXPORT_UNSEALED_GENERATION,
     ROLLBACK_BEFORE_UPGRADE,
     "policy_tags.rollback_unrecorded",
+    BENCHMARK_WAREHOUSE_BILLS,
 )
 
 # Project ownership is declared at init.
@@ -351,12 +370,15 @@ VERIFY_NOT_FIRST_DEPLOY: Final = "verify.not_first_deploy"
 VERIFY_PR_BODY_UNREADABLE: Final = "verify.pr_body_unreadable"
 
 # Builds must match the target's capabilities and the pinned core.
-BUILD_TARGET_REQUIRES_POSTGRES: Final = "build.target_requires_postgres"
-BUILD_TARGET_REQUIRES_ENV: Final = "build.target_requires_env"
 BUILD_CORE_VERSION_MISMATCH: Final = "build.core_version_mismatch"
 BUILD_CORE_IMAGE_UNAVAILABLE: Final = "build.core_image_unavailable"
 BUILD_DBT_PATH_OUTSIDE: Final = "build.dbt_path_outside"
 BUILD_UNCOMMITTED_FILES: Final = "build.uncommitted_files"
+
+# What a build in a cloud warehouse hands to the lake
+# (docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md).
+BUILD_SERVED_MART_MISSING: Final = "build.served_mart_missing"
+COPY_MART_MISSING: Final = "copy.mart_missing"
 
 # Host metrics installation requires a supported host and valid unit paths.
 HOST_METRICS_NOT_ROOT: Final = "host_metrics.not_root"
@@ -386,13 +408,11 @@ SECRETS_BACKUP_PAIR_MISMATCH: Final = "secrets.backup_pair_mismatch"
 SECRETS_SHARED_SPLIT: Final = "secrets.shared_split"
 
 DATA_SOURCE_ENVIRONMENT_REFERENCE: Final = "data_source_environment_reference"
-IMAGE_BUILD_HOLDS_CREDENTIAL: Final = "image_build_holds_credential"
 LOCAL_URI_INVALID: Final = "local_uri_invalid"
 SERVING_DIRECTORY_UNSAFE: Final = "serving_directory_unsafe"
 SERVING_LIMITS_INVALID: Final = "serving_limits_invalid"
 SERVING_MANIFEST_UNSUPPORTED: Final = "serving_manifest_unsupported"
 SERVING_RETIREMENT_UNREADABLE: Final = "serving_retirement_unreadable"
-SYNC_WAREHOUSE_UNSUPPORTED: Final = "sync_warehouse_unsupported"
 # A schedule's or a load's `sources`.
 SCHEDULE_SOURCES_JOB: Final = "schedule_sources_job"
 SCHEDULE_SOURCE_UNKNOWN: Final = "schedule_source_unknown"
@@ -642,11 +662,6 @@ SYNC_STARTUP_REFUSALS: Final = {
 }
 
 SYNC_DELIVERY_REFUSALS: Final = {
-    SYNC_WAREHOUSE_UNSUPPORTED: (
-        "warehouse.type",
-        "Reverse ETL syncs are not supported on this warehouse.",
-        "Remove the sync from syncs.yml.",
-    ),
     SYNC_UNAVAILABLE: (
         "sync",
         "Current visible authorization is required",
@@ -1565,6 +1580,7 @@ BRAND: Final = tuple(
             "records.",
             "goals.",
             "connections.",
+            "copy.",
             "alerts.",
             "check.",
             "pages.",
@@ -1587,6 +1603,7 @@ BRAND: Final = tuple(
             "upgrade.",
             "verify.",
             "build.",
+            "copy.",
             "host_metrics.",
             "sizing.",
             "release.",

@@ -52,7 +52,7 @@ list; the shard test fails until it does.
 | `apps/cli/tests/dev`, `host_metrics`, `ops`, `release`, `remote`, `sizing`, `upgrade`, `verify` | `pytest apps/cli: dev` |
 | `apps/cli/tests/templates`, `init` | `pytest apps/cli: templates` |
 | any other `apps/cli` folder | `pytest apps/cli: project` |
-| `stack/tests` | `stack_tests: images`, `gateways`, `packages`, `other` |
+| `stack/tests` | `stack_tests: images`, `packages`, `other` |
 | `apps/cli/tests/agent_evals` | `pytest_agent_evals: tasks`, `wholesale`, `sql`, `other` |
 | `stack/runner` serving, served generation and published export tests | `pytest stack/runner: serving` |
 | other `stack/runner` warehouses, catalog | `pytest stack/runner: warehouses`, `catalog` |
@@ -97,7 +97,7 @@ to `NOT_SECRETS` in the test. A string that only looks like one goes in
 |---|---|---|
 | 1 | under 2 minutes | `mb check`, or the one test file you are touching |
 | 2 | minutes | the changed dbt models and downstream on sample data, api tests on real Postgres, the security tests of the areas changed |
-| 3 | about 20 minutes, none over 30 | `mb check --all --e2e`, end to end on `duckdb`, and on `postgres` for warehouse code |
+| 3 | about 20 minutes, none over 30 | `mb check --all --e2e`, end to end on `duckdb` |
 
 On a branch you run the light set once, `mb check` or the same tests by file
 name on a test server, which covers the test files
@@ -191,3 +191,50 @@ minutes by habit. A release gets targeted server runs, not the full suite
 
 Tests run against real Postgres, never a mock. A skipped test is a failed
 test. Nothing is done before its area's check passes.
+
+## The paid tests on a real account
+
+Two tests run a project on a real BigQuery account. They cost money, so only a
+maintainer runs them, by hand. No check, light set or workflow collects
+`stack/e2e_real`. An agent runs them only when a maintainer asks for that run, and never
+asks for the key.
+
+Each needs a Google Cloud project used for nothing else, with billing on, and a
+service account with the role in `apps/docs/src/content/docs/deploy/warehouses.md`. The test refuses a
+project that holds a dataset you did not list, and at the end deletes the datasets
+this run's installation made.
+
+| Variable | What it says |
+|---|---|
+| `WAREHOUSE_BIGQUERY_CREDENTIALS_JSON` | The service account's key, as the core reads it |
+| `MB_E2E_WAREHOUSE_SETTINGS` | `warehouse.settings` of `stack.yml` as JSON: `project`, `location`, `max_bytes_billed_per_query` (at most 5 GiB), `max_chain_runs_per_day` (at most 4) |
+| `MB_E2E_SPEND_APPROVED` | `yes`, set by the person who pays |
+| `SOURCES__SAMPLE_ECOMMERCE__SCALE` | At most 0.1. Unset is 0.02 in the first test. The second needs 0.1 |
+| `MB_E2E_MAX_BILLED_BYTES` | Optional. The most the whole run may bill, checked after each step: 50 GiB unless set |
+| `MB_E2E_DROP_DATASETS` | Optional. Datasets already in the project, with commas between them, that the test deletes first |
+| `MB_E2E_LEAVE_OUT` | Optional. The test's own models to go without, once one is known to fail |
+| `MB_E2E_STEPS` | Optional. Only these steps after the first run, with commas between them, to look into one that failed. A run of some steps proves only those |
+| `MB_E2E_KEEP` | Optional. `1` keeps the datasets of this run. The next run then needs them in `MB_E2E_DROP_DATASETS` |
+
+```bash
+uv run --frozen python stack/e2e_real/preflight.py    # what is missing; sends nothing
+
+# Loads, builds, copies, publishes, rolls back and prunes. No Docker; a laptop is enough.
+uv run --frozen pytest -s -n 0 stack/e2e_real/test_build_and_copy.py
+
+# The whole stack in Docker, on a server. Without -s: only captured output is redacted.
+uv run --frozen pytest -n 0 stack/e2e_real/test_real_account.py
+```
+
+What each measured is in `.metrics_book/state/e2e_real/build_and_copy.json` and
+`real_account.json`, which git ignores. The key, the project and the account are
+replaced in both, and in all that the tests print. Stop a run with Ctrl-C once: it
+then deletes what it made. A run that was killed leaves its datasets, and the next
+one names them in its refusal.
+
+After a change in that folder, run the free tests beside them. They run every step of
+the first test on a stand-in for BigQuery in about five minutes, with real dbt and DuckDB:
+
+```bash
+uv run --frozen pytest -q -n 0 stack/e2e_real/test_preflight.py stack/e2e_real/test_stand_in.py
+```

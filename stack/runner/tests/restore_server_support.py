@@ -267,8 +267,8 @@ def capped_sandbox(image: str) -> Iterator[Database]:
             for statement in (
                 "create role jobs_rw login",
                 "create role migrator login",
-                "create database warehouse owner migrator",
-                "revoke all on database warehouse from public",
+                "create database second_database owner migrator",
+                "revoke all on database second_database from public",
             ):
                 admin.execute(statement)
             with psycopg.ClientCursor(admin) as cursor:

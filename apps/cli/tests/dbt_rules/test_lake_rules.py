@@ -1,5 +1,6 @@
 """The rules for lake marts: file count, `sorted_by`, lake options and partitions
-(docs/specs/2026-12-09-ducklake-marts.md, D16 and D17)."""
+(docs/specs/2026-12-09-ducklake-marts.md, D16 and D17), and the column types the
+copy from BigQuery takes (docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md, D6)."""
 
 from dataclasses import replace
 from pathlib import Path
@@ -10,7 +11,11 @@ import pytest
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.load import ExceptionRecord
 from metrics_book.conventions.model import DEFAULTS
-from metrics_book.dbt_rules.rules import file_layout_failures, manifest_failures
+from metrics_book.dbt_rules.rules import (
+    Failure,
+    file_layout_failures,
+    manifest_failures,
+)
 from metrics_book.marts import MartLayout
 
 MIB = 1024 * 1024
@@ -129,30 +134,37 @@ def test_sorted_by_passes_the_date_order_rule_without_a_final_order_by() -> None
     assert rule(manifest(code=UNORDERED, config=config), rule_id) == []
 
 
-def test_sorted_by_counts_only_on_duckdb() -> None:
-    # Postgres ignores the key, so the rows stay unordered there.
+@pytest.mark.parametrize("adapter", ["duckdb", "bigquery", "snowflake"])
+def test_sorted_by_passes_the_date_order_rule_on_every_warehouse(adapter: str) -> None:
     rule_id = "models.date_ordered_prefixes"
     config = {"sorted_by": "order_created_date"}
-    found = manifest(code=UNORDERED, config=config, adapter="postgres")
-    assert rule(found, rule_id) != []
+    found = manifest(code=UNORDERED, config=config, adapter=adapter)
+    assert rule(found, rule_id) == []
+
+
+@pytest.mark.parametrize("key", ["partition_by", "cluster_by"])
+def test_a_copied_mart_is_ordered_by_its_config_and_not_by_its_select(key: str) -> None:
+    rule_id = "models.date_ordered_prefixes"
+    ordered = "select *\nfrom final\norder by order_created_date\n"
+    (message,) = rule(manifest(code=ordered, adapter="bigquery"), rule_id)
+    assert "`cluster_by`" in message and "order by" not in message
+    config = {key: "order_created_date"}
+    assert rule(manifest(config=config, adapter="bigquery"), rule_id) == []
+    # In the lake it is the other way round: DuckLake reads neither key.
+    assert rule(manifest(code=UNORDERED, config=config), rule_id) != []
 
 
 def test_the_project_s_stack_names_the_warehouse_not_the_harness(
     tmp_path: Path,
 ) -> None:
     # The rules harness parses every project with a duckdb profile, so a
-    # postgres project's manifest says duckdb; its stack.yml decides.
-    (tmp_path / "stack.yml").write_text("warehouse:\n  type: postgres\n")
-    sorted_only = manifest(code=UNORDERED, config={"sorted_by": "order_created_date"})
-    view = manifest(config={"materialized": "view"})
-    ids = ("models.date_ordered_prefixes", "dbt_rules.mart_materialization")
-    found = [
-        failure.rule_id
-        for document in (sorted_only, view)
-        for failure in manifest_failures(document, tmp_path)
-        if failure.rule_id in ids
-    ]
-    assert found == ["models.date_ordered_prefixes"]
+    # bigquery project's manifest says duckdb; its stack.yml decides.
+    (tmp_path / "stack.yml").write_text("warehouse:\n  type: bigquery\n")
+    found = manifest()
+    (node,) = found["nodes"].values()
+    node["columns"] = {"shape": {"name": "shape", "data_type": "geography"}}
+    ids = [failure.rule_id for failure in manifest_failures(found, tmp_path)]
+    assert "copy.type_refused" in ids
 
 
 def test_each_file_rule_names_the_setting_that_would_pass() -> None:
@@ -164,9 +176,12 @@ def test_each_file_rule_names_the_setting_that_would_pass() -> None:
     assert "raise marts.min_median_file_bytes" not in too_small
 
 
+@pytest.mark.parametrize("adapter", ["duckdb", "bigquery", "snowflake"])
 @pytest.mark.parametrize("materialized", ["view", "ephemeral", "external"])
-def test_a_mart_on_duckdb_that_is_not_a_table_is_refused(materialized: str) -> None:
-    found = manifest(config={"materialized": materialized})
+def test_a_mart_that_is_not_a_table_is_refused_on_every_warehouse(
+    materialized: str, adapter: str
+) -> None:
+    found = manifest(config={"materialized": materialized}, adapter=adapter)
     (message,) = rule(found, "dbt_rules.mart_materialization")
     assert f"materialized is '{materialized}'" in message
     assert "set `materialized: table`" in message
@@ -178,12 +193,13 @@ def test_a_table_or_incremental_mart_passes(materialized: str) -> None:
     assert rule(found, "dbt_rules.mart_materialization") == []
 
 
-def test_a_view_outside_marts_or_off_duckdb_passes() -> None:
-    view = {"materialized": "view"}
-    inside = manifest("int_orders__lines", folder="intermediate", config=view)
+def test_a_view_outside_marts_passes() -> None:
+    inside = manifest(
+        "int_orders__lines",
+        folder="intermediate",
+        config={"materialized": "view"},
+    )
     assert rule(inside, "dbt_rules.mart_materialization") == []
-    postgres = manifest(config=view, adapter="postgres")
-    assert rule(postgres, "dbt_rules.mart_materialization") == []
 
 
 def test_the_date_order_refusal_offers_sorted_by_first() -> None:
@@ -271,6 +287,19 @@ def test_a_partition_in_marts_passes() -> None:
     assert rule(found, "dbt_rules.partition_outside_marts") == []
 
 
+def test_bigquerys_partition_mapping_is_refused_where_duckdb_builds() -> None:
+    config = {"partition_by": {"field": "order_date", "data_type": "date"}}
+    (message,) = rule(manifest(config=config), "dbt_rules.partition_mapping")
+    assert "partitioned_by" in message
+    on_bigquery = manifest(config=config, adapter="bigquery")
+    assert rule(on_bigquery, "dbt_rules.partition_mapping") == []
+    # dbt-duckdb reads partitioned_by first.
+    both = manifest(config={**config, "partitioned_by": ["order_date"]})
+    assert rule(both, "dbt_rules.partition_mapping") == []
+    names = manifest(config={"partition_by": ["order_date"]})
+    assert rule(names, "dbt_rules.partition_mapping") == []
+
+
 def test_partition_by_outside_marts_is_another_warehouses_own_key() -> None:
     found = manifest(
         "int_orders__lines",
@@ -279,3 +308,103 @@ def test_partition_by_outside_marts_is_another_warehouses_own_key() -> None:
         adapter="bigquery",
     )
     assert rule(found, "dbt_rules.partition_outside_marts") == []
+
+
+def typed(
+    declared: dict[str, str | None], *, adapter: str = "bigquery", folder: str = "marts"
+) -> list[Failure]:
+    found = manifest(adapter=adapter, folder=folder)
+    (node,) = found["nodes"].values()
+    node["columns"] = {
+        name: {"name": name, "data_type": kind} for name, kind in declared.items()
+    }
+    return [
+        failure
+        for failure in manifest_failures(found, Path("."))
+        if failure.rule_id == "copy.type_refused"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("declared", "suggested"),
+    [
+        ("bignumeric", "NUMERIC(p, s)"),
+        ("BIGDECIMAL(40, 2)", "NUMERIC(p, s)"),
+        ("struct<a int64>", "to_json_string"),
+        ("array<struct<a int64>>", "to_json_string"),
+        (
+            "array<bignumeric>",
+            "array(select cast(item as numeric) from unnest(amount) as item)",
+        ),
+        ("array", "INT64"),
+        ("range<date>", "range_start"),
+        ("interval", "EXTRACT"),
+        ("geography", "st_astext"),
+        ("numeric(20, 12)", "at most 9"),
+        ("varchar", "STRING"),
+    ],
+)
+def test_a_bigquery_mart_column_the_copy_cannot_take_is_refused(
+    declared: str, suggested: str
+) -> None:
+    (failure,) = typed({"amount": declared})
+
+    assert failure.subject == f"{MART}.amount"
+    assert failure.file.endswith(f"{MART}.sql")
+    refusal = failure.refusal
+    assert refusal is not None
+    assert refusal.code == "copy.type_refused"
+    assert refusal.field == f"{MART}.amount"
+    assert refusal.value == declared
+    assert "into DuckDB" in refusal.rule
+    assert suggested in str(refusal.suggestion)
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [
+        "int64",
+        "integer",
+        "float64",
+        "bool",
+        "string",
+        "bytes",
+        "date",
+        "time",
+        "datetime",
+        "timestamp",
+        "numeric",
+        "numeric(10, 2)",
+        "json",
+        "array<string>",
+        None,
+    ],
+)
+def test_a_bigquery_mart_column_the_copy_takes_passes(declared: str | None) -> None:
+    assert typed({"amount": declared}) == []
+
+
+@pytest.mark.parametrize("parent", [{}, {"buyer": None}])
+def test_nested_fields_declare_a_struct_and_are_refused_once(
+    parent: dict[str, str | None],
+) -> None:
+    (failure,) = typed(parent | {"buyer.id": "int64", "buyer.name": "string"})
+
+    assert failure.subject == f"{MART}.buyer"
+    assert failure.refusal is not None
+    assert failure.refusal.value == "STRUCT"
+
+
+def test_nested_fields_of_a_refused_parent_are_not_reported_again() -> None:
+    (failure,) = typed({"buyer": "struct", "buyer.id": "int64"})
+
+    assert failure.subject == f"{MART}.buyer"
+
+
+def test_only_marts_of_a_bigquery_project_are_held_to_the_copy_s_types() -> None:
+    refused: dict[str, str | None] = {"amount": "bignumeric", "shape": "geography"}
+
+    assert len(typed(refused)) == 2
+    assert typed(refused, adapter="duckdb") == []
+    assert typed(refused, adapter="snowflake") == []
+    assert typed(refused, folder="intermediate") == []

@@ -1075,27 +1075,28 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "0155_action_limits",
           "0156_grant_ends",
           "0157_ask_limits",
-          "0158_action_sends",
-          "0159_action_release",
-          "0160_assigned_numbers",
-          "0161_action_totals",
-          "0162_action_units",
-          "0163_action_sent",
-          "0164_app_work",
-          "0165_paused",
-          "0166_utc_zone",
-          "0167_sensitive_permissions",
-          "0168_action_send_row",
-          "0169_action_send_not_in_data",
-          "0170_action_send_steps",
-          "0171_action_send_waits",
-          "0172_app_visit",
-          "0173_action_send_continue",
-          "0174_guest_visit",
-          "0175_guest_sends",
-          "0176_list_fields",
-          "0177_assistant_choice",
-          "0178_assistant_request",
+          "0158_installation",
+          "0159_action_sends",
+          "0160_action_release",
+          "0161_assigned_numbers",
+          "0162_action_totals",
+          "0163_action_units",
+          "0164_action_sent",
+          "0165_app_work",
+          "0166_paused",
+          "0167_utc_zone",
+          "0168_sensitive_permissions",
+          "0169_action_send_row",
+          "0170_action_send_not_in_data",
+          "0171_action_send_steps",
+          "0172_action_send_waits",
+          "0173_app_visit",
+          "0174_action_send_continue",
+          "0175_guest_visit",
+          "0176_guest_sends",
+          "0177_list_fields",
+          "0178_assistant_choice",
+          "0179_assistant_request",
         ]);
         const migrationHashes = await Promise.all(
           allEntries.map(async ({ tag }) => ({
@@ -1215,7 +1216,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           ).rows[0]?.inserts;
         expect(await intentInserts()).toBe(false);
         const afterDown: Record<string, () => Promise<void>> = {
-          "0178_assistant_request": async () => {
+          "0179_assistant_request": async () => {
             const { rows } = await upgrade.query(
               `select to_regclass('public.assistant_request') as relation,
                   (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
@@ -1228,21 +1229,21 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
               { relation: null, functions: 0, triggers: 0, columns: 0 },
             ]);
           },
-          "0177_assistant_choice": async () => {
+          "0178_assistant_choice": async () => {
             const { rows } = await upgrade.query(
               `select to_regclass('public.assistant_choice') as relation,
                   (select count(*)::int from oauth_client where 'apps:use'=any(scopes)) as clients`,
             );
             expect(rows).toEqual([{ relation: null, clients: 0 }]);
           },
-          "0176_list_fields": async () => {
+          "0177_list_fields": async () => {
             const { rows } = await upgrade.query(
               `select prosrc like '%''list''%' as lists from pg_proc
                   where oid='public.declared_fields_problem(text,jsonb,jsonb)'::regprocedure`,
             );
             expect(rows).toEqual([{ lists: false }]);
           },
-          "0175_guest_sends": async () => {
+          "0176_guest_sends": async () => {
             const { rows } = await upgrade.query(
               `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
                     and (proname in ('action_send_enqueue_guest','action_send_takes_guests')
@@ -1258,7 +1259,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
               { functions: 0, columns: 0, index: null, guests: false },
             ]);
           },
-          "0174_guest_visit": async () => {
+          "0175_guest_visit": async () => {
             const { rows } = await upgrade.query(
               `select to_regclass('public.audit_event_guest_visit_uidx') as index,
                   (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
@@ -1266,7 +1267,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
             );
             expect(rows).toEqual([{ index: null, functions: 0 }]);
           },
-          "0173_action_send_continue": async () => {
+          "0174_action_send_continue": async () => {
             const { rows } = await upgrade.query(
               `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
                     and (starts_with(proname,'action_send_continue') or proname in ('action_send_goes_on','action_send_finish_kept','action_total_carried')
@@ -1289,7 +1290,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
               },
             ]);
           },
-          "0172_app_visit": async () => {
+          "0173_app_visit": async () => {
             const { rows } = await upgrade.query(
               `select to_regclass('public.app_visit') as relation,
                   (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
@@ -1297,7 +1298,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
             );
             expect(rows).toEqual([{ relation: null, functions: 0 }]);
           },
-          "0171_action_send_waits": async () => {
+          "0172_action_send_waits": async () => {
             const { rows } = await upgrade.query(
               `select to_regclass('public.action_send_wait') as relation,
                   (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
@@ -1318,7 +1319,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
               },
             ]);
           },
-          "0170_action_send_steps": async () => {
+          "0171_action_send_steps": async () => {
             const { rows } = await upgrade.query(
               `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
                     and starts_with(proname,'action_send_step')) as functions,
@@ -1328,7 +1329,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
             );
             expect(rows).toEqual([{ functions: 0, columns: 0, checks: 0 }]);
           },
-          "0169_action_send_not_in_data": async () => {
+          "0170_action_send_not_in_data": async () => {
             const { rows } = await upgrade.query(
               `select to_regprocedure('public.action_send_row_not_in_data(uuid)') as marks,
                   (select count(*)::int from information_schema.columns where table_schema='public'
@@ -1336,7 +1337,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
             );
             expect(rows).toEqual([{ marks: null, columns: 0 }]);
           },
-          "0168_action_send_row": async () => {
+          "0169_action_send_row": async () => {
             const { rows } = await upgrade.query(
               `select to_regclass('public.action_send_row') as relation,
                   (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
@@ -1349,7 +1350,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
               { relation: null, functions: 0, triggers: 0, columns: 0 },
             ]);
           },
-          "0167_sensitive_permissions": async () => {
+          "0168_sensitive_permissions": async () => {
             const { rows } = await upgrade.query(
               `select to_regclass('public.sensitive_role') as roles,to_regclass('public.sensitive_holder') as holders,
                   (select array_agg(proname::text order by proname) from pg_proc where pronamespace='public'::regnamespace
@@ -1377,7 +1378,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
               },
             ]);
           },
-          "0165_paused": async () => {
+          "0166_paused": async () => {
             const { rows } = await upgrade.query(
               `select to_regclass('public.paused') as relation,
                   (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
@@ -1387,7 +1388,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
             );
             expect(rows).toEqual([{ relation: null, functions: 0, checks: 0 }]);
           },
-          "0164_app_work": async () => {
+          "0165_app_work": async () => {
             const { rows } = await upgrade.query(
               `select to_regclass('public.app_work') as relation,
                   (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
@@ -1401,7 +1402,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
               { relation: null, functions: 0, columns: 0, checks: 0 },
             ]);
           },
-          "0163_action_sent": async () => {
+          "0164_action_sent": async () => {
             const { rows } = await upgrade.query(
               `select (select count(*)::int from information_schema.columns where table_schema='public'
                     and table_name='action_send' and column_name='effect') as columns,
@@ -1410,7 +1411,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
             );
             expect(rows).toEqual([{ columns: 0, functions: 0 }]);
           },
-          "0162_action_units": async () => {
+          "0163_action_units": async () => {
             const { rows } = await upgrade.query(
               `select (select count(*)::int from information_schema.columns where table_schema='public'
                     and table_name='action_send' and column_name='decided_units') as columns,
@@ -1419,7 +1420,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
             );
             expect(rows).toEqual([{ columns: 0, enqueues: 0 }]);
           },
-          "0161_action_totals": async () => {
+          "0162_action_totals": async () => {
             const { rows } = await upgrade.query(
               `select to_regclass('public.action_total') as relation,
                   (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
@@ -1427,13 +1428,13 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
             );
             expect(rows).toEqual([{ relation: null, functions: 0 }]);
           },
-          "0160_assigned_numbers": async () => {
+          "0161_assigned_numbers": async () => {
             const { rows } = await upgrade.query(
               `select access_valid_attributes('{"limit":1000}') as number, access_valid_attributes('{"markets":["DK"]}') as list`,
             );
             expect(rows).toEqual([{ number: false, list: true }]);
           },
-          "0159_action_release": async () => {
+          "0160_action_release": async () => {
             const { rows } = await upgrade.query(
               `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
                     and (starts_with(proname,'action_send_release') or proname in ('action_send_next','action_send_held'))) as releases,
@@ -1647,25 +1648,25 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
         }
         // Every check above ran, in down order: a skipped down file fails here.
         expect(ran).toEqual([
-          "0178_assistant_request",
-          "0177_assistant_choice",
-          "0176_list_fields",
-          "0175_guest_sends",
-          "0174_guest_visit",
-          "0173_action_send_continue",
-          "0172_app_visit",
-          "0171_action_send_waits",
-          "0170_action_send_steps",
-          "0169_action_send_not_in_data",
-          "0168_action_send_row",
-          "0167_sensitive_permissions",
-          "0165_paused",
-          "0164_app_work",
-          "0163_action_sent",
-          "0162_action_units",
-          "0161_action_totals",
-          "0160_assigned_numbers",
-          "0159_action_release",
+          "0179_assistant_request",
+          "0178_assistant_choice",
+          "0177_list_fields",
+          "0176_guest_sends",
+          "0175_guest_visit",
+          "0174_action_send_continue",
+          "0173_app_visit",
+          "0172_action_send_waits",
+          "0171_action_send_steps",
+          "0170_action_send_not_in_data",
+          "0169_action_send_row",
+          "0168_sensitive_permissions",
+          "0166_paused",
+          "0165_app_work",
+          "0164_action_sent",
+          "0163_action_units",
+          "0162_action_totals",
+          "0161_assigned_numbers",
+          "0160_action_release",
           "0107_record_budget_splits",
           "0106_quality_score",
           "0105_questions_docs",
@@ -1780,9 +1781,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "select pg_advisory_lock(hashtextextended('metrics_book.provision.sync_roles',0))",
         );
         try {
-          await own.query(
-            "revoke connect on database warehouse from warehouse_export_reader; drop role warehouse_export_reader",
-          );
+          await own.query("drop role warehouse_export_reader");
           await expect(migrateDatabase(target.href)).rejects.toMatchObject({
             cause: {
               code: "42704",

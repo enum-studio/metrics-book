@@ -1,6 +1,6 @@
 {
-  "id": "6ee734ec-6748-45da-8c6b-4ca3d973819e",
-  "prevId": "fb4a7639-0c81-4338-b314-a4abe8469571",
+  "id": "fb4a7639-0c81-4338-b314-a4abe8469571",
+  "prevId": "0de6bca7-2c13-483b-aafe-e1b70c34f636",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -549,30 +549,6 @@
           "notNull": true,
           "default": false
         },
-        "step_names": {
-          "name": "step_names",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "step_counts": {
-          "name": "step_counts",
-          "type": "integer[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "step_now": {
-          "name": "step_now",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "step_before": {
-          "name": "step_before",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "effect": {
           "name": "effect",
           "type": "text",
@@ -772,10 +748,6 @@
         "action_send_effect_check": {
           "name": "action_send_effect_check",
           "value": "\"action_send\".\"effect\" is null or (\"action_send\".\"effect\" in ('none','part','all','unknown') and \"action_send\".\"status\" in ('done','failed') and (\"action_send\".\"effect\" <> 'all' or \"action_send\".\"status\" = 'done') and (\"action_send\".\"effect\" <> 'none' or (\"action_send\".\"status\" = 'failed' and \"action_send\".\"reason\" is distinct from 'sender_failed')))"
-        },
-        "action_send_steps_check": {
-          "name": "action_send_steps_check",
-          "value": "(\"action_send\".\"step_names\" is null and \"action_send\".\"step_counts\" is null and \"action_send\".\"step_now\" is null and \"action_send\".\"step_before\" is null) or (\"action_send\".\"step_names\" is not null and \"action_send\".\"step_counts\" is not null and cardinality(\"action_send\".\"step_names\") between 1 and 20 and array_position(\"action_send\".\"step_names\", null) is null and array_position(\"action_send\".\"step_names\", '') is null and length(array_to_string(\"action_send\".\"step_names\", '')) <= 1200 and cardinality(\"action_send\".\"step_counts\") = cardinality(\"action_send\".\"step_names\") and array_position(\"action_send\".\"step_counts\", null) is null and 0 <= all(\"action_send\".\"step_counts\") and 1000 >= all(\"action_send\".\"step_counts\") and (\"action_send\".\"step_now\" is null or (\"action_send\".\"step_now\" >= 1 and \"action_send\".\"step_now\" <= cardinality(\"action_send\".\"step_names\"))) and (\"action_send\".\"step_before\" is null or (\"action_send\".\"step_now\" is not null and \"action_send\".\"step_before\" >= 1 and \"action_send\".\"step_before\" <= cardinality(\"action_send\".\"step_names\"))))"
         }
       },
       "isRLSEnabled": false
@@ -14865,6 +14837,38 @@
         "ask_in_search_use_outcome_check": {
           "name": "ask_in_search_use_outcome_check",
           "value": "\"ask_in_search_use\".\"outcome\" in ('found', 'made', 'none', 'refused', 'cut_off', 'unreadable', 'unavailable')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.installation": {
+      "name": "installation",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "installation_singleton_check": {
+          "name": "installation_singleton_check",
+          "value": "\"installation\".\"singleton\""
         }
       },
       "isRLSEnabled": false

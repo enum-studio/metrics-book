@@ -1,6 +1,6 @@
 {
-  "id": "9d369b66-91b7-49de-8861-7ff6ad959a46",
-  "prevId": "71f81600-6239-4995-873d-e03a88cd947e",
+  "id": "71f81600-6239-4995-873d-e03a88cd947e",
+  "prevId": "8dfe8617-ab8c-4023-a0db-47d3ccfd6876",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -710,7 +710,7 @@
         },
         "action_send_reason_check": {
           "name": "action_send_reason_check",
-          "value": "\"action_send\".\"reason\" is null or \"action_send\".\"reason\" in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed','paused')"
+          "value": "\"action_send\".\"reason\" is null or \"action_send\".\"reason\" in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed')"
         },
         "action_send_times_check": {
           "name": "action_send_times_check",
@@ -6854,61 +6854,6 @@
         "password_link_state_check": {
           "name": "password_link_state_check",
           "value": "(\"password_link\".\"used_at\" is null or \"password_link\".\"revoked_at\" is null) and (\"password_link\".\"used_at\" is null or \"password_link\".\"used_at\" >= \"password_link\".\"created_at\") and (\"password_link\".\"revoked_at\" is null or \"password_link\".\"revoked_at\" >= \"password_link\".\"created_at\")"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.paused": {
-      "name": "paused",
-      "schema": "",
-      "columns": {
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "paused_by": {
-          "name": "paused_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "paused_at": {
-          "name": "paused_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "paused_name_check": {
-          "name": "paused_name_check",
-          "value": "\"paused\".\"name\" ~ '^[a-z][a-z0-9_]{0,62}$'"
-        },
-        "paused_by_check": {
-          "name": "paused_by_check",
-          "value": "length(\"paused\".\"paused_by\") >= 1 and length(\"paused\".\"paused_by\") <= 256"
-        },
-        "paused_at_check": {
-          "name": "paused_at_check",
-          "value": "isfinite(\"paused\".\"paused_at\")"
-        },
-        "paused_reason_check": {
-          "name": "paused_reason_check",
-          "value": "\"paused\".\"reason\" is null or (char_length(\"paused\".\"reason\") >= 1 and char_length(\"paused\".\"reason\") <= 200 and btrim(\"paused\".\"reason\")=\"paused\".\"reason\" and \"paused\".\"reason\" !~ '[[:cntrl:]\\u0080-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]')"
         }
       },
       "isRLSEnabled": false
@@ -14634,6 +14579,38 @@
         "ask_in_search_use_outcome_check": {
           "name": "ask_in_search_use_outcome_check",
           "value": "\"ask_in_search_use\".\"outcome\" in ('found', 'made', 'none', 'refused', 'cut_off', 'unreadable', 'unavailable')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.installation": {
+      "name": "installation",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "installation_singleton_check": {
+          "name": "installation_singleton_check",
+          "value": "\"installation\".\"singleton\""
         }
       },
       "isRLSEnabled": false

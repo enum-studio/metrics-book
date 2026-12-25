@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import jinja2
 import pytest
+import sqlglot
 import yaml
 from typer.testing import CliRunner
 
@@ -61,11 +63,34 @@ def declare(root: Path, feeds: dict[str, Any], label: str = "Purchasing") -> Non
     (root / "apps/purchasing.yml").write_text(yaml.safe_dump(document, sort_keys=False))
 
 
+def write_stack(root: Path, warehouse: str) -> None:
+    settings: dict[str, Any] = {
+        "duckdb": {},
+        "bigquery": {
+            "project": "sample",
+            "location": "EU",
+            "max_bytes_billed_per_query": 1,
+            "max_chain_runs_per_day": 1440,
+        },
+    }[warehouse]
+    document = {
+        "format": FORMAT,
+        "name": "acme",
+        "core": "0.1.0",
+        "warehouse": {"type": warehouse, "settings": settings},
+        "secrets": {"provider": "sops"},
+        "schedules": [],
+        "search": {"provider": "openai", "model": "text-embedding-3-large"},
+        "checks": {"off": []},
+    }
+    (root / "stack.yml").write_text(yaml.safe_dump(document))
+
+
 @pytest.fixture
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for folder in ("apps", "access", "semantic", "transform"):
         (tmp_path / folder).mkdir()
-    (tmp_path / "stack.yml").write_text(f"format: {FORMAT}\n")
+    write_stack(tmp_path, "duckdb")
     (tmp_path / "secrets.yml").write_text(
         "- name: SOURCES__PURCHASING__TOKEN\n  used_by: [jobs]\n"
         "  description: The feeds\n  required: false\n  rotate_days: 180\n"
@@ -154,6 +179,21 @@ def model(root: Path, path: str) -> dict[str, Any]:
     return found
 
 
+def rendered(text: str, warehouse: str, **names: Any) -> str:
+    return (
+        jinja2.Environment(undefined=jinja2.StrictUndefined)
+        .from_string(text)
+        .render(target={"type": warehouse}, **names)
+    )
+
+
+def types(found: dict[str, Any], warehouse: str) -> dict[str, str]:
+    return {
+        each["name"]: rendered(each["data_type"], warehouse)
+        for each in found["columns"]
+    }
+
+
 def test_a_feed_becomes_a_source_two_models_and_a_dataset(root: Path) -> None:
     done = feed("--domain", "supply", "--feed", "orders")
 
@@ -176,7 +216,7 @@ def test_a_feed_becomes_a_source_two_models_and_a_dataset(root: Path) -> None:
     assert source["schema"] == "raw_purchasing"
     [table] = source["tables"]
     # As the runner loads them (feed_load.TYPES), under the feed's own names.
-    assert {each["name"]: each["data_type"] for each in table["columns"]} == {
+    assert types(table, "duckdb") == {
         "order_id": "bigint",
         "status": "string",
         "total": "decimal(38, 9)",
@@ -184,6 +224,15 @@ def test_a_feed_becomes_a_source_two_models_and_a_dataset(root: Path) -> None:
         "received": "boolean",
         "expected": "date",
         "updated_at": "timestamp with time zone",
+    }
+    assert types(table, "bigquery") == {
+        "order_id": "int64",
+        "status": "string",
+        "total": "numeric",
+        "buyer_email": "string",
+        "received": "bool",
+        "expected": "date",
+        "updated_at": "timestamp",
     }
 
 
@@ -197,7 +246,7 @@ def test_the_mart_has_a_contract_our_names_and_the_columns_policy_tags(
         assert found["config"]["contract"] == {"enforced": True}
         assert found["config"]["group"] == "supply"
         columns = {each["name"]: each for each in found["columns"]}
-        assert {name: each["data_type"] for name, each in columns.items()} == {
+        assert types(found, "duckdb") == {
             "order_id": "string",
             "status": "string",
             "total": "decimal(38, 9)",
@@ -205,6 +254,15 @@ def test_the_mart_has_a_contract_our_names_and_the_columns_policy_tags(
             "is_received": "boolean",
             "expected_date": "date",
             "updated_timestamp": "timestamp",
+        }
+        assert types(found, "bigquery") == {
+            "order_id": "string",
+            "status": "string",
+            "total": "numeric",
+            "buyer_email": "string",
+            "is_received": "bool",
+            "expected_date": "date",
+            "updated_timestamp": "datetime",
         }
         assert columns["order_id"]["data_tests"] == ["unique", "not_null"]
         assert columns["order_id"]["description"] == "The order's number."
@@ -214,6 +272,39 @@ def test_the_mart_has_a_contract_our_names_and_the_columns_policy_tags(
         tagged = {name for name, each in columns.items() if "meta" in each}
         assert tagged == {"buyer_email"}
         assert columns["buyer_email"]["meta"] == {"policy_tags": ["pii"]}
+
+
+@pytest.mark.parametrize(
+    ("warehouse", "moment"),
+    [
+        ("duckdb", "updated_at at time zone 'UTC' as updated_timestamp"),
+        ("bigquery", "datetime(updated_at, 'UTC') as updated_timestamp"),
+    ],
+)
+def test_the_models_are_the_sql_of_the_warehouse_that_builds_them(
+    root: Path, warehouse: str, moment: str
+) -> None:
+    feed("--domain", "supply", "--feed", "orders")
+
+    for path in (root / PACKAGE).rglob("*.sql"):
+        sql = rendered(
+            path.read_text(),
+            warehouse,
+            ref=lambda name: name,
+            source=lambda _, name: f"raw_purchasing.{name}",
+            dbt={"type_string": lambda: "string"},
+        )
+        assert (moment in " ".join(sql.split())) == path.name.startswith("stg_")
+        sqlglot.parse_one(sql, read=warehouse)
+
+
+def test_a_word_only_bigquery_keeps_is_refused_only_there(root: Path) -> None:
+    column = {"type": "text", "description": "What the file adds up to."}
+    declare(root, {"orders": {**ORDERS, "columns": {**COLUMNS, "hash": column}}})
+    feed("--domain", "supply", "--dry-run")
+    write_stack(root, "bigquery")
+    [refusal] = feed("--domain", "supply", "--dry-run", exit_code=1)["refusals"]
+    assert (refusal["code"], refusal["value"]) == (codes.APPS_INVALID, "hash")
 
 
 def test_a_thing_without_a_day_is_a_dimension(root: Path) -> None:
@@ -351,7 +442,7 @@ def test_two_columns_that_would_share_a_name_are_refused(root: Path) -> None:
     assert "expected and expected_date" in refusal["rule"]
 
 
-def test_a_name_postgres_would_cut_is_refused(root: Path) -> None:
+def test_a_name_too_long_for_a_unit_test_is_refused(root: Path) -> None:
     declare(root, {"orders_that_are_waiting_for_their_suppliers": ORDERS})
 
     [refusal] = feed("--domain", "supply", exit_code=1)["refusals"]

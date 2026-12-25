@@ -44,10 +44,10 @@ the literals of the query.
 Almost every question reads a date window: this quarter so far, the same
 window last year, the full period. The semantic layer joins each fact to
 `dim_ecommerce_high_level__dates` (or your project's date dimension) and
-filters the date there. The warehouse can skip the rows outside the window
+filters the date there. DuckDB can skip the rows outside the window
 only when the fact is stored in date order.
 
-On `duckdb` a mart is a DuckLake table, and a fact mart sets `sorted_by` the
+A mart is a DuckLake table, and a fact mart sets `sorted_by` the
 date join column in its config. DuckLake keeps that order when it inserts
 rows and when `lake_maintain` merges files:
 
@@ -55,30 +55,30 @@ rows and when `lake_maintain` merges files:
 {{ config(sorted_by="order_created_date") }}
 ```
 
-A final `order by` on the date still passes, and other warehouses use it
-(the e-commerce template writes `{{ order_by_date("order_created_date") }}`,
-which writes nothing where it does not help). A final `order by` sorts only
+A final `order by` on the date still passes (the e-commerce template writes
+`{{ order_by_date("order_created_date") }}`). A final `order by` sorts only
 the rows of one insert, so on an incremental mart prefer `sorted_by`.
+A project that builds in a cloud warehouse needs `sorted_by`, or `partition_by`
+or `cluster_by` on the date: the copy into DuckDB sorts by those, and reads no
+order from the select. Such a mart is copied to the server whole on every run,
+unless it is `incremental` and has `partition_by` on a date or time column. Then
+only the partitions that changed are copied. Give a large fact both.
 `dbt_rules`, which `mb check` runs, refuses a mart whose name starts with a
 prefix in `models.date_ordered_prefixes` (`fct_` by default) and that has
-neither `sorted_by` nor a final `order by`. A project sets
+none of the settings above for its warehouse. A project sets
 its own prefixes, turns the rule off, or waives one model in
 `conventions.yml`. Unset, `models.date_ordered_prefixes` follows the
 project's fact-mart prefix in `models.prefixes.marts`: a project that renamed
 `fct_` to `fact_` is held by `fact_` with no other line. Where no fact prefix
 can be told apart, `mb check` passes with the note
 `conventions.fact_prefix_unknown`, which names the setting. Views and
-ephemeral models store no rows, so the rule skips them. On BigQuery and Snowflake the macro writes nothing; a project there
-uses the macro, or turns the rule off and sets `partition_by` or `cluster_by`
-on the date instead.
+ephemeral models store no rows, so the rule skips them.
 
-| Warehouse | Do | Why |
-|---|---|---|
-| `duckdb` | `sorted_by` the date, or the final `order by` | marts are DuckLake tables of Parquet files. Each row group, 122,880 rows by DuckLake's default, keeps the minimum and maximum of every column, and DuckDB skips a row group whose dates miss the window, also when the filter is on the date dimension's column |
-| `postgres` | the same `order by`, and an index on the date join column (`indexes:` in the mart's config, as the template does for every fact mart) | a table in date order keeps each day's rows on a few pages, so the index reads few of them |
-| `bigquery` | no `order by`: it only adds a sort to every build. `partition_by` the date join column by day or month, and `cluster_by` the one or two breakdowns people filter on most | BigQuery prunes by partition and cluster, not by the order rows were written |
-| `snowflake` | no `order by`; on a large fact, `cluster_by` the date join column | Snowflake prunes micro-partitions by their own minimum and maximum. Not measured here: the stack has no Snowflake run yet |
-| any | dimensions and small facts need nothing more | a fact under one row group, about 120,000 rows, is read whole anyway |
+A fact under one row group, about 120,000 rows, is read whole anyway, so
+dimensions and small facts need nothing more. DuckLake writes 122,880 rows to
+a row group by default and keeps each column's minimum and maximum, so DuckDB
+skips a group whose dates miss the window, also when the filter is on the date
+dimension's column.
 
 The date join column is the fact's own date that the dataset joins to the
 date dimension, such as `order_created_date` on orders. When a fact has
@@ -135,15 +135,11 @@ where path_in_schema = 'order_created_date'
 order by stats_min;
 ```
 
-The order survives dbt's contract on both warehouses. On DuckDB, a sample
+The order survives dbt's contract. A sample
 build of the template stored all 20 fact marts in date order, each row
 group's dates after the last one's. Every mart kept the same rows and values
 as an unsorted build, apart from the last binary digit of one `double` rate,
-which depends on the order its inputs are summed in. On Postgres 18, in the
-stack's pinned image, 2 million shuffled rows inserted the way dbt-postgres
-builds a contracted table came out with a date correlation of 1.0 sorted and
-0.006 unsorted, and a quarter's sum through the date index read 1,213 pages
-instead of 12,927.
+which depends on the order its inputs are summed in.
 
 Sort before you split a DuckDB mart into files by date: the row group
 statistics already skip the rows, and many small files each cost an open.
@@ -273,10 +269,7 @@ models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
    the events mart's date sort and a members model spilled together, at
    10.3 GiB of 16. When a model spills, give jobs more: a larger host, a
    larger `MB_STACK_MEMORY` or `MB_JOBS_MEMORY` (`mb sizing set`). Lower
-   `threads` when heavy models overlap. On a postgres warehouse the build runs
-   in the stack's Postgres instead: `mb sizing` gives Postgres the build's
-   share and sets its `work_mem` and `shared_buffers` from its limit, and
-   `MB_POSTGRES_MEMORY` gives it more.
+   `threads` when heavy models overlap.
 6. **Keep `preserve_insertion_order` on in the build.** DuckDB's guide offers
    turning it off to save memory. In a build it writes a mart's row groups out
    of date order, and `mb marts layout` refuses the mart. A dlt load reads no
@@ -297,8 +290,7 @@ models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
    `"stg_orders+,+fct_orders"` (between two models) and `"tag:nightly"` work
    too, and `exclude` leaves a heavy model out. A mart dbt skips is served as
    the served generation has it, so its data is as old as its last build.
-   Partial builds work on DuckDB; other warehouses refuse them
-   (`partial_build_unsupported`).
+   
 
 ## Builds: when a mart should be incremental
 
@@ -333,9 +325,11 @@ mart's config is `incremental_strategy: changed_rows`, its `unique_key`, and
   date. Partition by month only once a month reaches the target file size
   (Storage, above), and run `mb check` after: a partitioned write can leave row
   groups out of date order, which it refuses.
-- **Postgres** gains little from a delete and insert that it must then vacuum.
-  The template sets `materialized` to `incremental` on `duckdb` and `table`
-  elsewhere.
+- **On `bigquery`, partition a large one by its own date**, with `partition_by`.
+  BigQuery records when a partition last changed, and the copy to the server reads
+  the changed ones alone. One row written reads its whole partition again, so keep
+  the rows that did not change out of the incremental select: a `merge` that writes
+  them again changes their partitions too.
 - **A sync** reads only a `table` mart. Build a small one over the fact.
 - **Prove a later run before you merge one.** A first build always looks right
   (`sql.md`, Proving an incremental model).
@@ -356,10 +350,13 @@ mart's config is `incremental_strategy: changed_rows`, its `unique_key`, and
   [`--full-refresh`](https://docs.getdbt.com/reference/resource-configs/full_refresh):
   every incremental model the run builds is built from nothing, keeping its
   partitioning and sort order. A model with `full_refresh: false` is not.
-  `changed_rows` asks for it when a column was removed or changed type. On
-  `duckdb`, add `"select": "+<mart>"` to build only that mart and its upstream
-  models (Build only what changed). `--json` prints the run and each step. A
-  person decides to run it (`sql.md`).
+  `changed_rows` asks for it when a column was removed or changed type. A
+  `DECIMAL(38,9)` column, as BigQuery leaves money before a move to `duckdb`,
+  stays when it holds every value of the new decimal. On `duckdb`, add
+  `"select": "<mart> +<mart>,config.materialized:table +<mart>,config.materialized:view"`
+  to build only that mart with the tables and views it reads (Build only what
+  changed). `"+<mart>"` starts the incremental models it reads over as well.
+  `--json` prints the run and each step. A person decides to run it (`sql.md`).
 - **A rebuild reads every source row again** and publishes what it gives, so a
   closed period can change. Run `mb verify-baseline` before it, and `mb verify`
   against that baseline after (`mb verify --help`).

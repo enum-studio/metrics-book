@@ -723,14 +723,14 @@ def test_a_stack_file_with_a_key_twice_is_refused_naming_the_file(
     assert out.startswith("stack.yml: line ")
 
 
-def test_older_anfra_compose_is_refused_like_other_service_drift(
+def test_anfra_compose_drift_is_refused_like_other_service_drift(
     project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = project / "compose.yml"
     source = path.read_text()
     path.write_text(
         source.replace(
-            "      - /run/anfra_credentials:size=1m,uid=1000,gid=1000,mode=0700\n", ""
+            "/home/anfra/.anfra/repos:size=256m", "/home/anfra/.anfra/repos:size=1g"
         )
     )
     code, output = check(capsys, "compose.yml")

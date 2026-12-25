@@ -332,7 +332,7 @@ describe("the roles on the record tables", () => {
       privilege: string;
     }>(
       `select role, tables as table, privilege
-        from unnest(array['api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader','backup_reader','access_owner','sync_owner']) role
+        from unnest(array['api_rw','jobs_rw','audit_writer','backup_reader','access_owner','sync_owner']) role
         cross join unnest($1::text[]) tables
         cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privilege
         where has_table_privilege(role, tables, privilege)

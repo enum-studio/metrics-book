@@ -66,12 +66,12 @@ Break one and it is a security or correctness bug, not a style issue.
     every location is a URI from config. Read-only exceptions for backup
     archives, anfra's serving config and the restore sandbox's data directory
     are named in `docs/decisions/infra_boundaries.md`.
-11. No code outside `stack/runner/warehouses/` knows which warehouse is in
-    use, and every end-to-end test whose subject passes through warehouse
-    code passes on `duckdb` and `postgres`.
+11. No code outside `stack/runner/warehouses/` knows which warehouse builds, and
+    every end-to-end test whose subject passes through warehouse code passes on
+    `duckdb`, and on `bigquery` against the emulator where the build half is its
+    subject.
 12. Secrets reach processes as environment variables only; their names are
     in the project's `secrets.yml`; no agent reads, prints or commits a value.
-    anfra's reader credential is the one exception: anfra reads it only from a file, so its own entrypoint renders it from the environment onto a tmpfs only anfra mounts.
 13. A security test is never deleted, skipped or loosened to make a change
     pass; a change on a sensitive path gets a security review.
 14. No agent holds a production credential that can write. Definitions and
@@ -109,7 +109,8 @@ In full, with examples: `docs/security/agents.md`.
    token exchange and JWKS fetches for OIDC_ISSUER, fixed-host Google and
    Microsoft sign-in, fixed-host embeddings,
    fixed-host model requests for Ask AI, monitoring, the report renderer, the
-   fixed-host map tile archive, the
+   fixed-host map tile archive, the fixed-host BigQuery clients of a project
+   that builds there, the
    browser's one call to a declared app for what a page shows live from it, the
    feeds job's read of a declared app's feeds, through the Python guard),
    no container without the hardening, no dependency, image, skill or Action

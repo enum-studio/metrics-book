@@ -1,6 +1,6 @@
 {
-  "id": "bdb4a7fa-20f8-4841-b09f-6aef2dfa2f02",
-  "prevId": "f2cabd7f-1ae1-4af9-b95e-dc83072f0db4",
+  "id": "f2cabd7f-1ae1-4af9-b95e-dc83072f0db4",
+  "prevId": "85fc5d4f-f2aa-4151-8ae5-f0baa29612f3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -529,12 +529,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "decided_units": {
-          "name": "decided_units",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -639,10 +633,6 @@
         "action_send_run_seconds_check": {
           "name": "action_send_run_seconds_check",
           "value": "\"action_send\".\"run_seconds\" is null or (\"action_send\".\"run_seconds\" >= 0 and \"action_send\".\"run_seconds\" <= 3600)"
-        },
-        "action_send_decided_units_check": {
-          "name": "action_send_decided_units_check",
-          "value": "\"action_send\".\"decided_units\" is null or jsonb_typeof(\"action_send\".\"decided_units\") = 'object'"
         }
       },
       "isRLSEnabled": false
@@ -14226,6 +14216,38 @@
         "ask_in_search_use_outcome_check": {
           "name": "ask_in_search_use_outcome_check",
           "value": "\"ask_in_search_use\".\"outcome\" in ('found', 'made', 'none', 'refused', 'cut_off', 'unreadable', 'unavailable')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.installation": {
+      "name": "installation",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "installation_singleton_check": {
+          "name": "installation_singleton_check",
+          "value": "\"installation\".\"singleton\""
         }
       },
       "isRLSEnabled": false

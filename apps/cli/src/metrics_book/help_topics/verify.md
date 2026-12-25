@@ -119,7 +119,7 @@ where the baseline and `--sha` are one commit. The rows are:
 
 For a first deployment use `mb verify --url URL --sha SHA --first-deploy`.
 It refuses when previous deployment evidence exists. Use `--without-host-inventory`
-on hosts such as Railway without host inventory. This reports container health and
+on hosts without host inventory. This reports container health and
 crash dump settings as no evidence. If the api itself sees that the host hands crash
 dumps to another program, the result names it without failing. Both commands use GET requests only. Exit 1 reports failures for a
 person to fix with `mb ops rollback` for marts or a revert pull request for code.

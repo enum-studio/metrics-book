@@ -18,6 +18,7 @@ from typing import Any
 import yaml
 from sqlfmt.api import format_string
 from sqlfmt.mode import Mode
+from sqlglot.dialects.bigquery import BigQuery
 
 from metrics_book.brand.assets import safe_write
 from metrics_book.conventions.load import load_conventions
@@ -26,7 +27,7 @@ from metrics_book.dbt_rules.rules import MAX_RELATION_NAME, NO_LOGIC_TAG
 from metrics_book.output import codes
 from metrics_book.output.dry_run import atomic_applied, compare
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
-from metrics_book.project import ProjectError
+from metrics_book.project import STACK_FILE, ProjectError, parse_stack
 from metrics_book.project.app_files import FOLDER, AppFile, app_file_problems
 from metrics_book.project.domains import load_domains, model_path, nearest_domain
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
@@ -42,6 +43,14 @@ RAW = {
     "timestamp": "timestamp with time zone",
 }
 MODEL = {**RAW, "timestamp": "timestamp"}
+# BigQuery's own words for them, where it has others.
+BIGQUERY = {
+    "bigint": "int64",
+    "decimal(38, 9)": "numeric",
+    "boolean": "bool",
+    "timestamp": "datetime",
+    "timestamp with time zone": "timestamp",
+}
 SEMANTIC = {
     "text": "text",
     "integer": "number",
@@ -55,7 +64,7 @@ UPPER = frozenset({"id", "vat", "utm", "sku", "url", "eur", "usd", "gbp", "dkk",
 MOMENT = re.compile(r"_(?:at|on|date|time|timestamp)$")
 # dbt renders a description, and AML ends a text at three quotes.
 UNWRITABLE = re.compile(r"\{\{|\{%|\{#|'''|[\x00-\x1f\x7f-\x9f\u2028\u2029]")
-# Words that DuckDB or Postgres keeps for itself: neither reads one as a column's or a
+# Words that DuckDB or standard SQL keeps for itself, never read as a column's or a
 # table's name without quotes. The models write names without, so one of these would
 # stop the build and with it every table of the project.
 RESERVED = frozenset(
@@ -74,6 +83,8 @@ RESERVED = frozenset(
     when where window with
     """.split()  # noqa: SIM905
 )
+# What BigQuery keeps besides those. A project on DuckDB may use them.
+RESERVED_IN_BIGQUERY = frozenset(BigQuery.Generator.RESERVED_KEYWORDS)
 FRESHNESS = """\
     # Fresh is what dlt's own record of its loads says. The feeds job reads the app
     # each hour, and one it cannot read keeps the last good table: a day is slack.
@@ -145,8 +156,8 @@ def _column_name(name: str, kind: str, style: Conventions) -> str:
     return MOMENT.sub("", name) + suffix
 
 
-def _not_reserved(name: str, where: str, what: str) -> None:
-    if name.lower() in RESERVED:
+def _not_reserved(name: str, where: str, what: str, words: frozenset[str]) -> None:
+    if name.lower() in words:
         raise refuse(
             codes.APPS_INVALID,
             f"{name} is a word of SQL, so no model can use it as a {what}'s name",
@@ -158,12 +169,16 @@ def _not_reserved(name: str, where: str, what: str) -> None:
 
 
 def _columns(
-    app: AppFile, name: str, feed: Mapping[str, Any], style: Conventions
+    app: AppFile,
+    name: str,
+    feed: Mapping[str, Any],
+    style: Conventions,
+    words: frozenset[str],
 ) -> tuple[Column, ...]:
     columns: dict[str, Column] = {}
     for source, spec in feed["columns"].items():
         where = f"{FOLDER}/{app.name}.yml: feeds.{name}.columns.{source}"
-        _not_reserved(source, where, "column")
+        _not_reserved(source, where, "column", words)
         options = [str(each) for each in spec.get("options", ())]
         said = [str(spec["description"]).strip()]
         if options:
@@ -205,7 +220,7 @@ def _columns(
 
 
 def _model_name(app: AppFile, feed: str, *names: str) -> str:
-    """The first of the names that Postgres and a dbt unit test can hold."""
+    """The first of the names that is short enough for a dbt unit test."""
     for name in names:
         if len(name) <= MAX_RELATION_NAME:
             return name
@@ -219,10 +234,12 @@ def _model_name(app: AppFile, feed: str, *names: str) -> str:
     )
 
 
-def _models(app: AppFile, feed: str, style: Conventions) -> FeedModels:
-    _not_reserved(feed, f"{FOLDER}/{app.name}.yml: feeds.{feed}", "feed")
+def _models(
+    app: AppFile, feed: str, style: Conventions, words: frozenset[str]
+) -> FeedModels:
+    _not_reserved(feed, f"{FOLDER}/{app.name}.yml: feeds.{feed}", "feed", words)
     declared = app.document["feeds"][feed]
-    columns = _columns(app, feed, declared, style)
+    columns = _columns(app, feed, declared, style, words)
     moments = [
         column.name
         for kind in ("date", "timestamp")
@@ -264,8 +281,16 @@ def aml(text: str) -> str:
     return "'''" + re.sub(r"([\\$])", r"\\\1", text) + "'''"
 
 
+def on_either(bigquery: str, other: str) -> str:
+    """dbt's words for one of two, by where the project builds."""
+    return f"{{{{ {bigquery} if target.type == 'bigquery' else {other} }}}}"
+
+
 def _column_lines(column: Column, data_type: str, name: str) -> Iterator[str]:
     yield f"      - name: {name}"
+    in_bigquery = BIGQUERY.get(data_type)
+    if in_bigquery is not None:
+        data_type = f'"{on_either(repr(in_bigquery), repr(data_type))}"'
     yield f"        data_type: {data_type}"
     yield f"        description: {scalar(column.description)}"
     if column.tags:
@@ -358,13 +383,8 @@ def _marts_yml(feeds: Sequence[FeedModels], domain: str) -> str:
             f"      tags: [{NO_LOGIC_TAG}]",
         ]
         if feed.ordered_by is not None:
-            index = "[{'columns': ['" + feed.ordered_by + "']}]"
-            lines += [
-                f"      sorted_by: {feed.ordered_by}",
-                "      # The day a page filters by. DuckDB's marts take no index.",
-                f"      indexes: \"{{{{ {index} if target.type == 'postgres' "
-                'else [] }}"',
-            ]
+            # The day a page filters by.
+            lines.append(f"      sorted_by: {feed.ordered_by}")
         lines.append("    columns:")
         for column in feed.columns:
             lines += _column_lines(column, MODEL[column.kind], column.name)
@@ -376,7 +396,10 @@ def _staging_sql(feed: FeedModels) -> str:
         if column.key and column.raw_kind != "text":
             value = f"cast({column.source} as {{{{ dbt.type_string() }}}})"
         elif column.kind == "timestamp":
-            value = f"{column.source} at time zone 'UTC'"
+            name = column.source
+            value = on_either(
+                f"\"datetime({name}, 'UTC')\"", f"\"{name} at time zone 'UTC'\""
+            )
         elif column.source == column.name:
             return column.name
         else:
@@ -396,11 +419,10 @@ def _mart_sql(feed: FeedModels) -> str:
     # The feed's own word for its rows, unless the last step has that name.
     rows = "rows_of_feed" if feed.feed == "final" else feed.feed
     columns = ", ".join(column.name for column in feed.columns)
-    ordered = f" order by {feed.ordered_by}" if feed.ordered_by else ""
     return (
         f'with\n\n{rows} as (select * from {{{{ ref("{feed.staging}") }}}}),'
         f"\n\nfinal as (select {columns} from {rows})"
-        f"\n\nselect * from final{ordered}"
+        "\n\nselect * from final"
     )
 
 
@@ -517,6 +539,23 @@ def _checked_domain(root: Path, domain: str | None) -> str:
     )
 
 
+def _warehouse(root: Path) -> str:
+    try:
+        stack = parse_stack(
+            (root / STACK_FILE).read_text(),
+            allow_missing_search=(root / "access/anonymous.yml").exists(),
+        )
+    except ProjectError as error:
+        raise refuse(
+            codes.PROJECT_UNUSABLE,
+            str(error),
+            field=error.field or STACK_FILE,
+            value=error.value,
+            suggestion=error.suggestion or "Fix the file, then run mb check.",
+        ) from error
+    return stack.warehouse.type
+
+
 def _chosen(root: Path, app: AppFile, names: Sequence[str]) -> list[str]:
     declared = list(app.document.get("feeds", {}))
     file = f"{FOLDER}/{app.name}.yml"
@@ -615,7 +654,10 @@ def feed_files(
     in_domain = _checked_domain(root, domain)
     loaded = load_conventions(root)
     style = loaded.conventions if loaded else DEFAULTS
-    feeds = [_models(app, name, style) for name in chosen]
+    words = RESERVED
+    if _warehouse(root) == "bigquery":
+        words |= RESERVED_IN_BIGQUERY
+    feeds = [_models(app, name, style, words) for name in chosen]
     first = feeds[0]
     models = model_path(root)
     package = f"{models}/{first.package}"

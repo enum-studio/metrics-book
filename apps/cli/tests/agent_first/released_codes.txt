@@ -244,6 +244,7 @@ auth.storage
 auth.timeout
 auth.write_uncertain
 bad_document
+benchmark_warehouse_bills
 blocks.draw_unsupported
 blocks.integrity_missing
 blocks.invalid_encoding
@@ -315,6 +316,7 @@ build.core_version_mismatch
 build.dbt_path_outside
 build.disk_floor
 build.duckdb_headroom
+build.served_mart_missing
 build.target_requires_env
 build.target_requires_postgres
 build.uncommitted_files
@@ -387,6 +389,21 @@ conventions.invalid
 conventions.required_section_off
 conventions.stale
 conventions.unknown
+copy.failed
+copy.mart_missing
+copy.over_limit
+copy.plan_refused
+copy.raw_argument
+copy.raw_in_use
+copy.raw_nothing_served
+copy.raw_outdated
+copy.raw_started_by_hand
+copy.raw_unknown
+copy.raw_warehouse
+copy.reply_malformed
+copy.rows_differ
+copy.step_alive
+copy.type_refused
 curation.invalid_home
 curation.item_replaced
 curation.target_unavailable
@@ -1089,6 +1106,7 @@ verify.not_first_deploy
 verify.number_moved
 verify.pr_body_unreadable
 verify.sha_mismatch
+warehouse.build_not_ready
 warehouse.schedule_budget
 warehouse.schedule_invalid
 warehouse_drops.invalid

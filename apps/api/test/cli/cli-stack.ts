@@ -98,7 +98,6 @@ import {
   opsRoleUrl,
   restoreAdminUrl,
   restoreContainerId,
-  warehouseReaderUrl,
   deriveLocalDatabase,
   superuserUrl,
 } from "../database.js";
@@ -601,7 +600,6 @@ export async function startCliStack(
     opsReads?: (catalog: DatasetCatalog) => AppDeps["opsReads"];
     ops?: boolean;
     monitoring?: { origin: URL; password: string };
-    opsWarehouse?: "duckdb" | "postgres";
     healthIntervalMs?: number;
     keyPairs?: boolean;
     credential_kinds?: ServiceAccountDeclaration["credential_kinds"];
@@ -993,16 +991,13 @@ export async function startCliStack(
       await writeFile(
         join(root, "stack.yml"),
         JSON.stringify({
-          format: 4,
+          format: 5,
           name: "ops_cli",
           core: "0.1.0",
-          warehouse:
-            options.opsWarehouse === "postgres"
-              ? { type: "postgres", settings: {} }
-              : {
-                  type: "duckdb",
-                  settings: { path: join(root, "build.duckdb") },
-                },
+          warehouse: {
+            type: "duckdb",
+            settings: { path: join(root, "build.duckdb") },
+          },
           secrets: { provider: "env" },
           schedules: [],
           search: { provider: "openai", model: "text-embedding-3-large" },
@@ -1544,7 +1539,7 @@ export async function startCliStack(
         return { run_id, git_sha: seeded.gitSha };
       },
       async prepareOpsJobs(threeRuns = false) {
-        if (options.opsWarehouse !== "postgres" && !opsFilesystem) {
+        if (!opsFilesystem) {
           opsFilesystem = await startLinuxOpsFilesystem(root);
           // A reader started before this reads the host's marts.
           sentinels?.end();
@@ -1713,7 +1708,6 @@ export async function startCliStack(
                 MARTS_URI: pathToFileURL(join(root, "marts")).href,
                 BUILD_ARTIFACTS_URI: pathToFileURL(join(root, "artifacts"))
                   .href,
-                ...warehouseEnvironment(),
               },
               stdio: ["ignore", "ignore", "pipe"],
             },
@@ -1783,18 +1777,6 @@ export async function startCliStack(
         }
       },
     };
-    function warehouseEnvironment() {
-      const warehouse = new URL(roleUrl("warehouse"));
-      warehouse.pathname = "warehouse";
-      return {
-        WAREHOUSE_DATABASE_URL: warehouse.href,
-        WAREHOUSE_READER_DATABASE_URL: warehouseReaderUrl(),
-        WAREHOUSE_DIAGNOSTICS_DATABASE_URL: opsRoleUrl("warehouse_diagnostics"),
-        // The worker's own login for sealing and pruning; no step receives it.
-        WAREHOUSE_PUBLISHER_DATABASE_URL: opsRoleUrl("warehouse_publisher"),
-        BENCHMARK_WAREHOUSE_DATABASE_URL: opsRoleUrl("benchmark_owner"),
-      };
-    }
     // The fixture prints only an exception type and frame names on this line.
     const FIXTURE_FAILURE = /^fixture_failure: [A-Za-z0-9_ :/<>.-]+$/;
     async function finished(worker: ChildProcess) {
@@ -1927,7 +1909,6 @@ export async function startCliStack(
               cwd: root,
               env: {
                 ...childEnvironment(defaultIdentity, baseUrl),
-                ...warehouseEnvironment(),
                 MB_TEST_OPS: "1",
                 PROJECT_ROOT: root,
                 DATABASE_URL: databaseUrl("jobs_rw"),
@@ -1945,12 +1926,6 @@ export async function startCliStack(
           GIT_SHA: seeded.gitSha,
           ANFRA_CONFIG_URI: "file:///tmp/ops-anfra",
           BUILD_ARTIFACTS_URI: "file:///data/build/artifacts",
-          ...Object.fromEntries(
-            Object.entries(warehouseEnvironment()).map(([name, value]) => [
-              name,
-              databasePeerUrl(value, "postgres"),
-            ]),
-          ),
         });
         // The settings are one line; a serving fixture reads requests after it.
         if (serving) worker.stdin?.write(`${settings}\n`);

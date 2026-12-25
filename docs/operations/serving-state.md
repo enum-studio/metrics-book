@@ -62,32 +62,20 @@ publish restores serving and retains the previous published run as a target.
 After a rollback, targets later than the selected run leave the kept history,
 so an attempt to roll forward to one refuses with `rollback_conflict`.
 
-On Postgres, jobs creates missing typed empty views once at worker startup with
-its owner login. It serializes metadata creation with publish, locks
-`serving.served_run` in exclusive mode and rechecks for a published run before
-writing views. It never replaces an existing marts view, even if history is
-empty. Postgres keeps stale empty views on an unpublished redeploy until the
-first chain publishes. The bootstrap grants the reader access to newly created views. It records
-no published run. A failure logs `serving_bootstrap_failed` and jobs continues;
-without views the API refuses queries until a chain publishes. Catalog jobs
-only read the served identity, using the nil run id before a first publish.
-`serve_init` still holds only the reader login and writes the data-source file.
+`serve_init` holds no login and writes the data-source file.
 
 Jobs waits for serve_init to complete. Start serve_init, then anfra and jobs
-through the normal host wrapper. Start the optional gateway and relay after
-serve_init creates gateway/. Confirm serve_init succeeds before starting jobs.
+through the normal host wrapper.  Confirm serve_init succeeds before starting jobs.
 A read-only SOPS key for serve_init must be readable by uid 1001 and retain mode 0400.
 
 The protected volume contains the manifest, `serve-<run>.duckdb`, `served.json`,
-`switch.json`, `retired.json`, `gateway/outbound_hosts.json` and `.serve.lock`.
+`switch.json`, `retired.json` and `.serve.lock`.
 The lock is 0600 because any process that can open it can hold it.
 Before a first publish, the catalog holds empty views typed from dbt contracts.
 No stub files are written. Each redeploy refreshes those views on disk.
 Restart anfra to use the refreshed catalog in its pooled connections.
 A leftover `.unpublished/` on an old volume is inert.
-The gateway directory is 0755 and worker-owned, so a step cannot replace the list.
-The optional warehouse_gateway reads only this subdirectory.
-Anfra mounts the volume read-only. On DuckDB the marts are tables of a DuckLake
+Anfra mounts the volume read-only. The marts are tables of a DuckLake
 on the build volume, and publish seals a copy of each file under
 `MARTS_URI/<run>/<mart>/<n>.parquet`, beside the catalog's copy
 (`.lake.ducklake`) and the validated record (`.publication.json`). No step
@@ -285,7 +273,9 @@ fresh volume, the marts volume holds none of the runs the anfra config volume
 names. That happens when build and marts move to fresh volumes and anfra config
 keeps its old one. Give anfra config a fresh volume too, together with build and
 marts, and run the chain again: it starts from an empty lake. Or mount the marts
-volume that holds the runs. When the marts volume still holds another kept run,
+volume that holds the runs. **On a project that builds in BigQuery, do not
+start with a fresh anfra config volume first:** save the old rows as "A project that
+builds in BigQuery" below says. When the marts volume still holds another kept run,
 only the served one is gone: treat it as an incident and restore the marts
 volume from a backup, since an empty lake would drop rows the kept runs still
 have.
@@ -340,7 +330,7 @@ removed, no source was read, and what is published stays served.
 `lake/` folder), so a large project's marts are most of its disk. Every build
 starts by restoring the catalog from the served generation, so a catalog a step
 damaged costs nothing served; orphaned data files are deleted by that step. The
-dbt build, `lake_maintain` and `lake_prepare` stop with `build.disk_floor` when
+dbt build, `lake_maintain` and `lake_prepare` (`lake_restore` on BigQuery) stop with `build.disk_floor` when
 free space on any disk they write falls under `BUILD_DISK_FLOOR_BYTES`. Each load and
 build first removes what a stopped raw lake copy left (`docs/specs/2026-12-18-raw-lake.md`,
 D7), so a full disk that a copy caused needs nobody.
@@ -369,3 +359,48 @@ was. Only a generation an earlier runner published can hold one: a step cannot
 write a sealed generation. The worker refuses to use it, but anfra waits on it, and that query never
 returns. Publish a new run: new requests go to its catalog at once. Then restart
 anfra to release what is blocked.
+
+## A project that builds in BigQuery
+
+A run starts from the served run's incremental marts, in the dataset
+`marts__<run>`. It refuses rather than build one from nothing, because the rows its
+sources no longer hold would be gone.
+
+| The run says | What happened | What to do |
+|---|---|---|
+| `build.served_mart_missing` on `args.full_refresh`, just after the project moved from `duckdb` | BigQuery has no marts yet | Run the chain with `{"full_refresh": true}` |
+| The same, later | The table or the dataset was deleted, or the server was restored to a run whose dataset is gone | Restore the table or the dataset in BigQuery, which keeps it for seven days by default |
+| `build.served_mart_missing` on `MARTS_URI` | Nothing is served though runs were published: a volume is new or not mounted | Mount or restore the marts volume and `anfra_config`. The datasets of the published runs stay until another run is published |
+| `publish_foreign_marts`, "must hold the configured owner alone" | Somebody was added to the dataset's access list, or the stack got another service account | Make the configured service account the only entry, as OWNER. That changes no row. If another entry could write, look at the rows first: a changed one goes into every later number |
+| `copy.rows_differ` | A mart on the server would not have had as many rows as in BigQuery, also after it was read whole | Look for what else writes to the run's dataset, then run the chain again. Nothing was published |
+| `copy.over_limit` | What changed, and the marts that are copied whole, are over `max_copy_bytes_per_run`. The message names the largest | Raise the setting, or make a large mart `incremental` with `partition_by` on its date |
+
+A run that passed can show a failed `marts_copy` step before one that passed. The copy
+of the changed partitions of a mart gave another number of rows, was dropped, and the
+mart was read whole. Or BigQuery would have read more than the changed partitions
+hold. The second step says which mart and why. One such run needs nothing. If it is
+the same mart every run and its rows differed, look for what writes to the run's dataset.
+If BigQuery would have read more, every mart that would have been copied by partitions was
+read whole. If that happens every run, report it as a fault of the core.
+
+`{"full_refresh": true}` ends the first three. A person decides it: it builds **every**
+incremental model from nothing. A mart with `full_refresh: false` in its config keeps
+its rows, so if its own table is missing, that setting has to go first.
+
+**When a volume is gone for good, or came back from an older backup, save the old rows
+before that run.** The dataset `marts__<run>` of the last published run may hold the only
+copy. It stays while the server serves another run than the one published last, and is
+dropped once another run is published. The refusal names the dataset and the marts.
+**After a restore of the app database, look in BigQuery too:** a run published after the
+backup is not named, and its `marts__` dataset holds newer rows. The core never drops
+one it does not know, so delete it yourself when you are done. Copy the tables
+in BigQuery into a dataset of your own, with a name that does not start with `marts__`.
+The core never touches it. Then run with `{"full_refresh": true}`, and bring the rows
+back with a source that reads your copy.
+
+A new commit is not held to the table it no longer needs. Commit the change first: an
+image built from uncommitted files carries the old commit's id, and is judged as it.
+
+A restored copy of the app database has the installation id of the stack it came
+from. Never let it use the same Google Cloud project: each stack would drop the run
+datasets of the other.

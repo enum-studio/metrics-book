@@ -1,6 +1,7 @@
 """Read the workspace policy and reserve spend before submitting warehouse work."""
 
 import json
+import sys
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -86,17 +87,6 @@ def overall_limit(connection: Connection | None, warehouse: str) -> int | None:
         (warehouse,),
     ).fetchone()
     return int(row[0]) if row is not None else None
-
-
-def refuse_unmetered(connection: Connection | None, warehouse: str, work: str) -> None:
-    if overall_limit(connection, warehouse) is not None:
-        raise WarehouseRefusal(
-            "warehouse_work_unmetered",
-            field="warehouse_resources.overall_daily_limit",
-            value=work,
-            rule="This operation cannot reserve a verified amount of warehouse usage.",
-            suggestion="Use a workload with provider-enforced limits.",
-        )
 
 
 def reserve(connection: Connection, warehouse: str, units: int) -> None:
@@ -208,7 +198,12 @@ class _PipelineMonitor:
     def _observe(self, *, final: bool) -> bool:
         try:
             observation = self.meter.observe(final=final)
-        except Exception:
+        except Exception as error:
+            # The provider's own text may name an account, so only its kind is shown.
+            print(
+                f"mbr: warehouse monitoring failed ({type(error).__name__})",
+                file=sys.stderr,
+            )
             raise self._unavailable() from None
         if (
             type(observation.units) is not int

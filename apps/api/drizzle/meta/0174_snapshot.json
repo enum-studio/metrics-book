@@ -1,6 +1,6 @@
 {
-  "id": "5f0ed0b5-a89a-4f19-9900-0bde06cf410f",
-  "prevId": "8386b118-e354-425c-9ca0-30496a3e8c66",
+  "id": "8386b118-e354-425c-9ca0-30496a3e8c66",
+  "prevId": "15f21a62-af29-4507-b815-0d0f073a3a58",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3271,34 +3271,6 @@
           ],
           "isUnique": true,
           "where": "\"audit_event\".\"action\" = 'open_prefetch'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "audit_event_guest_visit_uidx": {
-          "name": "audit_event_guest_visit_uidx",
-          "columns": [
-            {
-              "expression": "principal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "resource_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "reason",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"audit_event\".\"principal_kind\" = 'anonymous' and \"audit_event\".\"action\" = 'open_app' and \"audit_event\".\"decision\" = 'allow'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -15219,6 +15191,38 @@
         "ask_in_search_use_outcome_check": {
           "name": "ask_in_search_use_outcome_check",
           "value": "\"ask_in_search_use\".\"outcome\" in ('found', 'made', 'none', 'refused', 'cut_off', 'unreadable', 'unavailable')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.installation": {
+      "name": "installation",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "installation_singleton_check": {
+          "name": "installation_singleton_check",
+          "value": "\"installation\".\"singleton\""
         }
       },
       "isRLSEnabled": false

@@ -30,7 +30,7 @@ models:
         data_type: string
         description: Unique ID for the order the case is about. Join to fct_orders_base__orders.
       - name: complaint_created_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the case was opened, in UTC.
       - name: complaint_created_date
         data_type: date
@@ -67,8 +67,8 @@ models:
                   - chat
                   - phone
       - name: complaint_first_responded_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the shop first replied to the customer, in UTC. Null means nobody has answered yet.
       - name: complaint_resolved_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the case was resolved, in UTC. Null means the case is still open.

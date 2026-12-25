@@ -2,7 +2,6 @@ from pathlib import Path
 
 import dlt
 import duckdb
-import psycopg
 import pytest
 import yaml
 
@@ -14,32 +13,6 @@ from metrics_book_runner.warehouses.duckdb import (
     DuckdbWarehouse,
     duckdb_memory_limit,
 )
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
-
-
-@pytest.mark.parametrize(
-    "field,hostile,expected",
-    [
-        ("host", "project.invalid", "warehouse.invalid"),
-        ("port", "6543", 5432),
-        ("connect_timeout", "71", 15),
-        ("client_encoding", "not_a_postgres_encoding", None),
-        ("query", '{"sslmode":"disable"}', {}),
-        ("session_timezone", "Pacific/Kiritimati", None),
-    ],
-)
-def test_postgres_destination_keeps_warehouse_credentials(
-    monkeypatch: pytest.MonkeyPatch, field: str, hostile: str, expected: object
-) -> None:
-    warehouse = PostgresWarehouse(
-        url="postgresql://warehouse:synthetic@warehouse.invalid/warehouse"
-    )
-    monkeypatch.setenv(f"DESTINATION__POSTGRES__CREDENTIALS__{field.upper()}", hostile)
-    destination = warehouse.dlt_destination()
-    config = destination.spec()
-    config.update({"dataset_name": "raw_probe"})
-    credentials = destination.configuration(config).credentials
-    assert getattr(credentials, field) == expected
 
 
 @pytest.mark.parametrize(
@@ -112,25 +85,11 @@ def test_duckdb_writer_loads_one_file_at_a_time_with_configured_threads(
         assert client.execute_sql("select order_id from orders") == [("o1",)]
 
 
-def test_read_destinations_keep_warehouse_credentials(
+def test_the_read_destination_keeps_warehouse_credentials(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("DESTINATION__POSTGRES__CREDENTIALS__CONNECT_TIMEOUT", "71")
-    monkeypatch.setenv("DESTINATION__POSTGRES__CREDENTIALS__CLIENT_ENCODING", "x")
-    monkeypatch.setenv("DESTINATION__POSTGRES__CREDENTIALS__PORT", "6543")
     monkeypatch.setenv("DESTINATION__DUCKDB__CREDENTIALS__READ_ONLY", "false")
     monkeypatch.setenv("DESTINATION__DUCKDB__CREDENTIALS__GLOBAL_CONFIG", "{}")
-    postgres = PostgresWarehouse(
-        url="postgresql://warehouse:synthetic@warehouse.invalid/warehouse"
-    ).dlt_read_destination()
-    config = postgres.spec()
-    config.update({"dataset_name": "raw_probe"})
-    credentials = postgres.configuration(config).credentials
-    assert (
-        credentials.port,
-        credentials.connect_timeout,
-        credentials.client_encoding,
-    ) == (5432, 15, None)
     path = tmp_path / "build.duckdb"
     path.touch()
     duckdb_destination = DuckdbWarehouse(
@@ -144,23 +103,15 @@ def test_read_destinations_keep_warehouse_credentials(
     assert (credentials.read_only, credentials.global_config) == (True, None)
 
 
-@pytest.mark.parametrize("fixture", ["duckdb_warehouse", "postgres_warehouse"])
 def test_project_credentials_cannot_redirect_load(
-    request: pytest.FixtureRequest,
-    fixture: str,
+    duckdb_warehouse: DuckdbWarehouse,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    warehouse = request.getfixturevalue(fixture)
-    assert isinstance(warehouse, (DuckdbWarehouse, PostgresWarehouse))
-    values = (
-        {"HOST": "project.invalid", "CLIENT_ENCODING": "not_a_postgres_encoding"}
-        if isinstance(warehouse, PostgresWarehouse)
-        else {"DATABASE": str(tmp_path / "project.duckdb"), "READ_ONLY": "true"}
-    )
+    warehouse = duckdb_warehouse
     values = {
-        f"DESTINATION__{warehouse.type.upper()}__CREDENTIALS__{key}": value
-        for key, value in values.items()
+        "DESTINATION__DUCKDB__CREDENTIALS__DATABASE": str(tmp_path / "project.duckdb"),
+        "DESTINATION__DUCKDB__CREDENTIALS__READ_ONLY": "true",
     }
     manifest = tmp_path / "secrets.yml"
     manifest.write_text(
@@ -186,8 +137,7 @@ def test_project_credentials_cannot_redirect_load(
             monkeypatch.setenv(name, value)
         else:
             monkeypatch.delenv(name, raising=False)
-    if isinstance(warehouse, DuckdbWarehouse):
-        warehouse.build_path.parent.mkdir()
+    warehouse.build_path.parent.mkdir()
     pipeline = dlt.pipeline(
         pipeline_name="warehouse_credentials",
         destination=warehouse.dlt_destination(),
@@ -195,11 +145,6 @@ def test_project_credentials_cannot_redirect_load(
         pipelines_dir=str(tmp_path / "dlt"),
     )
     pipeline.run([{"order_id": "o1"}], table_name="orders")
-    if isinstance(warehouse, PostgresWarehouse):
-        assert warehouse.url is not None
-        with psycopg.connect(warehouse.url) as connection:
-            rows = connection.execute("select order_id from raw_test.orders").fetchall()
-    else:
-        with duckdb.connect(str(warehouse.build_path), read_only=True) as connection:
-            rows = connection.execute("select order_id from raw_test.orders").fetchall()
+    with duckdb.connect(str(warehouse.build_path), read_only=True) as connection:
+        rows = connection.execute("select order_id from raw_test.orders").fetchall()
     assert rows == [("o1",)]

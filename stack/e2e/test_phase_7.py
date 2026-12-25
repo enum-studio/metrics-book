@@ -14,7 +14,6 @@ import yaml
 from e2e_support import (
     CORE_ROOT,
     E2eStack,
-    check_clean_copy,
     commit_project,
     e2e_name,
     group_key,
@@ -34,23 +33,6 @@ MONITORING_TESTS = (
 )
 for name in MONITORING_TESTS:
     globals()[name] = getattr(monitoring, name)
-# These declarations keep wiring proofs on DuckDB and warehouse operations on both.
-TEST_WAREHOUSES = {
-    "test_measured_budget_failure_reaches_cli_and_native_receiver": ("duckdb",),
-    "test_http_healthy_exporter_without_selected_samples_fails": ("duckdb",),
-    "test_native_profile_scrapes_real_key_and_public_health": ("duckdb",),
-    "test_native_missing_scrape_deadline_and_restart_alerts": ("duckdb",),
-    "test_existing_named_volumes_are_repaired_before_rendering": ("duckdb",),
-    "test_ops_leaves_preserve_causes_and_refuse_viewers": ("duckdb", "postgres"),
-    # The backup reads only metrics_book as backup_reader, so a postgres stack
-    # adds nothing: backup_security_test proves the warehouse is refused.
-    "test_encrypted_backups_restore_exact_counts_and_schedule_selects_latest": (
-        "duckdb",
-    ),
-    "test_thirty_day_sql_and_backup_retention_use_real_artifacts": ("duckdb",),
-    "test_removed_template_prunes_only_proven_unused_objects": ("duckdb", "postgres"),
-}
-
 RECEIVER = """
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -71,16 +53,6 @@ class Receiver(BaseHTTPRequestHandler):
         return
 HTTPServer(('0.0.0.0', 8765), Receiver).serve_forever()
 """
-# The project checks whose result depends on the warehouse: its type, its SQL
-# dialect or its drops file.
-WAREHOUSE_CHECKS = (
-    "project_files",
-    "cerbos_compile",
-    "anfra_validate",
-    "dbt_dialect",
-    "sqlfluff_lint",
-    "sync_definitions",
-)
 RELATIONS = (
     "select table_schema, table_name from information_schema.tables "
     "where table_schema in ('raw_sample_ecommerce', 'staging', 'intermediate')"
@@ -604,21 +576,14 @@ def prune_template(stack: E2eStack) -> None:
     drops = stack.root / "warehouse_drops.yml"
     assert drops.is_file()
     commit_project(stack.root)
-    # The template-removal lifecycle case runs the full check on DuckDB; on
-    # Postgres only the checks that read the warehouse type or its dialect.
-    if stack.warehouse == "postgres":
-        only = [arg for name in WAREHOUSE_CHECKS for arg in ("--only", name)]
-        checked = check_clean_copy(stack.root, "--all", *only)
-        assert checked["ok"], checked
-        assert set(WAREHOUSE_CHECKS) <= {c["name"] for c in checked["checks"]}
     assert {tuple(row) for row in stack.warehouse_sql(RELATIONS)} == before | {
         ("staging", "operator_retained")
     }
     # prune_security_test.test_chain_waits_then_drops_only_listed_objects proves
-    # failed builds preserve the pending objects on both warehouses.
+    # failed builds preserve the pending objects.
     stack.refresh()
     # prune_security_test.test_prune_refuses_without_evidence covers the
-    # catalog-failure guard on both warehouses without a second template build.
+    # catalog-failure guard without a second template build.
     # A person starts this one through the API, with their one-hour grant.
     stack.approve_write()
     code, started = stack.cli("refresh", "--wait", "1500")
@@ -639,7 +604,7 @@ def prune_template(stack: E2eStack) -> None:
     assert remaining == [["staging", "operator_retained"]]
     assert stack.warehouse_sql("select * from operator.retained") == [[73]]
     assert stack.warehouse_sql("select * from operator.untagged_view") == [[73]]
-    # On duckdb the marts live in the lake, not in the build file the warehouse
+    # The marts live in the lake, not in the build file the warehouse
     # session opens: the build file keeps the layers and the operator's schema.
     kept = {"staging", "intermediate", "operator"}
     assert {
@@ -647,7 +612,7 @@ def prune_template(stack: E2eStack) -> None:
         for row in stack.warehouse_sql(
             "select schema_name from information_schema.schemata"
         )
-    } >= (kept | {"marts"} if stack.warehouse == "postgres" else kept)
+    } >= kept
     rolled = stack.run_job("rollback")
     assert (rolled.status, rolled.error) == ("passed", None)
     (step,) = [s for s in stack.steps(rolled.id) if s["kind"] == "rollback"]
@@ -659,18 +624,6 @@ def prune_template(stack: E2eStack) -> None:
     assert restored_counts == retained_counts
     assert restored_counts != empty_counts
     assert stack.jobs_python(PARQUET_SUMS) == retained_rows
-    if stack.warehouse == "postgres":
-        # anfra reads the views, not served_run: they must read the first run.
-        schema = f"marts__{retained_run.replace('-', '')[:12]}"
-        definitions = stack.sql(
-            "warehouse",
-            "warehouse",
-            "select definition from pg_views where schemaname = 'marts'",
-        )
-        assert definitions
-        assert [row for row in definitions if schema not in row["definition"]] == []
-        removed_schema = f"marts__{passed_run.replace('-', '')[:12]}"
-        assert all(removed_schema not in row["definition"] for row in definitions)
     backup = stack.run_job("backup")
     assert (backup.status, backup.error) == ("passed", None)
     check = """\
@@ -687,8 +640,7 @@ assert all((p.stat().st_uid, p.stat().st_mode & 0o777) == (1001, 0o600)
            for p in root.iterdir())
 """
     stack.compose("exec", "-T", "--user", "1001:1000", "jobs", "python", "-c", check)
-    if stack.warehouse == "duckdb":
-        shared = """\
+    shared = """\
 import os, yaml
 from pathlib import Path
 config = Path.from_uri(os.environ['ANFRA_CONFIG_URI'])
@@ -738,14 +690,14 @@ if step:
 else:
     os.close(os.open(lake, os.O_RDWR))
 """
-        # Publish copies the Parquet as the worker's, 0640, into folders only the
-        # worker writes: a step can no longer write, create or link there.
-        for uid in ("1000", "1001"):
-            stack.compose(
-                "exec", "-T", "--user", f"{uid}:1000", "jobs", "python", "-c", shared
-            )
-        # Parquet is shared; what anfra trusts is the worker's alone.
-        protected = """\
+    # Publish copies the Parquet as the worker's, 0640, into folders only the
+    # worker writes: a step can no longer write, create or link there.
+    for uid in ("1000", "1001"):
+        stack.compose(
+            "exec", "-T", "--user", f"{uid}:1000", "jobs", "python", "-c", shared
+        )
+    # Parquet is shared; what anfra trusts is the worker's alone.
+    protected = """\
 import os
 from pathlib import Path
 root = Path('/data/anfra_config')
@@ -761,6 +713,6 @@ for path in targets:
         continue
     raise AssertionError(f"a step can write {path}")
 """
-        stack.compose(
-            "exec", "-T", "--user", "1000:1000", "jobs", "python", "-c", protected
-        )
+    stack.compose(
+        "exec", "-T", "--user", "1000:1000", "jobs", "python", "-c", protected
+    )

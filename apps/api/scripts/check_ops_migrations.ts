@@ -254,27 +254,28 @@ const tags = [
   "0155_action_limits",
   "0156_grant_ends",
   "0157_ask_limits",
-  "0158_action_sends",
-  "0159_action_release",
-  "0160_assigned_numbers",
-  "0161_action_totals",
-  "0162_action_units",
-  "0163_action_sent",
-  "0164_app_work",
-  "0165_paused",
-  "0166_utc_zone",
-  "0167_sensitive_permissions",
-  "0168_action_send_row",
-  "0169_action_send_not_in_data",
-  "0170_action_send_steps",
-  "0171_action_send_waits",
-  "0172_app_visit",
-  "0173_action_send_continue",
-  "0174_guest_visit",
-  "0175_guest_sends",
-  "0176_list_fields",
-  "0177_assistant_choice",
-  "0178_assistant_request",
+  "0158_installation",
+  "0159_action_sends",
+  "0160_action_release",
+  "0161_assigned_numbers",
+  "0162_action_totals",
+  "0163_action_units",
+  "0164_action_sent",
+  "0165_app_work",
+  "0166_paused",
+  "0167_utc_zone",
+  "0168_sensitive_permissions",
+  "0169_action_send_row",
+  "0170_action_send_not_in_data",
+  "0171_action_send_steps",
+  "0172_action_send_waits",
+  "0173_app_visit",
+  "0174_action_send_continue",
+  "0175_guest_visit",
+  "0176_guest_sends",
+  "0177_list_fields",
+  "0178_assistant_choice",
+  "0179_assistant_request",
 ];
 // Numbers another branch holds, so a later one keeps its own until that branch
 // is merged. Take a number out when its migration arrives: the check of each
@@ -534,7 +535,7 @@ try {
     table: string;
     privilege: string;
   }>(
-    `select role, tables as table, privilege from unnest(array['api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader','backup_reader']) role
+    `select role, tables as table, privilege from unnest(array['api_rw','jobs_rw','audit_writer','backup_reader']) role
      cross join unnest(array['query_execution']) tables
      cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privilege
      where has_table_privilege(role, tables, privilege) order by role, tables, privilege`,
@@ -546,7 +547,7 @@ try {
     { role: "jobs_rw", table: "query_execution", privilege: "SELECT" },
   ]);
   const profileRights = await client.query(
-    `select role, privilege from unnest(array['api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader','backup_reader']) role
+    `select role, privilege from unnest(array['api_rw','jobs_rw','audit_writer','backup_reader']) role
      cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privilege
      where has_table_privilege(role, 'public.catalog_model_profile_history', privilege)
      order by role, privilege`,
@@ -636,7 +637,7 @@ try {
     privilege: string;
   }>(
     `select role, relname as table, attname as column, privilege from pg_class join pg_attribute on attrelid = pg_class.oid
-     cross join unnest(array['api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader','backup_reader']) role
+     cross join unnest(array['api_rw','jobs_rw','audit_writer','backup_reader']) role
      cross join unnest(array['INSERT','UPDATE','REFERENCES']) privilege
      where relnamespace = 'public'::regnamespace and relname in ('query_execution','embedding_usage')
        and attnum > 0 and not attisdropped and has_column_privilege(role, pg_class.oid, attnum, privilege)

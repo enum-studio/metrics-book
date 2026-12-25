@@ -194,7 +194,7 @@ def scored_context(
     monkeypatch.setattr(
         context.warehouse,
         "refuse_unreadable_served_generation",
-        lambda: None,
+        lambda context: None,
         raising=False,
     )
     write_document(context.project.root, document())

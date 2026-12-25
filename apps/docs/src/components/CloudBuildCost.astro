@@ -1,0 +1,59 @@
+---
+// The 1 TB case at each query volume: built and asked on one server, built in BigQuery and asked
+// on a server, and both on BigQuery. All figures come from src/lib/costs.ts. Four columns share
+// the width at every size, so none is hidden behind a sideways scroll.
+import { cloudBuilds, queryVolume } from "../lib/costs";
+
+const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const rows = cloudBuilds.map((built, index) => ({
+  questions: built.case.queries_per_day.toLocaleString("en-US"),
+  cells: [queryVolume[index].cheapest_vm_usd, built.monthly_usd, built.all_on_bigquery_usd],
+}));
+---
+
+<table class="cloud-build">
+  <thead>
+    <tr>
+      <th>Questions a day</th>
+      <th>All on your server</th>
+      <th>BigQuery builds, server answers</th>
+      <th>All in BigQuery</th>
+    </tr>
+  </thead>
+  <tbody>
+    {
+      rows.map((row) => (
+        <tr>
+          <td>{row.questions}</td>
+          {row.cells.map((cell) => (
+            <td>{usd(cell)}</td>
+          ))}
+        </tr>
+      ))
+    }
+  </tbody>
+</table>
+
+<style>
+  table.cloud-build.cloud-build {
+    display: table;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    overflow: hidden;
+    width: 100%;
+  }
+  .cloud-build.cloud-build th,
+  .cloud-build.cloud-build td {
+    min-width: 0;
+    white-space: normal;
+    vertical-align: bottom;
+    overflow-wrap: break-word;
+  }
+  @media (max-width: 49.99rem) {
+    .cloud-build.cloud-build th,
+    .cloud-build.cloud-build td {
+      padding-inline: var(--space-2);
+    }
+  }
+</style>

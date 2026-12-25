@@ -18,7 +18,7 @@ import duckdb
 from testkit import ducklake
 
 from metrics_book_runner.context import StepFailed
-from metrics_book_runner.warehouses import lake
+from metrics_book_runner.warehouses import lake, raw_copies
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 ORDERS = "select 'o1' as order_id, cast({net_sales} as decimal(18, 4)) as net_sales"
@@ -35,20 +35,23 @@ class Step:
         self.steps: list[str] = []
         self.last_copy = last_copy
         self.last_try = last_try or last_copy
+        self.asked_outdated = False
 
     @property
     def connection(self) -> "Step":
-        """The app database, for the one question a build asks it: when the raw
-        lake was last copied and tried. tests/jobs/test_raw_lake_copy_due.py asks
-        a real one."""
+        """The app database, for the two questions a build asks it: when the raw
+        lake was last copied and tried, and whether a cloud warehouse built the
+        served run after copy_raw. tests/jobs/test_raw_lake_copy_due.py and
+        tests/warehouses/test_raw_copy.py ask them in full."""
         return self
 
-    def execute(self, sql: str, parameters: Sequence[object]) -> "Step":
-        assert parameters == ("lake_raw_copy",)
+    def execute(self, sql: str, parameters: object) -> "Step":
+        self.asked_outdated = sql == raw_copies.OUTDATED
+        assert self.asked_outdated or parameters == ("lake_raw_copy",)
         return self
 
-    def fetchone(self) -> tuple[datetime | None, datetime | None]:
-        return (self.last_copy, self.last_try)
+    def fetchone(self) -> tuple[datetime | None, datetime | None] | None:
+        return None if self.asked_outdated else (self.last_copy, self.last_try)
 
     def run_watched_step(
         self,

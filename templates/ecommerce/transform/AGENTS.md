@@ -96,9 +96,9 @@ comes in more than one currency.
   before joining.
 - Filter on the bare column (`order_created_date >= ...`), never a function
   or cast of it, so DuckDB can skip row groups (`performance.md`, Builds).
-- Only what DuckDB and Postgres both run: dbt's cross-database macros for
+- Only what every warehouse type runs: dbt's cross-database macros for
   dates and types, no `try_cast`, no `qualify`, no `select * exclude`.
-  `mb check --e2e` builds the template on both and fails on the rest.
+  `apps/cli/tests/templates/test_portable_sql.py` compiles the template for each.
 - Types come from dlt's column hints, so staging gets numbers as numbers
   and uses a plain `cast` only to change a type.
 - sqlfmt at 88 characters formats it; sqlfluff checks the rest.
@@ -122,14 +122,13 @@ comes in more than one currency.
 From the repository root, always with a selector:
 
 ```bash
-templates/ecommerce/transform/scripts/dev_build.sh --warehouse duckdb "path:models/templates/ecommerce/base_packages/orders_base"
-templates/ecommerce/transform/scripts/dev_build.sh --warehouse postgres "path:models/templates/ecommerce/base_packages/orders_base"
+templates/ecommerce/transform/scripts/dev_build.sh "path:models/templates/ecommerce/base_packages/orders_base"
 uv run sqlfmt --check templates/ecommerce/transform/models
 ```
 
 `dev_build.sh` makes a throwaway project with `mb init`, installs this template
 into it with `mb templates install`, generates sample data at scale 0.1 with a
 fixed end date, builds the selection with its tests and unit tests, and cleans
-up after itself. Run it on both warehouses before calling a model done.
+up after itself. Run it before calling a model done.
 `mb check --all` in `examples/ecommerce/` lints and rule-checks the same files
 there, where they are installed.

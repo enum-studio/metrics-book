@@ -25,7 +25,6 @@ from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.output.result import filesystem
 from metrics_book.project import Project
 from metrics_book.project.connection_operations import has_connection_actions
-from metrics_book.project.warehouse_traits import warehouse_has_sync_reader_role
 from metrics_book.secrets.errors import SecretsError
 from metrics_book.secrets.keys import (
     age_keygen,
@@ -51,9 +50,8 @@ make_value: Callable[[int], str] = token_hex
 
 # The live server takes --postgres-host; compose names the sandbox restore_sandbox.
 type Server = Literal["postgres", "restore_sandbox"]
-# dsn: postgres_exporter's form, with its TLS choice spelled out; password: the
-# password alone, as libpq reads PGPASSWORD.
-type Form = Literal["url", "dsn", "password"]
+# dsn: postgres_exporter's form, with its TLS choice spelled out.
+type Form = Literal["url", "dsn"]
 
 
 @dataclass(frozen=True)
@@ -86,21 +84,6 @@ ROLE_URLS = (
     row("api", "MIGRATOR_DATABASE_URL", "migrator", "metrics_book"),
     row("api", "AUDIT_DATABASE_URL", "audit_writer", "metrics_book"),
     row("jobs", "DATABASE_URL", "jobs_rw", "metrics_book"),
-    row("jobs", "WAREHOUSE_DATABASE_URL", "warehouse", "warehouse"),
-    row("jobs", "WAREHOUSE_PUBLISHER_DATABASE_URL", "warehouse_publisher", "warehouse"),
-    row("jobs", "WAREHOUSE_READER_DATABASE_URL", "warehouse_reader", "warehouse"),
-    row(
-        "jobs",
-        "WAREHOUSE_DIAGNOSTICS_DATABASE_URL",
-        "warehouse_diagnostics",
-        "warehouse",
-    ),
-    row(
-        "jobs",
-        "BENCHMARK_WAREHOUSE_DATABASE_URL",
-        "benchmark_owner",
-        "warehouse_benchmark",
-    ),
     row("jobs", "BACKUP_DATABASE_URL", "backup_reader", "metrics_book"),
     # The sandbox's superuser: compose passes its password as POSTGRES_PASSWORD.
     RoleUrl(
@@ -119,8 +102,6 @@ ROLE_URLS = (
         "restore_sandbox",
         "restore_sandbox",
     ),
-    row("serve_init", "WAREHOUSE_READER_DATABASE_URL", "warehouse_reader", "warehouse"),
-    row("anfra", "PGPASSWORD", "warehouse_reader", "warehouse", form="password"),
     row(
         "postgres_exporter",
         "DATA_SOURCE_NAME",
@@ -134,20 +115,12 @@ DELIVERY_ROLE_URLS = (
     row(
         "jobs", "SYNC_RESULT_WRITER_DATABASE_URL", "sync_result_writer", "metrics_book"
     ),
-    row(
-        "jobs",
-        "WAREHOUSE_EXPORT_READER_DATABASE_URL",
-        "warehouse_export_reader",
-        "warehouse",
-    ),
 )
 
 
 def delivery_logins(project: Project) -> tuple[RoleUrl, ...]:
     if project.syncs:
-        return DELIVERY_ROLE_URLS[
-            : 3 if warehouse_has_sync_reader_role(project.stack.warehouse.type) else 2
-        ]
+        return DELIVERY_ROLE_URLS
     if has_connection_actions(project.root) or any(
         project.stack.notifications.get(channel) is True
         for channel in ("email", "slack")
@@ -215,8 +188,6 @@ def stopped(error: SecretsError | RefusalError, changed: Sequence[str]) -> Refus
 
 
 def role_url(entry: RoleUrl, password_value: str, host: str) -> str:
-    if entry.form == "password":
-        return password_value
     dsn = entry.form == "dsn"
     scheme, query = ("postgresql", "?sslmode=disable") if dsn else ("postgres", "")
     password = quote(password_value, safe="")
@@ -450,9 +421,7 @@ def provision(
         added["DATABASE_ALLOWED_HOSTS"] = live_host.strip("[]")
     mapped: dict[str, dict[str, str]] = {}
     if selected_delivery:
-        delivery_mode = ("consumer", "sync", "sync_postgres")[
-            len(selected_delivery) - 1
-        ]
+        delivery_mode = ("consumer", "sync")[len(selected_delivery) - 1]
         if present.get("MB_DELIVERY_ROLES") == delivery_mode:
             kept.append("MB_DELIVERY_ROLES")
         else:

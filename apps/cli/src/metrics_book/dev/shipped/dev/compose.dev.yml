@@ -89,11 +89,6 @@ services:
       KIT_PREVIEW_SCRIPT_SECONDS: ${KIT_PREVIEW_SCRIPT_SECONDS:-5}
       PUBLIC_BASE_URL: http://localhost:${MB_API_PORT:?mb dev up sets MB_API_PORT}
       DATABASE_URL: postgres://jobs_rw:${JOBS_RW_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book
-      WAREHOUSE_DATABASE_URL: postgres://warehouse:${WAREHOUSE_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse
-      WAREHOUSE_PUBLISHER_DATABASE_URL: postgres://warehouse_publisher:${WAREHOUSE_PUBLISHER_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse
-      WAREHOUSE_READER_DATABASE_URL: postgres://warehouse_reader:${WAREHOUSE_READER_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse
-      WAREHOUSE_DIAGNOSTICS_DATABASE_URL: postgres://warehouse_diagnostics:${WAREHOUSE_DIAGNOSTICS_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse
-      BENCHMARK_WAREHOUSE_DATABASE_URL: postgres://benchmark_owner:${BENCHMARK_OWNER_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse_benchmark
       BACKUP_DATABASE_URL: postgres://backup_reader:${BACKUP_READER_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?mb dev up writes the recipient}
       SOURCES__SAMPLE_ECOMMERCE__SCALE: "${SOURCES__SAMPLE_ECOMMERCE__SCALE:-1}"
@@ -116,26 +111,21 @@ services:
       RESTORE_DATABASE_URL: postgres://restore_owner:${RESTORE_OWNER_PASSWORD:?mb dev up writes the passwords}@restore_sandbox:5432/restore_sandbox
       BACKUP_AGE_IDENTITY: ${BACKUP_AGE_IDENTITY:?mb dev up writes a throwaway identity}
 
-  # The reader's login alone: serve_init writes anfra's data-source file, which
-  # names the reader. It needs neither the warehouse owner's login nor the
-  # developer's keys, which only api and jobs read.
+  # No login and none of the developer's keys, which only api and jobs read.
   serve_init:
     ulimits:
       core: 1
     volumes: [*no_age_key]
     environment:
       <<: *secrets_from_the_environment
-      WAREHOUSE_READER_DATABASE_URL: postgres://warehouse_reader:${WAREHOUSE_READER_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse
 
-  # The reader's password alone, which anfra logs in to a postgres warehouse
-  # with; never the owner's, and none of the developer's keys.
+  # No login either, and none of the developer's keys.
   anfra:
     ulimits:
       core: 1
     volumes: [*no_age_key]
     environment:
       <<: *secrets_from_the_environment
-      PGPASSWORD: ${WAREHOUSE_READER_PASSWORD:?mb dev up writes the passwords}
 
   postgres_exporter:
     ulimits:
@@ -170,10 +160,6 @@ networks:
     ipam:
       config:
         - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.64/28
-  warehouse:
-    ipam:
-      config:
-        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.80/28
   monitoring:
     ipam:
       config:
@@ -194,11 +180,3 @@ networks:
     ipam:
       config:
         - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.160/28
-  warehouse_gateway:
-    ipam:
-      config:
-        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.176/28
-  warehouse_relay:
-    ipam:
-      config:
-        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.192/28

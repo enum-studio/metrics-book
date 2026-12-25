@@ -28,7 +28,7 @@ register(
     Check(
         "anfra_validate",
         "semantic",
-        words("{python} -m metrics_book.anfra_check --dialect {sql_dialect} {files}"),
+        words("{python} -m metrics_book.anfra_check {files}"),
         is_anfra_input,
         needs_docker=True,
     )

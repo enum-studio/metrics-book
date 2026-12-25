@@ -121,8 +121,8 @@ def test_dlt_destinations_carry_no_metrics_book_status() -> None:
         assert "dlt destination" in text(card)
     words = text(section(html, "destinations"))
     assert "Where dlt writes" in words
-    # Four are also Metrics Book warehouses; the group says so and links there.
-    assert "are also the warehouses Metrics Book runs on" in words
+    # Three are also Metrics Book warehouses; the group says so and links there.
+    assert "are also the warehouses above" in words
     assert 'href="#warehouses"' in section(html, "destinations")
     for name in WAREHOUSES.values():
         assert name in words.split("are also the")[0], name
@@ -142,12 +142,12 @@ def test_dlt_destinations_carry_no_metrics_book_status() -> None:
 def test_warehouses_keep_their_real_status() -> None:
     html = page_html()
     decisions = (ROOT / "docs/decisions/warehouses.md").read_text()
-    expected = {"duckdb": "Supported", "postgres": "Supported"}
+    expected = {"duckdb": "Supported"}
     for name in ("bigquery", "snowflake"):
         recorded = f"## Real account run: {name}" in decisions
-        expected[name] = "Supported" if recorded else "Early access"
+        expected[name] = "Supported" if recorded else "Planned"
     rendered = cards(html, "warehouses")
-    assert len(rendered) == len(WAREHOUSES) == 4
+    assert len(rendered) == len(WAREHOUSES) == 3
     by_name = {name: kind for kind, name in WAREHOUSES.items()}
     for card in rendered:
         name = re.search(r'class="name"[^>]*>(.*?)<span', card, re.S)

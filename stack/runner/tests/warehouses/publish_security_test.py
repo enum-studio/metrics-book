@@ -1,4 +1,4 @@
-"""A run id is the run table's uuid on both warehouses, so publish and rollback
+"""A run id is the run table's uuid, so publish and rollback
 never point the served marts at current, a staged link or a parent folder."""
 
 import json
@@ -7,21 +7,16 @@ import uuid
 from pathlib import Path
 
 import duckdb
-import psycopg
 import pytest
-from testkit.postgres import Database
 from warehouses.lake_support import ORDERS, built_lake, generation_files, orders
 from warehouses_support import (
     PUBLISH_MANIFEST,
     served_path,
     write_duckdb_run,
-    write_postgres_run,
 )
 
-from metrics_book.project import Project
 from metrics_book_runner.warehouses import WarehouseError, WarehouseRefusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
 NOT_RUN_IDS = ("current", "../x", ".current-x")
 
@@ -85,34 +80,26 @@ def test_duckdb_legacy_links_are_ignored_before_first_publish(
         assert c.execute("select net_sales from marts.fct_orders").fetchone() == (11,)
 
 
-@pytest.mark.parametrize("fixture", ["duckdb_warehouse", "postgres_warehouse"])
 def test_publish_mismatch_names_the_missing_mart(
-    request: pytest.FixtureRequest, fixture: str
+    duckdb_warehouse: DuckdbWarehouse,
 ) -> None:
     import copy
 
-    warehouse = request.getfixturevalue(fixture)
+    warehouse = duckdb_warehouse
     run_id = str(uuid.uuid4())
-    if isinstance(warehouse, DuckdbWarehouse):
-        write_duckdb_run(warehouse, run_id, 7)
-    else:
-        write_postgres_run(warehouse.url, run_id, 7)
+    write_duckdb_run(warehouse, run_id, 7)
     manifest = copy.deepcopy(PUBLISH_MANIFEST)
     manifest["nodes"]["model.acme.fct_orders"]["alias"] = "missing_mart"
-    if isinstance(warehouse, DuckdbWarehouse):
-        # The lake has no such table: refused while validating the catalog.
-        with pytest.raises(WarehouseRefusal) as caught:
-            warehouse.publish(run_id, export_models=(), manifest=manifest)
-        assert (caught.value.code, caught.value.field, caught.value.value) == (
-            "partial_build_mart_unserved",
-            "args.select",
-            ["missing_mart"],
-        )
-        assert warehouse.current_run() is None
-        assert not (warehouse.marts / run_id).exists()
-        return
-    with pytest.raises(WarehouseError, match=r"publish_marts_mismatch.*missing_mart"):
+    # The lake has no such table: refused while validating the catalog.
+    with pytest.raises(WarehouseRefusal) as caught:
         warehouse.publish(run_id, export_models=(), manifest=manifest)
+    assert (caught.value.code, caught.value.field, caught.value.value) == (
+        "partial_build_mart_unserved",
+        "args.select",
+        ["missing_mart"],
+    )
+    assert warehouse.current_run() is None
+    assert not (warehouse.marts / run_id).exists()
 
 
 def test_duckdb_startup_ignores_corrupt_mart_names_after_catalog_loss(
@@ -225,45 +212,6 @@ def test_duckdb_explicit_empty_publish_and_rollback_guard(
     assert warehouse.current_run() == first
 
 
-def test_postgres_explicit_empty_publish_and_rollback_guard(
-    postgres_warehouse: PostgresWarehouse,
-) -> None:
-    warehouse = postgres_warehouse
-    first, empty, last = (str(uuid.uuid4()) for _ in range(3))
-    write_postgres_run(warehouse.url, first, net_sales=1)
-    warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
-    with pytest.raises(WarehouseError):
-        warehouse.publish(
-            first, export_models=(), empty=True, manifest=PUBLISH_MANIFEST
-        )
-    with pytest.raises(WarehouseError):
-        warehouse.publish(empty, export_models=(), manifest=PUBLISH_MANIFEST)
-    warehouse.publish(empty, export_models=(), empty=True, manifest=PUBLISH_MANIFEST)
-    with psycopg.connect(warehouse.url) as connection:
-        assert (
-            connection.execute(
-                "select table_name from information_schema.views "
-                "where table_schema = 'marts'"
-            ).fetchall()
-            == []
-        )
-        assert connection.execute(
-            "select run_id::text from serving.served_run "
-            "order by published_at desc limit 1"
-        ).fetchone() == (empty,)
-    write_postgres_run(warehouse.url, last, net_sales=2)
-    warehouse.publish(last, export_models=(), manifest=PUBLISH_MANIFEST)
-    assert warehouse.rollback() == first
-    with psycopg.connect(warehouse.url) as connection:
-        assert connection.execute(
-            "select run_id::text from serving.served_run "
-            "order by published_at desc limit 1"
-        ).fetchone() == (first,)
-        assert connection.execute(
-            "select net_sales from marts.fct_orders"
-        ).fetchone() == (1,)
-
-
 @pytest.mark.parametrize("run_id", NOT_RUN_IDS)
 def test_duckdb_publishes_only_a_run_id(
     duckdb_warehouse: DuckdbWarehouse, run_id: str
@@ -299,78 +247,33 @@ def test_duckdb_rolls_back_only_to_a_run_id(duckdb_warehouse: DuckdbWarehouse) -
     assert duckdb_warehouse.current_run() == served
 
 
-@pytest.mark.parametrize("run_id", NOT_RUN_IDS)
-def test_postgres_publishes_only_a_run_id(
-    postgres_warehouse: PostgresWarehouse, run_id: str
-) -> None:
-    served = str(uuid.uuid4())
-    write_postgres_run(postgres_warehouse.url, served, net_sales=1)
-    postgres_warehouse.publish(served, export_models=(), manifest=PUBLISH_MANIFEST)
-
-    with pytest.raises(WarehouseError, match="not a run id"):
-        postgres_warehouse.publish(run_id, export_models=(), manifest=PUBLISH_MANIFEST)
-    with psycopg.connect(postgres_warehouse.url) as connection:
-        runs = connection.execute("select run_id::text from serving.served_run")
-        assert runs.fetchall() == [(served,)]
-
-
-@pytest.mark.parametrize("fixture", ["duckdb_warehouse", "postgres_warehouse"])
 def test_empty_runs_remain_missing_and_never_replace_last_nonempty_history(
-    request: pytest.FixtureRequest, fixture: str, tmp_path: Path
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:
     import duckdb
-    from psycopg.sql import SQL, Identifier
     from warehouses_support import orders_manifest
 
-    from metrics_book_runner.warehouses.postgres import run_schema
-
-    warehouse = request.getfixturevalue(fixture)
+    warehouse = duckdb_warehouse
     first, *empties, last = [str(uuid.uuid4()) for _ in range(5)]
-    if isinstance(warehouse, DuckdbWarehouse):
-        write_duckdb_run(warehouse, first, net_sales=1)
-    else:
-        write_postgres_run(warehouse.url, first, net_sales=1)
+    write_duckdb_run(warehouse, first, net_sales=1)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     manifest = orders_manifest(tmp_path / "manifest.json")
     for run in empties:
         warehouse.publish(run, export_models=(), empty=True, manifest=PUBLISH_MANIFEST)
         warehouse.prepare_serving(manifest, tmp_path / "anfra")
-        if isinstance(warehouse, DuckdbWarehouse):
-            assert generation_files(warehouse, first, "fct_orders")
-            assert not list((warehouse.marts / run).rglob("*.parquet"))
-            with (
-                duckdb.connect(str(served_path(warehouse)), read_only=True) as c,
-                pytest.raises(duckdb.CatalogException),
-            ):
-                c.execute("select * from marts.fct_orders")
-        else:
-            with psycopg.connect(warehouse.url) as c:
-                # The run's mart and its publication marker, nothing dropped.
-                assert c.execute(
-                    "select table_name from information_schema.tables "
-                    "where table_schema = %s order by table_name",
-                    (run_schema(first),),
-                ).fetchall() == [("_metrics_book_publication",), ("fct_orders",)]
-                with pytest.raises(psycopg.errors.UndefinedTable):
-                    c.execute("select * from marts.fct_orders")
-    # A stray file or relation must not override the warehouse's empty marker.
-    if isinstance(warehouse, DuckdbWarehouse):
-        (shutil_source,) = generation_files(warehouse, first, "fct_orders")
-        stray = warehouse.marts / empties[-1] / "fct_orders"
-        stray.mkdir(exist_ok=True)
-        (stray / "0.parquet").write_bytes(shutil_source.read_bytes())
-        write_duckdb_run(warehouse, last, net_sales=2)
-    else:
-        with psycopg.connect(warehouse.url) as c:
-            c.execute(
-                SQL("create schema {}").format(Identifier(run_schema(empties[-1])))
-            )
-            c.execute(
-                SQL("create table {}.fct_orders(id integer)").format(
-                    Identifier(run_schema(empties[-1]))
-                )
-            )
-        write_postgres_run(warehouse.url, last, net_sales=2)
+        assert generation_files(warehouse, first, "fct_orders")
+        assert not list((warehouse.marts / run).rglob("*.parquet"))
+        with (
+            duckdb.connect(str(served_path(warehouse)), read_only=True) as c,
+            pytest.raises(duckdb.CatalogException),
+        ):
+            c.execute("select * from marts.fct_orders")
+    # A stray file must not override the warehouse's empty marker.
+    (shutil_source,) = generation_files(warehouse, first, "fct_orders")
+    stray = warehouse.marts / empties[-1] / "fct_orders"
+    stray.mkdir(exist_ok=True)
+    (stray / "0.parquet").write_bytes(shutil_source.read_bytes())
+    write_duckdb_run(warehouse, last, net_sales=2)
     warehouse.publish(last, export_models=(), manifest=PUBLISH_MANIFEST)
     with pytest.raises(
         WarehouseError, match=r"rollback_no_nonempty_run.*build and publish"
@@ -428,26 +331,19 @@ def test_duckdb_empty_publish_and_rollback_replace_file_with_live_reader(
         assert holder.wait(timeout=10) == 0
 
 
-@pytest.mark.parametrize("fixture", ["duckdb_warehouse", "postgres_warehouse"])
 def test_unrequested_empty_publish_has_common_refusal_code(
-    request: pytest.FixtureRequest, fixture: str
+    duckdb_warehouse: DuckdbWarehouse,
 ) -> None:
-    warehouse = request.getfixturevalue(fixture)
-    if isinstance(warehouse, DuckdbWarehouse):
-        # The duckdb warehouse publishes the lake, not a run's folder: with no
-        # build there is no lake, and publish refuses it before serving anything.
-        with pytest.raises(WarehouseRefusal) as caught:
-            warehouse.publish(
-                str(uuid.uuid4()), export_models=(), manifest=PUBLISH_MANIFEST
-            )
-        assert caught.value.code == "publish.lake_refused"
-        assert warehouse.current_run() is None
-        assert not [p for p in warehouse.marts.iterdir() if p.name != ".staging"]
-        return
-    with pytest.raises(WarehouseError, match="publish_no_marts"):
+    warehouse = duckdb_warehouse
+    # The duckdb warehouse publishes the lake, not a run's folder: with no
+    # build there is no lake, and publish refuses it before serving anything.
+    with pytest.raises(WarehouseRefusal) as caught:
         warehouse.publish(
             str(uuid.uuid4()), export_models=(), manifest=PUBLISH_MANIFEST
         )
+    assert caught.value.code == "publish.lake_refused"
+    assert warehouse.current_run() is None
+    assert not [p for p in warehouse.marts.iterdir() if p.name != ".staging"]
 
 
 def test_duckdb_publish_of_an_empty_lake_serves_nothing(
@@ -465,44 +361,6 @@ def test_duckdb_publish_of_an_empty_lake_serves_nothing(
         ["fct_orders"],
     )
     assert duckdb_warehouse.current_run() is None
-
-
-def test_postgres_prune_lock_wait_is_bounded(
-    postgres_warehouse: PostgresWarehouse, database: Database, project: Project
-) -> None:
-
-    from jobs.jobs_support import Runs
-
-    from metrics_book_runner.lock import take_build_lock
-    from metrics_book_runner.warehouses import PrunePlan
-
-    warehouse = postgres_warehouse
-    with psycopg.connect(warehouse.url) as c:
-        c.execute("create schema staging")
-        c.execute("create table staging.locked(id integer)")
-    with (
-        psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as app,
-        psycopg.connect(warehouse.url) as holder,
-        psycopg.connect(warehouse.url) as waiter,
-    ):
-        assert take_build_lock(app, 0)
-        context = Runs(app, project, warehouse).start("prune")
-        assert context.warehouse is warehouse
-        holder.execute("select * from staging.locked")
-        # A statement deadline bounds even a missing lock timeout.
-        waiter.execute("set statement_timeout = '3s'")
-        from metrics_book.project.warehouse_drops import DropEntry
-
-        entry = DropEntry("lock", "review", (), (("staging", "locked"),))
-        plan = PrunePlan(entry, entry.relations, (), (), {}, frozenset())
-        with pytest.raises(WarehouseError, match="prune_apply_dependency") as refused:
-            warehouse.prune_lock(waiter, plan)
-        cause = refused.value.__cause__
-        assert isinstance(cause, psycopg.errors.LockNotAvailable)
-        assert cause.sqlstate == "55P03"
-        holder.rollback()
-    with psycopg.connect(warehouse.url) as c:
-        assert c.execute("select count(*) from staging.locked").fetchone() == (0,)
 
 
 def test_held_duckdb_reader_stays_pinned_through_publish_empty_and_rollback(
@@ -543,21 +401,16 @@ def test_held_duckdb_reader_stays_pinned_through_publish_empty_and_rollback(
         assert reader.execute(query).fetchone() == (7,)
 
 
-@pytest.mark.parametrize("fixture", ["duckdb_warehouse", "postgres_warehouse"])
 def test_rollback_skips_empty_runs_and_explains_when_none_is_available(
-    request: pytest.FixtureRequest,
-    fixture: str,
+    duckdb_warehouse: DuckdbWarehouse,
 ) -> None:
-    warehouse = request.getfixturevalue(fixture)
+    warehouse = duckdb_warehouse
     with pytest.raises(
         WarehouseError, match=r"rollback_no_nonempty_run.*build and publish"
     ):
         warehouse.rollback()
     first, *empties = [str(uuid.uuid4()) for _ in range(4)]
-    if isinstance(warehouse, DuckdbWarehouse):
-        write_duckdb_run(warehouse, first, net_sales=7)
-    else:
-        write_postgres_run(warehouse.url, first, net_sales=7)
+    write_duckdb_run(warehouse, first, net_sales=7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     for run in empties:
         warehouse.publish(run, export_models=(), empty=True, manifest=PUBLISH_MANIFEST)

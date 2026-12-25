@@ -73,7 +73,7 @@ models:
           The warehouse the units arrived in. Values: 'wh_cph' (the online
           warehouse), 'wh_stores' (the stock held in the stores).
       - name: stock_received_timestamp
-        data_type: timestamp
+        data_type: "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
         description: When the delivery arrived, in UTC.
       - name: stock_received_date
         data_type: date

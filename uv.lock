@@ -596,22 +596,6 @@ wheels = [
 ]
 
 [[package]]
-name = "dbt-postgres"
-version = "1.11.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "agate" },
-    { name = "dbt-adapters" },
-    { name = "dbt-common" },
-    { name = "dbt-core" },
-    { name = "psycopg2-binary" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/2f/54/0af71f917d47a03f244aad15510e5df7853676e88c82be5c6afcef5464be/dbt_postgres-1.11.0.tar.gz", hash = "sha256:0a8558e03776231969a9614075eb31eb7daca03bcee1db7bc36f85f027826965", size = 162279, upload-time = "2026-07-16T15:52:36.762Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ba/61/e92738b7bdc6e36de7f2450ded77b221fd2768f85a345e93ff412ac95c7c/dbt_postgres-1.11.0-py3-none-any.whl", hash = "sha256:b88f994dc2f00150579d62f8ff91af715428a3cfe064e067945359ca4509872c", size = 36790, upload-time = "2026-07-16T15:52:35.34Z" },
-]
-
-[[package]]
 name = "dbt-protos"
 version = "1.0.615"
 source = { registry = "https://pypi.org/simple" }
@@ -1008,6 +992,22 @@ pandas = [
     { name = "pandas" },
     { name = "pandas-gbq" },
     { name = "pyarrow" },
+]
+
+[[package]]
+name = "google-cloud-bigquery-storage"
+version = "2.44.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "google-api-core", extra = ["grpc"] },
+    { name = "google-auth" },
+    { name = "grpcio" },
+    { name = "proto-plus" },
+    { name = "protobuf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e8/1d/d7fbd33aead342333947de0242910720a838b79375cad3f43ccc5dc24148/google_cloud_bigquery_storage-2.44.0.tar.gz", hash = "sha256:2ef3b22e4fecd367ad6d0dc5c2167a676e6913b78c932fb5259a211e0a35a42b", size = 314526, upload-time = "2026-12-04T01:26:11.724Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/95/22/078f6b9e084b0360795e9403c32a0c57cfc53223b1ce6346ca4f83b4dd22/google_cloud_bigquery_storage-2.44.0-py3-none-any.whl", hash = "sha256:f67e5dd47650054117b3557e7cb5bc1fdf3aa0cf59cef9d9ba36de952c5b8f16", size = 311049, upload-time = "2026-12-04T01:26:10.11Z" },
 ]
 
 [[package]]
@@ -1609,7 +1609,6 @@ dependencies = [
     { name = "cryptography" },
     { name = "dbt-core" },
     { name = "dbt-duckdb" },
-    { name = "dbt-postgres" },
     { name = "defusedxml" },
     { name = "dlt", extra = ["duckdb"] },
     { name = "duckdb" },
@@ -1650,7 +1649,6 @@ requires-dist = [
     { name = "dbt-bigquery", marker = "extra == 'bigquery'", specifier = "==1.12.3" },
     { name = "dbt-core", specifier = "==1.12.6" },
     { name = "dbt-duckdb", specifier = "==1.11.0" },
-    { name = "dbt-postgres", specifier = "==1.11.0" },
     { name = "dbt-snowflake", marker = "extra == 'snowflake'", specifier = "==1.12.4" },
     { name = "defusedxml", specifier = "==0.7.1" },
     { name = "dlt", extras = ["duckdb"], specifier = "==1.31.0" },
@@ -1683,7 +1681,6 @@ dependencies = [
     { name = "croniter" },
     { name = "dbt-core" },
     { name = "dbt-duckdb" },
-    { name = "dbt-postgres" },
     { name = "dlt", extra = ["duckdb", "postgres"] },
     { name = "duckdb" },
     { name = "h11" },
@@ -1704,7 +1701,9 @@ dependencies = [
 bigquery = [
     { name = "dlt", extra = ["bigquery"] },
     { name = "google-cloud-bigquery" },
+    { name = "google-cloud-bigquery-storage" },
     { name = "metrics-book", extra = ["bigquery"] },
+    { name = "pyarrow" },
 ]
 snowflake = [
     { name = "dlt", extra = ["snowflake"] },
@@ -1718,12 +1717,12 @@ requires-dist = [
     { name = "croniter", specifier = "==6.2.4" },
     { name = "dbt-core", specifier = "==1.12.6" },
     { name = "dbt-duckdb", specifier = "==1.11.0" },
-    { name = "dbt-postgres", specifier = "==1.11.0" },
     { name = "dlt", extras = ["bigquery"], marker = "extra == 'bigquery'", specifier = "==1.31.0" },
     { name = "dlt", extras = ["duckdb", "postgres"], specifier = "==1.31.0" },
     { name = "dlt", extras = ["snowflake"], marker = "extra == 'snowflake'", specifier = "==1.31.0" },
     { name = "duckdb", specifier = "==1.5.6" },
     { name = "google-cloud-bigquery", marker = "extra == 'bigquery'", specifier = "==3.47.2" },
+    { name = "google-cloud-bigquery-storage", marker = "extra == 'bigquery'", specifier = "==2.44.0" },
     { name = "h11", specifier = "==0.16.0" },
     { name = "httpx", specifier = "==0.29.0" },
     { name = "metrics-book", editable = "apps/cli" },
@@ -1733,6 +1732,7 @@ requires-dist = [
     { name = "playwright", specifier = "==1.66.1" },
     { name = "pmtiles", specifier = "==3.8.2" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.10" },
+    { name = "pyarrow", marker = "extra == 'bigquery'", specifier = "==26.0.1" },
     { name = "python-pptx", specifier = "==1.0.2" },
     { name = "regex", specifier = "==2026.12.19" },
     { name = "snowflake-connector-python", marker = "extra == 'snowflake'", specifier = "==4.8.1" },

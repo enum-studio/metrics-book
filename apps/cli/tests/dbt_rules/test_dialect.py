@@ -189,11 +189,10 @@ def test_tokens_and_parse_errors(dialect: str) -> None:
     )
 
 
-@pytest.mark.parametrize("dialect", ["duckdb", "postgres"])
-def test_existing_dialects_are_silent(
-    dialect: str, capsys: pytest.CaptureFixture[str], tmp_path: Path
+def test_a_dialect_with_no_vendor_function_list_is_silent(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    assert main(["--dialect", dialect, str(tmp_path)]) == 0
+    assert main(["--dialect", "duckdb", str(tmp_path)]) == 0
     assert capsys.readouterr().out == ""
 
 

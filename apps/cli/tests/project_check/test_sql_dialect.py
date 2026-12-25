@@ -1,5 +1,5 @@
 """sqlfluff lints in the SQL dialect of the project's warehouse, and in duckdb
-where there is no project: the core's templates run on both and lint as duckdb."""
+where there is no project: the core's templates lint as duckdb."""
 
 from pathlib import Path
 
@@ -10,19 +10,30 @@ import yaml
 from metrics_book.checks.registry import Invocation, checks_for, invocations
 from metrics_book.checks.runner import run_checks, subprocess_runner
 from metrics_book.dbt_profile import PROFILE_NAME
+from metrics_book.project import parse_yaml
 
 # What dbt needs to parse the project: it names the profile the CLI writes.
 DBT_PROJECT = f"name: acme\nconfig-version: 2\nprofile: {PROFILE_NAME}\n"
 MODEL = Path("transform/models/orders.sql")
-# `exclude` is DuckDB's. Postgres reads it as a column alias, and the standard
-# asks for aliases to say `as`.
+SETTINGS = {
+    "duckdb": {},
+    "bigquery": {
+        "project": "sample",
+        "location": "EU",
+        "max_bytes_billed_per_query": 1,
+        "max_chain_runs_per_day": 1440,
+    },
+}
+# `exclude` is DuckDB's; BigQuery says `except`.
 DUCKDB_ONLY_MODEL = "select orders.* exclude (status) from raw.orders as orders\n"
 
 
 def make_project(path: Path, warehouse: str) -> Path:
     testkit.project(path, "acme")
     stack = path / "stack.yml"
-    stack.write_text(stack.read_text().replace("type: duckdb", f"type: {warehouse}"))
+    document = parse_yaml(stack.name, stack.read_text())
+    document["warehouse"] = {"type": warehouse, "settings": SETTINGS[warehouse]}
+    stack.write_text(yaml.safe_dump(document))
     config = path / "transform/dbt_project.yml"
     # Keep mb init's seed settings: they disable the evaluator package's copy of
     # the project's dbt_project_evaluator_exceptions seed.
@@ -44,7 +55,7 @@ def sqlfluff_lint() -> Invocation:
     return planned
 
 
-@pytest.mark.parametrize("warehouse", ["duckdb", "postgres"])
+@pytest.mark.parametrize("warehouse", ["duckdb", "bigquery"])
 def test_the_warehouse_type_is_the_dialect_on_the_command_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, warehouse: str
 ) -> None:
@@ -71,7 +82,7 @@ def test_a_model_is_read_in_the_dialect_of_the_projects_warehouse(
 ) -> None:
     # The same model passes in a duckdb project in
     # test_dbt_decides_which_sql_files_are_macros[False].
-    monkeypatch.chdir(make_project(tmp_path / "postgres", "postgres"))
+    monkeypatch.chdir(make_project(tmp_path / "bigquery", "bigquery"))
 
     (result,) = run_checks([sqlfluff_lint()], subprocess_runner, Path.cwd())
 

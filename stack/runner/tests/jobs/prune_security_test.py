@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import shutil
@@ -19,16 +18,15 @@ from jobs.snapshot_support import Snapshot, capture_snapshot, copy_snapshot, pha
 from psycopg.sql import SQL, Identifier
 from psycopg.types.json import Jsonb
 from testkit.dbt import run_dbt
-from testkit.postgres import Database, container_name
+from testkit.postgres import Database
 
 from metrics_book.project import Project
 from metrics_book_runner import records
 from metrics_book_runner.cli import Outcome, execute
 from metrics_book_runner.lock import take_build_lock
-from metrics_book_runner.warehouses import Warehouse
+from metrics_book_runner.warehouses import PrunedGenerations, Warehouse
 from metrics_book_runner.warehouses import duckdb as duckdb_warehouse
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse, run_schema
 
 
 @pytest.fixture(autouse=True)
@@ -59,13 +57,9 @@ def build_without_prune(project: Project, *, fail: bool = False) -> Outcome:
 
 @contextmanager
 def warehouse_connection(warehouse: Warehouse) -> Iterator[Any]:
-    if isinstance(warehouse, DuckdbWarehouse):
-        with duckdb.connect(str(warehouse.build_path)) as connection:
-            yield connection
-    else:
-        assert isinstance(warehouse, PostgresWarehouse)
-        with psycopg.connect(warehouse.url) as connection:
-            yield connection
+    assert isinstance(warehouse, DuckdbWarehouse)
+    with duckdb.connect(str(warehouse.build_path)) as connection:
+        yield connection
 
 
 def relations(warehouse: Warehouse) -> set[tuple[str, str]]:
@@ -90,14 +84,9 @@ def lake_query(warehouse: DuckdbWarehouse, sql: str) -> list[Any]:
 
 
 def mart_rows(warehouse: Warehouse, table: str) -> list[Any]:
-    """A served mart's rows: from the lake on duckdb, else from the warehouse."""
-    if isinstance(warehouse, DuckdbWarehouse):
-        return lake_query(warehouse, f"select * from lake.{table}")
-    query = psycopg.sql.SQL("select * from {}").format(
-        psycopg.sql.Identifier(*table.split("."))
-    )
-    with warehouse_connection(warehouse) as connection:
-        return connection.execute(query).fetchall()  # type: ignore[no-any-return]
+    """A served mart's rows, from the lake."""
+    assert isinstance(warehouse, DuckdbWarehouse)
+    return lake_query(warehouse, f"select * from lake.{table}")
 
 
 def empty_project(project: Project) -> None:
@@ -212,52 +201,24 @@ def test_chain_waits_then_drops_only_listed_objects(
     assert not any(s.detail.get("outcome") == "applied" for s in steps(waiting.run_id))
     # A failed DuckDB build wrote into the lake and made no generation folder, so
     # there is no run folder to keep for a reader grace and the step has no entry.
-    # Postgres retires the failed build's unserved schema immediately.
-    on_duckdb = isinstance(warehouse, DuckdbWarehouse)
-    if on_duckdb:
-        assert not (warehouse.marts / broken.run_id).exists()
-    assert [
-        s.detail
-        for s in steps(waiting.run_id)
-        if s.name == "prune published generations"
-    ] == (
-        []
-        if on_duckdb
-        else [
-            {
-                "outcome": "retired",
-                "run_ids": [broken.run_id],
-                "leased_run_ids": [],
-                "waiting_run_ids": [],
-                "orphan_schemas": [],
-                "leased_orphan_schemas": [],
-            }
-        ]
+    assert isinstance(warehouse, DuckdbWarehouse)
+    assert not (warehouse.marts / broken.run_id).exists()
+    assert not any(
+        s.name == "prune published generations" for s in steps(waiting.run_id)
     )
-    if not on_duckdb:
-        with warehouse_connection(warehouse) as connection:
-            assert connection.execute(
-                "select to_regnamespace(%s)", (run_schema(broken.run_id),)
-            ).fetchone() == (None,)
 
     model.write_text(
         "{{ config(materialized='table', schema='staging') }} select 1 as id"
     )
-    # Only run schemas rotate; the served marts name stays stable.
-    before = {r for r in relations(warehouse) if not r[0].startswith("marts__")}
-    # On duckdb a mart lives in the lake, not in the build database.
-    if on_duckdb:
-        assert mart_rows(warehouse, "marts.kept") == [(7,)]
-    else:
-        assert ("marts", "kept") in before
+    before = relations(warehouse)
+    # A mart lives in the lake, not in the build database.
+    assert mart_rows(warehouse, "marts.kept") == [(7,)]
     expected_gone = {r for r in before if r[0] == "raw_sample_ecommerce"} | {
         ("staging", "template_orders")
     }
     applied = execute(project, "chain", trigger="manual", arguments={})
     assert applied.status == "passed", applied.error
     assert prune_detail(applied.run_id)["exclusions"] == []
-    if not on_duckdb:
-        assert ("marts", "kept") in relations(warehouse)
     assert before - relations(warehouse) == expected_gone
     assert any(s.detail.get("outcome") == "applied" for s in steps(applied.run_id))
     with warehouse_connection(warehouse) as connection:
@@ -285,18 +246,15 @@ def test_chain_waits_then_drops_only_listed_objects(
         for s in steps(recreated.run_id)
         if s.name == "prune published generations"
     ]
-    if on_duckdb:
-        # The served generation and the one before it are kept; the failed build
-        # made no folder, so no step names it, retires it or waits for it.
-        assert all(
-            d["outcome"] == "retained"
-            and not d["run_ids"]
-            and broken.run_id not in d.get("waiting_run_ids", [])
-            and not d["orphan_schemas"]
-            for d in published
-        )
-    else:
-        assert published == []
+    # The served generation and the one before it are kept; the failed build
+    # made no folder, so no step names it, retires it or waits for it.
+    assert all(
+        d["outcome"] == "retained"
+        and not d["run_ids"]
+        and broken.run_id not in d.get("waiting_run_ids", [])
+        and not d["orphan_schemas"]
+        for d in published
+    )
     assert all(broken.run_id not in d["run_ids"] for d in published)
     assert mart_rows(warehouse, "marts.kept") == [(7,)]
     with warehouse_connection(warehouse) as connection:
@@ -314,29 +272,14 @@ def test_chain_waits_then_drops_only_listed_objects(
         ]
 
 
-def test_orphan_schema_and_reader_grace_are_reported_apart_from_run_ids(
+def test_reader_grace_is_reported_apart_from_run_ids(
     removed_project: tuple[Project, Warehouse],
 ) -> None:
     project, warehouse = removed_project
-    orphan = "marts__" + "0" * 12
-    postgres = isinstance(warehouse, PostgresWarehouse)
-    if postgres:
-        with warehouse_connection(warehouse) as connection:
-            connection.execute(SQL("create schema {}").format(Identifier(orphan)))
-    on_duckdb = isinstance(warehouse, DuckdbWarehouse)
-    if on_duckdb:
-        # A folder no publish served: its st_ctime is now, inside the grace.
-        waiting = warehouse.marts / str(uuid4())
-        waiting.mkdir()
-
-    def present() -> bool:
-        with warehouse_connection(warehouse) as connection:
-            return bool(
-                connection.execute(
-                    "select 1 from pg_namespace where nspname=%s", (orphan,)
-                ).fetchone()
-            )
-
+    assert isinstance(warehouse, DuckdbWarehouse)
+    # A folder no publish served: its st_ctime is now, inside the grace.
+    waiting = warehouse.marts / str(uuid4())
+    waiting.mkdir()
     for dry_run in (True, False):
         outcome = execute(
             project, "prune", trigger="manual", arguments={"dry_run": dry_run}
@@ -347,29 +290,44 @@ def test_orphan_schema_and_reader_grace_are_reported_apart_from_run_ids(
             for s in steps(outcome.run_id)
             if s.name == "prune published generations"
         ]
-        reported = [d["orphan_schemas"] for d in details if d["orphan_schemas"]]
-        assert reported == ([[orphan]] if postgres else [])
-        if postgres:
-            assert {d["outcome"] for d in details} == {
-                "planned" if dry_run else "retired"
-            }
-            assert present() is dry_run
+        assert all(not d["orphan_schemas"] for d in details)
         for detail in details:
-            assert orphan not in detail["run_ids"]
             assert all(str(UUID(run_id)) == run_id for run_id in detail["run_ids"])
-        if on_duckdb:
-            assert [d["waiting_run_ids"] for d in details] == [[waiting.name]]
-            assert all(waiting.name not in d["run_ids"] for d in details)
-            assert [d["outcome"] for d in details] == [
-                "planned" if dry_run else "retained"
-            ]
-            assert waiting.is_dir()
-        else:
-            assert all(d["waiting_run_ids"] == [] for d in details)
-    if not on_duckdb:
-        # Outside a run the direct dry run holds no prune locks, so it can only
-        # look once the orphan schema is gone.
-        assert warehouse.prune_published(dry_run=True).waiting == ()
+        assert [d["waiting_run_ids"] for d in details] == [[waiting.name]]
+        assert all(waiting.name not in d["run_ids"] for d in details)
+        assert [d["outcome"] for d in details] == ["planned" if dry_run else "retained"]
+        assert waiting.is_dir()
+
+
+def test_a_dropped_dataset_is_reported_apart_from_run_ids(
+    removed_project: tuple[Project, Warehouse], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only a build in the cloud has datasets of a run; test_cloud_build.py checks
+    # which ones it drops. This is the job's record of its answer.
+    project, _ = removed_project
+    retired, dropped = str(uuid4()), "marts__" + "0" * 12
+    asked: list[bool] = []
+
+    def prune_published(
+        self: DuckdbWarehouse, *, dry_run: bool = False
+    ) -> PrunedGenerations:
+        asked.append(dry_run)
+        return PrunedGenerations(removed=(retired,), orphans=(dropped,))
+
+    monkeypatch.setattr(DuckdbWarehouse, "prune_published", prune_published)
+    for dry_run in (True, False):
+        outcome = execute(
+            project, "prune", trigger="manual", arguments={"dry_run": dry_run}
+        )
+        assert outcome.status == "passed", outcome.error
+        (detail,) = [
+            s.detail
+            for s in steps(outcome.run_id)
+            if s.name == "prune published generations"
+        ]
+        assert (detail["run_ids"], detail["orphan_schemas"]) == ([retired], [dropped])
+        assert detail["outcome"] == ("planned" if dry_run else "retired")
+    assert asked == [True, False]
 
 
 def test_prune_leaves_the_served_run_and_its_rows(
@@ -425,7 +383,6 @@ def build_full_template_snapshot(
     job_project: Project,
     sample_end_date: str | None,
     database: Database,
-    operator: psycopg.Connection,
 ) -> Snapshot:
     from typer.testing import CliRunner
 
@@ -436,9 +393,7 @@ def build_full_template_snapshot(
     (cache_root / "build").mkdir()
     (cache_root / "marts").mkdir()
     settings = dict(job_project.stack.warehouse.settings)
-    kind = job_project.stack.warehouse.type
-    if kind == "duckdb":
-        settings["path"] = str(cache_root / "build/build.duckdb")
+    settings["path"] = str(cache_root / "build/build.duckdb")
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("MARTS_URI", (cache_root / "marts").as_uri())
         monkeypatch.setenv("BUILD_ARTIFACTS_URI", (cache_root / "artifacts").as_uri())
@@ -494,19 +449,10 @@ def build_full_template_snapshot(
             monkeypatch.setenv("SOURCES__SAMPLE_ECOMMERCE__END_DATE", sample_end_date)
         built = execute(job_project, "chain", trigger="manual", arguments={})
         assert built.status == "passed", built.error
-        template = (
-            container_name()
-            + "_full_"
-            + hashlib.sha256(str(sample_end_date).encode()).hexdigest()[:6]
-            if kind == "postgres"
-            else None
-        )
         return capture_snapshot(
             cache_root,
             database,
-            operator,
             [built.run_id],
-            template,
             include_catalog=True,
         )
 
@@ -516,7 +462,6 @@ def full_template_project(
     job_project: Project,
     sample_end_date: str | None,
     database: Database,
-    snapshot_operator: psycopg.Connection,
     tmp_path_factory: pytest.TempPathFactory,
     full_template_snapshots: dict[tuple[str, str | None], Snapshot],
     monkeypatch: pytest.MonkeyPatch,
@@ -530,7 +475,6 @@ def full_template_project(
             job_project,
             sample_end_date,
             database,
-            snapshot_operator,
         )
     snapshot = full_template_snapshots[key]
     destination = job_project.root.parent
@@ -542,7 +486,7 @@ def full_template_project(
     project = load_project(root)
     marker = snapshot.root / "marts" / snapshot.run_id / ".publication.json"
     original_marker = marker.read_bytes()
-    copy_snapshot(snapshot, project, destination, database, snapshot_operator)
+    copy_snapshot(snapshot, project, destination, database)
     assert marker.read_bytes() == original_marker
     monkeypatch.setenv("PROJECT_ROOT", str(root))
     monkeypatch.setenv("SOURCES__SAMPLE_ECOMMERCE__SCALE", "0.001")
@@ -711,100 +655,6 @@ def test_missing_current_manifest_waits_without_widening_the_list(
     assert not any(
         schema == "raw_sample_ecommerce" for schema, _ in relations(warehouse)
     )
-
-
-@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
-def test_apply_time_refusals_wait_and_retry(
-    removed_project: tuple[Project, Warehouse], server: Database
-) -> None:
-    from warehouses.warehouses_support import warehouse_url
-
-    from metrics_book.project.warehouse_drops import DropEntry, write_drops
-
-    project, warehouse = removed_project
-    failures: list[str] = []
-    drops(project)
-    before = {
-        r
-        for r in relations(warehouse)
-        if r[0] == "raw_sample_ecommerce" or r == ("staging", "template_orders")
-    }
-    with psycopg.connect(warehouse_url(server, "postgres")) as connection:
-        connection.execute(
-            "create function pg_catalog.prune_apply_blocker() returns event_trigger "
-            "language plpgsql as $$ begin "
-            "if TG_TAG='DROP TABLE' and current_query() like "
-            "'DROP TABLE IF EXISTS \"raw_sample_ecommerce\".%' "
-            "and to_regtype('raw_sample_ecommerce.late_type') is null then "
-            "create type raw_sample_ecommerce.late_type as enum ('a'); "
-            "end if; end $$"
-        )
-        connection.execute(
-            "create event trigger prune_apply_blocker on ddl_command_start "
-            "execute function pg_catalog.prune_apply_blocker()"
-        )
-    try:
-        with phase(failures, "late dependency"):
-            result = execute(project, "prune", trigger="manual", arguments={})
-            assert result.status == "passed", result.error
-            assert before <= relations(warehouse)
-            assert any(
-                e["reason"] == "prune_apply_dependency"
-                for step in steps(result.run_id)
-                for e in step.detail.get("exclusions", [])
-            )
-    finally:
-        with psycopg.connect(warehouse_url(server, "postgres")) as connection:
-            connection.execute("drop event trigger prune_apply_blocker")
-            connection.execute("drop function pg_catalog.prune_apply_blocker()")
-    with phase(failures, "late dependency retry"):
-        retried = execute(project, "prune", trigger="manual", arguments={})
-        assert retried.status == "passed", retried.error
-        assert ("raw_sample_ecommerce", "orders") not in relations(warehouse)
-
-    for permission in ("lock", "drop"):
-        write_drops(
-            project.root,
-            (DropEntry(permission, "review", (), (("staging", "not_ours"),)),),
-        )
-        with psycopg.connect(warehouse_url(server, "postgres")) as connection:
-            connection.execute("create table staging.not_ours(id integer)")
-            connection.execute("insert into staging.not_ours values (42)")
-            connection.execute("alter table staging.not_ours owner to warehouse_reader")
-            if permission == "drop":
-                connection.execute("alter schema staging owner to postgres")
-                connection.execute("grant usage on schema staging to warehouse")
-                connection.execute("grant all on staging.not_ours to warehouse")
-        try:
-            with phase(failures, permission):
-                outcome = execute(project, "prune", trigger="manual", arguments={})
-                assert outcome.status == "passed", outcome.error
-                with psycopg.connect(warehouse_url(server, "postgres")) as connection:
-                    assert connection.execute(
-                        "select * from staging.not_ours"
-                    ).fetchall() == [(42,)]
-                assert any(
-                    e["reason"] == "prune_privilege"
-                    for step in steps(outcome.run_id)
-                    for e in step.detail.get("exclusions", [])
-                )
-            with phase(failures, permission + " retry"):
-                with psycopg.connect(warehouse_url(server, "postgres")) as connection:
-                    if connection.execute(
-                        "select to_regclass('staging.not_ours')"
-                    ).fetchone() == (None,):
-                        continue
-                    connection.execute(
-                        "alter table staging.not_ours owner to warehouse"
-                    )
-                outcome = execute(project, "prune", trigger="manual", arguments={})
-                assert outcome.status == "passed", outcome.error
-                assert ("staging", "not_ours") not in relations(warehouse)
-        finally:
-            with psycopg.connect(warehouse_url(server, "postgres")) as connection:
-                connection.execute("drop table if exists staging.not_ours")
-                connection.execute("alter schema staging owner to warehouse")
-    assert not failures, "\n".join(failures)
 
 
 def test_prune_refuses_without_evidence(
@@ -1083,30 +933,17 @@ def test_catalog_blockers_wait_and_clear(
         connection.execute(
             "create view operator.unrelated as select * from OPERATOR.KEEP"
         )
-        if warehouse.type == "duckdb":
-            statements: tuple[str, ...] = (
-                "create view operator.catalog_lookup as select * from "
-                "pragma_table_info('staging.person_lookup')",
-                "create view operator.dynamic_sql as select * from "
-                "pragma_storage_info('staging.person_dynamic')",
-                "create view operator.column_lookup as select * from "
-                "duckdb_columns() where table_name='person_columns'",
-                "create view operator.nested as select unnest((select list(id) "
-                "from staging.person_nested)) x",
-                "create view operator.generated as select * from generate_series(1,3)",
-            )
-        else:
-            statements = (
-                "create view operator.catalog_lookup as select "
-                "to_regclass('staging.person_lookup') r",
-                "create view operator.dynamic_sql as select query_to_xml('select "
-                "* from staging.person_dynamic', true, true, '') x",
-                "create view operator.column_lookup as select "
-                "to_regclass('staging.person_columns') r",
-                "create view operator.nested as select (select max(id) from "
-                "staging.person_nested) x",
-            )
-        for statement in statements:
+        for statement in (
+            "create view operator.catalog_lookup as select * from "
+            "pragma_table_info('staging.person_lookup')",
+            "create view operator.dynamic_sql as select * from "
+            "pragma_storage_info('staging.person_dynamic')",
+            "create view operator.column_lookup as select * from "
+            "duckdb_columns() where table_name='person_columns'",
+            "create view operator.nested as select unnest((select list(id) "
+            "from staging.person_nested)) x",
+            "create view operator.generated as select * from generate_series(1,3)",
+        ):
             connection.execute(statement)
     write_drops(project.root, tuple(entries))
     before = relations(warehouse)
@@ -1127,11 +964,6 @@ def test_catalog_blockers_wait_and_clear(
         "person_columns": ("prune_dependent", "operator.column_lookup"),
         "person_nested": ("prune_dependent", "operator.nested"),
     }
-    if warehouse.type == "postgres":
-        expected["person_key"] = (
-            "prune_dependent",
-            "dependency.constraint person_reference on table staging.child",
-        )
     for name, (reason, target) in expected.items():
         with phase(failures, name):
             assert plans[name]["exclusions"] == [{"reason": reason, "object": target}]
@@ -1142,13 +974,12 @@ def test_catalog_blockers_wait_and_clear(
             )
     with phase(failures, "foreign key"):
         assert ("staging", "person_key") in relations(warehouse)
-        if warehouse.type == "duckdb":
-            assert any(
-                e["reason"] == "prune_apply_dependency"
-                for s in steps(waiting.run_id)
-                if s.detail.get("id") == "person_key"
-                for e in s.detail.get("exclusions", [])
-            )
+        assert any(
+            e["reason"] == "prune_apply_dependency"
+            for s in steps(waiting.run_id)
+            if s.detail.get("id") == "person_key"
+            for e in s.detail.get("exclusions", [])
+        )
     with phase(failures, "unrelated views"):
         assert plans["person_unrelated"]["exclusions"] == []
         assert before - relations(warehouse) == {("staging", "person_unrelated")}
@@ -1172,13 +1003,10 @@ def test_catalog_blockers_wait_and_clear(
         assert connection.execute("select * from operator.unrelated").fetchall() == [
             (42,)
         ]
-        if warehouse.type == "duckdb":
-            assert (
-                connection.execute(
-                    "select count(*) from operator.generated"
-                ).fetchone()[0]
-                == 3
-            )
+        assert (
+            connection.execute("select count(*) from operator.generated").fetchone()[0]
+            == 3
+        )
     shutil.rmtree(package)
     with warehouse_connection(warehouse) as connection:
         for view in ("catalog_lookup", "dynamic_sql", "column_lookup", "nested"):
@@ -1207,30 +1035,26 @@ def test_catalog_blockers_wait_and_clear(
                 "select schema_name from information_schema.schemata where "
                 "schema_name in ('raw_installed', 'raw_extra', 'raw_sample_ecommerce')"
             ).fetchall()
-    if warehouse.type == "duckdb":
-        # Catalog parsing fails as a whole, so this hold must follow the other proofs.
-        with warehouse_connection(warehouse) as connection:
-            connection.execute("create table staging.deep_target as select 42 as id")
-            expression = SQL("").join(
-                [SQL("coalesce(")] * 100 + [SQL("id")] + [SQL(",0)")] * 100
-            )
-            connection.execute(
-                SQL(
-                    "create view operator.deep as select {} as id from "
-                    "staging.deep_target"
-                )
-                .format(expression)
-                .as_string()
-            )
-        drops(project, schemas=(), relations_to_drop=(("staging", "deep_target"),))
-        waiting = execute(project, "prune", trigger="manual", arguments={})
-        with phase(failures, "deep view"):
-            assert waiting.status == "passed", waiting.error
-            assert {
-                "reason": "prune_unresolved_dependent",
-                "object": "operator.deep",
-            } in prune_detail(waiting.run_id)["exclusions"]
-            assert ("staging", "deep_target") in relations(warehouse)
+    # Catalog parsing fails as a whole, so this hold must follow the other proofs.
+    with warehouse_connection(warehouse) as connection:
+        connection.execute("create table staging.deep_target as select 42 as id")
+        expression = SQL("").join(
+            [SQL("coalesce(")] * 100 + [SQL("id")] + [SQL(",0)")] * 100
+        )
+        connection.execute(
+            SQL("create view operator.deep as select {} as id from staging.deep_target")
+            .format(expression)
+            .as_string()
+        )
+    drops(project, schemas=(), relations_to_drop=(("staging", "deep_target"),))
+    waiting = execute(project, "prune", trigger="manual", arguments={})
+    with phase(failures, "deep view"):
+        assert waiting.status == "passed", waiting.error
+        assert {
+            "reason": "prune_unresolved_dependent",
+            "object": "operator.deep",
+        } in prune_detail(waiting.run_id)["exclusions"]
+        assert ("staging", "deep_target") in relations(warehouse)
     assert not failures, "\n".join(failures)
 
 
@@ -1302,9 +1126,7 @@ def test_every_reference_form_keeps_its_target(
     expected = []
     for form in sorted(NAME_FORMS):
         name = "probe_" + form
-        (models / (name + ".sql")).write_text(
-            table_config + form_text(form, warehouse.type)
-        )
+        (models / (name + ".sql")).write_text(table_config + form_text(form))
         target = (
             "raw_sample_ecommerce" if form in SCHEMA_FORMS else "staging.person_old"
         )

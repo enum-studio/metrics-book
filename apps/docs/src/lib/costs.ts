@@ -268,6 +268,55 @@ function stackServer(): Line {
   );
 }
 
+/** Building a case in BigQuery and asking on a server: what each half costs a month. */
+export interface CloudBuild {
+  case: Case;
+  /** The cheapest server that answers the questions. dbt's night does not size it. */
+  server: Option;
+  /** What dbt and the copy to the server read in a month. */
+  scanned_tib: number;
+  bigquery_usd: number;
+  monthly_usd: number;
+  /** What sending the copy could add, if Google bills it: its price page leaves it open. */
+  possible_network_usd: number;
+  /** The same case with every question on BigQuery too. */
+  all_on_bigquery_usd: number;
+}
+
+/**
+ * BigQuery bills what dbt and the copy read, and the storage. The server keeps the disk of the
+ * whole case, though it holds the finished tables alone, so its price is never too low here.
+ */
+export function builtInBigQuery(c: Case): CloudBuild {
+  const server = serversFor(need({ ...c, dbt_tib_scanned_per_day: 0 })).at(0);
+  if (!server)
+    throw new Error(`no server in cost-comparison.json answers ${c.name}`);
+  const tibPerDay =
+    c.dbt_tib_scanned_per_day * (1 + data.cloud_build.copied_share_of_dbt);
+  const cost = (tib: number) => {
+    const [bigquery] = warehouses(c, 0, "asleep", tib);
+    return bigquery.lines
+      .filter((l) => l.kind !== "server")
+      .reduce((sum, l) => sum + l.usd, 0);
+  };
+  const bigqueryUsd = cost(tibPerDay);
+  return {
+    case: c,
+    server,
+    scanned_tib: tibPerDay * days,
+    bigquery_usd: bigqueryUsd,
+    monthly_usd: server.monthly_usd + bigqueryUsd,
+    possible_network_usd:
+      c.dbt_tib_scanned_per_day *
+      data.cloud_build.copied_share_of_dbt *
+      data.cloud_build.sent_share_of_copied *
+      1024 *
+      days *
+      usd("bigquery_read_network_gib"),
+    all_on_bigquery_usd: cost(tibScannedPerDay(c)) + stackServer().usd,
+  };
+}
+
 export function tibScannedPerDay(c: Case): number {
   return (
     c.dbt_tib_scanned_per_day +
@@ -450,6 +499,10 @@ export const queryVolume: CaseResult[] = (() => {
     compare({ ...base, queries_per_day: queries }),
   );
 })();
+/** The same case and volumes, built in BigQuery and answered on a server. */
+export const cloudBuilds: CloudBuild[] = queryVolume.map((r) =>
+  builtInBigQuery(r.case),
+);
 export const readOn: string = data.read_on;
 /** The read date as the pages print it, such as "27 October 2026". */
 export const readOnText: string = new Date(
@@ -470,6 +523,7 @@ export const assumptions = {
   demand: data.demand,
   sizing,
   snowflake,
+  cloud_build: data.cloud_build,
 };
 
 /** The warehouse-to-VM ratios, rounded, for the cases with at least `minDataTb` of data. */

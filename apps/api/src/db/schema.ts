@@ -377,6 +377,21 @@ export const jobRequest = pgTable(
 );
 
 /**
+ * Which stack this app database belongs to. Migration 0158 makes the one row and
+ * nothing changes it, so a restored copy keeps the id. The run datasets of a
+ * cloud warehouse carry it as a label, and jobs_rw, which only reads it, drops
+ * and copies from no dataset with another.
+ */
+export const installation = pgTable(
+  "installation",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    id: uuid("id").notNull().defaultRandom(),
+  },
+  (table) => [check("installation_singleton_check", sql`${table.singleton}`)],
+);
+
+/**
  * How many chains people may start by hand in one UTC day. The build worker
  * works it out from stack.yml and writes the one row when it starts; api_rw
  * only reads it, and request_chain refuses without it.
@@ -3874,7 +3889,7 @@ export const actionTotal = pgTable(
  * service account. It is for the people named, or for everyone who holds a
  * permission and whose assigned values match `where_values`; who that is, is
  * worked out when someone looks. An ended row stays for 30 days, and the
- * messages about it with it. Only the functions of 0164 read or write it.
+ * messages about it with it. Only the functions of 0165 read or write it.
  */
 export const appWork = pgTable(
   "app_work",
@@ -4075,7 +4090,7 @@ export const assistantChoice = pgTable(
  * their own browser (docs/specs/2026-12-23-what-an-assistant-may-do.md, M3). `body` is
  * the whole press and `shown` what the person would have seen when it was asked. Both
  * go the moment it is answered or over. An approval is an ordinary send or record of the
- * person's, which the row names. Only the functions of migration 0178 write it.
+ * person's, which the row names. Only the functions of migration 0179 write it.
  */
 export const assistantRequest = pgTable(
   "assistant_request",
@@ -4731,9 +4746,6 @@ export const deliveryConfiguration = pgTable(
   ],
 );
 
-const POLICY_WAREHOUSES = resourceWarehouses.filter(
-  (warehouse) => warehouseResourceMetadata(warehouse).policy_supported,
-);
 const METERED_WAREHOUSES = resourceWarehouses.filter(warehouseIsMetered);
 
 // CHECK definitions need escaped literals from the shipped descriptor.
@@ -4742,12 +4754,12 @@ const warehouseLiterals = (warehouses: readonly string[]) =>
     warehouses.map((warehouse) => sql`${warehouse}`.inlineParams()),
     sql`,`,
   );
-const policyWarehouseLiterals = warehouseLiterals(POLICY_WAREHOUSES);
+const policyWarehouseLiterals = warehouseLiterals(resourceWarehouses);
 const meteredWarehouseLiterals = warehouseLiterals(METERED_WAREHOUSES);
 
 function warehouseProfileTimeoutLimit(warehouseColumn: AnyPgColumn): SQL {
   const maximum = resourceLimits.profile_timeout_seconds.max;
-  const overrides = POLICY_WAREHOUSES.flatMap((warehouse) => {
+  const overrides = resourceWarehouses.flatMap((warehouse) => {
     const limit =
       warehouseResourceMetadata(warehouse).profile_timeout_max_seconds;
     return limit === null

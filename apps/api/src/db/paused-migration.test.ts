@@ -6,7 +6,7 @@ import { withMigrationDatabase } from "../../test/migration-database.js";
 it("does not go down while anything is paused, and goes down and up again after", async () => {
   await withMigrationDatabase(
     "paused_round_trip",
-    "0164_app_work",
+    "0165_app_work",
     async ({ owner, migrateUp }) => {
       await migrateUp();
       // In one transaction, as the migrator runs a file: it sets a role for it.
@@ -20,8 +20,8 @@ it("does not go down while anything is paused, and goes down and up again after"
           throw error;
         }
       };
-      const up = "drizzle/0165_paused.sql";
-      const down = "drizzle/down/0165_paused.sql";
+      const up = "drizzle/0166_paused.sql";
+      const down = "drizzle/down/0166_paused.sql";
       const pause = () =>
         owner.query("insert into paused(name,paused_by) values('shop','x')");
       await run(up);

@@ -6,6 +6,10 @@ to save and where it stands. The predictions come from recorded runs and the
 simulator, never from re-running the suite (`apps/cli/scripts/simulate_full_run.py`,
 see the README here).
 
+The recorded runs are from before 23 December 2026. The groups `sample_postgres`,
+`scale_1_postgres` and `previews_postgres` they name went with the `postgres`
+warehouse, and every group runs on `duckdb`.
+
 ## What the recorded runs say
 
 Two recorded runs on the 12-CPU, 32 GB Linux test VM: the full run at `da41099`

@@ -1,12 +1,12 @@
-"""The whole stack on examples/ecommerce, once on duckdb and once on postgres.
+"""The whole stack on examples/ecommerce.
 
 mb dev up on a copy of the example, a chain run asked for through mbr request,
 then what it recorded, what is served, the numbers, publish and rollback, and
-the shape of the running stack. Needs Docker; one warehouse takes many minutes.
+the shape of the running stack. Needs Docker and takes many minutes.
 """
 
 import json
-import os
+import re
 import subprocess
 import time
 from collections.abc import Callable, Mapping
@@ -15,49 +15,20 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from e2e_selection import monthly_metric_sample
-from e2e_support import MB, E2eStack, JobRun, make_project, run, running_stack
+from e2e_support import (
+    MB,
+    OUTSIDE_BUILD_LANE,
+    E2eStack,
+    JobRun,
+    make_project,
+    run,
+    running_stack,
+)
 
 from metrics_book.commands.budgets import budget_item
 
-TEST_WAREHOUSES = {
-    "test_records_publish_join_and_orphan_keys": ("duckdb", "postgres"),
-    "test_every_service_is_up_and_serve_init_completed": ("duckdb", "postgres"),
-    "test_only_the_api_publishes_a_port": ("duckdb",),
-    "test_app_query_data_and_warehouse_are_internal": ("duckdb",),
-    "test_no_volume_is_mounted_by_both_api_and_jobs": ("duckdb",),
-    "test_the_api_answers_empty_before_any_publish": ("duckdb", "postgres"),
-    "test_the_chain_run_passes": ("duckdb", "postgres"),
-    "test_the_chain_catalog_matches_the_stacks_git_sha": ("duckdb", "postgres"),
-    "test_one_dlt_resource_step_per_sample_resource_with_its_wall_time": (
-        "duckdb",
-        "postgres",
-    ),
-    "test_one_dbt_model_step_per_model_with_its_wall_time": ("duckdb", "postgres"),
-    "test_the_run_is_served_and_every_served_view_reads": ("duckdb", "postgres"),
-    "test_anfra_answers_status_and_show_from_the_query_network": ("duckdb", "postgres"),
-    "test_total_net_sales_per_month_matches_the_raw_tables_to_the_cent": (
-        "duckdb",
-        "postgres",
-    ),
-    "test_connector_search_query_lineage_and_audit": ("duckdb", "postgres"),
-    "test_anfra_answers_total_net_sales_per_month_as_the_raw_tables_sum_it": (
-        "duckdb",
-        "postgres",
-    ),
-    "test_every_metric_of_every_dataset_answers_by_month_with_a_value": (
-        "duckdb",
-        "postgres",
-    ),
-    "test_removing_the_template_leaves_a_project_that_passes_every_check": (
-        "duckdb",
-        "postgres",
-    ),
-    "test_a_saved_target_is_served_before_the_next_chain": ("duckdb", "postgres"),
-}
-
 CENT = Decimal("0.01")
-INTERNAL_NETWORKS = ("app", "query", "data", "warehouse")
+INTERNAL_NETWORKS = ("app", "query", "data")
 # Two years of history: fewer months means the sums compared nothing.
 HISTORY_MONTHS = 24
 # The month the summary shows through anfra: the last one closed at the time the
@@ -92,8 +63,6 @@ metrics = {
     dataset["name"]: [m["name"] for m in dataset["metrics"] if not m["hidden"]]
     for dataset in shown["datasets"]
 }
-if sys.argv[3] != "all":
-    metrics = json.loads(sys.argv[3])
 responses = []
 for dataset, names in metrics.items():
     for metric in names:
@@ -148,23 +117,6 @@ with duckdb.connect(served_catalog, read_only=True) as connection:
     }))
 """
 )
-SERVED_POSTGRES_VIEWS = """
-import json, os, psycopg
-from psycopg.sql import SQL, Identifier
-with psycopg.connect(
-    os.environ["WAREHOUSE_READER_DATABASE_URL"],
-    options="-c default_transaction_read_only=on",
-) as connection:
-    names = connection.execute(
-        "select viewname from pg_views where schemaname = %s", ("marts",)
-    ).fetchall()
-    print(json.dumps({
-        name: connection.execute(
-            SQL("select count(*) from marts.{}").format(Identifier(name))
-        ).fetchone()[0]
-        for (name,) in names
-    }))
-"""
 DUCKDB_SUMS = (
     SERVED_CATALOG
     + """
@@ -182,7 +134,7 @@ print(json.dumps({
 
 # Total net sales excl VAT per month of the order's UTC day, from the served
 # mart and from the raw tables with the exclusions of docs/design/
-# ecommerce_marts.md (Reconciliation). Both run on DuckDB and on Postgres.
+# ecommerce_marts.md (Reconciliation).
 SERVED_SUMS = """
 select
     cast(extract(year from order_created_date) * 100
@@ -216,7 +168,16 @@ with
         where not order_lines.is_gift_card
     ),
 
-    refund_lines as (REFUND_LINES),
+    -- Each refund's lines, a JSON list on the refund, read here rather than
+    -- through the dbt macros, so the check stays independent of the models.
+    refund_lines as (
+        select
+            element ->> '$.order_line_id' as order_line_id,
+            cast(element ->> '$.subtotal' as decimal(18, 4)) as subtotal,
+            cast(element ->> '$.total_tax' as decimal(18, 4)) as total_tax
+        from raw_sample_ecommerce.refunds
+        cross join unnest(json_extract(refunds.refund_lines, '$[*]')) as lines(element)
+    ),
 
     refunds as (
         select order_line_id, sum(subtotal - total_tax) as refunds_excl_vat_eur
@@ -234,83 +195,30 @@ left join refunds on order_lines.order_line_id = refunds.order_line_id
 group by 1
 """
 
-# Each refund's lines, a JSON list on the refund, in the warehouse's own SQL
-# rather than the dbt macros, so the check stays independent of the models.
-REFUND_LINES = {
-    "duckdb": """
-        select
-            element ->> '$.order_line_id' as order_line_id,
-            cast(element ->> '$.subtotal' as decimal(18, 4)) as subtotal,
-            cast(element ->> '$.total_tax' as decimal(18, 4)) as total_tax
-        from raw_sample_ecommerce.refunds
-        cross join unnest(json_extract(refunds.refund_lines, '$[*]')) as lines(element)
-    """,
-    "postgres": """
-        select
-            element ->> 'order_line_id' as order_line_id,
-            cast(element ->> 'subtotal' as decimal(18, 4)) as subtotal,
-            cast(element ->> 'total_tax' as decimal(18, 4)) as total_tax
-        from raw_sample_ecommerce.refunds
-        cross join lateral
-            jsonb_array_elements(cast(refunds.refund_lines as jsonb)) as lines(element)
-    """,
-}
-
-
-def raw_sums(warehouse: str) -> str:
-    return RAW_SUMS.replace("REFUND_LINES", REFUND_LINES[warehouse])
-
-
 PARQUET_SUMS = """
-import json, os, tempfile
+import json, os
 from pathlib import Path
-import duckdb, psycopg, yaml
-from metrics_book.project import load_project
+import duckdb, yaml
 
-with tempfile.TemporaryDirectory(prefix="mb_e2e_parquet_") as temporary:
-    with duckdb.connect() as connection:
-        if load_project().stack.warehouse.type == "duckdb":
-            config = Path.from_uri(os.environ["ANFRA_CONFIG_URI"])
-            source = yaml.safe_load((config / "data_sources.yml").read_text())
-            connection_path = source["data_sources"]["serve"]["connection"]["path"]
-            # The run's tables are <run>/.serve/serve.duckdb, beside its Parquet.
-            run = Path(connection_path.split("?")[0]).parents[1]
-            assert run.parent == Path.from_uri(os.environ["MARTS_URI"]).resolve()
-            # A mart's files in the generation: <mart>/<n>.parquet, as many as
-            # the lake held, the rows the tables anfra opens were made from.
-            parquet = run / "fct_orders_base__order_lines" / "*.parquet"
-        else:
-            # Postgres serves views. Preserve their decimal values in a Parquet
-            # snapshot so DuckDB, independently of anfra, computes the reference.
-            csv = Path(temporary) / "order_lines.csv"
-            parquet = Path(temporary) / "order_lines.parquet"
-            with psycopg.connect(
-                os.environ["WAREHOUSE_READER_DATABASE_URL"],
-                options="-c default_transaction_read_only=on",
-            ) as postgres, postgres.cursor() as cursor, csv.open("wb") as output:
-                with cursor.copy(
-                    "copy (select order_created_date, net_sales_excl_vat_eur, "
-                    "refunds_excl_vat_eur, is_sold_item "
-                    "from marts.fct_orders_base__order_lines) "
-                    "to stdout with (format csv, header true)"
-                ) as copied:
-                    for block in copied:
-                        output.write(block)
-            connection.read_csv(str(csv), columns={
-                "order_created_date": "DATE",
-                "net_sales_excl_vat_eur": "DECIMAL(18,4)",
-                "refunds_excl_vat_eur": "DECIMAL(18,4)",
-                "is_sold_item": "BOOLEAN",
-            }).write_parquet(str(parquet))
-        rows = connection.execute(
-            "select cast(extract(year from order_created_date) * 100 "
-            "+ extract(month from order_created_date) as integer) as month, "
-            "sum(net_sales_excl_vat_eur) - sum(refunds_excl_vat_eur) "
-            "from read_parquet(?, union_by_name = true) "
-            "where is_sold_item group by 1",
-            [str(parquet)],
-        ).fetchall()
-        print(json.dumps({str(month): str(total) for month, total in rows}))
+with duckdb.connect() as connection:
+    config = Path.from_uri(os.environ["ANFRA_CONFIG_URI"])
+    source = yaml.safe_load((config / "data_sources.yml").read_text())
+    connection_path = source["data_sources"]["serve"]["connection"]["path"]
+    # The run's tables are <run>/.serve/serve.duckdb, beside its Parquet.
+    run = Path(connection_path.split("?")[0]).parents[1]
+    assert run.parent == Path.from_uri(os.environ["MARTS_URI"]).resolve()
+    # A mart's files in the generation: <mart>/<n>.parquet, as many as
+    # the lake held, the rows the tables anfra opens were made from.
+    parquet = run / "fct_orders_base__order_lines" / "*.parquet"
+    rows = connection.execute(
+        "select cast(extract(year from order_created_date) * 100 "
+        "+ extract(month from order_created_date) as integer) as month, "
+        "sum(net_sales_excl_vat_eur) - sum(refunds_excl_vat_eur) "
+        "from read_parquet(?, union_by_name = true) "
+        "where is_sold_item group by 1",
+        [str(parquet)],
+    ).fetchall()
+    print(json.dumps({str(month): str(total) for month, total in rows}))
 """
 
 
@@ -323,18 +231,11 @@ def to_the_cent(totals: Mapping[Any, Any]) -> dict[int, Decimal]:
 
 def monthly_sums(stack: E2eStack) -> tuple[dict[int, Decimal], dict[int, Decimal]]:
     """Total net sales per month from the served marts, and from the raw tables."""
-    if stack.warehouse == "duckdb":
-        sums = stack.jobs_python(
-            f"SERVED = {json.dumps(SERVED_SUMS)}\n"
-            f"RAW = {json.dumps(raw_sums('duckdb'))}\n" + DUCKDB_SUMS
-        )
-        return to_the_cent(sums["served"]), to_the_cent(sums["raw"])
-    served = stack.sql("warehouse_reader", "warehouse", SERVED_SUMS)
-    raw = stack.sql("warehouse", "warehouse", raw_sums("postgres"))
-    return (
-        to_the_cent({row["month"]: row["total"] for row in served}),
-        to_the_cent({row["month"]: row["total"] for row in raw}),
+    sums = stack.jobs_python(
+        f"SERVED = {json.dumps(SERVED_SUMS)}\n"
+        f"RAW = {json.dumps(RAW_SUMS)}\n" + DUCKDB_SUMS
     )
+    return to_the_cent(sums["served"]), to_the_cent(sums["raw"])
 
 
 def metric_by_month(
@@ -368,11 +269,8 @@ def net_sales_by_month(stack: E2eStack, day: str) -> dict[int, Decimal]:
 
 def served_views(stack: E2eStack) -> dict[str, int]:
     """Each view anfra reads, with its row count as anfra's login reads it."""
-    if stack.warehouse == "duckdb":
-        counts: dict[str, int] = stack.jobs_python(SERVED_VIEWS)
-        return counts
-    postgres_counts: dict[str, int] = stack.jobs_python(SERVED_POSTGRES_VIEWS)
-    return postgres_counts
+    counts: dict[str, int] = stack.jobs_python(SERVED_VIEWS)
+    return counts
 
 
 SERVED_ROWS = (
@@ -386,15 +284,11 @@ with duckdb.connect(served_catalog, read_only=True) as connection:
 
 
 def served_rows(stack: E2eStack, query: str) -> list[list[Any]]:
-    """The rows of a query over the served marts, as anfra's login reads them. On
-    duckdb the marts are in the lake, which no session of the warehouse opens: the
-    served catalog's views are what readers see."""
-    if stack.warehouse == "duckdb":
-        rows: list[list[Any]] = stack.jobs_python(SERVED_ROWS, query)
-        return rows
-    return [
-        list(row.values()) for row in stack.sql("warehouse_reader", "warehouse", query)
-    ]
+    """The rows of a query over the served marts, as anfra's login reads them. The
+    marts are in the lake, which no session of the warehouse opens: the served
+    catalog's views are what readers see."""
+    rows: list[list[Any]] = stack.jobs_python(SERVED_ROWS, query)
+    return rows
 
 
 def volumes_of(stack: E2eStack, service: str) -> set[str]:
@@ -460,7 +354,7 @@ def test_only_the_api_publishes_a_port(stack: E2eStack) -> None:
     assert publishing == {"api"}
 
 
-def test_app_query_data_and_warehouse_are_internal(stack: E2eStack) -> None:
+def test_app_query_and_data_are_internal(stack: E2eStack) -> None:
     networks = stack.networks()
     internal = {name: networks[name]["Internal"] for name in INTERNAL_NETWORKS}
     assert internal == dict.fromkeys(INTERNAL_NETWORKS, True)
@@ -506,8 +400,7 @@ def test_the_api_answers_empty_before_any_publish(stack: E2eStack) -> None:
         )
         assert total.status_code == 200, total.text
         assert total.json()["result"]["records"] == [["0"]]
-    if stack.warehouse == "duckdb":
-        check = """
+    check = """
 import json, os
 from pathlib import Path
 config = Path.from_uri(os.environ['ANFRA_CONFIG_URI'])
@@ -515,7 +408,7 @@ assert not os.path.lexists(config / 'current')
 assert not (config / '.unpublished').exists()
 print(json.dumps(True))
 """
-        assert stack.jobs_python(check) is True
+    assert stack.jobs_python(check) is True
 
 
 def test_the_chain_run_passes(first_run: JobRun) -> None:
@@ -729,25 +622,10 @@ def test_anfra_answers_total_net_sales_per_month_as_the_raw_tables_sum_it(
 def test_every_metric_of_every_dataset_answers_by_month_with_a_value(
     stack: E2eStack, first_run: JobRun, summary: list[str]
 ) -> None:
-    selection = "all"
-    if stack.warehouse == "postgres" and os.environ.get("MB_TEST_ROTATION") != "all":
-        shown = stack.anfra("show", {})
-        assert shown["status"] == 200, shown
-        selection = json.dumps(
-            monthly_metric_sample(
-                {
-                    dataset["name"]: [
-                        m["name"] for m in dataset["metrics"] if not m["hidden"]
-                    ]
-                    for dataset in shown["answer"]["object"]["datasets"]
-                }
-            )
-        )
     result = stack.probe(
         MONTHLY_METRICS,
         DATES_DAY,
         str(QUERY_PAGE_SIZE),
-        selection,
         network=stack.networks()["query"]["Name"],
     )
     metrics = result["metrics"]
@@ -775,13 +653,118 @@ def test_every_metric_of_every_dataset_answers_by_month_with_a_value(
     assert problems == []
 
 
+# Moves the file anfra serves aside and prints its path. The worker owns its folder.
+MOVE_SERVED_FILE_ASIDE = """
+import json, os, yaml
+from pathlib import Path
+manifest = Path.from_uri(os.environ["ANFRA_CONFIG_URI"]) / "data_sources.yml"
+source = yaml.safe_load(manifest.read_text())["data_sources"]["serve"]
+served = Path(source["connection"]["path"].split("?")[0])
+assert served.match("*/.serve/serve.duckdb"), served
+served.rename(served.with_name("aside.duckdb"))
+print(json.dumps(str(served)))
+"""
+# Puts back every file moved aside and prints their paths. It never asks the manifest,
+# which may name another file by then.
+MOVE_SERVED_FILE_BACK = """
+import json, os
+from pathlib import Path
+moved = []
+for aside in Path.from_uri(os.environ["MARTS_URI"]).glob("*/.serve/aside.duckdb"):
+    aside.rename(aside.with_name("serve.duckdb"))
+    moved.append(str(aside.with_name("serve.duckdb")))
+print(json.dumps(moved))
+"""
+ASK_ANFRA = """
+import json, sys, urllib.error, urllib.request
+request = urllib.request.Request(
+    "http://anfra:7878/api/core.query",
+    data=sys.argv[1].encode(),
+    headers={"Content-Type": "application/json", "Accept": "application/json"},
+    method="POST",
+)
+try:
+    with urllib.request.urlopen(request, timeout=300) as response:
+        print(json.dumps([response.status, response.read().decode()]))
+except urllib.error.HTTPError as error:
+    print(json.dumps([error.code, error.read().decode()]))
+"""
+
+
+def reopen_marts(stack: E2eStack) -> None:
+    """A new anfra, since an open connection still reads a file that was moved.
+
+    Compose would wait for it only by starting what it depends on too, and serve_init
+    then names another file."""
+    stack.compose("restart", "anfra")
+    deadline = time.monotonic() + 180
+    while True:
+        health = [
+            container["Health"]
+            for container in stack.containers()
+            if container["Service"] == "anfra"
+        ]
+        if health and set(health) == {"healthy"}:
+            return
+        assert time.monotonic() < deadline, health
+        time.sleep(1)
+
+
+def test_a_missing_marts_file_gives_the_engines_error_without_its_path(
+    stack: E2eStack, first_run: JobRun
+) -> None:
+    client = stack.signed_in_client("dev@metrics-book.test")
+    # No other test asks this, so no kept answer hides the missing file.
+    aql = "explore { measures { number_of_orders, total_net_sales_excl_vat } }"
+    question = {"dataset": "ecommerce_sales", "aql": aql, "limit": 7}
+    try:
+        served = stack.jobs_python(MOVE_SERVED_FILE_ASIDE, user=OUTSIDE_BUILD_LANE)
+        reopen_marts(stack)
+        status, raw = stack.probe(
+            ASK_ANFRA,
+            json.dumps({"dataset": "ecommerce_sales", "query": aql, "page_size": 7}),
+            network=stack.networks()["query"]["Name"],
+        )
+        answer = client.post("/api/v1/query", json=question)
+    finally:
+        moved = stack.jobs_python(MOVE_SERVED_FILE_BACK, user=OUTSIDE_BUILD_LANE)
+        reopen_marts(stack)
+    assert moved == [served]
+    # The engine itself names the file, so there is something to leave out.
+    assert status == 422 and served in raw, raw
+    assert answer.status_code == 400, answer.text
+    refused = answer.json()
+    detail = refused.pop("detail")
+    assert refused == {
+        "error": "engine_query_failed",
+        "message": (
+            "The data source failed to run the query; the AQL itself was accepted."
+        ),
+        "field": "dataset",
+        "value": None,
+        "rule": (
+            "A query runs only against marts the warehouse has built and can read."
+        ),
+        "suggestion": (
+            "Check the warehouse and the dataset's models with "
+            "mb ops doctor --json and mb ops run --json, then retry."
+        ),
+    }
+    assert detail["code"] == "query_failed", detail
+    # What went wrong stays; where the marts live, and who reads them, does not.
+    assert re.search("does not exist|No such file", detail["message"]), detail
+    assert re.search(r"\[(path|redacted)\]", detail["message"]), detail
+    for private in ("/data/", "/srv/", "/var/", "serve.duckdb", first_run.id, "anfra:"):
+        assert private not in answer.text, private
+    again = client.post("/api/v1/query", json=question)
+    assert again.status_code == 200, again.text
+    assert int(again.json()["result"]["records"][0][0]) > 0
+
+
 # Measured on the example on a shared test server, 22 December 2026: 133 s
 # from save to served, nearly all of it dbt. The bound catches a save that waits
 # for the next chain (over 400 s there); lower it as the build gets faster.
 SAVED_TARGET_SECONDS = 240
-# On a warehouse that builds the whole project the save waits for the chain:
-# longer than the worker's quiet time, gap and idle sleep, nothing is asked.
-UNASKED_SECONDS = 15
 SAVED_TARGET = (
     "select target_value from marts.fct_planning_base__targets "
     "where metric_name = 'total_net_sales_excl_vat' "
@@ -810,11 +793,6 @@ def test_a_saved_target_is_served_before_the_next_chain(
         json={"items": [item]},
     )
     assert saved.status_code == 200, saved.text
-    if stack.warehouse != "duckdb":
-        time.sleep(UNASKED_SECONDS)
-        assert stack.sql("jobs_rw", "metrics_book", REFRESHES) == []
-        assert served_rows(stack, SAVED_TARGET) == []
-        return
     # Waits on Postgres, not on reads of the marts: a read is a uid 1000 process
     # in the jobs container, and publish refuses to switch while one is alive.
     # Past the bound it waits on, so a slow run still says where its time went.
@@ -874,7 +852,7 @@ def test_a_saved_target_is_served_before_the_next_chain(
 def test_removing_the_template_leaves_a_project_that_passes_every_check(
     tmp_path: Path,
 ) -> None:
-    """Once, not per warehouse: no warehouse is started for it."""
+    """No warehouse is started for it."""
     root = make_project(tmp_path, "duckdb", name_containers=False)
     removal = json.loads(
         run(
@@ -919,11 +897,14 @@ def test_removing_the_template_leaves_a_project_that_passes_every_check(
     assert (checked.returncode, failed) == (0, {})
 
 
-def test_a_failed_startup_bootstrap_does_not_stop_jobs_or_the_next_publish() -> None:
+def test_a_broken_manifest_at_the_start_stops_neither_jobs_nor_the_next_publish() -> (
+    None
+):
+    """Nothing reads the image's dbt manifest when the worker starts."""
     from bootstrap_prepare import prepare
 
     with running_stack(
-        "postgres",
+        "duckdb",
         group="bootstrap_failure",
         startup_manifest="not json",
         prepare=prepare,
@@ -932,7 +913,7 @@ def test_a_failed_startup_bootstrap_does_not_stop_jobs_or_the_next_publish() -> 
         assert (catalog.status, catalog.error) == ("passed", None)
         assert stack.services()["jobs"]["State"] == "running"
         log = stack.compose("logs", "--no-color", "jobs")
-        assert log.count("serving_bootstrap_failed") == 1
+        assert "serving_bootstrap_failed" not in log
         with httpx.Client(
             base_url=stack.url, headers={"Origin": stack.url}, timeout=600
         ) as client:
@@ -946,40 +927,13 @@ def test_a_failed_startup_bootstrap_does_not_stop_jobs_or_the_next_publish() -> 
                 "limit": QUERY_PAGE_SIZE,
             }
             before = client.post("/api/v1/query", json=question)
-            assert before.status_code == 400, before.text
-            refused = before.json()
-            # anfra's own cause, redacted by the api: what went wrong stays,
-            # where the marts live does not.
-            engine = refused.pop("detail")
-            assert engine["code"] == "query_failed", engine
-            assert engine["message"].strip(), engine
-            assert "/srv/" not in engine["message"], engine
-            assert "/var/" not in engine["message"], engine
-            assert refused == {
-                "error": "engine_query_failed",
-                "message": (
-                    "The data source failed to run the query; "
-                    "the AQL itself was accepted."
-                ),
-                "field": "dataset",
-                "value": None,
-                "rule": (
-                    "A query runs only against marts the warehouse has built "
-                    "and can read."
-                ),
-                "suggestion": (
-                    "Check the warehouse and the dataset's models with "
-                    "mb ops doctor --json and mb ops run --json, then retry."
-                ),
-            }
+            # serve_init made empty marts, so this answers no orders, not a refusal.
+            assert before.status_code == 200, before.text
+            assert before.json()["result"]["records"] == [["0"]]
             chain = stack.run_job("chain")
             assert (chain.status, chain.error) == ("passed", None)
             after = client.post("/api/v1/query", json=question)
             assert after.status_code == 200, after.text
             assert int(after.json()["result"]["records"][0][0]) > 0
-        assert (
-            stack.compose("logs", "--no-color", "jobs").count(
-                "serving_bootstrap_failed"
-            )
-            == 1
-        )
+        log = stack.compose("logs", "--no-color", "jobs")
+        assert "serving_bootstrap_failed" not in log

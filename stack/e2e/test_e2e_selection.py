@@ -14,7 +14,7 @@ import pytest
 import testkit
 import yaml
 from anfra_upgrade_support import PREVIOUS_COMPOSE
-from e2e_selection import MODULE_WAREHOUSES, full_warning_sweep, warehouses
+from e2e_selection import MODULE_WAREHOUSES, warehouses
 from e2e_support import E2eStack
 from testkit.projects import GIT_ENVIRONMENT, IDENTITY
 from typer.testing import CliRunner
@@ -359,20 +359,19 @@ def test_reverse_etl_subnets_are_distinct_public_and_run_scoped(
     monkeypatch.setenv("MB_E2E_RUN_ID", "subnet-proof")
     groups = ("reverse_etl_legacy", "reverse_etl_sync", *REVERSE_ETL_SYNC_GROUPS)
     networks = [
-        ipaddress.ip_network(support.recipient_subnet(group, warehouse, offset))
+        ipaddress.ip_network(support.recipient_subnet(group, offset))
         for group in groups
-        for warehouse in ("duckdb", "postgres")
         for offset in (0, 16)
     ]
-    assert len(set(networks)) == 4 * len(groups)
+    assert len(set(networks)) == 2 * len(groups)
     assert all(
         not a.overlaps(b) for i, a in enumerate(networks) for b in networks[i + 1 :]
     )
     assert all(not network.network_address.is_private for network in networks)
     assert all(str(network).startswith("11.") for network in networks)
-    assert support.recipient_subnet("reverse_etl_sync", "duckdb", 0) == str(networks[4])
+    assert support.recipient_subnet("reverse_etl_sync", 0) == str(networks[2])
     monkeypatch.setenv("MB_E2E_RUN_ID", "another-run")
-    assert support.recipient_subnet("reverse_etl_sync", "duckdb", 0) != str(networks[4])
+    assert support.recipient_subnet("reverse_etl_sync", 0) != str(networks[2])
 
 
 def test_every_e2e_module_declares_warehouse_coverage() -> None:
@@ -384,37 +383,6 @@ def test_every_e2e_module_declares_warehouse_coverage() -> None:
     assert set(MODULE_WAREHOUSES) == modules
     with pytest.raises(ValueError, match="declare its warehouses"):
         warehouses("test_new_module")
-
-
-@pytest.mark.parametrize(
-    ("module", "test"),
-    [
-        ("test_reverse_etl", "test_no_sync_project_keeps_build_and_query_available"),
-        ("test_reverse_etl", "test_grants_preflight_and_api_deadline"),
-        ("test_end_to_end", "test_only_the_api_publishes_a_port"),
-        ("test_end_to_end", "test_no_volume_is_mounted_by_both_api_and_jobs"),
-        ("test_end_to_end", "test_app_query_data_and_warehouse_are_internal"),
-        ("test_semantic_filters", "test_child_copies_are_not_catalog_breakdowns"),
-        ("test_own_source", "test_null_filter_flags_fail_on_real_rows"),
-        ("test_conventions", "test_house_style_published_catalog_reaches_consumers"),
-    ],
-)
-def test_app_side_subjects_run_on_duckdb_only(module: str, test: str) -> None:
-    assert warehouses(module, test) == ("duckdb",)
-
-
-def test_reverse_etl_keeps_exactly_the_five_warehouse_subjects() -> None:
-    from test_reverse_etl import TEST_WAREHOUSES
-
-    assert {
-        test for test, choices in TEST_WAREHOUSES.items() if "postgres" in choices
-    } == {
-        "test_enabled_http_sync_delivers_exact_published_fields",
-        "test_cli_preview_has_exact_counts_without_sends",
-        "test_crash_preserves_renderer_publish_and_replay",
-        "test_preflight_refuses_above_512_kib_without_sends",
-        "test_export_role_and_destination_credentials_remain_confined",
-    }
 
 
 def test_each_group_declares_the_stack_it_keeps_up() -> None:
@@ -487,130 +455,10 @@ def test_warning_use_rotates_between_filter_and_breakdown(
     assert warning_use("dataset", "model.field", salt) == expected
 
 
-def test_postgres_monthly_sample_keeps_each_dataset_and_registered_metrics() -> None:
-    from e2e_selection import monthly_metric_sample
-    from test_semantic_filters import SEMANTIC
-
-    from metrics_book.semantic_rules.aml import read_repo
-
-    metrics = {
-        block.name: [
-            f.name for f in block.fields if f.kind == "metric" and not f.hidden
-        ]
-        for block in read_repo(SEMANTIC)
-        if block.kind == "dataset"
-    }
-    sample = monthly_metric_sample(metrics)
-    assert sample.keys() == metrics.keys()
-    assert metrics["ecommerce_exchange_rates"] == []
-    assert sample["ecommerce_exchange_rates"] == []
-    for dataset, names in metrics.items():
-        assert sample[dataset] == sorted(names)[:1]
-    assert sum(map(len, sample.values())) * 3 < sum(map(len, metrics.values()))
-    assert sample == monthly_metric_sample(
-        {d: names[::-1] for d, names in metrics.items()}
-    )
-
-
-def test_postgres_warning_sample_keeps_each_filter_shape() -> None:
-    from test_semantic_filters import (
-        COPY_PARENTS,
-        SEMANTIC,
-        postgres_warning_sample,
-        warning_candidates,
-        warning_sample,
-        warning_use,
-    )
-
-    from metrics_book.semantic_rules.aml import read_repo
-
-    blocks = read_repo(SEMANTIC)
-    pairs = warning_candidates(blocks)
-    selected = postgres_warning_sample(blocks, "commit-one")
-    fields = {
-        f"{b.name}.{f.name}": f for b in blocks if b.kind == "model" for f in b.fields
-    }
-
-    def shapes(pairs: list[tuple[str, str, str]]) -> set[tuple[str | None, bool, str]]:
-        return {
-            (
-                fields[f].type,
-                f in COPY_PARENTS,
-                warning_use(d, f, "commit-one"),
-            )
-            for d, _, f in pairs
-        }
-
-    assert shapes(list(selected)) == shapes(pairs)
-    assert len(selected) == len(shapes(pairs))
-    assert selected <= set(pairs)
-    assert len(selected) * 3 < len(warning_sample(pairs, "commit-one"))
-    assert selected == postgres_warning_sample(blocks[::-1], "commit-one")
-    assert selected != postgres_warning_sample(blocks, "commit-two")
-
-
-@pytest.mark.parametrize("full", (False, True))
-def test_postgres_sample_prepares_data_without_duplicate_previews(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    full: bool,
-) -> None:
-    import yaml
-    from e2e_support import SAMPLE_ENVIRONMENT
-    from test_semantic_filters import prepare
-
-    monkeypatch.setenv("MB_TEST_ROTATION", "all" if full else "")
-    compose: dict[str, dict[str, dict[str, dict[str, str]]]] = {
-        "services": {"jobs": {"environment": {}}}
-    }
-    (tmp_path / "compose.yml").write_text(yaml.safe_dump(compose))
-    # Written as projects write it: an unquoted `off` key.
-    (tmp_path / "stack.yml").write_text(
-        "reports:\n  previews: true\nchecks:\n  off: []\n"
-    )
-    prepare(tmp_path)
-    assert yaml.safe_load((tmp_path / "compose.yml").read_text())["services"]["jobs"][
-        "environment"
-    ] == {
-        **SAMPLE_ENVIRONMENT,
-        "SOURCES__SAMPLE_ECOMMERCE__SCALE": "0.1" if full else "0.01",
-    }
-    assert yaml.safe_load((tmp_path / "stack.yml").read_text()) == {
-        "reports": {"previews": False},
-        "checks": {"off": []},
-    }
-
-
-def test_postgres_keeps_warehouse_proofs_and_samples_the_oracle() -> None:
-    for name in (
-        "test_end_to_end",
-        "test_phase_7",
-        "test_semantic_filters",
-    ):
-        assert warehouses(name) == ("duckdb", "postgres")
-    assert warehouses("test_phase_eight_screens") == ("duckdb",)
-    assert warehouses("template_previews_security_test") == ("duckdb",)
-    assert warehouses("full_template_previews_security_test") == ("postgres",)
-    assert full_warning_sweep(True, "duckdb")
-    assert not full_warning_sweep(True, "postgres")
-    assert not full_warning_sweep(False, "duckdb")
-
-
-def test_memory_bound_and_volume_security_run_on_both_warehouses() -> None:
-    assert warehouses("test_dbt_memory_bound") == ("duckdb", "postgres")
-    assert warehouses("volume_previews_security_test") == ("duckdb", "postgres")
-
-
-@pytest.mark.parametrize("full", (False, True))
-def test_only_volume_groups_use_scale_one(
-    monkeypatch: pytest.MonkeyPatch,
-    full: bool,
-) -> None:
+def test_only_volume_groups_use_scale_one() -> None:
     from e2e_selection import OPERATIONS_GROUPS, chain_scale
 
-    monkeypatch.setenv("MB_TEST_ROTATION", "all" if full else "")
     assert chain_scale("scale_1") == "1"
-    assert chain_scale("sample") == ("0.1" if full else "0.01")
     assert chain_scale("bootstrap_failure") == "0.01"
     assert chain_scale("reverse_etl_legacy") == "0.01"
     for group in OPERATIONS_GROUPS:
@@ -622,74 +470,6 @@ def test_only_volume_groups_use_scale_one(
         "demo",
     ):
         assert chain_scale(group) == "0.1"
-
-
-def test_phase_seven_declares_every_tests_warehouse_coverage() -> None:
-    import test_phase_7
-    from test_phase_7 import TEST_WAREHOUSES
-
-    tests = {
-        name
-        for name, value in vars(test_phase_7).items()
-        if name.startswith("test_") and callable(value)
-    }
-    assert set(TEST_WAREHOUSES) == tests
-    with pytest.raises(ValueError, match="declare its warehouses"):
-        warehouses("test_phase_7", "test_new_operation")
-
-
-def test_end_to_end_declares_the_warehouses_of_every_test_on_a_stack() -> None:
-    import inspect
-
-    import test_end_to_end
-    from test_end_to_end import TEST_WAREHOUSES
-
-    tests = {
-        name: value
-        for name, value in vars(test_end_to_end).items()
-        if name.startswith("test_") and callable(value)
-    }
-    # A renamed test leaves its old entry behind and errors at collection.
-    assert set(TEST_WAREHOUSES) <= set(tests)
-    on_a_stack = {
-        name
-        for name, value in tests.items()
-        if {"stack", "warehouse"} & set(inspect.signature(value).parameters)
-    }
-    assert on_a_stack <= set(TEST_WAREHOUSES)
-
-
-def test_postgres_sample_previews_one_report_and_no_page(tmp_path: Path) -> None:
-    import yaml
-    from e2e_support import GROUPS, make_project
-
-    from metrics_book.project.pages import load_pages
-    from metrics_book.report_catalog import report_catalog
-
-    root = make_project(
-        tmp_path,
-        "postgres",
-        name_containers=False,
-        prepare=GROUPS["sample"].prepare_copy(),
-    )
-    (report,) = report_catalog(root)
-    assert report["path"] == "fixtures/ecommerce/executive/flash.html"
-    assert report["audience"] == ["viewer"]
-    assert not load_pages(root)
-    assert yaml.safe_load((root / "stack.yml").read_text())["reports"]["previews"]
-
-
-def test_phase_seven_keeps_postgres_for_warehouse_operations() -> None:
-    both = (
-        "test_ops_leaves_preserve_causes_and_refuse_viewers",
-        "test_removed_template_prunes_only_proven_unused_objects",
-    )
-    from test_phase_7 import TEST_WAREHOUSES
-
-    for test in TEST_WAREHOUSES:
-        assert warehouses("test_phase_7", test) == (
-            ("duckdb", "postgres") if test in both else ("duckdb",)
-        )
 
 
 def test_direct_collection_keeps_triggered_upgrades() -> None:
@@ -724,7 +504,7 @@ def test_prebuilt_cleanup_preserves_another_run(
     try:
         for suffix in ("first", "second"):
             monkeypatch.setenv("MB_E2E_RUN_ID", original + suffix)
-            root = prebuilt_root("sample", "duckdb")
+            root = prebuilt_root("main", "duckdb")
             root.mkdir(parents=True)
             (root / "canary").write_text(suffix)
             roots.append(root)
@@ -738,56 +518,26 @@ def test_prebuilt_cleanup_preserves_another_run(
             remove_prebuilt()
 
 
-def test_operations_groups_cover_each_warehouse_once_and_keep_backup_order() -> None:
-    from e2e_selection import OPERATIONS_GROUPS
-    from e2e_support import GROUPS
-    from test_phase_7 import TEST_WAREHOUSES
-
-    for warehouse in ("duckdb", "postgres"):
-        tests = [
-            test
-            for name, group in OPERATIONS_GROUPS.items()
-            if warehouse in (GROUPS[name].only_warehouses or ())
-            for test in group
-        ]
-        assert len(tests) == len(set(tests))
-        assert set(tests) == {
-            test for test, choices in TEST_WAREHOUSES.items() if warehouse in choices
-        }
-    assert TEST_WAREHOUSES[
-        "test_encrypted_backups_restore_exact_counts_and_schedule_selects_latest"
-    ] == ("duckdb",)
-
-
-def test_operations_share_diagnostics_and_keep_postgres_prune_separate() -> None:
+def test_operations_groups_cover_each_test_once_and_keep_backup_order() -> None:
+    import test_phase_7
     from e2e_selection import GROUP_SECONDS, OPERATIONS_GROUPS
     from e2e_support import GROUPS
 
-    prune = "test_removed_template_prunes_only_proven_unused_objects"
-    assert set(OPERATIONS_GROUPS) == {
-        "ops",
-        "monitoring",
-        "ops_diagnostics",
-        "ops_prune",
+    assert set(OPERATIONS_GROUPS) == {"ops", "monitoring"}
+    tests = [test for group in OPERATIONS_GROUPS.values() for test in group]
+    assert len(tests) == len(set(tests))
+    assert set(tests) == {
+        name
+        for name, value in vars(test_phase_7).items()
+        if name.startswith("test_") and callable(value)
     }
-    for name, warehouse in (("ops", "duckdb"), ("ops_diagnostics", "postgres")):
-        assert GROUPS[name].only_warehouses == (warehouse,)
-        assert OPERATIONS_GROUPS[name][0] == (
-            "test_ops_leaves_preserve_causes_and_refuse_viewers"
-        )
-    assert GROUPS["ops_prune"].only_warehouses == ("postgres",)
-    assert OPERATIONS_GROUPS["ops_prune"] == (prune,)
-    assert OPERATIONS_GROUPS["ops_diagnostics"] == OPERATIONS_GROUPS["ops"][:1]
-    assert GROUP_SECONDS["ops_diagnostics_postgres"] < 1800
-    assert GROUP_SECONDS["ops_prune_postgres"] < 1800
     assert OPERATIONS_GROUPS["ops"] == (
         "test_ops_leaves_preserve_causes_and_refuse_viewers",
         "test_encrypted_backups_restore_exact_counts_and_schedule_selects_latest",
         "test_thirty_day_sql_and_backup_retention_use_real_artifacts",
         "test_existing_named_volumes_are_repaired_before_rendering",
-        prune,
+        "test_removed_template_prunes_only_proven_unused_objects",
     )
-    assert GROUPS["monitoring"].only_warehouses == ("duckdb",)
     assert GROUPS["monitoring"].with_monitoring
     assert OPERATIONS_GROUPS["monitoring"] == (
         "test_measured_budget_failure_reaches_cli_and_native_receiver",
@@ -860,28 +610,17 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
     assert starts == sorted(starts, key=lambda name: (-group_seconds(name), name))
     assert groups == [group for group in starts for _ in range(groups.count(group))]
     from e2e_selection import OPERATIONS_GROUPS
-    from e2e_support import GROUPS
 
-    for warehouse in ("duckdb", "postgres"):
-        for group, tests in OPERATIONS_GROUPS.items():
-            actual = [
-                node.split("::")[1].split("[")[0]
-                for node, name in rows
-                if name == f"{group}_{warehouse}"
-            ]
-            assert actual == [
-                test
-                for test in tests
-                if warehouse in (GROUPS[group].only_warehouses or ())
-            ]
-        prune = [
-            node
-            for node, group in rows
-            if group
-            == (f"ops_prune_{warehouse}" if warehouse == "postgres" else "ops_duckdb")
+    for group, tests in OPERATIONS_GROUPS.items():
+        actual = [
+            node.split("::")[1].split("[")[0]
+            for node, name in rows
+            if name == f"{group}_duckdb"
         ]
-        assert len(prune) == (1 if warehouse == "postgres" else 5)
-        assert "test_removed_template_prunes_only_proven_unused_objects" in prune[-1]
+        assert actual == list(tests)
+    prune = [node for node, group in rows if group == "ops_duckdb"]
+    assert len(prune) == 5
+    assert "test_removed_template_prunes_only_proven_unused_objects" in prune[-1]
     assert {name.split("::")[0] for name in starts} == set(GROUP_SECONDS)
     own_source = [
         (node, group)
@@ -894,25 +633,15 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
     from e2e_support import GROUPS
 
     assert {"_".join(key) for key in json.loads(prebuilt.read_text())} == {
-        f"{name}_{warehouse}"
+        f"{name}_duckdb"
         for name in GROUPS
-        for warehouse in ("duckdb", "postgres")
-        if f"{name}_{warehouse}" in starts
-        or (name == "bootstrap_failure" and warehouse == "postgres")
+        if f"{name}_duckdb" in starts or name == "bootstrap_failure"
     }
-    assert "sample_duckdb" not in starts and "sample_screens_duckdb" not in starts
     volume = [node for node, group in rows if group == "scale_1_duckdb"]
     assert volume == [
         "stack/e2e/test_dbt_memory_bound.py::test_the_dbt_build_stays_under_its_memory_bound[duckdb]",
         "stack/e2e/volume_previews_security_test.py::test_production_volume_previews[duckdb]",
     ]
-    postgres = [
-        node.split("::")[0] for node, group in rows if group == "scale_1_postgres"
-    ]
-    assert set(postgres) == {
-        "stack/e2e/test_dbt_memory_bound.py",
-        "stack/e2e/volume_previews_security_test.py",
-    }
     reverse = [
         node.split("::")[1].split("[")[0]
         for node, group in rows
@@ -923,24 +652,23 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
     assert enabled < reverse.index("test_issued_grants_enforce_hard_caps")
     from e2e_selection import REVERSE_ETL_SYNC_GROUPS
 
-    for warehouse, count in (("duckdb", 23), ("postgres", 5)):
-        assert (
-            sum(
-                group
-                in {
-                    f"{name}_{warehouse}"
-                    for name in ("reverse_etl_sync", *REVERSE_ETL_SYNC_GROUPS)
-                }
-                for _, group in rows
-            )
-            == count
+    assert (
+        sum(
+            group
+            in {
+                f"{name}_duckdb"
+                for name in ("reverse_etl_sync", *REVERSE_ETL_SYNC_GROUPS)
+            }
+            for _, group in rows
         )
-        # The crash proof runs alone on a replay stack of each warehouse.
-        assert [
-            node.split("::")[1]
-            for node, group in rows
-            if group == f"reverse_etl_replay_{warehouse}"
-        ] == [f"test_crash_preserves_renderer_publish_and_replay[{warehouse}]"]
+        == 23
+    )
+    # The crash proof runs alone on a replay stack.
+    assert [
+        node.split("::")[1]
+        for node, group in rows
+        if group == "reverse_etl_replay_duckdb"
+    ] == ["test_crash_preserves_renderer_publish_and_replay[duckdb]"]
     assert sum(group == "reverse_etl_legacy_duckdb" for _, group in rows) == 2
     from e2e_selection import MAIN_GROUPS
 
@@ -983,12 +711,6 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
         assert {node for node, name in rows if name == group} == {
             f"stack/e2e/test_anfra_upgrade.py::{name}[duckdb]" for name in names
         }
-    assert "previews_duckdb" not in starts
-    assert "previews_postgres" not in starts
-    assert [
-        "stack/e2e/full_template_previews_security_test.py::test_one_postgres_report_preview[postgres]",
-        "sample_postgres",
-    ] in rows
 
 
 def test_bootstrap_prebuild_disables_unread_previews(tmp_path: Path) -> None:
@@ -1003,7 +725,6 @@ def test_bootstrap_prebuild_disables_unread_previews(tmp_path: Path) -> None:
     assert (
         yaml.safe_load((root / "stack.yml").read_text())["reports"]["previews"] is False
     )
-    assert GROUPS["bootstrap_failure"].only_warehouses == ("postgres",)
 
 
 @pytest.mark.parametrize(
@@ -1014,7 +735,6 @@ def test_bootstrap_prebuild_disables_unread_previews(tmp_path: Path) -> None:
         "main_conventions",
         "anfra_upgrade",
         "anfra_upgrade_grouped",
-        "sample",
         "bootstrap_failure",
     ],
 )
@@ -1089,7 +809,7 @@ def test_project_image_cleanup_preserves_another_runs_tags(
             monkeypatch.setenv("MB_E2E_RUN_ID", original + suffix)
             from e2e_support import prebuilt_root
 
-            root = prebuilt_root("sample", "duckdb")
+            root = prebuilt_root("main", "duckdb")
             root.parent.mkdir(parents=True, exist_ok=True)
             testkit.project(root, "image_cleanup")
             run(["git", "init", "--quiet"], cwd=root)
@@ -1279,27 +999,7 @@ def test_cleanup_continues_when_a_listed_object_disappears(
     assert capsys.readouterr().err == "Kept volume gone: cleanup failed\n"
 
 
-@pytest.mark.parametrize("full", [False, True])
-def test_semantic_reductions_restore_release_smoke_cases(
-    monkeypatch: pytest.MonkeyPatch, full: bool
-) -> None:
-    monkeypatch.setenv("MB_TEST_ROTATION", "all" if full else "")
-    for name in (
-        "test_parent_copy_oracle",
-        "test_warning_queue_reports_pending_work",
-        "test_warning_shapes_oracle",
-        "test_existing_template_goldens",
-        "test_composite_breakdowns_match_marts",
-        "test_child_date_filter_keeps_total_but_dates_selects_the_day",
-        "test_fan_out_filter_names_the_relationship",
-    ):
-        expected = ("duckdb", "postgres") if full else ("duckdb",)
-        if name == "test_parent_copy_oracle":
-            expected = ("duckdb",)
-        assert warehouses("test_semantic_filters", name) == expected
-
-
-def test_main_and_postgres_sample_share_their_chains() -> None:
+def test_main_parts_share_their_preparation() -> None:
     from dataclasses import replace
 
     from e2e_selection import GROUP_SECONDS, MAIN_GROUPS, chain_scale
@@ -1312,21 +1012,10 @@ def test_main_and_postgres_sample_share_their_chains() -> None:
         assert chain_scale(name) == "0.1"
         for module in modules:
             assert stack_group(module, "duckdb") == name
-    assert GROUPS["main"].only_warehouses == ("duckdb",)
     assert GROUPS["main"].with_monitoring
     assert GROUPS["main"].record_notes
     assert GROUPS["main"].prepare == "template_previews_security_test"
     assert stack_group("test_dbt_memory_bound", "duckdb") == "scale_1"
-    assert stack_group("test_end_to_end", "postgres") == "sample"
-    assert stack_group("test_semantic_filters", "postgres") == "sample"
-    assert GROUPS["sample"].only_warehouses == ("postgres",)
-    assert GROUPS["sample"].modules == (
-        "test_end_to_end",
-        "test_semantic_filters",
-        "policy_tags_security_test",
-        "full_template_previews_security_test",
-    )
-    assert GROUPS["sample"].prepare == "full_template_previews_security_test"
 
 
 def test_anfra_upgrade_keeps_main_sample_preparation_and_has_its_own_stack() -> None:
@@ -1390,16 +1079,6 @@ def test_group_chain_report_survives_project_cleanup(
     (
         ("test_ops_leaves_preserve_causes_and_refuse_viewers", "duckdb", "ops"),
         (
-            "test_removed_template_prunes_only_proven_unused_objects",
-            "postgres",
-            "ops_prune",
-        ),
-        (
-            "test_ops_leaves_preserve_causes_and_refuse_viewers",
-            "postgres",
-            "ops_diagnostics",
-        ),
-        (
             "test_measured_budget_failure_reaches_cli_and_native_receiver",
             "duckdb",
             "monitoring",
@@ -1456,7 +1135,7 @@ def test_case_groups_move_real_cases_to_a_copy_of_their_group() -> None:
         # The further stack builds and publishes what the origin's stack does.
         assert GROUPS[name] == GROUPS[origin]
         (module,) = GROUPS[origin].modules
-        (warehouse,) = GROUPS[origin].only_warehouses or ()
+        warehouse = "duckdb"
         assert module_group(module, warehouse) == origin
         cases = importlib.import_module(module)
         assert all(callable(getattr(cases, test, None)) for test in tests), name
@@ -1479,7 +1158,7 @@ def test_preview_readers_keep_volume_and_restart_order() -> None:
         "test_dbt_memory_bound",
         "volume_previews_security_test",
     )
-    assert warehouses("volume_previews_security_test") == ("duckdb", "postgres")
+    assert warehouses("volume_previews_security_test") == ("duckdb",)
     assert GROUPS["main"].modules[-2:] == (
         "preview_store_security_test",
         "policy_tags_security_test",
@@ -2083,7 +1762,7 @@ def test_image_tag_kept_while_a_container_uses_it_then_swept(
     container = f"mb-e2e-selection-sweep-{suffix}"
     monkeypatch.setattr(e2e_support, "CORE_ROOT", core)
     monkeypatch.setenv("MB_E2E_RUN_ID", f"owned-{suffix}")
-    monkeypatch.setenv("MB_E2E_CHECK_GROUP", "sample_duckdb")
+    monkeypatch.setenv("MB_E2E_CHECK_GROUP", "main_duckdb")
     record_resource("image", tag)
     record_resource("container", container)
     try:
@@ -2104,7 +1783,7 @@ def test_image_tag_kept_while_a_container_uses_it_then_swept(
             capture_output=True,
         )
         docker_output("create", "--name", container, tag, "/unused")
-        folder = prebuilt_root("sample", "duckdb").parents[1]
+        folder = prebuilt_root("main", "duckdb").parents[1]
         (folder / "image-tags").mkdir(parents=True)
         (folder / "image-tags/commit.json").write_text(json.dumps([tag]))
         (folder / "owner").write_text(str(finished_pid()))
@@ -2178,7 +1857,7 @@ support.remove_prebuilt()
             stderr=subprocess.PIPE,
             text=True,
         )
-        for group in ("main_duckdb", "sample_postgres")
+        for group in ("main_duckdb", "scale_1_duckdb")
     ]
     try:
         folders = []

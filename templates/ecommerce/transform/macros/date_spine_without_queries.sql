@@ -2,7 +2,7 @@
     One row per day or month from a start to an end, as a select with the one
     column date_<datepart>, to use as the body of a CTE. start_date and end_date
     are SQL expressions, such as scalar subqueries over an import CTE. A
-    recursive CTE both DuckDB and Postgres run, since dbt.date_spine runs a
+    recursive CTE both DuckDB and Snowflake run, since dbt.date_spine runs a
     query at compile time, which breaks dbt unit tests.
 #}
 {% macro date_spine_without_queries(datepart, start_date, end_date) -%}

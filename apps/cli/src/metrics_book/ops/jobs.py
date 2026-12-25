@@ -41,7 +41,7 @@ WaitOption = Annotated[
 JOB_CODES = (
     *codes.REMOTE_CODES,
     *codes.SHARED,
-    *codes.ROLLBACK_REFUSALS,
+    *codes.OPS_JOB_REFUSALS,
     codes.OPS_PENDING,
     codes.OPS_REQUEST_FAILED,
     codes.OPS_CHECK,
@@ -84,9 +84,7 @@ def _outcome(reply: WireReply, *, origin: str = "") -> Result:
         checks=tuple(checks),
         refusals=tuple(
             refuse(
-                check.code
-                if check.code in codes.ROLLBACK_REFUSALS
-                else codes.OPS_CHECK,
+                check.code if check.code in codes.OPS_JOB_REFUSALS else codes.OPS_CHECK,
                 check.rule,
                 field=check.field,
                 value=check.value,
@@ -101,7 +99,7 @@ def _outcome(reply: WireReply, *, origin: str = "") -> Result:
         in {
             "rollback_run_changed",
             "rollback_switch_uncertain",
-            *codes.ROLLBACK_REFUSALS,
+            *codes.OPS_JOB_REFUSALS,
         }
         for check in checks
     ):

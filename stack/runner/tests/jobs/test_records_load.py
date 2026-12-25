@@ -186,17 +186,21 @@ def test_no_published_type_needs_no_database(
         (tmp_path / "records/customer_note.yml").write_text("fields: []\nedit: own\n")
     assert published_types(tmp_path) == {}
     # A context without a database, and with a warehouse that only clears its own
-    # leftovers, cannot open either one.
+    # leftovers and is told of no dataset, cannot open either one.
+    prepared: list[list[str]] = []
     steps: list[dict[str, object]] = []
     run(
         SimpleNamespace(
             args={},
             project=SimpleNamespace(root=tmp_path),
-            warehouse=SimpleNamespace(clear_stale_build=lambda: None),
+            warehouse=SimpleNamespace(
+                clear_stale_build=lambda: None, prepare_load=prepared.append
+            ),
             record_step=lambda *args, **kwargs: steps.append(kwargs),
         )
     )
     assert steps == []
+    assert prepared == [[]]
 
 
 @pytest.mark.parametrize("name", tuple(record_columns([])))

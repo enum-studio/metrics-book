@@ -21,14 +21,13 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   each implementing the `Warehouse` protocol (the dlt destination, the dbt
   target, anfra's data source, prepare serving, publish, rollback, explain,
   storage, bounded `read_published` of an authorized sealed generation).
-- `warehouses/bigquery.py` and `warehouses/snowflake.py`: planned adapters.
-  `warehouses/run_schemas.py` shares run names, publication replay, retention
-  and rollback selection. Real-account end-to-end runs remain unproven.
-  Both can bake a credential-free anfra data source into an image
-  (`mbr write-data-source`) and refuse a credential variable at build. The
-  image packages a reader marker and credential-free template for startup
-  rendering onto anfra's private tmpfs. Real cloud login and Railway's tmpfs
-  mount remain unproven; both stay in early access, not yet supported.
+- `warehouses/bigquery.py` and `warehouses/snowflake.py`: the build half of a
+  cloud warehouse (the dlt destination, the dbt target, run datasets and their
+  deletion, prune, spend). DuckDB serves in every project.
+  `load_warehouse` refuses `snowflake` with
+  `warehouse.build_not_ready`
+  (`docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`). `warehouses/run_schemas.py` holds the run names
+  and the replay of recorded publications.
 - `src/metrics_book_runner/context.py`: `JobContext`, `StepResult`,
   `StepFailed`.
 - `src/metrics_book_runner/baseline.py`: what each dbt node's data was built
@@ -48,7 +47,7 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
 - **No code outside `warehouses/` knows which warehouse is in use.** A new
   warehouse is one module, its generated configs, and one run of the
   end-to-end test against a real account. The end-to-end test passes on
-  `duckdb` and `postgres`.
+  `duckdb`.
 - **Coordination goes through Postgres.** Build runs are serialised by one
   advisory lock; a run that cannot take it within `max_wait_seconds` is
   recorded as `skipped`. Requests come from `job_request`, taken with
@@ -65,7 +64,6 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   Missing, expired or revoked authority sends nothing. Result audit uses only
   the insert-only role. API control messages contain no rows or destination
   credentials; hidden syncs look missing with identical counts and errors.
-  Postgres uses `warehouse_export_reader`, never an owner-login fallback.
   DuckDB uses read-only published-input ACLs for uid 1003, never build-group access.
 - **Map tiles come only through `map_tiles/archive.py`**: ranged GETs to one
   fixed host, with every size checked before the download
@@ -139,6 +137,27 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   file written by dbt, and the build has no per-run marts folder or carry-over.
   `LAKE_URI`, `LAKE_CATALOG_MAX_BYTES`, `BUILD_DISK_FLOOR_BYTES` and
   `DUCKDB_HEADROOM_BYTES` are operator settings.
+- **On bigquery the lake is filled after dbt's tests**: `lake_restore`,
+  `lake_count`, `marts_copy`, `lake_maintain`. An `incremental` mart partitioned by
+  a date is copied by its changed partitions, any other whole
+  (`warehouses/changed_partitions.py`, D5 of
+  `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`). That module decides and
+  reads nothing, and in doubt it says whole: a missed partition serves a wrong
+  number without an error. Only `marts_copy`, and `raw_copy` below,
+  hold the credential. A build of part of
+  the project copies every served mart it leaves out into the run's dataset, and only
+  the marts it built into the lake. It refuses to leave out a view, or anything else
+  that keeps SQL, that reads a mart: its SQL names an older run's dataset. No run may
+  have a materialized view of a mart, whose SQL dbt never replaces.
+- **`copy_raw` moves a project off BigQuery** (`jobs/copy_raw.py`,
+  `warehouses/raw_copy*.py`, D16 of the same spec). A person runs it in `jobs` while the
+  type is still `bigquery`. It copies the raw datasets, with dlt's own tables, and dbt's
+  snapshots into the build file. dlt itself says which columns each raw table gets.
+  `raw_copy` is the step that holds the credential, one for each dataset. A table and
+  its record in `mb_copy_raw.copied` are committed together, and a later run skips the
+  table only while BigQuery has not changed it since. Each pipeline's position is copied
+  last. It replaces no row that it did not put there itself, unless `{"again": true}`
+  says so. Nothing starts it: a schedule of it is refused.
 - **A pipeline with `store: lake` loads into the raw lake**
   (`warehouses/raw_lake*.py`, `docs/specs/2026-12-18-raw-lake.md`), a second
   DuckLake beside the build file that no build restores or publishes. The load

@@ -1,6 +1,6 @@
 {
-  "id": "fb4a7639-0c81-4338-b314-a4abe8469571",
-  "prevId": "0de6bca7-2c13-483b-aafe-e1b70c34f636",
+  "id": "0de6bca7-2c13-483b-aafe-e1b70c34f636",
+  "prevId": "c9b4eb2f-c7e9-464a-b565-69719b256a4c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -541,13 +541,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "row_not_in_data": {
-          "name": "row_not_in_data",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "effect": {
           "name": "effect",
@@ -14837,6 +14830,38 @@
         "ask_in_search_use_outcome_check": {
           "name": "ask_in_search_use_outcome_check",
           "value": "\"ask_in_search_use\".\"outcome\" in ('found', 'made', 'none', 'refused', 'cut_off', 'unreadable', 'unavailable')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.installation": {
+      "name": "installation",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "installation_singleton_check": {
+          "name": "installation_singleton_check",
+          "value": "\"installation\".\"singleton\""
         }
       },
       "isRLSEnabled": false
