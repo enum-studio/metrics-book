@@ -1784,7 +1784,8 @@ it("leaves an assistant out only what the ceiling takes from it, in every list o
     settings: 0,
   });
   // A dataset that is gone is withheld from the person too: nothing is taken, so
-  // their assistant reads the rule blanked, as they do, and may still pause it.
+  // their assistant reads the rule blanked, as they do. A pause needs the metric,
+  // so both get the same refusal.
   const gone = {
     names: (): string[] => [],
     attributes: () => Promise.resolve(null),
@@ -1799,18 +1800,18 @@ it("leaves an assistant out only what the ceiling takes from it, in every list o
       expect(
         (await without.history(who, randomUUID(), "finance", rule.id)).history,
       ).toMatchObject([{ withheld: true }]);
+      await expect(
+        without.change(
+          who,
+          randomUUID(),
+          "finance",
+          rule.id,
+          { revision: rule.revision, enabled: false },
+          "update",
+          true,
+        ),
+      ).rejects.toMatchObject({ status: 404, code: "metric_not_found" });
     }
-    await expect(
-      without.change(
-        assistant,
-        randomUUID(),
-        "finance",
-        rule.id,
-        { revision: rule.revision, enabled: false },
-        "update",
-        true,
-      ),
-    ).resolves.toMatchObject({ applied: false });
   }
 });
 
@@ -1869,6 +1870,11 @@ it("lets no assistant make, edit or reset an alert on a value the ceiling takes 
       own.id,
     ]);
   });
+  // A new alert is checked at once, and it cannot be reset before that check ends.
+  await migrator.query(
+    "update alert_check set status='passed',finished_at=now() where team_rule_id=$1 or personal_rule_id=$2",
+    [rule.id, own.id],
+  );
   const refused = { code: "metric_not_found" };
   const edit = (who: Principal) =>
     team.change(
