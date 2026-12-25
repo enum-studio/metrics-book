@@ -48,7 +48,7 @@ export const NOT_FOUND_REFUSALS: Record<
   },
   "access.pause_not_found": {
     message: "The project has no app or connection by that name.",
-    field: "name",
+    field: "pause_name",
     suggestion:
       "Read the names that can be paused with GET /api/v1/admin/access/pauses, or with mb access pauses.",
   },
@@ -186,7 +186,7 @@ export const NOT_FOUND_REFUSALS: Record<
   },
   request_not_found: {
     message: "No request with that id is available to you.",
-    field: "id",
+    field: "assistant_request",
     suggestion:
       "Use the id a tool or mb actions run gave. The person answers it in their own browser.",
   },

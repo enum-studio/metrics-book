@@ -1365,6 +1365,8 @@ resourcePolicy:
       attributes: {},
       via: "browser" as const,
       client_id: null,
+      // In a browser of their own, so no assistant's ceiling is asked for.
+      connection: { kind: "session" as const, id: "custom-policy-session" },
     };
     for (let attempt = 0; ; attempt++) {
       try {
