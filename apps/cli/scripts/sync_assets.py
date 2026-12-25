@@ -405,7 +405,12 @@ def expected_assets() -> dict[Path, str]:
         semantic_ignore,
     )
     validate_dockerignore(jobs_path, jobs_ignore)
-    definitions_ignore = "!shell.yml\nshell.yml/*\n"
+    # The kit preview judges what it draws in the project's own colours. They define
+    # nothing a reviewer approves, so definition_paths.json leaves them out.
+    definitions_ignore = (
+        "!shell.yml\nshell.yml/*\n"
+        "!palettes\npalettes/**\n!palettes/*.yml\npalettes/*.yml/*\n"
+    )
     for root, patterns in PATHS["jobs_definition_files"].items():
         definitions_ignore += (
             f"!{root}\n{root}/**\n"
