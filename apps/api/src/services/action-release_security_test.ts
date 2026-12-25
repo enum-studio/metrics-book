@@ -1653,7 +1653,13 @@ describe("a total whose unit the row says", () => {
         return Promise.resolve({ allowed: true, outputs: [] });
       },
     });
-    expect(await releases.drain()).toEqual(["refused", "released"]);
+    // They are decided side by side, so their answers come in either order.
+    expect((await releases.drain()).sort()).toEqual(["refused", "released"]);
+    // The older one, in EUR, on a row that now says DKK.
+    const { rows: left } = await migrator.query<{ waits: boolean }>(
+      "select status='pending' as waits from action_send order by requested_at desc limit 2",
+    );
+    expect(left.map(({ waits }) => waits)).toEqual([true, false]);
     expect(asked).toEqual([{ spent: 1000 }, { spent: 1000 }]);
     expect((await decisions()).map(({ reason }) => reason).sort()).toEqual([
       null,

@@ -209,10 +209,10 @@ describe.each(DOORS)("a person and their assistant through %s", (_, door) => {
     const person = inBrowser(randomUUID());
     const clear = await ask(queries, person);
     for (const read of [
-      queries.readQueryPage(door(person), clear.result_id, {}),
-      queries.downloadQueryResult(door(person), clear.result_id),
+      () => queries.readQueryPage(door(person), clear.result_id, {}),
+      () => queries.downloadQueryResult(door(person), clear.result_id),
     ])
-      expect(await refusal(read)).toMatchObject(CHANGED);
+      expect(await refusal(read())).toMatchObject(CHANGED);
     // What the assistant asked for was stored masked, and stays so for its person.
     const masked = await ask(queries, door(person));
     expectMasked(await queries.readQueryPage(person, masked.result_id, {}));
