@@ -13794,8 +13794,8 @@ stands under `unmask`, of the action or of the app's operation, and the caller s
 column and before the row, so the refusal is the same for every key. `mb check` and `mb build` refuse
 a tagged key without `unmask` (`actions.row_of_tagged`), and no app lists an action with an `unmask` of its own. A
 key that may leave is kept with the send (`action_send.fields`) and in backups for good, as the key
-of the action's own row is: the reviewed `unmask` accepts that. An action on a record keeps the key
-in Postgres, so nothing leaves and it is not asked.
+of the action's own row is: the reviewed `unmask` accepts that. `mb check` takes
+no such field on an action on a record (`actions.field_wider`), whose key would stay in Postgres.
 
 The choices are an outside service's text, read from the sender's cleaned result with masked columns
 left out. They are drawn as text and never as markup, with the characters that draw nothing or turn

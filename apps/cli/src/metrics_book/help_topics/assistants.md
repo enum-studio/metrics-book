@@ -42,7 +42,8 @@ reads:
 
 - Its name is `<app>_<name>` for an action on an app's operation and for a read, such as
   `purchasing_stock`, and the action's own name for any other. At most 64 characters, and
-  none that another tool has (`assistants.name_taken`).
+  none that another tool has or would have (`assistants.name_taken`): of two by one name an
+  assistant gets neither, also where only one of them names a level.
 - An assistant chooses it by `summary` on an action and `description` on a read. Say what it
   answers and when to use it. None, a few words, or the words of another tool are a warning
   (`assistants.hard_to_choose`).

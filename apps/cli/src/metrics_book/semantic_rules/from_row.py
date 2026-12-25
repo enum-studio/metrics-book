@@ -65,7 +65,10 @@ def held_choices(
     home: Path, document: Mapping[str, Any]
 ) -> Iterator[tuple[str, str, str]]:
     """Each field whose choices are a column of a read's result with policy tags that
-    `unmask` does not name, with the column as <read>.<column> and those tags."""
+    `unmask` does not name, with the column as <read>.<column> and those tags. A record
+    takes no such field, which options_from_invalid says, so nothing leaves by one."""
+    if "records" in document["target"]:
+        return
     for field in document["fields"]:
         if (given := field.get("options_from")) is None:
             continue

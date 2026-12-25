@@ -268,6 +268,23 @@ def test_a_choice_with_a_policy_tag_leaves_only_where_a_file_says_so(
         assert "add unmask: [pii]" in str(each.suggestion)
 
 
+def test_a_choice_of_a_read_on_a_record_is_refused_once(declared: Path) -> None:
+    write(declared, "actions/list_lists.yml", {**READ, **TAGGED})
+    document = picking(fields=[choice("list_lists")], target={"records": "note"})
+    write(declared, "actions/create_task.yml", document)
+
+    found = [
+        each.code
+        for each in check_writes(
+            declared / "semantic", read_repo(declared / "semantic")
+        )
+        if each.path.name == "create_task.yml"
+        and each.field == "fields.list.options_from"
+    ]
+
+    assert found == ["actions.options_from_invalid"]
+
+
 def test_a_record_keeps_a_picked_key_here(declared: Path) -> None:
     document = picking(target={"records": "note"})
 

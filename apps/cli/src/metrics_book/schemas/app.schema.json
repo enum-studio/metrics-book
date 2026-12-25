@@ -202,7 +202,7 @@
             "description": "The unique key of a model, when the object's key is one. A page's table whose rows are this entity may then offer the action from a row, and each press is held to the rows the person may see. Without it the action is for the app's own page alone."
           },
           "unmask": {
-            "description": "Policy tags whose keys, also those picked in a type: row field, and columns under a table's fill, may leave for the app, for a person who may see them. A picked key and a filled value are kept with the send and in backups. Without it a tagged entity, picked key or fill column is refused.",
+            "description": "Policy tags whose keys, also those picked in a type: row field, columns under a table's fill and choices taken by options_from may leave for the app, for a person who may see them. A picked key, a choice and a filled value are kept with the send and in backups. Without it a tagged entity, picked key, choice or fill column is refused.",
             "type": "array",
             "uniqueItems": true,
             "minItems": 1,

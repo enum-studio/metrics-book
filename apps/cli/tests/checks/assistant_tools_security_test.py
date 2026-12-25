@@ -194,6 +194,24 @@ def test_what_an_assistant_types_to_a_service_is_named_in_review(root: Path) -> 
     assert "shop" in str(finding["rule"])
 
 
+def test_a_name_that_only_one_of_two_gives_an_assistant_is_refused(root: Path) -> None:
+    unnamed = {key: each for key, each in LOOK_UP.items() if key != "assistants"}
+    write(root, "actions/purchasing_stock.yml", unnamed)
+    # The api drops both, so the read of the app would be gone without a word.
+    (finding,) = assistant_findings(root)
+    assert (finding["code"], finding["value"], finding["field"]) == (
+        codes.ASSISTANTS_NAME_TAKEN,
+        "purchasing_stock",
+        "reads.stock.assistants",
+    )
+    assert "action purchasing_stock" in str(finding["rule"])
+    app = copy.deepcopy(APP)
+    del app["reads"]["stock"]["assistants"]
+    write(root, "apps/purchasing.yml", app)
+    # Neither names a level, so no tool is lost.
+    assert assistant_findings(root) == []
+
+
 def test_a_name_that_is_taken_is_refused(root: Path) -> None:
     write(root, "actions/search.yml", {**LOOK_UP, "fields": []})
     write(root, "actions/purchasing_stock.yml", {**LOOK_UP, "fields": []})

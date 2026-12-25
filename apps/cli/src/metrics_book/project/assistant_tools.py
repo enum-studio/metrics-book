@@ -222,8 +222,12 @@ def _fits(tool: AssistantTool) -> Iterator[Finding]:
 
 
 def _named(
-    tool: AssistantTool, taken: Mapping[str, AssistantTool]
+    tool: AssistantTool,
+    taken: Mapping[str, AssistantTool],
+    unserved: Mapping[str, AssistantTool],
 ) -> Iterator[Finding]:
+    """A name that keeps the tool from an assistant. Of two by one name the api serves
+    neither, also where the other gives an assistant nothing."""
     rename = (
         "Rename the read" if tool.kind == "read" else f"Rename actions/{tool.thing}.yml"
     )
@@ -250,6 +254,15 @@ def _named(
             codes.ASSISTANTS_NAME_TAKEN,
             tool.name,
             f"The {other.kind} {other.thing} has a tool by this name already",
+            rename,
+        )
+    elif (other := unserved.get(tool.name)) is not None:
+        yield _finding(
+            tool,
+            codes.ASSISTANTS_NAME_TAKEN,
+            tool.name,
+            f"The {other.kind} {other.thing} goes by this name too, so an assistant "
+            "gets neither, though that one names no level",
             rename,
         )
 
@@ -304,13 +317,14 @@ def _sent_out(tool: AssistantTool) -> Iterator[Finding]:
 def tool_problems(tools: Sequence[AssistantTool]) -> list[Finding]:
     """What is wrong with the levels, the names and the words, each on its line."""
     taken: dict[str, AssistantTool] = {}
+    unserved = {tool.name: tool for tool in tools if tool.level is None}
     said: dict[str, AssistantTool] = {}
     found: list[Finding] = []
     for tool in tools:
         if tool.level is None:
             continue
         found += _fits(tool)
-        found += _named(tool, taken)
+        found += _named(tool, taken, unserved)
         found += _chosen(tool, said)
         found += _sent_out(tool)
         taken.setdefault(tool.name, tool)

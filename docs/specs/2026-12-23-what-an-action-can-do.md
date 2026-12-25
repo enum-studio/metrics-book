@@ -93,8 +93,8 @@ roles: [buyer]
   `unscoped: <why everyone with the role may>`. A result's columns take `policy_tags`, as a
   feed's do.
 - **Two new kinds of field:** `list`, for several choices, and `row`, for picking a row of a
-  dimension the person may read. The key of that row leaves only where a policy tag on it stands
-  under `unmask`. `options_from` fills a choice from a `read` action, so a list
+  dimension the person may read. The key of that row leaves with the action, as any typed value
+  does. One with a policy tag leaves only where `unmask` names the tag. `options_from` fills a choice from a `read` action, so a list
   of categories is the service's own.
 - **An update may meet another's change.** The handler gets what our data says through
   `from_row`, read by the api and never by the browser, and can stop when the service has another

@@ -303,6 +303,24 @@ it("serves every kind of action, with what it does and may call", () => {
           ...counted,
         },
         { name: "picks_a_row", ...base, fields: [picked], unmask: ["pii"] },
+        {
+          name: "takes_a_choice",
+          ...base,
+          fields: [
+            {
+              name: "category",
+              type: "choice",
+              options_from: {
+                action: "looks",
+                value: "id",
+                label: "id",
+                table: "categories",
+                row: true,
+              },
+            },
+          ],
+          unmask: ["personal"],
+        },
         { name: "for_all", ...base, roles: "everyone", policy: "refund" },
         { name: "sends_its_row", ...base, ...leaves, unmask: ["pii"] },
       ],
@@ -330,6 +348,7 @@ it("serves every kind of action, with what it does and may call", () => {
       "decided",
       "counted",
       "picks_a_row",
+      "takes_a_choice",
       "for_all",
       "sends_its_row",
     ]);

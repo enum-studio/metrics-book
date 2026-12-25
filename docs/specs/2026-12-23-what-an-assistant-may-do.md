@@ -208,7 +208,7 @@ account runs what its roles allow, as today.
 |---|---|---|
 | `assistants.level_not_fitting` | `look` on an action that writes, `ask` or `run` on one that reads | refused, with the level that fits |
 | `assistants.run_not_allowed` | `run`, until M4 exists. Then on a delete, a `sensitive` permission, without a limit, or not turned on | refused |
-| `assistants.name_taken` | two tools, or a tool and one of the core's, share a name, or it is over 64 characters | refused |
+| `assistants.name_taken` | two tools, or a tool and one of the core's, share a name, also with an action or a read that names no level, or it is over 64 characters | refused |
 | `assistants.metric_by_name` | a rule withholds a metric by its name | refused, with the columns to tag |
 | `assistants.allow_without_effect` | an `EFFECT_ALLOW` that the default already covers | warned |
 | `assistants.client_unproven` | a policy trusts the name of a client that nobody registered | refused |

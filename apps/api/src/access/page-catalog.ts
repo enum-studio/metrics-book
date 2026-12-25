@@ -1414,7 +1414,7 @@ export const declaredAction = action.extend({
    * They leave the stack, so whoever presses is shown them and confirms them.
    */
   from_row: z.array(rowColumn).min(1).max(20).optional(),
-  /** The policy tags a column under `from_row`, and a picked key, may leave with, for who may see them. */
+  /** The policy tags a column under `from_row`, a picked key and a read's choice may leave with, for who may see them. */
   unmask,
   /**
    * What the run of a handler is on, in the words a person reads. The handler gives a
@@ -1628,10 +1628,11 @@ const catalog = z
           if (from_row === undefined)
             return (
               unmask === undefined ||
-              ("connection" in target &&
-                fields.some(({ of }) => of !== undefined)) ||
-              ("connections" in target &&
-                fields.some(({ of }) => of !== undefined))
+              (("connection" in target || "connections" in target) &&
+                fields.some(
+                  ({ of, options_from: from }) =>
+                    of !== undefined || from !== undefined,
+                ))
             );
           const model = entity?.split(".")[0];
           return (
@@ -1640,7 +1641,7 @@ const catalog = z
             from_row.every((each) => each.split(".")[0] === model) &&
             new Set(from_row).size === from_row.length
           );
-        }, "from_row names columns of the row an action with a handler starts from, each once, and unmask stands beside it or a row field")
+        }, "from_row names columns of the row an action with a handler starts from, each once, and unmask stands beside it, a row field or choices from a read")
         .refine(
           ({ steps, target }) =>
             steps === undefined ||

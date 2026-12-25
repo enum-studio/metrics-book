@@ -248,7 +248,8 @@ action, or on the operation in the app's file where the target is an app. `mb ch
 `mb build` refuse it without (`actions.row_of_tagged`). With it the key goes for whoever sees
 it in the clear and the press is refused for everybody else (`actions.key_held`), asked again
 before the send leaves. The key is kept with the send and in backups, as any typed value is.
-An action on a record keeps the key here, so it needs none.
+A record type has no such field, so an action on a record takes none
+(`actions.field_wider`).
 
 **`options_from`** on a `choice` or a `list`, in place of `options`, takes the choices from a read action:
 
@@ -1437,8 +1438,8 @@ is now masked, or has a new tag, ends the send. The values are those the person 
 
 A policy hears nothing of `from_row`: list a column under `decide_on.row` too where a rule needs
 it. A column under `from_row` cannot also fill a field of the same action in a table's `fill`
-(`actions.from_row_filled`). `unmask` is for `from_row` and the key of a `type: row`
-field: `fill` takes no tagged column of such an action.
+(`actions.from_row_filled`). `unmask` is for `from_row`, the key of a `type: row` field and
+the choices of `options_from`: `fill` takes no tagged column of such an action.
 
 A test gives each column under `row`, by its name without the model, and `null` for an empty one:
 
