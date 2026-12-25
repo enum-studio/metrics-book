@@ -18,6 +18,8 @@ const root = document.documentElement;
 function tell(text: string, unseen = false) {
   status.classList.toggle("unseen", unseen);
   status.textContent = text;
+  // On a phone the button is at the bottom and the line above the first field.
+  if (text && !unseen) status.scrollIntoView({ block: "nearest" });
 }
 /** The actions of the project that call this app's two operations. */
 const RECEIVE = "app_starter_receive_order";
@@ -237,7 +239,10 @@ function act(
         return void tell(said.here, true);
       if (came === "done") return mb.notice(said.done);
       const outcome = came === "failed" ? said.failed() : said.unknown();
-      tell(outcome, outcome === `${order.id} was not sent.`);
+      // The supplier's reason is on the order. Where the send never came this
+      // far there is none, and only this line says that it failed.
+      const reason = read?.id === order.id && !!read.problem;
+      tell(outcome, reason && outcome === `${order.id} was not sent.`);
     })
     .catch(async (error: unknown) => {
       await draw(path);
