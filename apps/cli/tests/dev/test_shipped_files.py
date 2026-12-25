@@ -175,7 +175,6 @@ COPIED = {
             "/project/",
         ),
         ("secrets", "/project/secrets"),
-        ("<<EOF", "/project/access/anonymous.yml"),
         # Only the quality_catalog stage reads conventions.yml.
         ("--parents stack.yml conventions.ym[l]", "/project/"),
         ("<<EOF", "/project/answers_questions"),
