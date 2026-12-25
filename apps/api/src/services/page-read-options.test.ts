@@ -9,6 +9,7 @@ import {
   type PageReadLine,
   type PageReadOptions,
 } from "./page-read.js";
+import { MeasuresApart } from "./apart-answer.js";
 import type { PageAnswer } from "./pages.js";
 import { measuresApart, type QueryAnswer, type QueryService } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
@@ -574,6 +575,22 @@ describe("a table whose measures one query answers wrong", () => {
     expect(part.answer).toMatchObject({ result_id: null, joined: true });
     expect(part.answer.table_layout?.key).toBe("orders.channel");
     expect(lines.at(-1)).toMatchObject({ done: true });
+  });
+
+  it("asks for no part once the splits pass what one read may run", async () => {
+    const reading = read(reader, {}, {}, page, (aql) => {
+      throw new MeasuresApart(
+        "Not together.",
+        {},
+        // With the query itself, one more than the 120 of a page.
+        Array.from({ length: 121 }, () => ({ aql, places: [0] })),
+      );
+    });
+    const { lines } = await reading.run();
+    expect(lines.find((line) => "block" in line)).toMatchObject({
+      error: { code: "page.too_many_queries" },
+    });
+    expect(reading.sent).toHaveLength(1);
   });
 
   it("shows the refusal where the rows cannot be matched for sure", async () => {

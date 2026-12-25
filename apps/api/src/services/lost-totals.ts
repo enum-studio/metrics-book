@@ -136,8 +136,8 @@ export type LostTotals = {
   /** The measures by their place in the query, each group right as a query of its own. */
   groups: number[][];
   /**
-   * The last groups only repeat totals, so they bring no row. For each, the
-   * places of the breakdowns that split them: the others change nothing.
+   * The last groups only repeat totals. For each, the places of the breakdowns
+   * that split them: the others change nothing.
    */
   repeats: number[][];
 };
@@ -217,17 +217,25 @@ export async function lostTotals(
   };
   // A measure no list of which has every breakdown repeats its value. Beside
   // others it stands in their rows alone, so a row of another query would still
-  // lack it. By itself anfra gives it every row there is.
+  // lack it. Beside a total that more breakdowns split, it would be empty in the
+  // rows only that one has, so only totals the same breakdowns split share one.
   const repeating = (at: number) =>
     !(measures[at] ?? []).some((name) => lists.get(name)?.splitBy === bit - 1n);
   const own = together(all.filter((at) => !repeating(at)));
-  const repeated = together(all.filter(repeating));
+  const totals = all.filter(repeating);
+  /** The breakdowns that split this measure, one bit each. */
+  const splitOf = (at: number) =>
+    (measures[at] ?? []).reduce(
+      (by, name) => by | (lists.get(name)?.splitBy ?? 0n),
+      0n,
+    );
+  const repeated = [...new Set(totals.map(splitOf))].flatMap((by) =>
+    together(totals.filter((at) => splitOf(at) === by)),
+  );
   const groups = [...own, ...repeated];
-  /** The places of the breakdowns that split any of these measures. */
-  const splitting = (group: readonly number[]) => {
-    const by = group
-      .flatMap((at) => measures[at] ?? [])
-      .reduce((all, name) => all | (lists.get(name)?.splitBy ?? 0n), 0n);
+  /** The places of the breakdowns that split the measures of this group. */
+  const splitting = ([first = 0]: readonly number[]) => {
+    const by = splitOf(first);
     return [...breakdowns.keys()]
       .map((_, place) => place)
       .filter((place) => ((by >> BigInt(place)) & 1n) === 1n);

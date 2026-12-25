@@ -137,6 +137,68 @@ it("fills a total by the breakdowns that split it", () => {
   ).toBeUndefined();
 });
 
+it("adds a row for a total no other row has the value for", () => {
+  const by = ["day", "order"];
+  const join = (answers: Answer[], places: number[][], repeats: number[][]) =>
+    joinApart(answers, places, "", [
+      ...answers.slice(repeats.length).map(() => undefined),
+      ...repeats,
+    ])?.result.records;
+  // What the engine answers in one query on 4 November: 8 of spend, no order.
+  const lists = answer(
+    by,
+    ["big_sales", "small_orders"],
+    [
+      ["2026-11-03", "3", "80", null],
+      ["2026-11-05", "5", null, "1"],
+    ],
+  );
+  const spend = answer(
+    by,
+    ["spend"],
+    [
+      ["2026-11-03", "3", "7"],
+      ["2026-11-04", null, "8"],
+    ],
+  );
+  expect(join([lists, spend], [[1, 2], [0]], [[0]])).toEqual([
+    ["2026-11-03", "3", "7", "80", null],
+    ["2026-11-04", null, "8", null, null],
+    ["2026-11-05", "5", null, null, "1"],
+  ]);
+  // A total nothing splits is in that row too, whichever comes first.
+  const budget = answer(by, ["budget"], [["2026-11-03", "3", "50"]]);
+  expect(
+    join([lists, budget, spend], [[2, 3], [0], [1]], [[], [0]])?.[1],
+  ).toEqual(["2026-11-04", null, "50", "8", null, null]);
+  // It brings no row itself, as its CROSS JOIN with no rows answers none.
+  const none = answer(by, ["big_sales", "small_orders"], []);
+  expect(join([none, budget], [[1, 2], [0]], [[]])).toEqual([]);
+  expect(join([none, spend], [[1, 2], [0]], [[0]])).toHaveLength(2);
+});
+
+it("takes the empty breakdown of an added row for no value of it", () => {
+  const by = ["day", "shop", "order"];
+  const join = (day: string | null) =>
+    joinApart(
+      [
+        answer(by, ["cost"], []),
+        answer(by, ["by_day"], [[day, null, null, "8"]]),
+        // Spend that names no shop.
+        answer(by, ["by_shop"], [["1", null, "a", "5"]]),
+      ],
+      [[0], [1], [2]],
+      "",
+      [undefined, [0], [1]],
+    )?.result.records;
+  expect(join("4")).toEqual([
+    ["4", null, null, null, "8", null],
+    [null, null, null, null, null, "5"],
+  ]);
+  // Two rows that read the same.
+  expect(join(null)).toBeUndefined();
+});
+
 it("sorts added rows as the question does, and numbers as numbers", () => {
   const order = [
     { name: "size", isMeasure: false, semantic_type: "number" },

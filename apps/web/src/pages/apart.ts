@@ -61,13 +61,18 @@ export async function askedApart(
         apart.map(({ repeats }) => repeats),
       );
     if (first === undefined || whole === undefined) throw error;
+    const warnings = new Map(
+      answers.flatMap((answer) =>
+        answer.warnings.map((each) => [JSON.stringify(each), each] as const),
+      ),
+    );
     return {
       ...first,
       ...whole,
       result_id: null,
       next_cursor: null,
       total_rows: whole.result.records.length,
-      warnings: answers.flatMap(({ warnings }) => warnings),
+      warnings: [...warnings.values()],
       joined: true,
     };
   }

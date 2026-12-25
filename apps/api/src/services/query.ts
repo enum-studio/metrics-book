@@ -6299,7 +6299,7 @@ export const measuresApart = (
       field: "aql",
       value: clipped(groups.map((group) => group.join(", ")).join(" | ")),
       rule,
-      suggestion: `Send ${String(groups.length)} queries with the same filters and breakdowns, each sorted only by what it asks for, and join their rows yourself. Their measures: ${clipped(groups.map((group, at) => `(${String(at + 1)}) ${group.join(", ")}`).join("; "))}.${repeats.length > 0 ? ` Take the rows from the first ${String(groups.length - repeats.length)}: the rest repeats a total, so only fill it in.` : ""}`,
+      suggestion: `Send ${String(groups.length)} queries with the same filters and breakdowns, each sorted only by what it asks for, and join their rows yourself. Their measures: ${clipped(groups.map((group, at) => `(${String(at + 1)}) ${group.join(", ")}`).join("; "))}.${repeats.length > 0 ? ` Take the rows from the first ${String(groups.length - repeats.length)}: the rest repeats a total, so fill it in. One that a breakdown splits, such as spend by day, also gets a row for each day no row has.` : ""}`,
     },
     apartQueries(aql, groups, repeats),
   );

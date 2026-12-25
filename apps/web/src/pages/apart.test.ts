@@ -30,7 +30,7 @@ const answer = (name: string, records: (string | null)[][]) =>
     has_more: false,
     next_cursor: null,
     result_id: "result-1",
-    warnings: [],
+    warnings: [{ code: "warnings_incomplete" }],
   }) as unknown as QueryAnswer;
 
 it("asks the queries the refusal names, and joins them as the page read does", async () => {
@@ -50,11 +50,16 @@ it("asks the queries the refusal names, and joins them as the page read does", a
     "explore { dimensions { order: orders.id } measures { spend: spend } filters { orders.day >= @2026-11-01 } }",
   ]);
   // No answer warns that the breakdown does not apply, as when a table has two
-  // breakdowns: the total still adds no row, and it is there in the row it
+  // breakdowns: a total nothing splits still adds no row, and it is there in the row it
   // was not answered for.
   expect(whole.result.records).toEqual([["b", "9", "4"]]);
   // No stored result holds the joined rows, so no link names one.
-  expect(whole).toMatchObject({ result_id: null, joined: true });
+  // Both parts warn of the same, which is said once.
+  expect(whole).toMatchObject({
+    result_id: null,
+    joined: true,
+    warnings: [{ code: "warnings_incomplete" }],
+  });
 });
 
 it("leaves any other refusal, and one it cannot take apart, as it is", async () => {

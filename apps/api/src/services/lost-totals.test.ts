@@ -79,6 +79,16 @@ it("says when it cannot read SQL with a full join, and stops at its budget", asy
   );
 });
 
+it("asks totals that different breakdowns split apart", async () => {
+  // Beside spend by day, a budget was empty on a day without orders.
+  expect(
+    await lostTotals(
+      "select coalesce(a.day, s.day, b.day), coalesce(a.id, b.id), max(g.m) as budget, max(s.m) as spend, max(a.m) as big_sales, max(b.m) as small_orders from a cross join g full join s on a.day = s.day full join b on coalesce(a.day, s.day) = b.day and a.id = b.id group by 1, 2",
+      budget(),
+    ),
+  ).toMatchObject({ groups: [[2, 3], [0], [1]], repeats: [[], [0]] });
+});
+
 const AQL = `explore { dimensions { order: orders.id } measures { spend, small: small_orders | where(shops.shop == 'A, B'), big_sales } filters { orders.day >= @2026-11-01 } sorts { small desc, order asc } }`;
 const GROUPS = [
   ["spend", "big_sales"],

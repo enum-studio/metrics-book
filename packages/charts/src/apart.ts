@@ -26,10 +26,12 @@ export type ApartAnswer<
  * none. `places` says where each answer's measures stand in the question, and
  * `aql` how it sorts. Undefined where the rows cannot be matched for sure: an
  * answer is cut, a breakdown is masked for this reader, or two rows of one
- * answer read the same. An answer that only `repeats` totals adds no row. It
- * fills those of the others by the breakdowns that split its totals, which
- * `repeats` names by place: a total asked alone may lack a row the others have,
- * such as orders whose customer is unknown, though it holds for them too.
+ * answer read the same. An answer that only `repeats` totals fills the rows of
+ * the others by the breakdowns that split its totals, which `repeats` names by
+ * place: a total asked alone may lack a row the others have, such as orders
+ * whose customer is unknown, though it holds for them too. As in one query, a
+ * total no row has the place for, such as a day of spend without orders, gets
+ * one row, and one that no breakdown splits gets none.
  */
 export function joinApart<
   Column extends ApartColumn,
@@ -43,13 +45,18 @@ export function joinApart<
 ) {
   const by = (answers[0]?.columns ?? []).filter((each) => !each.isMeasure);
   const measures: { place: number; column: Column; at: number }[] = [];
-  const rows = new Map<string, { by: Cell[]; values: Map<number, Cell> }>();
+  type Row = {
+    by: (Cell | null)[];
+    values: Map<number, Cell>;
+    /** The breakdowns of a row only a total has: the others are empty, not null. */
+    only?: readonly number[];
+  };
+  const rows = new Map<string, Row>();
   let added = false;
-  // Those that add rows first, so that all of them are there to fill.
+  // The finest first, so that all rows are there for a coarser one to fill.
+  const parts = (at: number) => repeats[at]?.length ?? by.length + 1;
   const inTurn = [...answers.entries()].sort(
-    ([a], [b]) =>
-      Number(repeats[a] !== undefined) - Number(repeats[b] !== undefined) ||
-      a - b,
+    ([a], [b]) => parts(b) - parts(a) || a - b,
   );
   for (const [turn, [index, answer]] of inTurn.entries()) {
     const { fields, records } = answer.result;
@@ -82,10 +89,28 @@ export function joinApart<
         if (found.some(({ at }) => total[at] !== record[at])) return undefined;
         totals.set(key, total);
       }
-      for (const row of rows.values()) {
-        const key = JSON.stringify(splitBy.map((at) => row.by[at]));
+      const fill = (row: Row, total: readonly Cell[] | undefined) => {
         for (const { place, at } of found)
-          row.values.set(place, totals.get(key)?.[at] as Cell);
+          row.values.set(place, total?.[at] as Cell);
+      };
+      const without = new Map(splitBy.length > 0 ? totals : []);
+      for (const row of rows.values()) {
+        if (row.only && !splitBy.every((at) => row.only?.includes(at)))
+          continue;
+        const key = JSON.stringify(splitBy.map((at) => row.by[at]));
+        fill(row, totals.get(key));
+        without.delete(key);
+      }
+      for (const total of without.values()) {
+        const values = keys.map((at, place) =>
+          splitBy.includes(place) ? (total[at] as Cell) : null,
+        );
+        const key = JSON.stringify(values);
+        if (rows.has(key)) return undefined;
+        const row: Row = { by: values, values: new Map(), only: splitBy };
+        fill(row, total);
+        rows.set(key, row);
+        added = true;
       }
       continue;
     }
