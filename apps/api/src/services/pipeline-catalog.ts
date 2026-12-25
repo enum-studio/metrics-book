@@ -249,6 +249,9 @@ export const HISTORY_SOURCES = `n.id=any($1::text[])
       and ((cardinality(n.datasets)>0 and n.datasets <@ $2::text[]) or ${NEVER_LOADED("n")})
       and not (n.attrs @> '{"hidden":true}'::jsonb)`;
 
+/** Whether source `n` is an app, whose feeds the feeds job loads and no other. */
+export const APP_SOURCE = `n.attrs @> '{"feeds":true}'::jsonb`;
+
 export const SOURCES_STATEMENT = `with recursive visible as materialized (
       select id, kind, name, label, description, attrs from catalog_node
        where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
@@ -484,7 +487,7 @@ export async function addLoadHistory(
         'resource',case when s.kind='dlt_pipeline' then '' else substr(s.name,length(n.name)+2) end,
         'rows',case when s.kind='dlt_resource' then s.rows end) as item
         from run_step s join run r on r.id=s.run_id join stamp on stamp.git_sha=r.git_sha
-        where r.job in ('load','chain') and ((s.kind='dlt_resource' and starts_with(s.name,n.name||'.') and s.name=any($3::text[])) or (s.kind='dlt_pipeline' and s.name=n.name))
+        where r.job in ('load','chain','feeds') and ((s.kind='dlt_resource' and starts_with(s.name,n.name||'.') and s.name=any($3::text[])) or (s.kind='dlt_pipeline' and s.name=n.name))
         order by s.started_at desc,s.id desc limit 100
       ) records
     ) history on true
@@ -492,7 +495,10 @@ export async function addLoadHistory(
       select jsonb_agg(to_jsonb(p) || to_jsonb(detail) order by p.started_at desc, p.run_id) items from (
         select s.run_id,s.started_at,s.status,s.wall_ms duration_ms
         from run_step s join run r on r.id=s.run_id join stamp on stamp.git_sha=r.git_sha
-        where r.job in ('load','chain') and s.kind='dlt_pipeline' and s.name=n.name
+        where r.job in ('load','chain','feeds') and s.kind='dlt_pipeline' and s.name=n.name
+          -- A run may load an app's feeds in two goes, or load some and miss others.
+          and (r.job<>'feeds' or not exists (select 1 from run_step later where later.run_id=s.run_id
+            and later.kind='dlt_pipeline' and later.name=s.name and later.id>s.id))
         order by s.started_at desc,s.id desc limit 25
       ) p cross join lateral (
         select coalesce(max(total),0) resource_count, max(loaded_rows) loaded_rows,
@@ -514,7 +520,7 @@ export async function addLoadHistory(
           max(s.started_at + s.wall_ms * interval '1 millisecond')
             filter (where s.status='passed' and s.rows>0) over(partition by s.name) as last_received_at
         from run_step s join run r on r.id=s.run_id join stamp on stamp.git_sha=r.git_sha
-        where r.job in ('load','chain') and s.kind='dlt_resource' and starts_with(s.name,n.name||'.')
+        where r.job in ('load','chain','feeds') and s.kind='dlt_resource' and starts_with(s.name,n.name||'.')
           and s.name=any($3::text[])
         order by s.name,s.started_at desc,s.id desc
       ) p
@@ -522,14 +528,14 @@ export async function addLoadHistory(
     left join lateral (
       select s.status
       from run_step s join run r on r.id=s.run_id join stamp on stamp.git_sha=r.git_sha
-      where r.job in ('load','chain') and s.kind='dlt_pipeline' and s.name=n.name
+      where r.job in ('load','chain','feeds') and s.kind='dlt_pipeline' and s.name=n.name
       order by s.started_at desc,s.id desc limit 1
     ) latest on true
     left join lateral (
       select to_char(max(s.started_at + s.wall_ms * interval '1 millisecond') at time zone 'UTC',
                      'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at
       from run_step s join run r on r.id=s.run_id join stamp on stamp.git_sha=r.git_sha
-      where r.job in ('load','chain') and s.kind='dlt_pipeline' and s.name=n.name and s.status='passed'
+      where r.job in ('load','chain','feeds') and s.kind='dlt_pipeline' and s.name=n.name and s.status='passed'
     ) successful on true
     where ${HISTORY_SOURCES}`,
     [[...sources.keys()], unrestricted, names],

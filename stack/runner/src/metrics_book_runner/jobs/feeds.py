@@ -111,6 +111,24 @@ class Run:
         print(f"mbr: {feed.step}: {said}", file=sys.stderr)
         self.record(feed.step, started, tick, "failed", detail)
 
+    def miss(self, app: str) -> None:
+        """After the steps of its feeds, one for the app as for a pipeline whose load
+        failed: the Pipelines screen reads how an app stands from it."""
+        self.record(
+            app,
+            datetime.now(UTC),
+            time.monotonic(),
+            "failed",
+            {
+                "original_file_path": f"apps/{app}.yml",
+                "error": "feeds.not_loaded",
+                "feeds": sorted(
+                    {step for step in self.failed if step.startswith(f"{app}.")}
+                ),
+            },
+            kind="dlt_pipeline",
+        )
+
     def record(
         self,
         name: str,
@@ -119,6 +137,7 @@ class Run:
         status: str,
         detail: Mapping[str, object],
         rows: int | None = None,
+        kind: str = "dlt_resource",
     ) -> None:
         """A step of the reading, which holds the feeds lane and no build lock."""
         connection, run_id = self.context.connection, self.context.run_id
@@ -128,7 +147,7 @@ class Run:
             connection,
             run_id=run_id,
             name=name,
-            kind="dlt_resource",
+            kind=kind,
             started_at=started,
             wall_ms=round((time.monotonic() - tick) * 1000),
             status=status,
@@ -164,9 +183,12 @@ def run(context: JobContext) -> None:
                     file=sys.stderr,
                 )
                 continue
+            before = len(current.failed)
             try:
                 stop_if_paused(context, app.name)
                 run_app(current, app, deployed.origin)
+                if len(current.failed) > before:
+                    current.miss(app.name)
             except AppPaused:
                 print(
                     f"mbr: {app.name}: feeds skipped: the app is paused; "

@@ -347,11 +347,18 @@ def test_a_wrong_answer_keeps_the_last_good_table_and_is_not_repeated(
     outcome = run(fed)
     assert outcome.status == "failed"
     assert outcome.error is not None and "purchasing.orders" in outcome.error
-    (failed,) = steps(outcome.run_id)
+    failed, missed = steps(outcome.run_id)
     assert (failed.name, failed.status, failed.detail["error"]) == (
         "purchasing.orders",
         "failed",
         code,
+    )
+    # And one for the app, as for a pipeline whose load failed.
+    assert (missed.name, missed.kind, missed.status, missed.detail["feeds"]) == (
+        "purchasing",
+        "dlt_pipeline",
+        "failed",
+        ["purchasing.orders"],
     )
     assert suppliers(warehouse, tmp_path) == [("1", SECRET_VALUES[1])]
     said = "".join(capfd.readouterr())
@@ -663,8 +670,9 @@ def test_rows_already_read_wait_for_the_build_lock_and_no_longer(
         assert take_build_lock(build, 0)
         outcome = run(fed)
     assert outcome.status == "failed"
-    (failed,) = steps(outcome.run_id)
+    failed, missed = steps(outcome.run_id)
     assert failed.detail["error"] == "feeds.build_busy"
+    assert (missed.name, missed.status) == ("purchasing", "failed")
     # Nothing was loaded, so nothing was noted: the whole table comes again.
     app.requests.clear()
     assert run(fed).status == "passed"
@@ -722,6 +730,7 @@ def test_the_catalog_lists_a_feed_and_says_how_old_its_last_good_load_is(
     source = graph.nodes["source:purchasing"]
     assert source.label == "Purchasing"
     assert source.attrs["schedule"] == "0 * * * * UTC"
+    assert source.attrs["feeds"] is True
     table = "raw_table:raw_purchasing.orders"
     assert table in graph.nodes
 
