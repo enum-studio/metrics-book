@@ -4,10 +4,11 @@ import type { AuditLog } from "../audit/audit-log.js";
 import { APPS_USE_SCOPE } from "../auth/requested-scope.js";
 import { createOwnActions, guarded } from "./admin-action.js";
 import { ownBrowserSession } from "./apps.js";
-import type {
-  AssistantLevel,
-  AssistantOffers,
-  Switch,
+import {
+  type AssistantLevel,
+  type AssistantOffers,
+  type Switch,
+  switchNames,
 } from "./assistant-tools.js";
 import { endClient } from "./connections.js";
 import { ServiceError, unavailable } from "./service-error.js";
@@ -121,6 +122,20 @@ export function checkChoice(
       `${found.label} has nothing an assistant could ask for`,
       "Send look or off.",
     );
+}
+
+/**
+ * What the api does at start (main.ts), before the first request: a choice for an app or a
+ * service that the project no longer has is deleted. One that is declared by that name
+ * later is another one, and starts from Off.
+ */
+export async function forgetGoneApps(
+  pool: Pick<Pool, "query">,
+  pages: Parameters<typeof switchNames>[0],
+): Promise<void> {
+  await pool.query("delete from assistant_choice where app<>all($1)", [
+    switchNames(pages),
+  ]);
 }
 
 /** The name of the field that holds the choice for an app on the consent page. */

@@ -265,13 +265,14 @@ export async function consentPageFor(
   cookie: string,
   scope: string,
   resource = MCP,
+  redirect = REDIRECT,
 ) {
   const verifier = randomBytes(32).toString("base64url");
   const authorized = await send(
     `/api/auth/oauth2/authorize?${new URLSearchParams({
       response_type: "code",
       client_id: client,
-      redirect_uri: REDIRECT,
+      redirect_uri: redirect,
       scope,
       state: "state-1",
       resource,

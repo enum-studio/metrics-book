@@ -11,7 +11,11 @@ import {
 } from "./assistant-choices.js";
 import { plain } from "./assistant-request-shapes.js";
 import type { AssistantRequests } from "./assistant-requests.js";
-import type { AssistantAccess, AssistantLevel } from "./assistant-tools.js";
+import {
+  type AssistantAccess,
+  type AssistantLevel,
+  switchNames,
+} from "./assistant-tools.js";
 import type { CatalogService } from "./catalog.js";
 import type { Connection } from "./connections.js";
 
@@ -73,7 +77,7 @@ export function createAssistantConnections(deps: {
   access: Pick<AssistantAccess, "tools" | "labelOf" | "verdicts">;
   choices: Pick<AssistantChoices, "switches">;
   catalog: { forPrincipal(principal: Principal): CatalogService };
-  pages: Pick<PageCatalog, "pages" | "actions">;
+  pages: Pick<PageCatalog, "pages" | "actions" | "apps" | "connections">;
   /** Which of these pages the person may open, as every link to a page asks it. */
   openPages: (
     principal: Principal,
@@ -101,7 +105,7 @@ export function createAssistantConnections(deps: {
       return undefined;
     });
 
-  /** What is stored for these connections, by the connection's id. */
+  /** What is stored for these connections, by the connection's id, less what is gone. */
   async function stored(connections: readonly Connection[]) {
     const { rows } = await pool.query<{
       id: string;
@@ -109,8 +113,8 @@ export function createAssistantConnections(deps: {
       level: AssistantLevel;
     }>(
       `select 'consent_'||consent_id as id,app,level from assistant_choice
-        where 'consent_'||consent_id=any($1) order by app`,
-      [connections.map(({ id }) => id)],
+        where 'consent_'||consent_id=any($1) and app=any($2) order by app`,
+      [connections.map(({ id }) => id), switchNames(deps.pages)],
     );
     return Map.groupBy(rows, ({ id }) => id);
   }

@@ -184,7 +184,10 @@ import { createActionEffects } from "./services/action-effects.js";
 import { createActionReleases } from "./services/action-release.js";
 import { createActionService } from "./services/actions.js";
 import { createAssistantCalls } from "./services/assistant-calls.js";
-import { createAssistantChoices } from "./services/assistant-choices.js";
+import {
+  createAssistantChoices,
+  forgetGoneApps,
+} from "./services/assistant-choices.js";
 import { createAssistantRequests } from "./services/assistant-requests.js";
 import { createAssistantConnections } from "./services/assistant-connections.js";
 import { createAssistantRights } from "./services/assistant-rights.js";
@@ -894,6 +897,8 @@ await syncDeclaredApps(
   config.access,
   oauthResources(config.publicBaseUrl).api,
 ).catch(refuseToStart);
+// What a person let an assistant do in an app goes with the app.
+await forgetGoneApps(pool, pages).catch(refuseToStart);
 
 const act = createAdminActions({
   baseUrl: config.publicBaseUrl,

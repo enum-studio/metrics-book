@@ -257,7 +257,7 @@ export const endClient = (
       permission: "revoke_connection",
       resourceId: `client:${clientId}`,
       forbidden: FORBIDDEN,
-      detail: () => Promise.resolve(undefined),
+      detail: () => Promise.resolve(`client ${clientId}`),
       work: () =>
         transaction(pool, async (db) => {
           // Issuance takes this same barrier before it claims a code.

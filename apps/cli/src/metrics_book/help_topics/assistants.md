@@ -63,7 +63,8 @@ reads:
 4. The person's choice for this connection: Off, Look, or Look and ask, for each app and each
    service. Off until they choose, on the page where they connect it or under Settings, My
    connected apps. Only their own signed-in browser changes it: no connector, `mb`, key or
-   app can.
+   app can. Once the project no longer has the app or service, the choice is deleted: one
+   that gets the same name later is Off.
 
 All four are asked at every list and every call. A tool that one of them holds back is not
 listed, and a call to it is answered as one that does not exist. The audit log says which

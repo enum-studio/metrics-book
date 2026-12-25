@@ -105,12 +105,14 @@ async function asked(
   client: string,
   scope = SCOPE,
   resource = MCP,
+  redirect?: string,
 ) {
   const { consent, page } = await consentPageFor(
     client,
     cookie,
     scope,
     resource,
+    redirect,
   );
   if (page === undefined) throw new Error("The person was not asked");
   const shown = await send(
@@ -394,6 +396,46 @@ it("ends a connection whose new choice cannot be stored once the old one was low
   expect(await held(person, client)).toEqual({ consents: 0, choices: {} });
   expect(await left(person, client)).toEqual(ENDED);
   expect((await mcp(access)).status).toBe(401);
+});
+
+it("takes a yes for a client whose own address holds an error, and ends one only for the provider's", async () => {
+  const redirect = "https://claude.example/callback?error=none&code=mine";
+  const own = async () => {
+    const person = await signIn();
+    const client = await register();
+    await migrator.query(
+      "update oauth_client set redirect_uris=$2 where client_id=$1",
+      [client, [redirect]],
+    );
+    const { press } = await asked(person, client, SCOPE, MCP, redirect);
+    return { person, client, press };
+  };
+  const pressed: [string, string][] = [["app:purchasing", "ask"]];
+  const yes = await own();
+  const answered = await yes.press(pressed);
+  expect(answered.status).toBe(303);
+  const sent = new URL(answered.headers.get("location") ?? "").searchParams;
+  expect(sent.getAll("error")).toEqual(["none"]);
+  expect(sent.get("code")).not.toBe("mine");
+  expect(await held(yes.person, yes.client)).toEqual({
+    consents: 1,
+    choices: { purchasing: "ask" },
+  });
+  // Neither the client's own code nor its own error stands in for the provider's answer.
+  for (const url of [
+    `${redirect}&error=server_error`,
+    redirect,
+    redirect.replace("error=none", "error=server_error"),
+    `${redirect}&code=x&error=server_error`,
+  ]) {
+    const no = await own();
+    consentAnswer = () => Response.json({ redirect: true, url });
+    const refused = await no.press(pressed);
+    consentAnswer = null;
+    expect(refused.status, url).toBe(503);
+    expect(refused.headers.get("location"), url).toBeNull();
+    expect(await left(no.person, no.client), url).toEqual(ENDED);
+  }
 });
 
 it("says that it may be connected where ending it fails too, and gives no code", async () => {

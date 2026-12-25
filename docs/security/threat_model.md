@@ -16665,6 +16665,11 @@ connector causes a call to an outside service, and reads what an app's page read
   in the same transaction: a disconnect, an administrator's revoke, sign out everywhere, access
   that ends, a deleted client or person. A new consent replaces the choices whole. It is in no
   backup.
+- **A choice outlives the app it was made for.** An api that starts without an app or a service
+  deletes every choice for it (`forgetGoneApps`), so one declared by that name later starts from
+  Off, and My connected apps names no app that is gone. An app that one deployment replaces by
+  another under the same name looks like an app that changed, and keeps its choices. The review of
+  `apps/` and `connections/` holds that.
 - **A forged form.** The consent page's answer is checked again against the person, the files and
   the ceiling. One app or level that is not offered, or given twice, refuses the whole of it. The
   provider's signed query stays the proof of who asks.
@@ -16677,7 +16682,8 @@ connector causes a call to an outside service, and reads what an app's page read
   ended: consent, tokens, codes, and a revocation. Where ending it fails as well, the page says that
   it may be connected and names Settings, My connected apps. No code goes out with either page. A
   401, a 403 and a 503 come before the consent is written and end nothing. An Allow whose client
-  cannot be read never reaches the provider.
+  cannot be read never reaches the provider. A client's own redirect address may hold a `code` or an
+  `error`: only what the provider added to it says how the answer went.
 - **A tool shows more than its call allows, or a person learns what exists.** The list and the call
   ask one function: the person, the file, the ceiling, the choice (`services/assistant-calls.ts`).
   A tool that is withheld and a name that is none get the same words, and each costs one tool's

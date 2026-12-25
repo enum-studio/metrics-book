@@ -87,7 +87,9 @@ const service = createAssistantConnections({
     actions: [
       { name: "approve_order", label: "Approve purchase order" },
     ] as PageCatalog["actions"],
-  } as PageCatalog,
+    apps: [{ name: "purchasing" }],
+    connections: [{ name: "shop" }],
+  } as unknown as PageCatalog,
   requests: {
     standings: (_, rows) =>
       Promise.resolve(
@@ -408,10 +410,11 @@ it("tells nobody what another person's assistant did, nor what the person did th
   expect(all).not.toHaveProperty("recent");
 });
 
-it("shows each app as it stands, and one that is offered no more so that it can be ended", async () => {
+it("shows each app as it stands, one that is offered no more so that it can be ended, and none that is gone", async () => {
   const { person, clientId, connection } = await connected();
   await api.query(
-    "insert into assistant_choice(consent_id,app,level) values($1,'purchasing','look'),($1,'shop','look')",
+    // The project had an app payroll once.
+    "insert into assistant_choice(consent_id,app,level) values($1,'purchasing','look'),($1,'shop','look'),($1,'payroll','look')",
     [clientId],
   );
   const expected = [

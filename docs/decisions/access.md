@@ -462,6 +462,10 @@ holds one row for an app, an outside service or our own records (`@records`). No
   deletes a consent deletes the choices in the same transaction: a disconnect, an administrator's
   revoke, sign out everywhere, access that ends, a client or a person that is deleted. No code has
   to remember it, and a client that connects again starts from Off.
+- **It ends with the app.** At start the api deletes the choices for an app or a service that the
+  project no longer has (`forgetGoneApps`), before the first request, so one of that name later
+  starts from Off. Two apps of one name that follow each other within one deployment cannot be told
+  apart. This stops being enough when an app gets an identity besides its name.
 - **Only the person's own browser session writes it**: the consent page, and Settings, My
   connected apps. A connector, `mb`, a key and a declared app are refused, since an assistant that
   could write it would raise its own level. Viewing as somebody else refuses every change.

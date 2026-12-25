@@ -130,6 +130,16 @@ export function assistantTools(pages: Declared): AssistantTool[] {
   );
 }
 
+/** Every name a person's choice can be about today: each app, each service and our records. */
+export const switchNames = ({
+  apps = [],
+  connections,
+}: Pick<Declared, "apps" | "connections">): string[] => [
+  ...apps.map(({ name }) => name),
+  ...connections.map(({ name }) => name),
+  RECORDS,
+];
+
 const switchLabel = (connections: PageCatalog["connections"], name: string) =>
   name === RECORDS ? "Records" : serviceName(connections, name);
 

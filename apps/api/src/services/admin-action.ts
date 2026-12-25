@@ -202,6 +202,8 @@ export function createOwnActions(audit: AuditLog): AdminActions {
       await record(
         "allow",
         error instanceof ServiceError ? error.code : "error",
+        // What it was about: the resource of these rows is the person.
+        await a.detail(),
       );
       throw error instanceof ServiceError ? error : unavailable(error);
     }

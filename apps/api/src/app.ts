@@ -1802,6 +1802,8 @@ export function createApp(
      * before that write, 401, 403, 503 and what is thrown as ours are passed on.
      */
     const accept = async (after?: {
+      /** Where the client is sent back to, from the provider's own signed query. */
+      redirectUri: string;
       store: () => Promise<boolean>;
       end: () => Promise<Response>;
     }): Promise<Response> => {
@@ -1843,7 +1845,10 @@ export function createApp(
           ? refusalFrom(c, answered, "The answer was not accepted.")
           : after.end();
       // It says some failures with a 200 and the address of an error page.
-      if (after !== undefined && (!carriesCode(url) || !(await after.store())))
+      if (
+        after !== undefined &&
+        (!carriesCode(url, after.redirectUri) || !(await after.store()))
+      )
         return after.end();
       return new Response(null, {
         status: 303,
@@ -1891,6 +1896,7 @@ export function createApp(
         )
           return c.html(answerFailedPage(shown, true), 503, consentHeaders);
         return accept({
+          redirectUri: request.redirectUri,
           store: () =>
             worked(
               "choices for an assistant not stored",
@@ -2129,10 +2135,23 @@ export function cookieCrossSiteRefusal(
 const REQUEST_REFUSED =
   "This request has expired, is not one this server made, or is from an app that could not be read. Start again from the app.";
 
-/** Whether the address an answer sends the client to is one of a yes. */
-function carriesCode(url: string): boolean {
-  const query = URL.parse(url)?.searchParams;
-  return query?.has("code") === true && !query.has("error");
+/**
+ * Whether the address an answer sends the client to is one of a yes. The client's own
+ * redirect address may hold a parameter by either name, so only what the provider put
+ * there counts: a code that is not the client's own, and no error beside the client's.
+ */
+function carriesCode(url: string, redirectUri: string): boolean {
+  const given = URL.parse(url)?.searchParams;
+  const own = URL.parse(redirectUri)?.searchParams;
+  if (given === undefined || own === undefined) return false;
+  const [code, ...more] = given.getAll("code");
+  return (
+    code !== undefined &&
+    more.length === 0 &&
+    !own.getAll("code").includes(code) &&
+    JSON.stringify(given.getAll("error")) ===
+      JSON.stringify(own.getAll("error"))
+  );
 }
 
 /**

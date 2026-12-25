@@ -4,7 +4,11 @@ import { afterAll, beforeEach, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
-import { choicesOf, createAssistantChoices } from "./assistant-choices.js";
+import {
+  choicesOf,
+  createAssistantChoices,
+  forgetGoneApps,
+} from "./assistant-choices.js";
 import type { AssistantLevel, Switch } from "./assistant-tools.js";
 import { createConnections, endEverything } from "./connections.js";
 import { createOwnActions } from "./admin-action.js";
@@ -116,6 +120,27 @@ it("is Off until the person chooses, and counts from the next question", async (
   const other = await connected();
   expect(await stored(other.person, clientId)).toEqual({});
   expect(await stored(person, other.clientId)).toEqual({});
+});
+
+it("ends with the app it was made for, so a new one of that name starts from Off", async () => {
+  const { person, clientId, connection } = await connected();
+  offered.push({ name: "@records", label: "Records", asks: true });
+  for (const [name, level] of [
+    ["purchasing", "ask"],
+    ["shop", "look"],
+    ["@records", "ask"],
+  ] as const)
+    await choices.change(person, randomUUID(), connection, name, level);
+  // The api starts with a project that has the shop, and no app purchasing any more.
+  await forgetGoneApps(api, { connections: [{ name: "shop" }] as never });
+  const left = { shop: "look", "@records": "ask" };
+  expect(await stored(person, clientId)).toEqual(left);
+  // And again with another app by that name.
+  await forgetGoneApps(api, {
+    apps: [{ name: "purchasing" }] as never,
+    connections: [{ name: "shop" }] as never,
+  });
+  expect(await stored(person, clientId)).toEqual(left);
 });
 
 it("writes down every change with what was there before", async () => {
@@ -340,6 +365,35 @@ it("goes in the transaction that ends the connection, and stays where that fails
     db.release();
   }
   expect(await stored(person, clientId)).toEqual({ purchasing: "ask" });
+});
+
+it("writes down which client it was about where ending a connection fails", async () => {
+  const { person, clientId } = await connected();
+  const failing = createAssistantChoices({
+    pool: {
+      connect: () => Promise.reject(new Error("no database")),
+    } as unknown as pg.Pool,
+    audit,
+    access: {
+      tools: [],
+      labelOf: (name) => name,
+      verdicts: () => Promise.resolve([]),
+      switches: () => Promise.resolve(offered),
+    },
+  });
+  expect(await code(failing.end(person, randomUUID(), clientId))).toEqual([
+    503,
+    "unavailable",
+  ]);
+  const { rows } = await owner.query<{ status: string; reason: string }>(
+    `select status,reason from audit_event
+      where principal_id=$1 and action='revoke_connection' order by id`,
+    [person.id],
+  );
+  expect(rows).toEqual([
+    { status: "decided", reason: "own_session" },
+    { status: "error", reason: `client ${clientId}` },
+  ]);
 });
 
 it("stores nothing when it cannot be written down", async () => {
