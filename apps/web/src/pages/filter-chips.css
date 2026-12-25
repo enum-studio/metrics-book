@@ -136,7 +136,7 @@
   writing-mode: horizontal-tb;
   text-indent: 0;
   text-shadow: none;
-  letter-spacing: normal;
+  letter-spacing: var(--label-tracking);
   line-height: 1.5;
   white-space: nowrap;
   text-decoration-line: none;
@@ -175,7 +175,7 @@
   padding: 0;
   border: 0;
   outline: 0;
-  box-shadow: none;
+  box-shadow: var(--shadow-none);
   background: none;
   font-size: clamp(0.6875rem, 1em, 1.25rem);
 }
@@ -227,7 +227,7 @@
 [data-mb-chip] > button {
   align-self: stretch;
   border-width: 0;
-  box-shadow: none;
+  box-shadow: var(--shadow-none);
   background: none;
   font-size: inherit;
   color: var(--mb-chip-ink, var(--chip-ink));

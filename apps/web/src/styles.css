@@ -854,7 +854,8 @@
       ) {
       margin-bottom: calc(-1 * var(--density-pad));
       padding-bottom: var(--density-pad);
-      border-radius: 0 0 var(--mb-radius-card) var(--mb-radius-card);
+      border-bottom-right-radius: var(--mb-radius-card);
+      border-bottom-left-radius: var(--mb-radius-card);
     }
 
     /* An empty first value still opens the part: its rule and its room. */

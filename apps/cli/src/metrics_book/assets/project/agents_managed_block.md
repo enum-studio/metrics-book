@@ -129,8 +129,8 @@ never paste it into a log, a pull request or the room.
 Require code owner review on main. Review controls who may write encrypted values; ciphertext does
 not reveal which value changed. Set or generate credentials only on a reviewed commit.
 
-Do not automatically retry a rollback or replace its expectation. Do not resubmit
-an uncertain POST, even after inspection returns 404.
+Do not automatically retry a rollback or replace its expectation. Do not resubmit an uncertain POST, even
+after inspection returns 404.
 
 Anonymous demo access: never enable it for real data.
 
@@ -163,8 +163,7 @@ out of git.
 Changes to `sops.age` recipients or `enc` need explicit review, including a new
 file, a key update or a rotation.
 
-Run `mb alerts reset ID --team ROLE` only when a person asks: it
-messages the whole team.
+Run `mb alerts reset ID --team ROLE` only when a person asks: it messages the whole team.
 
 `mb ops refresh --json` starts a run of the whole chain now (`ops/run`, admins by default). Run it only when
 a person tells you to: it sends alerts and starts syncs that follow a publish, and its answer counts both.
