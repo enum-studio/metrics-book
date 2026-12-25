@@ -218,10 +218,10 @@ def test_an_open_project_with_a_sending_app_builds_its_jobs_image(
         image,
         "python",
         "-c",
-        "import os; from pathlib import Path; "
+        "from pathlib import Path; "
         "path = Path('/project/access/anonymous.yml'); "
         f"assert path.read_bytes() == {checked!r}; "
-        "assert path.stat().st_uid == 0 and not os.access(path, os.W_OK)",
+        "found = path.stat(); assert (found.st_uid, found.st_mode & 0o022) == (0, 0)",
     )
 
 

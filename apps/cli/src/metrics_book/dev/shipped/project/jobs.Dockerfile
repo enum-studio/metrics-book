@@ -256,7 +256,8 @@ ARG ANONYMOUS_ACCESS
 # The runner reads the same project format: no search provider requires this
 # checked file. A closed project's image has no file, including an empty one.
 # Byte for byte as checked: a heredoc adds a line, and the definition digest refuses it.
-RUN rm -f /project/access/anonymous.yml; \
+RUN set -eu; \
+  rm -f /project/access/anonymous.yml; \
   if [ -n "$ANONYMOUS_ACCESS" ]; then \
     printf '%s' "$ANONYMOUS_ACCESS" > /project/access/anonymous.yml; \
   fi
