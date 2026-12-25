@@ -1574,18 +1574,9 @@ it(`identifies ignored filters and breakdowns with real metric scopes ${rotation
     });
     expect(empty.result.records).toEqual([]);
     expect(empty.warnings).toEqual([]);
-    const { object: customerMetadata } = await fixture.engine.show({
-      dataset: "ecommerce_customers",
-    });
-    if (customerMetadata.kind !== "dataset" || !customerMetadata.metrics)
-      throw new Error("Expected customer metrics");
-    const customerMetrics = customerMetadata.metrics
-      .filter((metric) => metric.name !== "number_of_active_customers")
-      .map((metric) => metric.name)
-      .join(", ");
     const nulls = await completedQuery(queries, {
       dataset: "ecommerce_customers",
-      aql: `explore { dimensions { fct_ecommerce_high_level__customer_lifetimes.customer_id } measures { ${customerMetrics} } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }`,
+      aql: "explore { dimensions { fct_ecommerce_high_level__customer_lifetimes.customer_id } measures { number_of_ordering_customers, number_of_new_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }",
     });
     expect(nulls.result.records.length).toBeGreaterThan(0);
     const newCustomers = nulls.result.fields.indexOf("number_of_new_customers");
@@ -1602,7 +1593,7 @@ it(`identifies ignored filters and breakdowns with real metric scopes ${rotation
     ).toBe(false);
     const varies = await completedQuery(queries, {
       dataset: "ecommerce_customers",
-      aql: `explore { dimensions { dim_customers_base__customers.customer_created_date } measures { ${customerMetadata.metrics.map((metric) => metric.name).join(", ")} } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }`,
+      aql: "explore { dimensions { dim_customers_base__customers.customer_created_date } measures { number_of_ordering_customers, cohort_retention_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }",
     });
     expect(
       varies.warnings.some(

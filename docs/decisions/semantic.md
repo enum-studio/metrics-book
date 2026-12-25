@@ -1518,8 +1518,8 @@ A metric's own page reads each total from any row that has it, so it asks as bef
 **What it costs.** Of the 33 questions with a breakdown on the sample shop's pages,
 one splits: the return reasons on the operations page. The sample data has no row it
 answers wrong today. A reason with refunds and nothing returned would have no return
-rate by value, and the SQL cannot tell whether such a row will come. A question that splits costs one
-compile that does not run, and its queries instead of one.
+rate by value, and the SQL cannot tell whether such a row will come. A question that
+splits costs one compile that does not run, and its queries instead of one.
 
 **Not done: a measure that loses its own total.** A variance from plan is worked out
 from two lists and a total, and can lose the total even when it is asked alone. No
