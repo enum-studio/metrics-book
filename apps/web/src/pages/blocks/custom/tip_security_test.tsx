@@ -110,7 +110,7 @@ function reading() {
     },
     mouse: (
       type: string,
-      place: "drawing" | "box" | "page",
+      place: "drawing" | "box" | "frame" | "page",
       when: number,
       pointerType = "mouse",
     ) => {
@@ -151,6 +151,27 @@ it("keeps the keyboard's box when the page moves under a mouse at rest", () => {
   mouse("pointermove", "box", 30);
   expect(reader.in()).toBe(false);
   expect(closed).toHaveBeenCalledOnce();
+});
+
+it("lets no late press make a box the pointer passes through, once it is over the page", () => {
+  const { reader, mouse } = reading();
+  mouse("pointerover", "drawing", 5);
+  mouse("pointerover", "page", 20);
+  // A frame a script held up tells of a press only now.
+  reader.heard("mouse", 10);
+  expect(reader.pointing()).toBe(false);
+  reader.heard("mouse", 30);
+  expect(reader.pointing()).toBe(true);
+});
+
+it("puts the reader out as the pointer comes over another frame, which tells of no move", () => {
+  const { reader, closed, mouse } = reading();
+  reader.heard("mouse", 10);
+  mouse("pointerover", "frame", 20);
+  expect([reader.in(), reader.pointing()]).toEqual([false, false]);
+  expect(closed).toHaveBeenCalledOnce();
+  reader.heard("mouse", 15);
+  expect(reader.in()).toBe(false);
 });
 
 it("leaves the box under a tap on it until the tap is over, and shows no other after", () => {
@@ -326,7 +347,8 @@ it("closes the box when a dialog the drawing is not in opens", async () => {
   expect(box()).toBeNull();
 });
 
-it("takes a tap on the box, which closes it and goes no further", () => {
+it("takes a tap on the box, and a double one, which closes it and goes no further", () => {
+  vi.useFakeTimers();
   const { ask, box, state } = boxed();
   const reached = vi.fn();
   document.body.addEventListener("click", reached);
@@ -347,11 +369,24 @@ it("takes a tap on the box, which closes it and goes no further", () => {
     window.dispatchEvent(new Event("blur"));
   });
   expect(box()).not.toBeNull();
+  const pass = (ms: number) => {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
   press("click");
+  // The second click of a double one lands on the box too.
+  pass(499);
+  expect(ask(false, null)).toBe(true);
+  expect(box()).not.toBeNull();
+  press("pointerdown");
+  press("click");
+  pass(499);
+  expect(box()).not.toBeNull();
+  pass(1);
   expect(box()).toBeNull();
   expect(reached).not.toHaveBeenCalled();
   // A press that becomes no click ends too.
-  vi.useFakeTimers();
   state.inside = true;
   ask();
   press("pointerdown");

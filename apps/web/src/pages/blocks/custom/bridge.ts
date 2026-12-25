@@ -192,7 +192,9 @@ function hearReader(
         : target instanceof Element &&
             target.closest("[data-drawing-tip]") !== null
           ? "box"
-          : "page",
+          : target !== null && "contentWindow" in target
+            ? "frame"
+            : "page",
     );
   };
   const onKey = (event: KeyboardEvent) => {
@@ -998,8 +1000,9 @@ ${HEARD_PRESSES}      const choose = async (name, value) => { await heard; retur
       // A hover box the page draws over everything, so this frame's edge does not
       // cut it. A pointer moves more often than a screen draws, so one message a
       // frame goes to the host, with the latest box asked for; the calls made
-      // meanwhile share its answer: true when it shows. A script that waits for
-      // the answer hears a refusal, and one that does not has not failed.
+      // meanwhile share its answer: true when it shows, or when the latest call
+      // closed it. A script that waits for the answer hears a refusal, and one that
+      // does not has not failed.
       let tipNext;
       let tipping;
       const tip = (content, at) => {
