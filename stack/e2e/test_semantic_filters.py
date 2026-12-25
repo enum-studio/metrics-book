@@ -26,14 +26,12 @@ from e2e_selection import (
 from e2e_support import CORE_ROOT, E2eStack, group_stack, shared_chain
 from test_end_to_end import SERVED_CATALOG
 from warning_sweep import (
-    APPROVED_COUNT_BREAKDOWNS,
     COPY_PARENTS,
     WarningProjection,
-    approved_empty_count,
     ask_alone_after_refusal,
     ask_around_known_refusals,
     combine_parts,
-    require_approved_warning_delta,
+    require_approved_warned_pairs,
     require_every_part,
     require_projection_membership,
     run_groups,
@@ -1585,15 +1583,6 @@ def test_warning_oracle(
                             reason = "equal_shares"
                         else:
                             reason = "unexplained"
-                    if (
-                        warned
-                        and not unchanged
-                        and not coarse
-                        and approved_empty_count(
-                            (dataset, metric, name, kind), total, rows
-                        )
-                    ):
-                        reason = "empty_count"
                     # Metrics asked together can change anfra's join context:
                     # a metric the field does not reach then repeats another
                     # value, such as null new customers by a customer lifetime
@@ -1610,7 +1599,6 @@ def test_warning_oracle(
                         warned
                         and not unchanged
                         and not coarse
-                        and reason != "empty_count"
                         and len(scope) > 1
                         and len({tuple(row[offset:]) for row in rows}) == 1
                     )
@@ -1773,10 +1761,7 @@ def test_warning_oracle(
                 f"{stack.warehouse} warned pairs: {len(combined)}, "
                 f"SHA-256 {warned_pairs_digest(combined)}"
             )
-            require_approved_warning_delta(combined)
-        assert {tuple(r[:4]) for r in observations if r[-1] == "empty_count"} == {
-            pair for pair in APPROVED_COUNT_BREAKDOWNS if pair[0] in part
-        }
+            require_approved_warned_pairs(combined)
         assert actual_refusals == {
             key: count for key, count in expected_refusals.items() if key[0] in part
         }, refusals
