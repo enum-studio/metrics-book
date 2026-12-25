@@ -46,6 +46,10 @@ semantic/**/*.key/**/*
 conventions.yml/*
 !shell.yml
 shell.yml/*
+!palettes
+palettes/**
+!palettes/*.yml
+palettes/*.yml/*
 !pages
 pages/**
 !pages/**/*.yml
