@@ -1671,9 +1671,26 @@ const throughMb = (person: Principal): Principal => ({
   },
 });
 
-it("leaves an assistant out only what the ceiling takes from it, in every list of alerts", async () => {
+/** The fixture's editor, given the team's alerts again where a test above took them. */
+async function financeEditor(): Promise<Principal> {
   const editor = people.editor?.principal;
-  if (!editor) throw new Error("Missing fixture person");
+  const admin = people.admin?.principal;
+  if (!editor || !admin) throw new Error("Missing fixture person");
+  const { teams } = await editors.list(admin, randomUUID());
+  const finance = teams.find(({ role }) => role === "finance");
+  if (!finance) throw new Error("Missing team");
+  const held = finance.editors.map(({ id }) => id);
+  if (!held.includes(editor.id))
+    await editors.change(admin, randomUUID(), {
+      role: "finance",
+      revision: finance.revision,
+      people: [...held, editor.id],
+    });
+  return editor;
+}
+
+it("leaves an assistant out only what the ceiling takes from it, in every list of alerts", async () => {
+  const editor = await financeEditor();
   const assistant = throughMb(editor);
   const lower = startCerbosPolicy({
     "assistant.yaml": ceiling(
@@ -1790,8 +1807,7 @@ it("leaves an assistant out only what the ceiling takes from it, in every list o
 });
 
 it("lets no assistant make, edit or reset an alert on a value the ceiling takes from it", async () => {
-  const editor = people.editor?.principal;
-  if (!editor) throw new Error("Missing fixture person");
+  const editor = await financeEditor();
   const assistant = throughMb(editor);
   // The person may see what carries the tag, and their assistant may not.
   const project = startCerbosPolicy({

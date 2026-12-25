@@ -23,7 +23,10 @@ and 49-62 ms warm, including anfra and Postgres; Cerbos took 7-10 ms total.
 Eight active calls keep throughput near its plateau with ample deadline margin.
 The queue fits the 369-call burst; 512 calls drain in about 4 seconds at this
 rate, leaving margin inside the 10-second wait. These are measurements, not a
-latency guarantee. Queueing happens before database checkout in describe and
+latency guarantee. Since the ceiling on assistants (`assistant-ceiling.ts`) one
+that acts for a person asks a second question beside each. Both go in one call up
+to 25 resources; a larger one takes two places, so of the largest calls the queue
+fits 260 from assistants. A burst above that is refused like any other, with 503. Queueing happens before database checkout in describe and
 catalog reads, after rate-count statements have released their connections.
 
 Visibility submits all batches together and refuses the whole list on any

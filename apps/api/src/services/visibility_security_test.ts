@@ -87,6 +87,13 @@ function person(roles: string[]): Principal {
     client_id: "mb-cli",
   };
 }
+/** The same person at their own browser. Through `mb` it is their assistant that asks. */
+const atBrowser = (roles: string[]): Principal => ({
+  ...person(roles),
+  via: "browser",
+  client_id: null,
+  connection: { kind: "session", id: "visibility-session" },
+});
 const named = (...kinds: Kind[]) =>
   [...KINDS]
     .filter(([, kind]) => kinds.includes(kind))
@@ -107,38 +114,47 @@ const VISIBLE: [string[], string[]][] = [
 ];
 
 describe("visibleDatasets, against Cerbos with the example policies", () => {
-  it("answers 369 concurrent calls like serial calls for every role", async () => {
-    for (const [roles] of VISIBLE) {
-      const principal = person(roles);
-      const resources = await Promise.all(
-        [...KINDS.keys()].map(async (id) => ({
-          kind: "dataset" as const,
-          id,
-          attr: (await catalog.attributes(id)) ?? {},
-        })),
-      );
-      const chunks = [0, 1, 2].map((chunk) =>
-        resources.slice(chunk * CHUNK, (chunk + 1) * CHUNK),
-      );
-      // Each batch is its own array, as when callers build their lists apart.
-      const batches = Array.from({ length: 369 }, (_, index) => [
-        ...(chunks[index % 3] ?? []),
-      ]);
-      // The 369 batches repeat three chunks, so one serial answer per chunk is
-      // the serial answer of every batch built from it.
-      const byChunk: boolean[][] = [];
-      for (const chunk of chunks)
-        byChunk.push(await cerbos.authorize(principal, "describe", chunk));
-      const serial = batches.map((_, index) => byChunk[index % 3]);
-      expect(
-        await Promise.all(
-          batches.map((batch) =>
-            cerbos.authorize(principal, "describe", batch),
+  // An assistant asks a second question beside each, so of the largest calls it takes
+  // twice the places in the queue (docs/decisions/auth.md).
+  it.each([
+    ["a person", 369, atBrowser],
+    ["an assistant", 184, person],
+  ] as const)(
+    "answers the concurrent calls of %s, %i of them, like serial calls for every role",
+    async (_who, calls, asking) => {
+      for (const [roles] of VISIBLE) {
+        const principal = asking(roles);
+        const resources = await Promise.all(
+          [...KINDS.keys()].map(async (id) => ({
+            kind: "dataset" as const,
+            id,
+            attr: (await catalog.attributes(id)) ?? {},
+          })),
+        );
+        const chunks = [0, 1, 2].map((chunk) =>
+          resources.slice(chunk * CHUNK, (chunk + 1) * CHUNK),
+        );
+        // Each batch is its own array, as when callers build their lists apart.
+        const batches = Array.from({ length: calls }, (_, index) => [
+          ...(chunks[index % 3] ?? []),
+        ]);
+        // The batches repeat three chunks, so one serial answer per chunk is
+        // the serial answer of every batch built from it.
+        const byChunk: boolean[][] = [];
+        for (const chunk of chunks)
+          byChunk.push(await cerbos.authorize(principal, "describe", chunk));
+        const serial = batches.map((_, index) => byChunk[index % 3]);
+        expect(
+          await Promise.all(
+            batches.map((batch) =>
+              cerbos.authorize(principal, "describe", batch),
+            ),
           ),
-        ),
-      ).toEqual(serial);
-    }
-  }, 120_000);
+        ).toEqual(serial);
+      }
+    },
+    120_000,
+  );
 
   it.each(VISIBLE)(
     "lists for roles %j what they may describe",
