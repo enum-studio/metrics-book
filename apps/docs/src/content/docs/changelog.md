@@ -166,6 +166,7 @@ Two things stop it until you have changed them: an app or a connection that is p
 - A build of part of the project that leaves out a dbt function whose SQL changed is refused with `partial_build_view_skipped`, as it is for a view. The warehouse would keep the function's old SQL. Add the function to `select`.
 - A mart is a `table` or `incremental` model on every warehouse, and `sorted_by` satisfies the date order rule on every warehouse.
 - Syncs work on every project that runs.
+- The semantic engine is anfra 0.30.0, and its report SDK 0.30.0. No number moves: the sample shop's metrics and golden answers are the same as on 0.28.0. anfra may now start several compilers in one process, which takes more memory, so the project image keeps it at one, as before. `mb upgrade` rewrites `compose.yml` for the new image. Deploy the api and anfra together, and to go back, go back to the earlier core version whole ([upgrade_0_30.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_30.md)).
 - The shop template builds in BigQuery as it does in DuckDB. Models that need the first day of a week use the new macro `monday_of_week`, because BigQuery starts a week on a Sunday.
 - The shop template's estimated lost sales divides once instead of twice, so a value can move by 0.0001 where the fifth decimal is a tie. On the sample data no value changes.
 - `mb sizing --json` no longer has `warehouse`. The sizes are the same for every project.

@@ -97,8 +97,10 @@ A test reads `anfra status` in the running project image: `observability.state` 
 anfra keeps each published run's file open for an hour after its last query, and each
 publish in that time adds memory ([serve_storage.md](../serve_storage.md)). 0.30.0
 makes that hour a setting, `pool_idle_timeout_s`, and the 15 minutes between checks
-another, `pool_eviction_interval_s`, both in a data source's `settings`. They
-apply to DuckDB files too. A shorter hour should lower that growth, but a file that is
+another, `pool_eviction_interval_s`, both in a data source's `settings`. For all data
+sources at once they are `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT` and
+`ANFRA_CONNECTION_POOL_EVICTION_INTERVAL` in anfra's environment. They apply to DuckDB
+files too. A shorter hour should lower that growth, but a file that is
 opened again costs its first readers time. It is not set here. It is a change of its own,
 measured on several publishes in a row.
 
@@ -163,8 +165,8 @@ measurements.
 | anfra serving and served tables security tests | 126 passed | 963 s |
 | Eval image and grader security tests | 97 of 109 passed, none failed. 11 cases of `test_models_cannot_hide_from_sqlfluff` and `test_grading_restores_seed_attributes`, which start no anfra, were cut off by the time limit | about 45 min |
 | Semantic rules against the image, among them the shared lists of holistics/anfra#267, and lineage | 17 passed | 245 s |
-| API: `src/semantic` and 6 engine, masking and health files | 2,070 passed. `plan-parser-memory_security_test.ts` failed once on a loaded host. It reads the api's own memory and starts no anfra | 423 s |
-| API: 49 more files that ask anfra: queries, pages, exports, alerts, rows, masking, MCP | 48 files, 2,031 tests passed. `connection-recovery.test.ts` fails on `main` too: it counts 14 database pools, and the api has had 15 since #1219 | 887 s |
-| Web: `src/reports` | 124 passed. "retries a real query limit once" fails on `main` too | 626 s |
+| API: `src/semantic` and 6 engine, masking and health files | 2,070 passed. `plan-parser-memory_security_test.ts` failed once on a loaded host: it passed three times alone on this branch and once on `main`, reads the api's own memory and starts no anfra | 423 s |
+| API: 49 more files that ask anfra: queries, pages, exports, alerts, rows, masking, MCP | 48 files, 2,031 tests passed. `connection-recovery.test.ts` failed on `main` the same way. The test was out of date, and #1232 corrects it | 887 s |
+| Web: `src/reports` | 124 passed. "retries a real query limit once" failed on `main` the same way, and #1232 corrects the test | 626 s |
 | CLI: anfra check, secrets, shipped files, sizing, help, agent files | 1,575 passed. Two of the 4 failures were this change's and are fixed. The other two fail on `main` too | 506 s |
-| 11,411 warning decisions compiled again | not run yet | |
+| `MB_RECORD_WARNING_DECISIONS=1`: 11,411 warning decisions compiled again on 0.30.0 | 2 passed: every decision agrees with the compile, and both digests are 0.28.0's | 831 s |

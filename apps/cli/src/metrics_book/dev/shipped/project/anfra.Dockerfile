@@ -102,7 +102,8 @@ COPY --from=sidecars --chown=1000:1000 --chmod=u=rX,go= /tmp/anfra-rust/ /opt/an
 RUN chmod 0500 /opt/anfra-rust
 ENV ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust ANFRA_NODE_ENV_TMPDIR=/opt/anfra-rust
 # One compiler per process, as mb sizing counts them. anfra's own default, half
-# the container's cores, takes twice the memory (docs/decisions/anfra/upgrade_0_30.md).
+# the cores the container may use, takes up to twice the memory
+# (docs/decisions/anfra/upgrade_0_30.md).
 ENV ANFRA_NODE_ENV_ANFRA_WORKERS=1
 CMD ["serve", "--no-apps", "--no-mcp", "--addr", "0.0.0.0:7878"]
 

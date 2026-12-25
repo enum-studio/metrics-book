@@ -254,7 +254,8 @@ build on Go 1.26.12 or 1.27.5 or later.
 
 On 25 December 2026 the pin moved to 0.30.0. Its `go.mod` still names
 `golang.org/x/net` v0.59.0 and Go 1.27.3, and anfra-canal is byte for byte the
-same, so the rule above stands.
+same, so the rule above stands. It now waits for `golang.org/x/net` 0.64.0 or later:
+GO-2026-7051 and GO-2026-7052 are fixed there, and in Go 1.26.12 and 1.27.5.
 
 ## Serve the sidecars from the image
 

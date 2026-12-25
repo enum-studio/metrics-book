@@ -119,6 +119,7 @@ def start(
         "--workdir", str(project),
         "--env", "ANFRA_LOG_STDERR=1",
         "--env", "ANFRA_QUERY_CACHE_ENABLED=1",
+        "--env", "ANFRA_NODE_ENV_ANFRA_WORKERS=1",
         "--env", f"PGPASSWORD={probe.password}",
         IMAGES['anfra'], "serve", "--no-apps", "--addr", "0.0.0.0:7878",
     )  # fmt: skip
