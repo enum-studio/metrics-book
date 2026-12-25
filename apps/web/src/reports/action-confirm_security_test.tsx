@@ -154,6 +154,45 @@ it("says who asks, for which row, every field in words and every value that goes
   expect(given.answer).toEqual({ seen: look });
 });
 
+it("writes a day in words and an amount with what it counts, from an app's own list", async () => {
+  others = [
+    {
+      name: "send_order",
+      label: "Send order",
+      to: "Orders",
+      confirm: true,
+      fields: [
+        { name: "wanted_by", type: "date" },
+        { name: "delivered_by", type: "date" },
+        { name: "amount", type: "number", unit: "DKK" },
+      ],
+    } as unknown as Action,
+  ];
+  render();
+  await ask({
+    name: "send_order",
+    body: {
+      entity_key: "PO-1042",
+      fields: {
+        supplier: "Example Supplier",
+        wanted_by: "2027-01-20",
+        // No such day, so it stands as it is sent and never as 2 March.
+        delivered_by: "2027-02-30",
+        amount: 4140,
+      },
+    },
+  });
+  const rows = [...(dialog()?.querySelectorAll("dl > div") ?? [])].map(
+    ({ textContent }) => textContent,
+  );
+  expect(rows.slice(2)).toEqual([
+    "SupplierExample Supplier",
+    "Wanted by20 Jan 2027",
+    "Delivered by2027-02-30",
+    "Amount4,140 DKK",
+  ]);
+});
+
 it("adds the name where another action reads the same, also for one that nothing declares", async () => {
   const heading = () => dialog()?.querySelector("h2")?.textContent;
   await ask(looking({}));

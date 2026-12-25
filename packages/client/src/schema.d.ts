@@ -35574,6 +35574,12 @@ export interface operations {
           "application/json": {
             apps?: {
               actions: {
+                fields?: {
+                  name: string;
+                  /** @enum {string} */
+                  type: "number" | "date";
+                  unit?: string;
+                }[];
                 label: string;
                 name: string;
                 /** @constant */

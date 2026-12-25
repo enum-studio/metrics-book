@@ -1,5 +1,6 @@
 /* What an action is asked with, in the words the panel and the shell's dialog share. */
 import { spelled } from "../../../reports/unseen";
+import { calendarDate } from "../../../shell/dates";
 import { sentence } from "../../../shell/text";
 import { figure } from "./action-limits";
 import type { Action } from "./data";
@@ -24,6 +25,12 @@ function saidChoice(
     : `${spelled(label)} (${spelled(value)})`;
 }
 
+/** A real day, as 2026-02-30 is none: a clock would read that as 2 March. */
+const isDay = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
+  !Number.isNaN(Date.parse(value)) &&
+  new Date(value).toISOString().slice(0, 10) === value;
+
 /** One value of a field, as text on one side of a row. */
 export function saidValue(
   value: unknown,
@@ -40,6 +47,7 @@ export function saidValue(
   if (typeof value !== "string") return spelled(JSON.stringify(value), true);
   if (field?.type === "choice" || field?.type === "row")
     return saidChoice(value, field, labels);
+  if (field?.type === "date" && isDay(value)) return calendarDate(value);
   // Marks that draw nothing or turn the text around are written out.
   return spelled(value, true);
 }
