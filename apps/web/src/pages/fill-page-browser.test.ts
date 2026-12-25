@@ -515,10 +515,13 @@ const READ = [
   .map((line) => `${JSON.stringify(line)}\n`)
   .join("");
 
-// Ten more pixels than it takes, for another machine's letters.
+// Ten more pixels than it takes, for another machine's letters. From 1280 the
+// chips say their dates, which leaves the filters' one row the least room.
 it.each([
   [WINDOWS[0], 220],
   [WINDOWS[1], 220],
+  [[1290, 800], 220],
+  [[1300, 800], 220],
   [WINDOWS[2], 245],
   [WINDOWS[3], 310],
 ] as const)(
