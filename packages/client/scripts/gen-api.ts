@@ -77,6 +77,8 @@ function aliasSelfReferences(text: string): string {
 const generated = execFileSync("prettier", ["--stdin-filepath", output], {
   encoding: "utf8",
   input: aliasSelfReferences(COMMENT_HEADER + astToString(definitions)),
+  // The types passed Node's 1 MiB default in December 2026.
+  maxBuffer: 64 * 1024 * 1024,
 });
 
 // The refusal codes as a value too, so failed() can tell the API's own code

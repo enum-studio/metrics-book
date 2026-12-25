@@ -33,10 +33,8 @@ import { readersIdle } from "./services/compile-ahead.js";
 import { ANFRA_QUERIES_IN_FLIGHT } from "./semantic/engine.js";
 import { timeMethods, timeResults, timeService } from "./http/timing.js";
 import { createMetricValuesService } from "./services/metric-values.js";
-import {
-  createNotificationSettings,
-  notificationChannels,
-} from "./services/notification-settings.js";
+import { notificationChannels } from "./services/notification-channels.js";
+import { createNotificationSettings } from "./services/notification-settings.js";
 import {
   createAlertChecks,
   createNotifications,
@@ -58,6 +56,8 @@ import { createAccessManagement } from "./services/access-management.js";
 import { join } from "node:path";
 import { loadReportPreview } from "./spa/report-preview.js";
 import { createAccessRoles } from "./services/access-roles.js";
+import { pausableCount } from "./services/access-pauses.js";
+import { createActionRights } from "./services/action-rights.js";
 import { createAdminPeople, heldRoles } from "./services/admin-people.js";
 import { monitoringEverRead } from "./services/ops-health.js";
 import { createOpsUsage } from "./services/ops-usage.js";
@@ -79,7 +79,7 @@ import { createBookService } from "./services/book.js";
 import { createConnections } from "./services/connections.js";
 import { createServiceAccountKeys } from "./services/service-account-keys.js";
 import { createAuthorizer } from "./access/authorize.js";
-import { decisionStoreAge } from "./access/policy-reads.js";
+import { decisionStoreAge, policyReadsMore } from "./access/policy-reads.js";
 import { assertRestrictedClosed } from "./access/restricted-probe.js";
 import { loadDatasetCatalog } from "./access/catalog.js";
 import { createAuditLog } from "./audit/audit-log.js";
@@ -88,6 +88,8 @@ import {
   ANONYMOUS_LIMITS,
   HTTP_TIMEOUTS,
   loadConfig,
+  readAppOrigins,
+  readConnectionOrigins,
   readAnfraUrl,
   readCerbosUrl,
   readDatabaseUrl,
@@ -153,10 +155,52 @@ import { createQualityService } from "./services/quality.js";
 import { createQuestions } from "./services/questions.js";
 import { createPageExports } from "./services/page-exports.js";
 import { createPageMarkdown } from "./services/page-markdown.js";
+import { deployedApps } from "./access/app-origins.js";
+import { directApps } from "./access/declared-apps.js";
+import { deployedConnections } from "./access/connection-origins.js";
+import {
+  appTokenLimiter,
+  createApps,
+  guestActionsOf,
+  guestAppsOf,
+  guestTokenLimiter,
+  servedApps,
+} from "./services/apps.js";
+import { createAppHolders } from "./services/app-holders.js";
+import {
+  appPeopleLimiter,
+  appWorkLimiter,
+  appWorkPool,
+  createAppWork,
+  workVisibleTo,
+} from "./services/app-work.js";
+import {
+  appReadCallLimiter,
+  appReadLimiter,
+  appServerReadLimiter,
+  createAppReads,
+} from "./services/app-reads.js";
+import { appTokenVerifier } from "./auth/app-token.js";
+import { publishedKeys, statedPerson } from "./auth/authenticate.js";
 import { createPageService } from "./services/pages.js";
 import { createRecordStore } from "./services/record-store.js";
+import { createActionEffects } from "./services/action-effects.js";
+import { createActionReleases } from "./services/action-release.js";
 import { createActionService } from "./services/actions.js";
-import { createRecordService } from "./services/records.js";
+import { createAssistantCalls } from "./services/assistant-calls.js";
+import {
+  createAssistantChoices,
+  forgetGoneApps,
+} from "./services/assistant-choices.js";
+import { createAssistantRequests } from "./services/assistant-requests.js";
+import { createAssistantConnections } from "./services/assistant-connections.js";
+import { createAssistantRights } from "./services/assistant-rights.js";
+import { createAssistantAccess } from "./services/assistant-tools.js";
+import {
+  createRecordAdmission,
+  createRecordService,
+  recordReadLimiter,
+} from "./services/records.js";
 import { createReportService } from "./services/reports.js";
 import { openPages } from "./services/visibility.js";
 import {
@@ -165,11 +209,16 @@ import {
   createReportPreviewPool,
 } from "./services/report-previews.js";
 import { createQueryResultStore } from "./services/query-results-store.js";
-import { createRateLimiter, QUERY_RATE_LIMIT } from "./services/rate-limit.js";
+import {
+  assistantRequestLimiter,
+  createRateLimiter,
+  QUERY_RATE_LIMIT,
+} from "./services/rate-limit.js";
 import { loadOpsBudgets } from "./ops/load-budgets.js";
 import { createEventLoopDelayWindow } from "./ops/event-loop-delay.js";
 import { createOpsBudgets } from "./services/ops-budgets.js";
 import { maskingKey } from "./services/masking.js";
+import { rowDigestKey } from "./services/action-row-shown.js";
 import {
   createOpsMetrics,
   createOpsMetricsPool,
@@ -247,6 +296,13 @@ limiterPool.on("error", (error) => {
 });
 timeMethods(limiterPool, "db", ["query", "connect"]);
 
+// App work waits on a lock of its own, so it has connections of its own.
+const workPool = appWorkPool(config.databaseUrl);
+workPool.on("error", (error) => {
+  logger.error("app work connection failed", { error: String(error) });
+});
+timeMethods(workPool, "db", ["query", "connect"]);
+
 const previewPool = createReportPreviewPool(config.databaseUrl);
 previewPool.on("error", (error) => {
   logger.error("preview connection failed", { error: String(error) });
@@ -296,6 +352,18 @@ try {
   catalog = loadDatasetCatalog(config.projectRoot);
   reports = loadReportCatalog(config.projectRoot);
   pages = loadPageCatalog(config.projectRoot);
+  const apps = deployedApps(
+    pages.apps ?? [],
+    readAppOrigins(process.env),
+    config.publicBaseUrl,
+    config.access.apps.values(),
+  );
+  if (apps.length > 0) pages = { ...pages, apps };
+  const connections = deployedConnections(
+    pages.connections,
+    readConnectionOrigins(process.env),
+  );
+  pages = { ...pages, connections };
 } catch (error) {
   refuseToStart(error);
 }
@@ -329,6 +397,11 @@ const authorizer = timeMethods(
     // An answer is kept across requests only while the image's policies read
     // nothing but the question (access/policy-reads.ts).
     sharedMaxAgeMs: decisionStoreAge(config.projectRoot, logger),
+    readsMore: policyReadsMore(
+      config.projectRoot,
+      pages.actions.map(({ policy }) => policy),
+    ),
+    directApps: directApps(config.access.apps),
   }),
   "cerbos",
   ["authorize", "hasAdminPermission", "decide"],
@@ -376,6 +449,8 @@ const reverseEtl = loadReverseEtlCatalog(
   config.anonymous === null ? [] : catalog.syncExamples,
 );
 const ops = createOpsRuntime({
+  appServerReadsPerMinute: config.appServerReadsPerMinute,
+  appWorkPerMinute: config.appWorkPerMinute,
   publishSetsOff: {
     alertRules: pages.alert_rules.length,
     syncs: reverseEtl.syncs.filter(
@@ -559,25 +634,84 @@ const queries = observing(
   ),
   () => warmUpRef.current,
 );
+/** What all guests of an open demo ask for: tokens, and apart from them presses. */
+const guestLimiter = guestTokenLimiter(
+  limiterPool,
+  config.appGuestTokensPerMinute,
+);
 const actionService = createActionService({
+  assistants: config.assistantsRunAtOnce
+    ? "run_at_once"
+    : { ask: (...asked) => assistantRequests.ask(...asked) },
+  maskingKey: maskingKey(config.authSecret),
+  digestKey: rowDigestKey(config.authSecret),
   queries,
   logger,
   recordTypes: pages.record_types,
   pool,
   actions: pages.actions,
   connections: pages.connections,
+  apps: servedApps(pages),
   authorizer,
   catalog,
   audit,
   records: createRecordStore(pool, authorizer, pages),
   limiter,
+  ...(config.anonymous !== null && { guests: guestLimiter }),
+  appVersion: pageService.appVersion,
 });
+const assistantAccess = createAssistantAccess({
+  authorizer,
+  pages,
+  decision: actionService.decision,
+});
+const assistantChoices = createAssistantChoices({
+  pool: limiterPool,
+  audit,
+  access: assistantAccess,
+});
+// Presses go through the one action service, which hands what an assistant sends here.
+const assistantRequests = createAssistantRequests({
+  pool: limiterPool,
+  audit,
+  logger,
+  authorizer,
+  catalog,
+  queries,
+  pages,
+  apps: servedApps(pages),
+  access: assistantAccess,
+  press: actionService.forRequest,
+  status: actionService.status,
+  history: (...asked) => recordService.history(...asked),
+  digestKey: rowDigestKey(config.authSecret),
+  baseUrl: config.publicBaseUrl,
+  most: config.assistantRequests,
+  calls: assistantRequestLimiter(limiterPool),
+});
+assistantRequests.start();
+// Asks again before a send leaves, for the actions that need it. A send of an
+// action that no longer does may still wait, so any action that sends starts it.
+const actionReleases = createActionReleases({
+  actions: pages.actions,
+  connections: pages.connections,
+  pool: limiterPool,
+  listener: () => limiterPool.connect(),
+  decision: actionService.decision,
+  access: config.access,
+  audit,
+  logger,
+  refuser: assistantRequests.refuser,
+});
+if (pages.actions.some(({ target }) => !("records" in target)))
+  actionReleases.start();
 const recordService = createRecordService({
   queries,
   store: createRecordStore(limiterPool, authorizer, pages),
   authorizer,
   catalog,
   recordTypes: pages.record_types,
+  apps: servedApps(pages),
   pool: limiterPool,
   audit,
   maskingKey: maskingKey(config.authSecret),
@@ -609,6 +743,12 @@ const deliveryReconciliation = createDeliveryReconciliation(
       code: "delivery.reconcile_failed",
     });
   },
+  createActionEffects({
+    actions: pages.actions,
+    connections: pages.connections,
+    pool: limiterPool,
+    logger,
+  }),
 );
 await deliveryReconciliation.start().catch(refuseToStart);
 const enabledNotifications = notificationChannels(config.projectRoot);
@@ -632,6 +772,13 @@ const notificationDelivery = createNotificationDelivery({
   authorizer,
   audit,
   questionsVisibleTo: questions.visibleTo,
+  workVisibleTo: workVisibleTo({
+    apps: servedApps(pages),
+    authorizer,
+    // Not app work's own pool: a burst there must not fail a message's decision,
+    // which one digest shares with its alerts. The review asks one query at a time.
+    pool: limiterPool,
+  }),
   pages,
   brand,
   onFailure: () => {
@@ -656,6 +803,7 @@ const alertChecks = createAlertChecks({
   audit,
   records: createRecordStore(limiterPool, authorizer, pages),
   logger,
+  queries,
   weekStarts: queries.weekStarts,
 });
 await alertChecks.start().catch(refuseToStart);
@@ -713,6 +861,8 @@ const auth = createAuth({
   baseUrl: config.publicBaseUrl,
   secret: config.authSecret,
   anonymous: config.anonymous,
+  guestApps: guestAppsOf(servedApps(pages)),
+  guestActions: guestActionsOf(servedApps(pages), pages.actions),
   anonymousDiskPath: config.anonymousDiskPath,
   anonymousReadBudget: config.anonymousReadBudget,
   devSignIn: config.devSignIn,
@@ -763,6 +913,11 @@ await syncDeclaredApps(
   config.access,
   oauthResources(config.publicBaseUrl).api,
 ).catch(refuseToStart);
+// What a person let an assistant do in an app goes with the app.
+// The log holds what no person did, and so no audit row says.
+const goneChoices = await forgetGoneApps(pool, pages).catch(refuseToStart);
+for (const [app, choices] of Object.entries(goneChoices))
+  logger.info("assistant choices of a gone app deleted", { app, choices });
 
 const act = createAdminActions({
   baseUrl: config.publicBaseUrl,
@@ -793,6 +948,7 @@ const notifications = createNotifications(limiterPool, {
   audit,
   questionsVisibleTo: questions.visibleTo,
   ui,
+  assistant: { pool: limiterPool, queries },
 });
 const myMetrics = createMyMetrics({
   pool: limiterPool,
@@ -901,6 +1057,7 @@ const teamAlerts = createTeamAlerts({
   gitSha: config.gitSha,
   datasets: catalog,
   authorizer,
+  queries,
 });
 const personalAlerts = createPersonalAlerts({
   weekStarts: queries.weekStarts,
@@ -912,8 +1069,63 @@ const personalAlerts = createPersonalAlerts({
   authorizer,
   limiter,
   available: enabledNotifications,
+  queries,
+});
+// One set of the provider's public keys: sign-in's and the app reads'.
+const signingKeys = publishedKeys(auth);
+const accessRoles = createAccessRoles({
+  pool: limiterPool,
+  authorizer,
+  datasets: catalog,
+  pages,
+  reports,
+  access: config.access,
+});
+/** What a person who manages access can pause at once. */
+const pausable = {
+  roles: accessRoles.known,
+  apps: pages.apps ?? [],
+  connections: pages.connections,
+  actions: pages.actions,
+};
+const accessManagement = createAccessManagement({
+  pool: limiterPool,
+  authorizer,
+  baseUrl: config.publicBaseUrl,
+  password: config.signInProviders.password === true,
+  pausable,
+});
+const assistantConnections = createAssistantConnections({
+  pool: limiterPool,
+  access: assistantAccess,
+  choices: assistantChoices,
+  catalog: catalogService,
+  pages,
+  openPages: openPages(authorizer, pages),
+  requests: assistantRequests,
+  logger,
+});
+// An app's own page and its server read by it, and so do a person's assistants.
+const appReads = createAppReads({
+  days: dataDays,
+  apps: servedApps(pages),
+  authorizer,
+  audit,
+  catalog: catalogService,
+  datasets: catalog,
+  queries,
+  pool: limiterPool,
+  pages,
+  brand,
+  verify: appTokenVerifier(config.publicBaseUrl, signingKeys),
+  person: (id) => statedPerson(limiterPool, id),
+  limiter: appReadLimiter(limiterPool, config.appReadsPerMinute),
+  calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
+  server: appServerReadLimiter(limiterPool, config.appServerReadsPerMinute),
+  limits: { keys: config.appReadKeys, rows: config.appReadRows },
 });
 const app = createApp({
+  signingKeys,
   days: dataDays,
   queryLimiter: limiter,
   rowsChoice: createRowsChoice({ pages, authorizer, datasets: catalog }),
@@ -936,6 +1148,34 @@ const app = createApp({
   myMetrics,
   alertService,
   pages,
+  ...(pages.apps !== undefined && {
+    apps: createApps({
+      apps: servedApps(pages),
+      filters: pages.shell.filters,
+      authorizer,
+      audit,
+      pool: limiterPool,
+      sign: (body) => auth.api.signAppToken({ body }),
+      limiter: appTokenLimiter(limiterPool, config.appTokensPerMinute),
+      ...(config.anonymous !== null && {
+        guests: guestLimiter,
+      }),
+    }),
+    appReads,
+    appWork: createAppWork({
+      apps: servedApps(pages),
+      authorizer,
+      audit,
+      pool: workPool,
+      holders: createAppHolders({ pool: workPool, authorizer }),
+      limiter: appWorkLimiter(limiterPool, config.appWorkPerMinute),
+      peopleLimiter: appPeopleLimiter(limiterPool),
+      most: config.appOpenWork,
+      channels: enabledNotifications,
+      messages: config.appMessagesPerDay,
+      messagesTotal: config.appMessagesPerDayTotal,
+    }),
+  }),
   syncReview: sync.review,
   syncRequests: sync.requests,
   pool,
@@ -971,7 +1211,11 @@ const app = createApp({
     reserve: (principal, cost) =>
       openReservedRead(limiter, principal, cost, queries),
   }),
-  savedViews: createSavedViews({ pool: limiterPool, audit }),
+  savedViews: createSavedViews({
+    pool: limiterPool,
+    audit,
+    assistants: { authorizer, openPages: openPages(authorizer, pages) },
+  }),
   resourceUsage: createResourceUsage({
     teams,
     pool: limiterPool,
@@ -1030,6 +1274,8 @@ const app = createApp({
       datasets: catalog,
       catalog: catalogService,
       authorizer,
+      apps: servedApps(pages),
+      queries,
     },
   ),
   preferences: createPreferences({
@@ -1125,6 +1371,11 @@ const app = createApp({
     }),
   }),
   recordService,
+  recordAdmission: createRecordAdmission({
+    limiter: recordReadLimiter(limiterPool, config.recordReadsPerMinute),
+    audit,
+    types: pages.record_types,
+  }),
   pagePreviews: createReportPreviews(
     {
       ...services,
@@ -1175,6 +1426,7 @@ const app = createApp({
     pool: limiterPool,
     access: config.access,
     act,
+    details: (connections) => assistantConnections.all(connections),
   }),
   teamCuration,
   book: createBookService({
@@ -1192,24 +1444,38 @@ const app = createApp({
     act,
     redactCuration: teamCuration.redact,
   }),
-  accessManagement: createAccessManagement({
-    pool: limiterPool,
-    authorizer,
-    baseUrl: config.publicBaseUrl,
-    password: config.signInProviders.password === true,
-  }),
+  accessManagement,
   metricOwners,
+  assistantChoices,
+  assistantRequests,
+  assistantCalls: createAssistantCalls({
+    requests: assistantRequests,
+    access: assistantAccess,
+    pool: limiterPool,
+    audit,
+    logger,
+    actions: actionService,
+    reads: appReads,
+    calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
+    most: config.assistantTools,
+  }),
   adminPeople: createAdminPeople({
-    accessRoles: createAccessRoles({
+    assistants: assistantConnections,
+    assistantRights: createAssistantRights({
+      pool: limiterPool,
+      access: assistantAccess,
+      roles: accessRoles.known,
+    }),
+    accessRoles,
+    actionRights: createActionRights({
       pool: limiterPool,
       authorizer,
-      datasets: catalog,
+      catalog,
       pages,
-      reports,
-      access: config.access,
     }),
     authorizer,
     adminActions,
+    pausable: pausableCount(pausable),
     metricOwners,
     pool: limiterPool,
     access: config.access,
@@ -1222,6 +1488,17 @@ const app = createApp({
 // Every interface: inside a container the proxy reaches the api from outside.
 await auth.anonymousLimits?.ready.catch(refuseToStart);
 await app.authenticate.ready.catch(refuseToStart);
+// Which roles give a sensitive permission of an app, for the database to guard and
+// record by. Until it is read the last reading stands, so a failure does not stop the
+// start: it is asked again, and every access change reads it for itself.
+const readSensitive = (): Promise<void> =>
+  accessManagement.readSensitive().catch((error: unknown) => {
+    logger.warn("sensitive permissions not read", {
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    setTimeout(() => void readSensitive(), 30_000).unref();
+  });
+await readSensitive();
 // Today's compiled SQL is read back, and what a new definition, anfra or
 // day changed is compiled again across anfra's processes, for at most 20 s,
 // so the first readers after a deploy do not each wait on anfra; the rest
@@ -1356,6 +1633,8 @@ function shutDown(signal: NodeJS.Signals): void {
       tagKeeper.stop(),
       proofWarm.stop(),
       alertChecks.stop(),
+      actionReleases.stop(),
+      assistantRequests.stop(),
       savedPrune.stop(),
       deliveryReconciliation.stop(),
       notificationDelivery.stop(),
@@ -1368,6 +1647,7 @@ function shutDown(signal: NodeJS.Signals): void {
           queryResultPool.end(),
           auditPool.end(),
           limiterPool.end(),
+          workPool.end(),
           countPool.end(),
           previewPool.end(),
           metricsPool.end(),

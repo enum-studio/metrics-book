@@ -1,0 +1,541 @@
+/* The --mb- names and classes come from your Metrics Book: brand/app.css.
+   The width is the frame's: Metrics Book's sidebar takes about 270 pixels of
+   the window, so from 860 the columns fit, and below it each row is a card. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  /* The surface of the panel around the frame, so both look like one page. */
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+  font: var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+}
+main {
+  max-width: 1130px;
+  padding: var(--mb-space-4);
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font: 600 var(--mb-type-title) / var(--mb-leading-title)
+    var(--mb-font-display);
+}
+h2 {
+  font-size: inherit;
+}
+.mb-card h2 {
+  margin-bottom: var(--mb-space-3);
+}
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+b {
+  font-weight: 500;
+}
+.quiet {
+  color: var(--mb-ink-muted);
+}
+.small {
+  display: block;
+  font-size: var(--mb-type-meta);
+}
+#status:not(:empty),
+#again {
+  margin: 0 0 var(--mb-space-4);
+}
+#again[hidden] {
+  display: none;
+}
+:focus-visible {
+  outline: 2px solid var(--mb-accent);
+  outline-offset: 2px;
+}
+
+/* A screen's head */
+.back {
+  display: inline-block;
+  margin-bottom: var(--mb-space-1);
+  color: var(--mb-ink-muted);
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mb-space-3);
+  min-height: 36px;
+  margin-bottom: var(--mb-space-4);
+}
+.head > .mb-button,
+.actions {
+  margin-left: auto;
+}
+.bar-sum,
+.bar-note {
+  display: none;
+}
+.mb-status:empty {
+  display: none;
+}
+.mb-notice {
+  margin-bottom: var(--mb-space-4);
+}
+
+/* A heading for those who hear the page */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Open, Received, All */
+.pretend {
+  margin-bottom: var(--mb-space-3);
+}
+.tabs {
+  padding: 0;
+  background: none;
+}
+.tabs > [aria-pressed="true"] {
+  background: var(--mb-sunken);
+  box-shadow: none;
+}
+.tabs .count {
+  margin-left: var(--mb-space-2);
+  color: var(--mb-ink-muted);
+}
+
+/* The list, and the lines of an order: rows of cards until the columns fit. */
+.sheet {
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-card);
+  overflow: hidden;
+}
+.columns {
+  display: none;
+}
+li + li > .order,
+li.line + li.line {
+  border-top: 1px solid var(--mb-border);
+}
+.money,
+.price,
+.units,
+.narrow-money {
+  font-variant-numeric: tabular-nums;
+}
+
+.order {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "supplier money" "meta status";
+  align-items: center;
+  gap: var(--mb-space-1) var(--mb-space-3);
+  padding: var(--mb-space-3) var(--mb-space-4);
+}
+.order:hover {
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    var(--mb-surface)
+  );
+}
+.order .id,
+.order .expected,
+.order .products {
+  display: none;
+}
+.order .supplier {
+  grid-area: supplier;
+  font-weight: 600;
+}
+.order .money {
+  grid-area: money;
+  text-align: right;
+}
+.order .meta {
+  grid-area: meta;
+}
+.order .status {
+  grid-area: status;
+  justify-self: end;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "product money" "at at";
+  align-items: center;
+  gap: var(--mb-space-2) var(--mb-space-3);
+  padding: var(--mb-space-3) var(--mb-space-4);
+}
+.line .product {
+  grid-area: product;
+}
+.line .at {
+  grid-area: at;
+}
+.line .units,
+.line .price,
+.line .money {
+  display: none;
+}
+.line .narrow-money {
+  grid-area: money;
+  align-self: start;
+  text-align: right;
+}
+.line .at {
+  order: 1;
+}
+.stock {
+  display: block;
+  color: var(--mb-ink-muted);
+  font-size: var(--mb-type-meta);
+}
+.stock:empty {
+  display: none;
+}
+.stock.low {
+  color: var(--mb-warning);
+}
+.editable .line {
+  grid-template-areas: "product remove" "units money";
+}
+.editable .line input.units {
+  display: block;
+  grid-area: units;
+  width: 5.5rem;
+}
+.editable .remove {
+  grid-area: remove;
+  justify-self: end;
+  align-self: start;
+}
+.editable .narrow-money {
+  align-self: center;
+  grid-area: money;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--mb-space-2) var(--mb-space-3);
+  border: 1px solid var(--mb-input);
+  border-radius: var(--mb-radius-control);
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+  font: inherit;
+}
+textarea {
+  resize: vertical;
+}
+/* The arrow is drawn here, as far from the edge as the text is. */
+select {
+  appearance: none;
+  padding-right: var(--mb-space-6);
+}
+.choose {
+  position: relative;
+  display: block;
+}
+.choose::after {
+  position: absolute;
+  top: 50%;
+  right: var(--mb-space-4);
+  width: 7px;
+  height: 7px;
+  border: solid var(--mb-ink-muted);
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  pointer-events: none;
+  transform: translateY(-70%) rotate(45deg);
+}
+input.units {
+  text-align: right;
+}
+.remove {
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: var(--mb-ink-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.add {
+  border: 0;
+  border-top: 1px solid var(--mb-border);
+  border-radius: 0;
+  color: var(--mb-ink-muted);
+}
+select.add {
+  padding-left: var(--mb-space-4);
+}
+.checked {
+  display: grid;
+  gap: var(--mb-space-3);
+}
+.checked h2 {
+  margin: 0;
+}
+.delete {
+  justify-self: start;
+}
+.delete[hidden] {
+  display: none;
+}
+.fields {
+  display: grid;
+  gap: var(--mb-space-3);
+  margin-bottom: var(--mb-space-4);
+}
+.field {
+  display: grid;
+  gap: var(--mb-space-1);
+}
+label {
+  color: var(--mb-ink-muted);
+  font-size: var(--mb-type-meta);
+}
+
+/* Lines on the left, total and the rest beside them */
+.two,
+.side {
+  display: grid;
+  gap: var(--mb-space-4);
+  align-items: start;
+}
+.two {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sum-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--mb-space-3);
+  font-variant-numeric: tabular-nums;
+}
+.sum-row > :first-child {
+  color: var(--mb-ink-muted);
+}
+.sum-row + .sum-row {
+  margin-top: var(--mb-space-1);
+}
+.sum-row.grand {
+  margin-top: var(--mb-space-3);
+  padding-top: var(--mb-space-3);
+  border-top: 1px solid var(--mb-border);
+  font-size: var(--mb-type-body);
+  font-weight: 600;
+}
+.sum-row.grand > :first-child {
+  color: inherit;
+}
+
+/* What has happened: a filled dot, and a ring for what is to come. */
+.history li {
+  position: relative;
+  padding: 0 0 var(--mb-space-4) var(--mb-space-5);
+}
+.history li:last-child {
+  padding-bottom: 0;
+}
+.history li::before {
+  position: absolute;
+  top: 0.4em;
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mb-accent);
+  content: "";
+}
+.history li.to-come::before {
+  border: 1px solid var(--mb-input);
+  background: var(--mb-surface);
+}
+.history li:not(:last-child)::after {
+  position: absolute;
+  top: calc(0.4em + 12px);
+  bottom: 0;
+  left: 5.5px;
+  width: 1px;
+  background: var(--mb-border);
+  content: "";
+}
+
+/* The view on a page of the project */
+.view li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mb-space-1) var(--mb-space-3);
+  padding: var(--mb-space-2) 0;
+}
+
+/* On a phone the total and the button stay at the bottom. */
+@media (max-width: 859px) {
+  .actions {
+    position: fixed;
+    z-index: 1;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--mb-space-3);
+    padding: var(--mb-space-3) var(--mb-space-4);
+    border-top: 1px solid var(--mb-border);
+    background: var(--mb-surface);
+  }
+  .actions .bar-note {
+    display: block;
+    flex-basis: 100%;
+    color: var(--mb-ink-muted);
+  }
+  .side-note {
+    display: none;
+  }
+  .head:has(.bar-note) ~ .barred {
+    padding-bottom: 128px;
+  }
+  .actions .bar-sum {
+    display: block;
+    font-weight: 600;
+  }
+  .bar-sum .small {
+    font-weight: 400;
+  }
+  .actions > .mb-button:only-child {
+    flex: 1;
+  }
+  .actions .mb-button {
+    min-height: 44px;
+  }
+  .barred {
+    padding-bottom: 72px;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 859px) {
+  .fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (min-width: 860px) {
+  main {
+    padding: var(--mb-space-6);
+  }
+  .fields {
+    grid-template-columns: 1fr 1fr;
+  }
+  .two {
+    grid-template-columns: minmax(0, 1fr) 288px;
+  }
+  .columns {
+    display: grid;
+    padding: var(--mb-space-2) var(--mb-space-4);
+    border-bottom: 1px solid var(--mb-border);
+    color: var(--mb-ink-muted);
+    font-size: var(--mb-type-meta);
+  }
+  .list .columns,
+  .order {
+    grid-template-columns: 7rem minmax(0, 1.6fr) minmax(0, 1fr) 6rem 8rem;
+    gap: var(--mb-space-4);
+  }
+  .list .columns > :last-child {
+    text-align: right;
+  }
+  .order {
+    grid-template-areas: "id supplier status expected money";
+    min-height: 48px;
+  }
+  .order .id,
+  .order .expected,
+  .order .products {
+    display: inline;
+  }
+  .order .id {
+    grid-area: id;
+  }
+  .order .expected {
+    grid-area: expected;
+  }
+  .order .supplier {
+    font-weight: 400;
+  }
+  .order .status {
+    justify-self: start;
+  }
+  .order .meta {
+    display: none;
+  }
+
+  .lines .columns,
+  .line,
+  .editable .line {
+    grid-template-columns: minmax(0, 1fr) 5.5rem 4.5rem 5.5rem;
+    grid-template-areas: "product units price money";
+    gap: var(--mb-space-3);
+  }
+  .editable .columns,
+  .editable .line {
+    grid-template-columns: minmax(0, 1fr) 5.5rem 4rem 5rem 2rem;
+    grid-template-areas: none;
+  }
+  .lines .columns > :not(:first-child),
+  .line .units,
+  .line .price,
+  .line .money {
+    text-align: right;
+  }
+  .line .units,
+  .line .price,
+  .line .money {
+    display: block;
+  }
+  .line .units {
+    grid-area: units;
+  }
+  .line .price {
+    grid-area: price;
+  }
+  .line .money {
+    grid-area: money;
+  }
+  .line .at,
+  .line .narrow-money {
+    display: none;
+  }
+  .editable .line > *,
+  .editable .line input.units {
+    grid-area: auto;
+  }
+  .editable .line input.units {
+    width: 100%;
+    min-height: 36px;
+  }
+  .editable .remove {
+    align-self: center;
+  }
+}

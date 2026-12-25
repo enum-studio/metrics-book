@@ -25,10 +25,17 @@ def test_ecommerce_declarations_pass(declared: Path) -> None:
     assert findings(declared) == []
     load_project(declared)
     assert load_manifest(declared).get("CONNECTION__CRM__TOKEN") is not None
-    assert not [
-        p
+    # No page of this project offers the two actions the test adds, and nothing
+    # names the rows they start from.
+    said = [
+        (p.code, p.value)
         for p in run_rules(declared / "semantic")
         if p.code.startswith(("actions.", "records.", "connections.", "alerts."))
+    ]
+    assert said == [
+        ("actions.no_button", "create_task"),
+        ("actions.no_button", "log_follow_up"),
+        ("actions.row_unnamed", "dim_customers_base__customers.customer_country_code"),
     ]
 
 
@@ -312,7 +319,19 @@ def test_connection_name_is_scoped_to_jobs_and_its_declaration(declared: Path) -
         (
             "connections/crm.yml",
             "allow",
-            [{"operation": "create_task", "method": "GET", "path": "/tasks"}],
+            [
+                {
+                    "operation": "create_task",
+                    "method": "GET",
+                    "path": "/tasks",
+                    "reads": True,
+                }
+            ],
+        ),
+        (
+            "connections/crm.yml",
+            "allow",
+            [{"operation": "create_task", "method": "HEAD", "path": "/tasks"}],
         ),
         ("alerts/net_sales_up.yml", "when", {"above": 10, "below": 20}),
         ("alerts/net_sales_up.yml", "when", {"change": "10%", "against": "prior_year"}),
@@ -414,6 +433,32 @@ def test_field_limit_refusals(declared: Path, folder: str) -> None:
     write(declared, relative, doc)
     p = next(p for p in findings(declared) if p.code == f"{folder}.field_limits")
     assert p.value == 2 and "1" in p.suggestion and p.field and p.rule
+
+
+@pytest.mark.parametrize("folder", ["actions", "records"])
+@pytest.mark.parametrize("bound", ["min", "max"])
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+def test_a_bound_that_is_no_finite_number_is_refused(
+    declared: Path, folder: str, bound: str, number: float
+) -> None:
+    relative = (
+        "actions/log_follow_up.yml"
+        if folder == "actions"
+        else "records/customer_note.yml"
+    )
+    doc = declarations()[relative]
+    doc["fields"] = [
+        {
+            "name": "note",
+            "type": "number",
+            bound: number,
+            **({"scale": 2} if folder == "records" else {}),
+        }
+    ]
+    write(declared, relative, doc)
+    p = next(p for p in findings(declared) if p.code == f"{folder}.field_bound")
+    assert p.value == str(number) and f"leave {bound} out" in p.suggestion
+    assert p.field == f"fields.note.{bound}"
 
 
 def test_semantic_command_checks_changed_action(

@@ -22,7 +22,7 @@ export default function AdminConnections() {
           void navigate({ search: { q: value || undefined }, replace: true });
         }}
       />
-      <Grants own={false} search={q} />
+      <Grants search={q} />
     </Page>
   );
 }

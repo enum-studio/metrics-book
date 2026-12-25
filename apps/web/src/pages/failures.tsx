@@ -96,6 +96,7 @@ function Notice({ group, admin }: { group: Group; admin: boolean }) {
     <section
       role="alert"
       data-page-failure
+      data-mb-sealed=""
       className="mb-notice flex flex-col items-start gap-2"
     >
       <p>
@@ -159,7 +160,11 @@ export function PageFailureNotices({ children }: { children: ReactNode }) {
   return (
     <PageFailures.Provider value={report}>
       {groups.length > 0 && (
-        <div data-page-failures className="mb-(--density-gap) grid gap-2">
+        <div
+          data-page-failures
+          data-mb-sealed=""
+          className="mb-(--density-gap) grid gap-2"
+        >
           {groups.map((group) => (
             <Notice
               key={`${group.title}\n${group.text}`}

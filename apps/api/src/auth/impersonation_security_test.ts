@@ -45,7 +45,8 @@ import type { Principal } from "../access/principal.js";
 import type { GoalsService } from "../services/goals.js";
 import type { PageExports } from "../services/page-exports.js";
 import type { PageRead } from "../services/page-read.js";
-import type { createPageService } from "../services/pages.js";
+import { createPageService } from "../services/pages.js";
+import { createApps } from "../services/apps.js";
 
 let anfra: Awaited<ReturnType<typeof warmAnfraFixture>>;
 let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
@@ -450,6 +451,9 @@ it("blocks target sessions, product writes and every token escape before Better 
     ["POST", "/api/v1/admin/access"],
     ["GET", "/api/v1/ops/jobs"],
     ["POST", "/api/v1/ops/chain"],
+    // What the person sent is theirs to read, and nobody's who views as them.
+    ["GET", "/api/v1/action-sends"],
+    ["GET", "/api/v1/action-sends?everyone=true"],
   ];
   for (const [method, path] of operations) {
     if (!method || !path) throw new Error("Incomplete operation");
@@ -667,6 +671,7 @@ it.each(["timeout", "ban", "role_change", "session_end"])(
       ["GET", "/api/v1/reports"],
       ["GET", "/api/v1/reports/sales.html"],
       ["GET", "/report-frame"],
+      ["GET", "/nav-frame"],
       ["GET", "/api/v1/query-results/missing.csv"],
       ["POST", "/api/v1/query"],
       ["POST", "/api/v1/metrics/sales/rows"],
@@ -1360,6 +1365,8 @@ resourcePolicy:
       attributes: {},
       via: "browser" as const,
       client_id: null,
+      // In a browser of their own, so no assistant's ceiling is asked for.
+      connection: { kind: "session" as const, id: "custom-policy-session" },
     };
     for (let attempt = 0; ; attempt++) {
       try {
@@ -1870,4 +1877,138 @@ it("audits unexpected policy loading failures with both identities", async () =>
       status: "error",
     },
   ]);
+});
+it("takes no view from cookies a sibling host planted ahead of the admin's own", async () => {
+  const seenAs = async (cookie: string) => {
+    const [me, context] = [
+      await request("/api/v1/me", cookie),
+      await request("/api/auth/impersonation/context", cookie),
+    ];
+    return {
+      id: ((await me.json()) as { id?: string }).id,
+      viewing: await context.json(),
+    };
+  };
+  const viewing = await enter();
+  expect((await seenAs(viewing)).id).toBe(target);
+  // The view's cookies are real and signed; only their names are not ours.
+  const planted = viewing
+    .split("; ")
+    .map((pair) => `\u00a0${pair}`)
+    .join("; ");
+  expect(planted).toContain("admin_session=");
+  const own = await request("/api/auth/dev/sign-in", "", "POST", {
+    email: `${actor}@example.com`,
+  });
+  expect(await seenAs(`${planted}; ${cookies(own)}`)).toEqual({
+    id: actor,
+    viewing: null,
+  });
+  expect((await request("/api/v1/me", planted)).status).toBe(401);
+});
+it("opens no app while viewing as someone: no token, no app in the shell and none in the page's policy", async () => {
+  const purchasing = {
+    name: "purchasing",
+    label: "Purchasing",
+    owner: "supply@example.com",
+    contract: "trial-1",
+    origin: "https://purchasing.example.com",
+    permissions: { see_orders: { label: "See orders", roles: ["viewer"] } },
+    screens: {
+      orders: { label: "Orders", path: "/orders", permission: "see_orders" },
+    },
+  };
+  const pages: PageCatalog = {
+    shell: {
+      groups: [{ name: "Supply", pages: [] }],
+      filters: [],
+      exports: [],
+      csv: true,
+    },
+    placed_apps: [[{ app: "purchasing" }]],
+    pages: [],
+    actions: [],
+    record_types: [],
+    connections: [],
+    alert_rules: [],
+    apps: [purchasing],
+  };
+  const audit = createAuditLog(auditPool, pool);
+  const withApps = createApp({
+    pool,
+    auth,
+    logger,
+    gitSha: "test",
+    pages,
+    spa: {
+      index: new TextEncoder().encode("<!doctype html><html></html>"),
+      assets: new Map(),
+    },
+    apps: createApps({
+      apps: [purchasing],
+      authorizer,
+      audit,
+      pool,
+      sign: (body) => auth.api.signAppToken({ body }),
+      limiter: { take: () => Promise.resolve({ allowed: true }) },
+    }),
+    pageService: createPageService({
+      pages,
+      pool,
+      authorizer,
+      catalog: { names: () => [], attributes: () => Promise.resolve(null) },
+      catalogService: {} as Parameters<
+        typeof createPageService
+      >[0]["catalogService"],
+      audit,
+    }),
+  });
+  const seen = async (cookie: string, person: string) => {
+    const send = (path: string, init: RequestInit = {}) =>
+      withApps.request(`${origin}${path}`, {
+        ...init,
+        headers: { cookie, origin, "content-type": "application/json" },
+      });
+    const [page, shell, token] = [
+      await send("/apps/purchasing/orders"),
+      await send("/api/v1/shell"),
+      await send("/api/v1/apps/purchasing/token", {
+        method: "POST",
+        body: JSON.stringify({
+          person,
+          origin: purchasing.origin,
+          visit: randomUUID(),
+        }),
+      }),
+    ];
+    return {
+      page: page.status,
+      framed: page.headers
+        .get("content-security-policy")
+        ?.includes(purchasing.origin),
+      shell: shell.status,
+      shown: (await shell.text()).includes("purchasing"),
+      token: token.status,
+    };
+  };
+  // The person themselves has all three.
+  const own = await request("/api/auth/dev/sign-in", "", "POST", {
+    email: `${target}@example.com`,
+  });
+  expect(await seen(cookies(own), target)).toEqual({
+    page: 200,
+    framed: true,
+    shell: 200,
+    shown: true,
+    token: 200,
+  });
+  const cookie = await enter();
+  for (const person of [target, actor])
+    expect(await seen(cookie, person)).toEqual({
+      page: 200,
+      framed: false,
+      shell: 200,
+      shown: false,
+      token: 403,
+    });
 });

@@ -1,5 +1,7 @@
 import json
 import subprocess
+import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -8,7 +10,13 @@ from dev_support import COMMIT, FakeExecutor
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
+from metrics_book.dev import DevError
 from metrics_book.dev.identity import derive_dev_identity
+from metrics_book.dev.process import (
+    CaptureTimeoutError,
+    CaptureTooLargeError,
+    SubprocessExecutor,
+)
 from metrics_book.dev.stack import SIZING_ENV_FILE, existing_stack
 from metrics_book.dev.workspace import locate
 from metrics_book.sizing import Host, size
@@ -508,6 +516,68 @@ def test_run_dry_run_reports_the_chain_without_requesting_it(
     assert document["outcome"] == "would_run"
     assert document["run_id"] is None
     assert not any("request" in call.argv for call in executor.calls)
+
+
+def test_the_jobs_copier_streams_out_of_the_jobs_container_with_compose_cp(
+    in_acme: Path, executor: FakeExecutor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from metrics_book.dev import stack
+
+    asked: list[tuple[tuple[str, ...], int]] = []
+
+    def capture_bytes(
+        argv: Sequence[str], cwd: Path, env: object, *, most: int, timeout: float
+    ) -> bytes:
+        asked.append((tuple(argv), most))
+        return b"a tar stream"
+
+    monkeypatch.setattr(executor, "capture_bytes", capture_bytes, raising=False)
+    copy = stack.jobs_copier(locate(in_acme, None), executor)
+    source = "/data/kit-preview/nav/measurements.json"
+
+    assert copy(source, 1024) == b"a tar stream"
+
+    ((argv, most),) = asked
+    assert argv[:2] == ("docker", "compose")
+    # To stdout, so Docker creates nothing here. No --follow-link: a link
+    # stays a link.
+    assert argv[-3:] == ("cp", f"jobs:{source}", "-")
+    assert most == 1024 + stack.ARCHIVE_OVERHEAD
+
+
+def writing(program: str) -> tuple[str, ...]:
+    return (sys.executable, "-c", f"import sys, time\n{program}")
+
+
+def bytes_of(cwd: Path, program: str, *, most: int = 10, timeout: float = 60) -> bytes:
+    return SubprocessExecutor().capture_bytes(
+        writing(program), cwd, {}, most=most, timeout=timeout
+    )
+
+
+def test_a_byte_capture_keeps_stdout_up_to_its_limit(tmp_path: Path) -> None:
+    assert bytes_of(tmp_path, "sys.stdout.buffer.write(b'x' * 10)") == b"x" * 10
+
+
+def test_a_byte_capture_stops_a_command_that_writes_more(tmp_path: Path) -> None:
+    with pytest.raises(CaptureTooLargeError):
+        bytes_of(tmp_path, "while True: sys.stdout.buffer.write(b'x' * 65536)")
+
+
+def test_a_byte_capture_stops_a_command_that_says_nothing(tmp_path: Path) -> None:
+    with pytest.raises(CaptureTimeoutError):
+        bytes_of(tmp_path, "time.sleep(600)", timeout=1)
+
+
+def test_a_failed_byte_capture_withholds_what_stderr_said(tmp_path: Path) -> None:
+    with pytest.raises(DevError) as failed:
+        bytes_of(
+            tmp_path,
+            "sys.stderr.write('synthetic_environment_value'); sys.exit(3)",
+        )
+
+    assert str(failed.value) == "The local command exited with 3"
+    assert "synthetic_environment_value" not in repr(vars(failed.value))
 
 
 def test_a_failed_run_carries_its_steps_code_and_a_wait_can_reattach(

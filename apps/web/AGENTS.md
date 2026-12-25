@@ -22,6 +22,20 @@ Spec: `docs/specs/2026-10-30-phase-8-screens.md`. Standards:
   `context-menu.tsx` is the one right-click menu: spread `trigger(build)` on
   an object and render `element` once; it opens from the pointer, a held
   touch, Shift+F10 and the menu key. Leave out an item the reader cannot use.
+  The navigation is one object (`nav-contract/`), which `nav-host.tsx` builds
+  from the queries and `nav-templates/` draws (`side`). A template imports
+  only the contract and its own folder, links by entry and folds by id: what a
+  row needs goes into the object first, never a query in a template. What a
+  project hides or moves (`parts.nav`) is applied to the object, and a replaced
+  front screen is `front-screen.tsx`.
+  A project's own drawing (`shell/<name>.js`) runs in a sandboxed frame,
+  `nav-frame/`: `mount.ts` is what the script gets and may ask, `frame.tsx` does
+  what a press asked for, and `own.tsx` stands it beside, over or in the phone's
+  menu, with ours when it fails. It loads only for such a project: nothing else
+  imports the folder but the two `lazy` lines in `nav.tsx`. A new thing the script
+  may ask for is a case in `actOf`, found in the object it was sent, with its
+  refusal in `mount_security_test.ts`. The scripts a project starts from are
+  `apps/cli/src/metrics_book/assets/shell/`; `shipped-browser.test.ts` draws them.
 - `src/charts/`: ECharts, with only the chart types and components screens
   use, and the chart theme read from the palette.
 - `src/api/`: the app's `api` instance of `@metrics-book/client`
@@ -48,6 +62,7 @@ own:
 | `src/catalog/policy-tags/`                          | `/catalog/policy-tags`, `/catalog/policy-tags/{name}`                                                     | none: built after phase 8 |
 | `src/search/`                                       | `/search`                                                                                                 | 15                        |
 | `src/reports/`                                      | `/reports`, `/reports/{path}`                                                                             | 16                        |
+| `src/apps/`                                         | `/apps/{app}/{path}`, an app on its own origin                                                            | apps spec, D11 to D13     |
 | None: the api renders them, in `apps/api/src/auth/` | `/sign-in`, `/consent`, `/device`                                                                         | 17                        |
 | `src/settings/`, `src/admin/` but `src/admin/ops/`  | `/settings/connections`, `/admin/access`, `/admin/service-accounts`, `/admin/connections`, `/admin/audit` | 18                        |
 | `src/admin/ops/`                                    | `/admin/ops`                                                                                              | 19                        |
@@ -91,6 +106,14 @@ of the latest completed chain whose steps all passed. Dates are shown in UTC.
   account (sign-out, a view's start or end) calls `forgetKept()`.
 - No `dangerouslySetInnerHTML`, no inline script, no inline `style`
   attribute the CSP would refuse. Reports run in anfra's sandboxed frame.
+- An app's page (`src/apps/`) is another site in a frame. It reaches us only over
+  the port of `bridge.ts`; a new call goes in `calls.ts`, checked against the
+  app's declaration, with its refusal in `calls_security_test.ts`. Its token
+  never enters the query cache, an address or a log.
+- The renderer's bundle (`pages/preview-entry.tsx`) carries none of that
+  bridge. A block draws its still form there and takes anything live from
+  `pages/blocks/live-side.ts`, which `live-side-app.tsx` fills in on the app's
+  screens; `pages/preview-bundle.test.ts` fails on an import of the bridge.
 - Each screen has its empty, loading, error and refusal states
   (`src/shell/states.tsx`), with a component test for each.
 - A technical name reads as words on screen: `sentence` and `readable` in

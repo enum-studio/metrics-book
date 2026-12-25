@@ -85,6 +85,7 @@ Use the Postgres passwords and service logins that `mb secrets provision` report
 In Dokploy set `BACKUP_PATH=../files/backups`; create that directory on the host as uid 1001, mode 0700 before deploying.
 Jobs writes as uid 1001 and `create_host_path: false` prevents Compose from creating it.
 Set sign-in provider settings on api as described in shared preparation.
+`APP_ORIGINS` and `CONNECTION_ORIGINS` give this deployment its own origins for the apps and connections of the project, such as staging ones. Unset, the files' origins are used. Set each on both `api` and `jobs` with the same value. Once set, `CONNECTION_ORIGINS` names every connection, and a staging deployment holds its own secrets, since a signed token keeps its audience.
 In [Dokploy's Domains tab](https://docs.dokploy.com/docs/core/docker-compose/domains), choose api, port 3000.
 Dokploy adds Traefik labels and attaches api to `dokploy-network`; inspect Preview Compose before deploying.
 Keep app, query and data internal; do not attach other services to that proxy network.

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 # Eager, and light: importing the submodule binds the package's `redact` to the
 # module, which this import then rebinds to the function.
 from metrics_book.secrets.errors import SecretsError
-from metrics_book.secrets.redact import redact
+from metrics_book.secrets.redact import redact, redactor, written_redactor
 
 if TYPE_CHECKING:
     from metrics_book.secrets.manifest import (
@@ -66,4 +66,6 @@ __all__ = [
     "load_manifest",
     "provider_for",
     "redact",
+    "redactor",
+    "written_redactor",
 ]

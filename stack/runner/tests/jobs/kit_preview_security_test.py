@@ -1,9 +1,9 @@
 """The kit_preview job's boundary (design kit, Security).
 
 It runs only in the dev stack, takes only the four sizes, runs only the
-core's measuring script from the image, writes only under the project's
-.metrics_book/state/kit-preview/, and redacts console messages as engine
-errors are redacted. It renders with the stored previews' confined browser.
+core's measuring script from the image, writes only in its kit-preview
+folder, and redacts console messages as engine errors are redacted. It
+renders with the stored previews' confined browser.
 """
 
 import ast
@@ -366,6 +366,9 @@ def test_the_specimen_opens_its_two_pages_and_their_brand_files(
         # Another origin, and the public origin for any page but the sign-in.
         ("kit", PUBLIC + "/kit-preview?theme=light"),
         ("kit", PUBLIC + "/brand/look.css"),
+        # A project's own classes belong to its pages, on neither specimen.
+        ("kit", API + "/brand/project.css"),
+        ("sign_in", API + "/brand/project.css"),
         ("kit", PUBLIC + "/sign-in"),
         ("sign_in", "https://outside.example/brand/mark.svg"),
         ("sign_in", "https://outside.example/sign-in"),

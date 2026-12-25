@@ -656,7 +656,7 @@ while True: time.sleep(1)
         ).fetchall() == [("failed",)]
 
 
-def test_supervisor_restarts_dead_sync_worker_beside_live_build(
+def test_supervisor_restarts_a_dead_worker_beside_the_live_lanes(
     database: Database, uid_image: str, tmp_path: Path, jobs_network: None
 ) -> None:
     import subprocess
@@ -685,6 +685,16 @@ def test_supervisor_restarts_dead_sync_worker_beside_live_build(
         "p=Path('/control/sync-pids'); "
         "p.open('a').write(str(child.pid)+'\\n'); time.sleep(120)"
     )
+    action = tmp_path / "action_worker.py"
+    action.write_text(
+        "import os,time,sys; from pathlib import Path; "
+        "from metrics_book_runner.identity import start_sync; "
+        "Path('/control/action-worker').write_text(str(os.getpid())); "
+        "child=start_sync(action=True,environment={}); "
+        "assert child.stdout.readline()==b'ready\\n'; "
+        "p=Path('/control/action-pids'); "
+        "p.open('a').write(str(child.pid)+'\\n'); time.sleep(120)"
+    )
     sync_probe = tmp_path / "sync.py"
     sync_probe.write_text(
         "import time\ndef main():\n print('ready',flush=True)\n time.sleep(120)\n"
@@ -697,7 +707,8 @@ def test_supervisor_restarts_dead_sync_worker_beside_live_build(
         "from metrics_book_runner.cli import supervise; "
         "raise SystemExit(supervise(["
         "['/app/.venv/bin/python','/build_worker.py','worker'],"
-        "['/app/.venv/bin/python','/sync_worker.py','sync-worker']]))"
+        "['/app/.venv/bin/python','/sync_worker.py','sync-worker'],"
+        "['/app/.venv/bin/python','/action_worker.py','action-worker']]))"
     )
     name = container_name() + "-sync-restart"
     jobs_url = database.url("jobs_rw").replace(
@@ -724,11 +735,16 @@ def test_supervisor_restarts_dead_sync_worker_beside_live_build(
             "--volume=" + str(control) + ":/control",
             "--volume=" + str(build) + ":/build_worker.py:ro",
             "--volume=" + str(sync) + ":/sync_worker.py:ro",
+            "--volume=" + str(action) + ":/action_worker.py:ro",
             "--volume=" + str(supervisor) + ":/supervisor.py:ro",
             "--volume="
             + str(sync_probe)
             + ":/app/.venv/lib/python3.13/site-packages/metrics_book_runner/jobs/"
             + "sync.py:ro",
+            "--volume="
+            + str(sync_probe)
+            + ":/app/.venv/lib/python3.13/site-packages/metrics_book_runner/"
+            + "action_lane.py:ro",
             "--env=DATABASE_URL=" + jobs_url,
             "--entrypoint=python",
             uid_image,
@@ -740,31 +756,37 @@ def test_supervisor_restarts_dead_sync_worker_beside_live_build(
             "/supervisor.py",
         )
         build_pid_path = control / "build"
-        sync_pid_path = control / "sync-pids"
         wait_until(build_pid_path.exists)
-        wait_until(sync_pid_path.exists)
         assert (
             docker("inspect", "--format={{.HostConfig.RestartPolicy.Name}}", name)
             == "no"
         )
-        initial_sync = sync_pid_path.read_text().splitlines()[0]
-        supervisor_pid = (control / "sync-worker").read_text()
         assert int(build_pid_path.read_text()) > 0
-        docker(
-            "exec",
-            name,
-            "python",
-            "-c",
-            "import os,signal,sys; os.kill(int(sys.argv[1]),signal.SIGKILL)",
-            supervisor_pid,
-        )
-        wait_until(lambda: len(sync_pid_path.read_text().splitlines()) >= 2)
-        restarted = sync_pid_path.read_text().splitlines()[1]
-        assert restarted != initial_sync
-        assert (
-            docker("exec", name, "test", "-d", "/proc/" + build_pid_path.read_text())
-            == ""
-        )
+
+        def children(lane: str) -> list[str]:
+            path = control / f"{lane}-pids"
+            return path.read_text().splitlines() if path.exists() else []
+
+        wait_until(lambda: bool(children("sync") and children("action")))
+        # Each worker in turn: its own child goes with it, the other lane's stays.
+        for lane, other in (("sync", "action"), ("action", "sync")):
+            [initial], beside = children(lane), children(other)
+            docker(
+                "exec",
+                name,
+                "python",
+                "-c",
+                "import os,signal,sys; os.kill(int(sys.argv[1]),signal.SIGKILL)",
+                (control / f"{lane}-worker").read_text(),
+            )
+            wait_until(lambda lane=lane: len(children(lane)) == 2)
+            assert children(lane)[1] != initial
+            assert children(other) == beside
+            for pid in (build_pid_path.read_text(), beside[-1], children(lane)[1]):
+                assert docker("exec", name, "test", "-d", "/proc/" + pid) == ""
+            assert (
+                docker("exec", name, "sh", "-c", f"ls -d /proc/{initial} || true") == ""
+            )
     except AssertionError as error:
         logs = subprocess.run(
             ["docker", "logs", name], capture_output=True, text=True, check=False
@@ -811,9 +833,13 @@ def test_sync_worker_api_failure_leaves_build_and_publish_available(
     wait = (
         "            for _notification in connection.notifies(timeout=2, stop_after=1):"
     )
-    assert worker_source.count(wait) == 1
+    # The file holds the action lane's loop as well, with a wait of its own.
+    before, loop, sync_loop = worker_source.partition("\ndef work(")
+    assert loop and sync_loop.count(wait) == 1
     worker.write_text(
-        worker_source.replace(
+        before
+        + loop
+        + sync_loop.replace(
             wait,
             """            assert not any(
                 str(getattr(m, '__file__', '')).startswith('/project/')

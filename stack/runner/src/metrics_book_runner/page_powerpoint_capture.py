@@ -106,7 +106,7 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
             title: Array.from(block.querySelectorAll(
               '[data-block-title], [data-table-dates]')).map(text).join(' · '),
             note: note(block.querySelectorAll(
-              '[data-tiles-left-out], [data-reach-note] > p')),
+              '[data-tiles-left-out], [data-reach-note] > p, [data-live-note]')),
             more_rows: Array.from(block.querySelectorAll('button'))
               .some(button => text(button) === 'Next' && !button.disabled),
             csv: block.querySelector('a[download]')?.getAttribute('href') ?? '',

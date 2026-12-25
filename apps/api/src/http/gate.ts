@@ -95,7 +95,8 @@ export function redirectLegacyAccess(
     if (view === "automatic") clean.set("tab", "rules");
     if (view === "no-access") clean.set("show", "no-access");
   } else {
-    if (query.get("tab") === "rules") clean.set("tab", "rules");
+    const tab = query.get("tab");
+    if (tab === "rules" || tab === "actions") clean.set("tab", tab);
     const show = query.get("show");
     if (show === "invited" || show === "suspended" || show === "no-access")
       clean.set("show", show);

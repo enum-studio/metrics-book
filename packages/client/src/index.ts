@@ -37,7 +37,57 @@ export interface Refusal {
   apart?: components["schemas"]["Refusal"]["apart"];
   /** The query engine's own message, redacted by the api. */
   engine?: string;
+  /**
+   * The row an action is for: its name, and the values that one with `from_row`
+   * would send, where the API asks the person to confirm them. They are the person's to read: nothing
+   * passes them on or keeps them.
+   */
+  row?: LeavingRow;
+  /** The columns of the row that a press is refused for, with the label the catalog has. */
+  columns?: RefusedColumns;
 }
+
+type RefusedColumns = NonNullable<components["schemas"]["Refusal"]["columns"]>;
+
+/** The row an action is for, and what it sends of it, with the digest that confirms both. */
+export type LeavingRow = NonNullable<components["schemas"]["Refusal"]["row"]>;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isRowName = (value: unknown) =>
+  isRecord(value) &&
+  typeof value.dimension === "string" &&
+  typeof value.hidden === "boolean" &&
+  (value.text === null || typeof value.text === "string");
+
+/** The row of a refusal, whole or not at all: a column left out would go unseen. */
+const isLeavingRow = (value: unknown): value is LeavingRow =>
+  isRecord(value) &&
+  typeof value.read_at === "string" &&
+  typeof value.digest === "string" &&
+  (value.name === undefined || isRowName(value.name)) &&
+  Array.isArray(value.columns) &&
+  value.columns.every(
+    (column: unknown) =>
+      isRecord(column) &&
+      typeof column.name === "string" &&
+      (column.label === undefined || typeof column.label === "string") &&
+      (column.format === undefined || typeof column.format === "string") &&
+      (column.type === null || typeof column.type === "string") &&
+      (column.value === null ||
+        typeof column.value === "string" ||
+        typeof column.value === "boolean"),
+  );
+
+const isRefusedColumns = (value: unknown): value is RefusedColumns =>
+  Array.isArray(value) &&
+  value.every(
+    (column: unknown) =>
+      isRecord(column) &&
+      typeof column.name === "string" &&
+      (column.label === undefined || typeof column.label === "string"),
+  );
 
 /**
  * The sentences the package writes itself, for the three answers that carry
@@ -223,6 +273,10 @@ export function failed(
     const apart: unknown = Reflect.get(body, "apart");
     if (error !== undefined && isRefusalCode(error) && Array.isArray(apart))
       detail.apart = apart as NonNullable<Refusal["apart"]>;
+    const row: unknown = Reflect.get(body, "row");
+    if (isLeavingRow(row)) detail.row = row;
+    const columns: unknown = Reflect.get(body, "columns");
+    if (isRefusedColumns(columns)) detail.columns = columns;
     const engine: unknown = Reflect.get(body, "detail");
     if (typeof engine === "object" && engine !== null) {
       const said = text(engine, "message");

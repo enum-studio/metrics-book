@@ -29,18 +29,36 @@ declarations stay in git. Read people with `mb access people list --json`,
 assignments with `mb access assignments list --json`, invitations with
 `mb access invitations list --json`, the roles, what each opens and how many
 hold it with `mb access roles --json`, what one person can do and which role
-gives it with `mb access people explain ADDRESS --json`, and conditional
+or assignment gives it with `mb access people explain ADDRESS --json`, what each
+role may do with the project's actions with `mb access actions --json`, one person's
+limits and what is left of them with `mb access people actions ADDRESS --json`, what the
+assistants of a role get with `mb assistants show --role ROLE --json`, why one person's
+assistant lacks a tool with `mb assistants can TOOL --as ADDRESS --json`, and conditional
 matches with `mb access test --email ADDRESS --json`.
 Agents do not run access-changing commands unless a person tells them to.
 Writes require that person's explicit one-hour `access:write` device grant:
 `mb login --scopes access:write --url <origin>`. A read login cannot change
 access. Preview a change with `--dry-run`; it checks no authorization and
-makes no request. Never retry an uncertain write automatically. Inspect the
+makes no request. `--preview` asks the deployment, changes nothing and needs no
+`access:write`: who gains which roles, what they can then do in the project's apps,
+sensitive permissions first, and which app owners are told. A change that gives the
+signed-in person a sensitive permission is refused with `access.sensitive_self` while
+another administrator could make it. Tell the person whom it names, and look for no
+way around it: do not suspend anyone for it. The preview's `suspended` names
+administrators suspended in the last 24 hours without whom it would be refused, and
+the app's owner reads their names. Never retry an uncertain write automatically. Inspect the
 target and audit first. Bootstrap and recover-admin are local VM operator
 commands; agents do not run them on production. `mb access password-link` is
 an access change too: an agent runs it only when a person tells them to, and
 gives the link to that person alone. An unused link ends when the grant it was
 made with is revoked, so revoke that only after the link is used.
+
+`mb access pauses --json` lists the project's apps and connections, which are
+paused, by whom and why, and how many waiting sends a pause ends. `mb access
+pause app NAME` and `mb access pause connection NAME` stop one for everyone at
+once, `--reason` says why to those who can read Access or the audit log, and
+`mb access resume` starts it again. Both are access changes: an agent runs them
+only when a person tells it to.
 
 Read team homes with `mb curation home --json` or `mb curation teams view ROLE`.
 A team is a role named under `teams:` on a group in `shell.yml`; only those have

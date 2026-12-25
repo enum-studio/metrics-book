@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from difflib import get_close_matches
+from functools import cache
 from math import isfinite
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from metrics_book.brand.check import check_brand
 from metrics_book.brand.look import unsafe_text
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
+from metrics_book.layouts import fills
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.page_plan import (
@@ -30,9 +32,23 @@ from metrics_book.page_plan import (
     blocks_to_move,
     plan_page,
 )
-from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
+from metrics_book.palettes.resolve import PaletteError, resolve_project
+from metrics_book.palettes.resolve import resolve as resolve_palette
+from metrics_book.project import (
+    DEFAULT_PALETTE,
+    STACK_FILE,
+    ProjectError,
+    parse_yaml,
+)
 from metrics_book.project.entity_keys import names_entity
-from metrics_book.project.inputs import definition_inputs, project_file_findings
+from metrics_book.project.inputs import definition_inputs
+from metrics_book.project.layouts import (
+    layout_files,
+    layout_problems,
+    page_layout,
+    page_problems,
+)
+from metrics_book.project.live_columns import take_live
 from metrics_book.project.map_places import (
     MAX_TILES,
     Bounds,
@@ -60,12 +76,46 @@ from metrics_book.project.pages import (
     parent_page,
     reserved_path,
 )
+from metrics_book.project.parts import part_problems
+from metrics_book.project.scripts import (
+    SCRIPT_NAME,
+    folder_file_findings,
+    oversize,
+    script_text,
+    shell_scripts,
+)
+from metrics_book.project.styles import FILE as STYLESHEET
+from metrics_book.project.styles import (
+    check_styles,
+    class_notes,
+    class_problems,
+    layout_uses,
+    page_uses,
+)
+from metrics_book.project.styles import refusal as style_refusal
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
-from metrics_book.semantic_rules.apps import ReportHead, entity_record_types
+from metrics_book.semantic_rules.apps import (
+    ReportHead,
+    app_actions,
+    entity_record_types,
+    fill_actions,
+    row_actions,
+)
 from metrics_book.semantic_rules.guides import guide_problems
+from metrics_book.semantic_rules.live_columns import (
+    drop_live_sort,
+    key_problem,
+    live_apps,
+    live_problems,
+    open_problems,
+    row_action_problem,
+    view_problems,
+    written_elsewhere,
+)
+from metrics_book.semantic_rules.row_fill import Columns, fill_problems, names_of
 from metrics_book.semantic_rules.rules import (
     PAGE_PREFIX,
     Problem,
@@ -77,7 +127,9 @@ from metrics_book.semantic_rules.rules import (
     page_link_spelling,
     page_links,
 )
+from metrics_book.semantic_rules.shell_scripts import shell_script_problems
 from metrics_book.semantic_rules.table_breakdowns import FAN_OUT, TableBreakdowns
+from metrics_book.semantic_rules.tagged_fields import TaggedFields
 from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
 from metrics_book.templates.library import MANIFEST
 
@@ -391,13 +443,65 @@ def check_pages(
     qualified = {f"{f.owner}.{f.name}" for f in dimensions}
     dimension_fields = {f"{f.owner}.{f.name}": f for f in dimensions}
     dimension_names = {f.name for f in dimensions}
+    rows_named: dict[str, list[str]] = {}
+    for f in dimensions:
+        rows_named.setdefault(f.name, []).append(f"{f.owner}.{f.name}")
     named_fields = {b.name: {f"{b.name}.{f.name}" for f in b.fields} for b in blocks}
     areas = area_names(root, blocks)
+
+    @cache
+    def view_facts() -> TaggedFields:
+        # app_files reads pages' rules, so it is imported when first asked.
+        from metrics_book.project.app_files import field_tags
+        from metrics_book.project.policy_tags import load_policy_tags
+
+        return field_tags(home, set(load_policy_tags(home)), blocks)
+
+    def view_tags(dimension: str) -> set[str]:
+        return view_facts().dimension_tags(dimension)
+
+    def metric_tags(dataset: str, metric: str) -> set[str]:
+        facts = view_facts()
+        return {
+            tag
+            for field, block in facts.metrics(metric)
+            if block.name == dataset
+            for read in facts.reads(field, block)
+            for tag in read.tags
+        }
+
+    def operation_unmask(app: str, operation: str) -> list[str]:
+        written = (live_apps(home) or {}).get(app, {}).get("operations", {})
+        return list(written.get(operation, {}).get("unmask", []))
+
+    def operation_unbound(app: str, operation: str) -> bool:
+        written = (live_apps(home) or {}).get(app, {}).get("operations", {})
+        return operation in written and "entity" not in written[operation]
+
     files = {
         kind: {p.stem for p in definition_inputs(home, kind)}
         for kind in ("records", "actions", "alerts")
     }
     entity_records = set(entity_record_types(home))
+    for_apps = app_actions(home)
+    fillable = fill_actions(home)
+    fill_columns = Columns(
+        names_of(blocks),
+        {
+            (block.name, field.name): field.type
+            for block in blocks
+            if block.kind == "dataset"
+            for field in block.fields
+            if field.kind == "metric"
+        },
+        {name: field.type for name, field in dimension_fields.items()},
+        table_breakdowns.one_per_row,
+        view_tags,
+        metric_tags,
+        operation_unmask,
+        operation_unbound,
+    )
+    on_a_row = row_actions(home)
     tree_roots = set()
     edge_parents: dict[str, set[str]] = {"sum": set(), "product": set()}
     # Each sum edge's signed children, the first edge per parent, to prove a
@@ -417,7 +521,7 @@ def check_pages(
                         for child in edge.get("children", [])
                     ],
                 )
-    found: list[Problem] = list(script_problems)
+    found: list[Problem] = [*script_problems, *shell_script_problems(home)]
     where: tuple[str | int, ...]
     terms = {p.stem for p in (home / "terms").rglob("*.md")}
     project_places_seen: set[Bounds] = set()
@@ -517,6 +621,112 @@ def check_pages(
                         "semantic_document",
                         "Links must name a term in the project",
                     )
+
+    def app_action(
+        document: Document,
+        where: tuple[str | int, ...],
+        name: object,
+        block: str,
+        inputs: Mapping[str, Any],
+    ) -> bool:
+        """Whether it is an action of an app; refused where this place, a block or the
+        page itself, may not offer one."""
+        action = for_apps.get(str(name))
+        if action is None:
+            return False
+        problem = row_action_problem(
+            str(name),
+            action["target"],
+            block,
+            inputs,
+            live_apps(home) or {},
+            rows_named,
+        )
+        if problem is not None:
+            refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
+        return True
+
+    def table_key(
+        document: Document,
+        where: tuple[str | int, ...],
+        name: object,
+        inputs: Mapping[str, Any],
+    ) -> None:
+        """Holds a table's action to a key that is the primary key of the entity's
+        model: refused on a connection, which is sent the key, and warned of for a
+        record action, which projects already list this way."""
+        action = on_a_row.get(str(name), {})
+        target, entity = action.get("target"), action.get("entity")
+        if not isinstance(target, dict) or not isinstance(entity, str):
+            return
+        # A drawn table has no row buttons: its script passes the key it chooses.
+        if "draw" in inputs:
+            return
+        if target.keys().isdisjoint(("connection", "connections", "records")):
+            return
+        if problem := key_problem(
+            str(name), entity, inputs, rows_named, dimension_fields
+        ):
+            if "records" not in target:
+                refuse_at(document, where, codes.PAGES_APP_ACTION, name, *problem)
+                return
+            # check_splits already refuses a table of several splits its row actions.
+            if table_splits(inputs):
+                return
+            refuse_at(document, where, codes.PAGES_RECORD_KEY, name, *problem)
+            found[-1] = replace(found[-1], severity="warning")
+
+    def needs_row(
+        document: Document,
+        where: tuple[str | int, ...],
+        name: object,
+        record_type: str | None = None,
+    ) -> None:
+        """Refuses an action that starts on a row where there is none: under a page's
+        own `actions`, or above the records of a records block."""
+        action = on_a_row.get(str(name))
+        if action is None:
+            return
+        target = action.get("target")
+        entity = action.get("entity")
+        if (
+            record_type is not None
+            and isinstance(target, dict)
+            and target.get("records") == record_type
+        ):
+            instead = f"Remove {name}: the block offers it already"
+        elif isinstance(entity, str):
+            instead = (
+                f"List {name} under actions of a table whose rows are {entity}, "
+                "which offers it on each row"
+            )
+        else:
+            instead = (
+                f"Remove {name}, or give it does: create, or does: read without entity"
+            )
+        refuse_at(
+            document,
+            where,
+            codes.PAGES_ACTION_NEEDS_ROW,
+            name,
+            f"{name} starts on a row, and "
+            + ("a page has none" if record_type is None else "nothing here is one"),
+            instead,
+        )
+
+    def check_page_actions(document: Document) -> None:
+        for at, name in enumerate(document.value.get("actions", [])):
+            if app_action(document, ("actions", at), name, "page", {}):
+                continue
+            reference(
+                document,
+                ("actions", at),
+                name,
+                files["actions"],
+                codes.PAGES_UNKNOWN_ACTION,
+                "Names must exist in the project",
+            )
+            needs_row(document, ("actions", at), name)
 
     def check_page_links(
         document: Document, where: tuple[str | int, ...], text: str
@@ -1574,6 +1784,8 @@ def check_pages(
         # A drawing keeps the table's open rows: they reach its script
         # (pages/blocks/table/index.tsx).
         for key in ("segments", "actions"):
+            if key == "actions" and on_a_row.keys().isdisjoint(table.get(key, [])):
+                continue
             if key in table:
                 refuse_at(
                     document,
@@ -1735,6 +1947,9 @@ def check_pages(
             ("segments", "Remove segments, or make each a page filter"),
             ("actions", "Remove actions, or give the table one dimension in rows"),
         ):
+            # One that starts from nothing stands above the table, on no row of it.
+            if key == "actions" and on_a_row.keys().isdisjoint(inputs.get(key, [])):
+                continue
             if key in inputs:
                 refuse_at(
                     document,
@@ -2443,7 +2658,9 @@ def check_pages(
         """A page whose block fills the window holds that block and nothing else
         (docs/decisions/pages.md, One block can fill the window)."""
         page = document.value
-        if page.get("layout") != "fill":
+        guide = page.get("kind") == "guide"
+        name, source = chosen_layout(document)
+        if ("layout" not in page) if guide else not is_filled(document):
             return
 
         def refuse_here(
@@ -2451,31 +2668,35 @@ def check_pages(
         ) -> None:
             refuse_at(document, where, codes.PAGES_FILL_LAYOUT, value, rule, suggestion)
 
-        if page.get("kind") == "guide":
+        if guide:
             refuse_here(
                 ("layout",),
-                "fill",
+                name,
                 "A guide is read from top to bottom, so it takes no layout",
                 "Remove layout, or remove kind: guide",
             )
             return
+        remove = (
+            f"remove layout: {name}"
+            if source == "page"
+            else "set layout: standard on this page"
+        )
         # The blocks the screen draws from edge to edge.
-        fills = ("custom", "map")
+        filling = ("custom", "map")
         sections = page["sections"]
         held = [
             (i, j, next(iter(block.items())))
             for i, section in enumerate(sections)
             for j, block in enumerate(section["blocks"])
         ]
-        if len(sections) != 1 or len(held) != 1 or held[0][2][0] not in fills:
+        if len(sections) != 1 or len(held) != 1 or held[0][2][0] not in filling:
             names = ", ".join(name for _, _, (name, _) in held) or "no blocks"
             refuse_here(
                 ("sections",),
                 f"{len(sections)} sections: {names}",
-                "A page with layout: fill holds one section with one block: "
-                + " or ".join(fills),
-                "Keep that one block and move the rest to a sub page, or "
-                "remove layout: fill",
+                f"A page with layout: {name} holds one section with one block: "
+                + " or ".join(filling),
+                f"Keep that one block and move the rest to a sub page, or {remove}",
             )
             return
         for key in ("title", "hint"):
@@ -2483,27 +2704,27 @@ def check_pages(
                 refuse_here(
                     ("sections", 0, key),
                     sections[0][key],
-                    f"A page with layout: fill has no place for a section's {key}",
+                    f"A page with layout: {name} has no place for a section's {key}",
                     "Remove it: the page's own title stands in the bar"
                     if key == "title"
                     else "Move it to the page's hint, which opens beside the title",
                 )
-        name, inputs = held[0][2]
-        where = ("sections", 0, "blocks", 0, name)
+        kind, inputs = held[0][2]
+        where = ("sections", 0, "blocks", 0, kind)
         # A script that draws a map stands in a frame, as a custom block does.
-        if name == "map" and not {"places", "draw"} & inputs.keys():
+        if kind == "map" and not {"places", "draw"} & inputs.keys():
             refuse_here(
                 where,
                 "no places",
                 "Only a map with places or draw fills the window: places give it "
                 "streets and a list of its points over them",
-                "Name the map's places, or remove layout: fill",
+                f"Name the map's places, or {remove}",
             )
         if "hint" in inputs:
             refuse_here(
                 (*where, "hint"),
                 inputs["hint"],
-                "A page with layout: fill has no place for a block's hint",
+                f"A page with layout: {name} has no place for a block's hint",
                 "Move it to the page's hint, which opens beside the title",
             )
         if inputs.get("width", "full") != "full":
@@ -2513,6 +2734,22 @@ def check_pages(
                 "A block that fills the window is as wide as the window",
                 "Remove width",
             )
+
+    def path_of(document: Document) -> str:
+        return document.path.relative_to(home / "pages").with_suffix("").as_posix()
+
+    def chosen_layout(document: Document) -> tuple[str, str]:
+        path = path_of(document)
+        return page_layout(
+            path,
+            document.value,
+            parent_page(path, pages),
+            shell.value if shell else {},
+        )
+
+    def is_filled(document: Document) -> bool:
+        definition = definitions.get(chosen_layout(document)[0])
+        return definition is not None and fills(definition)
 
     def label_of(name: str) -> dict[str, Any] | None:
         """What names the entities of the page, as the build reads it."""
@@ -2813,11 +3050,134 @@ def check_pages(
                     "Move the page to another folder, such as "
                     + free_path(page_path.rsplit("/", 1)[-1], pages),
                 )
-        problems = document.schema_problems("shell" if path == shell_path else "page")
+        elsewhere = [] if path == shell_path else written_elsewhere(document.value)
+        live, opening = [], []
+        if path != shell_path:
+            parameter = page_parameter(page_path, pages)
+            entities = {
+                f"{f.owner}.{f.name}" for f in dimensions if f.name == parameter
+            }
+            live = live_problems(document.value, home, metrics, rows_named, entities)
+            opening = open_problems(document.value, home, rows_named)
+        for wrong in (*elsewhere, *live, *opening):
+            refuse_at(document, *wrong)
+        # A from in the wrong place is said once, not as a schema error too.
+        problems = (
+            []
+            if elsewhere
+            else document.schema_problems("shell" if path == shell_path else "page")
+        )
         found.extend(problems)
-        if not problems:
+        if not problems and not elsewhere:
+            drop_live_sort(document.value, live)
+            take_live(document.value)
             documents.append(document)
     shell = next((d for d in documents if d.path == shell_path), None)
+    # The project's layout files, None for one that does not read.
+    layout_documents: dict[str, Document] = {}
+    layout_values: dict[str, Any] = {}
+    for path in layout_files(home):
+        relative = path.relative_to(home).as_posix()
+        layout_values[relative] = None
+        try:
+            document = read_document(path, path.read_text())
+        except yaml.YAMLError as error:
+            found.append(invalid_yaml(path, error, path.read_text(), "document"))
+            continue
+        layout_documents[relative] = document
+        wrong_shape = document.schema_problems("layout")
+        found.extend(wrong_shape)
+        if not wrong_shape:
+            layout_values[relative] = document.value
+    layout_findings, definitions = layout_problems(layout_values, conventions)
+    page_values = {path_of(d): d.value for d in documents if d is not shell}
+    declared_layouts = [
+        Path(relative).stem for relative in layout_values if relative.count("/") == 1
+    ]
+    layout_findings += page_problems(
+        page_values,
+        shell.value if shell else {},
+        declared_layouts,
+        definitions,
+        conventions,
+    )
+    named_documents = {
+        **layout_documents,
+        **{f"pages/{path_of(d)}.yml": d for d in documents if d is not shell},
+        **({"shell.yml": shell} if shell else {}),
+    }
+    for finding in layout_findings:
+        if finding.file not in named_documents:
+            # The file does not read, so what is wrong with its name has no place
+            # in it.
+            found.append(
+                Problem(
+                    home / finding.file,
+                    1,
+                    f"{finding.rule}, not {finding.value}",
+                    finding.code,
+                    finding.file,
+                    finding.value,
+                    finding.rule,
+                    finding.suggestion,
+                    severity=finding.severity,
+                )
+            )
+            continue
+        refuse_at(
+            named_documents[finding.file],
+            finding.where,
+            finding.code,
+            finding.value,
+            finding.rule,
+            finding.suggestion,
+        )
+        found[-1] = replace(found[-1], severity=finding.severity)
+    try:
+        colours = resolve_project(home)[1]
+    except (PaletteError, ProjectError):
+        # The palette's own check refuses it; the stylesheet is still read.
+        colours = resolve_palette(DEFAULT_PALETTE)
+    sheet, style_problems = check_styles(home, colours, conventions)
+    uses = [
+        *(
+            use
+            for path, value in page_values.items()
+            for use in page_uses(f"pages/{path}.yml", value)
+        ),
+        *(
+            use
+            for file, value in layout_values.items()
+            if value is not None
+            for use in layout_uses(file, value)
+        ),
+    ]
+    for finding in class_problems(sheet, uses):
+        refuse_at(
+            named_documents[finding.file],
+            finding.where,
+            finding.code,
+            finding.value,
+            finding.rule,
+            finding.suggestion,
+        )
+    if sheet is not None:
+        style_problems = [*style_problems, *class_notes(sheet, uses)]
+    for wrong_style in style_problems:
+        refused_style = style_refusal(wrong_style)
+        found.append(
+            Problem(
+                home / STYLESHEET,
+                wrong_style.line,
+                f"{refused_style.field}: {wrong_style.rule}, not {wrong_style.value}",
+                wrong_style.code,
+                refused_style.field,
+                wrong_style.value,
+                wrong_style.rule,
+                wrong_style.suggestion,
+                severity=wrong_style.severity,
+            )
+        )
     # The pages a tile's link may open, as their files say.
     page_documents = {
         d.path.relative_to(home / "pages").with_suffix("").as_posix(): d.value
@@ -2968,6 +3328,16 @@ def check_pages(
                         "The default must be supported by this filter kind",
                     )
 
+        for part in part_problems(
+            shell.value,
+            {name: page_documents.get(name) for name in pages},
+            shell_scripts(home),
+        ):
+            refuse_at(
+                shell, part.where, part.code, part.value, part.rule, part.suggestion
+            )
+            found[-1] = replace(found[-1], severity=part.severity)
+
         for problem in ui_problems(shell.value):
             refuse_at(
                 shell,
@@ -3069,6 +3439,7 @@ def check_pages(
     for document in documents:
         if document is shell:
             continue
+        check_page_actions(document)
         own = entity_parameter(document.path.stem)
         # A sub page of an entity page is read for its parent's parameter,
         # which the parent's own check names.
@@ -3165,6 +3536,22 @@ def check_pages(
                     f"Use {{name: {name}, needed: one}}, or remove pick: one from "
                     f"{name} in shell.yml",
                 )
+        for wrong in view_problems(
+            document.value,
+            home,
+            {
+                f"{each.owner}.{each.name}"
+                for each in dimensions
+                if each.name == parameter
+            },
+            {
+                name: filter_dimensions[name]
+                for name in shown
+                if name in filter_dimensions
+            },
+            view_tags,
+        ):
+            refuse_at(document, *wrong)
         # What narrows every query of the page: its filters and its entity.
         scope = [filter_dimensions[name] for name in shown if name in filter_dimensions]
         if parameter is not None:
@@ -3183,7 +3570,7 @@ def check_pages(
                 top_metrics(document, parameter),
                 # A page that fills the window shows no picture.
                 image="image" in (header_of(document) or {})
-                and document.value.get("layout") != "fill",
+                and not is_filled(document),
             )
         )
         if "hint" in document.value:
@@ -3404,6 +3791,14 @@ def check_pages(
                                 else f"Add a {operator} edge for {bare} "
                                 "to metric_tree.yml",
                             )
+                        if key == "actions" and app_action(
+                            document, location, value, name, inputs
+                        ):
+                            continue
+                        if key == "actions" and name == "records":
+                            needs_row(document, location, value, inputs["type"])
+                        if key == "actions" and name == "table":
+                            table_key(document, location, value, inputs)
                         reference(
                             document,
                             location,
@@ -3417,6 +3812,18 @@ def check_pages(
                             "on an entity"
                             if key == "records"
                             else "Names must exist in the project",
+                        )
+                if name == "table":
+                    for place, value, rule, hint in fill_problems(
+                        inputs, fillable, fill_columns
+                    ):
+                        refuse_at(
+                            document,
+                            (*where, "fill", *place),
+                            codes.PAGES_APP_ACTION,
+                            value,
+                            rule,
+                            hint,
                         )
                 if name == "prose":
                     text = inputs["text"]
@@ -4067,6 +4474,8 @@ def book_problems(
         i, group = book[0]
         tenths: dict[str, int] = {}
         for entry in group["pages"]:
+            if isinstance(entry, dict) and "app" in entry:
+                continue
             name = entry if isinstance(entry, str) else entry["page"]
             document = by_page.get(name)
             if document is not None and document.value.get("kind") == "guide":
@@ -4152,14 +4561,13 @@ def block_scripts(root: Path) -> tuple[dict[str, Path], list[Problem]]:
             str(p["rule"]),
             str(p["suggestion"]),
         )
-        for p in project_file_findings(root)
-        if str(p["field"]).split("/")[0] == "blocks"
+        for p in folder_file_findings(root, "blocks")
     ]
     if found or not directory.exists():
         return {}, found
     scripts = {}
     for path in sorted(directory.iterdir()):
-        if not path.is_file() or not re.fullmatch(r"[a-z][a-z0-9_]*\.js", path.name):
+        if not path.is_file() or not re.fullmatch(SCRIPT_NAME, path.name):
             found.append(
                 Problem(
                     path,
@@ -4174,8 +4582,7 @@ def block_scripts(root: Path) -> tuple[dict[str, Path], list[Problem]]:
             )
             continue
         scripts[path.stem] = path
-        size = path.stat().st_size
-        if size > 256 * 1024:
+        if (size := oversize(path)) is not None:
             found.append(
                 Problem(
                     path,
@@ -4240,13 +4647,12 @@ def block_scripts(root: Path) -> tuple[dict[str, Path], list[Problem]]:
 
 
 def read_block_script(path: Path) -> str:
-    try:
-        return path.read_bytes().decode("utf-8")
-    except UnicodeDecodeError as error:
+    if (text := script_text(path)) is None:
         raise refuse(
             codes.BLOCKS_INVALID_ENCODING,
             "Block scripts must be UTF-8",
             field="encoding",
             value="invalid UTF-8",
             suggestion="Save this script as UTF-8",
-        ) from error
+        )
+    return text

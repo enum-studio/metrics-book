@@ -1569,6 +1569,7 @@ it("evaluates personal rules immediately as the creator and never delivers to a 
       attributes: {},
       via: "browser",
       client_id: null,
+      connection: { kind: "session", id: "s-1" },
     } as const;
     const inbox = (access: typeof authorizer) =>
       createNotifications(pool, {
@@ -1816,6 +1817,7 @@ it("evaluates a team rule per member, gives a denied member no notice and omits 
           attributes: {},
           via: "browser",
           client_id: null,
+          connection: { kind: "session", id: "s-1" },
         },
         false,
       );

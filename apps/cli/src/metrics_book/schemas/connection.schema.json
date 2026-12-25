@@ -3,12 +3,19 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "label": {
+      "description": "The service's name as a person reads it, such as Business Central. Without it the file's name is written out. One line of at most 60 characters.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "pattern": "^[^\\x00-\\x1f]*[^\\s\\x00-\\x1f][^\\x00-\\x1f]*$"
+    },
     "kind": { "type": "string", "minLength": 1 },
     "origin": { "type": "string", "minLength": 1 },
     "secret_names": {
       "type": "array",
       "minItems": 1,
-      "maxItems": 4,
+      "maxItems": 8,
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1 }
     },
@@ -21,7 +28,7 @@
         "headers": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 4,
+          "maxItems": 8,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -58,6 +65,205 @@
             "encoding": { "enum": ["hex", "base64"] }
           },
           "required": ["scheme", "secret"]
+        },
+        "query": {
+          "description": "The secret stands in the address, after the path.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "secret": { "type": "string", "minLength": 1 }
+          },
+          "required": ["name", "secret"]
+        },
+        "client_credentials": {
+          "description": "An id and a secret traded for a short token before each send.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "url": { "type": "string", "minLength": 1 },
+            "client_id": { "type": "string", "minLength": 1 },
+            "client_secret": { "type": "string", "minLength": 1 },
+            "scope": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[ -~]+$"
+            },
+            "audience": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[ -~]+$"
+            },
+            "extra": {
+              "description": "Public fields sent with the token request.",
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 10,
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[ -~]+$"
+              }
+            },
+            "send": { "enum": ["body", "basic"] },
+            "token": { "type": "string", "minLength": 1 },
+            "header": { "type": "string", "minLength": 1 },
+            "prefix": { "type": "string" }
+          },
+          "required": ["url", "client_id", "client_secret"]
+        },
+        "jwt": {
+          "description": "A token signed with a private key, sent as it is or traded for one.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "algorithm": { "enum": ["RS256", "ES256"] },
+            "key": {
+              "description": "The secret that holds a PEM private key, or a JSON file with key_field.",
+              "type": "string",
+              "minLength": 1
+            },
+            "key_field": { "type": "string", "minLength": 1 },
+            "key_id": {
+              "description": "A fixed value, or { field: <name> } of a key that is a JSON file.",
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 512 },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": { "type": "string", "minLength": 1 }
+                  },
+                  "required": ["field"]
+                }
+              ]
+            },
+            "issuer": {
+              "description": "A fixed value, or { field: <name> } of a key that is a JSON file.",
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 512 },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": { "type": "string", "minLength": 1 }
+                  },
+                  "required": ["field"]
+                }
+              ]
+            },
+            "subject": {
+              "description": "A fixed value, or { field: <name> } of a key that is a JSON file.",
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 512 },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": { "type": "string", "minLength": 1 }
+                  },
+                  "required": ["field"]
+                }
+              ]
+            },
+            "claims": {
+              "description": "Public claims. {send_id} is filled in.",
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 20,
+              "additionalProperties": {
+                "type": ["string", "number", "boolean", "array"],
+                "items": { "type": "string" },
+                "maxLength": 1024,
+                "maxItems": 20
+              }
+            },
+            "lifetime": { "type": "integer", "minimum": 60, "maximum": 3600 },
+            "exchange": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "url": { "type": "string", "minLength": 1 },
+                "grant": { "enum": ["jwt_bearer", "bearer"] },
+                "scope": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "^[ -~]+$"
+                },
+                "audience": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "^[ -~]+$"
+                },
+                "extra": {
+                  "description": "Public fields sent with the token request.",
+                  "type": "object",
+                  "minProperties": 1,
+                  "maxProperties": 10,
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "^[ -~]+$"
+                  }
+                },
+                "token": { "type": "string", "minLength": 1 }
+              },
+              "required": ["url"]
+            },
+            "header": { "type": "string", "minLength": 1 },
+            "prefix": { "type": "string" }
+          },
+          "required": ["algorithm", "key"]
+        },
+        "refresh_token": {
+          "description": "An account somebody allowed once, whose refresh token stays the same.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "changes": {
+              "description": "Whether the service gives a new refresh token at each use. Only false is accepted: nothing stores a new one yet.",
+              "type": "boolean"
+            },
+            "url": { "type": "string", "minLength": 1 },
+            "client_id": { "type": "string", "minLength": 1 },
+            "client_secret": { "type": "string", "minLength": 1 },
+            "refresh_token": { "type": "string", "minLength": 1 },
+            "scope": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[ -~]+$"
+            },
+            "audience": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[ -~]+$"
+            },
+            "extra": {
+              "description": "Public fields sent with the token request.",
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 10,
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[ -~]+$"
+              }
+            },
+            "send": { "enum": ["body", "basic"] },
+            "token": { "type": "string", "minLength": 1 },
+            "header": { "type": "string", "minLength": 1 },
+            "prefix": { "type": "string" }
+          },
+          "required": ["url", "client_id", "refresh_token"]
         }
       }
     },
@@ -77,10 +283,58 @@
         "additionalProperties": false,
         "properties": {
           "operation": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-          "method": { "enum": ["POST", "PUT", "PATCH", "DELETE"] },
-          "path": { "type": "string", "minLength": 1 }
+          "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+          "path": { "type": "string", "minLength": 1 },
+          "reads": {
+            "description": "Whether the call only reads. A GET reads unless reads: false says that it changes something. A POST changes something unless reads: true says that it only reads, as a GraphQL query does.",
+            "type": "boolean",
+            "suggestion": "Write reads: true on a POST that only reads or reads: false on a GET that changes something, and leave reads out otherwise."
+          },
+          "refused_at": {
+            "description": "Where a refusal stands in a 2xx answer, for a service that refuses inside a 200. Each is names joined by dots. The last must be empty: missing, null, an empty list or an empty object, and anything else there means that nothing was done. Where a name before it is missing or null, nobody can tell. Send one mutation in a document and no alias, and never name a bulk mutation that reports a partial success: its errors stand beside changes it made.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*)*$"
+            },
+            "suggestion": "refused_at: [data.productCreate.userErrors]"
+          }
         },
-        "required": ["operation", "method"]
+        "required": ["operation", "method"],
+        "allOf": [
+          {
+            "if": {
+              "properties": { "reads": { "const": true } },
+              "required": ["reads"]
+            },
+            "then": {
+              "properties": {
+                "method": {
+                  "const": "POST",
+                  "suggestion": "Remove reads. reads: true is for a POST that only reads: a GET reads without it, and PUT, PATCH and DELETE never do."
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "reads": { "const": false } },
+              "required": ["reads"]
+            },
+            "then": {
+              "properties": {
+                "method": {
+                  "const": "GET",
+                  "suggestion": "Remove reads. reads: false is for a GET that changes something: every other method does without it."
+                }
+              }
+            }
+          }
+        ]
       }
     }
   },

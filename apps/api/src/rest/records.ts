@@ -8,7 +8,9 @@ import {
   FIND_PAGE_DEFAULT,
   FIND_PAGE_MAX,
   FIND_WHERE_MAX,
+  type RecordAdmission,
   type RecordService,
+  wordedForApp,
 } from "../services/records.js";
 import {
   describe,
@@ -48,8 +50,21 @@ const date = z
     );
   }, "Use a date that exists.");
 const typeInput = z.object({ type: text(128) });
+const appInput = text(128)
+  .optional()
+  .describe(
+    "The name of a project's app whose page will be told the answer, which is another origin. The caller has to be in their own browser session and able to open the app, else the answer is 404 app_not_found, and while the app is paused it is 409 apps.paused. A type the app's file does not list answers like a type that does not exist.",
+  );
 const historyInput = z.object({ type: text(128), id: text(64) });
-const NAMED = ["keys", "keys_json", "metric", "from", "to", "include_narrower"];
+const NAMED = [
+  "keys",
+  "keys_json",
+  "metric",
+  "from",
+  "to",
+  "include_narrower",
+  "app",
+];
 /** keys, or metric with from and to, and narrow.<dimension> values; a key is at most 1024 characters. */
 const readQuery = z
   .object({
@@ -64,6 +79,7 @@ const readQuery = z
       .describe(
         "true also answers records narrowed on a dimension no narrow.<dimension> names: a note on one market shows on the all-markets chart.",
       ),
+    app: appInput,
   })
   .catchall(text(1024))
   .refine(
@@ -74,7 +90,15 @@ const readQuery = z
     "Use keys, or metric, from, to, include_narrower and narrow.<dimension>.",
   );
 const CURSOR = /^s1\.[A-Za-z0-9_-]{100,200}$/u;
-const FIND_NAMED = ["metric", "from", "to", "key", "page_size", "cursor"];
+const FIND_NAMED = [
+  "metric",
+  "from",
+  "to",
+  "key",
+  "page_size",
+  "cursor",
+  "app",
+];
 /** where.<field>=<option> filters, metric with from and to, key, page_size and cursor. */
 const findQuery = z
   .object({
@@ -95,6 +119,7 @@ const findQuery = z
       .max(200)
       .regex(CURSOR, "Send the next_cursor of the page before, unchanged.")
       .optional(),
+    app: appInput,
   })
   .catchall(text(256))
   .refine(
@@ -113,6 +138,8 @@ export function recordRoutes(
   authenticate: Authenticate,
   resource: Resource,
   records: RecordService,
+  /** Counts a browser session's reads; main.ts always gives one. */
+  admit: RecordAdmission = () => Promise.resolve(),
 ) {
   const routes = new Hono<RestEnv>();
   const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
@@ -132,6 +159,7 @@ export function recordRoutes(
     (c) =>
       answer(c, async () => {
         const { type, id } = c.req.valid("param");
+        await admit(c.get("principal"), c.get("requestId"), type);
         return c.json(
           await records.history(
             c.get("principal"),
@@ -150,7 +178,7 @@ export function recordRoutes(
       {
         summary: "Find records of a type by filter",
         description:
-          "One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed.",
+          "One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed. With app the answer is for the page of that app: without key, a type whose key carries a policy tag is refused (403 forbidden), also for a caller who may see it.",
       },
       findAnswer,
     ),
@@ -159,7 +187,8 @@ export function recordRoutes(
     (c) =>
       answer(c, async () => {
         const { type } = c.req.valid("param");
-        const { metric, from, to, key, page_size, cursor, ...rest } =
+        await admit(c.get("principal"), c.get("requestId"), type);
+        const { metric, from, to, key, page_size, cursor, app, ...rest } =
           c.req.valid("query");
         if ((from === undefined) !== (to === undefined))
           return invalidInput(
@@ -197,20 +226,26 @@ export function recordRoutes(
             "Filter by fewer fields.",
           );
         return c.json(
-          await records.find(
-            c.get("principal"),
-            type,
-            {
-              where,
-              ...(metric !== undefined && { metric }),
-              ...(from !== undefined && { from }),
-              ...(to !== undefined && { to }),
-              ...(key !== undefined && { key }),
-              pageSize:
-                page_size === undefined ? FIND_PAGE_DEFAULT : Number(page_size),
-              ...(cursor !== undefined && { cursor }),
-            },
-            c.get("requestId"),
+          await wordedForApp(
+            app,
+            records.find(
+              c.get("principal"),
+              type,
+              {
+                where,
+                ...(metric !== undefined && { metric }),
+                ...(from !== undefined && { from }),
+                ...(to !== undefined && { to }),
+                ...(key !== undefined && { key }),
+                pageSize:
+                  page_size === undefined
+                    ? FIND_PAGE_DEFAULT
+                    : Number(page_size),
+                ...(cursor !== undefined && { cursor }),
+                ...(app !== undefined && { app }),
+              },
+              c.get("requestId"),
+            ),
           ),
         );
       }),
@@ -224,8 +259,17 @@ export function recordRoutes(
     (c) =>
       answer(c, async () => {
         const { type } = c.req.valid("param");
-        const { keys, keys_json, metric, from, to, include_narrower, ...rest } =
-          c.req.valid("query");
+        await admit(c.get("principal"), c.get("requestId"), type);
+        const {
+          keys,
+          keys_json,
+          metric,
+          from,
+          to,
+          include_narrower,
+          app,
+          ...rest
+        } = c.req.valid("query");
         const principal = c.get("principal");
         const requestId = c.get("requestId");
         if (keys !== undefined || keys_json !== undefined) {
@@ -242,9 +286,21 @@ export function recordRoutes(
               "Send keys_json as a JSON array of entity keys.",
             );
           return c.json(
-            await records.listByKeys(principal, type, parsed, requestId),
+            await wordedForApp(
+              app,
+              records.listByKeys(principal, type, parsed, requestId, app),
+            ),
           );
         }
+        // An app's page reads by key here. Its narrow values would leave otherwise.
+        if (app !== undefined)
+          return invalidInput(
+            c,
+            "app",
+            undefined,
+            "app with keys or keys_json",
+            "Send the keys, or list the records with GET /api/v1/records/{type}/find.",
+          );
         const missing = (["metric", "from", "to"] as const).find(
           (name) => ({ metric, from, to })[name] === undefined,
         );

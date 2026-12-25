@@ -44,7 +44,7 @@ import { createApp } from "../app.js";
 import type { createPageService } from "../services/pages.js";
 import { createPreferences } from "../services/preferences.js";
 import type { QueryService } from "../services/query.js";
-import { MCP_WRITE_SCOPES } from "./requested-scope.js";
+import { CONNECTOR_SCOPES } from "./requested-scope.js";
 import { ServiceError, notFound } from "../services/service-error.js";
 
 // A declared app (access/apps.yml, docs/decisions/auth.md): a public client
@@ -415,13 +415,13 @@ describe("a declared app's scopes", () => {
       scopes: ["metrics:read", "offline_access"],
     });
     const { cookie } = await signIn();
-    expect(MCP_WRITE_SCOPES.length).toBeGreaterThan(0);
+    expect(CONNECTOR_SCOPES.length).toBeGreaterThan(0);
     for (const scope of [
       "metrics:read access:write",
       "metrics:read ops:write",
       "metrics:read secrets:read",
       "metrics:read limits:write",
-      ...MCP_WRITE_SCOPES.map((write) => `metrics:read ${write}`),
+      ...CONNECTOR_SCOPES.map((only) => `metrics:read ${only}`),
       "metrics:read profile",
     ]) {
       const response = await authorize(app, cookie, { scope });
@@ -442,7 +442,7 @@ describe("a declared app's scopes", () => {
       "metrics:read ops:write",
       "metrics:read secrets:read",
       "metrics:read limits:write",
-      ...MCP_WRITE_SCOPES.map((write) => `metrics:read ${write}`),
+      ...CONNECTOR_SCOPES.map((only) => `metrics:read ${only}`),
     ]) {
       const refreshed = await tokenRequest({
         grant_type: "refresh_token",
@@ -468,7 +468,7 @@ describe("a declared app's scopes", () => {
       "metrics:read ops:write",
       "metrics:read secrets:read",
       "metrics:read limits:write",
-      ...MCP_WRITE_SCOPES.map((write) => `metrics:read ${write}`),
+      ...CONNECTOR_SCOPES.map((only) => `metrics:read ${only}`),
       "metrics:read profile",
     ]) {
       const forged = await forge(tokens, { scope });

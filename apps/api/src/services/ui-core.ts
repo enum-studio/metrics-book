@@ -23,6 +23,7 @@ export const SECTIONS = [
   "questions",
   "reports",
   "pages",
+  "apps",
   "book",
   "settings",
   "admin",
@@ -67,7 +68,10 @@ export const DEFAULT_UI: Ui = {
   links: {},
 };
 
-/** True while the web app serves the section's screens. */
+/**
+ * True while the web app serves the section's screens. Apps and pages go off
+ * apart from each other, so a project can have its own apps and none of our pages.
+ */
 export function served(ui: Ui, section: Section): boolean {
   return ui.enabled && !ui.sections.off.includes(section);
 }

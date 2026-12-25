@@ -29,11 +29,21 @@ const FILE_HEADERS = {
  * unchanged font answers 304. The report frame has an opaque (null) origin and
  * loads fonts by CORS. `null` is also the origin of any sandboxed or `data:`
  * document on any site, so this admits no less than `*`; the fonts are public.
+ *
+ * An app of apps/<name>.yml and a frontend of access/apps.yml draw the
+ * project's look on an origin of their own, so a request from exactly a
+ * declared one is answered with that origin, never with credentials. Vary
+ * keeps a cache from handing one origin's answer to another.
  */
-const FONT_HEADERS = {
+const fontHeaders = (
+  origin: string | undefined,
+  declared: (origin: string) => boolean,
+) => ({
   "Cache-Control": "no-cache",
-  "Access-Control-Allow-Origin": "null",
-};
+  "Access-Control-Allow-Origin":
+    origin !== undefined && declared(origin) ? origin : "null",
+  Vary: "Origin",
+});
 
 /**
  * One route for each name in the map, whether or not the project has the file,
@@ -41,9 +51,14 @@ const FONT_HEADERS = {
  * the project lacks is a 404. No route takes a parameter: nothing a request
  * says reaches a file system. The favicons answer at the root as well
  * (ROOT_ICONS). The access pages' stylesheet is the core's, so it answers from
- * the code whatever the project has.
+ * the code whatever the project has. `declared` says whether an origin is one
+ * the project declares for an app or a frontend, whose pages may read the
+ * fonts and nothing else here.
  */
-export function brandRoutes(brand: Brand): Hono {
+export function brandRoutes(
+  brand: Brand,
+  declared: (origin: string) => boolean = () => false,
+): Hono {
   const routes = new Hono();
   for (const name of [
     ...Object.keys(BRAND_FILE_TYPES),
@@ -54,13 +69,14 @@ export function brandRoutes(brand: Brand): Hono {
       file === undefined
         ? ""
         : `"${createHash("sha256").update(file.body).digest("hex")}"`;
-    const headers = {
-      ...FILE_HEADERS,
-      ...(name.startsWith("fonts/") && FONT_HEADERS),
-      ETag: etag,
-    };
+    const font = name.startsWith("fonts/");
     const serve = (c: Context) => {
       if (file === undefined) return c.json({ error: "not_found" }, 404);
+      const headers = {
+        ...FILE_HEADERS,
+        ...(font && fontHeaders(c.req.header("origin"), declared)),
+        ETag: etag,
+      };
       if (c.req.header("if-none-match") === etag)
         return c.body(null, 304, headers);
       if (name === SIGN_IN_VIDEO) {

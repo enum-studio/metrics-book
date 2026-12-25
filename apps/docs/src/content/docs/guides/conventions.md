@@ -61,6 +61,11 @@ An omitted setting keeps its default.
 | `sql.qualified_references` | On | Off only (RF02) | Yes |
 | `models.prefixes` | Staging `stg_`; intermediate `int_`; marts `fct_`, `dim_` | One or more prefixes per layer | No |
 | `models.date_ordered_prefixes` | `fct_`, or the fact-mart prefix that replaced it in `models.prefixes.marts` | The mart prefixes whose models end ordered by a date | Yes |
+| `layouts.max_layouts` | `20` | Integer from 1 to 50: the most files in `layouts/` | No |
+| `layouts.max_rows` | `4` | Integer from 1 to 6: the most rows of a page layout at one width | No |
+| `layouts.max_columns` | `3` | Integer from 1 to 3: the most columns of a layout's body | No |
+| `layouts.max_classes` | `3` | Integer from 1 to 3: the most classes on a page, section, block, row, column or part | No |
+| `styles.max_bytes` | `65536` | Integer from 8192 to 262144: the most bytes of `styles.css` | No |
 | `marts.max_files` | `200` | Integer from 1 to 100000: the most lake files a mart may have | Yes |
 | `marts.min_median_file_bytes` | `67108864` (64 MiB) | Integer from 1048576 to 10737418240: the smallest median file of a mart with more than `marts.small_file_count` files | No |
 | `marts.small_file_count` | `16` | Integer from 1 to 100000: the file count under which a small median is not refused | No |
@@ -195,7 +200,7 @@ Keep parsed description markers in English; aliases use `, ` or ` or `.
 Allowed keys are `sql`, `modeling`, `naming`, `pipelines`; paths must be existing
 `.md` files under `standards/`, with no symlink at any component.
 Core standards stay in `.metrics_book/standards/` and refresh on upgrade.
-Upgrade regenerates conventions guidance and keeps existing CODEOWNERS.
+Upgrade regenerates conventions guidance and keeps the lines of an existing CODEOWNERS; it adds none for `/conventions.yml` or `/standards/`.
 `mb check --json` reports `rules_changed`, `rules_off` and `exceptions` under
 `conventions`, and warns when `/conventions.yml` or `/standards/` has no review owner.
 The required `conventions` check refuses missing, stale or orphaned generated guidance.

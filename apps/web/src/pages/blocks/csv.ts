@@ -6,23 +6,74 @@ import {
   type StatementLine,
 } from "@metrics-book/charts/profit-and-loss";
 
-/** One cell as the server's CSV writes it: text a spreadsheet would run as a formula is quoted off. */
-function cell(value: unknown) {
-  let written = tableText(value);
-  if (
-    typeof value === "string" &&
+/** Text a spreadsheet would run as a formula is quoted off. */
+function harmless(value: unknown) {
+  const written = tableText(value);
+  return typeof value === "string" &&
     !isDecimal(value) &&
     /^[=+\-@\t\r]/u.test(written)
-  )
-    written = `'${written}`;
+    ? `'${written}`
+    : written;
+}
+
+/** One cell as the server's CSV writes it. */
+function cell(value: unknown) {
+  const written = harmless(value);
   return /[",\r\n]/u.test(written)
     ? `"${written.replaceAll('"', '""')}"`
     : written;
 }
 
+/**
+ * A written CSV with one empty column for each sentence, which heads it: how a
+ * file says what it does not hold (D17), with every line as wide as its
+ * headings and no line added for a reader to take as data.
+ */
+export function csvWithNotes(text: string, notes: readonly string[]) {
+  if (notes.length === 0) return text;
+  // A line break inside quotes is part of a cell, not the end of a line.
+  let quoted = false;
+  let headed = false;
+  return (text.endsWith("\n") ? text : `${text}\r\n`).replace(
+    /"|\r?\n/gu,
+    (found) => {
+      if (found === '"') quoted = !quoted;
+      if (found === '"' || quoted) return found;
+      const added = headed
+        ? ",".repeat(notes.length)
+        : notes.map((note) => `,${cell(note)}`).join("");
+      headed = true;
+      return added + found;
+    },
+  );
+}
+
 /** Lines of cells as a CSV file, the first of them its headings. */
 export const csvText = (lines: readonly (readonly unknown[])[]) =>
   lines.map((line) => `${line.map(cell).join(",")}\r\n`).join("");
+
+/**
+ * One cell as a spreadsheet takes it from the clipboard. It trims a cell and reads
+ * one that begins with a quote as a quoted one, so a formula is looked for as it
+ * would then stand, and every cell that holds a quote is written as a quoted one.
+ */
+function pasted(value: unknown) {
+  const line = tableText(value).replace(
+    /[\t\n\v\f\r\u0085\u2028\u2029]+/gu,
+    " ",
+  );
+  const written =
+    typeof value === "string" &&
+    !isDecimal(value) &&
+    /^["\s]*[=+\-@]/u.test(line)
+      ? `'${line}`
+      : line;
+  return written.includes('"') ? `"${written.replaceAll('"', '""')}"` : written;
+}
+
+/** The same lines as a spreadsheet takes them from the clipboard. */
+export const tabbedText = (lines: readonly (readonly unknown[])[]) =>
+  lines.map((line) => line.map(pasted).join("\t")).join("\n");
 
 type Points = readonly { date: string; value: number | null }[];
 

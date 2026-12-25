@@ -5,7 +5,7 @@ type Middleware = Parameters<Client<paths>["use"]>[0];
 /**
  * Calls that draw nothing a page's first figure needs wait for it, so a page
  * opened from its address has the API to its read alone: the inbox count,
- * saved state, views, recents, usage, questions and home. A chart's notes
+ * what waits in the apps, saved state, views, recents, usage, questions and home. A chart's notes
  * are part of its figure and are not held: arriving later, they would draw
  * the chart again. The held calls go once the first figure has painted
  * (`mb:first-figure`, page-timing.ts), once the read's last line has arrived
@@ -19,6 +19,7 @@ const LATER: readonly (readonly [method: string, prefix: string])[] = [
   ["GET", "/api/v1/me/notifications/"],
   ["GET", "/api/v1/me/saved"],
   ["GET", "/api/v1/me/views"],
+  ["GET", "/api/v1/me/work"],
   ["POST", "/api/v1/me/recents"],
   ["GET", "/api/v1/usage/"],
   ["GET", "/api/v1/questions"],

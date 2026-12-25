@@ -85,7 +85,10 @@ def test_scheduler_builder_admits_only_its_socket_and_runtime() -> None:
     }
 
 
-@pytest.mark.parametrize("command", ["worker", "sync-worker", "observe-schedules"])
+@pytest.mark.parametrize(
+    "command",
+    ["worker", "sync-worker", "action-worker", "feeds-worker", "observe-schedules"],
+)
 @pytest.mark.parametrize("with_project", [True, False])
 def test_supervisor_launches_only_the_lane_inputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, with_project: bool
@@ -157,17 +160,25 @@ def test_supervisor_launches_only_the_lane_inputs(
     expected = set(common) | (
         set(build)
         if command == "worker"
+        # What it loads with, and no source's secret and no backup's login.
+        else set(build) - {SOURCE, "BACKUP_DATABASE_URL"}
+        if command == "feeds-worker"
         else set(sync)
         if command == "sync-worker"
         else set()
     )
-    if command != "observe-schedules":
+    if command == "action-worker":
+        # The login that takes a send, and no other: not even jobs' own.
+        expected -= {"DATABASE_URL"}
+        expected.add("SYNC_GRANT_DATABASE_URL")
+    elif command != "observe-schedules":
         expected.update(reporting)
     if not with_project:
         expected.difference_update({SOURCE, FIRST, SECOND})
         if command == "worker":
             expected.discard("BACKUP_DATABASE_URL")
-    expected.update(serving if command != "sync-worker" else {"MARTS_URI"})
+    if command != "action-worker":
+        expected.update(serving if command != "sync-worker" else {"MARTS_URI"})
     expected.add("MB_LANE")
     # macOS adds its own process bookkeeping outside the lane policy.
     assert set(json.loads(path.read_text())) - {"__CF_USER_TEXT_ENCODING"} == expected
@@ -179,6 +190,7 @@ def test_supervisor_launches_only_the_lane_inputs(
         ("worker", ("worker",), None),
         ("run", ("run", "probe"), None),
         ("sync-worker", ("sync-worker", "--state-uri", "file:///state"), None),
+        ("action-worker", ("action-worker",), None),
         ("observe-schedules", ("observe-schedules",), None),
         ("worker", ("--", "worker"), None),
         ("run", ("--", "run", "probe"), None),
@@ -208,7 +220,7 @@ def test_direct_lane_exec_discards_the_initial_environment(
     }
     expected = {FIRST, SECOND} if command == "sync-worker" else set()
     expected_names = (
-        set(common)
+        set(common) - ({"DATABASE_URL"} if command == "action-worker" else set())
         | {"MB_LANE"}
         | ({"LC_CTYPE"} if locale is None else set())
         | (
@@ -335,8 +347,10 @@ def test_build_admits_only_configured_warehouse_credentials(
         # dlt gets the core's key, so a name of the project's own reaches no build.
         "snowflake": {"WAREHOUSE_SNOWFLAKE_PRIVATE_KEY"},
     }
-    environment = lane_environment("build", project, dict.fromkeys(names, "synthetic"))
-    assert environment.keys() & names == expected[warehouse]
+    # The feeds worker loads and does no more: it has the login that a load uses.
+    for lane in ("build", "feeds"):
+        environment = lane_environment(lane, project, dict.fromkeys(names, "synthetic"))
+        assert environment.keys() & names == expected[warehouse]
 
 
 @pytest.mark.parametrize(
@@ -346,7 +360,7 @@ def test_build_admits_only_configured_warehouse_credentials(
         ("snowflake", "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY"),
     ],
 )
-def test_only_the_build_lane_receives_the_owners_credential(
+def test_only_the_lanes_that_load_receive_the_owners_credential(
     tmp_path: Path, warehouse: str, owner: str
 ) -> None:
     from dataclasses import replace
@@ -359,7 +373,9 @@ def test_only_the_build_lane_receives_the_owners_credential(
     )
     source = {owner: "synthetic"}
     assert lane_environment("build", project, source)[owner] == "synthetic"
-    for lane in ("sync", "observer", "scheduler"):
+    # An app's feeds are loaded as a pipeline is, so their worker has it too.
+    assert lane_environment("feeds", project, source)[owner] == "synthetic"
+    for lane in ("sync", "actions", "observer", "scheduler"):
         assert owner not in lane_environment(lane, project, source)
     assert owner not in lane_environment("build", None, source)
 
@@ -402,7 +418,7 @@ def test_every_core_jobs_secret_has_an_explicit_lane_decision(tmp_path: Path) ->
                     configured.stack.warehouse, "dlt_pipeline", set()
                 ).inherited
             )
-            for lane in ("build", "sync", "observer", "scheduler"):
+            for lane in ("build", "sync", "actions", "feeds", "observer", "scheduler"):
                 admitted.update(
                     lane_environment(
                         lane, configured, dict.fromkeys(jobs, "synthetic")
@@ -426,7 +442,7 @@ def test_lane_entry_refuses_an_unset_console_context(
     assert capsys.readouterr().err == "mbr: lane_entry_required\n"
 
 
-@pytest.mark.parametrize("lane", ["build", "sync", "observer"])
+@pytest.mark.parametrize("lane", ["build", "sync", "actions", "feeds", "observer"])
 def test_python_lanes_preserve_image_runtime_flags(lane: str) -> None:
     flags = {
         **dict.fromkeys(("PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE"), "1"),
@@ -451,7 +467,7 @@ def test_os_bookkeeping_is_public_only_on_macos(platform: str) -> None:
         f"expected = {platform == 'darwin'!r}\n"
         "name = '__CF_USER_TEXT_ENCODING'\n"
         "assert (name in policy.PUBLIC) == expected\n"
-        "for lane in ('build', 'sync', 'observer'):\n"
+        "for lane in ('build', 'sync', 'actions', 'feeds', 'observer'):\n"
         "    result = policy.lane_environment(lane, None, "
         "{name: 'synthetic', 'FUTURE_SECRET': 'synthetic'})\n"
         "    assert result == ({name: 'synthetic', 'MB_LANE': lane} "
@@ -1055,7 +1071,7 @@ def test_lane_lifeline_descriptor_refuses(tmp_path: Path, fault: str) -> None:
     assert b"synthetic" not in result.stderr and b"Traceback" not in result.stderr
 
 
-def test_the_build_lane_alone_keeps_the_loads_settings_and_pseudonymize_key(
+def test_lanes_that_load_keep_its_settings_and_build_alone_the_pseudonymize_key(
     tmp_path: Path,
 ) -> None:
     """A name the lane drops is lost without a word: dlt's files stay in the
@@ -1083,5 +1099,8 @@ def test_the_build_lane_alone_keeps_the_loads_settings_and_pseudonymize_key(
     source = dict.fromkeys(names, "synthetic")
 
     assert names <= lane_environment("build", project, source).keys()
-    for lane in ("sync", "observer", "scheduler"):
+    # An app's feeds are loaded too, and nothing of theirs is pseudonymized.
+    feeds = lane_environment("feeds", project, source).keys() & names
+    assert feeds == names - {PSEUDONYMIZE_KEY}
+    for lane in ("sync", "actions", "observer", "scheduler"):
         assert not names & lane_environment(lane, project, source).keys()

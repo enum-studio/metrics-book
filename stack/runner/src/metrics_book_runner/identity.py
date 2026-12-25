@@ -12,7 +12,14 @@ from pathlib import Path
 from socket import AF_UNIX, socket, socketpair
 
 from metrics_book.output.codes import MAX_CREDENTIAL_BYTES
-from metrics_book_runner.descendants import lane_processes, process_status
+from metrics_book_runner.descendants import (
+    ACTION_UID,
+    FEED_UID,
+    HANDLER_UID,
+    SYNC_UID,
+    lane_processes,
+    process_status,
+)
 
 
 def worker_command(argv: Sequence[str]) -> list[str]:
@@ -212,7 +219,7 @@ def lane_command(uid: int, argv: Sequence[str]) -> list[str]:
     status = process_status()
     if int(status[b"CapBnd"], 16):
         raise ValueError("lane_worker_bounding_set")
-    if uid not in (1000, 1002, 1003):
+    if uid not in (1000, 1002, SYNC_UID, HANDLER_UID, ACTION_UID, FEED_UID):
         raise ValueError("lane_identity")
     return [
         "/usr/bin/setpriv",
@@ -227,6 +234,9 @@ def lane_command(uid: int, argv: Sequence[str]) -> list[str]:
     ]
 
 
+ACTION_MODULE = "metrics_book_runner.action_lane"
+
+
 def sync_command(
     module: str,
     arguments: Sequence[str] = (),
@@ -236,20 +246,23 @@ def sync_command(
 ) -> list[str]:
     """Launch installed core operations with isolated imports.
 
-    Arguments must never carry credentials: uid 1000 and 1002 can read
+    An action's sender runs as the action lane's user and has no state directory.
+    Arguments must never carry credentials: every other uid can read
     /proc/PID/cmdline. Use start_sync for the protected bootstrap pipe.
     """
     if module not in {
         "metrics_book_runner.protection",
         "metrics_book_runner.jobs.sync",
-        "metrics_book_runner.action_lane",
+        ACTION_MODULE,
         "metrics_book_runner.notification_child",
     }:
         raise ValueError("sync_core_module")
     if module == "metrics_book_runner.jobs.sync" and state_uri is None:
         raise ValueError("sync_state_uri_required")
+    if module == ACTION_MODULE and state_uri is not None:
+        raise ValueError("action_state_uri_refused")
     return lane_command(
-        1003,
+        ACTION_UID if module == ACTION_MODULE else SYNC_UID,
         [
             sys.executable,
             "-I",
@@ -300,6 +313,9 @@ def sync_credentials(
     action: bool = False,
     notification: bool = False,
 ) -> dict[str, str]:
+    """The credentials among `values`, or a refusal of any name with no place there.
+    `worker` with `action` is the action lane's worker, `worker` alone the sync lane's.
+    """
     # Imported here because context uses the launch helpers during initialization,
     # and entry.py imports this module before the process is protected.
     import re
@@ -315,14 +331,19 @@ def sync_credentials(
     additional: frozenset[str] = frozenset()
     if worker:
         from metrics_book_runner.lane_environment import (
+            ACTION_WORKER_CREDENTIAL_NAMES,
+            ACTIONS,
             MONITORING,
             PUBLIC,
             SYNC,
             SYNC_WORKER_CREDENTIAL_NAMES,
         )
 
-        additional = SYNC_WORKER_CREDENTIAL_NAMES
-        public = (PUBLIC | SYNC | MONITORING | {"MB_LANE"}) - additional
+        additional = (
+            ACTION_WORKER_CREDENTIAL_NAMES if action else SYNC_WORKER_CREDENTIAL_NAMES
+        )
+        admitted = ACTIONS if action else SYNC | MONITORING
+        public = (PUBLIC | admitted | {"MB_LANE"}) - additional
     credentials = {k: v for k, v in values.items() if k not in public}
     other = credentials.keys() - SYNC_ACCESS_NAMES - SYNC_MASKING_NAMES - additional
     if notification:
@@ -336,15 +357,16 @@ def sync_credentials(
             raise ValueError("notification_credential_names")
         return credentials
     if action:
-        if worker or credentials.keys() - {"SYNC_GRANT_DATABASE_URL"} - {
-            key for key in credentials if re.fullmatch(CONNECTION_SECRET, key)
-        }:
+        if (
+            credentials.keys()
+            - (additional | {"SYNC_GRANT_DATABASE_URL"})
+            - {key for key in credentials if re.fullmatch(CONNECTION_SECRET, key)}
+        ):
             raise ValueError("action_credential_names")
         return credentials
     if any(
         not SYNC_DESTINATION_NAME.fullmatch(key)
         and not (worker and key in NOTIFICATION_SECRET_NAMES.values())
-        and not (worker and re.fullmatch(CONNECTION_SECRET, key))
         for key in other
     ):
         raise ValueError("sync_credential_names")
@@ -354,19 +376,22 @@ def sync_credentials(
 def start_sync(
     arguments: Sequence[str] = (),
     *,
-    state_uri: str,
     environment: Mapping[str, str],
+    state_uri: str | None = None,
     action: bool = False,
     notification: bool = False,
+    pass_fds: Sequence[int] = (),
 ) -> subprocess.Popen[bytes]:
-    if lane_processes("sync"):
-        raise ValueError("sync_lane_not_quiescent")
     if action and notification:
         raise ValueError("sync_child_operation")
+    if lane_processes("actions" if action else "sync"):
+        raise ValueError(
+            "action_lane_not_quiescent" if action else "sync_lane_not_quiescent"
+        )
     module = (
         "metrics_book_runner.notification_child"
         if notification
-        else "metrics_book_runner.action_lane"
+        else ACTION_MODULE
         if action
         else "metrics_book_runner.jobs.sync"
     )
@@ -385,6 +410,52 @@ def start_sync(
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        pass_fds=pass_fds,
+        # The kernel lets any user continue (SIGCONT) a process of its own session.
+        # Cleanup finds a lane's processes by user, so it does not need the session.
+        new_session=True,
+    )
+
+
+def start_handler(stdin: int, stdout: int) -> subprocess.Popen[bytes]:
+    """The process an action's handler runs in: a user of its own, an empty
+    environment, the two ends of its pipe and nothing else open. The module takes
+    the rest away before it runs a line of the handler."""
+    return subprocess.Popen(
+        # The kernel takes it before the worker when memory runs out, as a step.
+        step_command(
+            lane_command(
+                HANDLER_UID,
+                [sys.executable, "-I", "-m", "metrics_book.handlers.child"],
+            )
+        ),
+        env={},
+        cwd="/",
+        stdin=stdin,
+        stdout=stdout,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def start_feed_child() -> subprocess.Popen[bytes]:
+    """The process that fetches one feed's pages: a user of its own, an empty
+    environment and two pipes. What it asks, and with which token, comes over stdin."""
+    return subprocess.Popen(
+        # The kernel takes it before the worker when memory runs out, as a step.
+        step_command(
+            lane_command(
+                FEED_UID,
+                [sys.executable, "-I", "-m", "metrics_book_runner.feed_child"],
+            )
+        ),
+        env={},
+        cwd="/",
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        bufsize=0,
+        start_new_session=True,
     )
 
 
@@ -396,17 +467,20 @@ def start_with_credentials(
     stdin: int | None = None,
     stdout: int | None = None,
     stderr: int | None = None,
+    pass_fds: Sequence[int] = (),
+    new_session: bool = False,
 ) -> subprocess.Popen[bytes]:
     payload = credential_payload(credentials)
     read_fd, write_fd = os.pipe()
     with os.fdopen(read_fd, "rb") as reader, os.fdopen(write_fd, "wb") as writer:
         process = subprocess.Popen(
             command(reader.fileno()),
-            pass_fds=(reader.fileno(),),
+            pass_fds=(reader.fileno(), *pass_fds),
             env=environment,
             stdin=stdin,
             stdout=stdout,
             stderr=stderr,
+            start_new_session=new_session,
         )
         reader.close()
         try:

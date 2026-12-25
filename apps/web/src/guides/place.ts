@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
-import { shellQuery, type Shell } from "../pages/data";
+import { pagesOf } from "../apps/contract";
+import { shellQuery, type ShellPage } from "../pages/data";
 import { useTeamChoice } from "../pages/rail";
+import { WORDS } from "../shell/nav-contract/words";
 import { pageAddress } from "../shell/sub-pages";
 import { sectionOn, useUi } from "../shell/ui";
 import { type GuidePage, type GuideSection, guidesOf } from "./types";
 
-export const GUIDES_TITLE = "Guides";
+export const GUIDES_TITLE = WORDS.guides;
 export const BOOK_TITLE = "Metrics Book";
 /** Where the core's app guides live: `help/<slug>`, opened at `/pages/help/<slug>`. */
 const HELP = /^\/pages\/help(?:\/|$)/u;
@@ -21,7 +23,7 @@ export type GuideHere = {
   business: boolean;
 };
 
-type BookGroup = Pick<Shell["groups"][number], "pages">;
+type BookGroup = { pages: ShellPage[] };
 
 const trim = (path: string) => path.replace(/(.)\/$/u, "$1");
 
@@ -145,9 +147,10 @@ export function useGuidesPlace() {
   const sections = guidesOf(shell.data);
   const ui = useUi();
   // With the Metrics Book screens off, nothing here opens them.
-  const book = sectionOn(ui, "book")
-    ? groups.find((group) => group.book === true)
+  const group = sectionOn(ui, "book")
+    ? groups.find((each) => each.book === true)
     : undefined;
+  const book = group && { ...group, pages: pagesOf(group.pages) };
   const addresses = guideAddresses(sections, book);
   return {
     path,

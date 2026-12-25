@@ -96,6 +96,7 @@ answer again at once.
 The menu is the shell's, read once and never stale on its own (`staleTime:
 Infinity`), so it is the answer most likely to outlive a deploy. Three rules
 keep it from naming a page the api does not serve:
+
 - The api computes the menu against the same catalog its page routes read, so
   an entry or sub page with no page is left out and logged once at start
   (`unresolvedMenuEntries`).
@@ -116,11 +117,12 @@ keep it from naming a page the api does not serve:
   preview, or an unknown entity key) reads the menu and the version again at once, at
   most once in 10 s, and forgets the early read recorded for that address: the
   generation cannot say a page is gone for this reader (an access change).
-The version poll stays for an idle tab. This stops being right if two api
-generations can answer at once; the compose file has one `api` service on one
-bound port, so a recreate stops the old container before the new one answers.
+  The version poll stays for an idle tab. This stops being right if two api
+  generations can answer at once; the compose file has one `api` service on one
+  bound port, so a recreate stops the old container before the new one answers.
 
 Why these choices:
+
 - `sessionStorage` rather than `localStorage` or IndexedDB: it answers the
   reload and is never shared with another tab, though a browser restores it
   with a closed tab. Sign-out and the start or end of a view remove it.
@@ -136,3 +138,73 @@ This stops being right when a new tab should open instantly too, when a
 person needs a window of their own, or when the answers a screen reads
 outgrow the tab's storage. A wider store must keep the same account and
 version checks and a clear on sign-out.
+
+## The navigation is one object, 23 December 2026
+
+`navObject` (`apps/web/src/shell/nav-contract/`) makes the object every
+navigation draws from the shell's answer and what the host already knows
+(parts and templates spec, D2). `packages/parts/nav.schema.json` describes it
+and `packages/parts/nav.yml` holds its rules. Our own navigation is the template
+`side` (`apps/web/src/shell/nav-templates/`), drawn from that object.
+
+The border of a template is the object and what the host hands it (`host.ts`): a
+link by entry, folding, the team switch, the kit's select, the icons by name and
+the button that makes a section. The host keeps the addresses, the current mark,
+the queries behind each count and every fold. The lint refuses a template any
+other import, a call, a store or a link of its own. It guards against a slip, not
+against someone who means to get round it: that is what the frame is for. Folding,
+the team switch and the icons cross a frame as they are, and a link becomes an id
+the host looks up in the object it sent. The select and the section button are
+components, which a drawing in a frame does not get.
+
+A project chooses its navigation in `parts.nav` (`side`, `none` or its own
+`shell/<name>.js`, what to hide and which lists come first). Its own script is drawn
+in a sandboxed frame (`GET /nav-frame`). `mb check` reads it for calls, storage and
+typed colours to help its maker; the frame and its policy are the boundary. Hiding and `none` happen while the object is
+made (`nav-contract/choice.ts`), so no template can show what was hidden. With the
+team switcher hidden no team counts as chosen, since nobody could leave one.
+We ship one navigation, at the side. A bar over the screen is a project's own
+drawing with `place: top`, since a second one of ours would be a second thing to
+keep good at every width; where such a drawing fails, ours stands at the side.
+The bar of `none` and its host (`nav-none.tsx`) load only for a project that chose
+it. A bar over the screen scrolls away with the page: the screens' own sticky
+headers are placed against the top of the window. Stop: when projects that draw
+their own bar mostly draw the same one.
+
+A front screen a project replaced is a redirect to the page's or the app
+screen's own address (`front-screen.tsx`). The screens write filters, tabs and
+paths for their own address. Stop: when a page or an app can be drawn under
+another address without changing its links.
+
+A fold of a page's sub pages is now remembered by the whole column, so it holds
+while Settings is open and across a team switch, where each group forgot it
+before.
+
+It carries what the sidebar draws beyond the spec's example:
+
+- `tools` are objects, not names, since the bell has a count and each button a
+  label and an address. `new_section` is one, placed after the person's space.
+- Compact mode is resolved in the object, as today's narrow column draws it. Every
+  group is open, and tabs, counts of entries, the catalog's panels and `new_section`
+  are left out. An empty section's row names its section, since no heading stands
+  above it. The bell keeps its count.
+- `empty` marks the row that only says a section holds nothing, and `title` is hover
+  text: a tab's whole name, or why a number is missing.
+- `panel` names the host panel that is open, and whether it stands in place of
+  the entries, Search and the team switcher. The settings menu does so at the side
+  alone. The phone's menu keeps them, so the object says where it is drawn (`place`).
+- `current` has three values. `section` marks Metrics while a metric is open, which
+  is where the person is. `parent` marks Guides while a guide is open, since the guide
+  has an entry of its own, also before that entry is read. A drawing needs no list of ids to tell the two apart.
+- The core's fixed rows have prefixes of their own (`core:`, `resource:`), so a
+  project's group called "resources" is not taken for ours.
+- `no_team`, `compact`, the dark logo and mark, the kinds `space`, `item` and
+  `goals`, and a count that could not be read.
+- The Guides tree hangs under the Guides entry. A template may draw the entry
+  alone, as `side` does. The areas of the Metrics Book in it take a read of their
+  own, which the host makes only for a drawing that shows them.
+- `grouped` and `own_space` say that the groups and the person's own space have
+  their place while they are empty, which the entries alone cannot.
+
+This stops being right when a navigation needs something the object lacks: add
+it here and to the schema, never to one template.

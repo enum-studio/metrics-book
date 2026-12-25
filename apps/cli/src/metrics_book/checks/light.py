@@ -105,6 +105,13 @@ TESTS_ELSEWHERE: dict[Path, tuple[Path, ...]] = {
         Path("stack/runner/tests/catalog/test_catalog_job.py"),
         Path("stack/runner/tests/catalog/test_template_lineage.py"),
     ),
+    # A helper of the kit_preview job, tested with the jobs.
+    Path("stack/runner/src/metrics_book_runner/nav_preview.py"): (
+        Path("stack/runner/tests/jobs/nav_preview_security_test.py"),
+        Path("stack/runner/tests/jobs/test_nav_preview.py"),
+        Path("stack/runner/tests/jobs/test_nav_starters.py"),
+        Path("stack/runner/tests/jobs/test_nav_unfinished.py"),
+    ),
     # Its selectors follow the page the web app draws.
     Path("stack/runner/src/metrics_book_runner/page_powerpoint_capture.py"): (
         Path("apps/web/src/pages/content.test.tsx"),

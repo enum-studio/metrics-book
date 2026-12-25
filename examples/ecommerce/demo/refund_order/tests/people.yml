@@ -1,0 +1,7 @@
+# The people of the tests. A project has one such file, for all its actions.
+anna: { roles: [support, viewer], assigned: { markets: [DK] } }
+lea: { roles: [support_lead, viewer], assigned: { markets: [DK] } }
+# Nobody gave him a market yet.
+otto: { roles: [support, viewer] }
+# Sees the orders, and has no role of the action.
+vera: { roles: [viewer], assigned: { markets: [DK] } }

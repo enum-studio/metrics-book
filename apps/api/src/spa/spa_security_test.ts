@@ -125,6 +125,8 @@ const SCREENS = [
   "/catalog/terms/attribution",
   "/search?q=net%20sales",
   "/inbox",
+  "/requests/0a1b2c3d-0000-4000-8000-000000000003",
+  "/sent?show=everyone",
   "/goals",
   "/saved",
   "/saved?folder=0a1b2c3d-0000-4000-8000-000000000001",
@@ -135,6 +137,8 @@ const SCREENS = [
   "/reports/executive/flash",
   // A link with filters, as one reader shares it with another.
   "/pages/sales/overview?country=%5B%22DK%22%5D&period=last_month",
+  "/apps/purchasing",
+  "/apps/purchasing/orders/PO-1?tab=lines",
   "/book",
   "/book/areas/sales",
   "/guides",
@@ -307,6 +311,10 @@ it.each([
     "/admin/access?tab=rules&show=invited",
   ],
   ["/admin/access?tab=invalid&show=invalid&q=", "/admin/access"],
+  [
+    "/admin/access?tab=actions&q=reader%40example.test",
+    "/admin/access?tab=actions",
+  ],
   // Every `q` goes, however often it is written or its name is encoded.
   [
     "/admin/access?q=reader%40example.test&tab=rules&q=other%40example.test",
@@ -650,6 +658,7 @@ const SECTION_SAMPLE: Record<Section, string> = {
   questions: "/questions",
   reports: "/reports/executive/flash",
   pages: "/pages/executive/flash",
+  apps: "/apps/purchasing/orders",
   book: "/book/areas/sales",
   settings: "/settings/connections",
   admin: "/admin/people",
@@ -691,6 +700,10 @@ describe("the section of each screen path", () => {
     expect(isScreenPath("/catalog", off("catalog"))).toBe(false);
     expect(isScreenPath("/catalog/terms", off("catalog"))).toBe(false);
     expect(isScreenPath("/search", off("catalog"))).toBe(true);
+    expect(isScreenPath("/apps/purchasing", off("apps"))).toBe(false);
+    expect(isScreenPath("/pages/sales", off("apps"))).toBe(true);
+    expect(isScreenPath("/apps/purchasing", off("pages"))).toBe(true);
+    expect(isScreenPath("/pages/sales", off("pages"))).toBe(false);
   });
 });
 

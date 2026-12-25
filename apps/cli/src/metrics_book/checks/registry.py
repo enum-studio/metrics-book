@@ -118,6 +118,8 @@ class Check:
     each part's paths relative to `shard_root`, the folder its argv names last."""
     environment: Mapping[str, str] = field(default_factory=dict)
     """Variables each run of the check gets over mb's own environment."""
+    full_argv: tuple[str, ...] | None = None
+    """The command of a full run, where it refuses what a light one only names."""
 
     @property
     def switches(self) -> frozenset[str]:
@@ -398,7 +400,9 @@ def checks_for(
     off = _turned_off()
     with planning():
         return [
-            check
+            replace(check, argv=check.full_argv)
+            if all and check.full_argv is not None
+            else check
             for check in _checks
             if (include_disabled or off.isdisjoint(check.switches))
             and (all or not check.needs_all)

@@ -27,17 +27,38 @@ An ambiguous name lists only visible candidates.
 | `access.password_no_assignment` | 409 | Invite the address first with `mb access invitations create --email ADDRESS --provider password --role viewer`. |
 | `access.password_other_provider` | 409 | Let the person sign in with their own provider, or ask a maintainer to move them to password sign-in. |
 | `access.password_sign_in_off` | 409 | Add `password` to `sign_in.providers` in `stack.yml`, then review, build and deploy. |
+| `access.pause_not_found` | 404 | Name an app or a connection of the project; `mb access pauses` lists both. |
 | `access.person_required` | 403 | Budgets are set by a person's own sign-in: run `mb login` with your own account. |
 | `access.scope_required` | 403 | Sign in again with the `access:write` scope, as `suggestion` shows (`mb login --scopes access:write --url ...`). |
 | `access.self_suspend` | 409 | Ask another admin to suspend this person. |
+| `access.sensitive_self` | 409 | The change gives you a sensitive permission of an app. Ask one of the administrators named in `value` to make it. |
 | `access.stale_revision` | 409 | Read the alert editors again and send their current revision. |
 | `access.target_unavailable` | 404 | Uses `field: "person"` and a null value. Read the access assignments or people available to you. |
 | `action_not_found` | 404 | List the actions with `mb actions list`, then run one of them. |
+| `actions.app_changed` | 409 | Nothing was sent. Read the shell again, show the person what it says of the app, and send its `version` as `app_version`. |
 | `actions.batch_duplicate` | 400 | Remove one of the two indexed items, or choose a different period or split value. |
 | `actions.batch_size` | 400 | Send between 1 and 400 items; split larger inputs into separate batches. |
+| `actions.choice_not_fetched` | 409 | Nothing was sent. Open the form again and pick from its list. A choice counts for 24 hours after this person was given it. |
 | `actions.connection_not_yet` | 501 | Run an action that writes records until connections are sent. |
 | `actions.field_required` | 400 | Send a value for every field the action requires. |
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
+| `actions.guest_day` | 429 | A guest of an open demo sent 5 in 24 hours. Come back tomorrow. |
+| `actions.guest_waiting` | 429 | Read the status of the guest's last send, and send again when it is done. |
+| `actions.key_held` | 403 | Nothing was sent. The column of the row's key, or of a key picked in the named field, has a policy tag that `unmask` does not name, or that this person sees masked. Act in the app instead, or ask someone who may see it. |
+| `actions.not_continued` | 409 | Nothing was sent. `value` says why the send cannot be continued: look at what it did, under Sent, and start again with what is missing. |
+| `actions.outcome_unknown` | 500 | The record write may have been saved. Look at the row and its history before you send it again. |
+| `actions.outside_within` | 403 | Send one of your own values, which `rule` lists. When you have none, ask whoever manages access for one. |
+| `actions.paused` | 409 | Nothing was sent. Ask whoever manages access when the app or the connection in `value` is resumed, then press again. |
+| `actions.press_id_required` | 400 | Send `press_id`, a new UUID for each press, and the same one when you repeat it. |
+| `actions.press_reused` | 409 | Look at the send of the first press, then use a new `press_id` for another. |
+| `actions.refused` | 403 | Send other values, or ask someone who may run it with these. The message is the policy's own sentence where it has one. |
+| `actions.row_changed` | 409 | Nothing was sent. The row is called something else, holds other values, or has come into the data or gone from it, since the person was shown it. Show them the name and the values under `row`, and send its `digest` as `row_digest` when they say yes. |
+| `actions.row_held` | 403 | Nothing was sent. A column the action sends of its row has a policy tag that `unmask` does not name, or this person sees it masked. `columns` gives its name and label. Ask someone who sees it in the clear. |
+| `actions.row_too_large` | 409 | Nothing was sent. The columns under `from_row` hold over 30,000 bytes for this row. List fewer or shorter ones in the action's file. |
+| `actions.row_unconfirmed` | 409 | Nothing was sent. Show the person the row's name, or that it is not in our data yet (`row.name.not_in_data`), and every value under `row`, and send its `digest` as `row_digest` when they say that it is the one they mean and that these may leave. |
+| `actions.row_unknown` | 403 | Nothing was sent. Pick a row from the list the form searches. A row this person may not see is refused as one that does not exist. |
+| `actions.row_unsendable` | 409 | Nothing was sent. A value under `from_row` holds a NUL character, which cannot be sent. `value` names the column: correct it where it comes from, or leave it out of the action's file. |
+| `actions.unconfirmed` | 409 | Read what the message says would be deleted, then send `confirm` with the value the answer gives. |
 | `alert_editors.not_member` | 400 | Name only existing members of the team as editors. |
 | `alert_editors.unknown_team` | 400 | Use a team `shell.yml` declares that has active members; `suggestion` lists them. |
 | `alerts.being_checked` | 409 | Wait a few seconds for the alert's own check to end, then reset it. |
@@ -56,11 +77,25 @@ An ambiguous name lists only visible candidates.
 | `answer_too_large` | 400 | Lower `limit`, select fewer columns or aggregate. |
 | `api_key_not_allowed` | 400 | Declare `api_key` in the account's `credential_kinds` in git and deploy. |
 | `api_key_not_found` | 404 | Use the API key id returned when it was created. |
+| `app_changed` | 409 | Read `GET /api/v1/shell` again, then open the app from it: the person or the origin is no longer the one the page was drawn for. |
+| `app_not_found` | 404 | Read the shell for the apps you can open, then use one of them. |
+| `app_part_not_found` | 404 | Use a name under `provides` in `apps/<name>.yml`, as `mb apps show` lists them. |
+| `app_read_not_found` | 404 | Use a name under `reads` in `apps/<name>.yml`, as `mb apps show` lists them. |
+| `app_token_refused` | 403 | An app's token lasts 60 seconds and names one app. Read with the one the page just sent with its call. |
+| `app_work_limit` | 409 | End what no longer waits with `DELETE` on its address, or ask the operator to raise `MB_APP_OPEN_WORK`. |
+| `apps.paused` | 409 | Somebody who manages access paused the app. Wait until it is resumed. |
 | `ask_in_search.admin_required` | 403 | Ask an administrator to change the limit, or sign in as one. |
 | `ask_in_search.forbidden` | 403 | Sign in to the app in your own browser; an administrator writes the policy that lets you use Ask AI. |
 | `ask_in_search.not_a_block` | 400 | Ask the question again and read the answer it gives. |
 | `ask_in_search.person_unknown` | 400 | Use the email of a person who has signed in; `mb ask limits show` and Access list them. |
 | `ask_question_not_found` | 404 | Use the id of an answer you got from Ask AI. |
+| `assistants.answer_late` | 503 | The service has not answered an assistant's `look` yet. It only reads, so try again in a minute. |
+| `assistants.choice_refused` | 400 | Read what the connection may be given with `GET /api/v1/me/connections`, and send one of those levels for one of those apps. |
+| `assistants.press_required` | 403 | Only the person continues a send, in their own browser. Ask them to open Sent. |
+| `assistants.record_unreadable` | 403 | The person cannot read the record, so they could not judge a change to it. Ask an administrator for the right to read it. |
+| `assistants.request_answered` | 409 | The request does not wait any more. Read it with `GET /api/v1/requests/{id}`. |
+| `assistants.request_changed` | 409 | What it does is not what the page showed, so nothing was sent. Read it again and show the person what it says. |
+| `assistants.requests_open` | 429 | Too many requests wait for this person. Ask them to answer some under Alerts, then ask again. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |
 | `chain_limit` | 409 | The day's runs by hand are used up. Wait until 00:00 UTC, or raise the setting `field` names in `stack.yml`. |
 | `chain_limit_unset` | 409 | The build worker has not written the day's limit. Check that it runs the current release. |
@@ -183,6 +218,8 @@ An ambiguous name lists only visible candidates.
 | `rate_limited` | 429 | Wait for the retry interval in the refusal message. |
 | `recents.rate_limited` | 429 | Wait for `Retry-After`; record a visit only when a resource page settles. |
 | `record_type_not_found` | 404 | Read the page that shows the records, then ask for them. |
+| `records.choice_count` | 400 | Send as many choices as the field takes; `rule` says how few and how many. |
+| `records.choice_repeated` | 400 | Send each choice once. |
 | `records.choice_unknown` | 400 | Send one of the field's options; the suggestion names the nearest. |
 | `records.cursor_invalid` | 400 | Send `next_cursor` unchanged, with the same filters and `page_size`, as the same caller; or start again without a cursor. |
 | `records.days_incomplete` | 409 | Set a target for every day of the month, from the first missing day it names. |
@@ -217,6 +254,7 @@ An ambiguous name lists only visible candidates.
 | `records.type_retired` | 409 | The project no longer declares this type. Write to a type it declares. |
 | `records.type_unknown` | 404 | Write to a record type the project declares. |
 | `report_not_found` | 404 | List reports, then use a returned path including `.html`. |
+| `request_not_found` | 404 | Use the id a tool or `mb actions run` gave. The person answers it in their own browser. |
 | `reserved_source_check` | 400 | Rename the field, metric or alias in `field` so it does not contain `mb_source_` in any case, which the core keeps for its alert source check. |
 | `result_pending` | 503 | The answer arrived and its stored result is still being published. Retry the CSV link or the next page after the `Retry-After` interval. |
 | `result_publication_failed` | 409 | Storing the answer failed after its first page was sent. Run the query again for a new CSV link. |

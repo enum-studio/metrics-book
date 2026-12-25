@@ -15,6 +15,8 @@ metrics:
   ratio_suffix: _forhold
   required_tags: [owner]
 pages: { prose_blocks: guides_only }
+layouts: { max_layouts: 10, max_rows: 5, max_columns: 2, max_classes: 2 }
+styles: { max_bytes: 32768 }
 semantic:
   { label_folds: { æ: ae, ø: oe, å: aa }, label_stop_words: [af, pr, og] }
 off:

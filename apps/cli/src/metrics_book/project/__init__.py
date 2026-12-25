@@ -3,10 +3,12 @@ core reads, checked against its JSON Schema in metrics_book/schemas."""
 
 import ipaddress
 import json
+import math
 import os
 import re
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 from functools import cache
 from importlib import resources
 from pathlib import Path
@@ -22,6 +24,7 @@ from yaml.parser import ParserError
 from metrics_book import __version__
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
+from metrics_book.project.not_built import say_not_built
 
 if TYPE_CHECKING:
     from metrics_book.project.syncs import SyncDefinition
@@ -131,6 +134,26 @@ _Validator = validators.extend(
     type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
         "integer", lambda _checker, instance: type(instance) is int
     ),
+)
+
+
+def _finite_number(_checker: object, instance: object) -> bool:
+    if not isinstance(instance, int | float | Decimal) or isinstance(instance, bool):
+        return False
+    try:
+        return math.isfinite(instance)
+    except OverflowError:  # A whole number no double can hold.
+        return False
+
+
+# A number assigned to a principal is the most it may do. A YAML .nan passes any
+# minimum and maximum, and the api takes neither it nor .inf as a number. An action's
+# test and its people go to the api as JSON, which has neither. Only these schemas:
+# the other files refuse such a value in words of their own.
+ASSIGNS_NUMBERS = {"service_accounts", "people", "action_test"}
+_FiniteValidator = validators.extend(
+    _Validator,
+    type_checker=_Validator.TYPE_CHECKER.redefine("number", _finite_number),
 )
 
 
@@ -421,6 +444,12 @@ def load_project(start: Path | None = None) -> Project:
 
     load_shell(root)
     load_pages(root)
+    from metrics_book.project.layouts import load_layouts
+
+    load_layouts(root)
+    from metrics_book.project.app_files import load_app_files
+
+    load_app_files(root)
     from metrics_book.project.labels import load_labels
 
     load_labels(root)
@@ -602,13 +631,14 @@ def schema_errors(
         definition = definition[key]
     if path:
         validator = validator.evolve(schema=definition)
-    return list(validator.iter_errors(document))
+    return [say_not_built(schema, e) for e in validator.iter_errors(document)]
 
 
 @cache
 def _validator(schema: str) -> Draft202012Validator:
     path = resources.files("metrics_book") / "schemas" / f"{schema}.schema.json"
-    return _Validator(json.loads(path.read_text()))
+    kind = _FiniteValidator if schema in ASSIGNS_NUMBERS else _Validator
+    return kind(json.loads(path.read_text()))
 
 
 def describe(error: ValidationError, file: str = "") -> str:

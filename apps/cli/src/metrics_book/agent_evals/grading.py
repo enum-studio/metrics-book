@@ -42,7 +42,7 @@ AGENT_CHECKS = (
     "cli_reference domains policy_tags "
     "dbt_catalog dbt_project_evaluator dbt_dialect staging_contracts "
     "template_semantics monitoring_tests monitoring_assets site_pages astro_sync "
-    "python_package_assets outbound_calls"
+    "python_package_assets outbound_calls outbound_tests unit_imports"
 )
 FILE_CHECKS = (
     "conventions ruff_check ruff_format sqlfmt yamllint cerbos_compile "
@@ -50,7 +50,7 @@ FILE_CHECKS = (
     "anfra_validate anfra_config metric_values value_descriptions entity_keys "
     "palettes brand kit "
     "assignments_retired access_admin_guard anonymous_access declared_apps "
-    "preview_attributes "
+    "app_files assistants preview_attributes "
     "agent_readonly_access labels domains_groups model_folder_readmes "
     "model_descriptions "
     "monitoring_config perf_rules sync_definitions python_packages "

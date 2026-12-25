@@ -20,6 +20,7 @@ where an element sits in the DOM (kit_measure.js, owner).
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from typing import Final
 
 from metrics_book.output import codes
 from metrics_book.palettes.colour import contrast, luminance, over
@@ -36,6 +37,9 @@ SIZE_NAMES = tuple(f"{width}x{height}" for width, height in SIZES)
 # The specimen's target (K7): the kit sheet, /kit-preview, and the sign-in
 # page. A page or report path never starts with "_", so it names neither.
 SPECIMEN = "_specimen"
+# The navigation's target (mb shell preview, kit/nav_render.py). No page may take
+# either name (metrics_book.project.pages, RESERVED_PAGES).
+NAVIGATION = "_nav"
 ZOOM_WIDTH = 1280
 TAP_WIDTH = 375
 # The kit_preview job's budget for its shots, and how long it waits for the api
@@ -78,7 +82,13 @@ CODES = (
     codes.KIT_RENDER_TAP,
     codes.KIT_RENDER_SERIES,
     codes.KIT_RENDER_ERROR,
+    codes.PAGES_TOP_BAND_OVER,
 )
+# Facts to weigh: a note never refuses, whoever it names.
+NOTES: Final = (codes.PAGES_TOP_BAND_OVER,)
+# The window widths a layout changes under (packages/layouts/README.md).
+PHONE_UNDER = 640
+TABLET_UNDER = 1024
 
 
 @dataclass(frozen=True)
@@ -97,6 +107,8 @@ class Measurement:
     def to_json(self) -> dict[str, object]:
         # The core's findings are information: the core fixes them, not the project.
         severity = "error" if self.owner == PROJECT else "info"
+        if self.code in NOTES:
+            severity = "warning"
         return {**asdict(self), "severity": severity}
 
 
@@ -585,10 +597,92 @@ def _strings(value: object) -> list[str]:
     )
 
 
+def layout_width(window: int) -> str:
+    """The width of a layout a window of this many pixels draws."""
+    if window < PHONE_UNDER:
+        return "phone"
+    return "tablet" if window < TABLET_UNDER else "desktop"
+
+
+def top_band(
+    definition: Mapping[str, object],
+    frame: Mapping[str, object],
+    width: int,
+    height: int,
+    mode: str,
+) -> tuple[dict[str, object] | None, list[Measurement]]:
+    """What the rows over a block that fills the window took of this shot: the
+    record beside the layout's figure, and the note when it is over it.
+
+    `definition` is the page's layout_definition and `frame` the facts of the
+    page's own frame, which the render child read and nothing trusts: its numbers
+    are read as numbers and only the layout's row names are said. None where the
+    layout does not scroll the block at this width, or no row was found over it.
+    """
+    widths = definition.get("widths")
+    named = layout_width(width)
+    held = widths.get(named) if isinstance(widths, Mapping) else None
+    if not isinstance(held, Mapping) or held["body"]["scroll"] != "block":
+        return None, []
+    facts = frame.get("band")
+    if not isinstance(facts, Mapping):
+        return None, []
+    body = facts.get("body")
+    taken, root = _number(facts.get("band")), _number(facts.get("root_px"))
+    if taken is None or root is None or not isinstance(body, Mapping):
+        return None, []
+    known = {row["row"] for row in held["top"]}
+    rows = [
+        {"name": str(row.get("name")), "height": round(tall)}
+        for row in _list(facts.get("rows"))
+        if str(row.get("name")) in known
+        and (tall := _number(row.get("height"))) is not None
+    ]
+    figure = held["body"].get("top_band")
+    figure_px = (
+        round(float(figure.removesuffix("rem")) * root)
+        if isinstance(figure, str)
+        else None
+    )
+    size = {
+        "width": round(_number(body.get("width")) or 0),
+        "height": round(_number(body.get("height")) or 0),
+    }
+    name = str(definition.get("name"))
+    record: dict[str, object] = {
+        "layout": name,
+        "width": named,
+        "band_px": round(taken),
+        "body": size,
+        "top_band": figure,
+        "top_band_px": figure_px,
+        "rows": rows,
+    }
+    if figure_px is None or taken <= figure_px + SLACK_PX:
+        return record, []
+    said = ", ".join(f"{row['name']} {row['height']} px" for row in rows)
+    fix = f"place its parts in fewer rows at the {named} width, leaving none out"
+    note = Measurement(
+        codes.PAGES_TOP_BAND_OVER,
+        size_name(width, height),
+        mode,
+        "top_band",
+        round(taken),
+        f"At {width} px the rows above the block take {round(taken)} px, and the "
+        f"layout {name} says at most {figure} ({figure_px} px) at the {named} "
+        f"width. The rows: {said or 'none named by the layout'}. The block gets "
+        f"{size['width']} by {size['height']} px.",
+        f"mb layouts new <name> --extends {name}, then {fix}."
+        if name in ("standard", "fill")
+        else f"In layouts/{name}.yml, {fix}.",
+    )
+    return record, [note]
+
+
 def folder_name(kind: str, target: str) -> str:
     """A target as one folder name under .metrics_book/state/kit-preview: no
     separator and no dot segment, so a page or report name cannot climb out."""
-    if kind == "specimen":
-        return "specimen"
+    if kind in {"specimen", "nav"}:
+        return kind
     name = re.sub(r"[^A-Za-z0-9_-]+", "-", target).strip("-")
     return f"{kind}-{name}"[:120]

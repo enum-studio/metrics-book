@@ -41,33 +41,52 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
           ],
           "top_bar": [],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "auto",
-              "counts": "shown"
+              "counts": "shown",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         },
         "tablet": {
@@ -111,7 +130,13 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
@@ -119,27 +144,40 @@
           "top_bar": [
             "actions.save"
           ],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "auto",
-              "counts": "shown"
+              "counts": "shown",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         },
         "phone": {
@@ -183,7 +221,13 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
@@ -191,27 +235,40 @@
           "top_bar": [
             "actions.save"
           ],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "icons",
-              "counts": "hidden"
+              "counts": "hidden",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         }
       }
@@ -270,6 +327,9 @@
         "blocks": [
           {
             "kpi_tiles": {
+              "class": [
+                "quiet"
+              ],
               "title": "A kpi tiles",
               "metrics": [
                 {
@@ -312,6 +372,9 @@
           },
           {
             "statement": {
+              "class": [
+                "quiet"
+              ],
               "title": "A statement",
               "width": "half",
               "size": "letter",
@@ -365,8 +428,9 @@
     "tab": "Every key of the blocks that show figures",
     "subtitle": "",
     "kind": "dashboard",
+    "layout": "side",
     "layout_definition": {
-      "name": "standard",
+      "name": "side",
       "widths": {
         "desktop": {
           "top": [
@@ -399,33 +463,67 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [
+              {
+                "name": "main",
+                "span": 4,
+                "sticky": false,
+                "class": []
+              },
+              {
+                "name": "summary",
+                "span": 2,
+                "sticky": true,
+                "class": [
+                  "summary-panel"
+                ]
+              }
+            ],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
           ],
           "top_bar": [],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "auto",
-              "counts": "shown"
+              "counts": "shown",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         },
         "tablet": {
@@ -469,7 +567,31 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [
+              {
+                "name": "main",
+                "span": 4,
+                "sticky": false,
+                "class": []
+              },
+              {
+                "name": "summary",
+                "span": 2,
+                "sticky": true,
+                "class": [
+                  "summary-panel"
+                ]
+              }
+            ],
+            "stack": [
+              "summary",
+              "main"
+            ],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
@@ -477,27 +599,40 @@
           "top_bar": [
             "actions.save"
           ],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "auto",
-              "counts": "shown"
+              "counts": "shown",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         },
         "phone": {
@@ -541,7 +676,31 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [
+              {
+                "name": "main",
+                "span": 4,
+                "sticky": false,
+                "class": []
+              },
+              {
+                "name": "summary",
+                "span": 2,
+                "sticky": true,
+                "class": [
+                  "summary-panel"
+                ]
+              }
+            ],
+            "stack": [
+              "summary",
+              "main"
+            ],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
@@ -549,31 +708,48 @@
           "top_bar": [
             "actions.save"
           ],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "icons",
-              "counts": "hidden"
+              "counts": "hidden",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         }
       }
     },
+    "class": [
+      "quiet-page",
+      "wide"
+    ],
     "parameter": null,
     "dimension": null,
     "filters": [
@@ -609,6 +785,13 @@
     "sections": [
       {
         "title": "Tiles and trends",
+        "in": "summary",
+        "class": [
+          "quiet-panel"
+        ],
+        "tiles": {
+          "per_row": 3
+        },
         "blocks": [
           {
             "kpi_tiles": {
@@ -692,7 +875,33 @@
             }
           },
           {
+            "kpi_tiles": {
+              "metrics": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales"
+                }
+              ],
+              "live": [
+                {
+                  "from": "purchasing.open_orders",
+                  "column": "orders"
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
+            }
+          },
+          {
             "trend": {
+              "class": [
+                "quiet"
+              ],
               "title": "A trend",
               "hint": "The hint of a trend.",
               "width": "half",
@@ -765,6 +974,9 @@
         "blocks": [
           {
             "waterfall": {
+              "class": [
+                "quiet"
+              ],
               "title": "A waterfall",
               "hint": "The hint of a waterfall.",
               "width": "full",
@@ -851,6 +1063,9 @@
           },
           {
             "profit_and_loss": {
+              "class": [
+                "quiet"
+              ],
               "title": "A profit and loss",
               "hint": "The hint of a statement.",
               "width": "full",
@@ -1063,33 +1278,52 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
           ],
           "top_bar": [],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "auto",
-              "counts": "shown"
+              "counts": "shown",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         },
         "tablet": {
@@ -1133,7 +1367,13 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
@@ -1141,27 +1381,40 @@
           "top_bar": [
             "actions.save"
           ],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "auto",
-              "counts": "shown"
+              "counts": "shown",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         },
         "phone": {
@@ -1205,7 +1458,13 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
@@ -1213,27 +1472,40 @@
           "top_bar": [
             "actions.save"
           ],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "icons",
-              "counts": "hidden"
+              "counts": "hidden",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         }
       }
@@ -1260,6 +1532,9 @@
         "blocks": [
           {
             "map": {
+              "class": [
+                "quiet"
+              ],
               "title": "A map",
               "hint": "The hint of a map.",
               "width": "full",
@@ -1404,6 +1679,9 @@
           },
           {
             "custom": {
+              "class": [
+                "quiet"
+              ],
               "title": "A custom",
               "hint": "The hint of a script's block.",
               "script": "every_key",
@@ -1532,33 +1810,52 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
           ],
           "top_bar": [],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "auto",
-              "counts": "shown"
+              "counts": "shown",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         },
         "tablet": {
@@ -1602,7 +1899,13 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
@@ -1610,27 +1913,40 @@
           "top_bar": [
             "actions.save"
           ],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "auto",
-              "counts": "shown"
+              "counts": "shown",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         },
         "phone": {
@@ -1674,7 +1990,13 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
@@ -1682,27 +2004,40 @@
           "top_bar": [
             "actions.save"
           ],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "icons",
-              "counts": "hidden"
+              "counts": "hidden",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         }
       }
@@ -1739,6 +2074,9 @@
         "blocks": [
           {
             "table": {
+              "class": [
+                "quiet"
+              ],
               "title": "A table",
               "rows": "dim_products_base__products.product",
               "dataset": "ecommerce_sales",
@@ -1855,6 +2193,33 @@
           },
           {
             "table": {
+              "rows": "dim_products_base__products.product",
+              "columns": [
+                {
+                  "metric": "total_net_sales_excl_vat",
+                  "dataset": "ecommerce_sales",
+                  "follows_period": true
+                }
+              ],
+              "live": [
+                {
+                  "from": "purchasing.on_order",
+                  "column": "units"
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "csv": true,
+              "dataset": "ecommerce_sales"
+            }
+          },
+          {
+            "table": {
               "rows": "fct_orders_base__orders.order",
               "label": "fct_orders_base__orders.order_number",
               "columns": [
@@ -1883,6 +2248,39 @@
               "actions": [
                 "add_order_note"
               ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "csv": true,
+              "dataset": "ecommerce_sales"
+            }
+          },
+          {
+            "table": {
+              "rows": "fct_orders_base__orders.order_id",
+              "columns": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales",
+                  "follows_period": true
+                }
+              ],
+              "open": {
+                "app": "purchasing",
+                "name": "order"
+              },
+              "actions": [
+                "hold_order"
+              ],
+              "fill": {
+                "hold_order": {
+                  "comment": "number_of_orders"
+                }
+              },
               "exports": [
                 "present",
                 "markdown",
@@ -1956,6 +2354,9 @@
           },
           {
             "pivot": {
+              "class": [
+                "quiet"
+              ],
               "title": "A pivot",
               "hint": "The hint of a pivot.",
               "width": "full",
@@ -2101,33 +2502,52 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
           ],
           "top_bar": [],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "auto",
-              "counts": "shown"
+              "counts": "shown",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         },
         "tablet": {
@@ -2171,7 +2591,13 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
@@ -2179,27 +2605,40 @@
           "top_bar": [
             "actions.save"
           ],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "auto",
-              "counts": "shown"
+              "counts": "shown",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         },
         "phone": {
@@ -2243,7 +2682,13 @@
             }
           ],
           "body": {
-            "scroll": "page"
+            "scroll": "page",
+            "top_band": null,
+            "columns": [],
+            "stack": [],
+            "tiles": {
+              "per_row": 4
+            }
           },
           "below": [
             "questions"
@@ -2251,33 +2696,49 @@
           "top_bar": [
             "actions.save"
           ],
-          "parts": {
+          "settings": {
             "title": {
               "size": "title",
               "subtitle": "hint",
               "crumb": "above",
-              "facts": "line"
+              "facts": "line",
+              "class": []
             },
-            "tabs": {},
+            "tabs": {
+              "class": []
+            },
             "filters": {
-              "order": "period_first",
-              "name_when_stuck": true
+              "period_first": true,
+              "name_when_stuck": true,
+              "class": []
             },
-            "views": {},
+            "views": {
+              "class": []
+            },
             "freshness": {
-              "size": "icon"
+              "size": "icon",
+              "class": []
             },
             "actions": {
               "labels": "icons",
-              "counts": "hidden"
+              "counts": "hidden",
+              "class": []
             },
-            "questions": {}
+            "questions": {
+              "class": []
+            },
+            "sections": {
+              "class": []
+            }
           }
         }
       }
     },
     "parameter": null,
     "dimension": null,
+    "actions": [
+      "create_product"
+    ],
     "filters": [
       "period",
       "compare",
@@ -2299,6 +2760,9 @@
         "blocks": [
           {
             "notice": {
+              "class": [
+                "quiet"
+              ],
               "metric": {
                 "metric": "number_of_orders",
                 "dataset": "ecommerce_sales"
@@ -2333,6 +2797,9 @@
           },
           {
             "alerts": {
+              "class": [
+                "quiet"
+              ],
               "rules": [
                 "net_sales_down"
               ],
@@ -2363,8 +2830,14 @@
           },
           {
             "records": {
+              "class": [
+                "quiet"
+              ],
               "type": "metric_follow_up",
               "history": true,
+              "actions": [
+                "create_product"
+              ],
               "width": "half",
               "exports": [
                 "present"
@@ -2391,6 +2864,9 @@
           },
           {
             "prose": {
+              "class": [
+                "quiet"
+              ],
               "text": "Words of the project, with [a page](/pages/every_key/figures).",
               "width": "half",
               "exports": [
@@ -2417,6 +2893,9 @@
           },
           {
             "equation": {
+              "class": [
+                "quiet"
+              ],
               "metric": {
                 "metric": "total_net_sales_excl_vat",
                 "dataset": "ecommerce_sales"
@@ -2449,6 +2928,9 @@
           },
           {
             "bridge": {
+              "class": [
+                "quiet"
+              ],
               "title": "A bridge",
               "metric": {
                 "metric": "total_net_sales_excl_vat",
@@ -2492,6 +2974,9 @@
           },
           {
             "drivers": {
+              "class": [
+                "quiet"
+              ],
               "title": "A drivers",
               "metric": {
                 "metric": "total_net_sales_before_refunds_excl_vat",
@@ -2535,6 +3020,9 @@
           },
           {
             "areas": {
+              "class": [
+                "quiet"
+              ],
               "areas": [
                 "sales"
               ],
@@ -2565,6 +3053,9 @@
           },
           {
             "metrics": {
+              "class": [
+                "quiet"
+              ],
               "area": "sales",
               "show": 3,
               "width": "half",
@@ -2593,6 +3084,9 @@
           },
           {
             "metric_card": {
+              "class": [
+                "quiet"
+              ],
               "title": "A metric card",
               "metric": {
                 "metric": "number_of_orders",
@@ -2638,6 +3132,9 @@
           },
           {
             "naming": {
+              "class": [
+                "quiet"
+              ],
               "width": "half",
               "exports": [
                 "present"
@@ -2662,6 +3159,9 @@
           },
           {
             "glossary": {
+              "class": [
+                "quiet"
+              ],
               "group": "sales",
               "width": "half",
               "exports": [
@@ -2688,6 +3188,9 @@
           },
           {
             "metric_list": {
+              "class": [
+                "quiet"
+              ],
               "search": true,
               "show": 10,
               "width": "half",
@@ -2712,6 +3215,23 @@
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
               }
+            }
+          },
+          {
+            "app": {
+              "class": [
+                "quiet"
+              ],
+              "view": "purchasing.order_timeline",
+              "height": 400,
+              "width": "half",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
             }
           }
         ]

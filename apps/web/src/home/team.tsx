@@ -12,7 +12,8 @@ import {
 import type { ReactNode } from "react";
 import { ApiError } from "../api/client";
 import { ownHomeQuery, type CurationSlot } from "../api/curation";
-import { pageIcon, useTeamChoice } from "../pages/rail";
+import { isAppEntry } from "../apps/contract";
+import { appIcon, pageIcon, useTeamChoice } from "../pages/rail";
 import { EmptyState, ErrorState, Loading } from "../shell/states";
 import { sentence } from "../shell/text";
 import { counted } from "../catalog/metrics";
@@ -245,8 +246,28 @@ export function TeamSection({
             )}
             <Cards>
               {group.pages.map((page) => (
-                <li key={page.path} className="flex min-w-0">
-                  {page.app === "goals" ? (
+                <li
+                  key={
+                    isAppEntry(page)
+                      ? `app:${page.app}/${page.screen ?? ""}`
+                      : page.path
+                  }
+                  className="flex min-w-0"
+                >
+                  {isAppEntry(page) ? (
+                    <Link
+                      to="/apps/$app/$"
+                      params={{ app: page.app, _splat: page.path.slice(1) }}
+                      className={CARD}
+                      data-team-item="app"
+                    >
+                      <Icon icon={appIcon(page)} />
+                      <CardText
+                        title={page.label}
+                        meta={page.paused === undefined ? undefined : "Paused"}
+                      />
+                    </Link>
+                  ) : page.app === "goals" ? (
                     <Link to="/goals" className={CARD} data-team-item="goals">
                       <Icon icon={Target} />
                       <CardText title="Goals" meta="Targets and budgets" />

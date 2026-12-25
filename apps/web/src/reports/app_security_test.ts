@@ -28,8 +28,11 @@ const APP = `<!doctype html><body><script>
   button("Hide", () => call("hide", save("add_note", {record_id: "r-1", hide: true})));
   button("Open", () => call("open", () => mb.open("A", "people/[member]")));
   button("Send", () => call("send", save("send_crm", {entity_key: "P-6", fields: {}})));
+  button("Order", () => call("order", save("order_stock", {entity_key: "P-7", fields: {note: "Two\\u202eowt"}})));
   button("Elsewhere", () => call("elsewhere", () => mb.open("A", "admin/people")));
   button("Away", () => call("away", () => mb.open("https://example.com")));
+  button("Unseen", () => call("unseen", save("flag", {entity_key: "P-9", fields: {}})));
+  button("Never", () => call("never", save("flag", {entity_key: "P-8", fields: {reason: "Broken"}})));
   button("Once", () => call("once", save("flag", {entity_key: "P-4", fields: {}})));
   // Asks to save, then tries to give the person's answer for them.
   button("Forge", async () => {
@@ -70,6 +73,14 @@ const BLOCK = `
   document.body.append(button);
 `;
 
+/** What the api answers for P-2: its name, which the script is never told. */
+const NAMED = {
+  read_at: "2026-12-24T09:12:00Z",
+  digest: "one",
+  name: { dimension: "products.title", text: "Red mug", hidden: false },
+  columns: [],
+};
+
 const PAGE = `<!doctype html><body><div id="root"></div><script type="module">
   import {createElement, Fragment, useEffect, useRef} from "react";
   import {createRoot} from "react-dom/client";
@@ -83,6 +94,7 @@ const PAGE = `<!doctype html><body><div id="root"></div><script type="module">
     {name: "add_note", label: "Add note", confirm: false},
     {name: "flag", label: "Flag product", confirm: true},
     {name: "send_crm", label: "Send to the CRM", confirm: false, target: {connection: "crm", operation: "send"}},
+    {name: "order_stock", label: "Order stock", target: {app: "purchasing", operation: "order"}, to: "Purchasing"},
   ];
   new MutationObserver((records) => {
     for (const node of records.flatMap((record) => [...record.addedNodes]))
@@ -93,7 +105,7 @@ const PAGE = `<!doctype html><body><div id="root"></div><script type="module">
     const box = useRef(null);
     const silent = useRef(null);
     const block = useRef(null);
-    const {confirm, dialog} = useActionConfirm(actions);
+    const {confirm, dialog} = useActionConfirm(actions, "Shop floor");
     useEffect(() => {
       const app = mountReport(box.current, ${JSON.stringify(APP).replaceAll("<", "\\u003c")}, {}, "light", "App", false, brand, undefined,
         appPlugin({actions: actions.map(({name}) => name), link: "stores/[store]", links: ["people/[member]"],
@@ -115,11 +127,41 @@ const PAGE = `<!doctype html><body><div id="root"></div><script type="module">
 
 it("lets an HTML app save only what it declares, from a click, after the person confirms, and open only its declared pages", async () => {
   const posted: unknown[] = [];
+  // Each save is its own press, which the api sends it once by.
+  const press: unknown = expect.stringMatching(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
   const vite = await startTestVite({
     name: "app-calls-test",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        if (request.url?.startsWith("/api/v1/actions/")) {
+        if (
+          request.method === "GET" &&
+          request.url?.startsWith("/api/v1/actions/")
+        ) {
+          const key = new URL(request.url, "http://x").searchParams.get(
+            "entity_key",
+          );
+          response.setHeader("content-type", "application/json");
+          // A row they may not see, one with a name, and any other without.
+          if (key === "P-9") {
+            response.statusCode = 404;
+            response.end(
+              JSON.stringify({
+                error: "action_not_found",
+                message: "That row is not there.",
+              }),
+            );
+          } else
+            response.end(
+              JSON.stringify({
+                allowed: key !== "P-8",
+                text: "You may not use Flag product on this row.",
+                fields: [],
+                ...(key === "P-2" && { row: NAMED }),
+              }),
+            );
+        } else if (request.url?.startsWith("/api/v1/actions/")) {
           let body = "";
           request.on("data", (chunk: Buffer) => (body += chunk.toString()));
           request.on("end", () => {
@@ -176,7 +218,7 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     await heard("app save: done");
     const saved = [
       "/api/v1/actions/add_note",
-      { entity_key: "P-1", fields: { note: "Seen" } },
+      { entity_key: "P-1", fields: { note: "Seen" }, press_id: press },
     ];
     expect(posted).toEqual([saved]);
     await rest();
@@ -186,8 +228,15 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     await dialog.waitFor();
     await heard("app confirm disabled: true");
     const text = await dialog.textContent();
-    for (const part of ["Flag product", "flag", "P-2", "reason", "Broken"])
+    for (const part of [
+      "Flag product",
+      "Asked byShop floor",
+      "ForRed mug (P-2)",
+      "ReasonBroken",
+    ])
       expect(text).toContain(part);
+    // The title says which action it is, in words.
+    expect(text).not.toContain("Action");
     expect(await dialog.locator("button:focus").textContent()).toBe("Cancel");
     expect(posted).toEqual([saved]);
     await answer("Cancel");
@@ -209,8 +258,35 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     );
     const flagged = [
       "/api/v1/actions/flag",
-      { entity_key: "P-2", fields: { reason: "Broken" } },
+      {
+        entity_key: "P-2",
+        fields: { reason: "Broken" },
+        press_id: press,
+        row_digest: "one",
+      },
     ];
+    expect(posted).toEqual([saved, flagged]);
+    await rest();
+
+    // A row the person may not see is refused, and they are asked nothing.
+    await click("Unseen");
+    await heard("app unseen: That row is not there.");
+    expect(await dialog.count()).toBe(0);
+    expect(posted).toEqual([saved, flagged]);
+    await rest();
+
+    // One they may not flag is said so, with nothing to confirm.
+    await click("Never");
+    await dialog.waitFor();
+    await page.waitForTimeout(700);
+    const never = await dialog.textContent();
+    expect(never).toContain("You may not use Flag product on this row.");
+    expect(never).not.toContain("Broken");
+    expect(await dialog.getByRole("button", { name: "Confirm" }).count()).toBe(
+      0,
+    );
+    await dialog.locator("button[data-first]", { hasText: "Close" }).click();
+    await heard("app never: The person did not confirm this save");
     expect(posted).toEqual([saved, flagged]);
     await rest();
 
@@ -236,7 +312,10 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     expect(posted).toEqual([saved, flagged]);
     await dialog.getByRole("button", { name: "Confirm" }).dblclick();
     await heard("app once: done");
-    const once = ["/api/v1/actions/flag", { entity_key: "P-4", fields: {} }];
+    const once = [
+      "/api/v1/actions/flag",
+      { entity_key: "P-4", fields: {}, press_id: press },
+    ];
     expect(posted).toEqual([saved, flagged, once]);
     await rest();
 
@@ -263,6 +342,26 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     await heard(
       "app confirm disabled: true",
       "app send: The person did not confirm this save",
+    );
+    expect(posted).toEqual([saved, flagged, once]);
+
+    // So does one that calls an app, and the dialog says who asks and where
+    // it goes, with the marks in a value written out.
+    await rest();
+    await click("Order");
+    await dialog.waitFor();
+    const ordering = await dialog.textContent();
+    for (const part of [
+      "Asked by",
+      "Shop floor",
+      "This is sent to Purchasing with your access",
+      "Two<U+202E>owt",
+    ])
+      expect(ordering).toContain(part);
+    await answer("Cancel");
+    await heard(
+      "app confirm disabled: true",
+      "app order: The person did not confirm this save",
     );
     expect(posted).toEqual([saved, flagged, once]);
 
@@ -316,7 +415,10 @@ it("lets an HTML app save only what it declares, from a click, after the person 
       saved,
       flagged,
       once,
-      ["/api/v1/actions/flag", { entity_key: "P-3", fields: {} }],
+      [
+        "/api/v1/actions/flag",
+        { entity_key: "P-3", fields: {}, press_id: press },
+      ],
     ]);
   } finally {
     await browser?.close();

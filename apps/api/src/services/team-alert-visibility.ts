@@ -10,6 +10,12 @@ import {
   maskedAlertFields,
   type AlertFieldDeps,
 } from "./alert-field-access.js";
+import {
+  alone,
+  hiddenFromAssistant,
+  isAssistant,
+  type AssistantAlertDeps,
+} from "./assistant-alerts.js";
 
 /** Team membership exposes the rule's existence, never hidden metric metadata. */
 export async function describedAlertDatasets(
@@ -144,4 +150,36 @@ export async function alertWithholding(
       )
     );
   };
+}
+
+/**
+ * What a list of team rules withholds from its reader, and which it leaves out
+ * whole. An assistant is withheld a rule whose metric's value it may not see too,
+ * and is not told at all of one the ceiling takes from it: one its person alone
+ * is shown. What the person is withheld as well it reads as they do, so an editor
+ * can still pause it. A person is left out none.
+ */
+export async function teamWithholding(
+  deps: Parameters<typeof alertWithholding>[0] &
+    Pick<AssistantAlertDeps, "queries">,
+  principal: Principal,
+  rules: readonly WithheldCandidate[],
+): Promise<{
+  withheld: (rule: WithheldCandidate) => boolean;
+  left: (rule: WithheldCandidate) => boolean;
+}> {
+  const theirs = await alertWithholding(deps, principal, rules);
+  if (!isAssistant(deps.authorizer, principal))
+    return { withheld: theirs, left: () => false };
+  const hidden = await hiddenFromAssistant(
+    deps,
+    principal,
+    rules.map(({ metric }) => metric),
+  );
+  const withheld = (rule: WithheldCandidate) =>
+    theirs(rule) || (rule.metric !== null && hidden.has(rule.metric));
+  const asked = rules.filter(withheld);
+  if (asked.length === 0) return { withheld, left: () => false };
+  const mine = await alertWithholding(deps, alone(principal), asked);
+  return { withheld, left: (rule) => withheld(rule) && !mine(rule) };
 }

@@ -7,12 +7,14 @@ image is made, and an image never fails at start over a brand the build let by.
 """
 
 import contextlib
+import hashlib
 import json
 import shutil
 from pathlib import Path
 from typing import cast
 
 from metrics_book.brand import DEFAULTS, BrandError, support_link
+from metrics_book.brand.app_css import stylesheet as app_stylesheet
 from metrics_book.brand.assets import (
     effective,
     ensure_inside,
@@ -27,11 +29,17 @@ from metrics_book.brand.look import SIGN_IN_TEXT, modes_of, with_defaults
 from metrics_book.brand.look_css import stylesheet as look_stylesheet
 from metrics_book.brand.media import SERVED, kind_of, media_names
 from metrics_book.brand.tokens import app_pins, font_files, frame
+from metrics_book.conventions.load import load_conventions
+from metrics_book.conventions.model import DEFAULTS as DEFAULT_CONVENTIONS
+from metrics_book.conventions.model import Conventions
 from metrics_book.palettes import rules
 from metrics_book.palettes.render import stylesheet
+from metrics_book.project.styles import built_styles, check_styles
+from metrics_book.project.styles import refusal as style_refusal
 
 STAGE = Path(".metrics_book/state/brand-image")
 SERVED_FROM = "/brand/"
+SERVED_STYLES = "project.css"
 
 
 def checked_brand(root: Path) -> Brand:
@@ -49,9 +57,18 @@ def checked_brand(root: Path) -> Brand:
         if not check.passed
     ]
     refusals.extend(finding.refusal for finding in rules.check(colours))
+    refusals.extend(
+        style_refusal(problem)
+        for problem in check_styles(root, colours, _conventions(root))[1]
+    )
     if refusals:
         raise BrandError(refusals)
     return brand
+
+
+def _conventions(root: Path) -> Conventions:
+    loaded = load_conventions(root)
+    return loaded.conventions if loaded else DEFAULT_CONVENTIONS
 
 
 def stage_brand(root: Path) -> Path:
@@ -94,6 +111,8 @@ def stage_brand(root: Path) -> Path:
             brand.settings, brand.files, brand.colours
         ).encode(),
         "palette.css": stylesheet(colours, modes_of(brand.settings)).encode(),
+        # What an app on an origin of its own links.
+        "app.css": app_stylesheet(brand.settings, brand.files, brand.colours).encode(),
     }
     paths = {
         **{
@@ -138,6 +157,16 @@ def stage_brand(root: Path) -> Path:
         "own_logo_light": any(Path(name).stem == "logo" for name in brand.files),
         "own_logo_dark": any(Path(name).stem == "logo-dark" for name in brand.files),
     }
+    # The project's styles.css as the check read it, in the core's layer and scope.
+    # brand.json carries its digest, which the api holds the file to at start.
+    styles = built_styles(root, colours, _conventions(root))
+    if styles is not None:
+        files[SERVED_STYLES] = styles.encode()
+        digest = hashlib.sha256(files[SERVED_STYLES]).hexdigest()
+        document["styles"] = {
+            "url": f"{SERVED_FROM}{SERVED_STYLES}?v={digest[:16]}",
+            "digest": digest,
+        }
     files["brand.json"] = (json.dumps(document, indent=2) + "\n").encode()
     target = root / STAGE
     ensure_inside(root, target)

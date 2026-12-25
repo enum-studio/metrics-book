@@ -57,6 +57,8 @@ CONTAINERS = (
     "alertmanager",
     *POSTGRES_SERVERS,
 )
+# Where OpenSSL finds its settings, and the code it loads by them.
+OPENSSL_NAMES = ("OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES")
 # Names that change how a program loads or runs, so a manifest never gives one
 # to a container: whoever can write the folder behind it would run code there.
 # One list: stack/secrets/with_secrets.sh drops the same ones (between the
@@ -75,6 +77,7 @@ RESERVED_NAMES = (
     "BUILDKIT_*",
     *("NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS"),
     *("NODE_TLS_REJECT_UNAUTHORIZED", "LD_*", "DYLD_*", "PYTHON*"),
+    *OPENSSL_NAMES,
     *("BASH_ENV", "ENV", "PATH", "HOME", "IFS", "TMOUT", "SHELLOPTS", "BASHOPTS"),
     *("PS4", "CDPATH", "GLOBIGNORE", "SSL_CERT_FILE", "SSL_CERT_DIR"),
     *("SSLKEYLOGFILE", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"),
@@ -151,6 +154,8 @@ PROJECT_RESERVED_NAMES = (
     "SPA_DIR",
     "TRAEFIK_METRICS_URL",
     "TRUSTED_PROXIES",
+    "APP_ORIGINS",
+    "CONNECTION_ORIGINS",
     "configAuthKey",
     "datasource_basicAuth_password",
     "deleteAuthKey",
@@ -191,6 +196,10 @@ PROJECT_RESERVED_NAMES = (
     "REPORT_PREVIEW_API_URL",
     "REPORT_PREVIEW_ASSETS_URI",
     "KIT_PREVIEW_URI",
+    # The dev overlay's mark, and how a feed's table is replaced.
+    "MB_DEV_STACK",
+    "DESTINATION__REPLACE_STRATEGY",
+    "KIT_PREVIEW_SCRIPT_SECONDS",
     "PLAYWRIGHT_BROWSERS_PATH",
     "GATUS_URL",
     "JOBS_INFISICAL_IDENTITY_FILE",
@@ -235,6 +244,23 @@ PROJECT_RESERVED_NAMES = (
     # How many query limits alert previews may read: the operator's, set on the
     # api in a Compose override.
     "MB_ALERT_PREVIEW_QUERY_MULTIPLE",
+    # How many tokens a person's apps may ask for in a minute, set the same way.
+    "MB_APP_TOKENS_PER_MINUTE",
+    # The same for all guests of an open demo together.
+    "MB_APP_GUEST_TOKENS_PER_MINUTE",
+    # How many record reads a person's own browser may make in a minute, likewise.
+    "MB_RECORD_READS_PER_MINUTE",
+    # What an app's declared reads may take, likewise: calls, keys and rows.
+    *("MB_APP_READS_PER_MINUTE", "MB_APP_READ_KEYS", "MB_APP_READ_ROWS"),
+    "MB_APP_SERVER_READS_PER_MINUTE",
+    # How many tools of the project's own one assistant's list holds, likewise.
+    "MB_ASSISTANT_TOOLS",
+    # What assistants may ask of one person at once, likewise, and whether a development
+    # stack lets a change of theirs happen with nobody asked.
+    *("MB_ASSISTANT_REQUESTS", "MB_ASSISTANT_WRITES"),
+    # What an app's work may take, likewise: calls, open pieces and messages.
+    *("MB_APP_WORK_PER_MINUTE", "MB_APP_OPEN_WORK", "MB_APP_MESSAGES_PER_DAY"),
+    "MB_APP_MESSAGES_PER_DAY_TOTAL",
     # The operator's caps on a public demo's reads, set the same way.
     *("MB_DEMO_PAGE_READS", "MB_DEMO_REQUESTS_PER_MINUTE"),
     "MB_DEMO_QUERIES_PER_MINUTE",
@@ -526,7 +552,8 @@ def load_manifest(project_root: Path) -> SecretsManifest:
         rule = (
             "project names need a nonempty SOURCES__ or DBT_ENV_SECRET_ suffix, "
             "or DESTINATION__<supported warehouse>__CREDENTIALS__<name>, "
-            "or a name a sync or connection declares"
+            "or a name a sync or connection declares, "
+            "or the signing key of an app that an action sends to"
         )
         suggestion = ""
         if secret.name.startswith("SOURCES__SAMPLE_ECOMMERCE__"):
@@ -547,8 +574,14 @@ def load_manifest(project_root: Path) -> SecretsManifest:
                 "this name."
             )
         elif secret.name.startswith("CONNECTION__"):
-            rule = "a connection secret name must be declared by that connection"
-            suggestion = "Declare this name in connections/<name>.yml secret_names."
+            rule = (
+                "a connection secret name must be declared by that connection, or be "
+                "CONNECTION__<APP>__SIGNING_KEY of an app that an action sends to"
+            )
+            suggestion = (
+                "Declare this name in connections/<name>.yml secret_names, or add the "
+                "action whose target is the app."
+            )
         raise ManifestNameError(
             path, number, rule, name=secret.name, field=field, suggestion=suggestion
         )
@@ -652,7 +685,11 @@ def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
                         path,
                         number,
                         rule,
-                        name=None if pattern in RESERVED_NAMES else name,
+                        # The rule names a reserved one, and its refusal says no more.
+                        # OpenSSL's are the operator's to set, which it does say.
+                        name=None
+                        if pattern in RESERVED_NAMES and pattern not in OPENSSL_NAMES
+                        else name,
                     )
     error = jsonschema.exceptions.best_match(
         jsonschema.Draft202012Validator(schema).iter_errors(document)

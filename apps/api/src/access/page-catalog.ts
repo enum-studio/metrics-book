@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { waterfallOf } from "@metrics-book/charts/waterfall";
 import { aqlLiteral } from "@metrics-book/charts/page-queries";
-import type { AccessResource } from "./authorize.js";
+import type { AccessResource, Asking, Does } from "./authorize.js";
 import { LABEL_NAME } from "./labels.js";
+import { EVERYONE } from "./principal.js";
 import { z } from "zod";
 import { goalPlan } from "../services/goals-shapes.js";
 import { DEFAULT_UI, type Ui, uiSchema } from "../services/ui.js";
@@ -105,6 +106,17 @@ const appliesWhen = z.strictObject({
   source: name,
 });
 
+/** A layout's, a row's or a column's name, as `mb check` holds it. */
+const layoutName = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u);
+/** A layout's `top_band`: a height in rem, as layout.schema.json holds it. */
+const topBand = z.string().regex(/^[0-9]{1,2}(\.[0-9]{1,2})?rem$/u);
+/** `class:` as mb build lists it: names of the project's own, or the kit's. */
+const classList = z.array(layoutName).max(3);
+/** A block's width in its section's six columns. */
+const blockWidth = z.enum(["full", "half", "third", "two_thirds"]);
+/** How many KPI tiles stand in one row. */
+const tiles = z.strictObject({ per_row: z.number().int().min(2).max(6) });
+
 /** The blocks whose metrics may be limited by `where`. */
 const LIMITED_BLOCKS: ReadonlySet<string> = new Set(["kpi_tiles", "trend"]);
 /** The grains a period record attaches to, as Postgres checks them. */
@@ -153,7 +165,64 @@ const guideAnchor = z
   .regex(/^[\p{Ll}\p{Lo}\p{N}]+(?:-[\p{Ll}\p{Lo}\p{N}]+)*$/u);
 /** The core features a guide may hang on: the api shows it only while the feature is on. */
 export const guideFeature = z.enum(["goals", "book"]);
+/** An app's name, or a name inside its file, as `mb check` holds them. */
+const appName = z.string().regex(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/u);
+type ProjectAppEntry = { app: string; screen?: string | undefined };
+type ServedEntry =
+  | string
+  | { app: "goals" }
+  | {
+      page: string;
+      badge?: z.infer<typeof metric> | undefined;
+      icon?: string | undefined;
+    };
+/** Whether a shell entry is one of the core's own, not an app of the project. */
+export const isServed = (
+  entry: ServedEntry | ProjectAppEntry,
+): entry is ServedEntry =>
+  typeof entry === "string" || !("app" in entry) || entry.app === "goals";
+/** The front screen of a section a project replaced: a page, or an app's screen. */
+const frontScreen = z.union([
+  z.strictObject({ page: name }),
+  z.strictObject({ app: appName, screen: appName }),
+]);
+/** A navigation script of the project's own, as mb build read it from shell/. */
+const navScript = z.strictObject({
+  text: z
+    .string()
+    .refine((text) => Buffer.byteLength(text) <= 262_144, "at most 256 KiB"),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+const navLists = { hide: z.array(name), order: z.array(name) };
+/** shell.yml `parts`, checked by mb build; left out when the project chose nothing. */
+export const shellParts = z.strictObject({
+  nav: z
+    .union([
+      z.strictObject({
+        template: z.enum(["side", "none"]),
+        ...navLists,
+      }),
+      z.strictObject({
+        template: z.string().regex(/^shell\/[a-z][a-z0-9_]*\.js$/u),
+        place: z.enum(["side", "top"]),
+        size: z.number().int().min(40).max(480),
+        ...navLists,
+        code: navScript,
+      }),
+    ])
+    .optional(),
+  screens: z
+    .strictObject({
+      home: frontScreen.optional(),
+      catalog: frontScreen.optional(),
+      goals: frontScreen.optional(),
+      questions: frontScreen.optional(),
+      reports: frontScreen.optional(),
+    })
+    .optional(),
+});
 const shell = z.strictObject({
+  parts: shellParts.optional(),
   groups: z
     .array(
       z.strictObject({
@@ -169,6 +238,10 @@ const shell = z.strictObject({
               page: name,
               badge: metric.optional(),
               icon: name.optional(),
+            }),
+            z.strictObject({
+              app: appName.refine((app) => app !== "goals"),
+              screen: appName.optional(),
             }),
           ]),
         ),
@@ -300,9 +373,22 @@ const words = {
   title: name.optional(),
   about: blockAboutRows.optional(),
 } as const;
+/** A table's column or a tile's figure an app answers live: `from` is app.part. */
+const liveColumn = z.strictObject({
+  from: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u),
+  column: z.string().regex(/^[a-z][a-z0-9_]*$/u),
+});
+/** A view of an app as a block: `view` is app.view; mb build fills the height. */
+const appBlock = z.object({
+  view: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u),
+  height: z.number().int().min(120).max(800),
+});
 const inputs = z
   .object({
     ...hint,
+    class: classList.optional(),
+    /** An `app` block's view. */
+    view: appBlock.shape.view.optional(),
     ...words,
     settings: settings.optional(),
     exports: exportsSchema.optional(),
@@ -326,6 +412,10 @@ const inputs = z
         }),
       )
       .optional(),
+    /** The entry of an app's `opens` a table row opens by its key (D8). */
+    open: z.strictObject({ app: name, name }).optional(),
+    /** A table's `fill`: by action, the column each field starts from (D5). */
+    fill: z.record(name, z.record(name, name)).optional(),
     /**
      * What a table's links said its rows are, where one was left out for this
      * reader (`keepLinks`). No page file writes it.
@@ -349,6 +439,11 @@ const inputs = z
       )
       .min(2)
       .optional(),
+    /**
+     * A table's live columns, which mb build takes out of `columns`, and a
+     * `kpi_tiles` block's live figures, out of `metrics` (D17).
+     */
+    live: z.array(liveColumn).min(1).optional(),
     /** A table's columns, or a pivot's one column dimension. */
     columns: z
       .union([
@@ -387,7 +482,8 @@ const waterfall = z
   .strictObject({
     ...hint,
     ...words,
-    width: z.enum(["full", "half", "third"]).optional(),
+    width: blockWidth.optional(),
+    class: classList.optional(),
     exports: exportsSchema.optional(),
     count: metric,
     start: metric.optional(),
@@ -457,6 +553,12 @@ const block = z
             message: issue.message,
           });
     }
+    if (value.app && !appBlock.safeParse(value.app).success)
+      context.addIssue({
+        code: "custom",
+        path: ["app"],
+        message: "An app block names a view as app.view and its height.",
+      });
     const table = value.table;
     if (!table) return;
     // A drawn table lists at most 30 metrics, each of any dataset, as mb check
@@ -510,49 +612,76 @@ const layoutPart = z.enum([
   "views",
   "freshness",
   "actions",
+  "actions.save",
+  "actions.usage",
+  "actions.alert",
+  "actions.export",
+  "actions.space",
   "questions",
 ]);
 const layoutRow = z.strictObject({
-  row: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u),
+  row: layoutName,
   sticky: z.boolean(),
   scroll: z.enum(["wrap", "sideways"]),
-  class: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,47}$/u)).max(8),
-  start: z.array(layoutPart).max(8),
-  middle: z.array(layoutPart).max(8),
-  end: z.array(layoutPart).max(8),
+  class: classList,
+  start: z.array(layoutPart).max(12),
+  middle: z.array(layoutPart).max(12),
+  end: z.array(layoutPart).max(12),
 });
+const layoutColumn = z.strictObject({
+  name: layoutName,
+  span: z.number().int().min(1).max(6),
+  sticky: z.boolean(),
+  class: classList,
+});
+/** A part's `class`, which every part takes. */
+const partClass = { class: classList };
 const layoutWidth = z.strictObject({
   top: z.array(layoutRow).max(6),
-  body: z.strictObject({ scroll: z.enum(["page", "block"]) }),
+  body: z.strictObject({
+    scroll: z.enum(["page", "block"]),
+    /** The most the rows over the block may take; null on a page that scrolls. */
+    top_band: topBand.nullable(),
+    columns: z.array(layoutColumn).max(3),
+    stack: z.array(layoutName).max(3),
+    tiles,
+  }),
   below: z.array(z.literal("questions")).max(8),
   top_bar: z.array(z.literal("actions.save")).max(1),
-  parts: z.strictObject({
+  settings: z.strictObject({
     title: z.strictObject({
       size: z.enum(["title", "heading"]),
       subtitle: z.enum(["hint", "line"]),
       crumb: z.enum(["above", "inline"]),
       facts: z.enum(["line", "inline"]),
+      ...partClass,
     }),
-    tabs: z.strictObject({}),
+    tabs: z.strictObject(partClass),
     filters: z.strictObject({
-      order: z.enum(["period_first", "as_listed"]),
+      period_first: z.boolean(),
       name_when_stuck: z.boolean(),
+      ...partClass,
     }),
-    views: z.strictObject({}),
-    freshness: z.strictObject({ size: z.enum(["chip", "icon"]) }),
+    views: z.strictObject(partClass),
+    freshness: z.strictObject({
+      size: z.enum(["chip", "icon"]),
+      ...partClass,
+    }),
     actions: z.strictObject({
       labels: z.enum(["words", "icons", "auto"]),
       counts: z.enum(["shown", "hidden"]),
+      ...partClass,
     }),
-    questions: z.strictObject({}),
+    questions: z.strictObject(partClass),
+    sections: z.strictObject(partClass),
   }),
 });
 /**
- * A page's layout resolved by mb build from the core's layout files
+ * A page's layout resolved by mb build from the core's and the project's layout files
  * (packages/layouts/README.md): every width complete, every option filled.
  */
 export const layoutDefinition = z.strictObject({
-  name: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u),
+  name: layoutName,
   widths: z.strictObject({
     desktop: layoutWidth,
     tablet: layoutWidth,
@@ -574,10 +703,13 @@ const page = z
     subtitle: z.string(),
     ...hint,
     kind: z.enum(["dashboard", "guide"]),
-    /** The page's one block fills the window; mb check holds it to that. */
-    layout: z.literal("fill").optional(),
+    /** The page's layout by name; left out for `standard`. */
+    layout: layoutName.optional(),
+    class: classList.optional(),
     /** The page's layout at desktop, tablet and phone widths, resolved by mb build. */
     layout_definition: layoutDefinition,
+    /** The page's own actions, by name: `mb check` lists none that needs a row. */
+    actions: z.array(name).optional(),
     parameter: name.nullable(),
     dimension: name.nullable(),
     entity_datasets: z.array(name).optional(),
@@ -653,6 +785,10 @@ const page = z
       z.strictObject({
         title: name.optional(),
         ...hint,
+        class: classList.optional(),
+        /** The column of the page's layout it stands in; left out, the first. */
+        in: layoutName.optional(),
+        tiles: tiles.optional(),
         blocks: z.array(block),
       }),
     ),
@@ -673,9 +809,25 @@ const field = z
     options: z.array(name).optional(),
   })
   .meta({ id: "PageField" });
+/** `look` reads and `ask` changes something, once a person approved it. */
+const assistantLevel = z.enum(["look", "ask"]);
 export const action = z.strictObject({
   name,
   label: name,
+  /** Fixed words shown above the button; they change no decision. */
+  summary: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[^{}\u0000-\u001f\u007f\u2028\u2029]+$/u)
+    .optional(),
+  /** Fixed words that head the result of a press that did everything. */
+  done: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[^{}\u0000-\u001f\u007f\u2028\u2029]+$/u)
+    .optional(),
   entity: name,
   fields: z.array(field),
   target: z.union([
@@ -740,6 +892,24 @@ export const recordType = z
 const secretName = z.string().regex(/^CONNECTION__[A-Z0-9_]+$/);
 // How each secret is sent. Names only: the api holds no value and builds no
 // request. `mb check` says which combinations are sound.
+const tokenHeader = {
+  header: name.optional(),
+  prefix: z.string().optional(),
+};
+const tokenAsk = {
+  url: z.url({ protocol: /^https$/ }),
+  scope: name.optional(),
+  audience: name.optional(),
+  extra: z.record(z.string(), name).optional(),
+  token: name.optional(),
+};
+const tokenClient = {
+  ...tokenAsk,
+  ...tokenHeader,
+  client_id: secretName,
+  send: z.enum(["body", "basic"]).optional(),
+};
+const fromKey = z.union([name, z.strictObject({ field: name })]);
 const connectionAuth = z.strictObject({
   headers: z
     .array(
@@ -763,9 +933,48 @@ const connectionAuth = z.strictObject({
       encoding: z.enum(["hex", "base64"]).optional(),
     })
     .optional(),
+  query: z.strictObject({ name, secret: secretName }).optional(),
+  client_credentials: z
+    .strictObject({ ...tokenClient, client_secret: secretName })
+    .optional(),
+  jwt: z
+    .strictObject({
+      ...tokenHeader,
+      algorithm: z.enum(["RS256", "ES256"]),
+      key: secretName,
+      key_field: name.optional(),
+      key_id: fromKey.optional(),
+      issuer: fromKey.optional(),
+      subject: fromKey.optional(),
+      claims: z
+        .record(
+          z.string(),
+          z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+        )
+        .optional(),
+      lifetime: z.int().optional(),
+      exchange: z
+        .strictObject({
+          ...tokenAsk,
+          grant: z.enum(["jwt_bearer", "bearer"]).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+  refresh_token: z
+    .strictObject({
+      ...tokenClient,
+      client_secret: secretName.optional(),
+      refresh_token: secretName,
+      // A service that gives a new token at each use cannot be used yet.
+      changes: z.literal(false),
+    })
+    .optional(),
 });
 const connection = z.strictObject({
   name,
+  /** The service's name as a person reads it. */
+  label: name.optional(),
   kind: z.literal("http"),
   origin: z.url({ protocol: /^https$/ }),
   secret_names: z.array(secretName).min(1),
@@ -775,7 +984,22 @@ const connection = z.strictObject({
     .array(
       z.strictObject({
         operation: name,
-        method: z.enum(["POST", "PUT", "PATCH", "DELETE"]),
+        method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+        // A POST that only reads, or a GET that changes something. Its digest does
+        // not cover it: the sender asks the deployed file.
+        reads: z.boolean().optional(),
+        // Where a refusal stands in a 2xx answer. The sender alone reads it, from
+        // the deployed file. As connection.schema.json bounds it.
+        refused_at: z
+          .array(
+            z
+              .string()
+              .max(200)
+              .regex(/^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)*$/),
+          )
+          .min(1)
+          .max(5)
+          .optional(),
         // Absent where the secret URL is the path.
         path: name.optional(),
         // Written by mb build where `auth` or `headers` is declared.
@@ -916,6 +1140,414 @@ const namedField = z.strictObject({
   tones: z.record(z.string(), z.enum(["bad", "watch", "fine"])).optional(),
   descriptions: z.record(z.string(), z.string()).optional(),
 });
+/** A path on an app's own origin; `mb check` holds its exact characters. */
+const appPath = z.string().regex(/^\/(?!\/)[^\\\s]*$/u);
+const appColumnType = z.enum([
+  "text",
+  "integer",
+  "decimal",
+  "bool",
+  "date",
+  "timestamp",
+]);
+const unmask = z.array(appName).min(1).optional();
+/**
+ * An app with its own backend, as mb build compiled apps/<name>.yml. Every
+ * permission carries its role list, so an empty one is held by nobody.
+ */
+export const projectApp = z
+  .strictObject({
+    name: appName,
+    label: name,
+    description: name.optional(),
+    owner: name,
+    contract: z.string().regex(/^(?:trial-)?[1-9][0-9]*$/u),
+    origin: z.url({ protocol: /^https$/ }),
+    service_account: name.optional(),
+    permissions: z.record(
+      appName,
+      z.strictObject({
+        label: name,
+        roles: z.array(name),
+        writes: z.boolean().optional(),
+        sensitive: z.boolean().optional(),
+        /** An open demo's visitors may hold it too, as guests (services/apps.ts). */
+        guests: z.boolean().optional(),
+        /** Its own policy, asked `submit` on top of the roles (services/apps.ts). */
+        policy: z
+          .string()
+          .regex(/^[a-z][a-z0-9_]{0,62}$/u)
+          .refine((value) => value !== "default")
+          .optional(),
+      }),
+    ),
+    attributes: z.array(name).optional(),
+    screens: z.record(
+      appName,
+      z.strictObject({
+        label: name,
+        path: appPath,
+        icon: name.optional(),
+        permission: appName,
+      }),
+    ),
+    opens: z
+      .record(
+        appName,
+        z.strictObject({
+          path: appPath,
+          permission: appName,
+          entity: name.optional(),
+          unmask,
+        }),
+      )
+      .optional(),
+    operations: z
+      .record(
+        appName,
+        z.strictObject({
+          path: appPath,
+          object: appName,
+          permission: appName,
+          /** What a row's key is, for a table that offers its action from a row. */
+          entity: name.optional(),
+          unmask,
+        }),
+      )
+      .optional(),
+    actions: z.array(name).optional(),
+    records: z.array(name).optional(),
+    links: z
+      .array(z.union([name, z.strictObject({ app: name, opens: name })]))
+      .optional(),
+    reads: z
+      .record(
+        appName,
+        z.strictObject({
+          permission: appName,
+          /** Words for the person whose assistant uses it, and for the assistant. */
+          label: name.optional(),
+          description: name.optional(),
+          assistants: assistantLevel.optional(),
+          rows: name.optional(),
+          metrics: z
+            .array(z.strictObject({ metric: name, dataset: name }))
+            .min(1),
+          filters: z.array(name).optional(),
+          unmask,
+        }),
+      )
+      .optional(),
+    provides: z
+      .record(
+        appName,
+        z.strictObject({
+          path: appPath,
+          by: name.optional(),
+          permission: appName,
+          columns: z.record(
+            appName,
+            z.strictObject({
+              type: appColumnType,
+              label: name,
+              unit: name.optional(),
+            }),
+          ),
+          unmask,
+        }),
+      )
+      .optional(),
+    views: z
+      .record(
+        appName,
+        z.strictObject({
+          path: appPath,
+          entity: name.optional(),
+          permission: appName,
+          takes: z.array(name).optional(),
+          unmask,
+        }),
+      )
+      .optional(),
+    feeds: z
+      .record(
+        appName,
+        z.strictObject({
+          path: appPath,
+          key: appName,
+          full: z.enum(["daily", "weekly", "monthly"]).optional(),
+          columns: z.record(
+            appName,
+            z.strictObject({
+              type: appColumnType,
+              description: name,
+              unit: name.optional(),
+              options: z.array(name).min(1).optional(),
+              policy_tags: z.array(appName).optional(),
+            }),
+          ),
+        }),
+      )
+      .optional(),
+    work: z
+      .record(appName, z.strictObject({ label: name, screen: appName }))
+      .optional(),
+  })
+  .refine(
+    (app) =>
+      [
+        app.screens,
+        app.opens,
+        app.operations,
+        app.reads,
+        app.provides,
+        app.views,
+      ].every((entries) =>
+        Object.values<{ permission: string }>(entries ?? {}).every(
+          ({ permission }) => Object.hasOwn(app.permissions, permission),
+        ),
+      ),
+    "An entry names a permission the app does not have",
+  );
+const snakeName = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/u);
+const resultName = z.strictObject({ name: snakeName });
+const resultTable = resultName.extend({
+  type: z.literal("table"),
+  columns: z
+    .array(
+      z.strictObject({
+        name: snakeName,
+        type: appColumnType,
+        policy_tags: z.array(snakeName).min(1).optional(),
+      }),
+    )
+    .min(1),
+});
+/** Who a running total is of, and how far back it reaches: at most 31 days. */
+const totalSpan = {
+  per: z.enum(["person", "everyone"]),
+  within: z
+    .string()
+    .regex(
+      /^(?:(?:[1-9][0-9]?|[1-6][0-9]{2}|7[0-3][0-9]|74[0-4])h|(?:[1-9]|[12][0-9]|3[01])d)$/u,
+    ),
+};
+/** A record, an operation of a connection, or a handler on up to four of them. */
+const ownTargets = [
+  ...action.shape.target.options,
+  z.strictObject({ connection: name, handler: snakeName }),
+  z.strictObject({
+    connections: z.array(name).min(1).max(4),
+    handler: snakeName,
+  }),
+] as const;
+/** A column of the row an action starts from, as model.dimension. */
+const rowColumn = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$/u);
+/** What a reader is told of an app's operation. */
+const offeredAppTarget = z.object({
+  app: name,
+  operation: name,
+  /** What the app calls the thing its key names, such as purchase_order. */
+  object: name,
+  /** The permission that says who may run it. */
+  permission: name,
+});
+/**
+ * An action as mb build writes it. An absent key means what an action did before
+ * it had a kind: it updates the row it starts from, calls the operation in
+ * `target`, checks no field against the person and gives nothing back.
+ */
+export const declaredAction = action.extend({
+  /**
+   * The roles that may run it. The word alone, never in a list, is every
+   * signed-in person and no service account (`closedTo` in authorize.ts), so a
+   * role somebody named `everyone` is another thing.
+   */
+  roles: z.union([z.literal(EVERYONE), z.array(name)]),
+  /** Absent for a create or a read about something the warehouse does not hold. */
+  entity: name.optional(),
+  /**
+   * What names the row for a person, read by mb build from what labels these rows
+   * already (project/entity_names.py): the dimension, and every dataset that holds it.
+   */
+  entity_label: z
+    .strictObject({ dimension: rowColumn, datasets: z.array(name) })
+    .optional(),
+  fields: z.array(
+    field.extend({
+      /** A `row` is the key of a model's row, picked from those the person may see. */
+      type: z.enum([
+        "text",
+        "number",
+        "date",
+        "bool",
+        "choice",
+        "list",
+        "person",
+        "row",
+      ]),
+      /** On a row field: the key dimension, the one that names a row, and where both stand. */
+      of: rowColumn.optional(),
+      label: rowColumn.optional(),
+      datasets: z.array(name).optional(),
+      /** On a choice: the read action whose table gives the choices, and its columns. */
+      options_from: z
+        .strictObject({
+          action: name,
+          value: snakeName,
+          label: snakeName,
+          /** The table of the read's result, and whether the read starts from a row. */
+          table: snakeName,
+          row: z.boolean(),
+        })
+        .optional(),
+      /** The assigned value that must hold what is typed. */
+      within: snakeName.optional(),
+      /**
+       * What a number counts: a word or a currency, or the column under
+       * `decide_on.row` that says it for each row.
+       */
+      unit: z.union([name, z.strictObject({ column: snakeName })]).optional(),
+    }),
+  ),
+  does: z.enum(["create", "read", "delete"]).optional(),
+  starts_from: z.literal("nothing").optional(),
+  /** Every operation it may call, as connection.operation. */
+  uses: z.array(name).min(1).optional(),
+  /** Its own policy, `access/policies/actions/<name>.yaml`, asked `submit`. */
+  policy: snakeName.refine((value) => value !== "default").optional(),
+  /** What that policy decides on: typed fields, and columns of the row. */
+  decide_on: z
+    .strictObject({
+      fields: z.array(name).optional(),
+      row: z.array(rowColumn).optional(),
+      totals: z.array(snakeName).optional(),
+    })
+    .optional(),
+  /**
+   * Columns of the row that the api reads for the handler, as the person sees them.
+   * They leave the stack, so whoever presses is shown them and confirms them.
+   */
+  from_row: z.array(rowColumn).min(1).max(20).optional(),
+  /** The policy tags a column under `from_row`, a picked key and a read's choice may leave with, for who may see them. */
+  unmask,
+  /**
+   * What the run of a handler is on, in the words a person reads. The handler gives a
+   * step's place in this list, and a send keeps the words it was queued with.
+   */
+  steps: z
+    .array(z.string().regex(/^[^{}\u0000-\u001f\u007f\u2028\u2029]{1,60}$/u))
+    .min(1)
+    .max(20)
+    .optional(),
+  /** Running totals, by the name its policy reads each under. */
+  totals: z
+    .record(
+      snakeName,
+      z.union([
+        z.strictObject({ sum: name, ...totalSpan }),
+        z.strictObject({ count: z.literal(true), ...totalSpan }),
+      ]),
+    )
+    .optional(),
+  /** Why no row rule and no `within` narrows it. */
+  unscoped: name.optional(),
+  /** One table, or the values and tables a handler gives back. */
+  result: z
+    .array(
+      z.discriminatedUnion("type", [
+        resultTable,
+        resultName.extend({
+          type: z.literal("text"),
+          max: z.number().int().min(1),
+        }),
+        resultName.extend({ type: z.enum(["number", "bool", "date", "url"]) }),
+      ]),
+    )
+    .min(1)
+    .optional(),
+  target: z.union([
+    ...ownTargets,
+    /**
+     * An operation of an app. The action's own `roles` is empty: Cerbos is asked
+     * about the permission, with what the app's file says of it (action-runs.ts).
+     */
+    z.strictObject({
+      ...offeredAppTarget.shape,
+      /** The app's label, for a sentence about a send. */
+      label: name,
+      roles: z.array(name),
+      sensitive: z.boolean(),
+      /** The permission's own policy, asked on top of its roles. */
+      policy: z.string().optional(),
+      /** The tags the entity's key and a picked one may leave with, as the app's file lists them. */
+      unmask,
+      /** What a queued send is bound to: any change of it in git sends nothing. */
+      digest: z.string().regex(/^[a-f0-9]{64}$/u),
+    }),
+  ]),
+  /** What a run of the handler may take, written out by the build. */
+  limits: z
+    .strictObject({
+      timeout_seconds: z.number().int(),
+      calls: z.number().int(),
+      call_seconds: z.number().int(),
+      request_bytes: z.number().int(),
+    })
+    .optional(),
+  /** How its handler may be run again later: read by the sender, not here. */
+  waits: z
+    .strictObject({
+      pause_seconds: z.number().int().min(5).max(3599),
+      wakes: z.number().int().min(1).max(60),
+      total_seconds: z.number().int().min(6).max(3600),
+    })
+    .optional(),
+  /** What a queued run of the handler is bound to, in place of the operation's. */
+  handler_digest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/u)
+    .optional(),
+  /** What a person's assistant may do with it; absent is nothing. */
+  assistants: assistantLevel.optional(),
+});
+
+/**
+ * The action as a screen is given it: what it is, what to ask for and what it
+ * gives back, without what only the sender and the build read.
+ */
+export const offeredAction = declaredAction
+  .pick({
+    name: true,
+    label: true,
+    summary: true,
+    done: true,
+    entity: true,
+    fields: true,
+    target: true,
+    roles: true,
+    confirm: true,
+    labels: true,
+    does: true,
+    starts_from: true,
+    from_row: true,
+    result: true,
+  })
+  .extend({
+    /** The `label` of each connection or app it goes to that has one, by its name. */
+    services: z.record(z.string(), z.string()).optional(),
+    // Without who holds the permission and what only the sender reads.
+    target: z.union([
+      ...ownTargets,
+      offeredAppTarget.extend({
+        /** The rows' key may not leave for the app, for this person: no button. */
+        key_held: z.literal(true).optional(),
+      }),
+    ]),
+  });
+
 const catalog = z
   .strictObject({
     shell,
@@ -929,12 +1561,133 @@ const catalog = z
     pages: z.array(page),
     /** Compiled references for inferred figure labels, keyed by page path. */
     figure_name_metrics: z.record(name, z.array(name)).optional(),
-    actions: z.array(action),
+    actions: z.array(
+      // Refused, so the api does not start: one left out would go unnoticed.
+      declaredAction
+        .refine(
+          ({ entity, does, target }) =>
+            entity !== undefined ||
+            does === "create" ||
+            does === "read" ||
+            "app" in target,
+          "An action names its entity, unless it creates or reads or is an app's",
+        )
+        // Else a second word would say who may run it, or nobody's would.
+        .refine(
+          ({ roles, target }) => (roles.length === 0) === "app" in target,
+          "An action names its roles, unless a permission of an app says who",
+        )
+        .refine(
+          (each) =>
+            !("app" in each.target) ||
+            (each.does === undefined &&
+              each.starts_from === undefined &&
+              each.uses === undefined &&
+              each.result === undefined &&
+              each.limits === undefined &&
+              each.handler_digest === undefined &&
+              each.waits === undefined &&
+              (each.decide_on?.row ?? []).length === 0),
+          "An action on an app's operation has a key, its entity and fields, and nothing else",
+        )
+        .refine(
+          ({ roles, policy, target }) =>
+            roles !== EVERYONE ||
+            (policy !== undefined && !("records" in target)),
+          "roles: everyone is for an action on a connection with a policy of its own",
+        )
+        .refine(
+          ({ decide_on, policy }) =>
+            decide_on === undefined || policy !== undefined,
+          "An action has decide_on only for a policy of its own",
+        )
+        .refine(({ decide_on, fields }) => {
+          const declared = new Set(fields.map((each) => each.name));
+          return (decide_on?.fields ?? []).every((each) => declared.has(each));
+        }, "decide_on names the action's own fields")
+        // Neither half alone: a total nobody asks about limits nothing.
+        .refine(({ decide_on, totals }) => {
+          const declared = Object.keys(totals ?? {}).sort();
+          const asked = [...(decide_on?.totals ?? [])].sort();
+          return (
+            (totals === undefined || declared.length > 0) &&
+            declared.length === asked.length &&
+            declared.every((each, index) => each === asked[index])
+          );
+        }, "decide_on names each of the action's totals, and no other")
+        .refine(
+          ({ fields, totals }) =>
+            Object.values(totals ?? {}).every((total) => {
+              if (!("sum" in total)) return true;
+              const summed = fields.find((each) => each.name === total.sum);
+              return (
+                summed?.type === "number" &&
+                summed.required === true &&
+                summed.min !== undefined &&
+                summed.min >= 0
+              );
+            }),
+          "A total sums a number field that is required and has min: 0 or more",
+        )
+        .refine(({ decide_on, entity, starts_from }) => {
+          const row = decide_on?.row ?? [];
+          const model = entity?.split(".")[0];
+          return (
+            row.length === 0 ||
+            (starts_from !== "nothing" &&
+              row.every((each) => each.split(".")[0] === model) &&
+              new Set(row.map((each) => each.split(".")[1])).size ===
+                row.length)
+          );
+        }, "decide_on names columns of the row the action starts from, each once")
+        // Only a handler is given them, and only of the row the press names.
+        .refine(({ from_row, unmask, target, entity, starts_from, fields }) => {
+          if (from_row === undefined)
+            return (
+              unmask === undefined ||
+              (("connection" in target || "connections" in target) &&
+                fields.some(
+                  ({ of, options_from: from }) =>
+                    of !== undefined || from !== undefined,
+                ))
+            );
+          const model = entity?.split(".")[0];
+          return (
+            "handler" in target &&
+            starts_from !== "nothing" &&
+            from_row.every((each) => each.split(".")[0] === model) &&
+            new Set(from_row).size === from_row.length
+          );
+        }, "from_row names columns of the row an action with a handler starts from, each once, and unmask stands beside it, a row field or choices from a read")
+        .refine(
+          ({ steps, target }) =>
+            steps === undefined ||
+            ("handler" in target && new Set(steps).size === steps.length),
+          "steps names what a handler is on, each once",
+        )
+        .refine(
+          ({ waits, target }) =>
+            waits === undefined ||
+            ("handler" in target && waits.pause_seconds < waits.total_seconds),
+          "waits is what a handler may ask for, and one pause fits its time",
+        )
+        .refine(({ decide_on, fields }) => {
+          const columns = (decide_on?.row ?? []).map(
+            (each) => each.split(".")[1],
+          );
+          return fields.every(
+            ({ unit }) =>
+              typeof unit !== "object" || columns.includes(unit.column),
+          );
+        }, "A unit from the row names a column under decide_on.row"),
+    ),
     record_types: z.array(recordType),
     connections: z.array(connection),
     alert_rules: z.array(alertRule),
     areas: z.array(catalogArea).optional(),
     goals: z.array(goalPlan).optional(),
+    /** The project's apps with their own backend; absent when it has none. */
+    apps: z.array(projectApp).optional(),
   })
   .refine(
     (value) =>
@@ -946,6 +1699,7 @@ const catalog = z
           value.connections,
           value.alert_rules,
           value.areas ?? [],
+          value.apps ?? [],
         ].map((entries) => entries.map((entry) => entry.name)),
       ].every((names) => new Set(names).size === names.length),
     "A definition is listed twice",
@@ -953,7 +1707,71 @@ const catalog = z
   .superRefine((value, context) => {
     for (const message of familyProblems(value.pages, value.shell))
       context.addIssue({ code: "custom", path: ["pages"], message });
-  });
+    const apps = new Map((value.apps ?? []).map((app) => [app.name, app]));
+    // What the handler gives back is told to the app's page, which is another origin.
+    for (const { name: named, actions = [] } of value.apps ?? [])
+      for (const each of value.actions)
+        if (each.unmask !== undefined && actions.includes(each.name))
+          context.addIssue({
+            code: "custom",
+            path: ["apps"],
+            message: `app ${named} lists the action ${each.name}, which unmasks a column of its row or a picked key`,
+          });
+    for (const { name: named, target, entity } of value.actions) {
+      if (!("app" in target)) continue;
+      // The permission is the app's word. What the action carries of it is a copy.
+      const app = apps.get(target.app);
+      const operation = app?.operations?.[target.operation];
+      const permission = app?.permissions[target.permission];
+      if (
+        operation?.permission !== target.permission ||
+        operation.object !== target.object ||
+        operation.entity !== entity ||
+        operation.unmask?.join("\0") !== target.unmask?.join("\0") ||
+        app?.label !== target.label ||
+        permission?.writes !== true ||
+        (permission.sensitive === true) !== target.sensitive ||
+        permission.policy !== target.policy ||
+        permission.roles.join("\0") !== target.roles.join("\0")
+      )
+        context.addIssue({
+          code: "custom",
+          path: ["actions"],
+          message: `action ${named} names an operation or a permission that its app's file does not have so`,
+        });
+    }
+    for (const { name: group, pages } of value.shell.groups)
+      for (const entry of pages) {
+        if (isServed(entry)) continue;
+        const app = apps.get(entry.app);
+        if (
+          app === undefined ||
+          (entry.screen !== undefined &&
+            !Object.hasOwn(app.screens, entry.screen))
+        )
+          context.addIssue({
+            code: "custom",
+            path: ["shell"],
+            message: `shell group ${group} lists an app or a screen that is not declared`,
+          });
+      }
+  })
+  // An app of the project is kept under `apps` and left out of the shell, so
+  // no menu, search or export reads one as a page. Where shell.yml places it
+  // is kept beside, for the one answer that names it (services/pages.ts).
+  .transform((value) => ({
+    ...value,
+    ...(value.shell.groups.some(({ pages }) => !pages.every(isServed)) && {
+      placed_apps: value.shell.groups.map(({ pages }) => pages),
+    }),
+    shell: {
+      ...value.shell,
+      groups: value.shell.groups.map((group) => ({
+        ...group,
+        pages: group.pages.filter(isServed),
+      })),
+    },
+  }));
 
 /**
  * A family is one level deep: each listed sub page exists, names this page as
@@ -1014,6 +1832,16 @@ export function familyProblems(
 }
 
 export type PageCatalog = z.infer<typeof catalog>;
+export type ProjectApp = z.infer<typeof projectApp>;
+
+/** Another app's entry under `opens`, as an app's `links` lists it (D12). */
+export type AppLink = { app: string; opens: string };
+
+/** An app's `links`: pages of the project by path, and other apps' entries. */
+export const linksOf = ({ links = [] }: Pick<ProjectApp, "links">) => ({
+  pages: links.filter((each) => typeof each === "string"),
+  apps: links.filter((each) => typeof each !== "string"),
+});
 
 /**
  * What the project's web app serves, read from the catalog: the one place an
@@ -1021,7 +1849,7 @@ export type PageCatalog = z.infer<typeof catalog>;
  * falls back to serving everything. Every service and route takes the answer
  * as a required `ui`.
  */
-export function catalogUi(catalog: PageCatalog | undefined): Ui {
+export function catalogUi(catalog: Pick<PageCatalog, "shell"> | undefined): Ui {
   return catalog?.shell.ui ?? DEFAULT_UI;
 }
 /**
@@ -1045,7 +1873,7 @@ export const teamSuggestion = (
     : `Use one of the project's teams: ${teams.join(", ")}. Declare another as teams: [name] on a group in shell.yml.`;
 export type CatalogPage = z.infer<typeof page>;
 export type CatalogBlock = z.infer<typeof block>;
-export type CatalogAction = z.infer<typeof action>;
+export type CatalogAction = z.infer<typeof declaredAction>;
 export type CatalogRecordType = z.infer<typeof recordType>;
 export type CatalogAlertRule = z.infer<typeof alertRule>;
 
@@ -1065,11 +1893,22 @@ export function loadPageCatalog(projectRoot: string): PageCatalog {
 
 /**
  * What the menu and every page are made of, as one digest: it changes with any
- * page file or `shell.yml` change, and names nothing in them.
+ * page file or `shell.yml` change, and with an app of the project or its
+ * origin here, and names nothing in them.
  */
-export const catalogDigest = (catalog: Pick<PageCatalog, "shell" | "pages">) =>
+export const catalogDigest = (
+  catalog: Pick<PageCatalog, "shell" | "pages" | "apps" | "placed_apps">,
+) =>
   createHash("sha256")
-    .update(JSON.stringify([catalog.shell, catalog.pages]))
+    .update(
+      JSON.stringify([
+        catalog.shell,
+        catalog.pages,
+        ...(catalog.apps === undefined
+          ? []
+          : [catalog.apps, catalog.placed_apps ?? null]),
+      ]),
+    )
     .digest("hex");
 
 /**
@@ -1152,10 +1991,43 @@ export const actionResource = (action: CatalogAction): AccessResource => ({
   id: action.name,
   attr: {
     name: action.name,
-    roles: [...action.roles],
-    target_kind: "records" in action.target ? "records" : "connection",
+    roles: action.roles === EVERYONE ? EVERYONE : [...action.roles],
+    target_kind:
+      "app" in action.target
+        ? "app"
+        : "records" in action.target
+          ? "records"
+          : "connection",
   },
+  asking: askingOf(action),
 });
+
+/**
+ * What a question put because of this action carries for the ceiling on assistants.
+ * A write to a record says what it does only with the request itself, so `does` is
+ * the request's where there is one.
+ */
+export const askingOf = (action: CatalogAction, does?: Does): Asking => ({
+  action: {
+    name: action.name,
+    app: "app" in action.target ? action.target.app : "",
+  },
+  does:
+    does ??
+    action.does ??
+    ("records" in action.target ? "" : ("update" as const)),
+  level: action.assistants,
+});
+
+/**
+ * The roles that open an action: those it names, or those that hold the permission of
+ * an app's operation. `everyone` is none: it says who may ask its policy.
+ */
+export const rolesNamed = ({
+  roles,
+  target,
+}: Pick<CatalogAction, "roles" | "target">): readonly string[] =>
+  "app" in target ? target.roles : roles === EVERYONE ? [] : roles;
 
 export const recordTypeResource = (
   type:

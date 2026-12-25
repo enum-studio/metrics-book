@@ -6,6 +6,7 @@ import {
 } from "./scopes.js";
 import { SECRETS_READ_SCOPE } from "./client-ids.js";
 import {
+  APPS_USE_SCOPE,
   PERSONAL_ALERTS_WRITE_SCOPE,
   QUESTIONS_WRITE_SCOPE,
 } from "./requested-scope.js";
@@ -45,21 +46,27 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
       ],
     },
     {
-      text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, the limits on the data warehouse, and what each person spends on AI",
+      text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, what is left of their limits on actions, what their assistants get, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, what a change of access would open, who paused which app or connection and why, the limits on the data warehouse, and what each person spends on AI",
       opens: [
         "get_ask_limits",
         "get_curated_team",
         "get_person_access",
+        "get_person_actions",
+        "get_person_assistants",
         "get_usage_report",
         "get_warehouse_resources",
         "list_alert_editors",
         "list_access_assignments",
         "list_access_invitations",
+        "list_access_pauses",
         "list_access_roles",
+        "list_action_rights",
+        "list_role_assistants",
         "list_curated_teams",
         "list_people",
         "list_policy_tag_people",
         "list_service_accounts",
+        "preview_access_change",
         "read_audit",
       ],
     },
@@ -86,7 +93,7 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
     },
     {
       text: "Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system",
-      opens: ["run_action"],
+      opens: ["run_action", "continue_action_send"],
     },
     {
       text: "Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may",
@@ -158,6 +165,10 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
     {
       text: "Make one-time links that set a new password for a person. A link not used yet keeps working after the hour, for up to 24 hours, unless this access is revoked first",
       opens: ["issue_password_link"],
+    },
+    {
+      text: "Pause an app or a connection for everyone, and resume it",
+      opens: ["pause_access", "resume_access"],
     },
     {
       text: "Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until its account's age limit, or until someone removes it",
@@ -253,6 +264,13 @@ export const APP_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
     {
       text: "Ask questions about metrics, datasets, pages and reports in your name.",
       opens: ["ask_question"],
+    },
+  ],
+  // Its tools are the project's own (services/assistant-tools.ts), each behind a choice.
+  [APPS_USE_SCOPE]: [
+    {
+      text: "Use your apps as far as you let it for each one, and nothing in an app that is Off",
+      opens: [],
     },
   ],
 };

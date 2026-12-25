@@ -64,7 +64,7 @@ one of its sections.
   | `book` | Metrics Book | metrics-book |
   | `read` | Read the numbers | dashboards, metrics, notes, hidden-values |
   | `plan` | Plan ahead | goals, budgets |
-  | `follow` | Keep track | saved, questions, alerts, alert-rules |
+  | `follow` | Keep track | saved, questions, alerts, alert-rules, actions |
 
   A `use/` page names its section in frontmatter, `section: <key>`, and the
   docs test refuses a page without a known one. The docs site's "Using

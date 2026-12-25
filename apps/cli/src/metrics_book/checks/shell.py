@@ -20,7 +20,8 @@ for name, area, command, owns in (
             area,
             words(command),
             owns,
-            existing_files_only=True,
             needs_docker=True,
+            # A file that was moved or deleted is there for no tool to read.
+            existing_files_only=True,
         )
     )

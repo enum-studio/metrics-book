@@ -7,6 +7,42 @@ const UNDO_MS = 6000;
 
 type Notice = { message: string; undo?: () => Promise<unknown> };
 
+const atFoot = new Set<HTMLElement>();
+
+function makeRoom() {
+  const style = document.documentElement.style;
+  if (atFoot.size === 0) {
+    style.removeProperty("--save-notice-room");
+    return;
+  }
+  const tallest = Math.max(...[...atFoot].map((each) => each.offsetHeight));
+  style.setProperty(
+    "--save-notice-room",
+    `calc(${String(tallest)}px + var(--space-2))`,
+  );
+}
+
+/**
+ * The ref of a notice Save shows at the foot of the window: an export's notice
+ * stands there too on a phone, and keeps above it by this much
+ * (pages/dashboard.css).
+ */
+export function saveNoticeRoom(element: HTMLElement | null) {
+  if (element === null) return;
+  atFoot.add(element);
+  const sizes =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver(makeRoom)
+      : undefined;
+  sizes?.observe(element);
+  makeRoom();
+  return () => {
+    sizes?.disconnect();
+    atFoot.delete(element);
+    makeRoom();
+  };
+}
+
 /**
  * The notice that says what changed and, when it can be taken back, offers
  * Undo, as the views bar does
@@ -42,6 +78,7 @@ export function useUndoNotice() {
   // Nothing renders until there is a change to report, so the page holds no empty status region.
   const element = notice !== null && (
     <div
+      ref={saveNoticeRoom}
       className="saved-undo"
       role="status"
       onFocus={() => {

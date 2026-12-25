@@ -1,3 +1,4 @@
+import { hiddenFromAssistant } from "./assistant-alerts.js";
 import {
   createCipheriv,
   createDecipheriv,
@@ -9,9 +10,11 @@ import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
   recordTypeResource,
   type CatalogRecordType,
+  type ProjectApp,
 } from "../access/page-catalog.js";
 import { mayNamePeople, nameFor, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
+import { openApps } from "./apps.js";
 import { invalidName } from "./audit-name.js";
 import type { ReadPool } from "./catalog.js";
 import { auditedRead } from "./audited-read.js";
@@ -19,9 +22,18 @@ import {
   type DatasetCatalog,
   notFound,
   type QueryService,
+  readsInBrowser,
   ServiceError,
 } from "./query.js";
+import {
+  createRateLimiter,
+  RECORD_READ_LIMIT,
+  type RateLimiter,
+} from "./rate-limit.js";
+import { unavailable } from "./service-error.js";
 import { narrowFields, narrowMasking } from "./narrow-masking.js";
+import { keysMayLeave } from "./part-keys.js";
+import { refusePausedApp } from "./pauses.js";
 import {
   catalogTagPolicies,
   type MaskedField,
@@ -75,6 +87,8 @@ export type RecordDeps = {
   /** The datasets whose `query` decision the read follows. */
   catalog: DatasetCatalog;
   recordTypes: readonly CatalogRecordType[];
+  /** The project's apps: whose page may be told records, and of which types. */
+  apps?: readonly ProjectApp[];
   /** api_rw reads the catalog's semantic memberships; narrow masking reads one snapshot. */
   pool: Pick<Pool, "query"> & ReadPool;
   queries?: Pick<QueryService, "queryDataset" | "metricReading">;
@@ -124,6 +138,8 @@ export type FindQuery = {
   pageSize: number;
   /** The `next_cursor` of the page before, unchanged. */
   cursor?: string;
+  /** The app whose page is told the answer. */
+  app?: string;
 };
 
 const PLAIN_CURSOR =
@@ -176,6 +192,66 @@ const refuse = (
     rule,
     suggestion,
   });
+
+/**
+ * The refusal of a list for an app's page where the type's key is tagged. Its reader is
+ * the app's developer: it names no column and no tag, and is the same whoever is signed in.
+ */
+const keysStay = () =>
+  new ServiceError(
+    403,
+    "forbidden",
+    "The keys of these records may not leave Metrics Book, so an app's page cannot list them. Pass the key of a record your app already has.",
+    undefined,
+    {
+      field: "key",
+      rule: "A list gives an app the key of each record. A protected key stays here, whoever is signed in.",
+      suggestion:
+        "Read the records on keys your app holds: mb.records(type, keys), or mb.recordList(type, {key}).",
+    },
+  );
+
+/** What a read for an app's page may be refused with in its own words. */
+const saidToApp = ({ code }: ServiceError) =>
+  code.startsWith("records.") ||
+  [
+    "app_not_found",
+    "apps.paused",
+    "record_type_not_found",
+    "not_found",
+    "forbidden",
+    "rate_limited",
+  ].includes(code);
+
+/**
+ * The answer of a read for an app's page. A row rule on a masked column is refused by the
+ * query or by the narrow's masking, in words that name the column and its tag: those are
+ * for the audit row and the person's own screens, and the page is told only that the
+ * records cannot be read. Without an app the answer and every refusal stay as they are.
+ */
+export async function wordedForApp<T>(
+  app: string | undefined,
+  answer: Promise<T>,
+): Promise<T> {
+  if (app === undefined) return answer;
+  try {
+    return await answer;
+  } catch (error) {
+    if (!(error instanceof ServiceError) || saidToApp(error)) throw error;
+    if (error.status !== 403) throw unavailable(error);
+    throw new ServiceError(
+      403,
+      "forbidden",
+      "These records cannot be read for this person in an app.",
+      undefined,
+      {
+        field: "type",
+        rule: "A value that is hidden from the person decides which of these records they may see.",
+        suggestion: "Leave the records out of the page where they are refused.",
+      },
+    );
+  }
+}
 
 /**
  * Records attach to a metric's bare name. A name with a dot is a qualified
@@ -371,6 +447,7 @@ export function createRecordService({
   authorizer,
   catalog,
   recordTypes,
+  apps = [],
   pool,
   queries,
   audit,
@@ -452,6 +529,22 @@ export function createRecordService({
     tagPolicies,
     ...(queries && { queries }),
   });
+
+  /**
+   * Refuses a read for the page of an app this person may not open, one that is
+   * paused, or one whose file does not list the type, which answers like a type that
+   * does not exist. The web app names the app, so the answer goes to that app's
+   * origin. Asked at every read: an open page keeps asking after any of it changed.
+   */
+  async function admitApp(principal: Principal, name: string, type: string) {
+    const found = (await openApps(authorizer, principal, apps)).find(
+      ({ app }) => app.name === name,
+    );
+    if (found === undefined) throw notFound("app_not_found");
+    await refusePausedApp(pool, found.app);
+    if (found.app.records?.includes(type) !== true)
+      throw notFound("record_type_not_found");
+  }
 
   /**
    * Says who wrote each record, by the rule every name follows (nameFor).
@@ -559,6 +652,27 @@ export function createRecordService({
     return { records: masked, masking: masking.audit };
   }
 
+  /**
+   * Those of these metrics whose alert follow-ups are left out. An alert opens
+   * one, so it says the alert fired, which an assistant is not told of a metric
+   * whose value the ceiling takes from it. None for a person.
+   */
+  async function withoutFollowUps(
+    principal: Principal,
+    metrics: readonly { metric: string; datasets: readonly string[] }[],
+  ): Promise<string[]> {
+    const named = ({ metric, datasets }: (typeof metrics)[number]) =>
+      datasets.map((dataset) => `${dataset}.${metric}`);
+    const hidden = await hiddenFromAssistant(
+      { pool, authorizer, datasets: catalog, queries },
+      principal,
+      metrics.flatMap(named),
+    );
+    return metrics
+      .filter((each) => named(each).some((name) => hidden.has(name)))
+      .map(({ metric }) => metric);
+  }
+
   /** Cerbos `read` on the type and `query` on every dataset, asked together; any refusal is not-found. */
   async function decide(
     principal: Principal,
@@ -604,6 +718,12 @@ export function createRecordService({
 
   const auditId = (name: string) =>
     byName.has(name) ? `record:${name}` : invalidName(name);
+
+  /** The app a read says it is for, as the audit row has it: a declared one's name. */
+  const auditApp = (app: string | undefined) =>
+    app === undefined || apps.some(({ name }) => name === app)
+      ? app
+      : invalidName(app);
 
   const rowScoped = (principal: Principal, datasets: string[]) =>
     datasets.some(
@@ -670,7 +790,16 @@ export function createRecordService({
           query.metric,
           query.from,
           query.to,
-          { ...query, rowRules },
+          {
+            ...query,
+            rowRules,
+            noFollowUps:
+              (
+                await withoutFollowUps(principal, [
+                  { metric: query.metric, datasets },
+                ])
+              ).length > 0,
+          },
         );
         const { records, masking } = await maskNarrows(
           principal,
@@ -715,6 +844,8 @@ export function createRecordService({
       name: string,
       keys: string[],
       requestId?: string,
+      /** The app whose page is told the answer. It holds the keys already. */
+      app?: string,
     ) =>
       auditedRead(
         audit,
@@ -722,6 +853,7 @@ export function createRecordService({
         principal,
         auditId(name),
         async (keepMasking) => {
+          if (app !== undefined) await admitApp(principal, app, name);
           if (keys.length < 1 || keys.length > MAX_KEYS)
             throw refuse(
               "records.too_many_keys",
@@ -763,6 +895,7 @@ export function createRecordService({
           };
         },
         requestId,
+        auditApp(app),
       ),
 
     /**
@@ -784,6 +917,8 @@ export function createRecordService({
         principal,
         auditId(name),
         async (keepMasking) => {
+          const { app } = query;
+          if (app !== undefined) await admitApp(principal, app, name);
           const declared = byName.get(name);
           if (declared === undefined || principal.page_export)
             throw notFound("record_type_not_found");
@@ -805,10 +940,23 @@ export function createRecordService({
           refuseQualifiedMetric(query.metric ?? "");
           let datasets: string[] = [];
           let metrics: string[] | undefined;
+          let noFollowUps: string[] = [];
           let rules: (NarrowRowRule & { metric?: string })[] = [];
           if (declared.entity !== undefined) {
             datasets = await recordDatasets(pool, declared);
             await decide(principal, declared, datasets);
+            // An app's page is another origin, where a tagged key stays away also
+            // from a person who may see it (D7).
+            if (
+              app !== undefined &&
+              query.key === undefined &&
+              (declared.key === undefined ||
+                !(await keysMayLeave({ pool, authorizer }, principal, {
+                  by: declared.key,
+                  unmask: [],
+                })))
+            )
+              throw keysStay();
             // A list names keys the reader did not bring: a key a policy tag
             // masks for them is not listed (a read by key shows only the key sent).
             if (query.key === undefined && declared.key !== undefined) {
@@ -885,6 +1033,7 @@ export function createRecordService({
                 ]),
               ]);
             metrics = readable.map(({ metric }) => metric);
+            noFollowUps = await withoutFollowUps(principal, readable);
             rules = (
               await Promise.all(
                 readable.map(async ({ metric, datasets }) =>
@@ -921,6 +1070,7 @@ export function createRecordService({
             const rows = await store.findCurrent(name, {
               where: query.where,
               ...(metrics && { metrics }),
+              noFollowUps,
               ...(query.key !== undefined && { key: query.key }),
               ...(query.from !== undefined &&
                 query.to !== undefined && {
@@ -976,6 +1126,7 @@ export function createRecordService({
           };
         },
         requestId,
+        auditApp(query.app),
       ),
 
     listByAttachment,
@@ -1093,6 +1244,18 @@ export function createRecordService({
               const metric = target.attach_metric;
               datasets = await recordDatasets(pool, declared, { metric });
               await decide(principal, declared, datasets, metric ?? undefined);
+              if (
+                metric !== null &&
+                (await withoutFollowUps(principal, [{ metric, datasets }]))
+                  .length > 0 &&
+                (
+                  await pool.query(
+                    "select 1 from alert_follow_up where record_id=$1",
+                    [id],
+                  )
+                ).rows.length > 0
+              )
+                throw notFound("record_type_not_found");
               // As every refusal below: one for this id would confirm it exists.
               targets = await readTargets(
                 principal,
@@ -1189,6 +1352,66 @@ export function createRecordService({
 }
 
 export type RecordService = ReturnType<typeof createRecordService>;
+
+/** The limiter of the records routes; `perMinute` is MB_RECORD_READS_PER_MINUTE. */
+export const recordReadLimiter = (
+  pool: Pool,
+  perMinute: number = RECORD_READ_LIMIT.default,
+) => createRateLimiter(pool, { limit: perMinute, windowSeconds: 60 });
+
+/**
+ * Lets a read of the records routes begin, or refuses it. It counts a person's
+ * own browser session alone: an app in front of them reads through that session
+ * with mb.records, from a page nobody here reviewed. The count has a name of its
+ * own in the ordinary bucket, as an app's tokens have (apps.ts), so it spends
+ * none of their queries. Only a window's first refusal is recorded.
+ */
+export const createRecordAdmission =
+  ({
+    limiter,
+    audit,
+    types,
+  }: {
+    limiter: Pick<RateLimiter, "take">;
+    audit: AuditLog;
+    types: readonly Pick<CatalogRecordType, "name">[];
+  }) =>
+  async (principal: Principal, requestId: string, type: string) => {
+    // An export draws a page it has claimed, under limits of its own.
+    if (!readsInBrowser(principal) || principal.page_export !== undefined)
+      return;
+    try {
+      const taken = await limiter.take(
+        { ...principal, id: `records:${principal.id}` },
+        true,
+      );
+      if (taken.allowed) return;
+      if (taken.first === true)
+        await audit.record({
+          principal,
+          requestId,
+          action: "view",
+          resource: {
+            kind: "record_read",
+            id: types.some(({ name }) => name === type)
+              ? `record:${type}`
+              : invalidName(type),
+          },
+          decision: "deny",
+          status: "rate_limited",
+          reason: "rate_limited",
+        });
+      throw new ServiceError(
+        429,
+        "rate_limited",
+        `Too many record reads this minute. Retry after ${String(taken.retryAfter)} s.`,
+        taken.retryAfter,
+      );
+    } catch (cause) {
+      throw cause instanceof ServiceError ? cause : unavailable(cause);
+    }
+  };
+export type RecordAdmission = ReturnType<typeof createRecordAdmission>;
 
 /**
  * get_metric's notes: the newest on the metric whatever their date, for a

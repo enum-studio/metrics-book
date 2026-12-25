@@ -151,6 +151,25 @@ def test_dev_backups_use_the_images_private_worker_owned_volume(
     assert not backup.get("read_only")
 
 
+def test_the_kit_render_writes_a_volume_only_jobs_mounts(
+    dev_services: dict[str, dict[str, Any]], repo_root: Path
+) -> None:
+    holders = {
+        name: mount
+        for name, service in dev_services.items()
+        for mount in service.get("volumes", [])
+        if mount.get("source") == "dev_kit_preview"
+        or mount["target"] == "/data/kit-preview"
+        or "kit-preview" in str(mount.get("source"))
+    }
+    assert set(holders) == {"jobs"}
+    assert holders["jobs"]["type"] == "volume"
+    # A new volume takes the folder's owner and mode from the image.
+    core = (repo_root / "stack/runner/Dockerfile").read_text()
+    assert "/data/kit-preview /project" in core
+    assert "chown 1001:1000 /data/kit-preview && chmod 0700 /data/kit-preview" in core
+
+
 def test_dev_restore_reads_the_backups_jobs_writes_read_only(
     dev_services: dict[str, dict[str, Any]],
 ) -> None:
@@ -269,19 +288,23 @@ def test_the_overlay_changes_only_environment_access_bind_and_private_backups(
                 access["read_only"],
             ) == ("bind", str(acme / "access"), "/project/access", True)
         if name == "jobs":
-            # And jobs one more: the kit render's folder, under the project's
-            # own .metrics_book/state, where only kit_preview writes.
+            # And jobs one more: the kit render's volume, where only
+            # kit_preview writes. No folder of the host.
             *kept, shots = dev.pop("volumes")
             dev["volumes"] = kept
             assert (shots["type"], shots["source"], shots["target"]) == (
-                "bind",
-                str(acme / ".metrics_book/state/kit-preview"),
+                "volume",
+                "dev_kit_preview",
                 "/data/kit-preview",
             )
+            assert not shots.get("read_only")
             assert service["environment"]["KIT_PREVIEW_URI"] == (
                 "file:///data/kit-preview"
             )
             assert "KIT_PREVIEW_URI" not in plain[name].get("environment", {})
+            # The mark the runner asks for before it starts with no sender.
+            assert service["environment"]["MB_DEV_STACK"] == "1"
+            assert "MB_DEV_STACK" not in plain[name].get("environment", {})
         if name in {"jobs", "restore"}:
             for mounts in (dev["volumes"], base["volumes"]):
                 mounts[:] = [m for m in mounts if m["target"] != "/data/backups"]

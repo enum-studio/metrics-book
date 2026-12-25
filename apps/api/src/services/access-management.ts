@@ -9,6 +9,14 @@ import type { Principal } from "../access/principal.js";
 import { connectionEnded } from "../auth/revocation.js";
 import { ServiceError, notFound, unavailable } from "./query.js";
 import { passwordLinkIssuer } from "./password-links.js";
+import { createPauses, type Pausables } from "./access-pauses.js";
+import {
+  createAccessPreview,
+  SELF_CHECK,
+  selfRefusal,
+  untold,
+} from "./access-sensitive.js";
+import { changeStandings, createAppRights } from "./app-rights.js";
 
 const fields = grantShape.shape;
 export const accessChange = z
@@ -81,6 +89,8 @@ export const accessResult = z
     email_sent: z.literal(false).optional(),
     delivery: z.literal("manual").optional(),
     sign_in_url: z.string().optional(),
+    /** What was saved and will not do what it looks like it does. */
+    warnings: z.array(z.string()).optional(),
   })
   .meta({ id: "AccessResult" });
 export const assignmentsResult = z
@@ -100,6 +110,23 @@ function databaseError(
     .safeParse(error);
   if (!parsed.success) return unavailable(error);
   const { code, constraint } = parsed.data;
+  // A NUL is a control character that Postgres refuses before any constraint.
+  if (
+    constraint === "paused_reason_check" ||
+    (resourceId === "pause" && code === "22021")
+  )
+    return new ServiceError(
+      400,
+      "invalid_body",
+      "The database refused this reason.",
+      undefined,
+      {
+        field: "reason",
+        rule: "one line of plain text, at most 200 characters",
+        suggestion:
+          "Use a short line, such as Looking into double orders, or leave it out.",
+      },
+    );
   if (constraint === "curation_person_check")
     return new ServiceError(
       403,
@@ -325,7 +352,7 @@ function databaseError(
         suggestion:
           constraint === "user_ban_reason_check"
             ? 'Supply a nonempty suspension reason, for example "Access review".'
-            : "Use one valid matcher, provider, nonempty snake_case roles and string-array attributes.",
+            : "Use one valid matcher, provider, nonempty snake_case roles and attributes that are each a string array or one number, at most 9007199254740991 either way.",
       },
     );
   return unavailable(error);
@@ -353,6 +380,7 @@ export function createPersonAccess(deps: {
     requestId: string,
     resourceId:
       | "change"
+      | "change_preview"
       | "assignments"
       | "invitations"
       | "curation_change"
@@ -362,7 +390,9 @@ export function createPersonAccess(deps: {
       | "metric_read"
       | "metric_follows"
       | "person_title"
-      | "password_link",
+      | "password_link"
+      | "pauses"
+      | "pause",
     prepare: (person: Principal) => Input | Promise<Input>,
     work: (
       client: PoolClient,
@@ -384,6 +414,7 @@ export function createPersonAccess(deps: {
     const write = [
       "change",
       "password_link",
+      "pause",
       "curation_change",
       "metric_owner",
       "metric_follow",
@@ -481,7 +512,10 @@ export function createPersonAccess(deps: {
           ? [true]
           : await deps.authorizer.authorize(
               person,
-              write ? "manage_access" : "read_access",
+              // A preview says what a change does, to those who may make it.
+              write || resourceId === "change_preview"
+                ? "manage_access"
+                : "read_access",
               [{ kind: "admin", id: "access", attr: {} }],
             );
       if (!allowed)
@@ -571,7 +605,10 @@ export function createPersonAccess(deps: {
         const refusal =
           error instanceof ServiceError
             ? error
-            : databaseError(error, input, resourceId);
+            : z.object({ constraint: z.literal(SELF_CHECK) }).safeParse(error)
+                  .success
+              ? await selfRefusal(client, principal.id)
+              : databaseError(error, input, resourceId);
         await recordRefusal(client, refusal);
         await client.query("commit");
         throw refusal;
@@ -586,14 +623,176 @@ export function createPersonAccess(deps: {
   return run;
 }
 
+/**
+ * An assigned value is a list or a number. Under one name as both, somebody who
+ * matches both assignments has no value, so the one who assigns it is told.
+ */
+async function kindClashes(client: PoolClient, assignment: string) {
+  const { rows } = await client.query<{ name: string; others: string }>(
+    `select mine.key as name,string_agg(other.id::text,', ' order by other.id::text) as others
+     from access_assignment a cross join lateral jsonb_each(a.attributes) mine
+     join access_assignment other on other.id<>a.id and other.state<>'revoked'
+       and other.attributes ? mine.key
+       and jsonb_typeof(other.attributes->mine.key)<>jsonb_typeof(mine.value)
+       -- Nobody matches two different addresses. Null where one is a domain or a group.
+       and (public.access_fold(other.email)<>public.access_fold(a.email)) is not true
+     where a.id=$1 and a.state<>'revoked' group by mine.key order by mine.key`,
+    [assignment],
+  );
+  return rows.map(
+    ({ name, others }) =>
+      `${name} is a list in one assignment and a number in another (${others}). Somebody both match has no value for it, and a rule that needs it refuses them.`,
+  );
+}
+
 export function createAccessManagement(
   deps: Parameters<typeof createPersonAccess>[0] & {
     /** Whether stack.yml declares password sign-in. */
     password?: boolean;
+    /** What the project declares that can be paused. */
+    pausable?: Pausables;
   },
 ) {
   const run = createPersonAccess(deps);
+  const {
+    apps = [],
+    connections = [],
+    actions = [],
+    roles = () => Promise.resolve([]),
+    most,
+  } = deps.pausable ?? {};
+  const rights = createAppRights({ ...deps, apps, roles, most });
+  const preview = createAccessPreview({ apps, roles, rights });
+  const parsedChange = (body: unknown) => {
+    const parsed = accessChange.safeParse(body);
+    if (!parsed.success)
+      throw new ServiceError(
+        400,
+        "invalid_body",
+        "Send a documented typed access change.",
+        undefined,
+        {
+          field: "change",
+          rule: "a typed access change",
+          suggestion:
+            "Use create, update, revoke, suspend or unsuspend with their required fields.",
+        },
+      );
+    return parsed.data;
+  };
+  /**
+   * What the person who makes the change, and where they gain by it each other
+   * administrator, may do before and after it. Null where nothing is guarded, or where the
+   * database would not make the change: it then refuses the change itself in its own words.
+   */
+  const answered = async (
+    principal: Principal,
+    requestId: string,
+    change: z.infer<typeof accessChange>,
+  ) => {
+    // Nobody suspends themselves, and who is suspended makes no change.
+    if (
+      !rights.guards ||
+      change.kind === "suspend" ||
+      change.kind === "unsuspend"
+    )
+      return null;
+    const found = await deps.pool
+      .query<{ standing: unknown }>(
+        "select access_change_standing($1,$2,$3,$4,$5,$6) as standing",
+        [
+          principal.id,
+          session(principal),
+          principal.connection?.kind === "session" ? "web" : "cli",
+          principal.client_id,
+          requestId,
+          JSON.stringify(change),
+        ],
+      )
+      .catch(() => null);
+    return found === null
+      ? null
+      : JSON.stringify(
+          await rights.answers(
+            principal.id,
+            changeStandings.parse(found.rows[0]?.standing),
+          ),
+        );
+  };
+  /**
+   * The change, what it does to its maker, and which roles give a sensitive permission,
+   * read now and with the change's own roles and values. That is null, and what the
+   * database was last told stands, where the caller declares no project, and for a
+   * suspension and a revoke: they give no role, are often urgent, and must not wait on
+   * a reading of every role and holder.
+   */
+  const prepared = async (
+    principal: Principal,
+    requestId: string,
+    body: unknown,
+  ) => {
+    const change = parsedChange(body);
+    const [sensitive, answers] = await Promise.all([
+      deps.pausable === undefined ||
+      change.kind === "suspend" ||
+      change.kind === "revoke"
+        ? null
+        : rights
+            .sensitive("roles" in change ? change : undefined)
+            .then((read) => JSON.stringify(read)),
+      answered(principal, requestId, change),
+    ]);
+    return { change, sensitive, answers };
+  };
   return {
+    ...createPauses(
+      run,
+      { apps, connections, actions, roles },
+      deps.authorizer,
+      rights,
+    ),
+    /** Tells the database which roles give a sensitive permission. The api does it at start. */
+    readSensitive: async () => {
+      await deps.pool.query("select access_sensitive_set($1,true)", [
+        JSON.stringify(await rights.sensitive()),
+      ]);
+    },
+    preview: async (principal: Principal, requestId: string, body: unknown) =>
+      preview.explain(
+        await run(
+          principal,
+          requestId,
+          "change_preview",
+          () => prepared(principal, requestId, body),
+          async (
+            client,
+            _person,
+            sessionId,
+            channel,
+            { change, sensitive, answers },
+          ) => {
+            const found = await preview.draw(client, [
+              principal.id,
+              sessionId,
+              channel,
+              principal.client_id,
+              requestId,
+              JSON.stringify(change),
+              sensitive,
+              answers,
+            ]);
+            await client.query("select access_read($1,$2,$3,$4,$5,$6)", [
+              principal.id,
+              sessionId,
+              channel,
+              principal.client_id,
+              requestId,
+              "change_preview",
+            ]);
+            return found;
+          },
+        ),
+      ),
     passwordLink: passwordLinkIssuer(run, {
       baseUrl: deps.baseUrl,
       password: deps.password === true,
@@ -603,26 +802,24 @@ export function createAccessManagement(
         principal,
         requestId,
         "change",
-        () => {
-          const parsed = accessChange.safeParse(body);
-          if (!parsed.success)
-            throw new ServiceError(
-              400,
-              "invalid_body",
-              "Send a documented typed access change.",
-              undefined,
-              {
-                field: "change",
-                rule: "a typed access change",
-                suggestion:
-                  "Use create, update, revoke, suspend or unsuspend with their required fields.",
-              },
-            );
-          return parsed.data;
-        },
-        async (client, _person, sessionId, channel, change) => {
+        () => prepared(principal, requestId, body),
+        async (
+          client,
+          _person,
+          sessionId,
+          channel,
+          { change, sensitive, answers },
+        ) => {
+          const read = async (everyone: boolean) =>
+            (
+              await client.query<{ fresh: boolean }>(
+                "select access_sensitive_set($1,$2) as fresh",
+                [sensitive, everyone],
+              )
+            ).rows[0]?.fresh === true;
+          const fresh = sensitive !== null && (await read(false));
           const { rows } = await client.query<{ result: unknown }>(
-            "select access_apply($1,$2,$3,$4,$5,$6) as result",
+            "select access_apply_answered($1,$2,$3,$4,$5,$6,$7) as result",
             [
               principal.id,
               sessionId,
@@ -630,8 +827,11 @@ export function createAccessManagement(
               principal.client_id,
               requestId,
               JSON.stringify(change),
+              answers,
             ],
           );
+          // What the change brought is recorded as its own by now; the rest is the reading's.
+          if (fresh) await read(true);
           const result = accessResult
             .pick({ assignment: true, person: true })
             .parse(rows[0]?.result);
@@ -697,15 +897,25 @@ export function createAccessManagement(
                 : []),
             ],
           };
+          const warnings = [
+            ...(result.assignment
+              ? await kindClashes(client, result.assignment.id)
+              : []),
+            ...(await untold(client, apps, requestId)),
+          ];
+          const told = {
+            ...metadata,
+            ...(warnings.length > 0 ? { warnings } : {}),
+          };
           return result.assignment?.state === "pending"
             ? {
                 ...result,
-                ...metadata,
+                ...told,
                 email_sent: false as const,
                 delivery: "manual" as const,
                 sign_in_url: `${deps.baseUrl.origin}/sign-in`,
               }
-            : { ...result, ...metadata };
+            : { ...result, ...told };
         },
       ),
     list: (

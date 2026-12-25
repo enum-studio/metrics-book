@@ -77,9 +77,13 @@ export function prefetchOnRest(
     if (target === undefined) return;
     const hover = hoverOf(client, target.path);
     now.hover = hover;
-    void readDefinitionAhead(hover, () =>
-      client.query({ ...pageQuery(target.path), meta: { prefetch: true } }),
-    ).then(() => {
+    void readDefinitionAhead(hover, () => {
+      const ahead = pageQuery(target.path);
+      return client.query({
+        ...ahead,
+        meta: { ...ahead.meta, prefetch: true },
+      });
+    }).then(() => {
       // Left, or clicked: an open page sends its own read.
       if (resting === now) startRead(client, hover, target);
     });

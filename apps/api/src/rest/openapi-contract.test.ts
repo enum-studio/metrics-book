@@ -153,6 +153,8 @@ describe("the OpenAPI document as a published contract", () => {
     for (const id of [
       "change_access",
       "issue_password_link",
+      "pause_access",
+      "resume_access",
       "change_team_curation",
       "list_connections",
       "revoke_connection",
@@ -163,6 +165,11 @@ describe("the OpenAPI document as a published contract", () => {
         { cliToken: ["metrics:read", ACCESS_WRITE_SCOPE] },
         { sessionCookie: [] },
       ]);
+    // What a change would open changes nothing, so a read login may ask.
+    expect(by("preview_access_change")?.security).toEqual([
+      { cliToken: ["metrics:read"] },
+      { sessionCookie: [] },
+    ]);
     // The names of secrets take the CLI's secrets:read; their hints no token.
     expect(by("list_secrets")?.security).toEqual([
       { cliToken: ["metrics:read", "secrets:read"] },

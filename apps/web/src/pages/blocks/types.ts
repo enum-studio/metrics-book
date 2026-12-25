@@ -6,7 +6,7 @@ import type { PageFilters, QueryInput } from "../filters";
 import { tileLinkOf } from "./tile-link";
 
 export type Parameter = Page["parameter"];
-export type Width = "full" | "half" | "third";
+export type Width = "full" | "half" | "third" | "two_thirds";
 
 /** What every block receives: its inputs from the page file, the filters, the entity the page is for, its size and the theme. */
 export type BlockProps = {
@@ -33,7 +33,7 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const inputsOf = (value: unknown): Record<string, unknown> =>
   isRecord(value) ? value : {};
 
-export const WIDTHS = ["full", "half", "third"] as const;
+export const WIDTHS = ["full", "half", "third", "two_thirds"] as const;
 export const widthOf = (inputs: unknown): Width =>
   (isRecord(inputs) && WIDTHS.find((width) => width === inputs.width)) ||
   "full";

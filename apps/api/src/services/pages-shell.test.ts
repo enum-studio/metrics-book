@@ -64,6 +64,7 @@ async function shell(
       ui,
     },
     pages: [overview],
+    actions: [],
     goals,
   } as unknown as PageCatalog;
   const service = createPageService({

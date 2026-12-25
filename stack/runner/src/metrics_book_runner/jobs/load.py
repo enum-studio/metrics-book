@@ -93,6 +93,7 @@ from metrics_book_runner.disk_floor import (
     refuse_if_below,
 )
 from metrics_book_runner.disk_floor import byte_setting as read_byte_setting
+from metrics_book_runner.feed_read import apps_with_feeds
 from metrics_book_runner.identity import is_worker
 from metrics_book_runner.pipeline_privacy import apply as apply_column_maps
 from metrics_book_runner.pipeline_privacy import settings_key
@@ -117,6 +118,11 @@ SCRATCH_URI = "LOAD_SCRATCH_URI"
 # beside its files. Never below the fixed 8 GiB it was; a smaller disk stops at
 # the floor first. mb sizing show names the rule and the setting.
 SCRATCH_PREFIX = "mb_load_"
+# The feeds job's folders beside them (jobs/feeds.py). It reads its apps while a
+# load runs, so a load never clears these away.
+FEEDS_PREFIX = "mb_feeds_"
+# Where each feed goes on from, which outlives the run.
+FEED_STATE_FOLDER = "mb_feed_state"
 # The worker's folders in the scratch tree, all group 1000, setgid. A child
 # enters the root and adds nothing; in a load's folder, sticky, it adds entries
 # and renames none of the worker's; in a package's folder it works freely.
@@ -203,8 +209,7 @@ def load_packages(
     scratch = scratch_root()
     floor = byte_setting(BUILD_DISK_FLOOR, DEFAULT_BUILD_DISK_FLOOR_BYTES)
     # A set ceiling is read, and refused if malformed, before anything loads.
-    setting = byte_setting(SCRATCH_CEILING, -1)
-    pinned = setting if setting >= 0 else None
+    pinned = pinned_ceiling()
     if scratch is not None:
         # The load holds the build lock, so no other load is using these.
         remove_stale_scratch(scratch)
@@ -213,6 +218,8 @@ def load_packages(
         packages = (
             [] if records_only is not None else find_packages(root / PIPELINES_FOLDER)
         )
+        # A load of named sources touches those alone, so it makes no table for a feed.
+        feeds = records_only is None and sources is None and bool(apps_with_feeds(root))
         validate_pipeline_packages(packages)
         if "records" in packages:
             raise PipelineError("pipelines.reserved_name: rename pipelines/records")
@@ -234,7 +241,8 @@ def load_packages(
             }
         if definitions:
             packages.append("records")
-        context.warehouse.prepare_load([f"raw_{package}" for package in packages])
+        fed = [app.name for app in apps_with_feeds(root)] if feeds else []
+        context.warehouse.prepare_load([f"raw_{name}" for name in (*packages, *fed)])
         for package in packages:
             result = work / f"{package}.json"
             source_path = f"pipelines/{package}/__init__.py"
@@ -368,6 +376,74 @@ def load_packages(
                     rows=report.rows,
                     detail=detail,
                 )
+        if feeds:
+            ensure_feed_tables(context, work, work_fd, floor, pinned)
+
+
+def ensure_feed_tables(
+    context: JobContext, work: Path, work_fd: int, floor: int, pinned: int | None
+) -> None:
+    """A table for every declared feed, empty until the feeds job loads it, so a
+    model on a feed builds before the app has answered once. Asks no app anything."""
+    context.warehouse.refuse_unsafe_build_file()
+    run_load_child(
+        context,
+        FEED_TABLES_STEP,
+        (work, work_fd),
+        ["--feed-tables"],
+        floor=floor,
+        ceiling=scratch_ceiling(work_fd, floor, pinned),
+    )
+
+
+def run_load_child(
+    context: JobContext,
+    name: str,
+    folder: tuple[Path, int],
+    arguments: Sequence[str],
+    *,
+    floor: int,
+    ceiling: int,
+) -> Path:
+    """This module's child for an app's feeds, in a folder of its own that goes with
+    it; the file it wrote its result to."""
+    work, work_fd = folder
+    result = work / f"{name}.json"
+    refuse_moved(work, work_fd)
+    child_work = work / name
+    child_fd = shared_folder(work_fd, name)
+    try:
+        os.close(shared_folder(child_fd, "tmp"))
+        context.run_watched_step(
+            name,
+            "dlt_pipeline",
+            [
+                sys.executable,
+                "-m",
+                MODULE,
+                "--child",
+                name,
+                "--project-root",
+                str(context.project.root),
+                "--result",
+                str(result),
+                *arguments,
+            ],
+            env={
+                "DLT_DATA_DIR": str(child_work / "dlt"),
+                "RUNTIME__DLTHUB_TELEMETRY": "false",
+                "TMPDIR": str(child_work / "tmp"),
+            },
+            timeout_seconds=FEED_LOAD_SECONDS,
+            watch=ScratchWatch(work_fd, child_fd, floor, ceiling),
+        )
+    finally:
+        os.close(child_fd)
+        with contextlib.suppress(DescendantsSurvived):
+            refuse_after_failure()
+            remove_scratch(work, work_fd, [name])
+    refuse_moved(work, work_fd)
+    return result
 
 
 def named_packages(sources: object, packages: list[str]) -> list[str]:
@@ -433,6 +509,10 @@ def read_record_versions(
     )
 
 
+# The load step that makes the feeds' tables. No pipeline or app is named so.
+FEED_TABLES_STEP = "feed_tables"
+# How long rows already read may take to load, while no build can start.
+FEED_LOAD_SECONDS = 1800
 VERSIONS_DETAIL = "record_versions"
 RECORDS_READ_STEP = "records_read"
 # The versions this run's records load read, now served: no records_refresh is
@@ -509,6 +589,9 @@ select latest.run_id::text, latest.complete, array(
       -- its build did after. A step is recorded once its child ends, so a run
       -- killed during the load has none, and counts as a load that stopped:
       -- no step is null, never 'passed', and the row stays in.
+      -- A feeds run leaves whole tables whatever becomes of it: each one is
+      -- replaced or merged in one transaction, from rows checked before.
+      and r.job <> 'feeds'
       and not (r.job = 'records_refresh' and (
         select p.status from run_step p where p.run_id = r.id
           and p.kind = 'dlt_pipeline' and p.name = 'records'
@@ -600,7 +683,8 @@ def refuse_another_folder(descriptor: int) -> None:
     open it, so a private folder or one holding other things is refused."""
     private = not stat.S_IMODE(os.fstat(descriptor).st_mode) & 0o077
     names = os.listdir(descriptor)
-    if private or any(not name.startswith(SCRATCH_PREFIX) for name in names):
+    known = (SCRATCH_PREFIX, FEEDS_PREFIX, FEED_STATE_FOLDER)
+    if private or any(not name.startswith(known) for name in names):
         raise PipelineError(
             f"{SCRATCH_URI} names a folder that is not a load's scratch root; "
             "point it at a folder of its own, after checking what is in this one"
@@ -635,7 +719,9 @@ def shared_folder(parent: int, name: str) -> int:
 
 
 @contextlib.contextmanager
-def load_folder(root: Path | None) -> Iterator[tuple[Path, int]]:
+def load_folder(
+    root: Path | None, prefix: str = SCRATCH_PREFIX
+) -> Iterator[tuple[Path, int]]:
     """This load's own folder and a descriptor of it. The worker makes,
     measures and removes through descriptors, so a child that moves a folder
     above cannot turn those onto another one."""
@@ -647,7 +733,7 @@ def load_folder(root: Path | None) -> Iterator[tuple[Path, int]]:
         else:
             parent = root
             parent_fd = stack.enter_context(scratch_directory(root))
-        name = f"{SCRATCH_PREFIX}{token_hex(8)}"
+        name = f"{prefix}{token_hex(8)}"
         os.mkdir(name, 0o700, dir_fd=parent_fd)
         # A removal that fails, as under a source that still writes, is raised.
         stack.callback(shutil.rmtree, name, dir_fd=parent_fd)
@@ -670,6 +756,12 @@ def refuse_moved(path: Path, descriptor: int) -> None:
     )
 
 
+def pinned_ceiling() -> int | None:
+    """The operator's ceiling; None when it follows the disk."""
+    setting = byte_setting(SCRATCH_CEILING, -1)
+    return setting if setting >= 0 else None
+
+
 def scratch_ceiling(work: int, floor: int, pinned: int | None) -> int:
     """The most one package's files may take: the operator's setting, or half
     the free disk above the floor under the load's folder (SCRATCH_CEILING_RULE).
@@ -686,13 +778,13 @@ def byte_setting(name: str, default: int) -> int:
         raise PipelineError(str(error)) from error
 
 
-def remove_stale_scratch(root: Path) -> None:
+def remove_stale_scratch(root: Path, prefix: str = SCRATCH_PREFIX) -> None:
     """Removes what an earlier load left when it was killed mid-run."""
     with scratch_directory(root) as descriptor:
         stale = [
             name
             for name in os.listdir(descriptor)
-            if name.startswith(SCRATCH_PREFIX)
+            if name.startswith(prefix)
             and stat.S_ISDIR(
                 os.stat(name, dir_fd=descriptor, follow_symlinks=False).st_mode
             )
@@ -1069,7 +1161,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--result", required=True, type=Path)
     parser.add_argument("--records-input", type=Path)
     parser.add_argument("--records-type", action="append", default=[])
+    parser.add_argument("--feeds-input", type=Path)
+    parser.add_argument("--feed-tables", action="store_true")
     arguments = parser.parse_args(argv)
+    if arguments.feeds_input is not None or arguments.feed_tables:
+        from metrics_book_runner import feed_load
+
+        raise SystemExit(
+            feed_load.child(
+                arguments.project_root, arguments.result, arguments.feeds_input
+            )
+        )
     try:
         load_in_child(
             arguments.child,

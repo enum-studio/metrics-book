@@ -50,9 +50,12 @@ ASKED_ONLY_LINES = [
 ]
 # Projects also guard the Python module invocation. The wrapped mb secrets remove
 # glob is in the core's own list, so every copy carries it through the core.
+# `mb actions test` is asked about in a project only: it runs the project's handler.
 WIDE_GLOBS = [
     "Bash(python* -m metrics_book *secrets *)",
     "Bash(uv run python* -m metrics_book *secrets *)",
+    "Bash(*mb *actions test*)",
+    "Bash(*metrics_book *actions test*)",
 ]
 WRAPPED_LINES = [
     "/usr/bin/env X=1 mb secrets {v} X",
@@ -201,6 +204,22 @@ def test_every_project_copy_of_the_ask_rules_is_the_cores_plus_the_wide_globs(
     )
 
     assert copies == [core + WIDE_GLOBS, core + WIDE_GLOBS]
+
+
+@pytest.mark.parametrize("path", CLAUDE[1:])
+def test_a_project_asks_before_a_handler_test_runs(repo_root: Path, path: str) -> None:
+    ask = json.loads((repo_root / path).read_text())["permissions"]["ask"]
+    for line in (
+        "mb actions test",
+        "mb actions test add_task",
+        "uv run mb --json actions test add_task",
+        ".venv/bin/mb actions test add_task",
+        "uv run --project . mb actions test add_task",
+        "python3 -m metrics_book actions test add_task",
+    ):
+        assert [rule for rule in ask if claude_matches(rule, line)], line
+    typed = 'mb actions run add_note --field text="latest"'
+    assert not [rule for rule in ask if claude_matches(rule, typed)]
 
 
 def pinned(repo_root: Path) -> str:

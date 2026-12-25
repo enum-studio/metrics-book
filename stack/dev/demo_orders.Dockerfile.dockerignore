@@ -1,0 +1,14 @@
+# The context is the repository root; the image needs only the workspace
+# manifests, the starter's sources and the package it uses.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!packages/app
+!examples/app-starter/package.json
+!examples/app-starter/src
+**/node_modules
+**/dist
+**/*.test.ts
+**/.env*

@@ -1,0 +1,336 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Who may run an action, and what it does with made-up answers, checked by mb check.",
+  "$defs": {
+    "responses": {
+      "description": "What the services answer, in the order the handler calls them.",
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 599,
+            "default": 200
+          },
+          "json": {},
+          "text": {
+            "type": "string"
+          },
+          "no_answer": {
+            "description": "The call was made, and its answer is lost.",
+            "const": true
+          }
+        },
+        "required": ["operation"],
+        "not": {
+          "anyOf": [
+            {
+              "required": ["json", "text"]
+            },
+            {
+              "required": ["no_answer", "json"]
+            },
+            {
+              "required": ["no_answer", "text"]
+            },
+            {
+              "required": ["no_answer", "status"]
+            }
+          ]
+        },
+        "errorMessage": "a response has json, text or no_answer, and only one of them"
+      }
+    },
+    "wakes": {
+      "description": "One entry for each time the handler has ended a run with action.again: what comes back to the next run, or what ended the send before it.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "responses": {
+            "$ref": "#/$defs/responses"
+          },
+          "late_seconds": {
+            "description": "It is woken so much later than it asked for, as after a stack that was down.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "meanwhile": {
+            "description": "What happened while it waited. It ends the send at this wake, and the handler does not run again.",
+            "enum": ["access_lost", "paused", "action_changed"]
+          }
+        },
+        "oneOf": [
+          {
+            "required": ["responses"]
+          },
+          {
+            "required": ["meanwhile"]
+          }
+        ],
+        "errorMessage": "a wake has responses, [] where the handler calls nothing, or meanwhile, which ends the send",
+        "suggestion": "responses: []"
+      }
+    },
+    "expect": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "description": "How the press ends. unknown: a call that writes got no answer.",
+          "enum": ["done", "refused", "failed", "unknown"]
+        },
+        "by": {
+          "description": "Which rule refuses it.",
+          "enum": ["role", "field", "within", "missing_value", "policy"]
+        },
+        "rule": {
+          "description": "The name of the policy's rule that refuses it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "requests": {
+          "description": "The calls the action makes, in order. One that writes is always listed.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "operation": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "object"
+              },
+              "query": {
+                "type": "object"
+              },
+              "json": {},
+              "form": {
+                "type": "object"
+              }
+            },
+            "required": ["operation"]
+          }
+        },
+        "steps": {
+          "description": "Every step the handler names, in its order. One named in a loop is listed each time.",
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "waits": {
+          "description": "The seconds of every action.again, in order.",
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "type": "integer"
+          }
+        },
+        "result": {
+          "type": "object"
+        },
+        "fail": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "anyOf": [
+        {
+          "required": ["outcome"]
+        },
+        {
+          "required": ["result"]
+        },
+        {
+          "required": ["fail"]
+        }
+      ],
+      "not": {
+        "required": ["result", "fail"]
+      },
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "refused"
+          }
+        },
+        "required": ["outcome"]
+      },
+      "then": {
+        "required": ["by"],
+        "propertyNames": {
+          "enum": ["outcome", "by", "rule"]
+        },
+        "errorMessage": "a refused test says by which rule, and nothing leaves, so it has no requests, result or fail",
+        "suggestion": "{outcome: refused, by: policy}"
+      },
+      "else": {
+        "propertyNames": {
+          "enum": ["outcome", "requests", "steps", "waits", "result", "fail"]
+        },
+        "errorMessage": "by and rule belong to a test with outcome: refused",
+        "suggestion": "{outcome: refused, by: policy}"
+      },
+      "errorMessage": "expect says how the action ends: outcome, result, {} for one without values, or fail with the message",
+      "suggestion": "result: {}"
+    }
+  },
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 50,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "who": {
+        "description": "Who presses, by a name in tests/people.yml. Without it the test proves only the request.",
+        "type": "string",
+        "minLength": 1
+      },
+      "via": {
+        "description": "The door they come through.",
+        "enum": ["browser", "mb", "app"],
+        "default": "browser"
+      },
+      "entity_key": {
+        "description": "The row's key. Left out for an action that starts from no row.",
+        "type": "string",
+        "minLength": 1
+      },
+      "row": {
+        "description": "The row they start from: its key, and its columns as this person sees them, each by its name without the model. Those under from_row are what the handler is given; null is an empty one.",
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": ["string", "number"]
+          }
+        },
+        "additionalProperties": {
+          "type": ["string", "number", "boolean", "null"]
+        }
+      },
+      "missing": {
+        "description": "Each column or field the policy reads that has no value here.",
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "so_far": {
+        "description": "What each running total holds before this press.",
+        "type": "object",
+        "additionalProperties": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "metric": {
+        "description": "The metric a budget or an annotation is on.",
+        "type": "string",
+        "minLength": 1
+      },
+      "fields": {
+        "type": "object",
+        "additionalProperties": {
+          "type": ["string", "number", "boolean", "array"],
+          "items": { "type": "string" }
+        }
+      },
+      "person": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "responses": {
+        "$ref": "#/$defs/responses"
+      },
+      "wakes": {
+        "$ref": "#/$defs/wakes"
+      },
+      "continues": {
+        "description": "One entry for each time the person presses Continue, after a run that ended with action.fail(..., resume=True): what comes back to the run that goes on, and how it ends. The values typed are those of the first.",
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 5,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "row": {
+              "description": "The columns of the row that hold something else by then.",
+              "type": "object",
+              "minProperties": 1,
+              "not": {
+                "required": ["key"]
+              },
+              "additionalProperties": {
+                "type": ["string", "number", "boolean", "null"]
+              },
+              "errorMessage": "a Continue is about the same row, so row has the columns that changed and no key"
+            },
+            "responses": {
+              "$ref": "#/$defs/responses"
+            },
+            "wakes": {
+              "$ref": "#/$defs/wakes"
+            },
+            "expect": {
+              "$ref": "#/$defs/expect"
+            }
+          },
+          "required": ["responses", "expect"]
+        }
+      },
+      "expect": {
+        "$ref": "#/$defs/expect"
+      }
+    },
+    "required": ["name", "expect"],
+    "dependentRequired": {
+      "via": ["who"],
+      "missing": ["who"],
+      "so_far": ["who"],
+      "metric": ["who"]
+    }
+  }
+}

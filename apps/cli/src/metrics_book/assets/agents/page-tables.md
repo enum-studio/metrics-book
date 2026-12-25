@@ -3,53 +3,41 @@
 mb writes this file and `mb upgrade` rewrites it, so never edit it by hand.
 Read it before you add or change a table, a row split, a row's click filter or an opened row.
 
-A `table` reads its rows from one main dataset. Set `dataset: sales` when
-several datasets hold them. `label: orders.order_number` shows a display dimension
-of the rows' model in the first column while the stable key still links the
-row. Rows link to an entity page when their dimension is named like its parameter.
-When the key has another name, declare it in `semantic/metric_values.yml`:
-`entity_keys: {fct_late_orders.customer_id: customer}` lets a table by
-`fct_late_orders.customer_id`, or a map with those points, take `link:
-customers/[customer]`. Never rename a column for a link, and never give two
-dimensions the parameter's name. The dimension shows its dbt column as it is
-stored (`entity_keys.worked_out`), the column has a dbt `relationships` test to
-the page's column with severity error and no `where`, `limit` or `error_if`
-(`entity_keys.untested`), and it carries no policy tag
-(`policy_tags.entity_key_tagged`). It gives nobody access: the page decides who
-may open it. A row that names something it is not itself, such as a contract and its
-customer, opens that from a column: `{dimension: dim_customers.customer_name, link:
-customers/[customer], key: dim_customers.customer}`. The column shows the name and
-opens the page by `key`; leave `key` out when the column is the key. The key follows
-the same rules as a row's, a row's own `link` can stand beside it, a masked or
-missing key opens nothing, and a drawn table (`draw`) takes none
-(`pages.link_draw`).
-A dimension column is headed with the `label:` its model field has in the
-semantic model (a column's own `label:` on the page comes first), else with the
-field's name in words; the same words head it in `get_page`. The CSV keeps
-names. `sort: net_sales` with `direction: asc` or `desc` sets the order the
-table opens in; leave `direction` out and a metric sorts highest first, a
-dimension A to Z. A text or date metric, such as a status or latest order date,
-shows as text. A table or pivot column that reaches 10,000 shows its amounts
-and counts short, `9.03M`, with the full one on hover, in View large and in every
-file: never add a metric in thousands or millions for it. A rate, a duration, an
-average and a metric without `unit:` and `rollup:` tags stand in full. Each table keeps its own search, sort and page in the address,
-so two tables with the same rows never share them. Metric columns may come
-from several datasets: the main one (`dataset`, else the first in column order
-that answers a metric and holds the rows, label, dimension columns and segments)
-decides the rows, and each other dataset is one more query joined on the row
-key, with an empty cell where nothing matches. `totals: true` adds a Total row:
-each metric over every row the page's filters select, by its own query, one
-per dataset, never a sum of the rows. `totals: rows` adds a Total of the rows
-the table shows instead, headed `Total of N rows`: each dataset's query is
-narrowed to those rows' keys, so a rate over the rows stays right. It covers at
-most 1,000 rows; past that, or when the row key is masked, empty or a date, the
-table says why it has no total. A `percent_of_total` metric reads 100% there. Search changes neither. `mb check` refuses a dataset that lacks
-the rows, a filter the page shows or the entity parameter
-(`pages.table_dataset`, naming the metric, dataset and field), `totals` with
-`segments` (`pages.table_totals`), a label outside the rows' model
-(`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
-A reader who may not open one of the other datasets gets the table without its
-columns and without a word about them, so one table serves both.
+A `table` reads its rows from one main dataset. Set `dataset: sales` when several datasets hold them.
+`label: orders.order_number` shows a display dimension of the rows' model in the first column while the
+stable key still links the row. Rows link to an entity page when their dimension is named like its
+parameter. When the key has another name, declare it in `semantic/metric_values.yml`: `entity_keys:
+{fct_late_orders.customer_id: customer}` lets a table by `fct_late_orders.customer_id`, or a map with those
+points, take `link: customers/[customer]`. Never rename a column for a link, and never give two dimensions
+the parameter's name. The dimension shows its dbt column as it is stored (`entity_keys.worked_out`), the
+column has a dbt `relationships` test to the page's column with severity error and no `where`, `limit` or
+`error_if` (`entity_keys.untested`), and it carries no policy tag (`policy_tags.entity_key_tagged`). It
+gives nobody access: the page decides who may open it. A row that names something it is not itself, such as
+a contract and its customer, opens that from a column: `{dimension: dim_customers.customer_name, link:
+customers/[customer], key: dim_customers.customer}`. The column shows the name and opens the page by `key`;
+leave `key` out when the column is the key. The key follows the same rules as a row's, a row's own `link`
+can stand beside it, a masked or missing key opens nothing, and a drawn table (`draw`) takes none
+(`pages.link_draw`). A dimension column is headed with the `label:` its model field has in the semantic
+model (a column's own `label:` on the page comes first), else with the field's name in words; the same words
+head it in `get_page`. The CSV keeps names. `sort: net_sales` with `direction: asc` or `desc` sets the order
+the table opens in; leave `direction` out and a metric sorts highest first, a dimension A to Z. A text or
+date metric, such as a status or latest order date, shows as text. A table or pivot column that reaches
+10,000 shows its amounts and counts short, `9.03M`, with the full one on hover, in View large and in every
+file: never add a metric in thousands or millions for it. A rate, a duration, an average and a metric
+without `unit:` and `rollup:` tags stand in full. Each table keeps its own search, sort and page in the
+address, so two tables with the same rows never share them. Metric columns may come from several datasets:
+the main one (`dataset`, else the first in column order that answers a metric and holds the rows, label,
+dimension columns and segments) decides the rows, and each other dataset is one more query joined on the row
+key, with an empty cell where nothing matches. `totals: true` adds a Total row: each metric over every row
+the page's filters select, by its own query, one per dataset, never a sum of the rows. `totals: rows` adds a
+Total of the rows the table shows instead, headed `Total of N rows`: each dataset's query is narrowed to
+those rows' keys, so a rate over the rows stays right. It covers at most 1,000 rows; past that, or when the
+row key is masked, empty or a date, the table says why it has no total. A `percent_of_total` metric reads
+100% there. Search changes neither. `mb check` refuses a dataset that lacks the rows, a filter the page
+shows or the entity parameter (`pages.table_dataset`, naming the metric, dataset and field), `totals` with
+`segments` (`pages.table_totals`), a label outside the rows' model (`pages.unknown_dimension`) and a sort
+naming no column (`pages.table_sort`). A reader who may not open one of the other datasets gets the table
+without its columns and without a word about them, so one table serves both.
 
 A column of a table with `draw` may say what it is to the script with `role`:
 `metric` (the row's governed metric name), `own`, `low` and `high` (the range
@@ -116,28 +104,51 @@ the rows behind its numbers still open. A drawn table (`draw`) does not offer it
 yet. One that listens and has `link` opens a row's page with `mb.open(key)`
 (`Anfra.block.open(key)` in the SDK) on the reader's own press.
 
-`breakdown: orders.city` lets a reader open a row and see its values of a finer
-dimension under it, with the same columns. In a list of `rows` it goes in the
-entry it belongs to. The row keeps its own number, and each part is the metric
-narrowed to the row and that value. The parts are read when a reader opens
-the first row, outside the page's limit of 40. An open row shows 50 parts and how
-many more there are. An export and `get_page` show the rows the reader has open
-and say how many are closed. Open one by its key with
-`--filter table.0.1.open=Footwear`, where 0.1 is the second block of the first
-section, or every row with `table.0.1.openall=1`; `table.0.1.closed` then closes
-one again. A place with no such table gets `pages.open_not_offered`. A PDF or
-PowerPoint with too many filters or open rows gets `pages.filters_too_long`.
-`mb check` works out whether each row has one value of it, so the parts of a
-`rollup:sum` metric add up, or several through one many-to-one join, so parts
-overlap. The table says where parts overlap, where they do not add up, and which
-metric it cannot check because it has no `rollup:` tag. `mb check` groups each
-metric by the row and the part at once, with the column's own `where`. It refuses
-one whose parts it cannot prove (`pages.table_breakdown_dataset`), more than one
-such join (`pages.table_breakdown_fan_out`), the rows' own dimension
-(`pages.table_breakdown_same`), a column limited by the part's own field
-(`pages.where_is_breakdown`), and `segments`, `actions`, a dimension column,
-a metric of another dataset than the table's, or no metric column
-(`pages.table_breakdown_unsupported`).
+`open: {app: purchasing, name: supplier}` on a table makes a row's name a link
+into an app: the entry under `opens` in `apps/purchasing.yml`, with the row's key
+in its path. The entry's `entity` must be what `rows` are
+(`apps.open_entity`) and its path holds `{key}` (`apps.open_key`). It does not go
+beside `link`, `filter`, `draw` or a list of `rows` (`apps.open_conflict`). A
+reader without the entry's permission gets plain text, and so does a masked or
+empty key, a paused app and a printed, PDF or preview view.
+
+`actions:` may list an action on an app's operation (`target: {app, operation}`) only
+where that operation has an `entity` in `apps/<app>.yml` and `rows` are that entity
+(`pages.app_action`). A list of `rows`, `draw`, a `custom` block and an HTML report
+never offer one. The row says why where its key is masked or the app is paused.
+An action on a connection with an `entity` needs a table whose key is the primary key
+of the entity's model, since a press sends the row's key: `rows` is one dimension of that
+model, and the primary key where a link by another name or a breakdown reads the table by
+`rows`, or `rows` is written without its model. A model with no primary key needs `rows`
+that are the `entity` (`pages.app_action`). A masked key draws no button. A record action
+with an `entity` is held to the same key by a warning (`pages.record_key`).
+
+`fill: {approve_order: {comment: owner}}` starts an action's fields from the pressed
+row: by action, then field, a column as `columns` names it, never matched by name. It is
+for an action on an app's operation or with a handler, one a row offers. The person may
+change each, the panel then says `100 to 120` under the field, and the api takes what is
+posted. A masked or empty value leaves the field empty. Only a plain metric or dimension
+column fills, never a bool field, and a number field takes a numeric one
+(`pages.app_action`). A tagged column needs every tag under the operation's `unmask` in
+the app's file, and a handler's action takes none, or `mb check` refuses it: list that
+column under the action's `from_row`. A filled value is kept with the send and in backups.
+
+`breakdown: orders.city` lets a reader open a row and see its values of a finer dimension under it, with the
+same columns. In a list of `rows` it goes in the entry it belongs to. The row keeps its own number, and each
+part is the metric narrowed to the row and that value. The parts are read when a reader opens the first row,
+outside the page's limit of 40. An open row shows 50 parts and how many more there are. An export and
+`get_page` show the rows the reader has open and say how many are closed. Open one by its key with `--filter
+table.0.1.open=Footwear`, where 0.1 is the second block of the first section, or every row with
+`table.0.1.openall=1`; `table.0.1.closed` then closes one again. A place with no such table gets
+`pages.open_not_offered`. A PDF or PowerPoint with too many filters or open rows gets
+`pages.filters_too_long`. `mb check` works out whether each row has one value of it, so the parts of a
+`rollup:sum` metric add up, or several through one many-to-one join, so parts overlap. The table says where
+parts overlap, where they do not add up, and which metric it cannot check because it has no `rollup:` tag.
+`mb check` groups each metric by the row and the part at once, with the column's own `where`. It refuses one
+whose parts it cannot prove (`pages.table_breakdown_dataset`), more than one such join
+(`pages.table_breakdown_fan_out`), the rows' own dimension (`pages.table_breakdown_same`), a column limited
+by the part's own field (`pages.where_is_breakdown`), and `segments`, `actions`, a dimension column, a
+metric of another dataset than the table's, or no metric column (`pages.table_breakdown_unsupported`).
 
 A table with several `rows`, or with a `change`, shows each group the number its
 metric has when the answer is narrowed to that group. `mb check` proves that
@@ -168,16 +179,13 @@ the proof and the `suggestion` a form that passes. It reads these forms:
   columns, literals, comparisons, arithmetic, `coalesce` and
   `case when then else end`. Work anything else out in the dbt model.
 
-The rows follow the page's period through the first metric of the main dataset.
-Without one that has a date in `semantic/metric_values.yml`, the table lists rows
-of every date and `mb check` warns with `pages.table_period`, naming a metric to
-add. Write `period: false` on a table meant to list every date, such as a list of
-how things stand now. The whole table is then read without a period, also where
-its metrics have a date: rows, columns of other datasets, totals and opened rows,
-on the screen, in `get_page` and in every export. Without it, a page that lists no
-period still narrows a table with dated metrics to the shell's default period.
-`change` compares two periods, so `mb check` refuses it there
+The rows follow the page's period through the first metric of the main dataset. Without one that has a date
+in `semantic/metric_values.yml`, the table lists rows of every date and `mb check` warns with
+`pages.table_period`, naming a metric to add. Write `period: false` on a table meant to list every date,
+such as a list of how things stand now. The whole table is then read without a period, also where its
+metrics have a date: rows, columns of other datasets, totals and opened rows, on the screen, in `get_page`
+and in every export. Without it, a page that lists no period still narrows a table with dated metrics to the
+shell's default period. `change` compares two periods, so `mb check` refuses it there
 (`pages.table_change`). Such a table says `All dates`, unless a script that does not listen draws it. One
-whose rows ignore the period a page lists says so too, or `Rows from all dates`
-when a column of another dataset still follows it. A page where nothing follows
-the period offers no period or comparison filter.
+whose rows ignore the period a page lists says so too, or `Rows from all dates` when a column of another
+dataset still follows it. A page where nothing follows the period offers no period or comparison filter.

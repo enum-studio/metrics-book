@@ -41,6 +41,9 @@ from metrics_book_runner.report import monitoring_headers, reviewed_job, send
 
 # Core jobs the worker schedules hourly; a project schedule cannot replace them.
 HOURLY_JOBS = ("expire_query_results", "usage")
+# As HOURLY_JOBS, in a project whose apps declare a feed (feed_read.py).
+FEEDS_JOB = "feeds"
+FEEDS_CRON = "0 * * * *"
 
 
 def scheduled_names(schedules: Sequence[Schedule]) -> list[tuple[str, Schedule]]:
@@ -301,7 +304,11 @@ def report_schedules(
         )
 
 
-def render_crontab(schedules: Sequence[Schedule]) -> str:
+def hourly_jobs(*, feeds: bool) -> tuple[str, ...]:
+    return (*HOURLY_JOBS, FEEDS_JOB) if feeds else HOURLY_JOBS
+
+
+def render_crontab(schedules: Sequence[Schedule], *, feeds: bool = False) -> str:
     """Each entry asks for a run, which a worker then takes.
 
     A line only inserts a job_request, so a run that overlaps the next one's
@@ -328,10 +335,10 @@ def render_crontab(schedules: Sequence[Schedule]) -> str:
     lines += [
         f"{schedule.cron} mbr request {name} --trigger schedule --by schedule"
         for name, schedule in scheduled_names(schedules)
-        if schedule.job not in HOURLY_JOBS
+        if schedule.job not in hourly_jobs(feeds=feeds)
     ]
     lines += [
-        f"0 * * * * mbr request {job} --trigger schedule --by schedule"
-        for job in HOURLY_JOBS
+        f"{FEEDS_CRON} mbr request {job} --trigger schedule --by schedule"
+        for job in hourly_jobs(feeds=feeds)
     ]
     return "\n".join(lines) + "\n"

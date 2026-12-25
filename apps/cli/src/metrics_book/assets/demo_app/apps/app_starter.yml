@@ -1,0 +1,33 @@
+# The Orders app of the public demo: examples/app-starter with a pretend supplier.
+# Anonymous access is on there, and `guests: true` lets a visitor without a sign-in
+# hold a permission. Each has an id of their own for a day, so nobody sees what
+# another visitor made. mb help apps explains every key.
+label: Orders
+description: Order from the shop's suppliers. Nothing real is ordered.
+owner: owner@example.com
+contract: trial-1
+# The deployment says where the app runs, with APP_ORIGINS.
+origin: https://app-starter.example.com
+
+permissions:
+  see_orders:
+    label: See orders
+    roles: [viewer]
+    guests: true
+  edit_orders:
+    label: Make orders
+    roles: [admin]
+    writes: true
+    guests: true
+
+# What a guest may send, and nothing beside it: receiving is not among them.
+operations:
+  send_order:
+    path: /metrics-book/operations/send_order
+    object: purchase_order
+    permission: edit_orders
+actions: [app_starter_send_order]
+
+screens:
+  orders:
+    { label: Orders, path: /orders, icon: package, permission: see_orders }

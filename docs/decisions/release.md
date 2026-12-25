@@ -30,6 +30,10 @@ The check set also runs as the first job of `release.yml`, but after the tag, wh
 
 Stops being right when `main` gets the whole check set before every merge.
 
+## The names app.css promises
+
+**`check-tag` refuses a release that drops a name `packages/kit/promise.yml` had at the last tag, unless the version is a breaking one.** The test on a branch holds the stylesheet to the file, but a change can edit both. An app of an organisation's own cannot be read, so the last release is what to compare with. A release without the file promised nothing. `mb check` asks no git history for this. Stops being right when apps declare which names they use and `mb check` can read them.
+
 ## Build and scan as the release does, before the tag
 
 **The release workflow runs once by hand on the exact commit, right before the tag, and finishes green.** `gh workflow run release.yml --ref main -f ref=<full sha>` builds both images for amd64 and arm64, each on a machine of that kind, and scans all four with the newest vulnerability list. A run by hand publishes nothing. It took 9 minutes on 23 December 2026 and uses no test server.
@@ -108,33 +112,37 @@ Stops being right when the release builds and deploys the site itself.
 
 ## Publishing to PyPI
 
+**What decides what is trusted travels as a job output of the job that made it.** Any job of a run can replace another job's artifact, also one that runs third-party code, such as the docs build; only a job sets its own outputs. So `images` names each digest it pushed as an output per image and platform, and `manifests` signs those, after comparing them with the digest artifacts. `wheel` gives the sha256 of the wheel and the sdist as built, and `pypi` and `github-release` compare the downloaded files with them before they publish. A mismatch stops the release. Stops being right when artifacts can no longer be replaced by another job of the run.
+
 **Publish through `pypa/gh-action-pypi-publish` in the GitHub environment `pypi`, after the images and docs.** Images and docs must succeed first, because a PyPI version number cannot be reused. Only npm comes later (Publishing to npm).
 
 Stops being right when the images move to a second registry.
 
 ## Publishing to npm
 
-**Publish `@metrics-book/client` and `@enum-studio/tokens` to npm at each release, at the release's version, by npm trusted publishing from the GitHub environment `npm`, after PyPI.** Martin decided it on 10 December 2026 (headless spec, D10). No npm token is stored anywhere: npm exchanges the job's OIDC token for a short publish credential when the token names this repository, `release.yml` and the `npm` environment. npm does not check the ref, so anyone with write access could push a branch with an edited `release.yml` and run it in that environment; the trusted publisher alone does not stop that. The tokens keep the `enum-studio` scope because another Enum Studio product shares them.
+**Publish `@metrics-book/app`, `@metrics-book/client` and `@enum-studio/tokens` to npm at each release, at the release's version, by npm trusted publishing from the GitHub environment `npm`, after PyPI.** Martin decided it on 10 December 2026 (headless spec, D10). No npm token is stored anywhere: npm exchanges the job's OIDC token for a short publish credential when the token names this repository, `release.yml` and the `npm` environment. npm does not check the ref, so anyone with write access could push a branch with an edited `release.yml` and run it in that environment; the trusted publisher alone does not stop that. The tokens keep the `enum-studio` scope because another Enum Studio product shares them.
 
-Two jobs do it, the way `wheel` and `pypi` split. `npm-packages` holds no credential (`contents: read`): it checks the client's types against `openapi.json`, runs the client's tests, which pack the tarball and import it outside the workspace, packs both packages with `pnpm pack` and proves each tarball with `npm publish --dry-run`. It runs on a manual run too, so the whole path short of the upload runs before any tag. `npm` runs on a tag push only, and only while the repository variable `NPM_PUBLISH` is `true`, with `contents: read` and `id-token: write`, and publishes those same tarballs with `npm publish --provenance --access public`. `pnpm pack` writes the published manifest: it swaps the client's `exports` for `publishConfig.exports`, which point at `dist/`, so the web app imports the client's source from the workspace with no build step and npm gets compiled JavaScript and declarations. The job refuses an npm older than 11.5.1, the first with trusted publishing; Node 24's bundled npm is newer, so nothing is installed.
+Two jobs do it, the way `wheel` and `pypi` split. `npm-packages` holds no credential (`contents: read`): it checks the client's types against `openapi.json`, runs the tests of the client and the app package, which pack the tarball and import it outside the workspace, packs every package with `pnpm pack` and proves each tarball with `npm publish --dry-run`. It runs on a manual run too, so the whole path short of the upload runs before any tag. `npm` runs on a tag push only, and only while the repository variable `NPM_PUBLISH` is `true`, with `contents: read` and `id-token: write`, and publishes those same tarballs with `npm publish --provenance --access public`. `pnpm pack` writes the published manifest: it swaps the `exports` of the client and the app package for `publishConfig.exports`, which point at `dist/`, so the web app and the starter import their source from the workspace with no build step and npm gets compiled JavaScript and declarations. The job refuses an npm older than 11.5.1, the first with trusted publishing; Node 24's bundled npm is newer, so nothing is installed.
 
 **After PyPI, not before.** An npm version can never be reused either, so npm waits for the images, their signed manifests and the docs, like PyPI. Between the two, the CLI is the release: `mb upgrade` and every deployment read PyPI and the images, while the npm packages serve custom frontends. A failure in the new, least proven step must not hold back the CLI. If `npm` fails, PyPI and the images are already out; rerunning the job publishes what is missing and skips a package whose published tarball has the same SHA-512, and refuses one that differs. `github-release` waits for `npm` and runs when it published or was skipped, never when it failed or was cancelled, so the release page appears once everything it names is published.
 
-**Off until the maintainer's setup is done.** A trusted publisher can be added only to a package that exists, and a new one lapses unless it publishes within 2 days, so the first releases come before npm is ready. While `NPM_PUBLISH` is not `true` the `npm` job is skipped: the images, PyPI, the docs and the GitHub release go out as before, and `npm-packages` still builds, tests, packs and dry-runs both packages on every release, so they stay proven.
+**Off until the maintainer's setup is done.** A trusted publisher can be added only to a package that exists, and a new one lapses unless it publishes within 2 days, so the first releases come before npm is ready. While `NPM_PUBLISH` is not `true` the `npm` job is skipped: the images, PyPI, the docs and the GitHub release go out as before, and `npm-packages` still builds, tests, packs and dry-runs every package on every release, so they stay proven.
 
-**The protection is the `npm` environment and npm's own package settings, set by a maintainer.** These are settings, not files, so no test here proves them. The maintainer sets npm up in this order, for each of `@metrics-book/client` (npm org `metrics-book`) and `@enum-studio/tokens` (npm org `enum-studio`):
+**`@metrics-book/app` has a switch of its own, `NPM_PUBLISH_APP`.** It joined on 23 December 2026, and nobody has published it yet. One switch for all three would stop the release of the other two, or fail the job on a package npm does not know. While `NPM_PUBLISH_APP` is not `true` the `npm` job checks the tarball's digest as it does the others', says that it leaves the package out and goes on, so no release fails or waits for it. The maintainer does steps 1 and 2 below for it, then sets the variable. Until its first publish, no text and no copied `package.json` asks npm for the name: `mb apps new --starter` writes the dependency as a tarball packed from this repository. With the first publish, `starter.py` writes the version again and the README of the starter loses that step.
 
-1. Publish the package once by hand from a maintainer's own npm login. A trusted publisher is a setting of an existing package, so it cannot be added before then.
+**The protection is the `npm` environment and npm's own package settings, set by a maintainer.** These are settings, not files, so no test here proves them. The maintainer sets npm up in this order, for each of `@metrics-book/app` and `@metrics-book/client` (npm org `metrics-book`) and `@enum-studio/tokens` (npm org `enum-studio`):
+
+1. Publish the package once by hand from a maintainer's own npm login, at a version that is released already: check out its tag, `pnpm --dir packages/<name> pack`, then `npm publish ./<tarball> --access public --provenance=false`, since provenance exists only in CI. A trusted publisher is a setting of an existing package, so it cannot be added before then.
 2. Within 2 days before the tag that first publishes through it, add the trusted publisher: GitHub Actions, owner `enum-studio`, repository `metrics-book`, workflow `release.yml`, environment `npm`, and allow direct `npm publish`. npm marks the environment optional; leave it blank and the `npm` environment's tag rule and reviewer protect nothing, so it is required here. Publishers created after 3 September 2026 allow only `npm stage publish` by default, and the job runs `npm publish`. A new trusted publisher expires unless it completes a successful publish within 2 days. If it lapses, delete it, create it again and publish through it within 2 days.
 3. Limit the GitHub environment `npm` to tags matching `v*.*.*`, as `pypi` is, so a branch run cannot get its OIDC token, and give it a required reviewer, so a tag run waits for a maintainer before it publishes.
-4. Set the repository variable `NPM_PUBLISH` to `true`. The next tag publishes both packages.
+4. Set the repository variable `NPM_PUBLISH` to `true`. The next tag publishes the packages. For `@metrics-book/app` it is `NPM_PUBLISH_APP`, which counts only while `NPM_PUBLISH` is on.
 5. After the first publish from CI, set each package's publishing access to "Require two-factor authentication and disallow tokens", so only the trusted publisher can publish it.
 
-The release job also checks that the downloaded tarballs are byte for byte the ones `npm-packages` packed, by the SHA-512 that job recorded, and publishes no package but these two.
+The release job also checks that the downloaded tarballs are byte for byte the ones `npm-packages` packed, by the SHA-512 that job recorded, and publishes no package but these three.
 
-Unproven until the first release with `NPM_PUBLISH` on: the maintainer's setup above, the trusted publisher on each package, provenance shown on npm for each version, and `npm publish --dry-run` on the runner. `release_dry_run.py` packs both packages locally and checks each tarball's files, version and manifest, which is what can be proved without npm.
+Unproven until the first release with `NPM_PUBLISH` on: the maintainer's setup above, the trusted publisher on each package, provenance shown on npm for each version, and `npm publish --dry-run` on the runner. `release_dry_run.py` packs every package locally and checks each tarball's files, version and manifest, which is what can be proved without npm.
 
-Stops being right when the client needs releases of its own between stack releases, or npm trusted publishing gains an approval of its own that replaces the environment.
+Stops being right when the client or the app package needs releases of its own between stack releases, or npm trusted publishing gains an approval of its own that replaces the environment.
 
 ## Native image builds
 
@@ -225,9 +233,15 @@ Stops being right when compose.yml itself declares every provider's wiring.
 
 ## Core image references
 
-**The wheel names core images by tag, and `mb build` does not verify signatures.** The guide documents `cosign verify` instead. Digest pins in the wheel need a two-step release, and verification needs cosign on every machine.
+**The released wheel carries the digests of the api and jobs images it was released with.** `metrics_book/assets/core_images.json` is `{"api": "...", "jobs": "..."}`, each value `ghcr.io/enum-studio/metrics-book-<name>:<version>@sha256:<digest>`. The digest is the one of the signed multi-arch index, so Docker still picks amd64 or arm64 from it. A warehouse variant of the jobs image (`metrics-book-jobs-<warehouse>`) is not built by the workflow and gets no digest. The file is not in git: a checkout, a manual run and the dry run build a wheel without it.
 
-Stops being right after 0.1.0 if a user asks for it or a supply-chain report calls for it. That is a follow-up issue, not Phase 10.
+The release has two steps for this. `manifests` signs each index, then hands its reference on as a job output and as the artifact `core-image-<name>`. On a tag, `wheel` waits for both and writes the file before `uv build`. A broken wheel build therefore shows only after the images are pushed, which is still before PyPI.
+
+**`pypi` publishes nothing before it has compared.** Rerunning `manifests` makes a new index, and nobody should have to remember to rebuild the wheel. A shell step before the publish action refuses unless the file in the wheel and in the sdist is, as text, exactly this run's two `core-image-<name>` artifacts, and each artifact equals the output of `manifests`. The output is there because any job of a run can replace an artifact, and only `manifests` can write its outputs. The step reads the packages with `unzip -p`, `tar` and `jq` and executes nothing from them. If it refuses, rerun `manifests` with the jobs that depend on it. The artifacts `core-image-<name>` and `dist` are uploaded with `overwrite: true`, so a rerun can replace them.
+
+**`mb build` does not verify signatures.** The guide documents `cosign verify` instead, because verification needs cosign on every machine.
+
+Stops being right when the workflow builds a warehouse variant of the jobs image, which then needs its own entry, or when a supply-chain report calls for verification in `mb build`.
 
 ## Existing Postgres volumes
 

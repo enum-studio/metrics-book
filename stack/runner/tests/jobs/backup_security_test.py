@@ -53,6 +53,15 @@ BACKUP_IN = frozenset(
     {
         "action_send",
         "action_send_grant",
+        # What counts against a limit. Restored without it, a limit starts from zero.
+        "action_total",
+        "app_work",
+        # Without it a restore starts what a person paused.
+        "paused",
+        # Without them a restore tells an app's owner again who may see what, and
+        # guards nothing until the api has read the policies.
+        "sensitive_role",
+        "sensitive_holder",
         "alert_check",
         "alert_follow_up",
         "notification",
@@ -147,6 +156,12 @@ BACKUP_IN = frozenset(
 BACKUP_OUT = frozenset(
     {
         "access_impersonation",
+        "action_send_result",
+        "action_send_row",
+        "action_send_wait",
+        "app_visit",
+        "assistant_choice",
+        "assistant_request",
         "catalog_demo_profile_binding",
         "catalog_model_sql",
         "catalog_dbt_test_sql",

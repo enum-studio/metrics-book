@@ -57,6 +57,8 @@ dependencies = [
 [project.optional-dependencies]
 bigquery = ["dbt-bigquery==1.12.3"]
 snowflake = ["dbt-snowflake==1.12.4"]
+# The browser mb apps preview takes its pictures with, the runner's pin.
+preview = ["playwright==1.66.1"]
 
 [project.urls]
 Homepage = "https://metricsbook.io"

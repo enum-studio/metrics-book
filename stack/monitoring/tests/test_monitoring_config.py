@@ -1075,6 +1075,11 @@ def test_every_static_alert_has_firing_and_quiet_series(
             "601,601,601",
             "600,600,600",
         ),
+        "action_lane_stopped": (
+            'metrics_book_action_lane_stopped{job="actions"}',
+            "1,1,1",
+            "0,0,0",
+        ),
         "anfra_process_down": (
             "metrics_book_anfra_processes_down",
             "1,1,1",

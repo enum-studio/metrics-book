@@ -16,7 +16,8 @@ export function requireOAuthGrant(
   }: {
     write?: boolean;
     curation?: boolean;
-    baseUrl: URL;
+    /** Named in the refusal of a write. */
+    baseUrl?: URL;
     area?: "access" | "curation" | "owners" | "titles" | "Ask AI limit";
     /** The one restricted scope this action's change needs; no scope stands for another. */
     scope: "access:write" | "limits:write";
@@ -40,7 +41,7 @@ export function requireOAuthGrant(
         field: "scope",
         value: principal.scopes?.join(" ") ?? "",
         rule: `${label} changes require ${scope}`,
-        suggestion: `mb login --scopes ${scope} --url ${baseUrl.origin}`,
+        suggestion: `mb login --scopes ${scope}${baseUrl ? ` --url ${baseUrl.origin}` : ""}`,
       },
     );
   if (
@@ -205,6 +206,8 @@ export function createOwnActions(audit: AuditLog): AdminActions {
       await record(
         "allow",
         error instanceof ServiceError ? error.code : "error",
+        // What it was about: the resource of these rows is the person.
+        await a.detail(),
       );
       throw error instanceof ServiceError ? error : unavailable(error);
     }

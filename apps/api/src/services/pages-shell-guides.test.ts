@@ -140,6 +140,7 @@ async function shell(
       ui: { enabled: true, sections: { off: [] }, links: {} },
     },
     pages: catalogPages,
+    actions: [],
     goals: options.goals ?? [{ year: 2026, file: "goals/2026.yml" }],
   } as unknown as PageCatalog;
   const service = createPageService({

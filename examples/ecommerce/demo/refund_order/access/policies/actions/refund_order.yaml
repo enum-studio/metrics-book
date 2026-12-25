@@ -1,0 +1,22 @@
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: refund_order
+  rules:
+    - name: paid_in_own_market_up_to_the_limit
+      actions: [submit]
+      effect: EFFECT_ALLOW
+      roles: [support, support_lead]
+      condition:
+        match:
+          all:
+            of:
+              - expr: R.attr.row.financial_status == "paid"
+              - expr: R.attr.row.shipping_country_code in P.attr.markets
+              - any:
+                  of:
+                    - expr: R.attr.fields.amount <= 1000.0
+                    - expr: '"support_lead" in P.roles'
+      output:
+        when:
+          conditionNotMet: '"Support refunds paid orders in its own markets, up to 1,000 EUR. A lead refunds more."'

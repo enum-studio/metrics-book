@@ -238,12 +238,14 @@
     return { x: Math.round(x), y: Math.round(y), ellipsis, blocker };
   };
 
+  // One part of the page alone, such as its navigation (nav_preview.py).
+  const scope =
+    (options && options.within && document.querySelector(options.within)) ||
+    document.body ||
+    document.documentElement;
   const texts = [];
   const byElement = new Map();
-  const walker = document.createTreeWalker(
-    document.body || document.documentElement,
-    NodeFilter.SHOW_TEXT,
-  );
+  const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
   const SKIP = new Set([
     "script",
     "style",
@@ -399,7 +401,7 @@
   const HOLDER = "[data-mb-chart], [role='img']";
   const charts = [];
   const counted = new Set();
-  const candidates = document.querySelectorAll("[data-mb-chart], svg, canvas");
+  const candidates = scope.querySelectorAll("[data-mb-chart], svg, canvas");
   for (const element of candidates) {
     if (charts.length >= 200) break;
     let chart = element;
@@ -497,7 +499,7 @@
     "a[href], button, input:not([type='hidden']), select, textarea, summary, " +
     "[role='button'], [role='link'], [role='tab'], [role='checkbox'], " +
     "[role='switch'], [role='menuitem']";
-  for (const element of document.querySelectorAll(CONTROL)) {
+  for (const element of scope.querySelectorAll(CONTROL)) {
     if (controls.length >= LIMIT) break;
     if (!visible(element)) continue;
     if (
@@ -518,7 +520,35 @@
     });
   }
 
+  // The room the rows of a layout take over the first block, from the first
+  // row's top to the block's, and the block's size. Only a page whose block
+  // fills the window has a figure for it (metrics_book.kit.render, top_band).
+  const band = () => {
+    const block = [...document.querySelectorAll("[data-block]")].find(visible);
+    if (!block) return null;
+    const body = block.getBoundingClientRect();
+    const rows = [...document.querySelectorAll("[data-mb-row]")]
+      .filter(visible)
+      .map((row) => ({
+        name: row.getAttribute("data-mb-row"),
+        box: row.getBoundingClientRect(),
+      }))
+      .filter((row) => row.box.height >= 1 && row.box.top < body.top)
+      .slice(0, 20);
+    if (!rows.length) return null;
+    return {
+      root_px: Number.parseFloat(style(document.documentElement).fontSize),
+      band: body.top - Math.min(...rows.map((row) => row.box.top)),
+      body: { width: body.width, height: body.height },
+      rows: rows.map((row) => ({
+        name: NAME.test(row.name) ? row.name : "",
+        height: row.box.height,
+      })),
+    };
+  };
+
   return {
+    band: band(),
     width,
     height: window.innerHeight,
     overflow,

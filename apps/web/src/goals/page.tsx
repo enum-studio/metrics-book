@@ -986,8 +986,9 @@ export default function GoalsPage() {
         <h1 className="page-title">Goals</h1>
         <EmptyState title="No goal plan yet">
           <p>
-            Add <code>goals/{new Date().getUTCFullYear()}.yml</code> with an
-            objective and metric targets, then run <code>mb check</code>.
+            A plan for {new Date().getUTCFullYear()}, an objective with metric
+            targets, is added to the project as a change in git. It shows here
+            once that change is published.
           </p>
         </EmptyState>
       </>

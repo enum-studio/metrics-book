@@ -224,6 +224,10 @@ it.each([
   ["actions/note.yml", true],
   ["records/note.yml", true],
   ["connections/crm.yml", true],
+  ["apps/purchasing.yml", true],
+  ["handlers/publish_product.py", true],
+  ["shell/tabs.js", true],
+  ["shell/note.md", false],
   ["alerts/up.yml", true],
   ["goals/2026/team.yml", true],
   ["goals/notes.md", false],
@@ -239,6 +243,8 @@ it.each([
   ["actions/nested/note.yml", false],
   ["records/nested/note.yml", false],
   ["connections/nested/crm.yml", false],
+  ["apps/nested/purchasing.yml", false],
+  ["handlers/note.md", false],
   ["alerts/nested/up.yml", false],
 ])("selects only definitions admitted to jobs: %s", (path, selected) => {
   const digest = definitionDigest([

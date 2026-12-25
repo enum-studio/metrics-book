@@ -39,7 +39,11 @@ export function BlockFailure({
   }, [collected, report, block, error, again]);
   if (collected) {
     const line = (
-      <p data-block-unavailable className="py-2 text-meta text-ink-muted">
+      <p
+        data-block-unavailable
+        data-mb-sealed=""
+        className="py-2 text-meta text-ink-muted"
+      >
         Not available right now
       </p>
     );

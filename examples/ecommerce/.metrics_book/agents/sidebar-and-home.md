@@ -1,7 +1,7 @@
 # Sidebar and home
 
 mb writes this file and `mb upgrade` rewrites it, so never edit it by hand.
-Read it before you change the sidebar, the home, a team's key numbers, the web app's sections or how long it keeps an answer.
+Read it before you change the sidebar, another part of the screen, the home, a team's key numbers, the web app's sections or how long it keeps an answer.
 
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:
 `{page: partners/cost, icon: coins, badge: number_of_orders}`. The value is a
@@ -39,6 +39,21 @@ hides screens only: groups and the home stay valid, and a link into it goes to
 the kind's template or nowhere. A refusal (`shell.link_placeholder`,
 `shell.link_not_https`) names what to change. `mb shell --help` lists the
 sections and link kinds.
+`parts:` in `shell.yml` chooses each part of the screen; a part left out is
+ours. `nav: {template: side|top|none, settings: {hide: [...], order: [...]}}`
+is the navigation. A navigation of the project's own is `template:
+shell/<name>.js`: read `mb help parts nav` first, start with
+`mb shell template new <name>`, name an owner for `/shell/` in
+`CODEOWNERS`, and on the running dev stack run `mb shell preview --json`: it
+shoots the navigation and tests keys, fit, contrast and targets, and says why a
+script did not start (`nav.falls_back`). `home`, `catalog`, `goals`, `questions` and `reports` take
+`{screen: {page: <page path>}}` or `{screen: {app: <name>, screen: <screen>}}`
+as the section's front screen; who may not open it gets ours. `mb shell parts`
+lists what is chosen and what else can be, `mb help parts nav` the settings
+and rules. `mb check` refuses another name or choice (`shell.part_unknown`,
+`shell.setting_unknown`, `shell.part_choice`) and warns when fewer people may
+open a screen than see the section (`shell.screen_audience`) or when what it
+needs is off (`shell.screen_off`).
 
 Set how long the web app shows an answer it already read, after a reload or
 a return to the page, without asking the API again: `cache: {fresh_seconds:

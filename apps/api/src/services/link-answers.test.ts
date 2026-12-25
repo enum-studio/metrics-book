@@ -125,6 +125,7 @@ it("lists pages with our path or the template, and their target", async () => {
       pageMarkdown: {} as never,
       pageService: {
         getShell: () => Promise.resolve(shell),
+        appVersion: () => Promise.resolve(undefined),
         neededFiltersOf: () => [],
         pickOneFiltersOf: () => [],
         purposeOf: () => null,

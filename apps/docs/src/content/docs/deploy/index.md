@@ -186,6 +186,9 @@ Run the final command after deployment.
 For the first deployment, use `mb verify --sha MERGED_SHA --first-deploy --json` instead; it refuses previous deployment evidence.
 The baseline holds business numbers in mode 0600; keep it private and outside git.
 Verification uses GET requests only. The reviewer checks the reported SHA and PR-body digest against the merge and saved body.
+Run in the project's checkout with both commits fetched, it also lists what the files in `apps/` change: which roles gain or lose a permission, what a permission covers and unmasks, and each other key of an app's file, such as `origin` or `attributes`, before and after.
+For a pull request, before the merge, `mb verify --permissions-from BASE_SHA --sha HEAD_SHA --json` gives the same list with no deployment or credential.
+The list evaluates no policy, so a change to a policy alone shows as a changed file, and it passes or fails nothing.
 Use the shipped `mb ops doctor`, `mb ops check` and `mb ops audit` commands to inspect the deployment.
 The [operating guide](/docs/guides/operating/) covers operational evidence and monitoring.
 

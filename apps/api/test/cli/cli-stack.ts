@@ -7,7 +7,8 @@ import {
 } from "./shared-access.js";
 import { createAccessManagement } from "../../src/services/access-management.js";
 import { createAdminPeople } from "../../src/services/admin-people.js";
-import { noAccessRoles } from "../no-access-roles.js";
+import { noAccessRoles, noAssistantRights } from "../no-access-roles.js";
+import { noActionRights } from "../no-action-rights.js";
 import { signInAudit } from "../sign-in-audit.js";
 import {
   createMonitoringClient,
@@ -1176,9 +1177,35 @@ export async function startCliStack(
               authorizer,
               baseUrl: new URL(baseUrl),
               password: options.password === true,
+              pausable: {
+                apps: [
+                  {
+                    name: "purchasing",
+                    label: "Purchasing",
+                    owner: "supply@example.com",
+                    contract: "trial-1",
+                    origin: "https://purchasing.example.com",
+                    permissions: {
+                      see_orders: { label: "See orders", roles: ["viewer"] },
+                    },
+                    screens: {
+                      orders: {
+                        label: "Orders",
+                        path: "/",
+                        permission: "see_orders",
+                      },
+                    },
+                  },
+                ],
+                connections: [],
+                actions: [],
+                roles: () => Promise.resolve([]),
+              },
             }),
             adminPeople: createAdminPeople({
               accessRoles: noAccessRoles,
+              assistantRights: noAssistantRights,
+              actionRights: noActionRights,
               authorizer,
               metricOwners,
               pool: api,

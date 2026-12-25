@@ -162,8 +162,9 @@ COPIED = {
         ("semantic", "/project/semantic"),
         ("terms", "/project/terms"),
         (
-            "--parents stack.yml shell.ym[l] palette[s] page[s] block[s] action[s] "
-            "record[s] connection[s] alert[s] goal[s]",
+            "--parents stack.yml shell.ym[l] styles.cs[s] palette[s] page[s] layout[s] "
+            "block[s] shel[l] action[s] record[s] connection[s] app[s] handler[s] "
+            "alert[s] goal[s]",
             "/project/",
         ),
         ("access", "/project/access"),
@@ -415,7 +416,18 @@ def test_jobs_image_copies_every_reviewed_definition(
 
 @pytest.mark.parametrize(
     "path",
-    ["shell.yml", "pages", "blocks", "actions", "records", "connections", "alerts"],
+    [
+        "shell.yml",
+        "pages",
+        "blocks",
+        "shell",
+        "actions",
+        "records",
+        "connections",
+        "apps",
+        "handlers",
+        "alerts",
+    ],
 )
 def test_jobs_page_definitions_are_optional_and_read_only(
     repo_root: Path, path: str
@@ -728,14 +740,24 @@ def test_jobs_context_admits_only_page_and_write_definitions(
         "pages/overview.yml",
         "pages/partners/[partner].yml",
         "blocks/chart.js",
+        "shell/tabs.js",
         *(
             f"{root}/contact.yml"
-            for root in ("actions", "records", "connections", "alerts")
+            for root in ("actions", "records", "connections", "apps", "alerts")
         ),
+        "handlers/contact.py",
     }
     refused = {
         f"{root}/{name}"
-        for root in ("pages", "blocks", "actions", "records", "connections", "alerts")
+        for root in (
+            "pages",
+            "blocks",
+            "actions",
+            "records",
+            "connections",
+            "apps",
+            "alerts",
+        )
         for name in ("note.md", "binary.bin", "script.py", "nested/note.txt")
     } | {
         "shell.yml/note.txt",
@@ -750,6 +772,13 @@ def test_jobs_context_admits_only_page_and_write_definitions(
         "actions/nested/contact.yml",
         "records/nested/contact.yml",
         "connections/nested/contact.yml",
+        "apps/nested/contact.yml",
+        "handlers/nested/contact.py",
+        "handlers/contact.sh",
+        "shell/tabs.js/note.txt",
+        "shell/nested/tabs.js",
+        "shell/tabs.ts",
+        "shell/note.md",
         "alerts/nested/contact.yml",
     }
     for relative in admitted | refused:
@@ -841,8 +870,12 @@ def test_the_jobs_context_admits_every_reviewed_definition(
         if path == "semantic"
         else "blocks/chart.js"
         if path == "blocks"
+        else "shell/tabs.js"
+        if path == "shell"
+        else "handlers/definition.py"
+        if path == "handlers"
         else f"{path}/definition.yml"
-        if path in {"actions", "records", "connections", "alerts"}
+        if path in {"actions", "records", "connections", "apps", "alerts", "layouts"}
         else f"{path}/nested/definition.yml"
     )
 

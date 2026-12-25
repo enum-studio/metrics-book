@@ -159,6 +159,16 @@ const CALENDAR = [
   { name: "other_against", kind: "compare" },
 ];
 
+/** One action of the project, as the build writes it. */
+const CLOSE = {
+  name: "close",
+  label: "Close",
+  entity: "order",
+  fields: [],
+  roles: ["viewer"],
+  target: { records: "note" },
+};
+
 let ticking = false;
 /** What the page read asked `drawnMetrics` for, and whether it fails. */
 const drawnAsked: string[][] = [];
@@ -172,9 +182,7 @@ afterEach(() => {
 function service(
   refused: ReadonlySet<string> = new Set(),
   failing: ReadonlySet<string> = new Set(),
-  actions: unknown[] = [
-    { name: "close", entity: "order", roles: ["viewer"], target: {} },
-  ],
+  actions: unknown[] = [CLOSE],
   sections: unknown[] = [],
   customerSections: unknown[] = [],
   customerDefault?: string,
@@ -186,6 +194,7 @@ function service(
     header,
     valueNames,
     entities,
+    pageActions,
     pickOne,
   }: {
     /** The shell filter that says `pick: one`. */
@@ -195,6 +204,8 @@ function service(
     valueNames?: PageCatalog["value_names"];
     /** Whether the reader sees an entity page's key; without it any key opens. */
     entities?: EntityLookup;
+    /** What the overview's file lists under its own `actions`. */
+    pageActions?: string[];
   } = {},
 ) {
   const warned: string[] = [];
@@ -209,10 +220,15 @@ function service(
   const authorizer = {
     authorize: (
       _who: Principal,
-      action: string,
+      action: string | Record<string, readonly string[]>,
       resources: { kind: string; id: string }[],
     ) => {
-      for (const { kind } of resources) asked.push({ kind, action, turn });
+      // One word for all, or the words for each kind of resource.
+      const wordsOf = (kind: string) =>
+        typeof action === "string" ? [action] : (action[kind] ?? []);
+      for (const { kind } of resources)
+        for (const word of wordsOf(kind))
+          asked.push({ kind, action: word, turn });
       // An answer arrives in a later turn, as Cerbos's does.
       return new Promise<boolean[]>((resolve, reject) =>
         setImmediate(() => {
@@ -221,7 +237,9 @@ function service(
           else
             resolve(
               resources.map(
-                ({ id }) => !refused.has(id) && !refused.has(`${action} ${id}`),
+                ({ kind, id }) =>
+                  !refused.has(id) &&
+                  !wordsOf(kind).some((word) => refused.has(`${word} ${id}`)),
               ),
             );
         }),
@@ -245,7 +263,12 @@ function service(
       csv: true,
     },
     pages: [
-      { ...overview, sections, filters },
+      {
+        ...overview,
+        sections,
+        filters,
+        ...(pageActions && { actions: pageActions }),
+      },
       header === undefined
         ? product
         : { ...product, sections, filters, header },
@@ -613,7 +636,7 @@ it("answers a refused page as missing when an action cannot be asked about, with
   const { pageService, asked } = service(
     new Set(["page:overview"]),
     new Set(),
-    [{ name: "close", entity: "order", roles: ["viewer"] }],
+    [{ ...CLOSE, target: undefined }],
   );
   await expect(pageService.getPage(person, "overview")).rejects.toMatchObject({
     status: 404,
@@ -1297,6 +1320,36 @@ it("answers an entity page as a missing page, asking nothing, where the reader m
     ),
   ).toStrictEqual(missing);
   expect(asked).toEqual([]);
+});
+
+it("names the page's own actions the reader may run, in the file's order, and no other", async () => {
+  const outside = {
+    label: "Create",
+    fields: [],
+    roles: ["viewer"],
+    unscoped: "The same for everyone.",
+    target: { records: "note" },
+  };
+  const { pageService } = service(
+    new Set(["run close_books"]),
+    new Set(),
+    [
+      { ...outside, name: "close_books", starts_from: "nothing" },
+      { ...outside, name: "look_up", starts_from: "nothing", does: "read" },
+      { ...outside, name: "create", starts_from: "nothing", does: "create" },
+      { ...outside, name: "on_a_row", entity: "order" },
+      { ...outside, name: "unlisted", starts_from: "nothing" },
+    ],
+    [],
+    [],
+    undefined,
+    undefined,
+    undefined,
+    { pageActions: ["create", "close_books", "on_a_row", "gone", "look_up"] },
+  );
+  const answer = await pageService.getPage(person, "overview");
+  expect(answer.page_actions).toEqual(["create", "look_up"]);
+  expect(JSON.stringify(answer)).not.toContain("close_books");
 });
 
 const questions = [

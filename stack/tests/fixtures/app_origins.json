@@ -1,0 +1,475 @@
+[
+  {
+    "name": "unset",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "origins": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    }
+  },
+  {
+    "name": "blank",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "  ",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "origins": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    }
+  },
+  {
+    "name": "both named",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://purchasing.staging.example.com, payroll=https://payroll.staging.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "origins": {
+      "purchasing": "https://purchasing.staging.example.com",
+      "payroll": "https://payroll.staging.example.com"
+    }
+  },
+  {
+    "name": "one named",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "payroll=https://payroll.staging.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "origins": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.staging.example.com"
+    }
+  },
+  {
+    "name": "local beside a loopback stack",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=http://purchasing.localhost:5174",
+    "public_base_url": "http://localhost:3000",
+    "frontends": [],
+    "origins": {
+      "purchasing": "http://purchasing.localhost:5174",
+      "payroll": "https://payroll.example.com"
+    }
+  },
+  {
+    "name": "no apps",
+    "apps": {},
+    "value": "",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "origins": {}
+  },
+  {
+    "name": "form: purchasing",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be name=origin"
+  },
+  {
+    "name": "form: purchasing=",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be name=origin"
+  },
+  {
+    "name": "form: =https://a.example.com",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "=https://a.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be name=origin"
+  },
+  {
+    "name": "form: purchasing=https://a.example.com,",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://a.example.com,",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be name=origin"
+  },
+  {
+    "name": "origin: http://purchasing.staging.example.com",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=http://purchasing.staging.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://purchasing.staging.example.com/",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://purchasing.staging.example.com/",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://purchasing.staging.example.com/orders",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://purchasing.staging.example.com/orders",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://purchasing.staging.example.com:443",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://purchasing.staging.example.com:443",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://purchasing.staging.example.com:8443",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://purchasing.staging.example.com:8443",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://Purchasing.example.com",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://Purchasing.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://user:pass@purchasing.example.com",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://user:pass@purchasing.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://*.example.com",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://*.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://192.0.2.10",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://192.0.2.10",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://[2001:db8::1]",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://[2001:db8::1]",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://purchasing",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://purchasing",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://purchasing.internal",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://purchasing.internal",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://purchasing.localhost",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://purchasing.localhost",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://xn--purchasing-9za.example.com",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://xn--purchasing-9za.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://a.example.com'",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://a.example.com'",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: javascript:alert(1)",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=javascript:alert(1)",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: http://purchasing.localhost:5174",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=http://purchasing.localhost:5174",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "origin: https://a.example.com;payroll=https://b.example.com",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://a.example.com;payroll=https://b.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "local port: http://purchasing.localhost:80",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=http://purchasing.localhost:80",
+    "public_base_url": "http://localhost:3000",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "local port: http://purchasing.localhost:65536",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=http://purchasing.localhost:65536",
+    "public_base_url": "http://localhost:3000",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "local port: http://purchasing.localhost:5174/",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=http://purchasing.localhost:5174/",
+    "public_base_url": "http://localhost:3000",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "local port: http://a.b.localhost:5174",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=http://a.b.localhost:5174",
+    "public_base_url": "http://localhost:3000",
+    "frontends": [],
+    "refused": "must be https and a public host name"
+  },
+  {
+    "name": "unknown app",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "receiving=https://a.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "names an app that apps/ does not declare"
+  },
+  {
+    "name": "named twice",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://a.example.com,purchasing=https://b.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "a second time"
+  },
+  {
+    "name": "one origin for two",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "payroll=https://purchasing.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "is also the origin of the app purchasing"
+  },
+  {
+    "name": "own host",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://metrics.example.com",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "on this stack's own host"
+  },
+  {
+    "name": "own host on another port",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=https://metrics.example.com:8443",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "on this stack's own host"
+  },
+  {
+    "name": "own host in the file",
+    "apps": {
+      "purchasing": "https://metrics.example.com"
+    },
+    "value": "",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [],
+    "refused": "on this stack's own host"
+  },
+  {
+    "name": "own host, loopback",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "purchasing=http://localhost:5174",
+    "public_base_url": "http://localhost:3000",
+    "frontends": [],
+    "refused": "on this stack's own host"
+  },
+  {
+    "name": "a frontend's origin",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [
+      {
+        "name": "shop",
+        "origins": ["https://purchasing.example.com"],
+        "redirect_uris": ["https://other.example.com/callback"]
+      }
+    ],
+    "refused": "is also the origin of the frontend shop in access/apps.yml"
+  },
+  {
+    "name": "where a frontend signs in",
+    "apps": {
+      "purchasing": "https://purchasing.example.com",
+      "payroll": "https://payroll.example.com"
+    },
+    "value": "",
+    "public_base_url": "https://metrics.example.com",
+    "frontends": [
+      {
+        "name": "shop",
+        "redirect_uris": ["https://purchasing.example.com/callback"]
+      }
+    ],
+    "refused": "is also the origin of the frontend shop in access/apps.yml"
+  }
+]

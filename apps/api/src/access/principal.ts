@@ -14,15 +14,36 @@ export type Connection =
     }
   | { kind: "key_pair"; id: string; expiresAt: number };
 
+/**
+ * What a person or service account was given under a name: a list of text, or one
+ * number, always a ceiling: the most they may, such as a refund limit.
+ */
+export type AssignedValue = string[] | number;
+
+/**
+ * The texts assigned under a name. A number is none, as a name nobody assigned is,
+ * so a row rule, `within` and an app's token never read one.
+ */
+export function assignedTexts(
+  attributes: Readonly<Record<string, AssignedValue>>,
+  name: string,
+): readonly string[] {
+  const value = Object.hasOwn(attributes, name) ? attributes[name] : undefined;
+  return Array.isArray(value) ? value : [];
+}
+
+/** What an action's `roles` say, as a word and never in a list, for every signed-in person. */
+export const EVERYONE = "everyone";
+
 /** Who is calling, and through which door. */
 export type Principal = {
   kind: "person" | "service_account" | "anonymous" | "channel";
-  /** The user id, the service account name, "anonymous", or "channel:<name>" (channel-reader.ts). */
+  /** The user id, the service account name, "anonymous" (or `guest`), or "channel:<name>" (channel-reader.ts). */
   id: string;
   /** Resolved on every request, never kept in a token or session. */
   roles: string[];
   /** Assigned values used by Cerbos policies and declared semantic row rules. */
-  attributes: Record<string, string[]>;
+  attributes: Record<string, AssignedValue>;
   via:
     | "browser"
     | "mcp"
@@ -100,9 +121,45 @@ export type Principal = {
    * reads it.
    */
   prefetch?: { id: string };
+  /**
+   * Set at the action routes alone (rest/actions.ts), for a visitor of an open demo
+   * whose cookie names a guest: `id` is then theirs, `guest:<uuid>`, and never the
+   * shared "anonymous". `actions` are the ones that take guests, and `address` is the
+   * digest that their address is counted under.
+   */
+  guest?: { id: string; actions: ReadonlySet<string>; address: string };
+  /**
+   * Set on a read an app asked for (services/app-reads.ts): the app, the read
+   * and the policy tags its reviewed file lists under `unmask`. Every other
+   * tag stays masked, whatever the caller may see, since the numbers leave for
+   * the app's origin. It only narrows: a tag listed is still Cerbos's to
+   * decide. Credentials never populate it.
+   */
+  app_read?: { app: string; read: string; unmask: readonly string[] };
   /** Internal alert preview context; credentials never populate it. */
   alert_test?: { actor: Principal; request_id: string };
   connection?: Connection;
+  /**
+   * Set where the api builds a question about somebody who is not calling, such as
+   * whom to tell or what a role gives, and for the person whose own browser has an
+   * app's page open, which reads through the app's server. Without it, a person without a connection is
+   * taken for their assistant (access/action-question.ts). Credentials never set it.
+   */
+  nobody_calls?: true;
+  /**
+   * The connector's grant behind a dry run that is worked out for the person alone
+   * (services/assistant-requests.ts). The database takes no record without a live
+   * credential, also one it undoes, and a connector may have no browser session left. It
+   * decides nothing about who asks. Credentials never set it.
+   */
+  rests_on?: Connection;
+  /**
+   * The door a person's assistant asked through, set where the person approves what it
+   * asked for (services/assistant-requests.ts) and where that send is asked about again.
+   * The person is then the person alone, at their own door, and a policy still reads who
+   * began it in `asked_via`. Credentials never set it.
+   */
+  asked_via?: "assistant" | "cli" | "api";
   impersonation?: {
     id: string;
     actor_person_id: string;

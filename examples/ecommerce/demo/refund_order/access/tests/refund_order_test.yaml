@@ -1,0 +1,68 @@
+name: RefundOrderRights
+principals:
+  support:
+    id: support
+    roles: [support]
+    attr: { principal_kind: person, markets: [DK] }
+  lead:
+    id: lead
+    roles: [support, support_lead]
+    attr: { principal_kind: person, markets: [DK] }
+resources:
+  at_the_limit:
+    kind: action
+    id: refund_order
+    policyVersion: refund_order
+    attr:
+      name: refund_order
+      fields: { amount: 1000 }
+      row: { financial_status: paid, shipping_country_code: DK }
+  past_the_limit:
+    kind: action
+    id: refund_order
+    policyVersion: refund_order
+    attr:
+      name: refund_order
+      fields: { amount: 1001 }
+      row: { financial_status: paid, shipping_country_code: DK }
+  refunded_before:
+    kind: action
+    id: refund_order
+    policyVersion: refund_order
+    attr:
+      name: refund_order
+      fields: { amount: 1000 }
+      row: { financial_status: refunded, shipping_country_code: DK }
+  another_market:
+    kind: action
+    id: refund_order
+    policyVersion: refund_order
+    attr:
+      name: refund_order
+      fields: { amount: 1000 }
+      row: { financial_status: paid, shipping_country_code: SE }
+tests:
+  - name: Support refunds a paid order in its own market, up to 1,000
+    input:
+      principals: [support]
+      resources: [at_the_limit, past_the_limit, refunded_before, another_market]
+      actions: [submit]
+    expected:
+      - principal: support
+        resource: at_the_limit
+        actions: { submit: EFFECT_ALLOW }
+      - principal: support
+        resources: [past_the_limit, refunded_before, another_market]
+        actions: { submit: EFFECT_DENY }
+  - name: A lead refunds more, and only the same orders
+    input:
+      principals: [lead]
+      resources: [past_the_limit, refunded_before, another_market]
+      actions: [submit]
+    expected:
+      - principal: lead
+        resource: past_the_limit
+        actions: { submit: EFFECT_ALLOW }
+      - principal: lead
+        resources: [refunded_before, another_market]
+        actions: { submit: EFFECT_DENY }

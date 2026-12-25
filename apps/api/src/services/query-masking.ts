@@ -1652,6 +1652,11 @@ const SEMANTIC_TYPES: ReadonlySet<string> = new Set([
   "truefalse",
 ]);
 
+/** Every tag the catalog carries, on any node, and those the served run declares. */
+export async function catalogTags(db: Queryable): Promise<string[]> {
+  return [...(await tagCatalog(db, "")).all].sort();
+}
+
 /**
  * The tags of each named dimension (`model.field`), read from the same tag
  * catalog a query reads: a listed dimension carries its published tags, as a
@@ -1882,6 +1887,34 @@ export type MaskingContext = {
    */
   decisions?: ReturnType<typeof readTagDecisions>;
 };
+
+/**
+ * The tags a dataset metric carries now, as published, with those of the metric
+ * a target of it is set for. Null where they cannot be told: the catalog does
+ * not list the metric, or it has not been synced since the run now served,
+ * which may have tagged a column the metric reads. Empty when the catalog
+ * carries no tag. It reads in several statements, so a caller gives it one
+ * snapshot (readSnapshot).
+ */
+export async function metricTags(
+  db: Queryable,
+  dataset: string,
+  metric: string,
+): Promise<readonly string[] | null> {
+  const catalog = await tagCatalog(db, dataset);
+  if (catalog.all.size === 0) return [];
+  const name = fold(metric);
+  if (!catalog.metrics.has(name) || !(await catalogFollowsServedRun(db)))
+    return null;
+  return [
+    ...new Set([
+      ...(catalog.fields.get(name) ?? []),
+      ...(catalog.own.get(name) ?? []),
+      ...(catalog.fieldsUnfit.get(name) ?? []),
+      ...(catalog.targets.get(name) ?? []).flatMap((base) => base.tags),
+    ]),
+  ];
+}
 
 /**
  * Reads where the catalog's tags sit, for one request. Null when the catalog

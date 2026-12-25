@@ -77,7 +77,7 @@ it.each([
           import {createElement as h} from "react";
           import {createRoot} from "react-dom/client";
           import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
-          import {QueryClient} from "@tanstack/react-query";
+          import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
           import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
           import {PreviewFrame} from "/src/pages/preview-context.ts";
           import {watchPageSettled} from "/src/pages/settled.ts";
@@ -96,7 +96,7 @@ it.each([
           };
           const root = createRootRoute();
           const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h(CustomFrame, fixed)});
-          createRoot(document.getElementById("root")).render(h(PreviewFrame.Provider, {value: "/report-preview-frame"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})})));
+          createRoot(document.getElementById("root")).render(h(QueryClientProvider, {client}, h(PreviewFrame.Provider, {value: "/report-preview-frame"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})}))));
           const shown = setInterval(() => {
             if (document.querySelector("iframe") === null) return;
             clearInterval(shown);

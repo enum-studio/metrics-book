@@ -444,6 +444,7 @@ export function ExplainedAt({
   close,
   host,
   allowed,
+  yields,
 }: {
   meaning: Meaning;
   box: NameBox;
@@ -455,6 +456,8 @@ export function ExplainedAt({
   host: Element;
   /** False while a dialog the drawing is not in is open: nothing is drawn over it. */
   allowed: () => boolean;
+  /** Not drawn while another card or hint of the page is open. */
+  yields?: boolean;
 }) {
   const wrapper = useRef<HTMLSpanElement>(null);
   const name = useRef<HTMLSpanElement>(null);
@@ -491,7 +494,8 @@ export function ExplainedAt({
       window.removeEventListener("resize", follow);
     };
   }, [box, where, close]);
-  useTopLayer(true, close, { wrapper, anchor: name, panel }, false, allowed);
+  const refs = { wrapper, anchor: name, panel };
+  useTopLayer(true, close, refs, false, allowed, yields);
   return (
     <span ref={wrapper} className="explained explained-at">
       <span ref={name} className="explained-name explained-anchor" />

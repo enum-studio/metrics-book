@@ -1,5 +1,5 @@
 name: ActionRuns
-description: An action runs for the roles it declares. Admin is not exempt.
+description: An action runs for the roles it declares, or for every person where it says everyone. Admin is not exempt.
 principals:
   account_manager:
     id: account_manager
@@ -8,6 +8,18 @@ principals:
   account_service:
     id: account_service
     roles: [account_manager]
+    attr: { principal_kind: service_account }
+  visitor:
+    id: visitor
+    roles: [member]
+    attr: { principal_kind: person }
+  named_everyone:
+    id: named_everyone
+    roles: [everyone]
+    attr: { principal_kind: person }
+  service_named_everyone:
+    id: service_named_everyone
+    roles: [everyone]
     attr: { principal_kind: service_account }
 resources:
   log_note:
@@ -20,6 +32,10 @@ resources:
     id: create_task
     attr:
       { name: create_task, roles: [account_manager], target_kind: connection }
+  for_everyone:
+    kind: action
+    id: for_everyone
+    attr: { name: for_everyone, roles: everyone, target_kind: connection }
   string_roles:
     kind: action
     id: string_roles
@@ -49,6 +65,47 @@ tests:
           run: EFFECT_ALLOW
       - principals: [admin, admin_service, viewer, stranger]
         resources: [log_note, send_task]
+        actions:
+          run: EFFECT_DENY
+  - name: An action for everyone runs for any person, whatever their role, and for no service account or caller of no known kind
+    input:
+      principals:
+        [
+          account_manager,
+          visitor,
+          viewer,
+          stranger,
+          named_everyone,
+          account_service,
+          admin_service,
+          service_named_everyone,
+        ]
+      resources: [for_everyone]
+      actions: [run]
+    expected:
+      - principals: [account_manager, visitor, named_everyone]
+        resource: for_everyone
+        actions:
+          run: EFFECT_ALLOW
+      - principals:
+          [
+            viewer,
+            stranger,
+            account_service,
+            admin_service,
+            service_named_everyone,
+          ]
+        resource: for_everyone
+        actions:
+          run: EFFECT_DENY
+  - name: A role somebody named everyone opens no action that lists others
+    input:
+      principals: [named_everyone, service_named_everyone]
+      resources: [log_note, send_task, string_roles, no_roles]
+      actions: [run]
+    expected:
+      - principals: [named_everyone, service_named_everyone]
+        resources: [log_note, send_task, string_roles, no_roles]
         actions:
           run: EFFECT_DENY
   - name: Roles that are missing or not a list run for no one, admin included

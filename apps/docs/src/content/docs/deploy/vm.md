@@ -195,6 +195,8 @@ Set `TRUSTED_PROXIES` to the actual proxy peer IP or narrow CIDR seen by the api
 Export `TRUSTED_PROXIES` in the same launcher before starting api.
 Never trust `0.0.0.0/0` or `::/0`.
 Production api startup refuses an empty or invalid `TRUSTED_PROXIES`.
+`APP_ORIGINS` and `CONNECTION_ORIGINS` give this deployment its own origins for the apps and connections of the project, such as staging ones. Unset, the files' origins are used. Set each on both `api` and `jobs` with the same value. Once set, `CONNECTION_ORIGINS` names every connection, and a staging deployment holds its own secrets, since a signed token keeps its audience.
+Export them in the same launcher before starting api and jobs.
 If client-address checks see the proxy instead of the client, verify the peer and forwarded headers before granting access.
 
 ## 6. <span id="step-6"></span> Operator: Start the stack and run the first data chain
@@ -387,6 +389,63 @@ and recreate the api; a value outside the bounds refuses startup. Lower it
 when anfra is busy with previews, raise it when a team watches many change
 alerts. A preview that does not fit is refused whole with `rate_limited`,
 before it reads anything.
+
+## App token allowance
+
+An app with its own backend asks for a token each time its page calls that backend.
+`MB_APP_TOKENS_PER_MINUTE` says how many one person may ask for in a minute, over all
+their apps: default 120, from 10 to 1200. The operator owns it. Set it on the api
+service in your Compose override and recreate the api; a value outside the bounds
+refuses startup. A request over it is refused with `rate_limited` and `Retry-After`.
+
+On an open demo with an app that takes guests, all guests share one count:
+`MB_APP_GUEST_TOKENS_PER_MINUTE`, default 600, from 60 to 6000. Set it the same way. A
+request over it is refused with `demo_busy` and `Retry-After`.
+
+## Record read allowance
+
+A page reads records once for each chart that shows notes, and an app reads them with
+`mb.records`. `MB_RECORD_READS_PER_MINUTE` says how many such reads one person's browser
+may make in a minute, over all pages and apps: default 600, from 60 to 6000. Set it the
+same way. It does not count what `mb`, a service account or an assistant reads.
+
+## App read allowance
+
+An app shows governed numbers through the reads its file declares. `MB_APP_READS_PER_MINUTE`
+says how many queries one app's reads may run for one person in a minute: default 30, from
+1 to 600. A read of one dataset is one query. Calls, refused ones too,
+are held to ten times that: for one person, and for an app's server one count for each
+person whose token it holds.
+`MB_APP_SERVER_READS_PER_MINUTE` says how many calls one app's server may send in a minute, for
+all its people together, with an API key or a key pair: default 1200, from 120 to 12000. Each
+person's own count comes first, so one person's loop stops at theirs. It must be at least
+twenty times `MB_APP_READS_PER_MINUTE`, or the api does not start. It counts declared reads only; an API key's other requests,
+besides the work calls below, keep their limit of 120 a minute.
+`MB_APP_READ_KEYS` says how many keys one read may name: default 200, from 1 to 1000.
+`MB_APP_READ_ROWS` says how many rows one read answers: default 1000, from 1 to 1000.
+The operator owns them. Set them the same way. Every query of a read also counts against
+the person's own query rate.
+
+`MB_ASSISTANT_TOOLS` says how many of the project's own tools one assistant's list holds:
+default 40, from 1 to 200. The operator owns it. Set it the same way. An app whose tools do
+not all fit is left out whole, and the list tells the assistant which app that is.
+
+`MB_ASSISTANT_REQUESTS` says how many changes the assistants of one person may ask them for at
+once: default 20, from 1 to 200. The operator owns it. Set it the same way. Each waits for the
+person for a day, under Alerts, and one more is refused until some are answered.
+
+## App work allowance
+
+An app's server says what waits for its people. `MB_APP_WORK_PER_MINUTE` says how many pieces
+it may set or end in a minute: default 600, from 60 to 6000. `MB_APP_OPEN_WORK` says how many
+pieces one app may have open at once: default 10000, from 1 to 100000. Past it a new piece is
+refused with `app_work_limit` until one is ended. `MB_APP_MESSAGES_PER_DAY` says how many messages
+one person gets from one app in a UTC day, by email and Slack together: default 20, from 1 to 200.
+`MB_APP_MESSAGES_PER_DAY_TOTAL` says how many everyone together gets from that app in the day:
+default 2000, from 1 to 20000. They leave one at a time, in one queue with digests and question
+messages. Past either the work is still listed and no message is sent. An API key's work and people calls are not
+among its 120 a minute: they stop at ten times `MB_APP_WORK_PER_MINUTE`, counted apart from its
+reads. The operator owns them. Set them the same way.
 
 ## Public sample demo
 

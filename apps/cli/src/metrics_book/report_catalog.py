@@ -59,8 +59,8 @@ def report_catalog(
     def action(name: str) -> dict[str, object]:
         """A declared action as the host asks a person about it.
 
-        An action that calls a connection is always asked about: it sends the
-        script's values outside the project.
+        An action that calls a connection or an app is always asked about: it
+        sends the script's values outside the project.
         """
         if re.fullmatch(r"[a-z][a-z0-9_]*", name) is None:
             raise AmlReadError(f"{name!r} is not an action's name")
@@ -73,7 +73,9 @@ def report_catalog(
             "name": name,
             "label": document["label"],
             "confirm": document.get("confirm", False)
-            or "connection" in document.get("target", {}),
+            or bool(
+                {"app", "connection", "connections"} & document.get("target", {}).keys()
+            ),
         }
 
     reports = []

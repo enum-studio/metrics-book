@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { pagesOf } from "../apps/contract";
 import { shellQuery } from "../pages/data";
 import { Breadcrumbs, catalogCrumb } from "../shell/page";
 import { DataGroup, DataRow, DataTable } from "../shell/data-table";
@@ -22,7 +23,7 @@ export default function PageList() {
   const groups = shell.data.groups
     .map((group) => ({
       ...group,
-      pages: group.pages.filter(
+      pages: pagesOf(group.pages).filter(
         (page) =>
           page.app === undefined && (group.book === true || entryOn(ui, page)),
       ),

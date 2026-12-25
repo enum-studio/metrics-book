@@ -1,0 +1,19 @@
+# A visitor of the public demo may open the Orders app without a sign-in. The api
+# asks this version for the anonymous visitor alone, and Cerbos denies where no
+# file has it: a project without this file opens no app to a guest, whatever its
+# app files say. `guests` is true where one of the app's permissions says so.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: app
+  version: guest
+  rules:
+    - actions: [open]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: has(P.attr.principal_kind) && P.attr.principal_kind == "anonymous"
+              - expr: has(R.attr.app) && R.attr.app == "app_starter"
+              - expr: has(R.attr.guests) && R.attr.guests == true

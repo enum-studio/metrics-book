@@ -440,13 +440,14 @@ def test_a_stopped_dry_run_cleans_up_and_reports(
     assert signal.getsignal(signal.SIGTERM) == before
 
 
-def test_npm_packages_pack_both_tarballs_at_the_release_version(
+def test_npm_packages_pack_every_tarball_at_the_release_version(
     tmp_path: Path, release_dry_run
 ) -> None:
     manifest = release_dry_run.ROOT / "packages/client/package.json"
     version = json.loads(manifest.read_text())["version"]
     packed = release_dry_run.npm_packages(version, tmp_path)
     assert {each["name"]: each["version"] for each in packed} == {
+        "@metrics-book/app": version,
         "@metrics-book/client": version,
         "@enum-studio/tokens": version,
     }

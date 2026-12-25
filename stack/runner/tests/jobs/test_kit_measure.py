@@ -621,3 +621,44 @@ def test_the_templates_step_chart_names_its_lines_and_draws_no_sentence(
         "Step chart for the selected period. "
         "A dashed line shows the comparison period. The latest value was "
     )
+
+
+def band_of(browser: Browser, body: str) -> dict[str, Any] | None:
+    context = browser.new_context(viewport={"width": 375, "height": 812})
+    try:
+        page = context.new_page()
+        page.set_content(STYLE + body)
+        band: dict[str, Any] | None = measure_frames(page, SCRIPT.read_text())[0][
+            "band"
+        ]
+        return band
+    finally:
+        context.close()
+
+
+def test_the_rows_over_a_block_are_measured_with_the_blocks_size(
+    browser: Browser,
+) -> None:
+    band = band_of(
+        browser,
+        """
+        <header data-mb-row="bar" style="height:52px"></header>
+        <div data-mb-row="tabs" style="height:40px"></div>
+        <div data-block="map" style="height:300px"></div>
+        <div data-mb-row="below" style="height:40px"></div>
+        """,
+    )
+
+    assert band is not None
+    assert band["band"] == 92
+    assert band["body"] == {"width": 375, "height": 300}
+    assert [(row["name"], row["height"]) for row in band["rows"]] == [
+        ("bar", 52),
+        ("tabs", 40),
+    ]
+
+
+def test_a_block_with_no_row_over_it_has_no_band(browser: Browser) -> None:
+    body = '<div data-block="map" style="height:300px"></div>'
+
+    assert band_of(browser, body) is None

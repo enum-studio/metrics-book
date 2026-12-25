@@ -29,6 +29,9 @@ const shortTime = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
+/** A load's time, and any moment compared with one, as the page writes it. */
+export const loadTime = (at: string | number) => shortTime.format(new Date(at));
+
 /**
  * The inputs whose age says how fresh the numbers are: a frozen one brings no
  * new rows, so it counts only where every input is frozen.
@@ -150,10 +153,13 @@ function useMinuteClock(): number {
 export function FreshnessPill({
   freshness,
   size = "icon",
+  className,
 }: {
   freshness: Page["data_freshness"];
   /** The layout's freshness part. */
   size?: "icon" | "chip";
+  /** The freshness part's own class in the layout. */
+  className?: string | undefined;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const tip = useRef<HTMLDivElement>(null);
@@ -209,7 +215,9 @@ export function FreshnessPill({
       <button
         ref={anchor}
         type="button"
-        className="fresh"
+        className={className ? `fresh ${className}` : "fresh"}
+        data-mb-part="freshness"
+        data-mb-sealed=""
         data-fresh={late ? "behind" : summary.partial ? "partial" : "fresh"}
         data-size={size === "chip" && !late ? "chip" : undefined}
         aria-haspopup="dialog"
@@ -261,6 +269,7 @@ export function FreshnessPill({
             id={tipId}
             role="tooltip"
             className="pop fresh-tip"
+            data-mb-sealed=""
             data-fresh={late ? "behind" : "fresh"}
           >
             {said}
@@ -321,7 +330,7 @@ export function FreshnessPill({
                     dateTime={input.loaded_at}
                     title={utcDateTime(input.loaded_at)}
                   >
-                    {shortTime.format(new Date(input.loaded_at))}
+                    {loadTime(input.loaded_at)}
                   </time>
                 </>
               )}

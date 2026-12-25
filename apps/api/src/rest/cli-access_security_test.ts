@@ -501,6 +501,55 @@ it("refuses a set-password link while stack.yml leaves password out", async () =
   });
 });
 
+it("pauses and resumes an app only with access:write, and lists what is paused", async () => {
+  stack = await startCliStack({ access: true });
+  const admin = await stack.deviceIdentity("admin");
+  const mb = (...args: string[]) =>
+    stack?.run(["access", ...args, "--json"], admin);
+  const refusedAs = async (code: string, ...args: string[]) => {
+    const answer = await mb(...args);
+    expect(answer?.exitCode).toBe(1);
+    expect(answer?.document).toMatchObject({ ok: false, refusals: [{ code }] });
+  };
+  await refusedAs("access.scope_required", "pause", "app", "purchasing");
+  await approveLogin(
+    stack,
+    "admin",
+    ["login", "--scopes", "access:write", "--json"],
+    admin,
+  );
+  await refusedAs("access.pause_not_found", "pause", "app", "absent");
+  const paused = { name: "purchasing", label: "Purchasing" };
+  for (const command of ["pause", "resume"]) {
+    const done = await mb(
+      command,
+      "app",
+      "purchasing",
+      ...(command === "pause" ? ["--reason", "Looking into it"] : []),
+    );
+    expect(done?.exitCode).toBe(0);
+    const now =
+      command === "pause"
+        ? {
+            by: { email: expect.any(String) as string },
+            at: expect.any(String) as string,
+            reason: "Looking into it",
+          }
+        : null;
+    expect(done?.document).toMatchObject({ data: { ...paused, paused: now } });
+    expect((await mb("pauses"))?.document).toMatchObject({
+      data: { apps: [{ ...paused, paused: now }], connections: [] },
+    });
+  }
+  const changes = (await stack.auditRows()).filter((row) =>
+    ["access_pause", "access_resume"].includes(String(row.action)),
+  );
+  expect(changes).toMatchObject([
+    { action: "access_pause", resource_id: "app/purchasing", via: "cli" },
+    { action: "access_resume", resource_id: "app/purchasing", via: "cli" },
+  ]);
+});
+
 /** The superuser's address of the CLI stack's own database. */
 function operatorDatabase(operator: { environment: Record<string, string> }) {
   const source = operator.environment.MIGRATOR_DATABASE_URL;

@@ -87,6 +87,13 @@ function person(roles: string[]): Principal {
     client_id: "mb-cli",
   };
 }
+/** The same person at their own browser. Through `mb` it is their assistant that asks. */
+const atBrowser = (roles: string[]): Principal => ({
+  ...person(roles),
+  via: "browser",
+  client_id: null,
+  connection: { kind: "session", id: "visibility-session" },
+});
 const named = (...kinds: Kind[]) =>
   [...KINDS]
     .filter(([, kind]) => kinds.includes(kind))
@@ -107,38 +114,47 @@ const VISIBLE: [string[], string[]][] = [
 ];
 
 describe("visibleDatasets, against Cerbos with the example policies", () => {
-  it("answers 369 concurrent calls like serial calls for every role", async () => {
-    for (const [roles] of VISIBLE) {
-      const principal = person(roles);
-      const resources = await Promise.all(
-        [...KINDS.keys()].map(async (id) => ({
-          kind: "dataset" as const,
-          id,
-          attr: (await catalog.attributes(id)) ?? {},
-        })),
-      );
-      const chunks = [0, 1, 2].map((chunk) =>
-        resources.slice(chunk * CHUNK, (chunk + 1) * CHUNK),
-      );
-      // Each batch is its own array, as when callers build their lists apart.
-      const batches = Array.from({ length: 369 }, (_, index) => [
-        ...(chunks[index % 3] ?? []),
-      ]);
-      // The 369 batches repeat three chunks, so one serial answer per chunk is
-      // the serial answer of every batch built from it.
-      const byChunk: boolean[][] = [];
-      for (const chunk of chunks)
-        byChunk.push(await cerbos.authorize(principal, "describe", chunk));
-      const serial = batches.map((_, index) => byChunk[index % 3]);
-      expect(
-        await Promise.all(
-          batches.map((batch) =>
-            cerbos.authorize(principal, "describe", batch),
+  // An assistant asks a second question beside each, so of the largest calls it takes
+  // twice the places in the queue (docs/decisions/auth.md).
+  it.each([
+    ["a person", 369, atBrowser],
+    ["an assistant", 184, person],
+  ] as const)(
+    "answers the concurrent calls of %s, %i of them, like serial calls for every role",
+    async (_who, calls, asking) => {
+      for (const [roles] of VISIBLE) {
+        const principal = asking(roles);
+        const resources = await Promise.all(
+          [...KINDS.keys()].map(async (id) => ({
+            kind: "dataset" as const,
+            id,
+            attr: (await catalog.attributes(id)) ?? {},
+          })),
+        );
+        const chunks = [0, 1, 2].map((chunk) =>
+          resources.slice(chunk * CHUNK, (chunk + 1) * CHUNK),
+        );
+        // Each batch is its own array, as when callers build their lists apart.
+        const batches = Array.from({ length: calls }, (_, index) => [
+          ...(chunks[index % 3] ?? []),
+        ]);
+        // The batches repeat three chunks, so one serial answer per chunk is
+        // the serial answer of every batch built from it.
+        const byChunk: boolean[][] = [];
+        for (const chunk of chunks)
+          byChunk.push(await cerbos.authorize(principal, "describe", chunk));
+        const serial = batches.map((_, index) => byChunk[index % 3]);
+        expect(
+          await Promise.all(
+            batches.map((batch) =>
+              cerbos.authorize(principal, "describe", batch),
+            ),
           ),
-        ),
-      ).toEqual(serial);
-    }
-  }, 120_000);
+        ).toEqual(serial);
+      }
+    },
+    120_000,
+  );
 
   it.each(VISIBLE)(
     "lists for roles %j what they may describe",
@@ -149,59 +165,80 @@ describe("visibleDatasets, against Cerbos with the example policies", () => {
     },
   );
 
-  it("lists exactly the datasets describeDataset lets through, for every role", async () => {
-    const unused = () =>
-      Promise.reject(new Error("the test does not use this"));
-    const engine: SemanticEngine = {
-      timeoutMs: 30_000,
-      weekStarts: "monday",
-      show: () =>
-        Promise.resolve({
-          object: { kind: "dataset" as const, fqn: "d", name: "d" },
-          diagnostics: [],
+  // Three calls for each dataset. A person describes all 123 at once, the largest burst.
+  // An assistant is asked about twice, so it describes them in groups that fit the queue.
+  it.each([
+    ["a person", 123, atBrowser],
+    ["an assistant", 40, person],
+  ] as const)(
+    "lists to %s exactly the datasets describeDataset lets through, %i at a time, for every role",
+    async (_who, together, asking) => {
+      const unused = () =>
+        Promise.reject(new Error("the test does not use this"));
+      const engine: SemanticEngine = {
+        timeoutMs: 30_000,
+        weekStarts: "monday",
+        show: () =>
+          Promise.resolve({
+            object: { kind: "dataset" as const, fqn: "d", name: "d" },
+            diagnostics: [],
+          }),
+        query: unused,
+        queryRows: unused,
+        compile: unused,
+        lineage: unused,
+        search: unused,
+        validate: unused,
+        status: unused,
+      };
+      const service = createQueryService({
+        ui: DEFAULT_UI,
+        pool: api,
+        results: createQueryResultStore(api),
+        catalog,
+        authorizer: cerbos,
+        engine,
+        audit: createAuditLog(auditPool, api),
+        limiter: createRateLimiter(api, {
+          limit: 10_000,
+          windowSeconds: 86400,
         }),
-      query: unused,
-      queryRows: unused,
-      compile: unused,
-      lineage: unused,
-      search: unused,
-      validate: unused,
-      status: unused,
-    };
-    const service = createQueryService({
-      ui: DEFAULT_UI,
-      pool: api,
-      results: createQueryResultStore(api),
-      catalog,
-      authorizer: cerbos,
-      engine,
-      audit: createAuditLog(auditPool, api),
-      limiter: createRateLimiter(api, { limit: 10_000, windowSeconds: 86400 }),
-      publicBaseUrl: new URL("https://metrics.example.com"),
-    });
-    for (const [roles] of VISIBLE) {
-      const principal = person(roles);
-      const listed = new Set(await visibleDatasets(cerbos, catalog, principal));
-      const names = [...KINDS.keys()];
-      const described = await Promise.all(
-        names.map((name) =>
-          service.describeDataset(principal, name).then(
-            () => true,
-            (error: unknown) => {
-              if (!(error instanceof ServiceError) || error.status !== 404)
-                throw error;
-              return false;
-            },
-          ),
-        ),
-      );
-      names.forEach((name, index) => {
-        expect(listed.has(name), `${roles.join("+")} ${name}`).toBe(
-          described[index],
-        );
+        publicBaseUrl: new URL("https://metrics.example.com"),
       });
-    }
-  });
+      for (const [roles] of VISIBLE) {
+        const principal = asking(roles);
+        const listed = new Set(
+          await visibleDatasets(cerbos, catalog, principal),
+        );
+        const names = [...KINDS.keys()];
+        const described: boolean[] = [];
+        for (let from = 0; from < names.length; from += together)
+          described.push(
+            ...(await Promise.all(
+              names.slice(from, from + together).map((name) =>
+                service.describeDataset(principal, name).then(
+                  () => true,
+                  (error: unknown) => {
+                    if (
+                      !(error instanceof ServiceError) ||
+                      error.status !== 404
+                    )
+                      throw error;
+                    return false;
+                  },
+                ),
+              ),
+            )),
+          );
+        expect(described).toHaveLength(names.length);
+        names.forEach((name, index) => {
+          expect(listed.has(name), `${roles.join("+")} ${name}`).toBe(
+            described[index],
+          );
+        });
+      }
+    },
+  );
 
   it("asks Cerbos in three batches of at most 50, once each", async () => {
     const batches: number[] = [];

@@ -1,7 +1,13 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import pg from "pg";
 import { afterAll, expect, it } from "vitest";
 import { roleUrl, superuserUrl } from "../../test/database.js";
+import { deployedConnections } from "../access/connection-origins.js";
+import { loadPageCatalog } from "../access/page-catalog.js";
+import { deliveryDeclaration } from "../services/delivery-configuration.js";
 import { deployProjectConfiguration } from "./migrate.js";
 
 const admin = new pg.Pool({ connectionString: superuserUrl() });
@@ -41,8 +47,8 @@ async function enqueue(client: pg.PoolClient, action: string, caller = "test") {
   await client.query("set local role api_rw");
   const result = await client.query<{ id: string }>(
     `select public.action_send_enqueue($1,'crm','create_task','42','{}','person',$4,
-       array['admin'],'browser',null,null,$2,'shop','[]',$3,'shop.order','shop.order_id',array['shop'],now(),'{}',null) as id`,
-    [action, randomUUID(), OPERATION, caller],
+       array['admin'],'browser',null,null,$2,'shop','[]',$3,'shop.order','shop.order_id',array['shop'],now(),'{}',null,$5,null,false,null) as id`,
+    [action, randomUUID(), OPERATION, caller, randomUUID()],
   );
   await client.query("reset role");
   const id = result.rows[0]?.id;
@@ -78,10 +84,13 @@ it("binds send lookup to caller identity and hides rows queued before scope exis
         required_datasets: ["shop"],
       },
     ];
-    expect((await binding(send, "test", "person")).rows).toEqual(expected);
-    expect((await binding(send, "someone_else", "person", true)).rows).toEqual(
-      expected,
-    );
+    expect((await binding(send, "test", "person")).rows).toEqual([
+      { ...expected[0], fields: {}, own: true },
+    ]);
+    // Another person's administrator sees the binding, never what was typed.
+    expect((await binding(send, "someone_else", "person", true)).rows).toEqual([
+      { ...expected[0], fields: null, own: false },
+    ]);
     expect((await binding(send, "someone_else", "person")).rows).toEqual([]);
     expect((await binding(send, "test", "service_account")).rows).toEqual([]);
     expect((await binding(randomUUID(), "test", "person")).rows).toEqual([]);
@@ -91,10 +100,22 @@ it("binds send lookup to caller identity and hides rows queued before scope exis
     const { rows } = await client.query(
       `select has_column_privilege('action_send','fields','select') as fields,
         has_column_privilege('action_send','entity_key','select') as entity_key,
-        has_function_privilege('public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text)','execute') as legacy_enqueue`,
+        has_function_privilege('public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text)','execute') as legacy_enqueue,
+        has_function_privilege('public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text,text,text,text[])','execute') as unpressed_enqueue,
+        has_function_privilege('public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text,text,text,text[],timestamptz,jsonb,text)','execute') as released_enqueue,
+        has_function_privilege('public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text,text,text,text[],timestamptz,jsonb,text,uuid,integer)','execute') as unasked_enqueue,
+        has_function_privilege('public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text,text,text,text[],timestamptz,jsonb,text,uuid,integer,boolean)','execute') as unitless_enqueue`,
     );
     expect(rows).toEqual([
-      { fields: false, entity_key: false, legacy_enqueue: false },
+      {
+        fields: false,
+        entity_key: false,
+        legacy_enqueue: false,
+        unpressed_enqueue: false,
+        released_enqueue: false,
+        unasked_enqueue: false,
+        unitless_enqueue: false,
+      },
     ]);
   });
 });
@@ -159,6 +180,118 @@ it("rejects stale releases and other projects, then cancels a removed last actio
     expect(await reconcile(client)).toBe(1);
     expect(await take(client, kept)).toBeNull();
     expect(await reconcile(client)).toBe(0);
+  });
+});
+
+it("ends one that waits when it is due or its time is over, and leaves the rest waiting", async () => {
+  await transaction(async (client) => {
+    const waiting = async (action: string, gone: number) => {
+      const id = await enqueue(client, action);
+      expect(await take(client, id)).toBe(id);
+      await client.query("set local role sync_grant_consumer");
+      await client.query(
+        `select public.action_send_wait($1,5,600,3,'{"job":1}',0,0,false,'{"calls":[]}')`,
+        [id],
+      );
+      await client.query("reset role");
+      await client.query(
+        `update action_send set requested_at=requested_at-d,started_at=started_at-d,wakes_at=wakes_at-d,
+           waits_until=waits_until-d from (select make_interval(secs=>$2) as d) gone where id=$1`,
+        [id, gone],
+      );
+      return id;
+    };
+    const ids = [
+      await waiting("kept", 0),
+      await waiting("kept", 30),
+      await waiting("kept", 601),
+      // Its action is gone. It ends at its next wake, as with a lane that runs.
+      await waiting("removed", 0),
+      await waiting("removed", 30),
+    ];
+    expect(await reconcile(client)).toBe(2);
+    const { rows } = await client.query<{ id: string }>(
+      "select id,status,reason from action_send",
+    );
+    const ends = new Map(rows.map(({ id, ...end }) => [id, end]));
+    expect(ids.map((id) => ends.get(id))).toEqual([
+      { status: "waiting", reason: null },
+      { status: "waiting", reason: null },
+      { status: "failed", reason: "wait_over" },
+      { status: "waiting", reason: null },
+      { status: "failed", reason: "connection_changed" },
+    ]);
+    // A lost run is counted from its wake, never from the first run.
+    await client.query(
+      `update action_send set status='sending',woken_at=clock_timestamp(),
+         started_at=started_at-interval '5 minutes',requested_at=requested_at-interval '5 minutes' where id=$1`,
+      [ids[1]],
+    );
+    expect(await reconcile(client)).toBe(0);
+    await client.query(
+      "update action_send set woken_at=clock_timestamp()-interval '61 seconds' where id=$1",
+      [ids[1]],
+    );
+    expect(await reconcile(client)).toBe(1);
+  });
+});
+
+it("deletes what was kept to continue with once a day is over or the action is another one", async () => {
+  await transaction(async (client) => {
+    const stopped = async (action: string, hours: number) => {
+      const id = await enqueue(client, action);
+      expect(await take(client, id)).toBe(id);
+      await client.query("set local role sync_grant_consumer");
+      await client.query(
+        `select public.action_send_finish_kept($1,'{"job":1}',true,'{"calls":[{"status":201,"write":true}]}')`,
+        [id],
+      );
+      await client.query("reset role");
+      await client.query(
+        `update action_send set requested_at=requested_at-d,started_at=started_at-d,finished_at=finished_at-d,
+           continue_until=continue_until-d from (select make_interval(hours=>$2) as d) gone where id=$1`,
+        [id, hours],
+      );
+      await client.query(
+        `insert into action_send_row(send_id,columns) values($1,'{"shop.price":"1"}')`,
+        [id],
+      );
+      return id;
+    };
+    const over = async (digest = DIGEST) => {
+      await client.query("set local role api_rw");
+      const { rows } = await client.query<{ gone: number }>(
+        "select public.action_send_continue_over('delivery_test',$1) as gone",
+        [digest],
+      );
+      await client.query("reset role");
+      return rows[0]?.gone;
+    };
+    const left = async () =>
+      (
+        await client.query<{ send_id: string }>(
+          "select send_id from action_send_wait join action_send_row using(send_id) order by send_id",
+        )
+      ).rows.map(({ send_id }) => send_id);
+    const fresh = await stopped("kept", 23);
+    await stopped("kept", 24);
+    const removed = await stopped("removed", 0);
+    // An api of another version says nothing of the actions, and time still counts.
+    expect(await over("f".repeat(64))).toBe(1);
+    expect(await left()).toEqual([fresh, removed].sort());
+    expect(await over()).toBe(1);
+    expect(await left()).toEqual([fresh]);
+    // A change back brings nothing back.
+    await client.query(
+      "update delivery_configuration set action_bindings=action_bindings||$1::text[]",
+      [[`removed/crm/create_task/${OPERATION}`]],
+    );
+    expect(await over()).toBe(0);
+    const { rows } = await client.query(
+      "select public.action_send_continue_problem($1,'test','person') as problem",
+      [removed],
+    );
+    expect(rows).toEqual([{ problem: "nothing" }]);
   });
 });
 
@@ -498,12 +631,26 @@ it("bounds one pass to 100 actions and keeps the remaining rows pending for the 
   });
 });
 
-it("deploys cancellation authority atomically and refuses a different project's identity", async () => {
+/** Runs work on a database without a configuration, and puts back the one it had. */
+async function undeployed(work: (client: pg.PoolClient) => Promise<void>) {
   const client = await admin.connect();
   const original = (await client.query("select * from delivery_configuration"))
     .rows;
   try {
     await client.query("delete from delivery_configuration");
+    await work(client);
+  } finally {
+    await client.query("delete from delivery_configuration");
+    await client.query(
+      "insert into delivery_configuration select * from jsonb_populate_recordset(null::delivery_configuration,$1)",
+      [JSON.stringify(original)],
+    );
+    client.release();
+  }
+}
+
+it("deploys cancellation authority atomically and refuses a different project's identity", async () => {
+  await undeployed(async (client) => {
     const configuration = {
       project: "delivery_test",
       digest: DIGEST,
@@ -529,12 +676,84 @@ it("deploys cancellation authority atomically and refuses a different project's 
         )
       ).rows,
     ).toEqual([{ project_name: "delivery_test", digest: DIGEST }]);
-  } finally {
-    await client.query("delete from delivery_configuration");
-    await client.query(
-      "insert into delivery_configuration select * from jsonb_populate_recordset(null::delivery_configuration,$1)",
-      [JSON.stringify(original)],
-    );
-    client.release();
-  }
+  });
 });
+
+it("deploys the bindings of the origins that CONNECTION_ORIGINS gives, as the api binds a send", async () => {
+  const api = resolve(import.meta.dirname, "../..");
+  const state = resolve(api, "../../.metrics_book/state");
+  mkdirSync(state, { recursive: true });
+  const root = mkdtempSync(join(state, "migrate-origins-"));
+  const action = {
+    name: "create_task",
+    label: "Create a task",
+    entity: "shop.order",
+    fields: [],
+    roles: ["viewer"],
+    target: { connection: "crm", operation: "create_task" },
+  };
+  const connection = {
+    name: "crm",
+    kind: "http",
+    origin: "https://crm.example.com",
+    secret_names: ["CONNECTION__CRM__TOKEN"],
+    allow: [{ operation: "create_task", method: "POST", path: "/tasks" }],
+  };
+  try {
+    writeFileSync(join(root, "stack.yml"), "name: delivery_test\n");
+    mkdirSync(join(root, "catalog"));
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({
+        shell: { groups: [], filters: [], exports: ["present"], csv: true },
+        pages: [],
+        actions: [action],
+        record_types: [],
+        connections: [connection],
+        alert_rules: [],
+      }),
+    );
+    const files = loadPageCatalog(root);
+    await undeployed(async (client) => {
+      const deployed: string[][] = [];
+      for (const origins of ["", "crm=https://crm.staging.example.com"]) {
+        // The command itself, since it is what reads the variable.
+        const run = spawnSync(
+          process.execPath,
+          ["--import", "tsx", "src/db/migrate.ts"],
+          {
+            cwd: api,
+            encoding: "utf8",
+            env: {
+              PATH: process.env.PATH,
+              MIGRATOR_DATABASE_URL: roleUrl("migrator"),
+              DATABASE_ALLOWED_HOSTS: new URL(roleUrl("migrator")).hostname,
+              PROJECT_ROOT: root,
+              CONNECTION_ORIGINS: origins,
+            },
+          },
+        );
+        expect(run.status, run.stderr).toBe(0);
+        const { rows } = await client.query<{ action_bindings: string[] }>(
+          "select action_bindings from delivery_configuration",
+        );
+        const bound = rows[0]?.action_bindings ?? [];
+        expect(bound).toEqual(
+          deliveryDeclaration(
+            "delivery_test",
+            {
+              actions: files.actions,
+              connections: deployedConnections(files.connections, origins),
+            },
+            [],
+          ).actions,
+        );
+        deployed.push(bound);
+      }
+      expect(deployed[0]).toHaveLength(1);
+      expect(deployed[1]).not.toEqual(deployed[0]);
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 120_000);

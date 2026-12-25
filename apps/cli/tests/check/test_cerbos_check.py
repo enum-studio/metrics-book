@@ -13,6 +13,7 @@ import testkit
 import yaml
 from testkit.cerbos import Cerbos
 
+from metrics_book import demo_app
 from metrics_book.checks.cerbos import CERBOS_CONFIG, main
 from metrics_book.checks.changes import all_files
 from metrics_book.checks.registry import checks_for, invocations
@@ -48,6 +49,24 @@ def test_policies_that_compile_and_pass_their_tests_pass_with_no_output(
     project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert check(capsys, DATASET_POLICY, "access/assignments.yml") == (0, "")
+
+
+def test_the_guest_policies_of_the_demo_pass_their_own_suite(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files = [relative for relative in demo_app.FILES if relative.startswith("access/")]
+    for relative in files:
+        (project / relative).write_bytes(demo_app.demo_app_files()[relative])
+    assert check(capsys, *files) == (0, "")
+
+    # The suite says who holds nothing: opened to a person, it fails.
+    policy = project / "access/policies/app_permission_guest.yaml"
+    replace(policy, 'principal_kind == "anonymous"', 'principal_kind != ""')
+    code, said = check(capsys, *files)
+    assert code == 1
+    assert (
+        "person on edit_orders, hold: expected EFFECT_DENY, actual EFFECT_ALLOW" in said
+    )
 
 
 def test_shipped_policy_and_example_do_not_name_export_or_exporter() -> None:
@@ -830,3 +849,23 @@ def test_a_channel_alert_passes_while_every_viewer_reads_its_dataset(
     assert code == 1
     assert '"code": "alerts.channel_closed"' in output
     assert '"value": "channel:leadership"' in output
+
+
+def test_an_actions_own_policy_reaches_cerbos(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The example of `mb help actions`, in the subfolder an action's policy is in.
+    text = (ROOT / "apps/cli/src/metrics_book/help_topics/actions.md").read_text()
+    files = dict(re.findall(r"```yaml\n# (access/\S+)\n(.*?)```", text, re.DOTALL))
+    assert len(files) == 2
+    for path, body in files.items():
+        (project / path).parent.mkdir(parents=True, exist_ok=True)
+        (project / path).write_text(body)
+    policy = "access/policies/actions/refund.yaml"
+    assert check(capsys, policy) == (0, "")
+
+    replace(project / policy, "<= 1000.0", "<= 2000.0")
+    code, out = check(capsys, policy)
+
+    assert code == 1
+    assert "support_dk on too_large, submit: expected EFFECT_DENY" in out

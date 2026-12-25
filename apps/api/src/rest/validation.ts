@@ -1,6 +1,7 @@
 import { LABEL_NAME } from "../access/labels.js";
 import { engineDetailShape } from "../semantic/engine-errors.js";
 import { queryTransforms } from "../semantic/query-input.js";
+import { shownRow } from "../services/action-row-shown.js";
 import { SERVICE_CODES } from "../services/codes.js";
 import { inputEcho } from "../services/input-echo.js";
 import type { Context, MiddlewareHandler } from "hono";
@@ -17,7 +18,7 @@ import {
 } from "../services/catalog-models.js";
 
 export type RestEnv = AppEnv;
-const text = (max: number) =>
+export const text = (max: number) =>
   z
     .string()
     .min(1)
@@ -179,6 +180,12 @@ export const refusal = z
         "With measures_not_together: the queries to send instead. places are the measures of each, by their place in the query. A query with repeats only repeats totals: take no row from it, and fill each total in by the breakdowns named there, by their place, or in every row where none is named.",
       ),
     detail: engineDetailShape.optional(),
+    /** A press's row, its name and the values it would send, where it is to be confirmed. */
+    row: shownRow.optional(),
+    /** The columns of the row a press is refused for, with what the catalog calls each. */
+    columns: z
+      .array(z.object({ name: z.string(), label: z.string().optional() }))
+      .optional(),
   })
   .meta({ id: "Refusal" });
 export const authRefusal = z
@@ -227,7 +234,7 @@ export function invalidInput(
 
 export function validate<
   T extends z.ZodType,
-  Target extends "query" | "param" | "json",
+  Target extends "query" | "param" | "json" | "header",
 >(target: Target, schema: T, suggestion?: string) {
   return validator<T, Target, RestEnv, string>(target, schema, (result, c) => {
     if (result.success) return;
@@ -287,10 +294,15 @@ export const SESSION_ONLY = [{ sessionCookie: [] }];
  *   principal that is not a person.
  * - own_sign_in: a person's own browser session or the CLI (ownSignIn in
  *   services/pins.ts and its copies).
- * - session: a person's browser session alone (requireSession).
+ * - session: a person's browser session alone (requireSession, or a service that
+ *   answers anyone else as if nothing were there, assistant-requests.ts).
  * - session_or_app_profile: a browser session, or a declared app's token that
  *   holds profile and the resource's read scope (viaAppWithProfile in
  *   services/preferences.ts; authenticate asks every token for the scope).
+ * - session_or_service_account: a person's own browser session, or a service
+ *   account's credential (an app's server, services/app-reads.ts).
+ * - service_account: a service account's credential alone (an app's server,
+ *   services/app-work.ts).
  * - renderer: the page export renderer alone, with the one-time render ticket
  *   the API gave it (auth/page-export-render.ts); no other caller holds one.
  */
@@ -301,6 +313,8 @@ export type Callers =
   | "own_sign_in"
   | "session"
   | "session_or_app_profile"
+  | "session_or_service_account"
+  | "service_account"
   | "renderer";
 
 /** The operations whose callers a route module declares (Callers); every operation must have one. */

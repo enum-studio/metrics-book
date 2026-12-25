@@ -15,8 +15,11 @@ import type { CatalogPage } from "../access/page-catalog.js";
 export type PageSections = CatalogPage["sections"];
 type Block = PageSections[number]["blocks"][number];
 
-/** Blocks about the person reading the page: never put in a space. */
-export const MEMBER_BLOCKS = new Set(["alerts", "records"]);
+/**
+ * Blocks about the person reading the page, an app's view among them: never put
+ * in a space.
+ */
+export const MEMBER_BLOCKS = new Set(["alerts", "app", "records"]);
 
 /** A place as the page read names a block. */
 export const PLACE = /^[0-9]{1,4}[.][0-9]{1,4}$/u;

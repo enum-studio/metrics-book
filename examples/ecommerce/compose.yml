@@ -49,6 +49,13 @@ services:
       # The reverse proxy's addresses, comma-separated, whose X-Forwarded-For
       # the api believes. Unset, the api refuses to start in production.
       TRUSTED_PROXIES:
+      # This deployment's origin for an app in apps/, as name=https://host with
+      # a comma between two. Unset, each app is at the origin its file names.
+      APP_ORIGINS:
+      # This deployment's origin for each connection in connections/, written as
+      # APP_ORIGINS. Unset or blank, the files' origins; once set it names every
+      # one. jobs needs the same value, or nothing is sent.
+      CONNECTION_ORIGINS:
       GITHUB_REVIEW_TOKEN:
       # Operator history anchor, never supplied by the reviewed project tree.
       SYNC_ACTIVATION_SHA:
@@ -486,6 +493,9 @@ services:
       LAKE_CATALOG_MAX_BYTES: ${LAKE_CATALOG_MAX_BYTES:-1073741824}
       BACKUP_URI: ${BACKUP_URI:-file:///data/backups}
       PUBLIC_BASE_URL:
+      # As the api's: the feeds job reads an app where people open it.
+      APP_ORIGINS:
+      CONNECTION_ORIGINS:
       REPORT_PREVIEW_API_URL: http://api:3000
       REPORT_PREVIEW_ASSETS_URI: file:///opt/preview-assets
       BACKUP_AGE_RECIPIENT:

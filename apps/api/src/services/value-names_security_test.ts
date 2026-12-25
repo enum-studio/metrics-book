@@ -64,6 +64,7 @@ it("asks who may query, not who may describe, before the shell carries a name", 
       pages: {
         shell: { groups: [], filters: [], exports: [], csv: true },
         pages: [],
+        actions: [],
         value_names: [
           { field: "products.category", datasets: ["sales"], names },
         ],

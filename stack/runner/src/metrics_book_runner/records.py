@@ -253,6 +253,15 @@ def last_step_status(connection: Connection, run_id: str, name: str) -> str | No
     return None if row is None else str(row[0])
 
 
+def is_paused(connection: Connection, name: str) -> bool:
+    """Whether a person paused the app or the connection of this name."""
+    row = connection.execute(
+        "select exists(select from paused where name=%s)", (name,)
+    ).fetchone()
+    # No answer is no yes: what cannot be asked about is not called.
+    return row is None or row[0] is not False
+
+
 def request_job(
     connection: Connection,
     job: str,
@@ -308,8 +317,12 @@ def take_request(
     *,
     restore_only: bool = False,
     sync_only: bool = False,
+    feeds: bool | None = None,
 ) -> Request | None:
     """Takes rollback first, otherwise the oldest request, and records its run running.
+
+    feeds is for a project whose feeds have a worker of their own: that one takes
+    their requests alone (True) and the build worker leaves them (False).
 
     Both happen in one transaction, so a taken request always has a run.
     skip locked lets two workers each take a different row at the same moment
@@ -322,11 +335,12 @@ def take_request(
             " from job_request where taken_at is null and completed_at is null"
             " and ((job = 'restore_test') = %s)"
             " and ((job = 'sync') = %s)"
+            " and (%s::boolean is null or (job = 'feeds') = %s::boolean)"
             # A saved target waits on its run, so it goes before older work.
             " order by (job = 'rollback') desc, (job = 'records_refresh') desc,"
             " requested_at, id"
             " limit 1 for update skip locked",
-            (restore_only, sync_only),
+            (restore_only, sync_only, feeds, feeds),
         ).fetchone()
         if row is None:
             return None

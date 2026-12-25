@@ -38,6 +38,9 @@ in `access/apps.yml`: a `name`, its exact `redirect_uris`, the browser
 `profile` and `offline_access`. Each app is the public OAuth client
 `app:<name>`: sign-in with PKCE (S256) and consent on `/consent`, a token for
 `/api/v1` only, read only, with that person's access, row rules and masking.
+The ceiling on assistants (`access/policies/assistant.yaml`) holds for it too,
+unless it says `used_directly: true`: write that only for an app whose screens a
+person uses themselves, never for one that hands what it reads to a model.
 `mb check` refuses a redirect URI or origin that is not https (except
 `http://localhost` and `http://127.0.0.1`), a wildcard, an origin with a path,
 a repeated name and any other scope (`apps.*` codes). Each value must be

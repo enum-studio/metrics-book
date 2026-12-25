@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   completeColumns,
   csvText,
+  csvWithNotes,
+  tabbedText,
   tileCsv,
   trendCsv,
   waterfallCsv,
@@ -18,6 +20,33 @@ describe("the CSV a block writes", () => {
   it("quotes what a spreadsheet would run or split, and leaves numbers alone", () => {
     expect(csvText([["=1+1", "a,b", 'say "hi"', -5, "-2.50", null]])).toBe(
       `'=1+1,"a,b","say ""hi""",-5,-2.50,\r\n`,
+    );
+  });
+
+  it("pastes no formula, whatever stands before it or in it", () => {
+    expect(
+      tabbedText([
+        [
+          '=HYPERLINK("https://example.com","Open")',
+          '"=HYPERLINK(""https://example.com"")"',
+          "\n=1+1",
+          "\t@SUM(A1)",
+          " \r\n +1",
+          'say "hi"',
+          "Kim\tDahl",
+        ],
+        ["-2.50", -5, null, "a=1"],
+      ]),
+    ).toBe(
+      [
+        `"'=HYPERLINK(""https://example.com"",""Open"")"`,
+        `"'""=HYPERLINK(""""https://example.com"""")"""`,
+        "' =1+1",
+        "' @SUM(A1)",
+        "'   +1",
+        `"say ""hi"""`,
+        "Kim Dahl",
+      ].join("\t") + "\n-2.50\t-5\t\ta=1",
     );
   });
 
@@ -143,5 +172,18 @@ describe("the CSV of a drawing", () => {
     ).toBe("market,visits\r\n'=cmd,2\r\n");
     for (const refused of ["a,b", [["a", { b: 1 }]], [{ a: 1 }]])
       expect(() => scriptCsv(refused)).toThrow(/mb\.csv takes/);
+  });
+});
+
+describe("a CSV that says what it does not hold", () => {
+  it("heads an empty column with each sentence, and adds no line", () => {
+    const written = 'name,sales\r\n"two\r\nlines, ""quoted""",2\r\n,3';
+    expect(csvWithNotes(written, ["Not here.", "Nor this, either."])).toBe(
+      'name,sales,Not here.,"Nor this, either."\r\n"two\r\nlines, ""quoted""",2,,\r\n,3,,\r\n',
+    );
+  });
+
+  it("is the same file where there is nothing to say", () => {
+    expect(csvWithNotes("name\r\na\r\n", [])).toBe("name\r\na\r\n");
   });
 });

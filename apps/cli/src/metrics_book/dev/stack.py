@@ -71,6 +71,8 @@ RECEIVER_ENV_FILE = Path(".metrics_book/state/dev/receiver.env")
 # `mb sizing apply` sizes a deployment (docs/decisions/runner.md).
 SIZING_ENV_FILE = Path(".metrics_book/state/dev/sizing.env")
 PROFILE_STATE = Path(".metrics_book/state/dev/monitoring_profile")
+# Room for what a tar stream adds around one file: headers and closing blocks.
+ARCHIVE_OVERHEAD = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,7 @@ class Stack:
     sample_data_request_id: str | None = None
     preview_refusal: DevError | None = None
     changed: tuple[str, ...] = ()
+    app_origins: tuple[tuple[str, str], ...] = ()
 
     @property
     def previews(self) -> dict[str, object]:
@@ -133,6 +136,15 @@ class Stack:
             "MB_DEV_PREVIEW_ENV_FILE": str(PREVIEW_ENV_FILE)
             if self.with_previews
             else "/dev/null",
+            **(
+                {
+                    "APP_ORIGINS": ",".join(
+                        f"{name}={origin}" for name, origin in self.app_origins
+                    )
+                }
+                if self.app_origins
+                else {}
+            ),
             **(
                 {
                     "MB_DEV_VICTORIAMETRICS_URL": "http://victoriametrics:8428",
@@ -485,7 +497,11 @@ def retire_old_cerbos(stack: Stack, executor: Executor) -> tuple[str, ...]:
 
 
 def up(
-    workspace: Workspace, executor: Executor, *, with_monitoring: bool = False
+    workspace: Workspace,
+    executor: Executor,
+    *,
+    with_monitoring: bool = False,
+    app_origins: tuple[tuple[str, str], ...] = (),
 ) -> Stack:
     """Builds the images, then starts the stack and waits until it is healthy."""
     require_build_ready(workspace.project.stack.warehouse.type)
@@ -521,6 +537,7 @@ def up(
             docker=docker,
             receiver=receiver,
             changed=changed,
+            app_origins=app_origins,
         )
     except (DevError, RefusalError) as error:
         error.changed = changed + error.changed
@@ -535,11 +552,15 @@ def _up(
     docker: dict[str, str],
     receiver: tuple[Path, ...],
     changed: tuple[str, ...],
+    app_origins: tuple[tuple[str, str], ...],
 ) -> Stack:
     root = workspace.project.root
     require_engine(executor, root)
     write_sizing(executor, root)
-    stack = open_stack(workspace, build_images(workspace, executor))
+    stack = replace(
+        open_stack(workspace, build_images(workspace, executor)),
+        app_origins=app_origins,
+    )
     retired: tuple[str, ...] = ()
     try:
         retired = retire_old_cerbos(stack, executor)
@@ -977,6 +998,30 @@ def _invalid_run_status(result: dict[str, object]) -> RefusalError:
         ],
         details=result,
     )
+
+
+def jobs_copier(
+    workspace: Workspace, executor: Executor
+) -> Callable[[str, int], bytes]:
+    """Reads one path of the local stack's jobs container as the tar stream
+    `docker compose cp <path> -` writes to stdout, so Docker creates nothing
+    on this host. A link at the path's end arrives as a link, never followed.
+    Raises DevError when it cannot, or as soon as the stream is longer than a
+    file of `most` bytes and tar's own blocks."""
+    docker = local_docker_environment(workspace.project.root, executor)
+    started = existing_stack(workspace, executor)
+    environment = {**started.environment(), **docker}
+
+    def copy(source: str, most: int) -> bytes:
+        return executor.capture_bytes(
+            started.compose("cp", f"jobs:{source}", "-"),
+            started.root,
+            environment,
+            most=most + ARCHIVE_OVERHEAD,
+            timeout=60,
+        )
+
+    return copy
 
 
 def existing_stack(workspace: Workspace, executor: Executor) -> Stack:

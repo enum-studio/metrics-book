@@ -129,6 +129,10 @@ describe("page block queries", () => {
     ]);
     // Beside a block that follows the period the table says it itself.
     expect(pageDates([table, { areas: {} }])).toBeUndefined();
+    // No file holds a view of an app, so it takes no date line's place.
+    expect(pageDates([table, { app: { view: "purchasing.board" } }])).toEqual([
+      "All dates",
+    ]);
     expect(tableDatesText(table.table)).toBe("All dates");
     expect(tableDatesText({ ...table.table, dates: "rows" })).toBe("All dates");
     expect(tableDatesText({ rows: "shop.name" })).toBeUndefined();

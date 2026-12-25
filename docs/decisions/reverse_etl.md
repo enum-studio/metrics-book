@@ -79,9 +79,10 @@ The approved choices are:
   under ancestors uid 1000 or 1002 cannot rename. The build lane stays uid 1000;
   Phase 8's existing renderer remains uid/gid 1002 with its existing controls.
   Each lane's unprivileged, capability-free reaper may broadcast only as that
-  uid inside the container: build reaps 1000 and renderer 1002, sync reaps 1003.
+  uid inside the container: build reaps 1000 and renderer 1002, sync reaps 1003,
+  actions reap the sender 1005 and the handler 1004.
   Privileged container-wide broadcasts and automatic
-  whole-container restart are forbidden for lane cleanup; the other lane stays
+  whole-container restart are forbidden for lane cleanup; the other lanes stay
   alive. Failure to prove cleanup stops only that lane and alerts.
 - `mb sync` offers JSON results and an authorized dry run with exact counts
   and request shape. Row previews use a trusted local development/test runner;
@@ -276,7 +277,8 @@ to the API by `sync_assets.py`. It covers `syncs.yml`, `secrets.yml`, `stack.yml
 `access/`, `transform/`, `semantic/`, `jobs/` and `pipelines/`, and the page
 definitions: `shell.yml`, `pages/`, `blocks/`, `actions/`, `records/`,
 `connections/` and `alerts/`. The api's CODEOWNERS coverage and `mb check` read
-the same list, so each of them needs a review owner. A commit that changes only
+the same list, so each of them needs a review owner. `apps/` and `handlers/` need
+one only in a commit that holds them ([apps](apps.md)). A commit that changes only
 a page definition changes the digest, so a grant issued before it is refused
 with one `definition_digest` refusal; a person asks again after the upgrade.
 That is acceptable before the first release. The digest includes a tracked
@@ -369,8 +371,9 @@ An API-issued single-use grant binds the canonical JSON body and a digest of
 origin, method, path and credential name. A changed declaration consumes the
 queued grant and records `connection_changed` without sending. The existing
 five-second, 32 KiB request and 64 KiB response bounds apply. Actions send once,
-with no retry, and use the same isolated dispatcher and uid-1003 cleanup lock
-as syncs. Only that action's declared credential reaches its child.
+with no retry, through the same isolated sender as syncs, in a lane of their own:
+uid 1005, a handler as uid 1004, and the lock `metrics_book.action_lane`. Only
+that action's declared credential reaches its child.
 
 Two limits hold for each caller, both constants, because a project has no reason
 to change them:
@@ -383,17 +386,24 @@ to change them:
   stays under two calls a second.
 - **20 sends waiting.** One lane sends for everyone and gives a send 15 seconds at
   most, so a full 20 are five minutes of sending, half the ten minutes another
-  caller's send may wait. Syncs and notifications share the lane, so with slow
-  destinations the wait can still pass ten minutes. The database counts them,
-  since sends arrive together.
+  caller's send may wait. Syncs and notifications have a lane of their own. A handler
+  may take the time its action allows, so behind one the wait can still pass ten
+  minutes. A send whose handler waits to look again counts until it ends, or one
+  caller could fill the lane. The database counts them, since sends arrive
+  together.
 
 A person's send leaves only while they are not suspended, still hold every role
 they queued it with, have the same row attributes, and have not ended the
 sign-in they asked with: by signing out everywhere, a new password or a revoked
 `mb`. A service account's leaves only while the key it asked with is not
 revoked. The database checks that when the lane takes the send, so none of these
-needs to cancel anything. This stops being right when a project queues sends in bulk, or
-when more than one lane sends.
+needs to cancel anything. Every take asks it: the first, the one after a release
+(an action with a policy, or a field of type `row` or with `within` or
+`options_from`) and the one after each wait of a
+handler. Continue asks it of the send it goes on from. Any change of an attribute
+counts, a higher number and a longer list too: what a person holds then is not
+what the send was decided with, and they can press again. This stops being right
+when a project queues sends in bulk, or when more than one lane sends actions.
 
 Delivery activation is explicit operator work. `mb secrets provision
 --enable-delivery` prepares the reviewed project's role credentials and a
@@ -406,6 +416,32 @@ replay cannot undo an operator's NOLOGIN stop. This stops being right if deliver
 needs another database identity or an additional outbound transport; review that
 boundary before extending the role selection. Security review of this opt-in
 workflow remains required before deployment.
+
+### A read, and an action with no row
+
+Added on 23 December 2026. The method may also be GET, which like DELETE is sent without
+a body. An action with `does: read` reaches only an operation that reads: a GET, or a POST
+whose allow entry says `reads: true`. The lane decides that from the deployed action file
+right before the call. An action the files no longer declare sends nothing and
+records `connection_changed`; a call its file does not allow records `request_refused`.
+A lost answer to an action with `does: read` is `destination_unavailable`, since a repeat
+cannot write twice. To any other action it is `sender_failed`, also over a GET. So is every
+other answer that is neither a 2xx nor a 4xx, and one that is too large to read.
+
+**No upgrade step for deletes.** The spec asks `mb upgrade` to handle a DELETE action with
+`confirm: false`. `mb check` has refused every DELETE action without `confirm: true` since the
+release that added DELETE, 0.5.19, so no project that passes its checks has one. Two things
+are new: `confirm: false` has a code of its own, `actions.delete_unconfirmed`, and the build
+writes `confirm: true` for every delete, whatever the file says. Were a step wanted for a
+project that skips its checks, its rule is: in each `actions/*.yml` whose target operation is
+a DELETE, set `confirm: true`. Its words: "actions/<name>.yml deletes at <connection>, so it
+now asks the person first."
+
+An action with a handler calls several operations, so it has one reason for the whole run
+and a record of each call ([Calling outside APIs from an action](connections.md)).
+
+This stops being right when an operation that reads can use another method than GET or
+POST.
 
 ## Policy tags: a sync sends a tagged column masked unless it unmasks the tag
 

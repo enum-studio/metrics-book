@@ -329,7 +329,8 @@ semantic dimension with empty `datasets`, an existing prefix dataset, and no
 `contains` edge from that dimension to a model. It stops being right when
 the catalog records datasets for every dimension. An attached type requires
 every dataset of its metric.
-Admin has no exception to an action's roles. Service accounts obey the same role rule.
+Admin has no exception to an action's roles. Service accounts obey the same role rule,
+and `roles: everyone`, which is every signed-in person, never lets one in.
 Agents run actions against a production project only when a person tells
 them to. No MCP tool runs an action.
 

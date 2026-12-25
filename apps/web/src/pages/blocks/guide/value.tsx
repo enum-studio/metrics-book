@@ -192,7 +192,11 @@ const lineText = (size: "tile" | "line") =>
 
 export function NotVisible({ size = "tile" }: { size?: "tile" | "line" }) {
   return (
-    <span data-not-visible className={`text-ink-muted${lineText(size)}`}>
+    <span
+      data-not-visible
+      data-mb-sealed=""
+      className={`text-ink-muted${lineText(size)}`}
+    >
       {NOT_VISIBLE}
     </span>
   );
@@ -287,7 +291,11 @@ export function GuideFigure({
   if (hidden) return <NotVisible size={size} />;
   if (error !== null || (viewer === null && viewerFailure !== null))
     return (
-      <span role="alert" className={`text-ink-muted${lineText(size)}`}>
+      <span
+        role="alert"
+        data-mb-sealed=""
+        className={`text-ink-muted${lineText(size)}`}
+      >
         Could not load this value
       </span>
     );

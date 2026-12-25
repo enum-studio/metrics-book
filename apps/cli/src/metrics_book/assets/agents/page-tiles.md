@@ -1,7 +1,7 @@
 # Page tiles
 
 mb writes this file and `mb upgrade` rewrites it, so never edit it by hand.
-Read it before you add or change a `kpi_tiles` block, a tile's `link`, a figure limited with `where`, or a value's name, order, tone or meaning.
+Read it before you add or change a `kpi_tiles` block, a tile's `link`, a figure limited with `where`, a live value of an app, or a value's name, order, tone or meaning.
 
 A `kpi_tiles` block with `breakdown: country` unfolds every tile into its
 number per country, behind one Show breakdowns button for the section. Nothing
@@ -101,3 +101,11 @@ entity parameter (`pages.link_parameter`). A link without `where` is allowed;
 only the `where` fields are promised to match. A reader who may not open the
 page gets the tile without the link, and print, PDF, preview and Present show
 the number alone.
+
+A table's `columns` and a `kpi_tiles` block's `metrics` may end with
+`{from: <app>.<part>, column: <name>}`: a value an app's own server answers live
+(`provides` in `apps/<app>.yml`, `mb help mixing`). A table's part is answered by
+its `rows`. In a tile, a part with `by` stands on the entity page of that
+dimension and a part without `by` on any page. The block keeps a metric of its
+own. No sort, total, comparison or file holds a live value. A table with a list
+of `rows`, drawn tiles, a chart and a header take none yet.

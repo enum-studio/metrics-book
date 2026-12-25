@@ -429,6 +429,81 @@ const UNAPPLIED_WAIT_MS = 2_000;
 /** A KPI tile's weekly points, drawn and never written. */
 const SPARK_PART = /:(?:spark|previous_spark)$/u;
 
+/**
+ * The catalog reads the asks need, each as this principal may see it, each
+ * once. A page read and an app's read (app-reads.ts) plan by these.
+ */
+export function catalogLookups(
+  catalog: PageReadCatalog,
+  principal: Principal,
+  sections: Parameters<typeof descriptorMetricNames>[0],
+  withholding:
+    ReturnType<NonNullable<QueryService["metricWithholding"]>> | undefined,
+): PageLookups {
+  let descriptorNames: string[] | undefined;
+  let descriptors:
+    ReturnType<PageReadCatalog["pageMetricDescriptors"]> | undefined;
+  // The page is planned twice where a source is behind, and a lookup can
+  // write an audit row: each name is asked for once.
+  const once = <K, T>(keyOf: (asked: K) => string, ask: (asked: K) => T) => {
+    const answers = new Map<string, T>();
+    return (asked: K) => {
+      const name = keyOf(asked);
+      const answer = answers.get(name) ?? ask(asked);
+      answers.set(name, answer);
+      return answer;
+    };
+  };
+  const nameOf = (ref: MetricRef) => `${ref.dataset}.${ref.metric}`;
+  const metric = once(nameOf, (ref: MetricRef) =>
+    catalog.getMetric(principal, { name: nameOf(ref) }),
+  );
+  let tree: ReturnType<PageReadCatalog["catalogTree"]> | undefined;
+  const catalogTree = () =>
+    (tree ??= catalog.catalogTree(principal, { value_dates: true }));
+  return {
+    async date(ref) {
+      const name = `${ref.dataset}.${ref.metric}`;
+      // The page's own metrics in one catalog read, as the page's
+      // descriptors are built; any other metric reads its definition.
+      const names = (descriptorNames ??= descriptorMetricNames(sections));
+      if (names.includes(name)) {
+        descriptors ??= catalog.pageMetricDescriptors(principal, names);
+        const descriptor = (await descriptors)[name];
+        if (descriptor !== undefined) return descriptor.values?.date ?? null;
+      }
+      if (tree !== undefined) {
+        const dates = (await tree).value_dates;
+        if (dates !== undefined && Object.hasOwn(dates, name))
+          return dates[name] ?? null;
+      }
+      return (await metric(ref)).values?.date ?? null;
+    },
+    async terms(ref) {
+      const answer = await metric(ref);
+      return (answer.where_it_sits?.children ?? []).map((child) => ({
+        dataset: child.dataset ?? ref.dataset,
+        metric: child.metric,
+      }));
+    },
+    async datasets() {
+      return (await catalogTree()).datasets.map((dataset) => dataset.name);
+    },
+    schema: once(
+      (name: string) => name,
+      (name) => catalog.tableSchema(principal, { name }),
+    ),
+    ...(withholding !== undefined && {
+      withheld: once(nameOf, (ref: MetricRef) =>
+        withholding.withheld(ref.dataset, ref.metric),
+      ),
+    }),
+    async metrics() {
+      return listedMetricsOf((await catalogTree()).domains);
+    },
+  };
+}
+
 export function createPageRead(deps: Deps) {
   /**
    * The plan's `apart`: figures that count the same thing by different joins
@@ -515,6 +590,7 @@ export function createPageRead(deps: Deps) {
     // them out of its queries. The plan prover still checks every query.
     const withholding = deps.queries.metricWithholding?.(principal);
     const lookups = catalogLookups(
+      deps.catalog.forPrincipal(principal),
       principal,
       withHeaderMetrics(sections, page.header),
       withholding,
@@ -654,78 +730,6 @@ export function createPageRead(deps: Deps) {
       opens: [],
       withholding,
       unapplied,
-    };
-  }
-
-  /** The catalog reads the asks need, each as this principal may see it, each once. */
-  function catalogLookups(
-    principal: Principal,
-    sections: Parameters<typeof descriptorMetricNames>[0],
-    withholding:
-      ReturnType<NonNullable<QueryService["metricWithholding"]>> | undefined,
-  ): PageLookups {
-    const catalog = deps.catalog.forPrincipal(principal);
-    let descriptorNames: string[] | undefined;
-    let descriptors:
-      ReturnType<PageReadCatalog["pageMetricDescriptors"]> | undefined;
-    // The page is planned twice where a source is behind, and a lookup can
-    // write an audit row: each name is asked for once.
-    const once = <K, T>(keyOf: (asked: K) => string, ask: (asked: K) => T) => {
-      const answers = new Map<string, T>();
-      return (asked: K) => {
-        const name = keyOf(asked);
-        const answer = answers.get(name) ?? ask(asked);
-        answers.set(name, answer);
-        return answer;
-      };
-    };
-    const nameOf = (ref: MetricRef) => `${ref.dataset}.${ref.metric}`;
-    const metric = once(nameOf, (ref: MetricRef) =>
-      catalog.getMetric(principal, { name: nameOf(ref) }),
-    );
-    let tree: ReturnType<PageReadCatalog["catalogTree"]> | undefined;
-    const catalogTree = () =>
-      (tree ??= catalog.catalogTree(principal, { value_dates: true }));
-    return {
-      async date(ref) {
-        const name = `${ref.dataset}.${ref.metric}`;
-        // The page's own metrics in one catalog read, as the page's
-        // descriptors are built; any other metric reads its definition.
-        const names = (descriptorNames ??= descriptorMetricNames(sections));
-        if (names.includes(name)) {
-          descriptors ??= catalog.pageMetricDescriptors(principal, names);
-          const descriptor = (await descriptors)[name];
-          if (descriptor !== undefined) return descriptor.values?.date ?? null;
-        }
-        if (tree !== undefined) {
-          const dates = (await tree).value_dates;
-          if (dates !== undefined && Object.hasOwn(dates, name))
-            return dates[name] ?? null;
-        }
-        return (await metric(ref)).values?.date ?? null;
-      },
-      async terms(ref) {
-        const answer = await metric(ref);
-        return (answer.where_it_sits?.children ?? []).map((child) => ({
-          dataset: child.dataset ?? ref.dataset,
-          metric: child.metric,
-        }));
-      },
-      async datasets() {
-        return (await catalogTree()).datasets.map((dataset) => dataset.name);
-      },
-      schema: once(
-        (name: string) => name,
-        (name) => catalog.tableSchema(principal, { name }),
-      ),
-      ...(withholding !== undefined && {
-        withheld: once(nameOf, (ref: MetricRef) =>
-          withholding.withheld(ref.dataset, ref.metric),
-        ),
-      }),
-      async metrics() {
-        return listedMetricsOf((await catalogTree()).domains);
-      },
     };
   }
 

@@ -6,16 +6,17 @@ import {
   actionResource,
   declaredTeams,
   pageResourceOf,
+  rolesNamed,
   type PageCatalog,
 } from "../access/page-catalog.js";
 import { decideTags } from "../access/policy-tags.js";
-import type { Principal } from "../access/principal.js";
+import { assignedTexts, type Principal } from "../access/principal.js";
 import type { ReportCatalog } from "../access/report-catalog.js";
 import type { DatasetCatalog } from "./query.js";
 import { matchedOwnerRoles, writeRecordTypeResource } from "./record-store.js";
 import { SECRET_SECTION } from "./secrets.js";
 import { withoutLabelTags } from "../access/labels.js";
-import { authorizeInChunks } from "./visibility.js";
+import { authorizeInChunks, mayRunEach } from "./visibility.js";
 
 /** Most roles one answer describes, and how many are asked about at a time. */
 export const ROLE_LIMIT = 100;
@@ -229,7 +230,6 @@ export function createAccessRoles(deps: {
   const { pool, authorizer, pages, reports } = deps;
   const pageResource = pageResourceOf(pages);
   const teams = declaredTeams(pages);
-  const actionResources = pages.actions.map(actionResource);
   const recordResources = pages.record_types.map(({ name }) =>
     writeRecordTypeResource(pages, name),
   );
@@ -383,7 +383,7 @@ export function createAccessRoles(deps: {
         audience === "everyone" ? [] : audience,
       ),
       ...[...reports.values()].flatMap(({ audience }) => audience),
-      ...pages.actions.flatMap((action) => action.roles),
+      ...pages.actions.flatMap(rolesNamed),
     ]);
     const headings = new Map(
       rows.flatMap(({ tag, role, heading }) =>
@@ -460,7 +460,7 @@ export function createAccessRoles(deps: {
     ] = await Promise.all([
       allowed(ADMIN_ACTIONS, { kind: "admin", id: "access", attr: {} }),
       allowed(OPS_ACTIONS, { kind: "ops", id: "stack", attr: {} }),
-      authorizeInChunks(authorizer, principal, "run", actionResources),
+      mayRunEach(authorizer, principal, pages.actions, pages.actions),
       authorizeInChunks(authorizer, principal, "write", recordResources),
       (async () => {
         const sets: string[] = [];
@@ -544,7 +544,8 @@ export function createAccessRoles(deps: {
     restricted_domain_datasets: countByDomain(datasets),
   });
 
-  const read = async (): Promise<AccessRoles> => {
+  /** Every role the workspace knows, those that matter most first. */
+  const readKnown = async () => {
     const [project, { rows }] = await Promise.all([
       readProject(),
       // access_person is what a person's next request gets: every rule that
@@ -581,6 +582,10 @@ export function createAccessRoles(deps: {
         ...names.filter(isFolder),
       ]),
     ];
+    return { project, held, accounts, all };
+  };
+  const read = async (): Promise<AccessRoles> => {
+    const { project, held, accounts, all } = await readKnown();
     const described = await describeRoles(all.slice(0, ROLE_LIMIT), project);
     return {
       roles: described.map((each) => ({
@@ -634,9 +639,7 @@ export function createAccessRoles(deps: {
       row_limits: [...limits]
         .map(([attribute, datasets]) => ({
           attribute,
-          values: Object.hasOwn(person.attributes, attribute)
-            ? [...(person.attributes[attribute] ?? [])]
-            : [],
+          values: [...assignedTexts(person.attributes, attribute)],
           datasets: datasets.sort(),
         }))
         .sort((a, b) => (a.attribute < b.attribute ? -1 : 1)),
@@ -652,6 +655,17 @@ export function createAccessRoles(deps: {
       (running ??= read().finally(() => {
         running = undefined;
       })),
+    /**
+     * The names alone, in the same order and without a limit, and what a declared
+     * team's home calls it. Cerbos is asked nothing.
+     */
+    known: async (): Promise<KnownRole[]> => {
+      const { project, all } = await readKnown();
+      return all.map((role) => ({
+        role,
+        heading: project.headings.get(role) ?? null,
+      }));
+    },
     /**
      * One person at a time, and at most HELD_WAITING behind: each asks Cerbos
      * some hundred questions, and every request of every reader shares that
@@ -672,7 +686,11 @@ export function createAccessRoles(deps: {
     },
   };
 }
-export type AccessRolesReader = ReturnType<typeof createAccessRoles>;
+export type KnownRole = { role: string; heading: string | null };
+export type AccessRolesReader = Pick<
+  ReturnType<typeof createAccessRoles>,
+  "list" | "held"
+>;
 
 const CORE_ROLES: readonly string[] = ["admin", "viewer", "ops_reader"];
 /** How many reads of one person's rights wait while another runs. */
@@ -688,4 +706,5 @@ const asPerson = ({
   attributes,
   via: "api",
   client_id: null,
+  nobody_calls: true,
 });

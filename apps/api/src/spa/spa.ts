@@ -15,7 +15,8 @@ import {
   redirectLegacyAccess,
   signInRedirect,
 } from "../http/gate.js";
-import { SECTIONS, type Section, type Ui } from "../services/ui.js";
+import { shellPolicy } from "../http/security-headers.js";
+import { SECTIONS, type Section, served, type Ui } from "../services/ui.js";
 import {
   inEndedStaticLookup,
   inStaticSessionLookup,
@@ -29,6 +30,13 @@ import {
 } from "./page-inline.js";
 import { ANSWERED_FOR_HEADER } from "../access/reader-shape.js";
 
+/**
+ * How long the apps an open demo's visitors may open are kept in memory, since they
+ * are the same for each of them. A failure is kept as long: with a Cerbos that hangs,
+ * the pages wait for one question in that time and not each for its own.
+ */
+export const VISITOR_FRAMES_MS = 10_000;
+
 /** How long a person's page HTML waits for the definition it carries. */
 export const INLINE_WAIT_MS = 2_000;
 
@@ -37,6 +45,9 @@ export const INLINE_WAIT_MS = 2_000;
  * get: the same headers, cookie included, through every middleware.
  */
 export type ApiInProcess = (c: Context, path: string) => Promise<Response>;
+
+/** The origins of the project's apps that the person behind a request may open. */
+export type FrameOrigins = (c: Context) => Promise<readonly string[]>;
 
 /**
  * The SPA's screens: the top-level paths of the route table in
@@ -50,13 +61,16 @@ export const SPA_PATHS: readonly string[] = [
   "/catalog/*",
   "/search",
   "/inbox",
+  "/requests/*",
   "/goals",
   "/saved",
   "/questions/*",
   "/reports/*",
   "/pages/*",
+  "/apps/*",
   "/book/*",
   "/guides",
+  "/sent",
   "/settings/*",
   "/admin/*",
 ];
@@ -67,11 +81,16 @@ export const SPA_SECTION_OF: Readonly<Record<string, Section>> = {
   "/catalog/*": "catalog",
   "/search": "search",
   "/inbox": "inbox",
+  // What an assistant asks the person for, which waits in the inbox.
+  "/requests/*": "inbox",
+  // What the actions on the pages sent.
+  "/sent": "pages",
   "/goals": "goals",
   "/saved": "saved",
   "/questions/*": "questions",
   "/reports/*": "reports",
   "/pages/*": "pages",
+  "/apps/*": "apps",
   "/book/*": "book",
   // The Guides overview lists the core guides, which are pages.
   "/guides": "pages",
@@ -81,13 +100,13 @@ export const SPA_SECTION_OF: Readonly<Record<string, Section>> = {
 
 /**
  * The SPA_PATHS a project's ui block serves: all of them, none when `enabled`
- * is false, and otherwise those whose section is not in `sections.off`.
+ * is false, and otherwise those whose section is served (ui-core.ts).
  */
 export function servedPaths(ui: Ui): readonly string[] {
   if (!ui.enabled) return [];
   return SPA_PATHS.filter((path) => {
     const section = SPA_SECTION_OF[path];
-    return section !== undefined && !ui.sections.off.includes(section);
+    return section !== undefined && served(ui, section);
   });
 }
 
@@ -97,8 +116,7 @@ export function servedPaths(ui: Ui): readonly string[] {
  * project serves no screens).
  */
 export function landingPath(ui: Ui): string | null {
-  const served = new Set(servedPaths(ui).map((path) => SPA_SECTION_OF[path]));
-  const first = SECTIONS.find((section) => served.has(section));
+  const first = SECTIONS.find((section) => served(ui, section));
   if (first === undefined) return null;
   const path = SPA_PATHS.find((route) => SPA_SECTION_OF[route] === first);
   return path?.endsWith("/*") ? path.slice(0, -2) : (path ?? "/");
@@ -156,7 +174,7 @@ export function isAssetRequest(method: string, path: string): boolean {
 }
 
 /** An SVG can carry script: opened on its own it loads nothing and runs sandboxed, as a brand SVG does. */
-const SVG_POLICY = "default-src 'none'; sandbox";
+export const SVG_POLICY = "default-src 'none'; sandbox";
 
 /** How a file can be sent: as built, and the compressed copies the build wrote beside it. */
 type SpaFile = {
@@ -388,8 +406,40 @@ export function spaRoutes(
   modes: readonly [Mode, ...Mode[]],
   ui: Ui,
   api?: ApiInProcess,
+  frames?: FrameOrigins,
 ): Hono {
   const routes = new Hono();
+  /**
+   * What a page may frame, or undefined without an answer. It then frames no app,
+   * and opens all the same: nothing else on it rests on an app.
+   */
+  const frameOrigins = async (
+    c: Context,
+  ): Promise<readonly string[] | undefined> => {
+    if (frames === undefined) return [];
+    try {
+      return await frames(c);
+    } catch {
+      logger.warn(
+        "The apps a person may open could not be decided; their page frames none",
+      );
+      return undefined;
+    }
+  };
+  let visitors:
+    | { origins: Promise<readonly string[] | undefined>; until: number }
+    | undefined;
+  /** The same for an open demo's visitors, asked by one of their pages at a time. */
+  const visitorOrigins = (c: Context) => {
+    if (visitors === undefined || Date.now() >= visitors.until) {
+      const asked = { origins: frameOrigins(c), until: Infinity };
+      visitors = asked;
+      void asked.origins.then(() => {
+        asked.until = Date.now() + VISITOR_FRAMES_MS;
+      });
+    }
+    return visitors.origins;
+  };
   /**
    * The definition of the page a person opens, as the API answers the app's
    * own request for it, or undefined where none can be carried and the app
@@ -449,7 +499,7 @@ export function spaRoutes(
     if (inEndedStaticLookup()) return { ended: true };
     if (
       auth.anonymous !== null &&
-      anonymousMayReach(c.req.method, c.req.path) &&
+      anonymousMayReach(c.req.method, c.req.path, auth.guestApps) &&
       c.req.header("authorization") === undefined &&
       getCookie(c, sessionCookieName(auth)) === undefined
     )
@@ -482,21 +532,42 @@ export function spaRoutes(
       if (spa.index === null) return c.json({ error: "not_found" }, 404);
       const clean = redirectLegacyAccess(c, "access");
       if (clean !== undefined) return clean;
+      // A window of another site that opened this one, or that an app opened
+      // from its frame, has no hold on it. On the screens alone: a client may
+      // open sign-in and consent in a window it waits for.
+      c.header("Cross-Origin-Opener-Policy", "same-origin");
       // Only a person's document is marked: an anonymous visitor's answers
-      // hold no one's secret, and their HTML is shared and kept.
-      const index =
-        "anonymous" in refused || "ended" in refused
-          ? indexWithTheme(spa.index, undefined, modes)
-          : markOpenedHere(
-              await personIndex(
-                spa.index,
-                refused.person.id,
-                auth.deadlinePool,
-                logger,
-                modes,
-              ),
-              c.req.header("sec-fetch-site"),
-            );
+      // hold no one's secret, and their HTML is shared and kept. So it names
+      // the apps that every visitor may open, the same for each of them, and a
+      // person's, answered no-store below, the apps that person may open.
+      let index: Uint8Array<ArrayBuffer>;
+      /** Whether a cache may give this page to the next visitor. */
+      let shared = "anonymous" in refused;
+      if ("anonymous" in refused || "ended" in refused) {
+        index = indexWithTheme(spa.index, undefined, modes);
+        // The apps every visitor may open as a guest. No guest's id is in it.
+        const origins =
+          "anonymous" in refused && auth.guestApps.size > 0
+            ? await visitorOrigins(c)
+            : [];
+        if (origins === undefined) shared = false;
+        else if (origins.length > 0)
+          c.header("Content-Security-Policy", shellPolicy(origins));
+      } else {
+        const [own, origins] = await Promise.all([
+          personIndex(
+            spa.index,
+            refused.person.id,
+            auth.deadlinePool,
+            logger,
+            modes,
+          ),
+          frameOrigins(c),
+        ]);
+        index = markOpenedHere(own, c.req.header("sec-fetch-site"));
+        if (origins !== undefined && origins.length > 0)
+          c.header("Content-Security-Policy", shellPolicy(origins));
+      }
       // Only a person's session on a GET of a page: an anonymous visitor's
       // HTML is shared and kept, and a HEAD reads nothing.
       const page =
@@ -518,8 +589,8 @@ export function spaRoutes(
         "Content-Type": "text/html; charset=utf-8",
         // Never kept, so Back after a sign-out on a shared computer cannot
         // show the last person's page. It names the build's hashed assets too.
-        "Cache-Control":
-          "anonymous" in refused ? "public, max-age=60" : "no-store",
+        // Nor is a visitor's that lacks its apps because nobody could decide.
+        "Cache-Control": shared ? "public, max-age=60" : "no-store",
       });
     });
   routes.get(`/${ASSETS}/:name`, async (c) => {

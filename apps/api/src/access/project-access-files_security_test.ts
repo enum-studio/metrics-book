@@ -126,6 +126,24 @@ describe("loadProjectAccess", () => {
     expect([...access.serviceAccounts]).toEqual([["agent", AGENT]]);
   });
 
+  it("reads a service account's number, and refuses every other shape", () => {
+    const load = (value: unknown) =>
+      loadProjectAccess(
+        projectWith({
+          assignments: "[]",
+          service_accounts: JSON.stringify([
+            { ...AGENT, attributes: { refund_limit: value } },
+          ]).replace('"NaN"', ".nan"),
+        }),
+      ).serviceAccounts.get("agent")?.attributes;
+    expect(load(1000.5)).toEqual({ refund_limit: 1000.5 });
+    expect(load(-(2 ** 53 - 1))).toEqual({ refund_limit: -(2 ** 53 - 1) });
+    for (const value of ["1000", [1000], true, null, 2 ** 53, "NaN"])
+      expect(() => load(value)).toThrow(
+        "[0].attributes.refund_limit: an assigned value is a list of text, like [DK, SE], or one number",
+      );
+  });
+
   it("freezes what it read, all the way down", () => {
     const access = loadProjectAccess(
       projectWith({

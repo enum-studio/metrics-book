@@ -7,6 +7,7 @@ from pathlib import Path
 
 from metrics_book.checks.planning import holds_file
 from metrics_book.kit import block as kit_block
+from metrics_book.kit.css import declarations
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.palettes import ROLES, Finding, Palette
@@ -138,7 +139,7 @@ def problems(
                 "colour",
                 colour,
                 "only var(--mb-...) outside the palette block",
-                _nearest_role(palette, colour),
+                nearest_role(palette, colour),
             )
             what = f"colour {colour} is outside the palette block"
             result.append(Finding(what, refusal, line=number + 1))
@@ -206,7 +207,7 @@ def _foreign(lines: list[str], foreign: list[int], kind: str, code: str) -> Find
     return Finding(what, refusal, line=1 + foreign[0], warning=True)
 
 
-def _nearest_role(palette: Palette, colour: str) -> str | None:
+def nearest_role(palette: Palette, colour: str) -> str | None:
     """The property of the role whose colour is nearest a #rrggbb literal, in either
     mode; None for a literal in any other form."""
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", colour):
@@ -236,6 +237,21 @@ def _colours(line: str, css: list[str]) -> list[str]:
     for text in css:
         for value in DECLARED.findall(text):
             found += NAMED.findall(VARIABLE.sub("", value).lower())
+    return found
+
+
+def script_colours(code: str) -> list[tuple[int, str]]:
+    """Each colour typed in a script, with its line: a hex or a colour function
+    anywhere, and a named colour in a style the script writes."""
+    found = [
+        (number, match.group())
+        for number, line in enumerate(code.splitlines(), 1)
+        for pattern in (HEX, FUNCTION)
+        for match in pattern.finditer(line)
+    ]
+    for declaration in declarations(code):
+        value = VARIABLE.sub("", declaration.value).lower()
+        found += [(declaration.line, name) for name in NAMED.findall(value)]
     return found
 
 

@@ -2,16 +2,18 @@
 
 import json
 import os
+import selectors
 import shlex
 import signal
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Protocol, overload
+from typing import IO, Protocol, cast, overload
 
 from metrics_book.dbt_packages import validate_lock
 from metrics_book.dev import DevError
@@ -47,6 +49,10 @@ def terminate_interrupts() -> Iterator[None]:
 
 class CaptureTimeoutError(DevError):
     """A captured command exceeded its allowed wait."""
+
+
+class CaptureTooLargeError(DevError):
+    """A captured command wrote more than its allowed size and was stopped."""
 
 
 @dataclass(frozen=True)
@@ -90,6 +96,21 @@ class Executor(Protocol):
         """Capture stdout; Compose failures withhold stderr from refusals."""
         ...
 
+    def capture_bytes(
+        self,
+        argv: Sequence[str],
+        cwd: Path,
+        env: Mapping[str, str],
+        *,
+        most: int,
+        timeout: float,
+    ) -> bytes:
+        """Stdout's bytes, at most `most` of them; stderr is discarded.
+
+        Stops argv and raises CaptureTooLargeError as soon as it writes more.
+        """
+        ...
+
 
 @dataclass(frozen=True)
 class EnvironmentExecutor:
@@ -116,6 +137,19 @@ class EnvironmentExecutor:
             timeout=timeout,
             stdin=stdin,
             refusals=refusals,
+        )
+
+    def capture_bytes(
+        self,
+        argv: Sequence[str],
+        cwd: Path,
+        env: Mapping[str, str],
+        *,
+        most: int,
+        timeout: float,
+    ) -> bytes:
+        return self.executor.capture_bytes(
+            argv, cwd, {**env, **self.environment}, most=most, timeout=timeout
         )
 
 
@@ -250,6 +284,67 @@ class SubprocessExecutor:
                 output=completed.stdout,
             )
         return completed.stdout
+
+    def capture_bytes(
+        self,
+        argv: Sequence[str],
+        cwd: Path,
+        env: Mapping[str, str],
+        *,
+        most: int,
+        timeout: float,
+    ) -> bytes:
+        read = bytearray()
+        try:
+            self._preflight(argv, cwd, env)
+            deadline = time.monotonic() + timeout
+            with (
+                subprocess.Popen(
+                    argv,
+                    cwd=cwd,
+                    stdin=subprocess.DEVNULL,
+                    env=self.environment(env),
+                    stdout=subprocess.PIPE,
+                    # Never read, so no value in it can reach an error.
+                    stderr=subprocess.DEVNULL,
+                    bufsize=0,
+                ) as process,
+                selectors.DefaultSelector() as waiting,
+            ):
+                try:
+                    stdout = cast(IO[bytes], process.stdout)
+                    waiting.register(stdout, selectors.EVENT_READ)
+                    while len(read) <= most:
+                        if not waiting.select(max(0, deadline - time.monotonic())):
+                            raise subprocess.TimeoutExpired(argv[0], timeout)
+                        chunk = stdout.read(min(65536, most + 1 - len(read)))
+                        if not chunk:
+                            break
+                        read += chunk
+                    if len(read) > most:
+                        raise CaptureTooLargeError(
+                            f"The local command wrote more than {most} bytes "
+                            "and was stopped."
+                        )
+                    process.wait(max(0, deadline - time.monotonic()))
+                except BaseException:
+                    process.kill()
+                    raise
+        except subprocess.TimeoutExpired:
+            raise CaptureTimeoutError(
+                "The local command timed out.",
+                suggestion="Check the local Docker engine before retrying.",
+            ) from None
+        except FileNotFoundError as error:
+            raise DevError(f"{argv[0]} is not installed or not on PATH") from error
+        if process.returncode != 0:
+            raise DevError(
+                f"The local command exited with {process.returncode}",
+                field="process.exit_code",
+                value=process.returncode,
+                suggestion="Run mb dev logs <service>, then retry",
+            )
+        return bytes(read)
 
     def _preflight(
         self, argv: Sequence[str], cwd: Path, env: Mapping[str, str]

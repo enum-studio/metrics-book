@@ -1,4 +1,5 @@
 import { DEFAULT_NUMBER_BRAND, type NumberBrand } from "@metrics-book/charts";
+import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -8,6 +9,7 @@ import {
   BRAND_PREFIX,
   FONT_NAME,
   FONT_TYPES,
+  PROJECT_STYLESHEET,
   SIGN_IN_MEDIA,
   SIGN_IN_VIDEO,
 } from "./paths.js";
@@ -122,6 +124,20 @@ export const brandDocumentSchema = z.looseObject(
         "Roles such as mark, mark_dark, logo and favicon, each a path under /brand/.",
       ),
     components: z.looseObject({}).optional(),
+    styles: z
+      .object(
+        {
+          url: z.string(),
+          digest: z
+            .string()
+            .regex(/^[0-9a-f]{64}$/, "is not a SHA-256 in lower case"),
+        },
+        { error: "is not a url and a digest" },
+      )
+      .optional()
+      .describe(
+        "The project's stylesheet for its pages: its path under /brand/, and the SHA-256 of the file. Left out when the project has none.",
+      ),
   },
   { error: "is not an object" },
 );
@@ -171,8 +187,13 @@ export type Brand = NumberBrand & {
   signIn: SignIn;
   /** The brand's gradient strip across the top (components.strip). */
   strip: boolean;
+  /** The project's stylesheet for its pages, or null when it has none. */
+  styles: ProjectStyles | null;
   files: ReadonlyMap<string, BrandFile>;
 };
+
+/** Where the project's stylesheet is, its digest in the query so no cache holds an old one. */
+export type ProjectStyles = { url: string; digest: string };
 
 /** Metrics Book with no brand folder. Tests start from it; it serves no project file. */
 export const DEFAULT_BRAND: Brand = {
@@ -199,6 +220,7 @@ export const DEFAULT_BRAND: Brand = {
     inset: "normal",
   },
   strip: false,
+  styles: null,
   files: new Map(),
 };
 
@@ -341,6 +363,28 @@ function isSupportLink(value: string): boolean {
   return url !== null && url.protocol === "https:" && url.hostname !== "";
 }
 
+/**
+ * The project's stylesheet, held to the digest mb build wrote beside it: a file
+ * that is not the one the build checked, or one brand.json does not name, stops
+ * the start rather than being served.
+ */
+function stylesOf(
+  named: { url: string; digest: string } | undefined,
+  files: ReadonlyMap<string, BrandFile>,
+  fail: (field: string, rule: string) => never,
+): ProjectStyles | null {
+  const file = files.get(PROJECT_STYLESHEET);
+  if (named === undefined && file === undefined) return null;
+  if (named === undefined || file === undefined)
+    return fail("styles", `and ${PROJECT_STYLESHEET} are not both there`);
+  const digest = createHash("sha256").update(file.body).digest("hex");
+  if (named.digest !== digest)
+    return fail("styles.digest", `is not that of ${PROJECT_STYLESHEET}`);
+  const url = `${BRAND_PREFIX}${PROJECT_STYLESHEET}?v=${digest.slice(0, 16)}`;
+  if (named.url !== url) return fail("styles.url", `is not ${url}`);
+  return { url, digest };
+}
+
 function settingsOf(
   text: string,
   files: ReadonlyMap<string, BrandFile>,
@@ -428,6 +472,7 @@ function settingsOf(
     logoOnDark: own ? logoDark : null,
     ...components,
     signIn: { ...components.signIn, image, video },
+    styles: stylesOf(root.styles, files, fail),
     files,
   };
 }

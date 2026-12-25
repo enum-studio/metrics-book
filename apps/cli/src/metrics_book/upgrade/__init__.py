@@ -2,8 +2,10 @@ import os
 import re
 import stat
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -29,6 +31,13 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.perf.format import format_rules, rules_path
 from metrics_book.project import FORMAT, ProjectError, find_root, parse_yaml
+from metrics_book.project.codeowners import (
+    CODEOWNERS_PATHS,
+    codeowners_files,
+    parse_ownership,
+)
+from metrics_book.project.policy_reads import decides_by_default
+from metrics_book.secrets.stored import PLACEHOLDER_OWNERS
 from metrics_book.templates.lock import sha256
 from metrics_book.upgrade.changelog import (
     ChangelogEntry,
@@ -48,6 +57,24 @@ SECRET_POLICIES = (
     "access/policies/secret.yaml",
     "access/policies/secret_readers.yaml",
     "access/tests/secret_test.yaml",
+)
+# The ceiling on what a person's assistant may do, which takes nothing away as
+# shipped (docs/decisions/access.md). A project from before it has no rule for one,
+# so Cerbos would refuse every connector and mb.
+ASSISTANT_POLICIES = (
+    "access/policies/assistant.yaml",
+    "access/tests/assistant_test.yaml",
+)
+# What a change to can give a role a right, send a token somewhere or run for
+# everyone, so mb upgrade gives each one a project holds an owner.
+OWNED_WHEN_HELD = (
+    "apps/",
+    "handlers/",
+    "actions/",
+    "connections/",
+    "layouts/",
+    "shell/",
+    "styles.css",
 )
 MACRO_NAME = re.compile(r"{%[-+]?\s*macro\s+(\w+)")
 JINJA_COMMENT = re.compile(r"{#.*?#}", re.DOTALL)
@@ -117,11 +144,16 @@ def project_macro_files(root: Path) -> list[Path]:
     return sorted(found)
 
 
-def has_secret_policy(root: Path) -> bool:
-    """Whether a policy file of any name holds the rules for secrets or the
-    secret_readers roles. One that cannot be read here may hold them, so it counts:
-    nothing is written beside it. That is a file that does not parse, which mb
-    check refuses, and a link out of the project, which the staged copy breaks."""
+def holds_policy(
+    root: Path,
+    *wanted: tuple[str, str, str],
+    counts: Callable[[dict[Any, Any]], bool] = lambda _: True,
+) -> bool:
+    """Whether a policy file of any name holds one of the wanted, each the kind of
+    policy, the field that names it and its name. One that cannot be read here may
+    hold them, so it counts: nothing is written beside it. That is a file that does
+    not parse, which mb check refuses, and a link out of the project, which the
+    staged copy breaks."""
     for path in sorted((root / "access/policies").rglob("*")):
         if path.suffix not in (".yaml", ".yml", ".json"):
             continue
@@ -133,14 +165,24 @@ def has_secret_policy(root: Path) -> bool:
             document = parse_yaml(path.name, path.read_text(newline=""))
         except (ProjectError, OSError, UnicodeError):
             return True
-        for key, field, name in (
-            ("resourcePolicy", "resource", "secret"),
-            ("derivedRoles", "name", "secret_readers"),
-        ):
+        for key, field, name in wanted:
             policy = document.get(key) if isinstance(document, dict) else None
-            if isinstance(policy, dict) and policy.get(field) == name:
+            if (
+                isinstance(policy, dict)
+                and policy.get(field) == name
+                and counts(policy)
+            ):
                 return True
     return False
+
+
+def has_secret_policy(root: Path) -> bool:
+    """Whether the project has the rules for secrets or the secret_readers roles."""
+    return holds_policy(
+        root,
+        ("resourcePolicy", "resource", "secret"),
+        ("derivedRoles", "name", "secret_readers"),
+    )
 
 
 def add_secret_policies(root: Path) -> tuple[str, ...]:
@@ -158,6 +200,81 @@ def add_secret_policies(root: Path) -> tuple[str, ...]:
         ensure_inside(root, root / relative)
         write_file(root / relative, shipped[relative])
     return SECRET_POLICIES
+
+
+def add_assistant_policies(root: Path) -> tuple[str, ...]:
+    """Writes the ceiling on assistants and its test into a project that has no
+    policy for it, also one that deleted it: a project closes it with EFFECT_DENY,
+    and mb check refuses one without it. One that counts is of version default and
+    has no scope, as mb check asks. A file of the project's own is kept, and
+    where it stands where the policy would, mb check says what to change in it."""
+    ceiling = ("resourcePolicy", "resource", "assistant")
+    if (
+        not (root / "access/policies").is_dir()
+        or holds_policy(root, ceiling, counts=decides_by_default)
+        or (
+            os.path.lexists(root / ASSISTANT_POLICIES[0])
+            and holds_policy(root, ceiling)
+        )
+    ):
+        return ()
+    shipped = access_files()
+    added = []
+    for relative in ASSISTANT_POLICIES:
+        if os.path.lexists(root / relative):
+            continue
+        ensure_inside(root, root / relative)
+        write_file(root / relative, shipped[relative])
+        added.append(relative)
+    return tuple(added)
+
+
+def _holds(path: Path) -> bool:
+    """Whether there is something to review: a folder with only the .gitkeep that
+    mb init made holds nothing."""
+    if path.is_dir():
+        return any(
+            each.is_file() and each.name != ".gitkeep" for each in path.rglob("*")
+        )
+    return path.exists()
+
+
+def add_missing_owners(root: Path, location: str) -> None:
+    """Give each of OWNED_WHEN_HELD that the project holds, and nothing owns, the
+    owner of /access/, or else of the file at location itself, the CODEOWNERS
+    GitHub reads. The lines go above every
+    rule: the last match wins, so each rule of the file still decides what it
+    decided. A path with a line of its own is left alone, and with neither owner
+    or a file that cannot be read nothing is written."""
+    owners = root / location
+    content = owners.read_bytes()
+    try:
+        ownership = parse_ownership(content, location)
+    except RefusalError:
+        return
+    own = {rule.pattern.strip("/"): rule.owners for rule in ownership.rules}
+    for path in ("access", location):
+        if reviewer := [o for o in own.get(path, ()) if o not in PLACEHOLDER_OWNERS]:
+            break
+    else:
+        return
+    everyone = frozenset(owner for rule in ownership.rules for owner in rule.owners)
+    lines = []
+    for name in OWNED_WHEN_HELD:
+        if name.rstrip("/") in own or not _holds(root / name):
+            continue
+        try:
+            ownership.require_data_owners(everyone, (name,))
+        except RefusalError:
+            lines.append(f"/{name} {' '.join(reviewer)}")
+    if not lines:
+        return
+    rows = content.splitlines(keepends=True)
+    top = next(i for i, row in enumerate(rows) if not row.lstrip().startswith(b"#"))
+    end = b"\r\n" if b"\r\n" in content else b"\n"
+    added = ("# Added by mb upgrade, reviewed like access/. A later line wins.", *lines)
+    rows[top:top] = [line.encode() + end for line in added]
+    owners.write_bytes(b"".join(rows))
 
 
 def refuse_macro_conflicts(root: Path) -> None:
@@ -207,6 +324,8 @@ class UpgradeOutcome:
     policies: tuple[str, ...] = ()
     # The Secrets policies the project lacks and did not get.
     policies_missing: tuple[str, ...] = ()
+    # The CODEOWNERS files of a project with more than one, the read one first.
+    codeowners: tuple[str, ...] = ()
 
 
 def plan_upgrade(
@@ -403,6 +522,8 @@ def apply_upgrade(
         "AGENTS.md",
         LOCK_PATH,
         ".github/CODEOWNERS",
+        # The one upgrade writes to; no link is written through.
+        *codeowners_files(root)[:1],
         *locked_targets(),
     ):
         ensure_inside(root, root / relative)
@@ -526,14 +647,17 @@ def apply_upgrade(
         ignore.write_bytes(contents + separator + monitoring.encode() + b"\n")
     if conventions is not None:
         write_file(generated_conventions, render(conventions))
-    owners = root / ".github/CODEOWNERS"
-    if not owners.exists():
+    # A new .github/CODEOWNERS would hide one in the root or docs/ from GitHub.
+    owner_files = codeowners_files(root)
+    if not owner_files:
         write_file(
-            owners,
+            root / CODEOWNERS_PATHS[0],
             (ASSETS / "project/codeowners")
             .read_text()
             .replace("{{owner}}", "@your-github-handle"),
         )
+    else:
+        add_missing_owners(root, owner_files[0])
     write_lock(root, plan.target_core)
     # Kept files must remain recognisable as edits on the next upgrade.
     path = root / LOCK_PATH
@@ -546,6 +670,7 @@ def apply_upgrade(
     return UpgradeOutcome(
         tuple(kept),
         tuple(migrated),
-        added,
+        (*added, *add_assistant_policies(root)),
         () if present or added else SECRET_POLICIES[:2],
+        owner_files if len(owner_files) > 1 else (),
     )

@@ -8,9 +8,18 @@ export type Person =
 export const PEOPLE_READ = 2000;
 export const peopleQuery = queryOptions({
   queryKey: ["people"],
-  queryFn: async () => {
+  // `actions` and `pausable` are how many the project has, which every page says
+  // to who may read access.
+  queryFn: async (): Promise<{
+    people: Person[];
+    complete: boolean;
+    actions?: number;
+    pausable?: number;
+  }> => {
     const people: Person[] = [];
     let cursor: string | undefined;
+    let actions: number | undefined;
+    let pausable: number | undefined;
     do {
       const page = await read(
         api.GET("/api/v1/admin/people", {
@@ -18,9 +27,16 @@ export const peopleQuery = queryOptions({
         }),
       );
       people.push(...page.people);
+      actions = page.actions;
+      pausable = page.pausable;
       cursor = page.next_cursor ?? undefined;
     } while (cursor !== undefined && people.length < PEOPLE_READ);
-    return { people, complete: cursor === undefined };
+    return {
+      people,
+      complete: cursor === undefined,
+      ...(actions !== undefined && { actions }),
+      ...(pausable !== undefined && { pausable }),
+    };
   },
 });
 export type AuditUser = { id: string; email: string };
@@ -62,6 +78,21 @@ export const connectionsQuery = (own: boolean) =>
         api.GET(own ? "/api/v1/me/connections" : "/api/v1/admin/connections"),
       ),
   });
+export type Connection = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof connectionsQuery>["queryFn"]>>
+>["connections"][number];
+/** What one of the person's own assistants may do in one app, from its next call. */
+export const chooseAssistantApp = (
+  id: string,
+  app: string,
+  level: "off" | "look" | "ask",
+) =>
+  read(
+    api.PUT("/api/v1/me/connections/{id}/apps/{app}", {
+      params: { path: { id, app } },
+      body: { level },
+    }),
+  );
 export type AuditFilters = NonNullable<
   operations["read_audit"]["parameters"]["query"]
 >;

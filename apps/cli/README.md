@@ -62,6 +62,7 @@ mb query --dataset ecommerce_sales --aql 'explore { measures { total_net_sales_e
 mb page list --json
 mb page preview sales/overview --png --theme dark --json
 mb page export sales/overview --markdown --out overview.md --json
+mb connections test CONNECTION --json
 mb connections list --json
 mb connections revoke CONNECTION_ID --dry-run --json
 mb connections revoke CONNECTION_ID --json

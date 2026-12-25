@@ -54,6 +54,10 @@ sections:
       - table: {rows: cohorts.months_since_first_order, columns: [cohort_retention_rate]}
 ```
 
+An `app` block holds a view of an app, `- app: {view: purchasing.order_timeline}`:
+the app's own page in a frame, three a page at most. Read `mb help apps` first. No
+file, export or `get_page` holds it, so never put a number only there.
+
 A file named `[partner].yml` is an entity page whose parameter names one
 semantic dimension. `mb page list --json` lists the paths and parameters.
 List it in a `shell.yml` group like any page, its path quoted:
@@ -90,9 +94,9 @@ entity, and a list of values. Elsewhere the tile is left out while it has no
 number, and one line under the tiles names it, also in `get_page`: "Doesn't
 apply here" is not "No value". `mb check` refuses a wrong field with
 `pages.applies_when`. For two conditions, add one field to the model.
-After deployment, `mb page preview partners/overview --png --theme dark --json`
-downloads the stored PNG. JSON names its UTC `rendered_at` and deployed `git_sha`;
-local edits appear only after deployment and a chain run.
+On the dev stack `mb page preview partners/overview --width 768 --json` draws your
+edits (`mb help layouts`). With `--png` it downloads the deployed PNG, with its
+UTC `rendered_at` and deployed `git_sha`, which local edits reach by a deployment.
 Export with `mb page export partners/overview --markdown --out overview.md --json`.
 Repeat `--filter country=DK` for filters, and use `--parameter P-1` for an entity.
 A dimension filter in `shell.yml` may set `default: DK`, one value: each page that

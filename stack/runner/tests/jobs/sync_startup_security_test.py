@@ -120,8 +120,8 @@ from metrics_book_runner.sync_preview import SyncRefusedError
 project = load_project(Path('/project'))
 sync_startup.ADAPTERS = ({DESCRIPTOR!r},) if sys.argv[1] == 'adapter' else ()
 try:
-    result=sync_startup.sync_worker_command(project)
-    assert result is not None and 'sync-worker' in result
+    [result]=sync_startup.delivery_commands(project)
+    assert 'sync-worker' in result
     import struct
     acl = os.getxattr('/data/marts', 'system.posix_acl_access')
     assert (2,5,1003) in list(struct.iter_unpack('<HHI', acl[4:]))
@@ -503,10 +503,10 @@ def test_database_timeouts_cannot_stop_the_sync_startup_probe(
         try:
             with monkeypatch.context() as patched:
                 patched.setattr(psycopg, "connect", recording_connect)
-                command = sync_startup.sync_worker_command(project)
+                commands = sync_startup.delivery_commands(project)
         finally:
             owner.execute(SQL("alter database metrics_book reset {}").format(name))
-    assert command is not None
+    assert [each[1] for each in commands] == ["sync-worker"]
     # The probe bounds its statements; every other limit is off.
     expected = ("1500",) if setting == "statement_timeout" else ("0",)
     assert seen == [(url, expected) for url in logins.values()]

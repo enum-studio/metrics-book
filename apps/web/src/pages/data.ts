@@ -25,6 +25,7 @@ import {
   readNarrowed,
   type Chosen,
 } from "./narrowing";
+import { pagesOf, type ShellAppEntry } from "../apps/contract";
 import type { QueryAnswer } from "./page-read";
 import type { TileLink } from "./blocks/tile-link";
 import type { PageViewer } from "./viewer";
@@ -33,9 +34,16 @@ import { preloadRenderers } from "./blocks/renderers";
 import { takeInlineDefinition } from "./page-inline";
 import { nameDefinition, prefetchHeaders } from "./prefetch";
 
+/**
+ * The shell's answer. A group lists pages, and the screens of apps the person
+ * may open; an app's screen is no page (`isAppEntry`).
+ */
 export type Shell =
   operations["get_shell"]["responses"][200]["content"]["application/json"];
-export type ShellPage = Shell["groups"][number]["pages"][number];
+export type ShellPage = Exclude<
+  Shell["groups"][number]["pages"][number],
+  ShellAppEntry
+>;
 /** A page's sub page in the shell: its own address, title and tab label. */
 export type SubPage = ShellPage["subpages"][number];
 export type Page =
@@ -53,7 +61,9 @@ export type PageDrawnMetrics = NonNullable<Page["drawn_metrics"]>["items"];
 /** A guide page has no filter bar and gives its metric links the side sheet. */
 export function isGuidePage(shell: Shell | undefined, path: string) {
   return (shell?.groups ?? []).some((group) =>
-    group.pages.some((each) => each.path === path && each.kind === "guide"),
+    pagesOf(group.pages).some(
+      (each) => each.path === path && each.kind === "guide",
+    ),
   );
 }
 
@@ -82,6 +92,12 @@ export const pageQuery = (
 ) =>
   queryOptions({
     queryKey: ["pages", "page", path],
+    // A check of a live part that failed is asked again by a reload, so that
+    // answer is not put back from the last document.
+    meta: {
+      keep: (page: unknown) =>
+        (page as { live_unchecked?: unknown }).live_unchecked === undefined,
+    },
     queryFn: async (context) => {
       // Asked for by a hover (hover-prefetch.ts): no visit until the page
       // opens, and stopped when the pointer leaves.

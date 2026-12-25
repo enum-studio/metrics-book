@@ -78,6 +78,11 @@ def test_current_schema_preserves_pages_history_and_deployment_identity() -> Non
         "installation",
         "action_send",
         "action_send_grant",
+        "action_total",
+        "app_work",
+        "paused",
+        "sensitive_role",
+        "sensitive_holder",
         "delivery_configuration",
         "policy_tag_lineage",
         "policy_tag_lineage_column",
@@ -238,9 +243,12 @@ def test_forged_archive_inventory_still_fails_closed(description: str) -> None:
 
 
 def test_timezone_check_uses_trusted_migration_body() -> None:
-    migration = next((REPOSITORY / "apps/api/drizzle").glob("0049_*.sql"))
+    migration = next((REPOSITORY / "apps/api/drizzle").glob("*_utc_zone.sql"))
+    # The latest body. A restore creates it in an empty database, so it replaces none.
+    replaced = migration.read_text()
+    body = replaced[replaced.index("create or replace function") :].rstrip("\n")
     assert (
-        migration.read_text().split("\n--> statement-breakpoint", 1)[0]
+        body.replace("create or replace function", "create function", 1)
         == NOTIFICATION_TIMEZONE_PREDICATE
     )
 

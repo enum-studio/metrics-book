@@ -56,6 +56,7 @@ it("takes a drawing's choice only from a click and only one the block offers, an
           const html = `<!doctype html><body><div id="root"></div><script type="module">
         import {createElement as h} from "react";
         import {createRoot} from "react-dom/client";
+        import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
         import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
         import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
         import {PreviewFrame} from "/src/pages/preview-context.ts";
@@ -70,7 +71,7 @@ it("takes a drawing's choice only from a click and only one the block offers, an
         };
         const root = createRootRoute();
         const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h(CustomFrame, fixed)});
-        createRoot(document.getElementById("root")).render(h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})})));
+        createRoot(document.getElementById("root")).render(h(QueryClientProvider, {client: new QueryClient()}, h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})}))));
       </script>`;
           void server.transformIndexHtml(url, html).then((html) => {
             response.end(html);
@@ -108,7 +109,7 @@ it("takes a drawing's choice only from a click and only one the block offers, an
       .toBe(true);
     expect(said).toEqual(
       expect.arrayContaining([
-        'drawn given: [{"split":"orders.country"},2,"1.7","1.7"]',
+        'drawn given: [{"split":"orders.country"},2,"1.8","1.8"]',
         "drawn load: A choice requires transient user activation on the page",
         "drawn fit: 2000",
       ]),
@@ -288,6 +289,7 @@ it.each(["shift", "promise", "await"])(
             const html = `<!doctype html><body><button id="host">Another block's button</button><input id="search"><div id="root"></div><script type="module">
         import {createElement as h} from "react";
         import {createRoot} from "react-dom/client";
+        import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
         import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
         import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
         import {PreviewFrame} from "/src/pages/preview-context.ts";
@@ -304,7 +306,7 @@ it.each(["shift", "promise", "await"])(
         const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h("div", null,
           h("div", {id: "thief"}, h(CustomFrame, {...fixed, script: ${JSON.stringify(THIEF(way))}})),
           h("div", {id: "quiet"}, h(CustomFrame, quiet)))});
-        createRoot(document.getElementById("root")).render(h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})})));
+        createRoot(document.getElementById("root")).render(h(QueryClientProvider, {client: new QueryClient()}, h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})}))));
       </script>`;
             void server.transformIndexHtml(url, html).then((html) => {
               response.end(html);
@@ -427,6 +429,7 @@ const served = (script: string) =>
           const html = `<!doctype html><body><input id="search"><div id="root"></div><script type="module">
         import {createElement as h} from "react";
         import {createRoot} from "react-dom/client";
+        import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
         import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
         import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
         import {PreviewFrame} from "/src/pages/preview-context.ts";
@@ -442,7 +445,7 @@ const served = (script: string) =>
         const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h("div", null, drawing("first"), drawing("second"),
           h("button", {id: "after"}, "After"),
           h("div", {id: "plain"}, h(CustomFrame, {...fixed, choices: {}})))});
-        createRoot(document.getElementById("root")).render(h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})})));
+        createRoot(document.getElementById("root")).render(h(QueryClientProvider, {client: new QueryClient()}, h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})}))));
       </script>`;
           void server.transformIndexHtml(url, html).then((html) => {
             response.end(html);

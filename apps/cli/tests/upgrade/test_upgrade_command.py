@@ -19,6 +19,7 @@ from metrics_book.init.managed_lock import (
     read_lock,
     write_lock,
 )
+from metrics_book.project.codeowners import parse_ownership
 from metrics_book.templates.lock import sha256
 from metrics_book.upgrade import anchor_dbt_ignores, apply_upgrade, plan_upgrade
 
@@ -252,3 +253,91 @@ def test_anchoring_splits_lines_on_newlines_only(tmp_path: Path, line: bytes) ->
     assert path.read_bytes() == data.replace(b"\r\ntarget/", b"\r\n/transform/target/")
     anchor_dbt_ignores(path)
     assert path.read_bytes() == data.replace(b"\r\ntarget/", b"\r\n/transform/target/")
+
+
+HELD = (
+    "apps/purchasing.yml",
+    "handlers/x.py",
+    "actions/x.yml",
+    "connections/x.yml",
+    "layouts/wide.yml",
+    "shell/nav.js",
+    "styles.css",
+)
+OWNED = (
+    "apps/",
+    "handlers/",
+    "actions/",
+    "connections/",
+    "layouts/",
+    "shell/",
+    "styles.css",
+)
+ADDED = "# Added by mb upgrade, reviewed like access/. A later line wins.\n"
+
+
+def upgraded_owners(tmp_path: Path, written: str, held: tuple[str, ...] = HELD) -> str:
+    """CODEOWNERS after an upgrade, which a second one leaves as it is."""
+    root = testkit.project(tmp_path / "project", "upgrade_test")
+    for name in held:
+        (root / name).parent.mkdir(exist_ok=True)
+        (root / name).write_text("# held\n")
+    owners = root / ".github/CODEOWNERS"
+    owners.write_text(written)
+    commit(root)
+    apply_upgrade(root, plan_upgrade(root, CORE))
+    after = owners.read_text()
+    commit(root)
+    apply_upgrade(root, plan_upgrade(root, CORE))
+    assert owners.read_text() == after
+    return after
+
+
+@pytest.mark.parametrize(
+    ("written", "owner"),
+    [
+        ("/access/ @house @second\n/.github/CODEOWNERS @other\n", "@house @second"),
+        ("/.github/CODEOWNERS @house\n", "@house"),
+        ("/access/ @your-github-handle\n/.github/CODEOWNERS @house", "@house"),
+    ],
+)
+def test_upgrade_puts_missing_owners_above_every_rule(
+    tmp_path: Path, written: str, owner: str
+) -> None:
+    lines = "".join(f"/{name} {owner}\n" for name in OWNED)
+    after = upgraded_owners(tmp_path, "# Who reviews.\n" + written)
+    assert after == "# Who reviews.\n" + ADDED + lines + written
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        # No owner is known: a placeholder is never written into the file.
+        "* @organisation\n",
+        "/.github/ @house\n",
+        "/access/ @your-github-handle\n",
+        # Each path has a line of its own.
+        "/access/ @house\n" + "".join(f"/{name} @own\n" for name in OWNED),
+    ],
+)
+def test_upgrade_leaves_an_owner_file_it_has_nothing_to_add_to(
+    tmp_path: Path, written: str
+) -> None:
+    assert upgraded_owners(tmp_path, written) == written
+
+
+def test_upgrade_owns_no_folder_the_project_lacks(tmp_path: Path) -> None:
+    written = "/access/ @house\n"
+    after = upgraded_owners(tmp_path, written, ("apps/purchasing.yml",))
+    # The actions/ and connections/ that mb init made hold nothing to review.
+    assert after == ADDED + "/apps/ @house\n" + written
+
+
+def test_upgrade_takes_no_path_from_its_reviewer(tmp_path: Path) -> None:
+    written = "*.py @dev\n**/purchasing.yml @buyers\n/access/ @house\n"
+    after = upgraded_owners(tmp_path, written)
+    ownership = parse_ownership(after.encode(), ".github/CODEOWNERS")
+    assert ownership.owners_for("handlers/x.py") == ("@dev",)
+    assert ownership.owners_for("apps/purchasing.yml") == ("@buyers",)
+    assert ownership.owners_for("apps/other.yml") == ("@house",)
+    assert ownership.owners_for("handlers/other.sh") == ("@house",)

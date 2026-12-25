@@ -143,6 +143,8 @@ function Mark({
         about={said}
         icon={<FunnelX size={12} strokeWidth={1.75} aria-hidden="true" />}
         tabIndex={repeated ? -1 : undefined}
+        // Its name, `said`, is all of it: the lines say the same again.
+        description={null}
       >
         {lines.map((line) => (
           <span key={line} className="block">

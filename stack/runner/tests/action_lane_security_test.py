@@ -7,6 +7,8 @@ import hmac
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import psycopg
@@ -25,7 +27,7 @@ from sync_sender_security_test import (
 from metrics_book.project import load_project
 from metrics_book.project.connection_operations import load_connection_operation
 from metrics_book.project.notification_operations import NOTIFICATION_OPERATIONS
-from metrics_book_runner import sync_sender
+from metrics_book_runner import action_lane, sync_sender
 from metrics_book_runner.action_lane import deliver_pending, next_pending
 from metrics_book_runner.context import action_environment, notification_environment
 from metrics_book_runner.identity import sync_credentials
@@ -33,6 +35,22 @@ from metrics_book_runner.lane_environment import lane_environment
 from metrics_book_runner.records import Connection
 
 __all__ = ["dial", "https", "transport"]
+
+
+def declare_action(root: Path, **changes: object) -> None:
+    """The action every send here is queued for, as the lane reads it."""
+    action = {
+        "label": "Create task",
+        "entity": "fixture.entity",
+        "fields": [{"name": "note", "type": "text", "max": 100}],
+        "target": {"connection": "crm", "operation": "create_task"},
+        "roles": ["admin"],
+        **changes,
+    }
+    (root / "actions").mkdir(exist_ok=True)
+    (root / "actions/create_task.yml").write_text(
+        yaml.safe_dump({k: v for k, v in action.items() if v is not None})
+    )
 
 
 def operation_project(root: Path, method: str = "POST") -> Path:
@@ -54,6 +72,7 @@ def operation_project(root: Path, method: str = "POST") -> Path:
             }
         )
     )
+    declare_action(root)
     entries = yaml.safe_load((root / "secrets.yml").read_text())
     entries.append(
         {
@@ -145,6 +164,45 @@ def test_placeholder_cannot_be_missing_or_a_dot_segment(
         descriptor.target({"note": value})
 
 
+@pytest.mark.parametrize(
+    "path,value",
+    [
+        ("/tasks/{note}", "x/../../oauth/token"),
+        ("/tasks/{note}", "../oauth/token"),
+        ("/tasks/{note}", "x/.."),
+        ("/tasks/{note}", "x/./y"),
+        ("/tasks/{note}", "x\\..\\y"),
+        ("/tasks/{note}", "x/..\\y"),
+        # The declared dot stands alone once the field starts with a slash.
+        ("/oauth/.{note}", "/token"),
+        ("/oauth/{note}./token", "x/"),
+    ],
+)
+def test_a_field_cannot_walk_to_another_path(
+    tmp_path: Path, transport: Receiver, path: str, value: str
+) -> None:
+    root = operation_project(tmp_path / "project")
+    redeclare(
+        root, allow=[{"operation": "create_task", "method": "POST", "path": path}]
+    )
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with pytest.raises(ValueError, match="connection_path_field"):
+        descriptor.target({"note": value})
+    result = asyncio.run(
+        sync_sender.SyncSender(descriptor, descriptor.origin).send(
+            "k", b"{}", TOKEN, fields={"note": value}
+        )
+    )
+    assert (result.reason, transport.requests) == ("invalid", [])
+
+
+def test_a_field_with_a_slash_or_dots_in_a_name_still_sends(tmp_path: Path) -> None:
+    root = operation_project(tmp_path / "project")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    for value in ("a/b", "report.v1..2", ".hidden", "a\\b"):
+        assert descriptor.target({"note": value}).endswith(quote(value, safe=""))
+
+
 def test_connection_credential_only_reaches_its_action(tmp_path: Path) -> None:
     root = operation_project(tmp_path / "project")
     project = load_project(root)
@@ -165,20 +223,30 @@ def test_connection_credential_only_reaches_its_action(tmp_path: Path) -> None:
     assert sync_credentials(action, action=True) == action
     with pytest.raises(ValueError, match="sync_credential_names"):
         sync_credentials(action)
-    for lane in ("build", "observer", "scheduler"):
+    # The sync lane's worker may not be handed one either.
+    with pytest.raises(ValueError, match="sync_credential_names"):
+        sync_credentials(action, worker=True)
+    for lane in ("build", "sync", "feeds", "observer", "scheduler"):
         assert not any(
             name.startswith("CONNECTION__")
             for name in lane_environment(lane, project, source)
         )
-    supervisor = lane_environment("sync", project, source)
-    assert supervisor["CONNECTION__CRM__TOKEN"] == TOKEN
-    assert "CONNECTION__OTHER__TOKEN" not in supervisor
+    # All of what the lane's worker holds: no other login, and no sync's secret.
+    worker = lane_environment("actions", project, source)
+    assert worker == {**action, "MB_LANE": "actions"}
+    assert sync_credentials(worker, worker=True, action=True) == action
+    for name in source.keys() - action.keys() - {"CONNECTION__OTHER__TOKEN"}:
+        with pytest.raises(ValueError, match="action_credential_names"):
+            sync_credentials({**worker, name: "synthetic"}, worker=True, action=True)
     with pytest.raises(ValueError, match="action_credential_names"):
         sync_credentials({**action, "DATABASE_URL": "synthetic_jobs"}, action=True)
 
 
 def enqueue(
-    connection: Connection, digest: str, fields: dict[str, str] | None = None
+    connection: Connection,
+    digest: str,
+    fields: dict[str, str] | None = None,
+    entity_key: str | None = "entity",
 ) -> str:
     fields = fields or {"note": "hello"}
     # A send leaves only for a person who still holds the roles it was queued with.
@@ -202,7 +270,7 @@ def enqueue(
             "create_task",
             "crm",
             "create_task",
-            "entity",
+            entity_key,
             json.dumps(fields),
             "person",
             "action_fixture",
@@ -244,23 +312,119 @@ def test_consumed_grant_cannot_send_again(
         ).fetchone() == ("done", None)
 
 
+def test_a_send_that_was_not_released_never_leaves_and_holds_up_no_other(
+    tmp_path: Path, database, transport: Receiver
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    credentials = {descriptor.secret_name: TOKEN}
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        held = enqueue(connection, descriptor.digest)
+        connection.execute(
+            "update action_send set needs_release=true where id=%s", (held,)
+        )
+        asked: list[str] = []
+        connection.add_notify_handler(lambda heard: asked.append(heard.payload))
+        connection.execute("listen action_release")
+        assert next_pending(connection) is None
+        # The sender told the api which send it waits for.
+        connection.execute("select 1")
+        assert asked == [held]
+        # Handed the send all the same, it takes and sends nothing.
+        assert not deliver_pending(connection, root, held, credentials)
+        assert transport.requests == []
+        free = enqueue(connection, descriptor.digest)
+        assert next_pending(connection) == (free, "crm")
+        assert deliver_pending(connection, root, free, credentials)
+        assert connection.execute(
+            "select status,reason from action_send where id=%s", (held,)
+        ).fetchone() == ("pending", None)
+        connection.execute(
+            "select public.action_send_release(id,release_wanted_at) "
+            "from action_send where id=%s",
+            (held,),
+        )
+        assert next_pending(connection) == (held, "crm")
+        assert deliver_pending(connection, root, held, credentials)
+        assert len(transport.requests) == 2
+        # An api that never answers does not keep one waiting for good.
+        late = enqueue(connection, descriptor.digest)
+        connection.execute(
+            "update action_send set needs_release=true where id=%s", (late,)
+        )
+        connection.execute(
+            "update action_send_grant set issued_at=now()-interval '11 minutes',"
+            "expires_at=now()-interval '1 minute' where send_id=%s",
+            (late,),
+        )
+        assert next_pending(connection) is None
+        assert connection.execute(
+            "select status,reason from action_send where id=%s", (late,)
+        ).fetchone() == ("failed", "grant_expired")
+        assert len(transport.requests) == 2
+
+
+def test_a_younger_send_waits_a_moment_for_an_older_ones_release(
+    tmp_path: Path, database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with (
+        psycopg.connect(database.url("migrator"), autocommit=True) as connection,
+        psycopg.connect(database.url("migrator"), autocommit=True) as api,
+    ):
+        held = enqueue(connection, descriptor.digest)
+        connection.execute(
+            "update action_send set needs_release=true where id=%s", (held,)
+        )
+        free = enqueue(connection, descriptor.digest)
+        clock = SimpleNamespace(now=0.0, slept=0)
+
+        def sleep(seconds: float) -> None:
+            clock.now += seconds
+            clock.slept += 1
+
+        def answering(seconds: float) -> None:
+            sleep(seconds)
+            api.execute(
+                "select public.action_send_release(id,release_wanted_at) "
+                "from action_send where id=%s",
+                (held,),
+            )
+
+        # The module's own clock, so psycopg keeps the real one.
+        timer = SimpleNamespace(monotonic=lambda: clock.now, sleep=answering)
+        monkeypatch.setattr(action_lane, "time", timer)
+        # The api answers within the turn, so the older one keeps its place.
+        assert next_pending(connection) == (held, "crm")
+        assert clock.slept == 1
+        # It answers nothing: the younger one leaves after a few seconds at most.
+        connection.execute(
+            "update action_send set released_until=null where id=%s", (held,)
+        )
+        timer.sleep = sleep
+        clock.now, clock.slept = 0.0, 0
+        assert next_pending(connection) == (free, "crm")
+        assert 0 < clock.now <= 3.2
+        # And a turn that finds the same question unanswered waits for it no more.
+        connection.execute(
+            "update action_send set release_wanted_at=now()-interval '4 seconds' "
+            "where id=%s",
+            (held,),
+        )
+        clock.now, clock.slept = 0.0, 0
+        assert next_pending(connection) == (free, "crm")
+        assert clock.slept == 0
+
+
 def test_a_send_of_a_suspended_person_ends_and_the_next_one_leaves(
     tmp_path: Path, database, transport: Receiver
 ) -> None:
     root = operation_project(tmp_path / "project", "PUT")
     descriptor = load_connection_operation(root, "crm", "create_task")
     credentials = {descriptor.secret_name: TOKEN}
-    # The database keeps an admin who can sign in, so another one stands by.
     with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
-        connection.execute(
-            'insert into "user"(id,name,email,provider,email_verified_at_sign_in) '
-            "values ('stands_by','By','stands_by@example.com','oidc',true)"
-        )
-        connection.execute(
-            "insert into access_assignment"
-            "(email,provider,roles,created_by,accepted_user_id,accepted_at) values "
-            "('stands_by@example.com','oidc','{admin}','fixture','stands_by',now())"
-        )
+        stand_by(connection)
         waiting = enqueue(connection, descriptor.digest)
         connection.execute(
             "update \"user\" set banned=true,ban_reason='Test suspension' "
@@ -278,6 +442,56 @@ def test_a_send_of_a_suspended_person_ends_and_the_next_one_leaves(
         following = enqueue(connection, descriptor.digest)
         assert deliver_pending(connection, root, following, credentials)
         assert len(transport.requests) == 1
+
+
+def stand_by(connection: Connection) -> None:
+    """Another admin, since the database always keeps one who can sign in."""
+    connection.execute(
+        'insert into "user"(id,name,email,provider,email_verified_at_sign_in) '
+        "values ('stands_by','By','stands_by@example.com','oidc',true) "
+        "on conflict (id) do nothing"
+    )
+    connection.execute(
+        "insert into access_assignment"
+        "(email,provider,roles,created_by,accepted_user_id,accepted_at) "
+        "select 'stands_by@example.com','oidc','{admin}','fixture','stands_by',now() "
+        "where not exists("
+        "select from access_assignment where accepted_user_id='stands_by')"
+    )
+
+
+def pause(connection: Connection, name: str) -> None:
+    connection.execute(
+        "insert into paused(name,paused_by) values (%s,'operator')", (name,)
+    )
+
+
+def test_a_send_to_a_paused_connection_ends_unsent_and_the_next_one_leaves(
+    tmp_path: Path, database, transport: Receiver
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    credentials = {descriptor.secret_name: TOKEN}
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        waiting = enqueue(connection, descriptor.digest)
+        # Another name holds nothing back.
+        pause(connection, "other")
+        pause(connection, "crm")
+        try:
+            assert not deliver_pending(connection, root, waiting, credentials)
+            assert transport.requests == []
+            assert connection.execute(
+                "select s.status,s.reason,g.consumed_at from action_send s "
+                "join action_send_grant g on g.send_id=s.id where s.id=%s",
+                (waiting,),
+            ).fetchone() == ("failed", "paused", None)
+            assert next_pending(connection) is None
+            connection.execute("delete from paused where name='crm'")
+            following = enqueue(connection, descriptor.digest)
+            assert deliver_pending(connection, root, following, credentials)
+            assert len(transport.requests) == 1
+        finally:
+            connection.execute("delete from paused")
 
 
 @pytest.mark.parametrize("change", ["origin", "removed"])
@@ -425,7 +639,7 @@ def test_notification_credentials_are_exclusive_to_notification_child(
     with pytest.raises(ValueError, match="notification_credential_names"):
         sync_credentials({**child, "CONNECTION__CRM__TOKEN": TOKEN}, notification=True)
     assert "NOTIFY__EMAIL__API_KEY" not in action_environment(project, "crm", source)
-    for lane in ("build", "observer", "scheduler"):
+    for lane in ("build", "actions", "feeds", "observer", "scheduler"):
         assert not any(
             name.startswith("NOTIFY__")
             for name in lane_environment(lane, project, source)

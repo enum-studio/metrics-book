@@ -37,6 +37,7 @@ const pages = {
       name: "correct_order",
       roles: ["order_editor"],
       target: { records: "correction" },
+      fields: [],
     },
   ],
   record_types: [{ name: "correction", entity: "order", edit: "anyone" }],
@@ -311,6 +312,7 @@ it("gives a folder's targets to its role alone, and only where the policies do",
         name: "set_budget",
         roles: ["sales_budget_owner", "sales__orders_budget_owner"],
         target: { records: "budget" },
+        fields: [],
       },
     ],
     record_types: [
@@ -595,6 +597,7 @@ it("lists a folder role's targets and marks those whose data the roles together 
         name: "set_budget",
         roles: ["partners_budget_owner"],
         target: { records: "budget" },
+        fields: [],
       },
     ],
     record_types: [

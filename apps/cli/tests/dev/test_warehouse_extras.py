@@ -129,6 +129,7 @@ def test_cloud_dependencies_are_optional_and_pinned(repo_root: Path) -> None:
     assert extras("apps/cli/pyproject.toml") == {
         "bigquery": ["dbt-bigquery==1.12.3"],
         "snowflake": ["dbt-snowflake==1.12.4"],
+        "preview": ["playwright==1.66.1"],
     }
     assert extras("stack/runner/pyproject.toml") == {
         "bigquery": [

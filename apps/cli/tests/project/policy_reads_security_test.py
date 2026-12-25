@@ -80,7 +80,11 @@ def test_a_key_written_twice_is_a_read(tmp_path: Path) -> None:
     )
     root = project_with(tmp_path, **{"dataset.yaml": text})
     assert policy_reads(root) == [
-        {"file": "access/policies/dataset.yaml", "reason": "the file cannot be read"}
+        {
+            "file": "access/policies/dataset.yaml",
+            "reason": "the file cannot be read",
+            "clock": True,
+        }
     ]
 
 
@@ -190,10 +194,45 @@ def test_a_file_that_cannot_be_read_or_a_missing_folder_reads_unknown(
 ) -> None:
     broken = project_with(tmp_path / "one", **{"dataset.yaml": "a: [unclosed"})
     assert policy_reads(broken) == [
-        {"file": "access/policies/dataset.yaml", "reason": "the file cannot be read"}
+        {
+            "file": "access/policies/dataset.yaml",
+            "reason": "the file cannot be read",
+            "clock": True,
+        }
     ]
     missing = policy_reads(tmp_path / "two")
-    assert [each["file"] for each in missing] == ["access/policies"]
+    assert [(each["file"], each["clock"]) for each in missing] == [
+        ("access/policies", True)
+    ]
+
+
+@pytest.mark.parametrize(
+    "expression,clock",
+    [
+        ("double(P.attr.limit) > 1.0", False),
+        ("request.principal.attr.limit > 1", False),
+        ('R.attr.note == "snow()" && double(1) > 0.0', False),
+        ('now() > timestamp("2026-01-01T00:00:00Z")', True),
+        ("timestamp(R.attr.at).timeSince() < duration('720h')", True),
+        ('"now // hidden\n() > R.attr.closes"', True),
+    ],
+)
+def test_it_says_which_reads_may_be_of_the_clock(
+    tmp_path: Path, expression: str, clock: bool
+) -> None:
+    root = project_with(tmp_path, **{"dataset.yaml": rule(expression)})
+    assert [each["clock"] for each in policy_reads(root)] == [clock]
+
+
+def test_the_clock_counts_wherever_in_the_file_it_is_read(tmp_path: Path) -> None:
+    # The reason is the first read found; the clock is any of them.
+    text = rule("double(1) > 0.0").replace(
+        "expr: double(1) > 0.0",
+        "all:\n            of:\n              - expr: double(1) > 0.0\n"
+        "              - expr: now() > now()",
+    )
+    root = project_with(tmp_path, **{"dataset.yaml": text})
+    assert [each["clock"] for each in policy_reads(root)] == [True]
 
 
 def test_a_suite_and_its_test_data_are_not_policies(tmp_path: Path) -> None:

@@ -35,7 +35,8 @@ def project_compose(
     `mb build` sets; an unset one stops compose with the name of the image it
     stands for, `<name>-api:<git sha>` and so on. A file the core's compose
     binds from beside it is bound from the project's copy in .metrics_book/stack.
-    Syncs, connection actions and notifications share the jobs lane's private state.
+    Any of syncs, connection actions and notifications keeps the sending settings and
+    volume of `jobs`; the private state in it is the sync lane's.
     """
     core = (ASSETS / "compose.yml").read_text()
     # The core's first paragraph is about the core's own file and tests.

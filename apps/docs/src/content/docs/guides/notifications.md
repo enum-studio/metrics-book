@@ -79,7 +79,7 @@ The channel gets one message per alert and period, with the groups over the limi
 
 A channel gets only what the role `viewer` sees, and otherwise nothing at all. Anyone in the Slack channel can read it, with or without a Metrics Book account. That includes guests of your Slack workspace, who can come from outside your company. A channel shared with another organisation through Slack Connect gets nothing.
 
-Posted numbers stay in Slack. They stay when access to the metric closes later, and people who join the channel afterwards can read them. Whoever reviews the alert decides whether that is fine, so `/alerts/` needs an owner in `.github/CODEOWNERS`. New projects have one, and `mb check` warns when an alert names a channel and the folder has none.
+Posted numbers stay in Slack. They stay when access to the metric closes later, and people who join the channel afterwards can read them. Whoever reviews the alert decides whether that is fine, so `/alerts/` needs an owner in the CODEOWNERS file GitHub reads. New projects have one, and `mb check` warns when an alert names a channel and the folder has none.
 
 `mb check` refuses an alert that names a channel when:
 
@@ -146,6 +146,8 @@ Defaults use UTC with quiet hours and daily digest off. Quiet hours defer email 
 Without the digest, you get one message per alert and period on each channel. An alert that checks each group lists the groups over the limit with their numbers, furthest past the limit first. It lists up to 20 and counts the rest. A group that passes the limit later in the same period arrives as a reply in the Slack thread. On email it is one more message with the same subject, at most one a day per alert. A percentage-change alert shows the change next to each number. The link opens the alert on that period, so the numbers read the same there. Each message is checked against your access when it is sent.
 
 If your newest email or Slack message about an alert could not be sent, the alert usually says so in your inbox and beside its numbers, such as "Slack: not delivered", with the reason. "Not confirmed" means that the service gave no clear answer. The message may have arrived, so it is not sent again. You do not see this if you left the inbox out of the alert's channels, or if the message stopped because you or the project turned the channel off.
+
+An app of your project can set work that waits for you, such as an order to approve. It stands under **Waiting for you** at the top of [Alerts](/docs/use/alerts/) until it is done, and the app's entry in the navigation shows how many wait. You get one message when it is new, on the email and Slack channels you have on, if you may still see it when the message is sent. Each kind of work is a rule named `work:<app>/<work>`, listed under **Work in your apps** in **Settings > Notifications** when email or Slack is on, and by `mb notifications settings`, so `--rule work:purchasing/order_to_approve=none` stops its messages. One app sends you at most 20 a day unless the operator sets another number.
 
 Use the following preview after deploying the ecommerce rule. It reads your settings and shows the proposed change before saving. Remove `--dry-run` to apply it.
 

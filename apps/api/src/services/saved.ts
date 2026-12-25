@@ -1071,7 +1071,7 @@ export function createSaved(deps: {
           )
             throw invalidBody(
               "place",
-              "a block of a dashboard page that is not about its reader (alerts, records)",
+              "a block of a dashboard page that is not about its reader (alerts, app, records)",
               "Pick a number, chart or table block.",
             );
           const target = randomUUID();

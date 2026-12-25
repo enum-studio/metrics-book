@@ -1,5 +1,6 @@
 """Create and inspect page definitions in the project."""
 
+import difflib
 import os
 import re
 import shlex
@@ -15,8 +16,16 @@ import yaml
 
 from metrics_book.brand.assets import ensure_inside, safe_write
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
+from metrics_book.commands.kit import (
+    PREVIEW_CODES,
+    RequestOption,
+    Size,
+    TimeoutOption,
+    run_preview,
+)
 from metrics_book.commands.reports import download_preview
 from metrics_book.conventions.load import load_conventions
+from metrics_book.kit import render
 from metrics_book.output import codes
 from metrics_book.output.dry_run import atomic_applied, preview
 from metrics_book.output.refusal import refuse
@@ -24,6 +33,7 @@ from metrics_book.output.result import Result, emit, refusing
 from metrics_book.page_about import MAX_QUESTIONS, applying
 from metrics_book.page_catalog import EXPORTS
 from metrics_book.project import ProjectError, load_project, parse_yaml, validate
+from metrics_book.project.layouts import pages_layouts
 from metrics_book.project.pages import (
     Page,
     entity_label,
@@ -453,7 +463,7 @@ def _with_subpage(text: str, stem: str) -> str | None:
 @app.command("list")
 @refusing("page list", (codes.PROJECT_UNUSABLE, codes.FILESYSTEM))
 def list_pages(json_output: JsonOption = False) -> None:
-    """List page paths, titles, kinds, entity parameters and resolved export formats.
+    """List page paths, titles, kinds, entity parameters, layouts and export formats.
 
     A sub page is a file in the folder named after its parent page. JSON gives
     each page's parent (null for a top page) and its subpages in tab order;
@@ -464,7 +474,9 @@ def list_pages(json_output: JsonOption = False) -> None:
     null when no block names one. needed_filters are the filters the page reads
     nothing without, with how many values each takes (one or several); pass one
     with --filter, such as --filter customer=Acme. pick_one_filters are the
-    page's filters that take one value or none (pick: one in shell.yml).
+    page's filters that take one value or none (pick: one in shell.yml). layout
+    is the page's layout and layout_from what names it: page, group:<name> (a
+    menu group of shell.yml), shell or core. mb layouts lists the layouts.
     Example: mb page list --json
     """
     root = _root()
@@ -472,6 +484,7 @@ def list_pages(json_output: JsonOption = False) -> None:
     defaults = shell.get("exports", EXPORTS)
     declared = {f["name"]: f for f in shell.get("filters", [])}
     loaded = load_pages(root)
+    layouts = pages_layouts(loaded, shell)
 
     def needed(page: Page) -> list[dict[str, str | None]]:
         _, options = page_filters(page.document, declared)
@@ -501,6 +514,8 @@ def list_pages(json_output: JsonOption = False) -> None:
             "entity_label": (entity_label(page, loaded) or {}).get("dimension"),
             "needed_filters": needed(page),
             "pick_one_filters": pick_one(page),
+            "layout": layouts[page.path][0],
+            "layout_from": layouts[page.path][1],
         }
         for page in loaded
     ]
@@ -515,37 +530,165 @@ def list_pages(json_output: JsonOption = False) -> None:
     )
 
 
+# Each width the preview job draws, and its size.
+WIDTHS = {
+    width: Size(render.size_name(width, height)) for width, height in render.SIZES
+}
+
+
+def _conflict(flag: str, rule: str, suggestion: str) -> None:
+    raise refuse(
+        codes.USAGE_CONFLICT,
+        rule,
+        field=flag,
+        value=flag,
+        suggestion=suggestion,
+        exit_code=2,
+    )
+
+
 @app.command("preview")
-@refusing("page preview", (*codes.REMOTE_CODES, *codes.SHARED))
+@refusing(
+    "page preview",
+    (
+        *codes.REMOTE_CODES,
+        *codes.SHARED,
+        *render.CODES,
+        codes.KIT_PREVIEW_TARGET,
+        codes.USAGE_CONFLICT,
+        *PREVIEW_CODES,
+    ),
+)
 def preview_page(
     path: str,
     png: Annotated[
         bool, typer.Option("--png", help="Download the stored page PNG.")
     ] = False,
+    width: Annotated[
+        int | None,
+        typer.Option(
+            help="Draw your edits on the local dev stack at this width: "
+            + ", ".join(map(str, sorted(WIDTHS)))
+            + "."
+        ),
+    ] = None,
     theme: Annotated[
-        Literal["light", "dark"], typer.Option(help="Preview theme.")
-    ] = "light",
+        Literal["light", "dark"] | None,
+        typer.Option(help="The stored preview's theme: light (default) or dark."),
+    ] = None,
     out: Annotated[Path | None, typer.Option(help="New PNG output path.")] = None,
     url: UrlOption = None,
+    timeout: TimeoutOption = render.WAIT_SECONDS,
+    request: RequestOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Download a deployed page's stored PNG, with its render time and deployed SHA.
+    """Draw a page at a width on the dev stack, or download its deployed PNG.
 
-    The PNG was rendered by the jobs lane, not from local edits. JSON includes
-    rendered_at (UTC) and git_sha for the deployment that supplied its data.
+    --width N draws your edits on the local dev stack at 375, 768, 1280 or
+    1920 px, in each mode brand.modes offers: the title and the sections, not
+    yet the layout's rows of filters, tabs and buttons, or its columns, so it
+    does not measure top_band; `not_drawn` in the JSON says so. It starts
+    nothing (mb dev up), and runs as mb kit preview does: the same job,
+    PNGs under .metrics_book/state/kit-preview/page-<path>/, and the same
+    findings, where the project's refuse (mb help preview).
+
+    --png downloads a deployed page's stored PNG, rendered by the jobs lane and
+    not from local edits. JSON includes rendered_at (UTC) and git_sha for the
+    deployment that supplied its data.
+
+    Example: mb page preview sales/overview --width 768 --json
     Example: mb page preview sales/overview --png --theme dark --json
     """
+    if width is not None:
+        if given := next(
+            (
+                flag
+                for flag, value in (
+                    ("--png", png or None),
+                    ("--theme", theme),
+                    ("--out", out),
+                    ("--url", url),
+                )
+                if value is not None
+            ),
+            None,
+        ):
+            _conflict(
+                given,
+                f"--width draws your edits on the dev stack; {given} is the stored "
+                "preview's",
+                f"mb page preview {path} --width {width} --json",
+            )
+        _preview_width(path, width, timeout, request, json_output)
+        return
     if not png:
         raise refuse(
             codes.USAGE,
-            "Choose --png to download the stored preview.",
+            "Choose --width to draw your edits, or --png to download the stored "
+            "preview.",
             field="--png",
             value="false",
-            suggestion=f"Run mb page preview {path} --png --json.",
+            suggestion=f"Run mb page preview {path} --png --json, or "
+            f"mb page preview {path} --width 1280 --json.",
             exit_code=2,
         )
+    if request is not None or timeout != render.WAIT_SECONDS:
+        flag = "--request" if request is not None else "--timeout"
+        _conflict(
+            flag,
+            f"{flag} waits for a drawing on the dev stack, which --width asks for",
+            f"mb page preview {path} --png --json",
+        )
     download_preview(
-        "page preview", "get_page_preview", path, theme, out, url, json_output
+        "page preview",
+        "get_page_preview",
+        path,
+        theme or "light",
+        out,
+        url,
+        json_output,
+    )
+
+
+def _preview_width(
+    path: str, width: int, timeout: int, request: str | None, json_output: bool
+) -> None:
+    """The preview job's shot of one page at one of its widths."""
+    if width not in WIDTHS:
+        nearest = min(WIDTHS, key=lambda each: abs(each - width))
+        raise refuse(
+            codes.USAGE,
+            "The preview draws the widths " + ", ".join(map(str, sorted(WIDTHS))),
+            field="--width",
+            value=str(width),
+            suggestion=f"mb page preview {path} --width {nearest} --json",
+            exit_code=2,
+        )
+    root = _root()
+    try:
+        paths = [page.path for page in load_pages(root)]
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    if path not in paths:
+        near = difflib.get_close_matches(path, paths, 1, 0)
+        raise refuse(
+            codes.KIT_PREVIEW_TARGET,
+            "The target must be a page path of this project.",
+            field="path",
+            value=path,
+            suggestion=f"mb page preview {near[0]} --width {width}"
+            if near
+            else "Add a page under pages/ first: mb page add",
+        )
+    run_preview(
+        "page preview",
+        path,
+        path,
+        [WIDTHS[width]],
+        timeout=timeout,
+        request=request,
+        json_output=json_output,
+        asked_with=f"mb page preview {path} --width {width}",
     )
 
 

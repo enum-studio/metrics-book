@@ -243,6 +243,7 @@ export function Popover({
         }}
         className="pop"
         data-sheet=""
+        data-mb-sealed=""
         aria-labelledby={titleId}
         onKeyDown={keys}
         onCancel={(event) => {
@@ -280,6 +281,7 @@ export function Popover({
       tabIndex={-1}
       className="pop"
       data-panel=""
+      data-mb-sealed=""
       onKeyDown={keys}
       onBlur={focusOut}
     >

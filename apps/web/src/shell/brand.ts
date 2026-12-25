@@ -2,6 +2,7 @@ import { type NumberBrand } from "@metrics-book/charts";
 import { queryOptions } from "@tanstack/react-query";
 import { configureTheme, type ThemeChoice, type ThemeModes } from "./theme";
 import { failed } from "../api/client";
+import { stylesAddress } from "./project-styles";
 
 /** What the shell shows of the project's brand.json, which mb build bakes and the api serves at /brand/. */
 export type Brand = NumberBrand & {
@@ -49,6 +50,8 @@ export type Brand = NumberBrand & {
   /** The weekday a week starts on (brand.json `week_starts`). */
   weekStarts: string;
   paths: Readonly<Record<string, string>>;
+  /** Where the project's own stylesheet for its pages is, when it has one (brand.json `styles`). */
+  styles: string | undefined;
   /**
    * The values and pinned faces a custom block's frame gets (brand.json `kit`),
    * unread: the custom block holds it to look.ts's rule, so a refused kit fails
@@ -134,6 +137,7 @@ export function parseBrand(document: unknown): Brand {
     currency,
     weekStarts,
     paths: Object.fromEntries(entries),
+    styles: stylesAddress(document),
     kit: Reflect.get(document, "kit"),
     modes,
     default_mode: defaultMode,
@@ -269,6 +273,25 @@ export function applyBrand(brand: Brand): void {
 }
 
 const FONT_WAIT_MS = 10_000;
+const IMAGE_MOST_BYTES = 512 * 1024;
+const IMAGE_TYPE = /^image\/(?:svg\+xml|png|jpeg|webp)(?=;|$)/u;
+
+/** A logo or mark of the brand as a `data:` address, for a frame that loads nothing. */
+export async function brandImage(path: string): Promise<string> {
+  const response = await fetch(path, {
+    redirect: "error",
+    signal: AbortSignal.timeout(FONT_WAIT_MS),
+  });
+  const type = IMAGE_TYPE.exec(response.headers.get("content-type") ?? "")?.[0];
+  if (!response.ok || type === undefined)
+    throw new Error(`${path} is not served as an image`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length > IMAGE_MOST_BYTES)
+    throw new Error(`${path} is too large for a frame`);
+  let text = "";
+  for (const byte of bytes) text += String.fromCharCode(byte);
+  return `data:${type};base64,${btoa(text)}`;
+}
 
 /** A project's own font file under /brand/fonts/, or a refusal when the answer is anything but that type of font. */
 export async function brandFont(path: string, type: string): Promise<Blob> {

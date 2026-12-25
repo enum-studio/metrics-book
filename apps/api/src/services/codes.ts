@@ -7,6 +7,7 @@
  */
 export const NOT_FOUND_CODES = [
   "access.target_unavailable",
+  "access.pause_not_found",
   "curation.target_unavailable",
   "saved.target_unavailable",
   "saved.folder_unavailable",
@@ -27,6 +28,10 @@ export const NOT_FOUND_CODES = [
   "ops_not_found",
   "question_not_found",
   "map_tile_not_found",
+  "app_not_found",
+  "app_read_not_found",
+  "app_part_not_found",
+  "request_not_found",
   "ask_question_not_found",
 ] as const;
 
@@ -41,6 +46,12 @@ export const NOT_FOUND_REFUSALS: Record<
     message: "No access assignment or person is available to you.",
     field: "person",
     suggestion: "Read the access assignments or people available to you.",
+  },
+  "access.pause_not_found": {
+    message: "The project has no app or connection by that name.",
+    field: "pause_name",
+    suggestion:
+      "Read the names that can be paused with GET /api/v1/admin/access/pauses, or with mb access pauses.",
   },
   "curation.target_unavailable": {
     message:
@@ -161,6 +172,30 @@ export const NOT_FOUND_REFUSALS: Record<
     suggestion:
       "Read GET /api/v1/map-tiles again, then ask for a tile of that version inside its areas.",
   },
+  app_not_found: {
+    message: "No app by that name is available to you.",
+    field: "app",
+    suggestion:
+      "Read the shell for the apps you can open, then use one of them.",
+  },
+  app_read_not_found: {
+    message: "This app declares no read by that name.",
+    field: "read",
+    suggestion:
+      "Use a name under reads in apps/<name>.yml, as mb apps show lists them.",
+  },
+  app_part_not_found: {
+    message: "This app provides no part by that name.",
+    field: "part",
+    suggestion:
+      "Use a name under provides in apps/<name>.yml, as mb apps show lists them.",
+  },
+  request_not_found: {
+    message: "No request with that id is available to you.",
+    field: "assistant_request",
+    suggestion:
+      "Use the id a tool or mb actions run gave. The person answers it in their own browser.",
+  },
   ops_not_found: {
     message:
       "No operational resource is available to you. Use an authorized request id.",
@@ -178,6 +213,8 @@ export const RECORD_CODES = [
   "records.field_out_of_range",
   "records.field_scale",
   "records.choice_unknown",
+  "records.choice_count",
+  "records.choice_repeated",
   "records.person_unknown",
   "records.type_retired",
   "records.type_unknown",
@@ -236,6 +273,25 @@ export const SERVICE_CODES = [
   "actions.field_unknown",
   "actions.field_required",
   "actions.connection_not_yet",
+  "actions.press_id_required",
+  "actions.press_reused",
+  "actions.not_continued",
+  "actions.outcome_unknown",
+  "actions.outside_within",
+  "actions.guest_waiting",
+  "actions.guest_day",
+  "actions.paused",
+  "actions.key_held",
+  "actions.app_changed",
+  "actions.refused",
+  "actions.row_changed",
+  "actions.row_held",
+  "actions.row_too_large",
+  "actions.row_unconfirmed",
+  "actions.row_unknown",
+  "actions.choice_not_fetched",
+  "actions.row_unsendable",
+  "actions.unconfirmed",
   "sync.unavailable",
   "sync.review_unverified",
   "sync.invalid",
@@ -279,6 +335,7 @@ export const SERVICE_CODES = [
   "access.stale_revision",
   "access.last_admin",
   "access.self_suspend",
+  "access.sensitive_self",
   "access.password_sign_in_off",
   "access.password_no_assignment",
   "access.password_other_provider",
@@ -289,6 +346,17 @@ export const SERVICE_CODES = [
   "demo_disk_low",
   ...NOT_FOUND_CODES,
   "ambiguous_name",
+  "apps.paused",
+  "assistants.answer_late",
+  "assistants.choice_refused",
+  "assistants.press_required",
+  "assistants.record_unreadable",
+  "assistants.request_answered",
+  "assistants.request_changed",
+  "assistants.requests_open",
+  "app_changed",
+  "app_token_refused",
+  "app_work_limit",
   "answer_too_large",
   "answer_budget_full",
   "answer_over_share",

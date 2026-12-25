@@ -1,3 +1,7 @@
+import {
+  tagWithheld,
+  withheld as ceiling,
+} from "../../test/assistant-ceiling.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import { randomUUID } from "node:crypto";
@@ -22,6 +26,7 @@ import { createAlertEditors } from "./alert-editors.js";
 import { createPersonalAlerts } from "./personal-alerts.js";
 import type { Principal } from "../access/principal.js";
 import { createNotificationSettings } from "./notification-settings.js";
+import type { MetricReading } from "./query-masking.js";
 const policy = startCerbosPolicy({});
 const authorizer = createAuthorizer(policy.url);
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -1649,4 +1654,249 @@ it("says nothing about the checks of an alert it withholds", async () => {
       [open.id],
     );
   }
+});
+
+/** The same person through mb, which the ceiling is asked about. */
+const throughMb = (person: Principal): Principal => ({
+  ...person,
+  via: "api",
+  client_id: "mb-cli",
+  connection: {
+    kind: "oauth",
+    id: "mb-cli",
+    sessionId:
+      person.connection?.kind === "session" ? person.connection.id : "s-1",
+    issuedAt: Date.now(),
+    expiresAt: Date.now() + 3_600_000,
+  },
+});
+
+/**
+ * The fixture's editor, given the team's alerts again where a test above took them, and
+ * signed in anew: one above turned their session into an administrator's view of them.
+ */
+async function financeEditor(): Promise<Principal> {
+  const editor = people.editor?.principal;
+  const admin = people.admin?.principal;
+  if (!editor || !admin) throw new Error("Missing fixture person");
+  const { teams } = await editors.list(admin, randomUUID());
+  const finance = teams.find(({ role }) => role === "finance");
+  if (!finance) throw new Error("Missing team");
+  const held = finance.editors.map(({ id }) => id);
+  if (!held.includes(editor.id))
+    await editors.change(admin, randomUUID(), {
+      role: "finance",
+      revision: finance.revision,
+      people: [...held, editor.id],
+    });
+  const id = randomUUID();
+  await migrator.query(
+    "insert into session(id,user_id,token,expires_at,updated_at) values($1,$2,$1,now()+interval '1 hour',now())",
+    [id, editor.id],
+  );
+  return { ...editor, connection: { kind: "session", id } };
+}
+
+it("leaves an assistant out only what the ceiling takes from it, in every list of alerts", async () => {
+  const editor = await financeEditor();
+  const assistant = throughMb(editor);
+  const lower = startCerbosPolicy({
+    "assistant.yaml": ceiling(
+      'R.attr.kind == "dataset" && R.attr.name == "team_sales"',
+    ),
+  });
+  onTestFinished(() => {
+    lower.close();
+  });
+  const narrowed = createAuthorizer(lower.url);
+  const limiter = {
+    reserve: () => Promise.resolve({ allowed: true as const }),
+  };
+  const lists = (by: Authorizer, names = deps.datasets) => {
+    const with_ = { ...deps, authorizer: by, datasets: names };
+    const team = createTeamAlerts(with_);
+    const personal = createPersonalAlerts({
+      ...with_,
+      available: ["inbox"],
+      limiter,
+    });
+    const settings = createNotificationSettings(pool, audit, ["inbox"], {
+      rules: [],
+      gitSha: "test",
+      datasets: names,
+      catalog,
+      authorizer: by,
+    });
+    return {
+      team,
+      personal,
+      read: async (who: Principal, id: string, own: string) => {
+        const listed = await team.list(who, randomUUID());
+        const history = await team.history(who, randomUUID(), "finance", id);
+        const mine = await personal.list(who, randomUUID());
+        const shown = await settings.get(who, randomUUID());
+        const teamRule = `team_${id.replaceAll("-", "")}`;
+        return {
+          team: listed.team_alerts.filter((each) => each.id === id).length,
+          history: history.history.length,
+          personal: mine.alerts.filter((each) => each.id === own).length,
+          settings: shown.rules.filter(
+            ({ name }) =>
+              name === teamRule ||
+              name === `personal_${own.replaceAll("-", "")}`,
+          ).length,
+        };
+      },
+    };
+  };
+  const shipped = lists(authorizer);
+  const made = await shipped.team.change(
+    editor,
+    randomUUID(),
+    "finance",
+    null,
+    body,
+    "create",
+  );
+  const rule = z.object({ alert: teamAlertShape }).parse(made).alert;
+  const own = await shipped.personal.create(editor, randomUUID(), {
+    label: "Mine",
+    metric: "team_sales.sales",
+    when: { below: 100 },
+    grain: "day",
+    severity: "warning",
+  });
+  onTestFinished(async () => {
+    await migrator.query("delete from team_alert_rule where id=$1", [rule.id]);
+    await migrator.query("delete from personal_alert_rule where id=$1", [
+      own.id,
+    ]);
+  });
+  const all = { team: 1, history: 1, personal: 1, settings: 2 };
+  expect(await shipped.read(editor, rule.id, own.id)).toEqual(all);
+  expect(await shipped.read(assistant, rule.id, own.id)).toEqual(all);
+  const under = lists(narrowed);
+  expect(await under.read(editor, rule.id, own.id)).toEqual(all);
+  expect(await under.read(assistant, rule.id, own.id)).toEqual({
+    team: 0,
+    history: 0,
+    personal: 0,
+    settings: 0,
+  });
+  // A dataset that is gone is withheld from the person too: nothing is taken, so
+  // their assistant reads the rule blanked, as they do, and may still pause it.
+  const gone = {
+    names: (): string[] => [],
+    attributes: () => Promise.resolve(null),
+  } as unknown as typeof datasets;
+  for (const by of [authorizer, narrowed]) {
+    const without = lists(by, gone).team;
+    for (const who of [editor, assistant]) {
+      const listed = await without.list(who, randomUUID());
+      expect(
+        listed.team_alerts.find((each) => each.id === rule.id),
+      ).toMatchObject({ withheld: true, metric: null });
+      expect(
+        (await without.history(who, randomUUID(), "finance", rule.id)).history,
+      ).toMatchObject([{ withheld: true }]);
+    }
+    await expect(
+      without.change(
+        assistant,
+        randomUUID(),
+        "finance",
+        rule.id,
+        { revision: rule.revision, enabled: false },
+        "update",
+        true,
+      ),
+    ).resolves.toMatchObject({ applied: false });
+  }
+});
+
+it("lets no assistant make, edit or reset an alert on a value the ceiling takes from it", async () => {
+  const editor = await financeEditor();
+  const assistant = throughMb(editor);
+  // The person may see what carries the tag, and their assistant may not.
+  const project = startCerbosPolicy({
+    "assistant.yaml": tagWithheld("fin"),
+    "policy_tag.yaml":
+      "    - actions: [unmask]\n      effect: EFFECT_ALLOW\n      roles: [finance]\n",
+  });
+  const tag = (tags: string) =>
+    migrator.query(
+      "update catalog_node set attrs=attrs||jsonb_build_object('policy_tags',$1::jsonb,'policy_tags_own',$1::jsonb) where id='metric:team_sales.sales'",
+      [tags],
+    );
+  onTestFinished(async () => {
+    project.close();
+    await tag("[]");
+  });
+  await tag('["fin"]');
+  const with_ = {
+    ...deps,
+    authorizer: createAuthorizer(project.url),
+    queries: {
+      // As the query service says it: the value is only the person's.
+      metricReading: (who: Principal) =>
+        Promise.resolve({
+          refusal: who.connection?.kind === "oauth" ? "masked" : null,
+        } as unknown as MetricReading),
+    },
+  };
+  const team = createTeamAlerts(with_);
+  const personal = createPersonalAlerts({
+    ...with_,
+    available: ["inbox"],
+    limiter: { reserve: () => Promise.resolve({ allowed: true as const }) },
+  });
+  const mine = {
+    label: "Mine",
+    metric: "team_sales.sales",
+    when: { below: 100 },
+    grain: "day",
+    severity: "warning",
+  } as const;
+  const make = (who: Principal) =>
+    team.change(who, randomUUID(), "finance", null, body, "create");
+  const rule = z
+    .object({ alert: teamAlertShape })
+    .parse(await make(editor)).alert;
+  const own = await personal.create(editor, randomUUID(), mine);
+  onTestFinished(async () => {
+    await migrator.query("delete from team_alert_rule where id=$1", [rule.id]);
+    await migrator.query("delete from personal_alert_rule where id=$1", [
+      own.id,
+    ]);
+  });
+  const refused = { code: "metric_not_found" };
+  const edit = (who: Principal) =>
+    team.change(
+      who,
+      randomUUID(),
+      "finance",
+      rule.id,
+      { revision: rule.revision, when: { below: 200 } },
+      "update",
+      true,
+    );
+  const each: [string, (who: Principal) => Promise<unknown>][] = [
+    ["team edit", edit],
+    [
+      "team reset",
+      (who) => team.reset(who, randomUUID(), "finance", rule.id, true),
+    ],
+    [
+      "personal reset",
+      (who) => personal.reset(who, randomUUID(), own.id, true),
+    ],
+  ];
+  for (const [name, ask] of each) {
+    await expect(ask(assistant), name).rejects.toMatchObject(refused);
+    await expect(ask(editor), name).resolves.toBeDefined();
+  }
+  await expect(make(assistant)).rejects.toMatchObject(refused);
+  await expect(
+    personal.create(assistant, randomUUID(), mine),
+  ).rejects.toMatchObject(refused);
 });

@@ -377,9 +377,12 @@ def test_unresolved_or_ambiguous_metric_refuses(
     [
         "pages",
         "blocks",
+        "shell",
         "actions",
         "records",
         "connections",
+        "apps",
+        "handlers",
         "alerts",
         "palettes",
         "brand",
@@ -866,3 +869,18 @@ def test_a_page_at_the_guides_path_fails_the_build_with_the_named_refusal(
 def test_a_section_with_no_guide_is_left_out(catalog_project: Path) -> None:
     catalog = guides_of(catalog_project, {"hide": ["goals", "budgets"]})
     assert "plan" not in [s["key"] for s in catalog["shell"]["guides"]]
+
+
+def test_an_action_takes_the_label_of_its_rows(catalog_project: Path) -> None:
+    def labels() -> list[Any]:
+        catalog = json.loads(page_catalog_json(catalog_project))
+        return [each.get("entity_label") for each in catalog["actions"]]
+
+    table = {"rows": "orders.order", "columns": ["country"]}
+    write_page(catalog_project, "overview", {"table": table})
+    write_page(catalog_project, "[order]", {"table": table})
+    assert set(map(str, labels())) == {"None"}
+    named = {"table": {**table, "label": "orders.country"}}
+    write_page(catalog_project, "[order]", named)
+    label = {"dimension": "orders.country", "datasets": ["sales"]}
+    assert labels()[0] == label

@@ -11,6 +11,7 @@ from metrics_book.output.refusal import RefusalError
 from metrics_book.project.codeowners import (
     CODEOWNERS_PATHS,
     REVIEW_PATHS,
+    WHEN_PRESENT,
     compare_ownership,
 )
 
@@ -26,6 +27,16 @@ def test_review_paths_are_the_api_paths() -> None:
     source = (ROOT / "apps/api/src/services/sync-review.ts").read_text()
     assert "definitionPaths.files" in source
     assert "definitionPaths.directories" in source
+    assert "definitionPaths.owners_when_present" in source
+    # styles.css is a file; every other one is a folder.
+    assert (
+        tuple(
+            name if name in shared["files"] else f"{name}/"
+            for name in shared["owners_when_present"]
+        )
+        == WHEN_PRESENT
+    )
+    assert set(WHEN_PRESENT) <= set(REVIEW_PATHS)
     assert set(REVIEW_PATHS) == {
         *shared["files"],
         *(f"{name}/" for name in shared["directories"]),

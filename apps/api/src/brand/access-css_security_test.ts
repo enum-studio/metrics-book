@@ -291,6 +291,17 @@ const DECISIONS: Record<string, readonly string[]> = {
     "https://claude.example/callback",
   ],
   "/rendered/consent-checked": ["Claude", "claude.ai", "is checked"],
+  "/rendered/consent-apps": [
+    "It can read what you can read",
+    "Your apps",
+    "Orders",
+    "Off",
+    "Look and ask",
+    "Look also sends what the assistant types to Stock.",
+    "nobody has checked who runs it",
+    "All the details",
+    "Answering will redirect to",
+  ],
   "/rendered/device": [
     "mb login",
     "ABCDEFGH",
@@ -413,6 +424,27 @@ describe("the access pages in Chromium", () => {
         },
         shown,
       ),
+      "/rendered/consent-apps": consentPage(
+        {
+          ...access,
+          scopes: ["openid", "metrics:read", "apps:use"],
+          person,
+          client: { id: "c1", name: "Claude", registeredBy: "self" },
+          redirectUri: "https://claude.example/callback",
+          oauthQuery: "a=b",
+          apps: [
+            { name: "orders", label: "Orders", asks: true, level: "off" },
+            {
+              name: "stock",
+              label: "Stock",
+              asks: false,
+              sends_out: true,
+              level: "look",
+            },
+          ],
+        },
+        shown,
+      ),
       "/rendered/device": deviceEntryPage(person, shown),
       "/rendered/device-review": deviceReviewPage(
         {
@@ -510,6 +542,7 @@ describe("the access pages in Chromium", () => {
   const PAGES = [
     "/sign-in",
     "/rendered/consent",
+    "/rendered/consent-apps",
     "/rendered/device",
     "/rendered/device-review",
     "/rendered/device-done",
@@ -598,7 +631,7 @@ describe("the access pages in Chromium", () => {
         (await measured()).filter(({ ratio }) => ratio < TEXT_CONTRAST);
       expect(await unreadable()).toEqual([]);
       for (const input of await page
-        .locator('input:not([type="hidden"])')
+        .locator('input:not([type="hidden"], [type="radio"])')
         .all()) {
         expect(shown).toContain(
           (await input.getAttribute("placeholder")) ??
@@ -641,6 +674,24 @@ describe("the access pages in Chromium", () => {
       expect(measured[0]?.ratio).toBeGreaterThanOrEqual(3);
     },
   );
+
+  it("switches an app by keyboard and by pointer, with no script", async () => {
+    const { page, errors } = await open("/rendered/consent-apps");
+    const chosen = () =>
+      page.evaluate<string[]>(
+        `[...new FormData(document.querySelector("form"))].filter(([name]) => name.startsWith("app:")).map((each) => each.join("="))`,
+      );
+    expect(await chosen()).toEqual(["app:orders=off", "app:stock=look"]);
+    await page.locator('label:has-text("Look and ask")').click();
+    await page.locator('input[name="app:stock"][value="look"]').focus();
+    await page.keyboard.press("ArrowLeft");
+    expect(await chosen()).toEqual(["app:orders=ask", "app:stock=off"]);
+    const outlined = await page.evaluate<string>(
+      `getComputedStyle(document.activeElement.parentElement).outlineStyle`,
+    );
+    expect(outlined).toBe("solid");
+    expect(errors).toEqual([]);
+  });
 
   it("signs a person in through the dev form with no script, onto a device page styled and unframeable", async () => {
     const { page, errors } = await open("/sign-in");

@@ -661,7 +661,7 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
             }
             for _, group in rows
         )
-        == 22
+        == 23
     )
     # The crash proof runs alone on a replay stack.
     assert [

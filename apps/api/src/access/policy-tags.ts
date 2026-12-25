@@ -26,8 +26,10 @@ export class InvalidPolicyTag extends Error {
  * empty list asks nothing. Cerbos failing
  * throws AuthorizerUnavailable and never turns into an unmask, so the caller
  * refuses the request. Every principal kind is decided by the policy alone, but
- * a channel: nobody knows who reads it, so it unmasks nothing, also where a
- * project lets every viewer unmask a tag, and no policy is asked.
+ * two: a channel, where nobody knows who reads, unmasks nothing, also where a
+ * project lets every viewer unmask a tag, and a read an app asked for unmasks
+ * only the tags its file lists under `unmask`. For neither is a policy asked
+ * about a tag it cannot unmask.
  */
 export async function decideTags(
   authorizer: Authorizer,
@@ -37,19 +39,24 @@ export async function decideTags(
   const asked = [...new Set(tags)];
   for (const tag of asked)
     if (!POLICY_TAG_PATTERN.test(tag)) throw new InvalidPolicyTag(tag);
-  if (asked.length === 0 || principal.kind === "channel")
-    return { unmasked: new Set(), masked: new Set(asked) };
-  const allowed = await authorizeInChunks(
-    authorizer,
-    principal,
-    "unmask",
-    asked.map((tag) => ({ kind: "policy_tag", id: tag, attr: { tag } })),
-  );
-  const unmasked = new Set<string>();
-  const masked = new Set<string>();
-  asked.forEach((tag, index) => {
-    (allowed[index] === true ? unmasked : masked).add(tag);
-  });
+  const listed = principal.app_read?.unmask;
+  const open =
+    principal.kind === "channel"
+      ? []
+      : listed === undefined
+        ? asked
+        : asked.filter((tag) => listed.includes(tag));
+  const allowed =
+    open.length === 0
+      ? []
+      : await authorizeInChunks(
+          authorizer,
+          principal,
+          "unmask",
+          open.map((tag) => ({ kind: "policy_tag", id: tag, attr: { tag } })),
+        );
+  const unmasked = new Set(open.filter((_, index) => allowed[index] === true));
+  const masked = new Set(asked.filter((tag) => !unmasked.has(tag)));
   return { unmasked, masked };
 }
 

@@ -41,6 +41,13 @@ QUESTION_LINK = re.compile(r"/questions/(?P<id>" + KEYS["question"]["id"] + ")")
 METRIC_LINK = re.compile(
     r"/catalog/metrics/(?P<dataset>[A-Za-z0-9_]+)/(?P<name>[A-Za-z0-9_]+)"
 )
+# Work in an app of the project (notification.link's check): the app's name, then the
+# path the api built from the reviewed file, every character of a key percent-encoded.
+# No template stands in for it, since only our own shell opens an app.
+WORK_LINK = re.compile(
+    r"/apps/[a-z][a-z0-9_]{0,62}(?:/[A-Za-z0-9._~%-]+)*(?:\?[A-Za-z0-9._~%=&-]*)?"
+)
+MAX_WORK_LINK = 800
 QUESTION_HEADLINES = {
     "asked": "Asked about {resource}: {title}",
     "answered": "Answered: {title}",
@@ -198,6 +205,18 @@ def resolve_link(ui: Mapping[str, Any], target: Target, base_url: str) -> str | 
     )
 
 
+def _work_link(ui: Mapping[str, Any], link: str, base_url: str) -> str | None:
+    """Our address of the piece while the apps are served, and no link otherwise."""
+    path = unquote(link).split("?")[0]
+    if (
+        len(link) > MAX_WORK_LINK
+        or not WORK_LINK.fullmatch(link)
+        or any(part in {".", ".."} for part in path.split("/"))
+    ):
+        raise ValueError("notification_link")
+    return base_url.rstrip("/") + link if _served(ui, "apps") else None
+
+
 def _check_base_url(base_url: str) -> None:
     origin = urlsplit(base_url)
     if (
@@ -236,6 +255,17 @@ def _group(group: object, names: ValueNames) -> str:
     return json.dumps(shown, ensure_ascii=False)
 
 
+# A dot before a letter, where a mail client may read a domain: the ideographic and
+# full width ones too, whatever stands before (a letter may be written in two parts).
+DOMAIN_DOT = re.compile(r"[.\u3002\uff0e\uff61](?=[^\W\d_])")
+
+
+def unlinked(written: str) -> str:
+    """An app's words for a mail: a zero-width space after such a dot, so no client
+    makes a link of `example.com`. It reads the same."""
+    return DOMAIN_DOT.sub("\\g<0>\u200b", written)
+
+
 def message(
     items: Sequence[Mapping[str, object]],
     base_url: str,
@@ -252,11 +282,17 @@ def message(
     served = default_ui(ui)
     count = len(items) if total is None else total
     parts: list[str] = []
-    for item in items:
+    # An app writes what its work says, so it comes last and takes none of the text
+    # limit from an alert or a question.
+    for item in sorted(items, key=lambda each: each.get("kind") == "work"):
         question = item.get("kind") == "question"
-        # A withheld question event carries its link without its kind.
-        target = _target(served, str(item["link"]), question)
-        link = None if target is None else resolve_link(served, target, base_url)
+        work = item.get("kind") == "work"
+        if work:
+            link = _work_link(served, str(item["link"]), base_url)
+        else:
+            # A withheld question event carries its link without its kind.
+            target = _target(served, str(item["link"]), question)
+            link = None if target is None else resolve_link(served, target, base_url)
         if item["withheld"] is True:
             # Our own screen is named; a project's own frontend is not.
             ours = link is not None and link.startswith(base_url.rstrip("/") + "/")
@@ -277,6 +313,13 @@ def message(
                 ),
                 f"Sent to {cell(item['routed_to'])}",
             ]
+        elif work:
+            # The app's own text, under its label in the project's file. Slack is
+            # told not to link (parse none); a mail client is not asked.
+            title = str(item["title"])
+            lines = [cell(item["label"]), cell(title if slack else unlinked(title))]
+            if item["due"] is not None:
+                lines.append(f"Due {cell(item['due'])}")
         else:
             lines = [
                 f"{cell(item['rule'])} ({cell(item['severity'])})",
@@ -1120,6 +1163,9 @@ def _next_batch(
             release = result[0]
             if not isinstance(release, dict):
                 raise ValueError("notification_release")
+            if release.get("send") is False:
+                # Every message of it was refused; the database already ended them.
+                return True
             channel, address, items = (
                 release["channel"],
                 release["email"],

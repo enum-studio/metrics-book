@@ -3,12 +3,14 @@ import { useState, type ReactNode } from "react";
 import { Hint } from "../shell/hint";
 import { CopyValue } from "../shell/page";
 import { SideSheet } from "../shell/side-sheet";
-import { Loading } from "../shell/states";
+import { ErrorState, Loading } from "../shell/states";
 import { sentence } from "../shell/text";
 import {
   accessRolesQuery,
   expired,
   personAccessQuery,
+  personActionsQuery,
+  shownText,
   type AccessRoles,
   type Assignment,
   type PersonAccess,
@@ -181,6 +183,59 @@ function CanDo({
   return <Rights access={access.data} project={project.data} nameOf={nameOf} />;
 }
 
+const together = new Intl.ListFormat("en-GB");
+
+/**
+ * What this person may do with each action, in the api's sentences. A read
+ * that failed or is not in yet says so: an empty list would read as no rights.
+ */
+function Actions({ id }: { id: string }) {
+  const rights = useQuery(personActionsQuery(id));
+  const { nameOf } = useRoles();
+  if (rights.data?.actions.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2" aria-label="Actions">
+      <h3 className="section-title">Actions</h3>
+      {rights.isPending ? (
+        <Loading what="what they may do" />
+      ) : rights.isError ? (
+        <ErrorState
+          error={rights.error}
+          retry={() => {
+            void rights.refetch();
+          }}
+        />
+      ) : (
+        <ul className="divide-y divide-border border-t border-border">
+          {rights.data.actions.map((each) => (
+            <li
+              key={each.action}
+              className="py-3 [overflow-wrap:anywhere]"
+              data-allowed={each.allowed}
+            >
+              <h4
+                className={
+                  each.allowed
+                    ? "font-semibold text-ink"
+                    : "font-medium text-ink-muted"
+                }
+              >
+                {each.label}
+              </h4>
+              <p className="text-ink-secondary">{each.text}</p>
+              {each.through.length > 0 && (
+                <p className="text-meta text-ink-muted">
+                  Through {together.format(each.through.map(nameOf))}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** When the person last tried to sign in, and what that attempt was given. */
 function LastSignIn({ person }: { person: Entry["person"] }) {
   if (person === undefined || person.last_sign_in === null) return "Never";
@@ -219,7 +274,7 @@ function Source({
 }: {
   title: string;
   roles: readonly string[];
-  attributes: Readonly<Record<string, readonly string[]>>;
+  attributes: Assignment["attributes"];
   action?: ReactNode;
   children?: ReactNode;
 }) {
@@ -250,9 +305,12 @@ function Source({
         </ul>
       )}
       {teams.length > 0 && <p>Team: {teams.map(nameOf).join(", ")}</p>}
-      {Object.entries(attributes).map(([name, values]) => (
+      {Object.entries(attributes).map(([name, value]) => (
         <p key={name} className="text-meta text-ink-secondary">
-          {sentence(name)}: {values.join(", ") || "none"}
+          {sentence(name)}:{" "}
+          {typeof value === "number"
+            ? value
+            : value.map(shownText).join(", ") || "none"}
         </p>
       ))}
       {children}
@@ -268,6 +326,7 @@ export function PersonPanel({
   entry,
   shared,
   isSelf,
+  hasActions,
   opener,
   onAct,
   onClose,
@@ -276,6 +335,8 @@ export function PersonPanel({
   /** The live domain and group rules that let them in at their last sign-in. */
   shared: readonly Assignment[];
   isSelf: boolean;
+  /** False where the project is known to have no actions, so none are read. */
+  hasActions: boolean;
   opener: HTMLElement | null;
   onAct: (act: Act) => void;
   onClose: () => void;
@@ -373,15 +434,13 @@ export function PersonPanel({
             <div className="flex items-center gap-2">
               <h3 className="section-title">What this person can do</h3>
               <Hint about="what this person can do">
-                The answer the access policies give now, and beside each line
-                the role or rule that gives it.
-                {find("viewer") !== undefined &&
-                  " For a viewer, what every viewer can open, run or write is left out."}
+                {`The answer the access policies give now, and beside each line the role or rule that gives it. A limit nobody gave them is not listed, and an action that needs one refuses them.${find("viewer") !== undefined ? " For a viewer, what every viewer can open, run or write is left out." : ""}`}
               </Hint>
             </div>
             <CanDo id={id} suspended={status === "suspended"} rules={active} />
           </section>
         )}
+        {id !== null && hasActions && <Actions key={id} id={id} />}
         {(waiting.length > 0 || several) && (
           <section className="flex flex-col gap-4" aria-label="Given access">
             {(several ? own : waiting).map((rule) => (

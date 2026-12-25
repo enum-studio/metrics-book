@@ -1,3 +1,4 @@
+import type { Pool } from "pg";
 import { createPageExportRender } from "./page-export-render.js";
 import type { AppEnv } from "../app.js";
 import { databaseRolesForUser } from "../access/database-access.js";
@@ -23,6 +24,10 @@ import {
   API_KEY_RATE_LIMIT,
   type ApiKeyRuntime,
   apiKeyPrincipalId,
+  appReadKeyId,
+  appWorkKeyId,
+  isAppRead,
+  isAppWork,
   failurePrincipalId,
   findLiveApiKey,
   isApiKey,
@@ -188,6 +193,35 @@ export async function sessionPerson(auth: Auth, headers: Headers) {
       };
 }
 
+/** What today's access rules read of a person, by their id. */
+const STATED_USER =
+  'select email, email_verified_at_sign_in as "emailVerifiedAtSignIn", domain_verified as "domainVerified", groups, provider, banned from "user" where id=$1';
+
+/**
+ * The person an app's token names, with today's roles and attributes, or null
+ * once database access no longer admits them. No credential of theirs is
+ * checked here: the caller has verified the statement that names them. Only the
+ * person's own browser session is given such a statement (services/apps.ts), for a
+ * page they have open, so they are the person alone and not an assistant of theirs.
+ */
+export async function statedPerson(
+  pool: Pool,
+  id: string,
+): Promise<Principal | null> {
+  const user = await pool.query<Record<string, unknown>>(STATED_USER, [id]);
+  const person = await databaseRolesForUser(pool, user.rows[0]);
+  return person === null
+    ? null
+    : {
+        kind: "person",
+        id,
+        via: "api",
+        client_id: null,
+        nobody_calls: true,
+        ...person,
+      };
+}
+
 /**
  * Resolves a request to the person it acts for, or throws the refusal to
  * send. A Bearer access token is verified here, in process, against the
@@ -208,10 +242,11 @@ export function createAuthenticate(
   apiKeys: ApiKeyRuntime | null,
   /** Where a person's verified credential is held between requests (credential-hold.ts); without it, none is. */
   hold?: CredentialHold,
+  /** The provider's public keys, when another check reads them too. */
+  keysFor = publishedKeys(auth),
 ) {
   const exportRender = createPageExportRender(auth);
   const issuer = `${auth.baseUrl.origin}${AUTH_BASE_PATH}`;
-  const keysFor = publishedKeys(auth);
   const ready =
     auth.anonymous === null
       ? Promise.resolve()
@@ -330,15 +365,26 @@ export function createAuthenticate(
     }
     const { id, principal } = live;
     c.set("auditPrincipal", principal);
-    const taken = await runtime.keyLimiter
+    // An app's server sends all its people's reads and work with one key, so
+    // each is counted apart, and again in services/app-reads.ts and app-work.ts.
+    const read = isAppRead(c.req.method, c.req.path);
+    const work = isAppWork(c.req.method, c.req.path);
+    const apart = read ? runtime.appReads : work ? runtime.appWork : undefined;
+    const taken = await (apart?.limiter ?? runtime.keyLimiter)
       .take({
         ...principal,
-        id: apiKeyPrincipalId(id),
+        id: read
+          ? appReadKeyId(id)
+          : work
+            ? appWorkKeyId(id)
+            : apiKeyPrincipalId(id),
       })
       .catch(failedRead);
     if (!taken.allowed)
       throw limited(
-        `This API key made more than ${String(API_KEY_RATE_LIMIT.limit)} requests in a minute. Retry in ${String(taken.retryAfter)} seconds.`,
+        apart === undefined
+          ? `This API key made more than ${String(API_KEY_RATE_LIMIT.limit)} requests in a minute. Retry in ${String(taken.retryAfter)} seconds.`
+          : `This API key sent more than ${String(apart.perMinute)} calls of an app's ${read ? "reads" : "work and people"} in a minute. Retry in ${String(taken.retryAfter)} seconds, and stop the loop that sends them.`,
         taken.retryAfter,
       );
     await stamp(runtime.pool, id);
@@ -621,7 +667,15 @@ export function createAuthenticate(
       getCookie(c, sessionCookieName(auth)) !== undefined
     )
       return viaSession(c, resource);
-    if (auth.anonymous !== null && anonymousMayReach(c.req.method, c.req.path))
+    if (
+      auth.anonymous !== null &&
+      anonymousMayReach(
+        c.req.method,
+        c.req.path,
+        auth.guestApps,
+        auth.guestActions,
+      )
+    )
       return anonymousPrincipal(auth.anonymous, resource.via);
     if (resource.sessionCookie) return viaSession(c, resource);
     throw refuse(401, resource);
@@ -737,10 +791,9 @@ export async function credentialPrincipal(
         principal.client_id = id;
         if (sessionId !== null) principal.sid = sessionId;
       }
-      const user = await pool.query<Record<string, unknown>>(
-        'select email, email_verified_at_sign_in as "emailVerifiedAtSignIn", domain_verified as "domainVerified", groups, provider, banned from "user" where id=$1',
-        [owner.id],
-      );
+      const user = await pool.query<Record<string, unknown>>(STATED_USER, [
+        owner.id,
+      ]);
       const person = await databaseRolesForUser(pool, user.rows[0]);
       if (person === null) return null;
       Object.assign(principal, person);
@@ -778,9 +831,9 @@ export async function credentialPrincipal(
       }
       principal.roles = [...declared.roles];
       principal.attributes = Object.fromEntries(
-        Object.entries(declared.attributes).map(([name, values]) => [
+        Object.entries(declared.attributes).map(([name, value]) => [
           name,
-          [...values],
+          Array.isArray(value) ? [...value] : value,
         ]),
       );
     }
@@ -859,8 +912,14 @@ function headerKid(token: string): string | null {
  * within that. One read at a time: requests that need a newer set while a
  * read is under way wait for it, so a burst of unknown kids is one query, and
  * an older read can never overwrite a newer one.
+ *
+ * Each call makes a set of its own. A runtime that checks tokens in two places
+ * makes one and gives it to both (main.ts), so that the authenticator keeps it
+ * fresh for an open demo and the check of an app's token reads the same one.
+ * The two then share the pause too: unknown kids at one door delay a new key
+ * at the other by KEY_RELOAD_SECONDS at most.
  */
-function publishedKeys(auth: Auth) {
+export function publishedKeys(auth: Auth) {
   type Loaded = { at: number; kids: Set<string>; keys: JWTVerifyGetKey };
   let loaded: Loaded | null = null;
 

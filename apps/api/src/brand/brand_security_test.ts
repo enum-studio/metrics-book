@@ -1,6 +1,7 @@
 import { cerbosUrl } from "../../test/database.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { signInAudit } from "../../test/sign-in-audit.js";
+import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
@@ -17,20 +18,22 @@ import { BRAND_FILE_TYPES, BRAND_PATHS, ROOT_ICONS } from "./paths.js";
 
 const pool = new pg.Pool({ connectionString: roleUrl("api_rw") });
 afterAll(() => pool.end());
-const auth = createAuth({
-  authorizer: createAuthorizer(cerbosUrl()),
-  audit: signInAudit,
-  pool,
-  deadlinePool: pool,
-  rateLimitPool: pool,
-  baseUrl: new URL("http://localhost:3000"),
-  secret: "a-test-secret-of-at-least-32-characters",
-  devSignIn: true,
-  trustedProxies: [],
-  logger,
-  access: accessWith(),
-  providers: {},
-});
+const authFor = (access: ReturnType<typeof accessWith>) =>
+  createAuth({
+    authorizer: createAuthorizer(cerbosUrl()),
+    audit: signInAudit,
+    pool,
+    deadlinePool: pool,
+    rateLimitPool: pool,
+    baseUrl: new URL("http://localhost:3000"),
+    secret: "a-test-secret-of-at-least-32-characters",
+    devSignIn: true,
+    trustedProxies: [],
+    logger,
+    access,
+    providers: {},
+  });
+const auth = authFor(accessWith());
 const PLANTED = "<script>alert('planted')</script>";
 const root = bakedProject({
   "evil.html": PLANTED,
@@ -293,6 +296,57 @@ describe("loading the brand at start", () => {
   });
 });
 
+describe("the project's stylesheet", () => {
+  const CSS =
+    "@layer project { @scope ([data-mb-page]) to ([data-mb-sealed]) {} }\n";
+  const digest = createHash("sha256").update(CSS).digest("hex");
+  const styles = {
+    url: `/brand/project.css?v=${digest.slice(0, 16)}`,
+    digest,
+  };
+
+  it("is served as the build wrote it, and named by the shell's answer", async () => {
+    const brand = loadBrand(
+      bakedProject({ "project.css": CSS }, brandJson({ styles })),
+    );
+    expect(brand.styles).toEqual(styles);
+    const branded = createApp({ pool, gitSha: "styles", logger, auth, brand });
+    const response = await branded.request(styles.url);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(CSS);
+    expect(response.headers.get("content-type")).toBe(
+      "text/css; charset=utf-8",
+    );
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("etag")).toBe(`"${digest}"`);
+    // The file as it was written is no path of the api, and as for any other the
+    // answer does not say so.
+    expect((await branded.request("/brand/styles.css")).status).toBe(401);
+  });
+
+  it("stops the start when it is not the copy the build checked", () => {
+    for (const [files, given] of [
+      [{ "project.css": `${CSS} body { display: none }` }, { styles }],
+      [{ "project.css": CSS }, {}],
+      [{}, { styles }],
+      [{ "project.css": CSS }, { styles: { ...styles, digest: "0" } }],
+      [
+        { "project.css": CSS },
+        { styles: { ...styles, url: "https://outside.example/x.css" } },
+      ],
+    ] as const)
+      expect(() => loadBrand(bakedProject(files, brandJson(given)))).toThrow(
+        "styles",
+      );
+  });
+
+  it("is absent when the project has none", () => {
+    const brand = loadBrand(bakedProject({}, brandJson({})));
+    expect(brand.styles).toBeNull();
+    expect(brand.files.has("project.css")).toBe(false);
+  });
+});
+
 it("serves only configured fonts and look.css with fixed types, ETags and brand headers", async () => {
   const types = {
     woff2: "font/woff2",
@@ -354,4 +408,86 @@ it("serves only configured fonts and look.css with fixed types, ETags and brand 
     expect(response.status).toBe(unknown.status);
     expect(await response.text()).toBe(await unknown.text());
   }
+});
+
+it("lets the pages of declared apps and frontends read the fonts, by exact origin, and no other site", async () => {
+  const font = "acme-400.woff2";
+  const root = bakedProject({}, brandJson({ font_files: [font] }));
+  mkdirSync(join(root, "brand/fonts"));
+  writeFileSync(join(root, "brand/fonts", font), "font bytes");
+  const declared = "https://purchasing.example.com";
+  const frontend = "https://portal.example.com";
+  const branded = createApp({
+    pool,
+    gitSha: "app-fonts",
+    logger,
+    auth: authFor({
+      ...accessWith(),
+      apps: new Map([
+        [
+          "portal",
+          {
+            name: "portal",
+            redirect_uris: ["https://signin.example.com/callback"],
+            origins: [frontend],
+            scopes: ["metrics:read"],
+          },
+        ],
+      ]),
+    }),
+    brand: loadBrand(root),
+    apps: {
+      origins: [declared],
+      frameOrigins: () => Promise.resolve([]),
+      token: () => Promise.reject(new Error("not asked here")),
+    },
+  });
+  const ask = (path: string, headers: Record<string, string>) =>
+    branded.request(path, { headers });
+  const path = `/brand/fonts/${font}`;
+
+  const answer = await ask(path, { origin: declared });
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("access-control-allow-origin")).toBe(declared);
+  expect(answer.headers.get("access-control-allow-credentials")).toBeNull();
+  expect(answer.headers.get("vary")).toBe("Origin");
+  const unchanged = await ask(path, {
+    origin: declared,
+    "if-none-match": answer.headers.get("etag") ?? "",
+  });
+  expect(unchanged.status).toBe(304);
+  expect(unchanged.headers.get("access-control-allow-origin")).toBe(declared);
+
+  const own = await ask(path, { origin: frontend });
+  expect(own.headers.get("access-control-allow-origin")).toBe(frontend);
+  expect(own.headers.get("access-control-allow-credentials")).toBeNull();
+  expect(own.headers.get("vary")).toBe("Origin");
+
+  for (const origin of [
+    "https://other.example.com",
+    // A redirect URI is no origin of the frontend's pages.
+    "https://signin.example.com",
+    "http://portal.example.com",
+    `${frontend}:8443`,
+    "http://purchasing.example.com",
+    "https://purchasing.example.com:8443",
+    "https://purchasing.example.com.example.org",
+    "https://PURCHASING.example.com",
+    `${declared}/`,
+    "null",
+    undefined,
+  ]) {
+    const other = await ask(path, origin === undefined ? {} : { origin });
+    // What the report frame is told, as before.
+    expect(other.headers.get("access-control-allow-origin")).toBe("null");
+    expect(other.headers.get("vary")).toBe("Origin");
+  }
+  // The fonts alone: a stylesheet needs no CORS, and brand.json gives none.
+  for (const file of ["/brand/brand.json", "/brand/palette.css"])
+    for (const origin of [declared, frontend])
+      expect(
+        (await ask(file, { origin })).headers.get(
+          "access-control-allow-origin",
+        ),
+      ).toBeNull();
 });

@@ -23,7 +23,7 @@ import {
   useSavedActions,
 } from "./queries";
 import { usePinMetric } from "./pin-metric";
-import { useUndoNotice } from "./undo";
+import { saveNoticeRoom, useUndoNotice } from "./undo";
 import "./saved.css";
 import { SPACE_TITLE } from "../space/title";
 
@@ -182,7 +182,7 @@ function PersonSaveButton({ kind, target, label }: ResourceRef) {
     <>
       <PageActions actions={pageActions} />
       {failure !== null && (
-        <span role="alert" className="saved-fail">
+        <span ref={saveNoticeRoom} role="alert" className="saved-fail">
           {failure}
         </span>
       )}

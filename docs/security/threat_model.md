@@ -255,8 +255,8 @@ in `checks.off` and runs on every change when the file exists. It compares all
 files under pipelines, transform, semantic, access/policies, jobs, terms, brand and
 palettes byte for byte with the installed sample template or mb init, including the full
 report palette block from the shipped template. It compares everything the page catalog
-is built from the same way: pages, blocks, goals, actions, records, connections, alerts
-and `shell.yml`. Until 16 December 2026 it did not, so an edited sample page with a new
+is built from the same way: pages, layouts, `styles.css`, blocks, goals, actions, records, connections,
+alerts and `shell.yml`. Until 16 December 2026 it did not, so an edited sample page with a new
 title and an outside link passed. `shell.yml` must be the text mb init and mb templates
 install write. A project may set only the default period and comparison in it, each a
 word of a fixed list, so an own group, filter, comment or `ui` link is refused.
@@ -457,7 +457,10 @@ file and grants no read or write operation.
   sees every page, and a missing or mistyped audience is admin's alone. One
   batch call per request, failing closed with 503. The shell omits a page
   Cerbos refuses and a group left empty, so a hidden title appears nowhere
-  in it. The Goals entry is open to everyone and needs no decision, so it
+  in it. A project's front screen (`parts` in shell.yml) is named only the same
+  way: a page by the same decision, also when no group lists it, and an app's
+  screen only where the app's entries would show it
+  (`pages-shell-parts_security_test.ts`). The Goals entry is open to everyone and needs no decision, so it
   never shows a team's group on its own: a group with `teams` whose only
   entry is Goals reaches only people who hold one of its teams, and admins.
   Otherwise its name and teams would reach a person outside the team. A hidden page answers `page_not_found` with the bytes of a page that
@@ -658,7 +661,27 @@ file and grants no read or write operation.
   sends, says nothing and carries no data. The boot script's early read is
   heard as it is adopted, and the page definition a person's HTML carries
   names its reader in the block (`reader`, `apps/api/src/spa/spa.ts`),
-  heard before it is drawn. Tests:
+  heard before it is drawn. A page's Export menu holds its wait, file or
+  refusal for one person (`apps/web/src/pages/export-menu.tsx`): the one on
+  screen when it was asked for. An export answer read for anyone else, or a
+  file or job that names nobody, is neither offered nor saved, and what is
+  held goes when a later answer in the tab names another person or the
+  signed-in account changes. A block's picture is made the same way
+  (`apps/web/src/pages/blocks/block-image.tsx`): each of its answers must be
+  read for the person the page is drawn for, or nothing is saved. So are the
+  two other files the api makes for whoever the session is when the browser
+  asks: a metric's values CSV (`apps/web/src/catalog/values/csv.tsx`) and a
+  report's or custom block's CSV export (`apps/web/src/reports/host.ts`). All
+  four ask with `readFor` (`apps/web/src/api/reader.ts`). The other downloads
+  write what the screen already shows, or open a stored result, which the api
+  finds only for whoever ran it. A file is not saved while the tab does not
+  yet know who is on the screen. An address an author links or a person types
+  is followed as whoever is signed in. Tests:
+  `apps/web/src/pages/export-menu-context.test.tsx`,
+  `apps/web/src/pages/blocks/download-menu.test.tsx`,
+  `apps/web/src/catalog/values/csv.test.tsx`,
+  `apps/web/src/reports/host.test.ts`,
+  `apps/web/src/reports/query-scope_security_test.ts`,
   `apps/web/src/pages/last-view_security_test.ts`,
   `apps/api/src/auth/impersonation_security_test.ts`.
   Beside them the tab keeps, in sessionStorage `mb-last-view`, the HTML of
@@ -1018,6 +1041,33 @@ file and grants no read or write operation.
   assignment belongs to a seeded demo identity. The response contains a fixed
   sample name. A reassignment to an ordinary account keeps its name, address
   and profile out of the anonymous response.
+- What a person's assistant may do is held to a ceiling of the project's own
+  (`access/policies/assistant.yaml`, `docs/decisions/access.md`, "A person's
+  assistant is asked about twice"). A connector, `mb`, any OAuth client and a
+  declared app that is not `used_directly` are asked about twice in the authorizer: the thing itself, and `assistant`. Both must
+  say yes, and an error or a missing half refuses. Who is one is worked out from
+  the stored connection (`assistantOf`), so nothing a client says of itself
+  lifts the ceiling, and a caller without a connection is one unless the api
+  marked its own question as about somebody who is not calling. One marked
+  reader is live: the person whose own browser has an app's page open, read
+  through the app's server (`statedPerson`). A replay of their 60 second token
+  by that app's server is not under the ceiling. `client` names
+  an app of `access/apps.yml` or nothing. A question put because of an action
+  keeps the thing's own kind and name, and names the action and what it does
+  beside them, so a rule on any of these holds for every target.
+  A deny for a named role would do nothing for a person with a second role, so
+  `mb check` refuses one. A fired alert tells its value, so an assistant makes
+  and reads no alert on a metric whose value the ceiling takes from it, nor the
+  follow-ups it opened. Denying `ask`
+  does not make an assistant read only: questions, personal alerts, metric
+  follows, saved views and pins never ask it.
+  Columns withheld this way are masked, and the masks are in the key of every
+  kept result, so a person's fuller result is never their assistant's. What this
+  does not stop: an assistant that drives the person's signed-in browser is the
+  person to the api, and so is an app that says `used_directly` and is not.
+  Proved by `apps/api/src/access/assistant_security_test.ts`,
+  `apps/api/src/mcp/tools_security_test.ts` and
+  `apps/api/src/services/assistant-results_security_test.ts`.
 - MCP tools use the authenticated principal. Responses carry
   `Cache-Control: no-store`. Catalog and query tools read data. The shared
   alert drafting tool returns project YAML for review. Signed-in people can
@@ -1192,7 +1242,24 @@ file and grants no read or write operation.
 - On a plain-http base URL (development) the session cookie name carries the
   port, `better-auth-<port>.session_token`, because browsers scope cookies by
   host, not port, and two local stacks would sign each other out. Over https
-  it stays `__Secure-better-auth.session_token`.
+  it is `__Host-better-auth.session_token`: a browser takes a cookie of that
+  prefix only from this very host, Secure, with `Path=/` and no `Domain`.
+  Better Auth's other cookies carry the prefix too. The prefix alone does not
+  keep a sibling host out, such as an app of the project at
+  `purchasing.example.com`. A browser takes a cookie from it whose name has
+  U+00A0 before `__Host-`, and Better Auth's parser trims that away where
+  Hono's does not. So the first thing that reads a cookie
+  (`apps/api/src/http/cookie-header.ts`) rewrites the request's header: a pair
+  stays only when its name, with space and tab trimmed, is a plain ASCII token.
+  One pair of double quotes around a value of ours, which RFC 6265 allows, is
+  taken off before the value is judged, so both parsers read the plain value.
+  With one of our names twice, or holding what the api never writes, a broken
+  percent escape included, all our cookies go and the request is signed out. The
+  known-device cookie keeps `__Secure-`, since it is for `/sign-in` alone, and
+  may be there more than once: only a value the api signed counts. The
+  name from before, `__Secure-better-auth.session_token`, is read by nothing,
+  and is cleared from a browser that still sends it
+  (`apps/api/src/http/old-cookies.ts`).
 - The origin check (`apps/api/src/http/origin-check.ts`) runs on every
   method but GET, HEAD and OPTIONS, a method no route knows included, before
   the gate. A sent `Origin` must be `PUBLIC_BASE_URL`'s origin exactly,
@@ -1317,7 +1384,9 @@ file and grants no read or write operation.
   `/report-frame` path replaces this policy, with the policy recorded in
   `docs/decisions/reports.md` and `X-Frame-Options: SAMEORIGIN`. Its body is
   constant and `no-store`; its 401 and 403 keep the api's policy. The SPA's
-  policy stays strict. The host mounts anfra's opaque `srcdoc` frame in this
+  policy stays strict, with one addition: a signed-in person's own page adds
+  `frame-src 'self'` and the origins of the apps they may open ("Apps with
+  their own backend" below). The host mounts anfra's opaque `srcdoc` frame in this
   nested document, with exactly `sandbox="allow-scripts"`, no added origins
   and no copied credential. Provisioned datasets come from the viewer's
   authorized catalog. Queries and exports cross the bridge through the query
@@ -1352,15 +1421,26 @@ file and grants no read or write operation.
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
   Before it posts, the host asks the person to confirm every hide and every
-  action with `confirm: true`, every action that calls a connection, and any
-  action it holds no declaration for. A connection action posts the script's
+  action with `confirm: true`, every action whose target is not a record (a
+  connection, a handler or an app), and any action it holds no declaration for. For a delete, on a
+  row or on none, the shell gets `confirm` from its own dry run before that one dialog, and sends it
+  only after a yes to a dialog that said it deletes. It asks a second time, in the
+  api's own words of what goes, only where nothing had said so, or the
+  confirmation it held no longer matches, and the api refused the send. A script cannot supply `confirm` (the host builds the body from the
+  fields alone). A connection or app action posts the script's
   values to an origin outside the project, the one way out of a frame whose
   `connect-src` is closed, so it is always asked about. A page names each
   action's target, and `mb build` marks such an action `confirm` in an app's
   list. The
-  dialog is the host's, outside the frame, and shows the action, the record and
+  dialog is the host's, outside the frame, and shows the action by its label, with its name
+  after it where another action of the list reads the same, the row and
   every value from the one parsed body it then posts, each isolated against
-  text direction. Cancel holds the focus and Confirm takes no press for half a
+  text direction, with control, bidi and zero-width characters written as their
+  code points. An app page's dialog also names the app that asks and, for an
+  action of an app's operation, the app it is sent to. After the confirm it asks
+  `/api/v1/me` and sends nothing where another person has signed in since. A
+  refused `mb.action` gives the app a code and one fixed sentence; the api's own
+  sentence, which can name a personal limit, is shown by the shell alone. Cancel holds the focus and Confirm takes no press for half a
   second, so the second click of a double click in the frame confirms nothing.
   A script that has the person click on one spot for longer than that can still
   place the dialog's Confirm under a click; the dialog dims the page and names
@@ -1571,6 +1651,70 @@ file and grants no read or write operation.
   the api or the runner, takes a setting called `dataset` or `metric` for one:
   a setting hides no block and widens no export
   (`services/settings_security_test.ts`).
+- A project's own drawing of the navigation (`parts.nav.template: shell/<name>.js`,
+  `docs/specs/2026-12-23-parts-and-templates.md`, D4) runs in the same opaque
+  `srcdoc` frame, `sandbox="allow-scripts"`, inside a page of its own,
+  `GET /nav-frame`. Its host is `apps/web/src/shell/nav-frame/`.
+  **What it knows:** the navigation object of this person: the names and addresses
+  of the entries they may open, private apps, teams and their own saved things
+  among them, the counts with their words, and the brand. It gets no session, no
+  row, no metric's definition and nothing of the person but what those names say.
+  An app entry is in it only in the person's own browser session (D2).
+  **Its policy is tighter than a report's:** no script from a CDN, no
+  `unsafe-eval`, `connect-src 'none'`, images as `data:` alone. The nested frame
+  inherits it, and the document carries it too, since the SDK's own policy there is
+  wider. The brand's logo and the project's fonts are read by the page and written
+  in as `data:`. The host has one plugin of its own and answers two calls,
+  `nav.act` and `nav.key`: no query, export, record or action call exists, and
+  asking for one is refused by name.
+  **The press rule:** the script asks by the id of an entry, a tool or a team, or
+  to fold a group or the column. The host looks the id up in the object it last
+  sent and acts only on the reader's latest press inside that frame, one act for
+  one press, heard as for a block's `choose` above (`hearPresses`). An address, or
+  an id it was not given, is refused before the press is spent. A press on another
+  part of the page never counts, so the click that opened the menu or the page
+  gives it nothing. A new tab is the host's `window.open` on a path of this origin,
+  with `noopener`. The known limit of two Tabs above holds here too, and gives the
+  script the opening of one entry the person may open.
+  **Keys:** the runtime hands `/`, `[` and Cmd or Ctrl+K to the page under the
+  same press rule, and Escape while the page's focus is in the frame, which a
+  script cannot bring about behind an open dialog.
+  **What it cannot hide or hold:** the bar that says an administrator views as
+  someone, the account button, the sample data notice, the settings menu and the
+  catalog's lists are drawn by the host outside the frame. The name beside an entry
+  of a narrow column is the object's word, never the script's, and its place is held
+  to the frame. A script that throws, or draws nothing in 2 seconds that it could
+  be seen, is replaced by our own navigation. The frame is made again when the
+  person, their access, whom they view as or the script changes.
+  **What remains:** the script can draw anything in its own area, a false entry
+  with a field too. It can also send what it knows out in host names it chooses, a
+  little at a time: by a WebRTC lookup, which `docs/decisions/reports.md` measured;
+  by `preconnect`; by `dns-prefetch`, which Chrome looked up, and Firefox too
+  without the tag named below; or by
+  sending its own frame elsewhere, which looks the name up although the request is
+  refused (in Chrome, and in Firefox for a link without the tag). Safari's engine opens a connection
+  for a `_blank` link; its lookups could not be observed. No browser's measurement
+  shows a new window, `target`, a form, `top`, `parent` or a worker leaving, apart
+  from that connection, and none can show what stops them: the run without the
+  policy has the same sandbox. In Firefox it says nothing about `a ping` or `preconnect` either. The frame's
+  document switches name prefetch off before the project's look and script
+  (`x-dns-prefetch-control`). With that tag Firefox was not seen to look up a
+  link's or a hint's name; whether the script can switch it on again is not
+  measured, and Chrome ignores it. No
+  policy or sandbox flag closes what was seen; D4 of the spec has the table. So the
+  names, the counts and whatever a person types there could leave that way. A drawing
+  is reviewed code of the project's own, and this is what the review is for: `shell/`
+  has an owner; `mb check` refuses `RTCPeerConnection` in the script and none of the
+  other ways. A script that never returns is not stopped: Chrome goes on and draws
+  ours, while Safari's engine and Firefox freeze the tab. There a note in the browser
+  is meant to draw ours on the next load and try the script again on the one after,
+  and after two such starts in a row to keep ours for a day; that is tested without
+  a real browser, not after a real freeze. A loop that starts later, in a handler,
+  freezes that tab each time.
+  Where the brand pins a font, a request inside its package folder may also carry any
+  path or query to the CDN, whose logs the script's author does not read. Tests:
+  `reports/nav-host_security_test.ts`, `shell/nav-frame/mount_security_test.ts`,
+  `shell/nav-frame/frame_security_test.ts`, `shell/nav-frame/own_security_test.tsx`.
   The frame never gets a
   credential or an open connect-src. Page previews admit only the existing
   constant bearer-authenticated preview frame, and no action POST.
@@ -2097,7 +2241,8 @@ file and grants no read or write operation.
     and it is not the api's main pool) and nothing else. The sweep of counts a
     day old uses an index on `query_rate (window_start)`, so it does not scan
     the table. A valid key is counted under `api_key:<id>`, 120 requests
-    a minute, across every instance; over it the answer is 429 with
+    a minute, across every instance (an app's declared reads are counted apart, see "The
+    reads an app declares"); over it the answer is 429 with
     `Retry-After`. `last_used_at` is stamped at most once a
     minute. The roles come from the declaration at each request, and the audit
     `client_id` of its requests is `api_key:<id>`.
@@ -2290,7 +2435,7 @@ file and grants no read or write operation.
 
 - The brand's files are public, because the sign-in page shows them before a
   session: `/brand/<name>` for each name in `apps/api/src/brand/paths.ts`
-  (`brand.json`, `palette.css`, `look.css`, the icons, and the logo and mark as SVG or
+  (`brand.json`, `palette.css`, `look.css`, `app.css`, `project.css`, the icons, and the logo and mark as SVG or
   PNG), each written out in the public-paths list. No folder or prefix is
   public. Project fonts at `/brand/fonts/<name>` are additional exact public
   paths, taken from the checked `font_files` list in baked `brand.json` at
@@ -2308,13 +2453,23 @@ file and grants no read or write operation.
   revalidates), plus `Access-Control-Allow-Origin: null`, the origin of the
   report frame. It does not admit only that frame: any sandboxed or `data:`
   document on any site has origin `null`, so it gives nothing beyond `*`, and
-  the fonts are public. The gate's public set for fonts is
+  the fonts are public. A request whose `Origin` is exactly that of a declared
+  app (`apps/<name>.yml`, at this deployment's origin), or one a frontend of
+  `access/apps.yml` names under `origins`, is answered with that origin
+  instead, never with credentials, and `Vary: Origin` is always sent. The gate's public set for fonts is
   built from the same start-time list (`isPublic` takes it), and the route walk
   in `public-paths_security_test.ts` covers a branded app with a font.
   `look.css` contains only generated token values (on `:root`, and a tinted
-  card's dark shadow) and font-face rules.
+  card's dark shadow) and font-face rules. `app.css` is what a declared app
+  links from its own origin (D13): the same checked token values on `:root`,
+  the same font-face rules and the core's static kit, written by `mb build`.
+  It holds no project CSS, no name of a person and no setting, and it loads
+  only the fonts above. It is public like the other brand files, so anyone can
+  read the project's colours and font names there, as from `palette.css` and
+  `brand.json`.
   The build rechecks settings and quoted font families at the CSS writer,
-  so project CSS cannot enter this path. The report frame's font-src adds
+  so project CSS cannot enter this path. `project.css` is the project's own CSS, for
+  its pages alone: "The project's stylesheet, 23 December 2026" below. The report frame's font-src adds
   only the configured public origin's `/brand/fonts/` path; the SPA already
   permits its own origin. Every other CSP directive stays the same.
   `/brand/access.css` is public the same way, with the same headers,
@@ -2720,7 +2875,7 @@ Ops reports, request inspection and job writes each use their own two-connection
 pool with statement and client deadlines. Separate credential and query-evidence
 pools keep reads from occupying authentication, revocation, rollback or evidence
 connections. API-key checks keep ten credential connections. One API process
-can open at most 68 connections, 72 with syncs, keeps an idle one five
+can open at most 71 connections, 75 with syncs, keeps an idle one five
 minutes and holds as many of the audit, rate-limit and main pools open as it has anfra query slots (2 to 6 each) while it runs; the shared Postgres budget is recorded in
 `docs/decisions/postgres_connections.md`. An exhausted credential pool answers
 503 without database details. The existing
@@ -3862,8 +4017,9 @@ two Ops checks count over them.
 - The api's own catalog decides what is sent. It drops a name git does not have,
   a name or hint from a container git does not give the secret, a hint whose line
   was removed, and every hint in a report over 3 hours old or from another commit.
-- Cerbos logs each decision whole. It gets the secret's position, area, origin
-  and containers, never its name.
+- Cerbos gets the secret's position, area, origin and containers, never its
+  name. It keeps no decision log, and a project that turned one on would log no
+  name either.
 - A read is in `audit_event` before its answer is sent, or the answer is 503. The
   row holds the api's commit and the positions answered, never a name or a hint:
   `mb secrets list --json` at that commit says which they were.
@@ -6375,9 +6531,10 @@ still run on anfra's compiled SQL for every query it lets through or splits.
   of the same reader through the query service: decided, masked, proved, run and
   audited by itself, and a page export's carries the export's own bounds. They
   count toward the 120 of a page, the cap of a goals read and the anonymous
-  export's work. The refused query is compiled and does not run. A bridge in a page
-  export is never split: its grant is for the text of the whole query, and a part
-  would get the export's pinned days instead. Their rows are joined only where that is certain: no cut answer,
+  export's work. Apart from the case above, the refused query is compiled and does not
+  run. A bridge in a page export is never split: its grant is for the text of the whole
+  query, and a part would get the export's pinned days instead. Rows are joined only
+  where that is certain: no cut answer,
   no masked breakdown and no two rows that read the same, since two people can
   read the same once masked. Under row rules nothing is split for this: the row
   proof refuses SQL with a full join first. So does the masking proof where a masked
@@ -6930,13 +7087,16 @@ DuckDB external access is not a sandbox against a malicious catalog.
   step and run, so no other runner starts a step beside the survivors. It then
   targets descendants with pidfds, then invokes separate unprivileged reapers
   as uid 1000 and uid 1002. Only those reapers broadcast `SIGKILL`; they cannot
-  signal sync uid 1003 or the uid-1001 supervisors. Quiescence is checked from
+  signal sync uid 1003, the action lane's uids 1005 and 1004, a feed's uid 1006 or the uid-1001
+  supervisors. Quiescence is checked from
   live process credentials. Unproved cleanup parks the failed lane with its
   locks, even in a project without syncs. After proven cleanup the failed
   interpreter exits. The supervisor proves cleanup again before restarting only
   that lane. It keeps peer lanes and scheduler helpers alive. A parked build
   reports a failed chain through `metrics_book_job_exit_failed`; a parked sync
-  reports an unavailable observer through `metrics_book_sync_observer_failed`.
+  reports an unavailable observer through `metrics_book_sync_observer_failed`. A
+  parked action lane reports `metrics_book_action_lane_stopped`, a gauge that no
+  healthy lane but itself sets back.
   It retries cleanup every 30 seconds while retaining the session and locks.
   Local macOS runs have no isolated lanes or credential-inspection proof;
   they exit failed after containment failure instead of attempting lane recovery.
@@ -7146,7 +7306,7 @@ Private state validation rejects links, peer-owned ancestors and writable
 ancestors. A bounded observer runs as 1003 and returns counts from dlt and fresh
 run outcomes, with no package paths or contents. It saves no projection.
 Build cleanup uses separate capability-free reapers as 1000 and 1002. Sync
-cleanup uses 1003. UID 1001 never broadcasts. Cleanup returns lane quiescence;
+cleanup uses 1003, action cleanup 1005 and 1004, and a feed read's 1006. UID 1001 never broadcasts. Cleanup returns lane quiescence;
 parallel dispatch must retain locks until quiescence is proved. After proof,
 the failed interpreter exits for lane-specific supervisor recovery.
 Build admission rechecks live credentials under the lock after session loss.
@@ -7239,14 +7399,44 @@ replace or forge its pending dlt package. Failure refuses sync startup.
 
 Contain cleanup within each lane. Targeted descendant cleanup may fall back
 to a core reaper running as that lane's uid with all capabilities empty:
-1000 and 1002 for build, 1003 for sync. Only this unprivileged reaper may call
-`kill(-1)` inside the jobs PID namespace, and only after the own-namespace
-guard proves every process there shares the jobs container's cgroup. Kernel signal permissions exclude the other lane and supervisors.
+1000 and 1002 for build, 1003 for sync, 1006 for the page child of a feed, and 1005
+and 1004 for actions, the latter left out only after a send that had no handler.
+Only this unprivileged reaper may call `kill(-1)` inside the jobs PID namespace, and only after the own-namespace
+guard proves every process there shares the jobs container's cgroup. No uid is in two lanes, so kernel signal permissions exclude the other lanes and supervisors.
 A privileged uid-1001 process may not broadcast for lane cleanup. The shared
-supervisor keeps the other lane alive and restarts a failed lane only after
+supervisor keeps the other lanes alive and restarts a failed lane only after
 proving its descendants are gone; otherwise that lane stays stopped and
 alerts. Automatic shared-container exit/restart is not lane recovery.
 Test both directions, including fork/setsid escape and reaper failure.
+
+**The action lane is a third lane since 24 December 2026.** `mbr action-worker` runs
+beside `mbr sync-worker` in `jobs`, with an advisory lock of its own
+(`metrics_book.action_lane`), so a sync child and an action's sender may be alive at
+once. What keeps them apart:
+
+- **Users.** The sender is uid/gid 1005, its handler 1004, the sync child 1003. The sender
+  passes every check of the sync child: no capability, no group, no new privileges, not
+  dumpable, umask 077, isolated imports, the execute-only interpreter, credentials over a
+  pipe. So neither reads the other's memory, environment or descriptors, or signals it.
+  The bootstrap refuses a module started under the other lane's user.
+- **Files.** The private dlt state is 0700 under 1003, and 1005 is never told its place. The
+  published marts give 1005 no entry. The sender has no directory at all. Its home, temp
+  folder, OpenSSL settings and certificates are fixed to what the image holds, before the
+  database driver is loaded.
+- **Secrets.** Each worker gets a list of its own. The action worker holds
+  `SYNC_GRANT_DATABASE_URL`, the connections' secrets and the metrics store's password. It
+  has no `DATABASE_URL`, sync destination, result writer, export reader or masking key. The
+  sync worker holds no connection's secret.
+- **One consumer.** The lock admits one action worker, which ends the send of a child it lost.
+  Whoever holds a login to the app database can hold that lock: sends then wait and expire,
+  and nothing is sent.
+
+What remains: both workers are uid 1001, as the build worker is, so a flaw in one worker's
+own code reaches the others' secrets as before. A sync and a send may reach the same
+destination at the same moment.
+
+Proof: `jobs/sync_lane_isolation_security_test.py`, `action_worker_security_test.py`,
+`lane_environment_security_test.py` and `sync_worker_bootstrap_security_test.py`.
 
 These controls protect the concurrent uid-1000 load-step boundary. Reviewed
 project job modules running inside the privileged build worker are still
@@ -7633,19 +7823,33 @@ guard in Phase 7.
   with the same confined render child, identity, account and audience role
   as stored previews, in the dev stack only. It refuses unless the dev
   overlay's `KIT_PREVIEW_URI`, the `env` secrets provider and a localhost
-  `PUBLIC_BASE_URL` are all present, and its only output is the project's
-  `.metrics_book/state/kit-preview/<kind>-<target>/`, a bind mount only that
-  overlay adds: a folder name holds no separator or dot segment, the folder
-  and files open without following links, each file is created new
-  (`O_EXCL`) so a planted link or hard link is refused rather than
-  truncated, and nothing goes to Postgres. The job sets both folders to mode
-  0700 when its uid owns them. A Linux bind mount keeps that mode; Docker
-  Desktop's file sharing ignores owners and modes, so on a Mac or Windows
-  host every uid in the jobs container can write the folder. It holds only a
-  local dev stack's PNGs and measurements, the render child writes nothing
-  there, and `mb kit preview` refuses a link anywhere under
-  `.metrics_book/state/kit-preview` (`kit.preview.symlink`) and reads
-  `measurements.json` without following one, as data. The sizes are a fixed
+  `PUBLIC_BASE_URL` are all present, and its only output is
+  `<kind>-<target>/` in `dev_kit_preview`, a named volume only that overlay
+  adds, mounted at `/data/kit-preview` in the jobs container alone and
+  seeded from the image as uid 1001, mode 0700: a folder name holds no
+  separator or dot segment, the folder and files open without following
+  links, each file is created new (`O_EXCL`) so a planted link or hard link
+  is refused rather than truncated, and nothing goes to Postgres. No
+  container mounts the project's `.metrics_book/state/kit-preview/` or
+  writes it. The render child writes nothing in the volume.
+  **What `mb` takes out of it** is untrusted. After the job, `mb` asks
+  `docker compose cp` for one file at a time as a tar stream on its stdout:
+  `measurements.json`, then the PNGs it lists whose names match the job's
+  own pattern, at most 24. Docker creates nothing on the host. `mb` reads no
+  more than the file's limit (16 MiB for the measurements, 5 MiB for a PNG)
+  and 64 KiB for tar's own blocks, and stops the command at the first byte
+  over. It never unpacks the stream: it writes a file itself, mode 0600, only
+  when the stream holds one regular member of the expected name within the
+  limit, so no link or folder is made on the host. A link at the file's own
+  name is refused (`kit.preview.symlink`). Docker does follow a link at a
+  folder on the way there, inside the container's own filesystem, so what
+  arrives may be another file of that name from the jobs container. A link
+  anywhere under `.metrics_book/state/kit-preview` on the host is refused
+  too, and `measurements.json` is read without following one, as data.
+  `mb` removes the target's earlier shots before the
+  job runs, keeps the folders 0700 and the files 0600, and refuses a folder
+  it cannot write (`kit.preview.failed`), such as one a dev stack of an
+  earlier version left owned by root. The sizes are a fixed
   list of four, refused otherwise by the job and by its PNG check. The
   database holds a requested job's arguments (`ops_job_args_valid`,
   migration 0115): the `manual` trigger, only `target` and `sizes`, the
@@ -7698,6 +7902,45 @@ guard in Phase 7.
   script can rename with `//# sourceURL`. `mbr request --args` is accepted
   for `kit_preview` alone. Tests:
   `kit_preview_security_test.py` and `ops-evidence_security_test.ts`.
+- The navigation's preview (`mb shell preview`, `nav_preview.py`) is that same job
+  with the reserved target `_nav`, in the same child, with the same refusals outside the
+  dev stack, sizes, output folder and redaction. A page named `_nav` or `_specimen` does
+  not load. It opens the app's own front page, which a service account cannot: the
+  screens, their assets and `GET /nav-frame` take a person's session. So the api answers
+  the same static files at `/app-preview`, `/app-preview/assets/*` and
+  `/app-preview/nav-frame`, to the `report_preview` account's narrowed token alone, with
+  the check `/page-preview` has. They are the build and a constant document: nothing in
+  them is a project's or a person's. A page export token is refused.
+  **What the page may ask** is a list of its own (`AppRequests`), on plain paths without
+  a query and only at `PUBLIC_BASE_URL`'s bare origin: those files, the public brand
+  files, `GET /api/v1/shell`, and for the counts that answer names, the metric and a
+  `POST /api/v1/query` of its dataset. The child itself answers who is signed in, as a
+  service account with no rights, and that it views as nobody. Any other request to this
+  origin, every write among them, gets no answer and never reaches the api. One to
+  another origin fails the shot.
+  **The project's script** runs in the sandboxed frame and under the policy a person's
+  browser gives it, and it is never given the token. Its frame is asked in an isolated
+  world, as the measuring script is, apart from the navigation object, which is read in
+  the script's own: a script that changes the object changes only what its own project is
+  told. The keys pressed are the browser's own, and what one opens is an address of the
+  app, whose reads then go unanswered. The probe (`nav_measure.js`, from the image)
+  returns names and addresses of entries, which are the project's and stay in its folder.
+  What a script threw and what it logged are redacted as every console line is. The names,
+  addresses and marks read from the page lose the job's secrets and any token of ours
+  before a finding quotes one; an address is a name there, so its path is kept.
+  **Whose line it is.** The browser's own "Failed to load resource" has no argument, which
+  a call to the console always has, so no script can log it. In this run it counts as the
+  core's. A drawing's frame may load only `data:` images and fonts, the brand's fonts and
+  a pinned font's folder; a failure of one of those is listed as the core's too, so it
+  informs and does not refuse.
+  **A script that never returns** holds the page in this browser. An isolated world of
+  the preview's own beats into it (`Runtime.addBinding` for that world alone, so no
+  script of the page can call or fake it), and after `KIT_PREVIEW_SCRIPT_SECONDS`
+  (5, 2 to 60) without a beat while the project's script draws, the child kills that
+  browser's process group, never its own, and starts another for the next shot. A
+  script that keeps the page answering is not stopped by this; the job's deadlines are.
+  Tests: `nav_preview_security_test.py`, `test_nav_unfinished.py`,
+  `report-preview_security_test.ts`.
 
 - Model row previews are collected in the build lane, bound to both the
   serving run and catalog generation, and replaced with the catalog graph in
@@ -8523,7 +8766,7 @@ quiet hours use the recipient's IANA zone and postpone delivery to their end.
 Alerts leave as one message per person, channel, rule and period, from a queue
 of their own (`alert_message`, `alert_message_event`,
 [notification delivery decision](../decisions/notification_delivery.md)).
-Daily digests and question events stay on the queue above.
+Daily digests, question events and the messages about an app's work stay on the queue above.
 
 - No role writes either table. `api_rw` queues and approves, and
   `sync_grant_consumer` takes, releases and finishes, each through a
@@ -8661,7 +8904,7 @@ Daily digests and question events stay on the queue above.
 The project enables channels in `stack.yml`. Their names
 `NOTIFY__EMAIL__API_KEY` and `NOTIFY__SLACK__TOKEN` must appear in `secrets.yml`
 with `used_by: [jobs]`. The API holds neither secret. The uid1003 dispatcher
-serializes notification delivery with other outbound work and supplies only
+serializes notification delivery with syncs and supplies only
 notification credentials to that child. Its consumer role has execute access
 to take/finish functions, no direct read of users, notifications or settings.
 The API enqueues delivery atomically with the already audited alert row.
@@ -9362,7 +9605,7 @@ core design approval supplies no project recipient approval.
   runners with SBOM and provenance attestations, merges their manifests by
   digest and signs each manifest with keyless cosign. Every external base
   image in the core Dockerfiles is pinned by digest. Project layers use the
-  selected core release tags; the wheel does not pin those tags by digest.
+  selected core release tags.
   `mb build` does not itself verify signatures. After a release exists,
   operator-run `cosign verify` with the release workflow's certificate identity
   and GitHub Actions OIDC issuer proves that identity signed the selected
@@ -9373,6 +9616,36 @@ core design approval supplies no project recipient approval.
   `release.py prepare` writes the changelog before tagging; tag checks refuse
   mismatched versions or a missing entry. Manual workflow runs build without
   publishing; `release_dry_run.py` exercises local artifacts without real keys.
+- Since 23 December 2026 a released wheel carries the digests of the api and
+  jobs images in `metrics_book/assets/core_images.json`
+  (`docs/decisions/release.md`, Core image references). What could get into
+  the wheel, and what stops it:
+  - The digest of an older index, after a rerun of `manifests` made a new one.
+    The `pypi` job compares the wheel and the sdist with this run's references
+    before the publish action, and refuses a difference.
+  - A reference another job uploaded under the name `core-image-api` or
+    `core-image-jobs`. Any job of a run can replace an artifact, so `pypi` also
+    compares each one with the output of `manifests`, which no other job can
+    write. That job sets the output only after cosign signed the digest.
+  - A package from a manual run, or one without the file. A manual run skips
+    `manifests` and `pypi`; on a tag a missing file is a difference.
+  - A second file beside the checked ones, or a second entry or key in the file.
+    `dist` must hold exactly the wheel and the sdist, and the whole text is
+    compared.
+  - Shell code in an artifact. Its text is only read into quoted variables and
+    must have the exact form of a reference; nothing from the wheel or the sdist
+    is executed in the job that holds `id-token`.
+  - A wheel or sdist another job swapped in, with the right digests and other
+    code. `pypi` and `github-release` publish only files with the sha256 the
+    `wheel` job gave.
+  - A digest artifact another job replaced before signing. `manifests` signs
+    the digests the `images` job gives as outputs, after comparing them with
+    the artifacts.
+
+  This does not cover the docs archive and release notes, hostile code in the
+  job that builds a thing or in its build dependencies, or the registry's answer
+  about the index `manifests` just made, which is the digest that job signs.
+  The steps are unproved until the first tag run with them.
 - Since 10 December 2026 the release also publishes `@metrics-book/client` and
   `@enum-studio/tokens` to npm (`docs/decisions/release.md`, Publishing to
   npm). No npm token exists: the `npm` job, on a tag push only and only while
@@ -9382,7 +9655,10 @@ core design approval supplies no project recipient approval.
   with provenance. It publishes only tarballs that the credential-free
   `npm-packages` job packed, tested and dry-ran from the tagged commit, and it
   runs no install or package script, after checking that the artifact is
-  byte for byte what `npm-packages` packed and holds only those two packages.
+  byte for byte what `npm-packages` packed and holds only the release's packages.
+  Since 23 December 2026 `@metrics-book/app`, the token check of app servers, is
+  packed and proved with them. The job publishes it only while `NPM_PUBLISH_APP`
+  is `true`, after a maintainer's first publish.
   npm's trusted publisher checks the repository, the workflow file name and
   the environment, not the ref: anyone with write access could push a branch
   with an edited `release.yml` and dispatch it in the `npm` environment. The
@@ -9457,7 +9733,7 @@ Conventions controls below name implementation and proof files relative to
 | Nested conventions sources are refused below a project root, including template roots inside a project | `conventions/nested.py`, `conventions/check.py`, `checks/conventions.py`, `checks/registry.py` (`per_selection`) | `conventions/conventions_check_security_test.py::test_nested_template_conventions_are_refused`, `conventions/conventions_check_security_test.py::test_untracked_nested_conventions_are_refused`, `conventions/conventions_check_security_test.py::test_choosing_checks_again_sees_a_nested_conventions_file_added_in_between`, `conventions/conventions_check_security_test.py::test_the_refusal_reads_git_even_after_checks_were_chosen`, `check/test_check_conventions.py::test_a_second_check_in_one_process_sees_a_nested_conventions_file`, `conventions/conventions_check_security_test.py::test_gitignored_nested_conventions_do_not_change_the_check` |
 | Reasons and exact targets remain quoted data                                                           | `conventions/load.py`, `conventions/render.py`                                                                   | `conventions/conventions_load_security_test.py::test_exception_names_are_bounded_identifiers`, `conventions/conventions_load_security_test.py::test_exception_paths_are_canonical_plain_text`, `conventions/conventions_render_security_test.py::test_reasons_and_targets_cannot_escape_quoted_data`, `conventions/conventions_render_security_test.py::test_reasons_stay_ascii_json_without_entity_or_autolink_decoding`                                                                                                                                                                                                                                     |
 | JSON exposes changed, off and exception counts, and warns for missing review owners                    | `commands/check.py`, `conventions/check.py`                                                                      | `check/test_check_conventions.py::test_json_counts_effective_changes_and_warns_without_owners`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Init names owners for conventions and standards; upgrade preserves existing CODEOWNERS                 | `assets/project/codeowners`, `upgrade/__init__.py`                                                               | `init/test_codeowners.py::test_init_names_the_reviewer_of_every_sensitive_path`, `upgrade/test_upgrade_conventions.py::test_upgrade_regenerates_conventions_and_keeps_codeowners`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Init names owners for conventions and standards; upgrade preserves the lines of an existing CODEOWNERS | `assets/project/codeowners`, `upgrade/__init__.py`                                                               | `init/test_codeowners.py::test_init_names_the_reviewer_of_every_sensitive_path`, `upgrade/test_upgrade_conventions.py::test_upgrade_regenerates_conventions_and_keeps_codeowners`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 CODEOWNERS coverage warns; repository branch protection must require owner review.
 Exceptions and `off` entries waive configurable style rules per target, and one
@@ -9479,7 +9755,29 @@ Every check and `mb fmt` pass file operands after `--`, so a project file named
 like an option cannot end a check early or point a tool at a planted config
 (`conventions/conventions_check_security_test.py::test_option_like_file_names_cannot_skip_the_check`,
 `check/end_of_options_security_test.py`).
-`mb upgrade` keeps a project's existing CODEOWNERS, so a project made before
+`mb upgrade` changes no line of a project's existing CODEOWNERS. It gives each of
+`apps/`, `handlers/`, `actions/`, `connections/`, `layouts/`, `shell/` and
+`styles.css` that the project holds (a folder with only `.gitkeep` holds nothing) and
+nobody owns the owner of the `/access/`
+rule, or else of the rule for the CODEOWNERS file itself. It writes in the file
+GitHub reads, the first of `.github/CODEOWNERS`, `CODEOWNERS` and
+`docs/CODEOWNERS`, and starts `.github/CODEOWNERS` only for a project with none,
+since a new one would silence the owners in the others. A project with more than
+one is told by `mb upgrade` and warned by `mb check` (`codeowners.shadowed`);
+neither removes a line or a file
+(`upgrade/test_upgrade_codeowners.py`). The secrets review owner is still read
+from `.github/CODEOWNERS` only (`secrets/stored.py`), so a project without that
+file is refused. It never writes a placeholder, and
+writes nothing when it knows neither. The lines go above every rule and the last
+match wins, so no file loses its reviewer
+(`upgrade/test_upgrade_command.py::test_upgrade_puts_missing_owners_above_every_rule`,
+`::test_upgrade_takes_no_path_from_its_reviewer`,
+`::test_upgrade_owns_no_folder_the_project_lacks`,
+`::test_upgrade_leaves_an_owner_file_it_has_nothing_to_add_to`).
+A folder that stays unowned is reported for `apps/`, `handlers/` and `shell/` only;
+without syncs no check asks for an owner of `actions/`, `connections/`, `layouts/`
+or `styles.css`.
+A project made before
 conventions existed has no owner for `/conventions.yml` or `/standards/` until a
 person adds one; `mb check --json` warns until then.
 The default style group includes only locked paths that the bundled template of
@@ -9804,7 +10102,7 @@ production, remove the test container, write `-1` to
   form, `SYNC_GRANT_DATABASE_URL`, `SYNC_RESULT_WRITER_DATABASE_URL` and, for a
   keyed mask, `SYNC_MASKING_KEY`. The
   runner withholds sync names from every child step but the sync sender.
-  `lane_environment.py` constructs build, sync, observer and scheduler inputs
+  `lane_environment.py` constructs build, sync, actions, feeds, observer and scheduler inputs
   from separate allow lists. Direct console commands launch one child with its
   final environment, as `supervise` does. A fixed isolated runner module receives
   bounded JSON arguments over a private pipe before importing the CLI. Both
@@ -9812,7 +10110,8 @@ production, remove the test container, write `-1` to
   initial environment for the child's lifetime, the same exposure as the
   `worker --with-scheduler` supervisor. Build admits declared source, dbt and
   warehouse namespaces plus named core inputs; sync admits declared destination names
-  plus its core inputs. New names are excluded by default. Project jobs import
+  plus its core inputs; actions admit the declared connections' names plus the grant
+  login and what monitoring needs. New names are excluded by default. Project jobs import
   only into the build lane. The sample ecommerce
   namespace and the `DBT_ENV_SECRET_*` names a cloud adapter fills in for dbt
   (`dbt_secret_names` in `warehouse_traits.yml`) stay reserved for the core.
@@ -10508,10 +10807,15 @@ operator supplies it privately.
 The demo runs as `docs/operations/public-demo.md` describes: `stack/dev/demo.sh`
 starts each release's stack on fresh volumes from the released wheel, with
 only the shipped sample, no paid search and no project secret declarations,
-as the `anonymous_access` check requires. It layers the demo's settings over
+as the `anonymous_access` check requires. `demo.sh try` can also build a stack
+from a commit of the operator's checkout. It never goes live: `deploy` takes a
+release alone, `switch` refuses such a stack, and no new stack takes a port that
+the edge's file or another stack in `DEMO_ROOT` names, whether or not that stack
+is up. `switch` also wants the stack's own containers on its ports. It layers the demo's settings over
 `mb dev up`'s overlay: `NODE_ENV=production`, the dev sign-in off, the public
 origin, and `TRUSTED_PROXIES` naming only the edge network's gateway, through
-which Caddy's connections reach the api's loopback port. It shares a test host
+which Caddy's connections reach the api's loopback port, and Cloudflare's
+published ranges (`stack/dev/cloudflare_ranges.txt`). It shares a test host
 today, behind Caddy with `tls internal` and Cloudflare's Full mode.
 For go-live, the runbook's Harden the edge asks for a VM of its own, Cloudflare public TLS and a Cloudflare origin certificate in Caddy with
 Full (strict). Static assets may be cached; API, sign-in, HTML and cookie
@@ -10524,9 +10828,20 @@ holds the connections it opened, at most each pool's maximum, for five minutes
 after it ends rather than ten seconds; bursts less than five minutes apart keep
 them open without a continuous flood. The connection budget in
 `docs/decisions/postgres_connections.md` already covers every pool full.
-Until Caddy trusts only Cloudflare's ranges and forwards the visitor's
-address, every visitor behind one Cloudflare location shares one address's
-allowance. These are unproved until Martin completes "Harden the edge":
+Caddy trusts only those ranges to say a visitor's address, in
+`Cf-Connecting-Ip`, and replaces `X-Forwarded-For` with the one address it
+read, so no header a visitor writes is believed; a connection from outside the
+ranges counts as its own address. It sets `X-Forwarded-Host` to the host asked
+for. A deploy and an `apply` refuse a list over 180 days old; those two and a
+`switch` refuse a line that is no network, one wider than `/8` (IPv4) or `/19`
+(IPv6) and a day that has not come. A `switch` back to a kept stack only warns
+of an old list. Nothing is fetched during a deploy. Not verified: Cloudflare's
+raw TCP proxying may connect from the same ranges, and a connection from them
+is trusted as its HTTP proxy, so whoever uses it could name any address;
+authenticated origin pulls would close that. A range
+Cloudflare gives up stays trusted until the list is updated, and whoever then
+holds it can name any address. A visitor whose own address is in the ranges
+shares one allowance with others like them. These are unproved until Martin completes "Harden the edge":
 reboot and direct-origin refusal checks, plus two independent networks proving
 one address's 429 leaves the other working. Go-live also requires
 a passing 1,800-second local flood in
@@ -10836,7 +11151,7 @@ every way of naming a hidden object.
 | A person presses Allow for a deceptive client                                                                           | consent cannot read intent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | the consent screen names the client and the redirect host; connections are revocable; audit records `via` and `client_id`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Text in data steers an agent's answer                                                                                   | the connector returns what the data says                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | the connector cannot write or delete; agent rule 5                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | A broken `jobs` container writes wrong marts                                                                            | it must write the marts to do its job                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | marts are published only after tests pass; rollback; anfra cannot write them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| A broken `jobs` container changes the definitions used for catalog reads or the sync review                             | the jobs image carries `semantic/` and `terms/` so catalog jobs can read them, and every path the sync definition digest covers (`shell.yml`, `pages`, `blocks`, `actions`, `records`, `connections`, `alerts` among them) so the build's `sync_catalog` digest matches the reviewed tree                                                                                                                                                                                                                                                                                                                                                                                                      | these are copied root-owned with write permission only for root, regardless of source modes, and the jobs root file system is read-only; local semantic/.anfra connections, all .git metadata, `.env*` and `*.key` files are excluded; a test fails when `definition_paths.json` names a path the context or the image leaves out                                                                                                                                                                                                                                                                                                                                                                                                 |
+| A broken `jobs` container changes the definitions used for catalog reads or the sync review                             | the jobs image carries `semantic/` and `terms/` so catalog jobs can read them, and every path the sync definition digest covers (`shell.yml`, `pages`, `layouts`, `blocks`, `actions`, `records`, `connections`, `alerts` among them) so the build's `sync_catalog` digest matches the reviewed tree                                                                                                                                                                                                                                                                                                                                                                                                      | these are copied root-owned with write permission only for root, regardless of source modes, and the jobs root file system is read-only; local semantic/.anfra connections, all .git metadata, `.env*` and `*.key` files are excluded; a test fails when `definition_paths.json` names a path the context or the image leaves out                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B2/B3: stored answers expose warehouse rows through the app database and backups                                        | pages and streamed CSV reuse a stored run; backup retention, WAL and temporary writes outlive or exceed the live-result limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 256 MiB per result and principal, 2 GiB per deployment, 24-hour read expiry and hourly deletion; an oversized arriving result aborts and is deleted as `answer_too_large`; each read checks access and is audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B9: text in data steers an agent into repeating `csv_url`                                                               | a transcript, client log or receiving tool can expose the whole result; a repeated URL can reach anfra in `aql` or the embedding provider in `search`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | the 15-minute bearer link works from any address except a service account's source ranges, while the owner's access holds; revoke its credential or dataset access, delete the result, or set the link's `revoked_at`; audit attributes the download only as `via: download_link`, not to the actual holder                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | A secret is readable inside its own container                                                                           | environment variables give each process its scoped secrets                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | B4 separates uid 1001 workers from uid 1000 steps, protects provider files and backups, and keeps the scheduler secret-free; trusted in-process jobs hold the build lane's secrets, execute-only Python and setpriv protect sync credential pipes from exec, and step peers can inspect each other                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -10858,7 +11173,8 @@ every way of naming a hidden object.
 | A signed-in caller can learn from its own request's timing whether a compile, catalog read or result was already cached | a signed-in caller's page read and `/query` answers carry a `Server-Timing` header, a page read's last line and a measured MCP query carry `timing`: per-stage call counts and milliseconds, so a warm cache or a large scan shows more precisely than the total time already shows it                                                                                                                                                                                                                                                                                                                                                                                                                                | only fixed stage names and numbers, never a name, value, path or SQL; only the routes named in `TIMED_ROUTES` carry the header, never a search or a list, whose counts would show a hidden hit; a refusal carries none, so a hidden thing still answers exactly like a missing one; anonymous callers and download-link holders get none; readers of one project are one organisation; `docs/decisions/request_timing.md`                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | A person can learn whether someone else searched the same text in the last 5 minutes                                    | the query cache is shared by all callers, so a hit is faster than a miss, and `cached` would say so                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `cached` is never returned by a route; the timing signal is accepted: the vector is not secret and the question is not shown                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | A report audience is absent or changed in the api image                                                                 | the report catalog is generated from project metadata and carries each audience as an access input                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | the image carries the root-owned catalog snapshot; a security test checks that all example report audiences survive serialization                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| B1: a report in a reader's browser can still send the rows it holds out                                                 | its frame runs the report's code beside the reader's results. Measured 2026-11-01 in Chromium 156 under the policy `docs/decisions/reports.md` gives `GET /report-frame`, against a local listener: images, the frame navigating itself and `fetch` are blocked, but a WebRTC STUN packet reaches any address the script names (Chromium does not recognize `webrtc 'block'`) and a `<script src>` reaches the CDNs. Inferred, not measured: rows can ride a STUN host name or a CDN URL, style and font requests reach their CDNs alike, and `dns-prefetch` leaks a name.                                                                                                                     | a report reaches `main` only through a reviewed pull request, so review reads it as code; `integrity` on its external scripts, which `mb check` is to require (issue 16), keeps a compromised CDN from changing a pinned library; an attacker on a CDN sees only what reaches that CDN; this acceptance covers a reader's browser, while the unattended jobs renderer is covered below. The records a script reads with `mb.records`, with their writers' names, leave the same way, up to what its reader may read of the declared types, and a script that draws a record field as markup gives that reach to whoever wrote the record. |
+| B1: a report in a reader's browser can still send the rows it holds out                                                 | its frame runs the report's code beside the reader's results. Measured 2026-11-01 in Chromium 156 under the policy `docs/decisions/reports.md` gives `GET /report-frame`, against a local listener: images, the frame navigating itself and `fetch` are blocked, but a WebRTC STUN packet reaches any address the script names (Chromium does not recognize `webrtc 'block'`) and a `<script src>` reaches the CDNs. Inferred, not measured: rows can ride a STUN host name or a CDN URL, style and font requests reach their CDNs alike, and `dns-prefetch` leaks a name. A drawn block's document carries `x-dns-prefetch-control: off`; a report's and an HTML app's own documents do not. In the navigation's frame it kept Firefox from looking up a link's or a hint's name; it is not measured in a block's frame, nor whether a script can switch prefetch on again. Chrome looked the names up all the same there, and WebRTC and the CDN requests above stay open whatever it does.                                                                                                                     | a report reaches `main` only through a reviewed pull request, so review reads it as code; `integrity` on its external scripts, which `mb check` is to require (issue 16), keeps a compromised CDN from changing a pinned library; an attacker on a CDN sees only what reaches that CDN; this acceptance covers a reader's browser, while the unattended jobs renderer is covered below. The records a script reads with `mb.records`, with their writers' names, leave the same way, up to what its reader may read of the declared types, and a script that draws a record field as markup gives that reach to whoever wrote the record. |
+| B1: a project's navigation script can send out the names and counts it draws | it runs in the reader's browser with the names of the entries they may open, private apps and teams among them, and their counts. Its policy refuses every request that carries data in a path or query, a pinned font's package folder apart, but the script can still put what it knows in host names it has looked up: by WebRTC, `preconnect`, `dns-prefetch` or sending its own frame elsewhere (P4's frame, above) | the script reaches `main` only through a reviewed pull request; it holds no rows, no session and no key; an entry the person may not open is never in the object, and an app only in their own session |
 | B3: anfra's log holds what failed queries quote, outside `audit_event`                                                  | `ANFRA_HIDE_ERROR_CAUSES` changes answers, not logs. Measured 2026-11-01 on 0.14.2 with it set: each failed request's `docker logs` line carries its whole error chain, including a data file's full path, the line of SQL at the error, and, on a syntax error, the AQL with its filter value. A value in a `WHERE` that was run did not appear, whether the query failed or not. Inferred, not reproduced: a database error that quotes a stored value lands there too. Inferred from upstream's docs and compose, the file not opened: `anfra.log` holds the same in `ANFRA_HOME`, a tmpfs, so in memory, gone at restart, with no rotation short of that 512 MiB mount.                    | compose rotates the docker log at 5 files of 10 MB (`compose_security_test.py`); reading it takes Docker on the VM, or `mb dev logs anfra` on a person's own machine, where an agent sees it too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | B2/B3: stored answers expose warehouse rows through the app database and backups                                        | pages and streamed CSV reuse a stored run; backup retention, WAL and temporary writes outlive or exceed the live-result limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 256 MiB per result and principal, 2 GiB per deployment, 24-hour read expiry and hourly deletion; an oversized arriving result aborts and is deleted as `answer_too_large`; each read checks access and is audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B2: a compromised api can read the names and states of every container's secrets and the four-character hints of jobs' tokens | the api is to show them, and can send what it reads to any internet host | at most four characters of a value a reviewer marked as a vendor's token, with at least 20 hidden; never the value, its length or its change mark |
@@ -11311,7 +11627,8 @@ Extends "Period records and budget owners". The design is
   `budget-owners_security_test.ts` proves the allowed and refused roles on real
   Cerbos, and the project's policy tests pin them. The audit row names the role
   that matched.
-- **Running the action.** An action runs for the roles its file names. With
+- **Running the action.** An action on a record runs for the roles its file
+  names; `roles: everyone` is only for one on a connection. With
   `owners: true` the build adds the owner roles of the type's metrics to that
   one action; no other action on the type changes, so one kept for admin stays
   with admin. The record write still decides each metric. `can_set` in the
@@ -11645,6 +11962,8 @@ outside the operator context.
 Attribution and file modes do not isolate processes running as the same
 trusted user. A database restore can
 restore revoked grants; the operator reviews access before reopening traffic.
+It also brings back running what was paused after the backup, so the operator
+checks the pauses then too (`mb access pauses`).
 The design lists changed security-test subjects and the replacements that need
 Martin's explicit approval under rule 13. No assertion changes in this issue.
 
@@ -11685,6 +12004,10 @@ Page previews use `/page-preview?path=<path>&theme=light|dark` and hashed
 JS/CSS/WOFF2 assets under `/page-preview/assets/`. The same live, one-role
 `report_preview` bearer check protects them, with no session fallback and
 `no-store`. Shared content and blocks render inside a memory-history router without the SPA shell.
+The bundle holds none of the bridge to a company's app: a view is drawn as the
+sentence that it is not in the file, and the frame, handshake, app calls, gate
+and tokens are imported by the app's own screens alone
+(`preview-bundle.test.ts` fails on an import of them).
 The page-only allowlist adds public brand JSON, look CSS, WOFF2 brand fonts,
 page answers, metric metadata, record-type reads and the exact
 `/api/v1/catalog/tree` read for the live page's prose link resolution.
@@ -11921,7 +12244,8 @@ mutation enters this path. Unsupported protection and incomplete visibility
 refuse as sync.review_unverified.
 
 B8 requires protected-base ownership, effective coverage of classification and
-executable inputs and all CODEOWNERS locations, stale-approval dismissal, admin
+executable inputs and all CODEOWNERS locations (`apps/`, `handlers/`, `layouts/`,
+`shell/` and `styles.css` only when a reviewed commit's own tree holds any entry of that name), stale-approval dismissal, admin
 enforcement, no bypass actors and approvals of the exact PR head behind the
 merged deployment SHA. A new ownership file cannot bootstrap its own gate. The
 proof is anchored in history. It walks first parents from the deployed SHA to
@@ -12113,7 +12437,8 @@ Tests:
 request body cap and the admin and curation cross-site guard, and admits no
 impersonated write. Definitions remain in git. The deployed action catalog
 supplies roles and target; caller input cannot select either. Admin and
-service accounts need a role listed by the action like everyone else.
+service accounts need a role listed by the action like everyone else. With
+`roles: everyone` any signed-in person may ask and no service account may.
 
 The service and the records reader use the same `recordDatasets` function.
 An entity type requires query permission on every dataset containing its
@@ -12138,8 +12463,8 @@ record transaction and persists only action audit rows marked `dry_run`.
 Both real and dry runs record a store refusal in a separate deny audit row
 with its code after rollback, including when the store's own deny audit row
 was rolled back.
-An action whose target is a connection sends outside the stack: it queues one
-send with its audit row (`action_send_enqueue`), and the isolated jobs lane
+An action whose target is a connection, a handler or an app's operation sends outside the stack: it
+queues one send with its audit row (`action_send_enqueue`), and the isolated jobs lane
 delivers it. A dry run queues nothing. Pages, custom blocks and the CLI share
 this endpoint. No MCP tool runs an action. MCP's own write tools create and
 remove the person's alerts (`alerts:write`) and ask a question in their name
@@ -12289,6 +12614,204 @@ a pending send and its grant, then notifies `action_send`. A failed audit or
 constraint leaves neither send nor grant. Dry runs exercise the same database
 constraints in a rolled-back transaction, leaving only the dry-run audit.
 The complete JSON body, `{action, entity_key, fields}`, is capped at 32 KiB.
+`entity_key` is null for an action that starts from no row; only one with no
+entity may queue without a dataset and key dimension.
+
+**One press sends once.** A send names its press, a UUID the caller makes, and a
+unique index holds one send per requester and press. The enqueue takes it under
+the caller's lock: the same press with the same body digest returns the first
+send, another digest is refused. `api_rw` can no longer call the enqueue that
+takes no press. `action_send_pressed` reads only the caller's own press, so a
+repeat answers without sending, after `action/run` was asked again but before
+the row and `within` checks, since nothing leaves: it returns the send's id,
+and the status route decides what may be read. A press id is not a credential;
+another person who learns one finds nothing. What remains: a press is only as
+old as the database, so after a restore a repeat of one made since the backup
+sends again.
+
+**An action's own policy decides on the values, and is asked again before the send.**
+For an action with `policy`, Cerbos is asked `submit` of that policy version, after
+`run` and `query`, the fields, `within` and the row's visibility
+(`access/action-decide.ts`, which reads nothing itself). The question holds the typed fields and the row's
+columns that `decide_on` names, the person's verified email and the door. The columns
+come from the person's own governed query, decided, audited and masked as any other: a
+masked, withheld or empty one is left out, and strict evaluation refuses a rule about
+it, unless the policy guards it with `!has(...)`, which `mb help actions` warns against.
+Anything but exactly one row with that key answers like a missing action. The
+version is part of the question and of every kept answer's key, and `submit` itself is
+never answered from one. The audit row names the policy, the fields and the columns,
+never a value or an address, and only where the policy was asked. The log only takes rows,
+so a press that fails after its `accepted` row adds one that says how it ended: the refusal's
+code, `batch_refused` for each accepted item of a refused batch, or `outcome_unknown` where
+the write was never answered. A policy can only narrow: `run` is asked first. No other
+policy answers `submit`: `mb check` refuses a principal or role policy that can match it,
+a policy of `resource: action` elsewhere that has a rule on it or a version of its own, and
+a condition that hides which value it reads. A batch with `replace` is refused for such an
+action, since the policy is not asked about the budgets it would hide.
+
+**`roles: everyone` widens `run` to every signed-in person, and to nothing else.** It is for an
+action on a connection with a policy of its own, which then decides alone: `mb check` refuses it
+elsewhere (`actions.everyone_invalid`), and the api does not start on such a catalog. The danger
+is a caller who is no person, or a role that passes for the word. The word travels as text where
+other actions have a list, so a role named `everyone`, from an assignment or a declaration,
+matches nothing. The authorizer answers no for a service account, a visitor and a channel before
+Cerbos is asked, for `run`, `submit` and the plan behind the limits shown, so a shared policy
+that forgot `principal_kind` opens nothing. The buttons, the press, the dry run, the limits and
+the release all ask through it. A person without a role is not signed in, so suspension and
+removal refuse as before. The dataset, the row and `within` are asked as for any action. What
+remains: whoever may sign in may try, so a policy that is too wide is too wide for all of them,
+and it is the reviewed file to read. `mb check` refuses one that still has the sentence
+`mb access policies new` wrote, and one with no test that refuses a person. With a total that is
+`per: everyone`, anyone who can sign in can also see the shared sum, and hold it for a moment by
+pressing large amounts that their policy refuses. A `max:` on the summed field bounds what one
+press holds, the action allowance bounds how often, and `mb check` warns about the pair
+(`actions.everyone_total`). Proof: `services/action-everyone_security_test.ts`.
+
+A send of an action with `policy`, or of one with a field of type `row` or with `within` or `options_from`, carries `needs_release`.
+`api_rw` can no longer call the enqueue that leaves the flag out, only a plain `false`
+clears it, and a repeated press does not change it. `action_send_take` keeps such a send
+pending until `released_until` lies ahead. The sender, `sync_grant_consumer`, cannot give
+a release: `action_send_next` only asks for one (`release_wanted_at` and a notification)
+and `action_send_release`, `api_rw` alone, answers the request it names while that one is
+open, once, for 30 seconds. An answer to an older request changes nothing, and the audit
+says so (`unused`). A release that Postgres did not take has a further row too (`unavailable`). The api rebuilds the requester with today's roles and assigned values, asks the
+questions of the press through the same functions, writes the audit row, and releases or
+ends the send (`access_changed`). It ends one whose action is gone or bound to something
+else. A failure of Cerbos, anfra, the warehouse, Postgres or the audit releases nothing
+and ends nothing, and neither does an api whose row rules are not published yet: the
+sender asks again after ten seconds, and the grant runs out after ten minutes. The sender
+gives an older send three seconds a turn before it takes a younger one. What remains: a
+send with a `within` field queued before migration 0160, which leaves without a release,
+under the database's own check; what changes in the 30 seconds after a release, or while a
+handler runs; a send queued before the deployment that adds a policy to its action; and
+an api that is taken over can release what it could also have queued.
+Proof: `services/action-release_security_test.ts`, `action_lane_security_test.py` and,
+over a whole stack's logs, `test_a_decided_action_leaves_no_value_in_any_log`.
+
+**A running total is held by the database, over every door.** For an action with `totals`, the api
+calls `action_total_reserve` after the row is found and before Cerbos is asked. Under one advisory
+lock for each total, and for each person where it is theirs, it adds the amount and returns the
+sum, so of two presses at once the second sees the first. `action_total_settle` keeps the
+reservation in the transaction that queues the send or writes the record, or fails that
+transaction. It takes the same lock, and refuses a reservation older than five minutes, one that
+another send holds and, for a send, one of another press, person or action. Both refuse any
+isolation but read committed, which could not see the press before. `api_rw` has no right on the
+table, only these functions, and cannot delete what was settled. What counts is everything but a
+send that surely failed. A batch is reserved whole before the policy is asked about its first item,
+and after every item passed the checks that need no total: the right to run, the values and the row.
+A sum is of one unit: the summed field's own, or the column of the row the press was decided with,
+trimmed and in capitals, and never something typed. So no amount is added to one in another currency,
+and a row that says no unit is refused before anything counts. What this leaves: each currency a
+person can reach gives them the whole limit once more, unless the policy names one for each.
+An amount below 0 or that is no number is refused, a total that cannot be read decides nothing, and
+a send without a part in a total its action has now is refused at the release, and so is one that
+holds another unit or amount there than its action would count for it now. The audit row names
+the totals, never an amount. What remains: an api that is taken over can leave the reservation out, as
+it can queue a send without asking. Somebody who may run an action with `per: everyone` can hold
+others up: each of their presses counts while it is decided, a batch while the policy is asked about
+each of up to 400 items and they are written, and any of them for five minutes after a crash of the
+api. The action allowance bounds how often. They can also work out the shared sum: `GET /api/v1/actions/{name}` with a row tells what is left
+of a plain cap and the cap, and so do dry runs,
+which are decided with the total in them and reserve nothing. A read (`does: read`) that failed with
+its answer lost, too large or unreadable ends as failed, so it does not count toward a `count` total
+although the service may have been asked. A person with two accounts has two totals. A deployment that makes a total sum
+another field in the same unit leaves what earlier presses added of the first field in it, until
+`within` has passed, and a waiting send in which both fields hold the same number still leaves. The
+presses are found by action, total and unit, so a deployment that turns a count into a sum or back,
+changes a fixed unit, or renames the action or the total finds none of the earlier ones, and somebody
+who used up their day starts a fresh one. `mb check` warns about it on the branch that does so
+(`actions.total_restarts`), where git has the branch it merges into; nothing holds it back. After a restore
+a total lacks what was pressed since the backup, and migration 0162 down and up again empties every
+total.
+Proof: `services/action-totals_security_test.ts`.
+
+**What a person may do is shown before they try, and never decided there.**
+`GET /api/v1/actions/{name}` takes the credentials of the POST and counts in the same
+allowance. It asks `run` and `query` first, so a hidden or unknown action, a dataset they may
+not query and a row they may not see answer like a missing one. So does a failure to look up
+its datasets, and a NUL in `metric` or `entity_key` is refused before the name is looked at.
+Whoever may run an action on a metric is told when they left the metric out. While Cerbos is down an
+unknown name gets the same 503 as a known one. Then Cerbos plans `submit` of the action's
+own policy (`PlanResources`) with the person, door and action of the real question and the
+fields left open. With `entity_key` the row's columns are read as the person, through the
+governed query of a press, with its audit row and masks. The danger is a number that is too
+high, so four things hold it. Only a plain comparison, or the loosest of upper bounds on one
+field alone, is read (`access/plan-limits.ts`), and a field that stands anywhere else in the
+condition gets none. Nothing at all is stated where a value of the person is left open, since they
+lack it, or where the policy reads what a write to a record does. Listed values are held to every
+other limit of their field. Before a number is given, `submit` is asked at it and one step past it,
+and a reading that Cerbos does not confirm states nothing. Where an `or`, a function or an
+open column leaves more rules, only the step past it can prove a number, and the answer says that
+more rules apply. A column that is empty or masked for the person leaves no number at all,
+and neither does a row whose unit is no text. A field with `within` adds that more rules apply, or that
+nothing passes for a person who was given no such value. The
+answer tells a person the policy's own limits on them, and that a column exists that the policy
+reads; it holds no value of a masked column. The audit row (`limits`) names the policy, the fields and the
+columns. `submit` with the real values still decides each press.
+What is left of a running total is shown the same way. The plan leaves the total open, and only an
+upper bound on it that must hold is its cap; one that stands anywhere else leaves no number for it
+or for the field it sums. Cerbos is asked with the total at the cap and one step past it. The sum is
+read by `action_total_used`, the function a press counts with, in the unit of the row or of the
+field, after every decision that could hide the action and never where a row is hidden. It
+reserves nothing. The answer tells a caller their own sum and, for `per: everyone`, everyone's
+together, never whose it is. A shared total is told only beside a named row, where the action starts
+from one: before that nobody knows whether the caller could press at all, so they get its cap and not
+what is left. With that cap they learn the total's span and that everyone shares it.
+`mb actions show` without a row does the same. An action that starts from no row has none
+to name, and tells it to whoever may run it and whom the policy does not refuse outright.
+Proof: `access/plan-limits.test.ts`, `services/action-limits-shown_security_test.ts` and
+`services/action-release_security_test.ts`.
+
+**An administrator reads what others may do.** `GET /admin/access/actions` says it for each role
+and `GET /admin/people/{id}/actions` for one person. Both need a person with `read_access`, in
+their own browser or `mb`, are decided by Cerbos before anything is looked up and audited, the
+second with the person's id. Everyone else gets the same 403, which names no action, also about
+themselves. An administrator now learns of another person: which actions they may run and through
+which role, the limits with their assigned values filled in, and how much is left of each running
+total of their own, so how much they have used of it in its span, such as 4,360 DKK in 7 days. They
+do not learn of the presses behind it here. A total for everyone gives its cap, and never how much
+is left, but for one thing: where that is too little for a press, the reading says that nothing is
+left, since the person may not press then. They also
+learn conditions of the policies, such as a status or a limit, without reading the project's files.
+No row is read, so no value of one is in the answer. Asking holds nothing, and counts on the
+administrator's own rate: 10 a minute for the table, 60 for a person.
+The table asks Cerbos about made-up people with random values. A condition that still holds such
+a value once the names are put back is left out and the line says "more rules apply"; so does one
+that is not true of somebody who holds the role, every line of a role that nobody holds, those of
+roles that together give somebody something else than each does, and a policy that reads the clock.
+That check sends the id, verified address, roles
+and values of at most 500 holders of each role to Cerbos, as their own presses do, and the answer
+names none of them. Beyond 500, and past about 2,000 such questions for one table, the line says
+that more rules apply. Reads run one at a time and have at most 4 questions with Cerbos at once,
+half of what the api asks at once. A finished table is kept for 30 seconds, and each call is still
+decided, counted and audited. So a change to access may show in it 30 seconds late. A Cerbos or Postgres that does not answer
+refuses the whole answer. It is a help and never the decision.
+Proof: `services/action-rights_security_test.ts`, `access/policy-reads_security_test.ts`,
+`rest/admin-people_security_test.ts` and `rest/authorization-matrix_security_test.ts`.
+
+**A number counts what its row says.** A field's `unit` may be a column of the row, such as
+its currency. It is read with the row, never from what is typed, and a row that says none
+refuses the press after the policy's yes. The send keeps the unit of each number the policy
+decided on, by field and a fixed one too (`decided_units`), and the release ends one that counts
+something else by then, because its row or a deployed action says so: a policy that allows 1,000 of
+either would not notice. `api_rw` can no longer call the enqueue that leaves it out. What remains: whoever can
+change that column chooses what a limit counts. `mb check` warns where a role of the action may
+write a field of that name on a record type of the same model, and does not see a column that
+got another name on its way through the warehouse. The policy meets the unit trimmed and in capitals,
+so `!= "dkk"` would always hold: `mb check` refuses such text beside `==`, `!=` or `in`, and does not
+see one that reaches the column through a variable or a function. A press does not carry the unit its sender was
+shown, so a row whose unit changed between reading the limits and pressing is decided in its new
+unit. The `confirm` value of a delete leaves the unit out too.
+
+**What is typed is held to what was given.** For a field with `within`, the api
+refuses a value that is not among the person's assigned values, before anything
+is queued, through every door. The field is a required one: `mb check` refuses a file
+that does not say so, and the api refuses a press without it whatever the file says
+(`actions.field_required`). An action that can delete (`does: delete`, or a
+`DELETE` under `uses`) is refused until the body carries `confirm`, a SHA-256 of
+the action, its binding, the key and the fields. It is no secret and no proof
+that a person looked: it makes a caller read what goes and send those exact
+values back. An agent with the person's sign-in can do both.
 
 Every declared action, records and sends alike, counts once a call in the
 `action` allowance: 120 a minute for each caller, dry runs included
@@ -12297,14 +12820,20 @@ audited, and only a window's first refusal is audited. It bounds calls, not
 audit rows: a batch writes a row for each of its targets, for a caller who may
 set them. One lane sends for
 everyone, so a caller has at most 20 sends waiting: `action_send_enqueue` counts
-them under a lock for each caller, and the api answers 429.
+those in the queue, and until they end those whose handler waits to look again,
+under a lock for each caller, and the api answers 429.
 
 The grant binds the send id, connection, operation, the deployed operation digest
 and SHA-256 of the UTF-8
 Postgres jsonb text of that body. It expires after ten minutes. The existing
 isolated lane credential, `sync_grant_consumer`, can read only
-`action_send_pending` and execute `action_send_take`, `action_send_finish` and
-`action_send_recover`.
+`action_send_pending` and execute `action_send_next`, `action_send_take`,
+`action_send_finish`, `action_send_recover`, `action_send_pause`, `action_send_row_read`,
+`action_send_steps_read`, `action_send_step`, `action_send_wait`, `action_send_wake` and
+`action_send_finish_kept`.
+The view's `person` column gives it the requester's id,
+their email where they are a person, and the roles the send was queued with,
+for a handler's `action.person`.
 It cannot insert a send, create a grant, change a binding or extend expiry.
 `jobs_rw` has no action-send rights. Taking locks the pending row, compares
 all bindings and consumes the grant once before returning the sending row.
@@ -12316,11 +12845,20 @@ with, when they signed out everywhere or set a new password since, or when the
 sign-in of `mb` they asked with was revoked. A service account's send ends so
 when the key it asked with, an API key or a signing key, was revoked. The queue
 keeps the request's time, the attributes and the key's id in `action_send_grant`
-for this. Three things are not compared: a row rule or a role that a deploy
+for this. One function, `action_send_held`, asks all of it, and every later form
+of `action_send_take` calls it: the first take, the one after a release and the
+one after each wait of a handler. A wake gives a new grant no other time,
+attributes or key than the press had, so a send that has waited for up to an hour
+is held to that press. Continue asks the same of the send it goes on from. Any
+change of an attribute ends the send, a higher number and a longer list too.
+Three things are not compared: a row rule or a role that a deploy
 changed in the definitions, the row's own values, and an ordinary sign-out or one
-ended browser session, which stops no send. Such a send leaves or expires within
-its ten minutes. A send that waited through the upgrade that brought this ends as
-`access_changed`. Removing the
+ended browser session, which stops no send. A send that needs a release, or has
+waited, is asked about anew with the row and the rules of that moment; any other
+leaves or expires within its ten minutes. A send that waited through the upgrade
+that brought this ends as `access_changed`. Proof:
+`db/action-send-held_security_test.ts` and `services/action-release_security_test.ts`.
+Removing the
 action's connection binding ends them. Finishing accepts
 only done or a failure from the closed reason list, and only once after take.
 
@@ -12333,8 +12871,10 @@ with record declarations and refuses a different project name. Renaming
 requires an explicit operator identity migration with the old API/jobs stopped.
 Each pass locks at most 100 rows of each queue with SKIP LOCKED,
 cancels removed action bindings and disabled channels, expires pending grants,
-and terminalizes sends abandoned beyond one minute. Fresh sending rows and
-consumed grants are preserved. No grant is recreated or released for retry.
+terminalizes sends abandoned beyond one minute and the action's own declared run
+time (`run_seconds`, at most an hour), and deletes results older than a day.
+Fresh sending rows and consumed grants are preserved. Reconciliation recreates and releases no
+grant. Only a handler's wait is followed by a new one, at its release (below).
 Only backup_reader can read the configuration directly; the API cannot mutate
 it. This boundary has focused real-Postgres regression coverage; execution and
 independent security review remain deployment gates.
@@ -12345,12 +12885,14 @@ isolated lane. It must not retry a consumed grant. POST widens the existing
 sender's idempotent PUT/PATCH scope and requires the jobs-side guarded sender
 review before delivery is enabled. This queue adds no API egress or credential
 path. A worker crash after take can leave `sending`; the next scan marks sends
-older than one minute failed with `sender_failed`. Recovery has only that fixed
-transition, never restores a consumed grant and never retries an uncertain send.
+older than one minute, plus the send's `run_seconds`, failed with
+`sender_failed`. Recovery has only that fixed transition, never restores a
+consumed grant and never retries an uncertain send. The api shows it as
+`unknown`, with the advice to check the service first.
 An actual database recovery is different from ordinary sender reconciliation:
 the archive can predate a delivery that already reached its destination. Before
 any recovered API or sender starts, the recovery runbook deletes restored action
-grants and terminally fails pending/sending actions and external notification
+grants and terminally fails pending, waiting and sending actions and external notification
 deliveries with `sender_failed`. It preserves action, delivery and audit history
 and inbox state. The reason records uncertainty; another send requires a new
 explicit request after checking the destination. The sandbox archive inventory
@@ -12361,12 +12903,315 @@ The sender child has a 15-second lifetime. Consuming a grant does not prove a
 destination accepted the write, and the API never resends it.
 
 `GET /api/v1/actions/sends/{id}` checks its own credential, audits the read,
-and returns only status, closed reason and times to the requester (including
-principal kind) or an admin. Hidden, invalid and missing ids return the same
-not-found answer. It returns neither field values nor connection declarations.
+and returns status, effect, closed reason and times to the requester (including
+principal kind) or an admin. The effect is one of four words. The api reads the run's
+record as the requester to decide it, until it is kept with the send, so an admin is told the same word and never a
+call, a sentence or a result. Where the effect is `part` or `unknown`, the advice names the
+services to check by label, so whoever may read the status, an admin included, learns which of
+them took the write. Hidden, invalid and missing ids return the same
+not-found answer. A check that could not be made, such as an authorizer that is down,
+answers 503 so that the poll asks again. The database's scope is asked first, so past a
+failed connection only the sender of that send, or an administrator, can meet it. It returns no connection declaration and no field value.
 The CLI and drawer poll this route; neither can create delivery authority.
-Proofs: `rest/actions-connection_security_test.ts` and
-`rest/actions_security_test.ts`, against real Postgres and Cerbos.
+Proofs: `rest/actions-connection_security_test.ts`,
+`rest/action-sends_security_test.ts` and `rest/actions_security_test.ts`,
+against real Postgres and Cerbos.
+
+`GET /api/v1/action-sends` lists sends. Each call first takes one token of the caller's query
+allowance (60 a minute, shared with their queries), before anything is decided or read, since a
+read decides each line, may query a dataset and writes an audit row. Over it the api answers
+429 `rate_limited` with `Retry-After`, and only a window's first refusal is audited. The page Sent
+asks again every 15 seconds while a send waits, 60 after a failure, and only with one page of the
+list open, so it takes 4 of the 60 a minute. The same
+decision that gives everyone's list gives the navigation entry to whoever has sent nothing; it
+opens nothing by itself. Without `everyone` the database gives only the
+caller's own, by id and principal kind. `everyone=true` takes a person who holds the admin
+role, their own browser session or `mb`'s short-lived token, and Cerbos' yes to
+`admin/read_audit`; a service account and any other client get 403. Each page is one audit
+row (`sent:mine` or `sent:everyone`, with how many sends, and in `reason` how many of them could
+not be decided or whose row could not be read), written before the answer, and so
+is a refusal. The key of a row is in the answer only where the caller may run the action now,
+query its datasets, see that row by their row rules, and see the key and entity columns
+unmasked. Otherwise the line says that they can no longer see it, and the key is in no field
+or log. A row whose action has changed since, or that could not be checked, is not named
+either, and the line says which of the two it is. The typed values are in no
+answer. `action_send_list` gives the api another person's run only as its calls, so a
+handler's sentence reaches whoever asked and nobody else, for 24 hours. A line does say that
+an action was run, when and how it ended, also to a requester who may no longer run it.
+The api keeps the effect with the send through `action_send_keep_effect`, which changes only
+a send that ended and has none. A constraint refuses `none` for a send that is done and for
+one that failed as `sender_failed`, and refuses nothing else that is wrong. One that failed for
+another reason may have made a write too, as a `GET` that changes something and answers 2xx, or
+a send that an earlier version of the sender ended. So a wrong caller that holds `api_rw` could
+keep `none` for it and invite a second payment.
+Where the effect is `part` or `unknown`, a line's advice names the services to check, only to
+somebody who may run the action now. Anyone else is told to check, with no service named.
+Proof: `services/action-sent_security_test.ts`.
+
+**The boundary moved on 23 December 2026: a destination's answer is kept in the
+app database and read by a person.** `action_send_finish` stores a declared
+result, a handler's run record and, for an action without a handler that was refused
+or did not reach the service, its one call (operation, HTTP status, time and flags) in `action_send_result`: at most 2 MiB and
+512 KiB by constraint, deleted after 24 hours by the hourly recovery and the
+api's reconcile, left out of backups (`backup_reader` holds MAINTAIN, not
+SELECT) and readable by no role. `api_rw` reaches it through
+`action_send_result_read` and `action_send_list`, which answer only the requester; for other
+sends the list and `action_send_ended` give the calls alone. The api gives a result
+with the status only while that person may still run the action on the row and
+holds every `within` value they typed, keeps only the columns the action
+declares today, and masks or empties a column by its policy tags as a query
+does, with the masking in the audit row. An admin gets the status alone. The
+text of a destination is data: it is shown as text, and an agent reading it over
+the API treats it as it treats a query result. What remains: a tag is only as
+good as the action's file, so an untagged column of personal data is shown as it
+came, as are a handler's sentence and its values that are not a table; the answer
+sits in the database for a day, and the values typed stay with the send for good
+(`action_send.fields`), in backups too.
+
+**The boundary moved on 24 December 2026: a dialog, a refusal and the Sent list name a row.** An
+action on a row whose entity the project's pages label gives the row's name beside its key. What
+holds:
+
+- The api reads the name through the caller's own governed query: Cerbos decides it,
+  `audit_event` records it, and row rules and masks apply. A masked or withheld name is said to
+  be hidden and its mask is not given. A key with more than one row for the caller, or with a
+  masked key, is a missing action, whichever it is, in the limits, a dry run and a press that
+  reads the name.
+- A key without a row goes on by its key alone (`not_in_data`) only where no row rule is on any
+  dataset of the entity, asked after the read in the published catalog and in this api's own.
+  With a rule on one of them, and where either does not say, a missing row and one that is not the
+  caller's get the same status, code and words. So `not_in_data` never tells of a row that somebody
+  else sees. It is no yes either: the role, the check of the key's tags, the policy and the totals
+  are asked as for any row. An action with `from_row`, or whose policy reads columns of the
+  row, never goes on without it. A read that failed, or rules not published yet, are "try again".
+- The digest covers that state, so a press that was shown "not in our data yet" sends nothing once
+  the row has a name. The send and the audit row keep that no name was known
+  (`action_send.row_not_in_data`, `row_not_in_data`), and the Sent list gives none afterwards.
+- The digest of the row covers the name, under the same HMAC key, so a press after a rename sends
+  nothing. `row_digest` is the only thing a request can say of it. A press with none runs where the
+  action does not ask to confirm and has no `from_row`: that caller was shown nothing, and its row
+  is held to the row rules as before.
+- A script in a frame is told no name: the shell reads it, shows it in its own dialog outside the
+  frame, and rewords a refusal that has one. It does learn from the code of a refusal that the
+  person may not act on a key it named, as it did from a refused press.
+- The Sent list reads the names of one entity in one query, only for keys that passed the checks of
+  a line. A failed read leaves the line without its name.
+- The name is in no log line, no audit row and not in `action_send`. It is in the answers above and
+  in the memory of the tab, under the person it was read for.
+
+What remains: where the data has no row rule, a person who may run the action can type a key that
+stands for nothing, and only they and the service it goes to can tell. The dialog asks them to check
+the number. `mb` prints the name to a terminal, where it stays in the scrollback or an agent's
+transcript. A name is what the data says, so two rows can have the same one: the key stands beside
+it, and marks that draw nothing or turn text around are written out.
+
+**The boundary moved on 24 December 2026: columns of a row leave the warehouse for an
+outside service.** An action with a handler may name columns of its row (`from_row`).
+What holds:
+
+- The api reads them, at the press, through the caller's own governed query: Cerbos decides
+  it, `audit_event` records it, and row rules and masks apply. A row they may not see answers
+  as a missing action. No key of a request can carry a value: the body takes only
+  `row_digest`, and an unknown key is refused.
+- A column the caller sees masked refuses the press, by whatever mask, and so does a tag it
+  carries now that the action's `unmask` does not name, or a column the lineage step flags.
+  That is asked of the columns, before the row, so the answer is the same for every key.
+  `mb check` and `mb build` refuse a tagged column without `unmask`.
+- The caller confirms the values: the read before the press gives them with an HMAC-SHA256 over
+  the action, its binding, the key and every name and value, and the press carries it. The api
+  compares it with its own read of that moment, so a change in between sends nothing. The digest
+  is no proof that a person looked: a caller that asks and sends at once confirms by itself,
+  as an agent that uses `mb` could. It is given only with the values and is in no log or audit
+  row. It does land in shell history and transcripts, where a plain hash would let a short value
+  be guessed, so its key is derived from `AUTH_SECRET` by HKDF with a label of its own
+  (`metrics-book row digest`). The send keeps the confirmed digest (`action_send.row_digest`),
+  also after its values are gone, so a repeated press with another one is refused.
+- Our own screens show the values and hold them in the memory of the tab alone, under the person
+  they were read for: gone when the panel closes, not in the answers a tab keeps across a reload,
+  and off the screen once an answer names another reader. Without the values on the screen the
+  button is off. The panel never swaps them by itself. A script in a frame (an app's page, an
+  HTML report, a `custom` block) cannot confirm them: the shell's dialog, outside the frame,
+  shows them, and the script is told that the person confirmed or not, and no value. The shell
+  reads them, and a delete's `confirm` from a dry run, before that one dialog opens. Its yes
+  covers only what it drew: `runAction` sends the digest and `confirm` where the dialog answers
+  with the very answer it showed, and any other yes leaves the api's refusal to ask again. A
+  repeat of a save whose answer was lost keeps its press and the digest it was confirmed with, so
+  a value that changed since cannot turn a send that went through into a refusal. That a person
+  may not act on the row is said in the dialog, and the script hears that nobody confirmed.
+- The values are kept in `action_send_row`, at most 32 KiB, written by `action_send_row_keep`
+  (`api_rw`) in the transaction that queues the send. `action_send_row_read`
+  (`sync_grant_consumer`) gives them only while that send is being sent. No role reads the
+  table; `backup_reader` holds MAINTAIN alone and `pg_dump` leaves its rows out. A trigger on
+  `action_send` deletes them in the statement that ends the send, whatever ends it.
+- The sender refuses a send whose values are not exactly the columns its deployed file lists,
+  and the handler's digest covers `from_row` and `unmask`, so a send that waits over a
+  deployment that changes either is not sent. For an action that waits for a release it asks again whether each column may leave.
+- An action with `unmask` stands in no app's `actions:` (`mb check`, `mb build` and the api's
+  start refuse it), since the app's page is told what the handler gives back.
+
+What remains: the service has the values for good. The handler chooses which call carries them,
+among those under `uses`, and could give one back as a result or a sentence, which is kept for
+24 hours; its review is what stops that. A send that has not run and needs no release leaves up to
+ten minutes after the press, so a tag added in that time does not stop it. One whose handler waits
+is asked again before each later run. An app may list an action whose columns
+have no tag. Postgres holds the values in its write-ahead log for as long as it keeps that, and
+a deleted row's version stays in the table's files until vacuum clears it. The values stay until
+something ends the send. A stopped sender lane ends none, but the api does without it: every ten
+seconds `delivery_reconcile` ends up to 100 sends whose ten minutes ran out, or whose whole time
+did where their handler waits (at most an hour), and any left `sending` a minute past its longest
+run. While the api is down as well, or its delivery configuration is not
+the one deployed, they stay until one of the two runs again.
+
+**The boundary moved on 24 December 2026: a handler may end its run and be woken for another.**
+A send then lives for up to an hour, over several runs, and what one run kept reaches the next.
+What holds:
+
+- A wait is written by `action_send_wait` (`sync_grant_consumer`), for a send that is being sent and
+  whose grant was consumed. The bounds are those of the deployed file, and the database holds its own
+  over them: a pause of 5 seconds or more and below the whole time, at most 60 wakes, at most an
+  hour from the start of the first run. The sender passes the id of the send it took; the handler gives none.
+- A wake is taken once. The send goes back to `pending` with no grant that works, and
+  `action_send_take` lets it go only on a new one. `action_send_wake` deletes the state in the statement
+  that returns it, and only while the send is being sent. Two workers cannot both have it. A run that
+  dies after its take ends `sender_failed`, read as `unknown`, and is never begun again.
+- Only `action_send_release` (`api_rw`) gives the new grant, for every send that has waited, also where the
+  action needed none for its first take. Before it the api asks as at a release: suspension,
+  roles, assigned values, `within`, the action's policy with the row read anew, whether each column
+  under `from_row` may leave, and what is paused. The take repeats the database's own checks of
+  access and pauses. Each answer has its row in `audit_event`. While nobody can answer the send
+  stays, until its total time is over.
+- An action, handler or connection that a deployment changed ends the send
+  (`action_send_release_changed`, `delivery_reconcile`). No handler gets what another version kept.
+- The state (`action_send_wait.state`) is a JSON object of at most 8 KiB, by constraint. No role may read the
+  table, a trigger drops the row when the send ends, and backups leave it out. It is in no
+  log, audit row or answer of the API. It holds only what the handler had already read, with
+  secrets and tokens taken out of each answer before.
+- The calls and the working time of earlier runs are passed on by the sender from the database, never by the
+  handler, so no handler can spend its limits twice.
+- `action_send.wrote` keeps that an earlier run may have written. Such a send never reads `none`, and an
+  amount it holds is not given back, also when the record of its calls is gone.
+- `GET /api/v1/actions/sends/{id}` and the Sent list give `waiting`, `wakes_at` and how often it
+  waited. The page of an app is told `sending` and neither of the others.
+
+What remains: an effect at the service may come up to an hour after the press, and each wake is
+decided on the person as they are then, not on a session that is still open. A handler that passed
+review can keep up to 8 KiB of what it read for an hour, out of everybody's sight. Nobody can stop
+one send: pausing the app or connection ends all that wait there, at their next look. A token
+that a connection fetched in one run is not known to a later run's redaction, so an answer that
+repeats it then is not cleaned of it. Proof:
+`handler_waits_security_test.py` in `stack/runner/tests` and `apps/cli/tests/writes`, and
+`services/action-release_security_test.ts` ("a handler that waits").
+
+**The boundary moved on 24 December 2026: a person may go on with a send that stopped.** What the
+handler kept then outlives its send by up to 24 hours, and a new route takes a press that names
+a send in place of an action and values. What holds:
+
+- `POST /api/v1/actions/sends/{id}/continue` checks its own credential, refuses a cross-site
+  request, and runs the press of `POST /api/v1/actions/{name}`: roles, `within`, the action's
+  policy, the row read anew as the person, totals, masks, pauses, the 120 a minute and the 20 that
+  wait. Its audit row names the send it goes on from and the first of the chain. A refusal has a row
+  too.
+- The request names no action, row or value, and one that does is refused. `action_send_continue`
+  (`api_rw`) works only on a send that its own transaction queued. The transaction that wrote the
+  send's grant says so, and no time, so an ordinary press with the same press id never becomes one.
+  It compares the two: action,
+  connection, operation, digest, row, fields, units and steps. So the api cannot give one action's
+  state to another, by a mistake of its own either.
+- Only the person who made the first send may continue it, and only while they are not suspended and
+  hold every role of that send, have the same assigned values and have not ended the sign-in it was
+  asked with (`action_send_held`, the check of a take). To
+  anybody else it answers as a send that is not there. A service account cannot, nor can an
+  administrator who views as that person.
+- Once. The state moves to the new send in the transaction that queues it, under a lock on the first,
+  and an index holds one send to go on from each. It reaches a handler through `action_send_wake`,
+  which deletes it, and nothing puts it back.
+- Never after a call nobody can tell of. The trusted host decides that from its own record of the
+  whole chain, not the handler: each call was answered with a 2xx, or a 4xx other than 408, and one
+  that writes went through. The database judges that record itself (`action_send_goes_on`) when the
+  send ends, when Continue is offered and at the press, so a sender in error offers none.
+  `action_send_finish_kept` (`sync_grant_consumer`) ends a send that is being sent, and a constraint
+  allows a time to continue until beside `destination_refused` alone, for 24 hours at most, for a
+  person, in a chain of at most five.
+- The state and the values of the row that the first send gave lie in the two tables that no login
+  reads and no backup holds. `delivery_reconcile`'s beat runs `action_send_continue_over` (`api_rw`),
+  which deletes both after 24 hours, or once the digest of the deployed action, with its handler and
+  connection, is another one. The words of `steps` are not in that digest: where they alone changed
+  both stay for the rest of the day, and the api and the database refuse the press. Neither is in a log, an audit row or an answer, but for one: a dry run gives whoever sent
+  it the earlier value of a column that changed, and only of a column they were just shown in the clear.
+  No function reads the state as `jsonb` or leaves it to a table's check: either could write it to the
+  server's log.
+- A total never counts too little. A send that was continued stops counting in the statement
+  that makes the new one stand for it, and the new one was reserved before.
+- An older sender is given no such send (`action_send_take` and `action_send_next` without the last
+  argument), so it cannot run a handler from its start a second time.
+- The page of an app is told none of `continue_until`, `continues` and `continued_by`.
+
+What remains: up to 8 KiB of what a reviewed handler read, and the values of the row, lie in the
+database for a day, out of everybody's sight. While the api is down, or its delivery configuration
+is not the one deployed, they lie there longer, and the database refuses them all the same once
+the time is over. A handler that keeps the wrong thing repeats work: the check asks only that it
+reads its state. Proof: `services/action-continue_security_test.ts`,
+`db/delivery-reconciliation_security_test.ts`, `rest/action-sends_security_test.ts`,
+and `handler_resume_security_test.py` in `stack/runner/tests` and `apps/cli/tests/writes`.
+
+**The boundary moved on 24 December 2026: a handler says which step it is on, and the
+screens show it while it runs.** An action's file may list `steps`. What holds:
+
+- Only a number leaves the handler's process. `run_handler` takes a message of the shape
+  `{type, step}` whose `step` is a whole number from 1 to the length of the deployed file's list.
+  Any other shape, a name beside it included, ends the run (`handler_protocol`) and is kept
+  nowhere. So no word of a handler, and none that a service answered, reaches a screen by this way.
+- The words are those of the page catalog, written by `action_send_steps_keep` (`api_rw`) in the
+  transaction that queues the send, once, and only while it waits. The sender reads
+  them through `action_send_steps_read` while it holds the send, and sends nothing where they
+  are not the deployed file's list.
+- `action_send_step` (`sync_grant_consumer`) changes one send that is being sent, by a place its own
+  list has, at most 1,000 times. The sender passes the id of the send it took; the handler gives
+  none, and a message that names one is refused. No role may update the table itself. A
+  constraint bounds the words, their number and the counts.
+- A step is committed before the sender reads the handler's next message, so before its next call.
+  A sender that dies leaves the steps as they were, and nothing writes them once the send
+  ended. A step that cannot be kept ends the run.
+- The steps decide nothing. The effect, the advice and what is given back of a total come from the
+  record of the calls, as before.
+- `GET /api/v1/actions/sends/{id}` gives `steps` and `last_finished` to whoever may read the
+  status, an administrator included, and nothing of them with `?app=`. `GET /api/v1/action-sends`
+  gives them on a line that opens, and on the caller's own line of an action that has changed
+  since. The shell hands an app's page neither. Reports and `custom` blocks never read a send.
+
+What remains: how often a step finished is the handler's to choose, and which it names. That
+is room to encode what it read. A file lists up to 20 steps and a run may report 1,000 times, so
+the counts alone can stand for any of about 2^138 patterns, and the step named now and the one
+before it add a few bits. So one send can carry about 140 bits, enough for a whole phone number
+or national id. The person who pressed and an administrator see the counts, and they are kept
+with the send for good and in backups. It takes a malicious handler that passed review. A
+handler could also name a step that it never did. Review of `handlers/` is what stops both. Any
+process that holds the
+`sync_grant_consumer` login can write a step of any send that is being sent, as it can end one.
+Proofs: `handler_steps_security_test.py` in `stack/runner` and in `apps/cli`, and
+`rest/action-sends_security_test.ts` in `apps/api`.
+
+**The boundary moved on 24 December 2026: a result reaches the screens and an
+app's page.** In our own screens a result is held in memory alone, under the name of
+the person it was read for: it is never in the tab's kept answers, it is dropped
+when its panel closes, and an answer whose `x-answered-for` names another person,
+or nobody, is not drawn. Once any answer in the tab names somebody else, an open
+result is taken away. A CSV is written from a fresh read held to the same person.
+A `url` is a link only for http and https, opens with `noopener noreferrer` and
+shows its host. An administrator's status says `answer: theirs` and holds no content,
+and neither list of sends holds any.
+
+An app's page is another origin, so what it is given leaves our control. `mb.sent`
+gives it the `result` and `masked` of a send alone, never the run, a message or
+advice. The shell asks `GET /api/v1/actions/sends/{id}?app=<name>`, whatever the send's
+status, and tells the app nothing before it has answered. The api, not the shell, decides,
+at every read and before anything of the send is read: the person may open the app now,
+in their own browser session, and the app is not paused. Then the send is the person's own,
+the action is in that app's own list, and every column with a policy tag is masked, also
+for a person who may see it, as in a declared read. To somebody who may not open it the app
+is as one that is not there. The audit row of the read names the app. What remains: an
+untagged column reaches the app as the service sent it. Proofs: `rest/action-sends_security_test.ts` in `apps/api`, and in `apps/web`
+`apps/calls_security_test.ts` and `pages/blocks/table/action-answer_security_test.tsx`.
 
 For a connection with one credential and neither `auth` nor `headers`, the
 operation digest is SHA-256 over the UTF-8 compact JSON array containing origin,
@@ -12635,45 +13480,325 @@ one for the read. Both are decided by Cerbos as the requester, so the audit
 shows two views of the page for one export. This stops being right if the
 audit is used to count page views.
 
+A field of type `row` or with `options_from` takes a value the caller could type as anything.
+The api holds it at the press: a row is read as the caller, under their row rules and masks, and
+a missing, hidden and masked one answer alike with no value; a choice must be in the caller's own
+newest kept answer of the read for that row, at most 24 hours old, and whoever may not run the
+read does not have the action. Only an answer to a run with no field typed counts: one may repeat
+what it was asked with, and would then hold whatever the caller typed. Both are asked again before
+a send first leaves, and the row and the right to the read before each later run of a handler too.
+A missing row, an answer that could not be read, a mask that could not be checked and row rules
+that are not published yet are told apart: only the first refuses, and the others leave the send
+undecided, so it is asked about again. What a send rests on is asked in the same way for its status
+and the Sent list (`services/action-rests.ts`), so neither shows a row to someone who may no longer
+press it. One send that cannot be decided takes no other line of that list with it and is logged;
+where it is about a row, its line says so.
+
+The key of a picked row leaves for the service (24 December 2026). So each tag its column carries now
+stands under `unmask`, of the action or of the app's operation, and the caller sees it in the clear
+(`keyHeld` in `services/action-decision.ts`), at the press and at every release. It is asked of the
+column and before the row, so the refusal is the same for every key. `mb check` and `mb build` refuse
+a tagged key without `unmask` (`actions.row_of_tagged`), and no app lists an action with an `unmask` of its own. A
+key that may leave is kept with the send (`action_send.fields`) and in backups for good, as the key
+of the action's own row is: the reviewed `unmask` accepts that. `mb check` takes
+no such field on an action on a record (`actions.field_wider`), whose key would stay in Postgres.
+
+The choices are an outside service's text, read from the sender's cleaned result with masked columns
+left out. They are drawn as text and never as markup, with the characters that draw nothing or turn
+the text around written out, and before a press each choice of a list stands on a line of its own, as
+it is. `mb` removes unprintable characters from what it prints of them. A choice leaves and is kept as
+a picked key is, so `mb check` and `mb build` refuse one from a column with `policy_tags` that
+`unmask` does not name (`actions.options_from_tagged`); who sees it is held at every reading.
+Of a `list`, every choice is held to the same, and to `within`, at the press and again before the
+send first leaves; Postgres holds its shape, count and options (migration 0177). A handler's call
+of a create or a read is narrowed by any one of the chosen values and may carry no other under
+the field's name, so one call for each choice passes.
+
 ### Guarded delivery of declared actions
 
 B7's sender now accepts a deployed connection operation as well as a reviewed
 sync adapter. It re-reads the exact allow entry at binding; callers cannot
 substitute an origin, method, path or header. Path substitutions are scalar and
 percent-encoded, and `{entity_key}` is always the authorised row's key: no field
-may take that name. POST and DELETE are admitted only for a declared action;
+may take that name. GET, POST and DELETE are admitted only for a declared action;
 the sync descriptor remains restricted to idempotent PUT/PATCH. Both use the
 same vetted DNS, checked-address TLS dial, no-redirect policy, five-second
 deadline and 32 KiB request/64 KiB response bounds.
 
-The trusted sync supervisor scans the action queue and listens on `action_send`.
-It serializes action children with sync children under the existing lane lock.
-The child runs core-only imports as non-dumpable uid 1003, receives the grant
-consumer login and just the selected connection's credentials through the
-protected pipe, and removes them from its environment before work. Sync children, build
-steps and the report renderer receive no connection credential. The destination
+The trusted action worker scans the action queue and listens on `action_send`, both with
+the grant consumer's login. It runs one action child at a time under its own lane's lock,
+beside the sync lane ([the action lane](#approved-sync-lane-isolation-not-enabled)).
+The child runs core-only imports as non-dumpable uid 1005, receives the grant
+consumer login and just the credentials of the action's own connections through the
+protected pipe, and removes them from its environment before work. The sync worker, sync
+children, build steps and the report renderer receive no connection credential. The destination
 sees the exact canonical body whose digest the API granted. Consuming the grant
 commits before the request. A changed operation digest or missing declaration
 consumes authority and records failure without network access, so an obsolete
 queue entry cannot starve later actions. Peer text never enters result records.
 A failed or timed-out child is reaped before its consumed send is marked failed;
-no automatic resend occurs after an uncertain destination response.
+no automatic resend occurs after an uncertain destination response. Once the child
+has begun to write the request, a timeout, a broken connection, a 408, a 5xx, a redirect, an
+answer it cannot read or finds too large, or a failure while it reads the result of a 2xx is
+recorded as `sender_failed`, which tells the person to check the destination first and keeps
+what the send holds of a running total. Any other 4xx, and for an action without a handler a
+refusal inside a 2xx where the connection says one stands, is `destination_refused`, which
+gives it back.
+`destination_unavailable` means that nothing was sent; a failed token request is one. For
+an action with `does: read` it also covers a lost answer, since a repeat changes nothing.
+The action's file decides that, never the method: an update may call a GET.
 
-A connection may hold up to four secrets and say how each is sent (`auth`):
-named headers, Basic, a secret URL or an HMAC of the body. One function,
+A connection may hold up to eight secrets and say how each is sent (`auth`):
+named headers, Basic, a secret URL, a key in the query or an HMAC of the body, or
+how they are traded for a token (below). One function,
 `ConnectionOperation.request`, builds them inside the action child from the
 declaration it re-read, and the child receives only that connection's names.
 A secret URL gives only its path and query: scheme, host and port must be the
-declared origin, so a changed secret cannot move the request. Declared header
+origin in use, the file's or the operator's `CONNECTION_ORIGINS`, so a changed
+secret cannot move the request. Declared header
 names that steer transport (`Host`, `Content-Length`, `Cookie`, `Proxy-*` and
 the rest) and control characters are refused by `mb check` and again at
 binding, as are headers that override the method or path. Public `headers` with
 the name of a credential are refused, though a secret under another name there
 is not detected. `DELETE` sends no body. A connection with `auth` or `headers` is
-bound by a digest of them, the origin, method and path, which `mb build` puts
-in the page catalog and the child recomputes; neither holds a secret value.
-A secret URL is a bearer credential in a request line, so the destination's
-logs hold it.
+bound by a digest of them, the file's origin, method and path, which `mb build`
+puts in the page catalog and the child recomputes; neither holds a secret value.
+Where `CONNECTION_ORIGINS` is set, what a send is bound to covers the origins in
+use too.
+A secret URL or a query key is a bearer credential in a request line, so the
+destination's logs hold it. `mb check` warns about the second.
+
+**An action's file says what it does, and the child holds it to that.** Right before the
+call `DeclaredAction.operation` reads the deployed `actions/<name>.yml` and refuses an
+operation outside its `uses`, on whichever connection, and for `does: read` any that does
+not read (a GET without `reads: false`, or a POST with `reads: true`). It does not trust
+that `mb check` ran.
+The child also refuses a create that names a row and an update that names none. An
+action that declares a `result` gets the body of a 2xx answer inside the child only:
+`action_result.py` keeps the declared columns in their types, at most 1,000 rows of an
+answer of at most 64 KiB (1 MiB once every empty cell is written out; a handler's result
+is at most 1 MiB too), and takes out the run's secrets, its token, the header values made from them, the token in a secret URL (below), a
+signing key without its `whsec_` and their base64 and URL-encoded forms. An answer that breaks a rule is refused whole, and
+the reason names no value. What is left goes to the app database and to the person who
+asked (above, "a destination's answer is kept"). What remains: a read over a call that
+changes something, a POST that says `reads: true` or a GET that leaves out `reads: false`, is
+a reviewed file's mistake. So is a service that ignores the
+value of a `within`: the core holds only what may be typed. A handler's call that carries
+neither the typed value nor the row's key is refused in the child
+(`handlers/host.py`, `check_scope`), but one that carries it and another market under a name
+of its own is not.
+Proofs: `action_kinds_security_test.py` in `stack/runner/tests` and `apps/cli/tests/writes`.
+
+Nobody says which part of a secret URL is its token, so `_address_tokens` in
+`connection_operations.py` works it out: a value whose name ends in token, key, sig,
+signature, secret or password, or is `code`, always; and any other part of 6 characters with a
+letter and a digit, of 8 with a digit, or of 16. Parts are cut at `/ & ; .` and judged as they
+read decoded. A day, a time, a sentence and a number under 12 digits stay, or a result would
+lose its own values. What remains: a token of up to 15 letters without a digit, or of up to
+11 digits, under a name that does not say so. The whole address is taken out in every case.
+
+**The boundary moved on 23 December 2026: project code runs beside the action child.**
+An action's handler (`handlers/<name>.py`) chooses several calls. It runs in a process of
+its own, and the child, which holds the secrets, makes every call. Since the api serves
+such an action, a handler runs when a person with its role asks.
+
+What stands between the two, each on its own:
+
+- **Another user.** The handler is uid 1004, with no capability, no other group and
+  no-new-privileges. The child is uid 1005 and not dumpable. So the handler cannot read the
+  child's memory, environment or descriptors, or signal it. The stores and the private
+  sync state give that uid nothing.
+- **A seccomp filter,** which `metrics_book.handlers.confine` installs before the source is
+  compiled. It lets through 29 calls that compute, use what is open, wait and end. Every
+  other one answers EPERM: a socket, a file, a process, a thread, a signal, `/proc`, another
+  process's memory, a new filter. The process then tries a socket and a file. It ends
+  without running the handler if either works, or on a machine it has no filter for.
+- **Nothing to find.** Its environment is empty. Its only descriptors are the two ends of its
+  pipe and `/dev/null`. It has 512 MiB of memory, and the kernel ends it before the worker
+  when the container runs out.
+- **The child obeys nothing it is told.** A message has a bounded length and one of a few
+  shapes; anything else ends the run. Each call names an operation, and
+  `DeclaredAction.operation` reads the deployed files again for it. The handler gives path
+  values, a query and a body. It never gives a host, method or header, and its query cannot
+  repeat a name the connection's own address or key uses. In a path, `{entity_key}` takes
+  only the key of the action's own row.
+- **Answers are cleaned first.** Every secret of the run's connections, every token and what
+  was made of them are taken out before the handler reads a byte: plain, URL-encoded,
+  JSON-escaped, HTML-escaped, in hex, in base64, and inside longer base64. A text that
+  shows one only once its escapes and NULs are read off, a layer at a time, is dropped
+  whole, and so is one with layers left after six. Read are a backslash before `u`, `x`,
+  an octal number or one character, an HTML entity and a percent escape. A declared
+  result is cleaned the same way. An answer with a NUL byte, as UTF-16 has, is
+  not text. No answer header is passed on. What the handler gives back is cleaned again,
+  its sentence before it is cut.
+- **An end in every case.** Time, calls and sizes come from the action's `limits`. When the
+  child is done or the time is up, the lane stops every process of both users and checks
+  that none is left. A run that hangs, floods the pipe, prints or dies is a failure. One
+  that had made a call which writes is `unknown`, unless the service refused every such
+  call with a 4xx other than 408: the person is told to check the service, and nothing is sent again. So is one whose
+  call got no answer, unless its action has `does: read`, and anything nobody foresaw after
+  its first call. In an action that does more than read, a `GET` counts as a write where its
+  answer is neither a 2xx nor such a 4xx. One that changes something and answers 2xx is not seen.
+- **What a send held of a total is given back only on proof that nothing was done.** The
+  database gives it back for a `failed` send with any reason but `sender_failed`. After a call
+  left, a handler's child writes such a reason only where the action only reads, or where each
+  call was refused by a 4xx other than 408, never left, or was a `GET` without `reads: false`
+  answered with a 2xx. A
+  word in the project's file about a body that the handler writes is no proof. So a 2xx of a
+  `POST` with `reads: true` counts as a call that may have written: a run that then fails is
+  `unknown` and keeps what it held. An action that only reads is trusted as declared: its
+  handler could write through such a `POST`, which is a reviewed handler's misuse of a
+  reviewed connection. A refusal inside a 2xx counts only for an action without a
+  handler, whose body the core builds. A handler could put a second change or an alias in the
+  same request, which moves money while the answer reads as refused. A 408, a part that was
+  done, an answer that is lost or unclear, and a child that died hold it. A handler cannot give
+  an amount back by its word: `action.fail` is weighed by the same record. A run that ended with
+  `done` holds it, unless every write was refused by such a 4xx and the handler did not name
+  each: then the child ends it as failed. By naming one a handler can only keep an amount held.
+- **What was done is never understated.** The trusted host notes each call before it
+  leaves, with whether the connection declares it a read; the handler has no say. A sender
+  that is killed stores no record, which reads as the effect `unknown`. `none` needs a
+  record in which no write started or each was refused as above, or a reason that is only given
+  where no write was made. The reasons that an earlier version gave after a write too are not
+  among them: without a record they read as `unknown`. `none` never stands beside the status
+  `unknown` or `done`, which hold what the send took of a total.
+- **A handler's word never stands against the calls.** Where it said done and the send failed, or
+  the effect is `part` or `unknown`, the api leaves `result` out. What the handler gave back is in
+  `run.result`, masked as a result is, and only for whoever asked. So a handler that writes
+  "Refunded" cannot have it read as what happened, as far as the calls show.
+- **A handler names a refusal, and no more.** `expect` lists statuses of one call. The child
+  refuses all but a 4xx other than 408 before the call leaves, and notes on the record whether
+  the answer was one of them. A named refusal keeps a finished run from reading `part`, and where
+  no write was taken from ending as failed: such a run reads `all`, and the amount counts. So a
+  handler that names a refusal it should not makes an undone thing read as done. Review of
+  `handlers/` is what stops that.
+- **The child reads a refusal inside a 2xx.** Where the connection declares `refused_at`,
+  `ConnectionOperation.verdict` says of the body one of three words: taken, refused or unclear.
+  Only that word is kept, never a value of the answer. A body that is no JSON object, or
+  cannot be followed to the path, is unclear: a write then ends as `unknown`. A name before the
+  last that is missing or null is one, so a GraphQL answer with `errors` alone never reads as
+  done. In a handler's run a refusal here only makes `.ok` false. For an action without a handler
+  the declaration is trusted: one that names a place which is also filled after a change was made,
+  as a bulk mutation's errors are, reads as refused and gives back what the send held. Review of
+  `connections/` is what stops that.
+
+What it does not hold against:
+
+- **A handler that means harm can misuse what its action allows.** It can put anything it
+  reads into any call under `uses`, to up to four services, and can name another row's key
+  anywhere but in `{entity_key}`: another path field, the query or the body.
+  Review of `handlers/`, `actions/` and `connections/` is what stops that.
+- **A service that hands a secret back in a form not listed above,** such as reversed,
+  encrypted, cut in two, split by a character nobody sees, or spelled in another escape
+  (`%u0074`, a CSS escape, a pair of surrogates), gives it to the handler. The handler can only pass it on to the
+  action's own services or into a declared result.
+- **A flaw in the kernel** behind one of the 29 calls, as for every process here.
+- **Time and memory.** A handler can use its whole time and 512 MiB. The lane serves one run
+  at a time, so other sends wait for it, at most for its `timeout_seconds` and a
+  few seconds more. Syncs do not.
+- **A developer's own machine.** `mb actions test` starts the same process with an empty
+  environment. On macOS there is no filter, only the interpreter's audit hook, which hostile
+  code can get around, so there it runs as the person who started it. It says so on stderr,
+  and a project's Claude settings ask before it runs. `mb check` runs unasked, so off Linux
+  it never runs a handler on the computer: it uses the jobs image at the project's version,
+  with no network, a read-only copy of the files a test reads, no capability and no new
+  privileges, and lists the test as not run where Docker or that image is missing, or
+  where a folder it would copy is a link. A container that outlives the check's ten
+  minutes is removed.
+
+Proofs: `handler_image_security_test.py` and `handler_lane_security_test.py` in
+`stack/runner/tests`; `handler_process_security_test.py` and
+`handler_checks_security_test.py` in `apps/cli/tests/writes`.
+
+**The boundary moved on 23 December 2026: `mb check` runs the core's api image and Cerbos on
+the computer that checks a project.** They answer who may run the project's actions
+(`apps/cli/src/metrics_book/checks/action_decisions.py`). `mb check` runs unasked, and on a
+branch that may not be the author's own, so the project's files are taken as hostile.
+
+- **Which images run is not the project's to say.** Cerbos is the one `mb` pins by digest, and
+  a `compose.yml` that names another is refused before anything starts. The api image is the
+  digest in the released wheel (`assets/core_images.json`). A checkout of the core runs its own
+  build and names it. Nothing is pulled: an image that is not here is said, with the command.
+- **Neither reaches a network.** Cerbos has none, and the api joins Cerbos's namespace, whose
+  only interface is a loopback. No port is published.
+- **Neither holds a secret or the project.** Cerbos gets a copy of `access/policies/` and the
+  core's own config, read only; a link among the policies is refused before it is copied. The api
+  gets the cases on stdin and one variable of its own, `CERBOS_URL`. No variable of the person's
+  own environment is passed on. Docker's client config can hand every container this computer's
+  proxies, with a password in their address, so both set each proxy variable empty.
+- **Both are held as in the stack:** read-only root, no capability, no new privileges, a user
+  without rights, limits on memory, CPU, processes and time, and no core dump. Cerbos runs as the
+  user who checks, since only they can read the copy. Both are removed however the run ends. One
+  whose check was killed outright stays until it is removed by hand, or by `mb dev clean`
+  where a test session owns it.
+- **No answer is no yes.** An image that is missing, a Cerbos that does not start, a case the
+  image does not take, one answer too few and a policy that no test asked about are each "not
+  proven", which `mb check --all` refuses. A test that is refused by another question than it
+  names fails.
+- **A test cannot pass on a press the api would answer otherwise for its form.** A row value of
+  another type than its column or for a column without a known type, a field value of another
+  type than its field, a missing, empty or extra row key and an unknown or extra metric are
+  refused. A service account is asked without an address. A policy's refused side counts only
+  where every value it reads is there, none it compares by order is a list, each one it reads
+  as a list is one, and none it indexes is an empty list.
+- **What it does not show:** a row the person may not see, an assistant's door, and values that
+  Postgres refuses after the yes, such as a number under a connection field's `min`. A
+  comparison by order, or a reading as a list, through a variable, a call or brackets is not
+  traced to a person's value. Whether a
+  timestamp column has a time zone is the author's word. A policy that
+  reads neither a value nor a role still passes where its author tests only what they thought of.
+
+Proofs: `action_decisions_security_test.py` in `apps/cli/tests/writes`,
+`proof_images_security_test.py` in `apps/cli/tests/dev`, and
+`apps/api/src/services/action-answers_security_test.ts`, which holds the command to what the
+route answers.
+
+**The boundary moved on 23 December 2026: the action child may make one request
+before its send, to the token address its connection declares.**
+`client_credentials`, `refresh_token` and `jwt` with `exchange` POST the
+connection's secrets, or an assertion signed with its key, to that address, which
+may be on another host than the origin.
+
+- `mb check` and the child refuse an address that is not https on a public host and
+  port 443, one with a query or an ambiguous path (`%`, `//`, a `.` or `..` segment), and
+  one an allowed operation can reach. A field in a path counts as any text there, since
+  a server may decode its `%2F`. The child also refuses a field that has a `.` or `..`
+  part between slashes or backslashes, or gives the path one, before anything is sent.
+  So no person's field steers a call to the token address, on a server that decodes a
+  path once.
+- It is dialled by the same function as the send: every resolved address must be
+  public, the checked address is the one dialled, TLS names the declared host, no
+  redirect, no proxy, at most 64 KiB back. It has at most 7 seconds.
+- The lane stops the child 15 seconds after starting it, which covers Python's start and
+  the database as well. The child reads the clock when it starts and keeps 3 seconds
+  back. It begins no token request that would leave the send less than its 5 seconds,
+  and no send with less than that. Such a refusal means that nothing was sent. On a host
+  so slow that starting takes longer than those 3 seconds, a send can still be cut
+  off. It is then recorded as `sender_failed` and never repeated.
+- It is asked once for a send. No answer is retried, and neither is a send that
+  answers 401.
+- The token lives in the child's memory for that send. The answer's text, headers and
+  tokens reach no result, record, error or log. A token that is not one printable line
+  is refused before it can become a header.
+- A refresh token other than the one sent ends the send. It is not stored or logged. So a
+  service that changes its refresh token at each use is refused today (`token_changes`). A
+  build that stores the new one needs one lock per connection in Postgres, held from reading
+  the token until the new one is committed. A lock in a process does not do it.
+- The key of a `jwt`, or the JSON file that holds it, may have line breaks. Every
+  other secret stays one line. Each is at most 8 KiB, and everything one lane's child
+  receives shares 16 KiB (`MAX_CREDENTIAL_BYTES`): above that the lane refuses to start.
+  `issuer`, `subject` and `key_id` cannot name the field that holds the key. Only RSA of 2048 bits or
+  more and P-256 sign, through `cryptography`.
+- The operation digest covers every public setting of `auth`, the token address
+  included, so a changed one sends nothing that waits. `extra` and `claims` are public.
+  A field name that reads as a credential is refused in `extra`; a secret pasted as a
+  value under another name is not detected.
+- `mb connections test` builds the same requests from made-up secrets in git. It opens
+  no socket, reads no environment secret and makes any signing key itself.
+
+Residual: a reviewed connection names who receives its secrets, as its origin does
+today. Review of `connections/` is what stops a wrong token address.
+`connection_sign_in_security_test.py` in the runner and in the CLI holds the proofs.
 
 Local TLS and real-Postgres tests are in `action_lane_security_test.py`.
 Docker and Linux uid-boundary proofs remain required before activation.
@@ -12865,8 +13990,8 @@ query decision) for any person channel, MCP included, and only for a live
 reader: a user who is not banned and still has an access grant. Anyone
 else reads no owner. A browser session and `mb` get the owner's email, name
 and title. `mb` is the shared `viaMbCli` rule: a person's OAuth token of the
-`mb-cli` client presented to the API. MCP, every other OAuth client, a
-personal API key and an impersonating admin get the name and title only,
+`mb-cli` client presented to the API. MCP, every other OAuth client
+and an impersonating admin get the name and title only,
 never the email: the people-access design adds no MCP access to people's
 addresses. A refused owner or budget-record read answers as no owner or no
 records, the same as when there are none. The aggregate audit row names
@@ -14007,7 +15132,7 @@ HMAC-SHA256 under the core secret `PIPELINES_PSEUDONYMIZE_KEY`, derived by
 HKDF with its own label, so they never equal a sync's masks.
 
 - The jobs build lane holds the key and the three `LOAD_*` settings, admitted by
-  name (`lane_environment.py`); the sync, observer and scheduler lanes do not.
+  name (`lane_environment.py`); the sync, actions, observer and scheduler lanes do not.
 - Of the lane's children, the key reaches only that of a package whose
   pipeline.yml pseudonymizes:
   `run_watched_step` passes a named secret only from `STEP_SECRET_NAMES` for
@@ -14302,3 +15427,1270 @@ access.
 - The provider keeps what it says it keeps (decision 12 of the spec); the api
   asks OpenAI and Google to store nothing for the project.
 
+
+## Apps with their own backend, 23 December 2026
+
+An app of `apps/<name>.yml` runs at its own origin, in a frame of the web app, and
+its backend learns who the person is from a token this api signs. That moves B1 and
+adds a boundary between our page and the app's origin. The design is
+`docs/specs/2026-12-23-apps-and-their-contracts.md` (D2, D3, D11). This section
+covers the api's half: the token, the shell's answer, the page's policy and the
+origins.
+
+**The app is not trusted.** Its page may change any day without a review here. It gets
+no cookie of ours, no key, and one statement of one person that this api refuses.
+
+- **Who gets a token.** `POST /api/v1/apps/{name}/token` answers a person's own
+  browser session alone. A service account, an API key, `mb`, a declared frontend, an
+  assistant, an open demo's visitor outside [an app that takes guests](#guests-of-an-open-demo)
+  and an admin viewing as someone are refused
+  (`ownBrowserSession` in `apps/api/src/services/apps.ts`). The global Origin guard and
+  the cross-site rule hold, so the app's own page cannot ask for one.
+- **Who decides.** Cerbos: `open` on the `app` and `hold` on each `app_permission`, on
+  each token. A person who holds no permission may not open the app. Cerbos or the audit
+  log failing gives 503 and no token.
+- **A permission's own policy.** `policy:` under a permission names a file in
+  `access/policies/actions/`. `decideApps` asks it `submit` beside `hold`, and holds the
+  permission only when both say yes. So the file narrows and never widens, also when it
+  allows everyone or when a principal policy answers `submit`. A missing file, a missing
+  value or a condition that errors refuses. The token, the shell, frames, reads, live
+  parts, work, the people list, messages and the Access tab all decide through that one
+  function. An action on the app's operation asks the same two questions (`runResources` in
+  `access/action-runs.ts`), and the digest of its send holds the policy's name. Every role of a
+  sensitive permission is guarded, whoever the policy lets in now. The file is reviewed with `access/`, `mb check` holds it to what Cerbos is
+  told and asks for a test of both answers, and it refuses a principal policy that could
+  answer `submit` in its place.
+- **How often.** A person's apps get 120 tokens a minute together
+  (`MB_APP_TOKENS_PER_MINUTE`), counted before Cerbos is asked. The first refusal of a
+  minute is recorded and the rest are not.
+- **Record reads.** `mb.records` and `mb.recordList` read through the person's own session,
+  as the page around the app does, for the types the app's file lists alone. The shell sends
+  the app's name (`app`) and takes none from the page. The api then answers only where the
+  person may open the app, it is not paused and its file lists the type (`admitApp` in
+  `apps/api/src/services/records.ts`). A list hands over keys the app did not bring, so
+  without `key` it is refused where the type's key column carries any policy tag now, also
+  for a person who may see it (`keysMayLeave` with nothing unmasked). A refusal for an app
+  names no column and no tag (`wordedForApp`), and `audit_event` keeps the real reason in
+  `status`. The row of a read for an app names the app in `reason`, allowed or refused, and a
+  name no app has as its digest. A read past the person's limit for the minute is refused
+  before that, so its row names no app. A read without `app` is on record as before.
+  Neither call hands the frame a record's `narrow` values or `masked_fields`, an address in
+  `author_name`, or a readable cursor. What is left is the fields. A field holds what a person
+  typed, or what a script of a page put there when the person confirmed an action, or what a
+  service account wrote, and none of it is masked: a tagged value
+  written into a field reaches the app as it reaches every reader of the record, and an app
+  that guesses a key learns whether it has records this person may read
+  (`apps/api/src/rest/records_security_test.ts`, `apps/web/src/apps/calls_security_test.ts`).
+  The routes under `/api/v1/records` count a browser session's reads under
+  `records:<person>`, 600 a minute (`MB_RECORD_READS_PER_MINUTE`,
+  `createRecordAdmission` in `apps/api/src/services/records.ts`). When the count cannot be
+  taken, the read is refused.
+- **The app's own check.** `@metrics-book/app` is what most app servers trust to say who
+  asks. It takes EdDSA alone, the exact type, issuer and audience, and every claim. A key it
+  does not know makes it read the keys again at most every 30 seconds. While the keys cannot
+  be read it lets nobody in, and asks for them every 5 seconds at most, whatever
+  arrives. `packages/app/vectors.json` holds public keys and tokens and no
+  private key.
+- **The app's page.** The package says hello to one exact origin and takes a port only from
+  that origin and its parent window, so another site that frames the app gets nothing. It
+  sends the token to the page's own origin alone and follows no redirect with it.
+- **A metric's words at the app's word.** `GET /api/v1/apps/{name}/metrics` answers a
+  person's own browser session alone, never a guest, a service account or a token, refuses
+  an app as the reads route does and counts against the person's read calls. It names only
+  the metrics of the reads the person holds that the catalog tells a drawn block of
+  (`CatalogService.drawnMetrics`): row ruled datasets and masked metrics are left out, and
+  nothing says so. `mb.format`, `mb.change` and `mb.metricName` answer for those alone, with
+  one refusal for any other name. The shell reads the menu for them at most every 10
+  seconds in a frame (`CHECK_KEPT_MS` in `apps/web/src/apps/metric-words.ts`), calls made at
+  once sharing one read, so a pause, a right taken away or another person's sign-in in the
+  same browser stops them within 10 seconds, and at once where the shell has heard of it
+  otherwise. Until then they word numbers the app sends with metrics it was already told of.
+  Every other call that reads, sends or opens something asks each time. It keeps the
+  route's answer for one frame, at most 10 minutes, and asks again when the person's reads
+  change. A change to what they may see of a metric alone reaches an open frame within that. The app gets the text and the tone,
+  never the card's words or size. Its page sends a name, a state and four numbers: the shell
+  holds the box within the frame, draws one card with the catalog's words, and takes no word
+  from the app. A page of the app can open the words card without a press, over its own frame
+  and, as in a drawn block, just outside it. The card that takes the focus and links to the
+  metric's page needs the person's press, with focus in the frame and nothing of the shell's
+  over it. Reports are counted, and the card closes on Escape, scroll, a hidden frame or tab
+  and a dialog. It also closes when the frame moves or changes its size and when the frame
+  loads another document. A pointed card is not drawn while another hint of the shell's is
+  open, and does not replace a kept card. A report that was under way when its document went,
+  or a press for a card when the person has since left the frame, opens nothing. A read that
+  failed is the answer for 2 seconds (`FAILED_KEPT_MS`), so a loop of calls makes no loop of
+  requests (`apps/web/src/apps/calls_security_test.ts`,
+  `apps/web/src/apps/name_card_security_test.ts` (the card in a browser),
+  `packages/app/src/browser_security_test.ts`, `apps/api/src/rest/app-reads_security_test.ts`).
+- **A panel at the app's word.** `mb.missing` names a declared permission the person lacks,
+  and the shell takes every word from the app's file. It draws the panel only while the app's
+  frame has focus and no refusal, confirm dialog or sent panel of its own stands, and once a
+  permission in the life of a frame, so an app can neither cover the dialog that confirms an
+  action, take the place of the api's refusal nor open it again as it is closed
+  (`apps/web/src/apps/page.test.tsx`, `apps/web/src/apps/calls_security_test.ts`).
+- **One app opening another.** `mb.open` reaches another app's `opens` entry only where the
+  caller's file lists it under `links`, which `mb check` holds to apps and entries that exist
+  and `apps/` review decides. The shell takes it on the person's own press alone. It reads the
+  menu again, so it opens nothing while either app is paused, gone or lacking the entry's
+  permission, and the other app's backend still checks its own token. The key is the only thing
+  that crosses: at most 512 characters with no control sign, encoded into the entry's `{key}` so
+  it cannot leave the path. A caller can put into it anything its page holds, so a link listed in
+  review lets data of one app reach the other. The shell's answer and a view's (`app_links`) hold
+  only the links to apps the person may open, so the browser is told of no other app. A link
+  left out answers as one the file does not list, and an `open` whose frame has gone does
+  nothing (`apps/api/src/rest/apps_security_test.ts`,
+  `apps/web/src/apps/calls_security_test.ts`).
+- **What a refused `open` still tells.** The calling app knows its own file, so for a link it
+  lists, "no such link for you" says the person may not open that app, and it learns this with
+  no press. A refusal asking for a press says they may. With a press it also learns whether
+  that app is paused, whether it has been taken from them since the page was drawn, whether it
+  still has the entry, and whether they hold the entry's permission, by that permission's
+  label. A view learns the same as the app's own screen, once the person's focus is in it.
+- **`mb apps verify`** calls an app from the machine of who runs it, with nothing secret
+  (`docs/security/agents.md`, rule 4). What the app answers chooses no address: `protected`
+  is a plain path on the same origin. All its answers together have one minute, none is
+  unpacked, and its words are printed short and in plain ASCII. It asks each feed with no
+  credential and with one made up for the call, never with the project's own.
+- **`mb apps new`** writes a name, an origin and an owner into a file that gives rights. A
+  value with a line break or a control sign, or one YAML reads as something else, is
+  refused, so no value adds a key. It adds the name of the feed's secret, and no value.
+- **The app's feed.** `feed` of `@metrics-book/app` answers 401 to every call while the app
+  has no token set, and compares digests in the same time wherever they differ. A person's
+  token opens no feed.
+- **The app's work.** `work` of `@metrics-book/app` sends the account's key to the one origin
+  it was made with, over https or to this machine, and follows no redirect. A name or key of `.` or `..` is
+  refused before the call, since an address drops them.
+- **`mb apps feed`** writes dbt and semantic files from the app's file. dbt renders a
+  description, so one with a template sign, three quotes or a control sign is refused. The
+  columns' policy tags go on the source and on both models. Who reads the dataset is the
+  domain a person names.
+- **`mb dev up --app`** gives the development stack an app at `http://<name>.localhost`. It
+  refuses `localhost` itself, and the api checks again at start.
+- **What a refusal says.** An app the person may not open answers with the bytes, the one
+  Cerbos question, about every app of the project, and the one audit row of a name that does
+  not exist. A token asked for
+  another person's page is refused before the app is looked at, so it says nothing of
+  the app either.
+- **What it holds.** The person's id, address and name, the permissions they hold, and only
+  those assigned values the app's file asks for, a number as an empty list. It lives 60 seconds and names one origin.
+- **What it opens here.** Alone, nothing. Beside the app's service account key it opens that
+  app's declared reads for the person (below). Its header type is `mb-app+jwt` and its issuer is the base
+  URL. `/api/v1` and `/api/mcp` take only `at+jwt` tokens of the issuer
+  `<base URL>/api/auth` that name them as the audience. An app that checks the type takes
+  no access token.
+- **The key** is the token issuer's own, encrypted under `AUTH_SECRET` as before. The
+  signing call has no path (`apps/api/src/auth/app-token.ts`). Whoever holds the key can
+  now also state any person to any app.
+- **Which page frames what.** Only a signed-in person's own page names app origins in
+  `frame-src`, only those they may open, and it is `no-store`. An open demo's page names
+  the apps that take guests, the same for every visitor. Any other visitor's page, a signed-out
+  answer, an ended or a borrowed view and every other route name none. The first
+  middleware lets a route add only origins the project declares, to exactly our own
+  policy (`shellPolicy` in `apps/api/src/http/security-headers.ts`). With Cerbos down, the
+  page opens and frames no app.
+- **Live columns on a page.** A table, or a `kpi_tiles` block for one figure, takes
+  `{from: <app>.<part>, column: <name>}`, and the
+  person's browser asks that app; the api still calls nobody. The page's answer names a
+  part's address in `live_parts` only to a person's own browser session, for an app Cerbos
+  lets them open and a part whose permission they hold. Everyone else, a file and an
+  assistant included, gets the app's name in `live_left_out` and no address
+  (`apps/api/src/services/live-columns.ts`). `mb build` takes these columns out of
+  `columns`, so no query, sort, total or CSV holds one, and Markdown says they are not in
+  the file.
+- **The token for one part.** `POST /api/v1/apps/{name}/token` with `part` signs `use:
+  part:<name>` and that part's permission alone, under the same checks and the same count,
+  and the audit row names the part. A person without the permission gets 403. `/api/v1`
+  refuses the token like every app token, and the reads an app declares take only `use:
+  app`, so a part's backend cannot ask for numbers with it.
+- **What leaves.** A table sends the values of the part's `by` column in the rows on the
+  screen, a drawing those of the first 200 rows it is given, and a tile the open entity's
+  key or, for a part without `by`, one empty key. They go to the app's origin with the
+  person's token, and nothing else from the row goes with them. `mb check` refuses a
+  `by` with a policy tag the part does not list under `unmask`. A run can tag a column
+  after the build, so the api asks the catalog again before it names a part and before it
+  signs its token (`apps/api/src/services/part-keys.ts`): every tag the column carries then
+  is listed and is one the person sees in the clear, and a column the lineage step flags
+  never leaves. A check that fails on the page read names no address either: the part is
+  listed in `live_unchecked`, the log names the part and the error, and the page still
+  answers. The token route
+  refuses then. The web app sends no masked key and no row's empty key. A token already
+  held lasts its 60 seconds, so a new tag or a right taken away counts from the next one. What the app answers is data:
+  it is drawn as text and stored in no query cache. The call is the one browser `fetch`
+  outside the guards (`apps/web/src/pages/blocks/table/live-ask.ts`): that origin alone, no
+  redirect, no cookie, no referrer, ten seconds and a bounded answer.
+- **What a tile sends.** A part with `by` stands only on the entity page of that dimension
+  (`mb check`) and sends the open entity's key, held as a table's keys are. That key is
+  the one in the page's address, which the person or whoever gave them the link chose, so
+  the app decides from the token who sees what of it. A part without `by` sends the one
+  empty key `""`, which names nothing, so no tag is checked. A table gets no address of
+  such a part, since it would send its rows' keys with no column to check them by.
+- **A drawing holds the app's answer.** A table with `draw` hands its script the live
+  values beside the metrics. The script gets no token and no address of the app, and the
+  report frame's `connect-src` stays closed. What it holds it can draw, as markup too
+  if it is written so, which runs the markup of whoever can write that text in the app;
+  put into the rows of `mb.csv` or into the values of a declared action; and send out
+  through the channels of the B1 row on report frames, together with everything else it
+  reads. The controls are the review of the script and writing values with
+  `textContent`.
+- **Views on a page.** An `app` block frames a piece of an app's screen. The page's answer
+  names its address in `live_views` under the rules of `live_parts`: a person's own browser
+  session, an app Cerbos lets them open, the view's permission, and nobody else. The token
+  with `part` set to the view signs that one permission, so the frame's page reads no
+  number (`/api/v1` and the app's declared reads refuse it) and the web app answers it no
+  `read`, `records` or action.
+- **What a view sends.** Its frame's address holds the open entity's key in place of
+  `{key}`, and the period and the chosen values of the filters in its `takes`. `mb check`
+  refuses a tagged `entity` or filter dimension the view's `unmask` does not list. The api
+  asks the catalog again before it names a view and before it signs its token
+  (`viewMayLeave`): each of those dimensions is held as a part's `by` is, and a taken name
+  that is no dimension filter never leaves. The web app asks for the view's token before
+  the frame gets an address, so a tab left open sends nothing once the right is gone. The
+  address reaches the app's server and its logs.
+- **What a view's key is.** `{key}` is the key in the page's address, which the person or
+  whoever gave them the link chose. It is not checked against the rows they may read: the
+  app decides from the token who sees what of it, as for an app screen's own address.
+- **What the policy lets out.** The same signed-in page names those origins in
+  `connect-src`, so its script may send to them. A visitor's page names only the apps that
+  take guests. A signed-out answer and a view as someone name none, and the navigation frame's and report frames' policies are
+  unchanged.
+- **A view cannot act for the person.** It opens a listed page only while the focus is in
+  its frame and the last press on our own page is older than a browser counts one, so a
+  click on our page does not let it move them. A keyboard's Tab is not counted as a press, so a keyboard user can open a link in a view they tabbed into; in turn a view that takes the focus by script just after a Tab on our page can open a listed page. Its height changes seldom. Its sandbox is the one of an app's screen (D11), so
+  a view that is taken over can open a dialog or start a download as the person scrolls to
+  it.
+- **Windows.** The web app's screens send `Cross-Origin-Opener-Policy: same-origin`, so a
+  window an app opens has no hold on ours. Sign-in, consent, the device page and
+  `/api/auth` do not send it: a client may open them in a window and wait for its answer
+  there, and the header would cut that window off for good.
+- **Which origins.** The api refuses to start on an app at its own host on any port, since a
+  browser sends a host's cookies to every port. It refuses two apps on one origin and an
+  app on a declared frontend's origin. `APP_ORIGINS`, which the operator sets, passes the
+  rules of the file. Plain http is for `<name>.localhost` beside a stack on loopback alone.
+- **A connection's origin.** `CONNECTION_ORIGINS`, which only the operator sets, moves where
+  a connection's requests and credentials go. Whoever can set it can send them to a host of
+  their own, as whoever can set the sender's environment already holds them. It takes https
+  on a public host alone, and the sender refuses a private address whatever it says. The
+  sender reads it itself (`project/connection_origins.py`): no queued row, api answer or
+  handler names an origin, and `SyncSender` admits one for each operation. Once set it names
+  every connection, and a value that cannot be read sends nothing. A queued send of an
+  action is bound to the origins in use for its connections, so an api and a sender that
+  hold different values, or a value changed since the press, send nothing. A token address
+  on the connection's own host moves with it, and the api refuses to start where an origin
+  lands on a token address that an allowed operation could then call. A token address on
+  another host stays, and a signed token keeps its audience: a deployment that holds
+  another's secrets can hand that one an accepted assertion, so each needs its own.
+
+Residual risks:
+
+- An app that is taken over can do in its own backend what the people who open it may do
+  there, and reads their name, address and asked-for values. Removing its file ends its
+  tokens at the next deploy. Pausing it gives no new one from then on, and one already given
+  lasts its minute ([below](#pausing-an-app-or-a-connection)).
+- A person who may open an app reads in the shell's answer the names of the actions and record
+  types its file lists, and the words of its permissions, also of those they do not hold. The
+  app's own page is told these words too, so it can say what to ask for. The answer
+  never says which roles hold them, and names only the pages the person may open.
+- The audit says when a person opened an app and when what they hold in it changed, and not each
+  token they were given ([below](#an-apps-own-session)).
+- An app that is taken over learns which rows each person with its permission looks at, by
+  their keys, and can answer anything in its columns. It learns no number of the page.
+- A view's app also learns which entity a person opens and what they filter by, when it
+  takes them, and draws whatever it likes inside its own block, under the app's name.
+- `connect-src` lets a script on our own page send to an app the person may open. It is our
+  script; a flaw that let another run there would have those origins to send to.
+- We cannot see whether an app checks its tokens well. `mb apps verify` finds one that does
+  not check the signature. It cannot find one that ignores the audience of a well signed
+  token, since it holds none.
+
+### An app's own session
+
+An app that draws its pages on its server may keep the person signed in there with a cookie
+(`session` in `packages/app/src/server.ts`, `mb.session` in `browser.ts`). The boundary is the app's
+own: our api gets no new route, and signs nothing new.
+
+- **What the cookie is.** The newest token of `use: app`, as `__Host-mb_app` with `HttpOnly`, `Secure`,
+  `SameSite=None` and `Partitioned`. No other host can set the name. A browser lets one set a name with a
+  character such as U+00A0 before it, so the check strips spaces and tabs alone. It opens nothing that
+  the token does not.
+- **How old it may be.** The app's server takes it for less than 90 seconds after its token was made, by
+  its own clock and whatever `exp` it names, and refuses one from more than 30 seconds ahead. That is two
+  minutes at most, with 30 seconds of clock skew either way. The browser drops it then at the latest. The
+  page trades a new token 45 seconds after it asked for the last, while it is looked at or used, and gives
+  up a trade after 10 seconds.
+- **When it ends.** `POST /api/v1/apps/{name}/token` reads the session, the ban and Cerbos on each
+  token. At the first refusal the page drops the cookie and asks for no more until the person comes
+  back to it. The web app tells the apps' pages of every tab before it asks for a sign-out, and one
+  whose app is paused or gone before its port closes. The app's own server ends it with 401 and 403
+  alone. The page names whom it knew as it drops the cookie, and the server leaves one of somebody else.
+  A view, whose refusals say nothing of the app, starts no session and drops nothing.
+- **A page of a sibling host.** A browser sends the cookie for it too, and `SameSite` would not stop a
+  sibling. A change by cookie needs the app's own `Origin`, exactly. Anything but GET and HEAD is a
+  change, an upgrade too, and a missing `Origin` is refused. A read with another `Origin` is refused as
+  well. The trade and the drop need it as well, so no other page can sign a browser in as someone or out.
+- **A page that frames it.** The cookie signs the person in inside whatever page frames the app, and its own
+  `Origin` is right there. So such an app sends `frame-ancestors` for Metrics Book alone with each page,
+  or another page could draw something over its buttons. The guide and the README say so, and
+  `mb apps verify` fails a page that does not.
+- **What is never taken.** The token of a part or a view, another app's or another stack's, two cookies
+  of the name, and the cookie as the token of a trade, which would renew itself. `part` and `provides`
+  read no cookie. A token in the header wins, also when it is refused, and a request with a live cookie
+  of someone else beside it is refused.
+- **Another person at that browser.** The server writes into the page whom it drew it for, and `mb.session`
+  compares that with the token's person. Where they differ the page is loaded again once and the call stays
+  open. It does not ask whose the cookie is: another tab may have changed that since. The page has
+  to show nothing before the call resolves: the README says how. Where loading again does not help, it
+  refuses and drops the cookie.
+- **Numbers.** `/api/v1` refuses a person's token after 65 seconds as before, so a server cannot read
+  with an old cookie. The package says to ask with a new token.
+- **The audit.** `app_visit` holds who opened which app, from which session, and a digest of what they hold
+  there. The nightly retention job deletes what was opened over a day ago, so a row lives two days at
+  most while that job runs. Only `app_visit_record` writes it, with its audit row in the same transaction,
+  before a token is signed. No role reads it, and it is in no backup. The visit's id is the browser's own
+  word, so it counts beside the person and the session, and for a day: used again after that or from
+  another session, it is another opening.
+
+Residual risks:
+
+- A right that was taken away can work for 90 seconds in such an app, and for up to 2 minutes where its
+  server's clock is 30 seconds behind. A clock that is further behind is not covered: the browser still
+  drops the cookie 90 seconds after the trade, and a copy of it lives as much longer.
+- Whoever can run script in the app's own page can act as the person while it is open, as with the token.
+  They cannot read the cookie.
+- A frame that dies untold leaves the cookie for at most 90 seconds. Until then the app's server answers that
+  browser as the last person. `Partitioned` keeps the cookie to pages under Metrics Book's own site, in a
+  browser that knows the word. Where the app is on that site too, as `purchasing.example.com` beside
+  `metrics.example.com` is, that is no limit: the cookie also goes with the app opened in a tab of its own
+  and with a frame on a sibling's page.
+- Where someone signs in over another without a sign-out, a trade of the last person that is still on its
+  way can put their cookie back until the next trade, 45 seconds at most. Pages stay right, since each
+  names its person. A picture or a download asked for in that time is answered as the last person.
+- A page that shows something before `mb.session` resolves, or that names somebody else than its server drew it
+  for, can show it to the next person.
+- A server on Bun gets the cookies with characters like U+00A0 already stripped, so there a sibling host can
+  plant one: it signs the browser in as the sibling's choice, or locks it out as a second cookie. Node is
+  the supported server.
+- The audit no longer says how often a token was given, so a page that asks in a loop shows only when the
+  allowance is spent.
+
+Tests: `packages/app/src/session_security_test.ts`, `vectors_security_test.ts` and `package.test.ts`,
+`apps/api/src/rest/apps_security_test.ts`, `apps/api/src/db/grants_security_test.ts`, and in
+`apps/web/src/apps` `signing-out_security_test.ts` and `page.test.tsx`.
+
+### An action on an app's operation
+
+`target: {app, operation}` sends one signed request to an app's backend, for a write that
+matters. The api decides and queues it, the database lets it go, and a child process of the
+action lane signs and sends it. None of the three trusts the one before it for all of it.
+
+- **Who may.** Cerbos: `hold` on the operation's `app_permission`. It is asked for the press,
+  a dry run, the limits, the release, the status, the Sent list and every list that offers
+  actions (`apps/api/src/access/action-runs.ts`). The compiled action has `roles: []`, so a
+  place that asked `run` by mistake would open it to nobody. `admin` is not exempt.
+- **A person alone.** The api refuses every other kind of caller in code before it asks
+  Cerbos, so no policy can let one in. The child reads the kind from the row and refuses
+  again.
+- **The key of a governed row.** An operation with an `entity` may be pressed from a page's table,
+  so a value of the warehouse leaves for another server, signed. `mb check` and `mb build` let only
+  a table whose rows are that entity list the action, but the api trusts no page: it cannot tell
+  where a key came from, so each rule holds for every press, dry run and question about limits.
+  A press of an action on a connection with an `entity` sends the row's key, which the api
+  reads as a value of the primary key of the entity's model, and `mb check` and `mb build` let
+  only a table keyed by that primary key list the action. That keeps a customer's key from
+  leaving as an order's. A `custom` or drawn block's script chooses the key it sends for one,
+  and there only the api's row check holds.
+  A table draws no button for a connection's or an app's action where the row's key or `rows`
+  value came masked or its first column is withheld. That is the page's doing alone: a direct
+  api call is not refused for it, and for a connection's action the api holds the key it is
+  given to the person's rows and no more.
+  - *The row.* The person may query every dataset of the entity and sees the row under their row
+    rules (`actionRowVisible`), as for an action on a connection. A row that is not theirs
+    answers like one that is not there. The status and the Sent list check it again.
+  - *The column.* Every tag it carries now stands under the operation's `unmask`, and the person
+    sees each in the clear (`keyHeld` in `services/action-decision.ts`, on `keysMayLeave`). It is
+    asked of the column before the row, so the refusal is the same for every key and tells
+    nothing of one. A lineage flag, or a column that cannot be decided, holds the key back. A send
+    that waits for a release is asked again. One without a `policy:` and without a field of type `row` or with `within` or
+    `options_from` is not: a tag
+    added in the ten minutes it may wait does not stop it, as for a connection.
+  - *What was shown.* A press from a row carries the `version` of the app in the person's menu, a
+    digest of the app's file, the person, what they hold and what each action on the app sends
+    (its digest and entity), so a deploy that points an action elsewhere refuses a menu drawn
+    before it. The api works out the version now
+    with the code that draws the menu (`appVersion` in `services/pages.ts`) and refuses another
+    one. It is a guard against acting on an old screen and no right: a caller may leave it out,
+    and every check above still holds.
+  - *Fields from the row.* A table's `fill` is prefill in the browser, for an action on an
+    app's operation or with a handler, of what the person already
+    sees, never of a masked value; the api trusts only what is sent, and is not told where it
+    came from. A value a person may see is still not one the app may have: a column fills only
+    where every tag it carries stands under the operation's `unmask`, as for the key. A handler's
+    action takes no tagged column at all, whatever its own `unmask` says: a filled value is kept
+    with the send (`action_send.fields`) and in backups for good, where a value under `from_row` is
+    deleted when the send ends. For an app's operation the reviewed `unmask` accepts that. `mb check`
+    holds the file to the tags the project declares (`semantic_rules/row_fill.py`), and the
+    page's answer holds each field to the tags the column carries now and to this person
+    (`heldFill` in `services/part-keys.ts`: a dimension by `keysMayLeave`, a metric by
+    `metricTags`). What cannot be told is left out, as a metric is between a served run and the
+    catalog's sync of it. It bounds what the panel starts with, not what a person types.
+    Accepted: a tag added after the page was answered counts from the next answer, and a
+    metric's definition a deploy changed counts once its catalog job has run. A metric's
+    published tags do not name a tagged key it only joins on, so its total can fill a field
+    for a person who sees that tag; the total is sent, never the key.
+  - *The page.* Its answer marks an action whose key is held back, and the table then draws words
+    and no button, as for a masked key and a paused app. The browser decides nothing.
+  - *Blocks' scripts.* A `custom` block or a drawn block is given no name of an action whose
+    target is an app, and the host refuses a call of one, also where a table on the same page
+    offers it (`pages/content.tsx`): a script would choose the key itself.
+- **What the api believes of an app.** The compiled action copies the operation's permission,
+  its roles, its object, its `entity` and its `unmask`. The api refuses to start when the copy differs from the app's
+  file in the same build.
+- **After the click.** `action_send_take` refuses a suspended person, a role or an assigned
+  value that is gone, another operation digest and a send older than ten minutes. The digest covers the
+  app, the operation, its path, permission, contract, origin, attributes, `entity` and `unmask`, and the
+  permission's roles (in any order), `writes` and `sensitive`, so narrowing who holds it
+  stops a queued send. The child reads the
+  files again and works the digest out itself. An action with a `policy:` also waits for
+  the api's fresh answer.
+- **What is signed.** Contract, this stack's address, the app's origin, the operation, its
+  permission, the send's id, the person's id, the key and the fields, and the assigned
+  values the app's file lists. Those values are the ones the take just checked. A number is
+  never told, and neither is the address. The whole body has the sender's 32 KiB.
+- **The key.** `CONNECTION__<APP>__SIGNING_KEY`, one for each app and environment. The child gets
+  its own app's key and no other. The api, the build and the feeds worker get none. `secrets.yml` takes the
+  name only from an app that an action targets.
+- **Where it goes.** To the declared path at the origin of the file or of `APP_ORIGINS`,
+  through the send's guard: https, public addresses, no redirect. The sender never calls an
+  app on a developer's machine; `mb apps try --queued` does, below. `PUBLIC_BASE_URL` and `APP_ORIGINS` reach the child in its
+  request, which takes no other name. Neither is a secret.
+- **What comes back.** A status, mapped as for a connection. The app's own words are kept as
+  for every action.
+
+Residual risks:
+
+- We cannot see whether an app checks the signature, the claims or a repeated id.
+  `@metrics-book/app/server` does. The send leaves here once; the app must refuse a copy.
+- The app decides whether this person may touch this object. We check that they hold the
+  permission, and the key they give only where the operation names an `entity`.
+- Whoever holds an app's signing key can state any person to that app's operations.
+- A right taken away after the take, while the request is on its way, does not stop it.
+
+**`mb apps try`** signs one operation on a developer's machine and sends it there, not
+through the sender, whose public `https` rule is unchanged. It builds the body and the
+signature with the sender's own functions. It signs only with the key in the project's
+`.env.local`, never one from its environment or the secrets provider. It sends only over
+`http` to `localhost`, `127.0.0.1`, `[::1]` or a name under `.localhost`, compared as
+written and dialled as a loopback address with no name looked up, with no redirect and no
+proxy, and refuses a `PUBLIC_BASE_URL` that is not on this machine. The person is invented
+(`mb-apps-try`). Neither the key nor a signature is in its output, also where the app's
+answer repeats one. Whoever can read `.env.local` can sign for that local app without it.
+
+**`mb apps try --queued`** is a second way out for a send a person pressed, on a development
+stack alone. The sender still refuses every address that is not public.
+
+- **Which stack.** The one of this checkout, by its Compose project name, on a Docker engine
+  behind a local Unix socket, which is pinned for the run. Its running `jobs` container must
+  hold `MB_DEV_STACK=1` and a loopback `PUBLIC_BASE_URL`. The address, the key and the stack
+  are all checked before a send is taken.
+- **Which sends.** Those whose action targets an operation of the named app. One for a
+  connection or another app is told of and left in the queue, until its grant runs out.
+- **Which rights.** Postgres has no port on the host and the sender's role has no login
+  there, so each step is one `psql` in the `postgres` container. It opens over the
+  container's socket as `postgres`, the superuser, as the healthcheck does. Its first
+  statement is `set session authorization sync_grant_consumer`, and it stops unless the
+  session then has that role, with no superuser right and no membership. Every statement
+  after that runs with the deployed sender's rights: the view of what waits, and the
+  functions to recover, ask for a release, take and finish. The statements are fixed text,
+  and values reach them as one base64 text, so none can undo the first one. No login,
+  password, grant or role is made or changed.
+- **Who decides.** `action_send_take`, as for the sender: an expired grant, a pause, a
+  suspended person and a lost role or value end the send with the same reasons, and an
+  action with a `policy:` waits for the api's release. What is signed and what the answer
+  means come from the sender's own functions (`metrics_book/project/action_sends.py`).
+  An answer that ends before its headers have ended is no answer, as it is for the sender.
+- **Once.** The take is committed before the POST. A run that breaks off after it ends as
+  "nobody can tell", at once or by `action_send_recover` in the next run, and is never sent
+  again.
+- **What it says.** The record of the call holds `local: true`, and Sent says that the send
+  was delivered on this computer and not by the server. The record is kept for 24 hours.
+  After that the line says how the send ended and no longer how it travelled. A send with
+  no record of its call never has the mark: one whose run was killed after the take, or
+  stopped before it had ended the send, by Ctrl-C too, and one that
+  `action_send_recover` ended. Sent does not say that those went from this computer,
+  though the app may have had them. The app's answer is printed without the key or the
+  signature.
+
+Residual risk: whoever runs it can already use the local Docker engine, and so holds the
+whole development database. The dropped rights guard against a mistake in the command, not
+against that person: a session that began as the superuser could take them back.
+
+A development stack with no `SYNC_GRANT_DATABASE_URL`, no sync and no notification starts
+its jobs worker with no sender, so nothing an action sends leaves it. It is one only with
+both a loopback `PUBLIC_BASE_URL` and `MB_DEV_STACK=1`, which the dev overlay of `mb dev up`
+alone sets: a deployed stack may have a loopback address, behind a tunnel. Every other
+stack is held to the sender's startup checks.
+
+Proof: `services/app-actions_security_test.ts`, `services/app-row-press_security_test.ts`,
+`rest/apps_security_test.ts` (the version), `access/page-catalog.test.ts`,
+`pages/blocks/table/row-press_security_test.tsx` (the scripts),
+`app_action_security_test.py`, `test_apps_try_security.py` and
+`apps_try_queued_security_test.py` (CLI), `app_action_lane_security_test.py`,
+`app_local_delivery_security_test.py` and `sync_dev_sender_security_test.py` (runner), and one
+press on a running development stack in `stack/e2e/test_app_press.py`.
+
+**`mb apps preview`** takes pictures of an app in the shell, with a browser on the
+developer's machine: Playwright, which the person or their agent installs. `mb` downloads
+nothing. The preview job and its sealed browser take no part and gain no network.
+
+- **Which stack and app.** The checkout's own running `mb dev up` stack, checked as for
+  `mb apps try --queued`, and the app at the address the stack was started with
+  (`APP_ORIGINS` of its `jobs` container): `localhost`, `127.0.0.1`, `[::1]` or a name
+  under `.localhost`, and never the stack's own host, since a browser sends a host's
+  cookies to every port of it. No flag names another address.
+- **What the browser may reach.** Those two origins. It is started with a proxy of the
+  CLI's own (`app_backends/preview_proxy.py`, standard library), bound to `127.0.0.1` on a
+  port of its own for the run, with loopback sent through it too
+  (`--proxy-bypass-list=<-loopback>`). The proxy forwards plain HTTP and `CONNECT` to
+  exactly the two host and port pairs, dials literal loopback addresses, so it looks no
+  name up, and refuses all else. It judges one request a connection and closes, and
+  follows no redirect, so each hop is judged as a request. A request with a chunked or
+  doubled length is refused. Beside it, `--host-resolver-rules` maps every name to
+  nothing, QUIC and WebRTC over UDP outside the proxy are off, and service workers and
+  downloads are blocked. Route interception is not relied on, since it sees no redirect
+  hop. `apps_preview_security_test.py` proves the two WebRTC switches on Linux, in a
+  container of the runner image, which has the headless shell the preview pins: the
+  same page sends a UDP packet to a listener without them and none with them, all else
+  the same. It runs with Chromium's local network checks as the preview has them, and
+  turns them off in both runs only where the run without the switches sends nothing
+  otherwise, with a warning that says so. Nothing is proven for macOS or Windows.
+- **The session.** It signs in through the dev sign-in, which only a development stack
+  has, as the dev admin, or with `--role` as a dev person whom an assignment already gives
+  that role. It reads the assignments as the dev admin and changes none. The session
+  cookie is held in the CLI's process and the browser, is never printed or written, and is
+  signed out when the run ends. The browser is a fresh one each run, with nothing of the
+  person's own profile. The theme of a shot is put over `/api/v1/me` by a script in the
+  shell's own window alone, so nothing is stored and nothing of the profile reaches the
+  app's frame. No request is intercepted, so the browser asks the stack every question
+  itself, preflights included.
+- **What the app can put into the answer.** An agent reads it, and the measuring script
+  runs in the app's own world, so nothing from it is trusted: facts that are no facts are
+  one finding that nothing was checked, a class name is kept only as `mb-` and lower case
+  letters, and every text is cut and holds no control character, in lists with a most.
+  A picture that does not finish within two minutes ends the run, and so does closing
+  the browser after thirty seconds. The app's own CSS is read for colours typed by hand:
+  cut to a length, each value cut before it is searched, and the list to a most, under a
+  limit of its own that ends no run. A stylesheet of another site, `app.css` among them,
+  cannot be read by the page.
+- **What it writes.** PNGs under `.metrics_book/state/app-preview/<app>/`, files `0600` in
+  folders `0700`, following no link. They show what the dev person may see on the
+  development stack. The output lists what was blocked as scheme, host, port and path,
+  never a query, header or body, and console lines with queries and tokens cut.
+
+Residual risk: the proxy and the switches bound what a page can ask for, not what code
+that has taken the browser over can do. Chromium runs without its own sandbox, which is
+Playwright's default, and the page it draws is the app the developer already runs
+unconfined on the same machine. While a run lasts, any local process can use the proxy,
+and reaches through it only two loopback ports it can reach anyway. A path of a blocked
+address can itself hold a value the app put there.
+
+Proof: `apps_preview_proxy_security_test.py` and `apps_preview_security_test.py` (CLI),
+and with the real browser `stack/e2e/apps_preview_security_test.py`.
+
+### The feeds an app gives back
+
+The feeds job calls the project's apps, each hour, with a credential, and loads what they
+answer into the warehouse. That is a new way out of `jobs` and a new way in for data nobody
+here wrote. The app is as little trusted as above.
+
+- **Where the call goes.** To the declared path, at the origin the reviewed file or the
+  operator's `APP_ORIGINS` names, by the rules the api starts by
+  (`apps/cli/src/metrics_book/project/app_origins.py`; the cases both must answer alike are in
+  `stack/tests/fixtures/app_origins.json`). `FeedReader` in the runner's `sync_sender.py`
+  holds the send's guard: https on port 443, verified TLS, every address public and the
+  checked one dialled, for each page again, no redirect and no proxy. An app on a
+  developer's machine is not called.
+- **The credential.** `SOURCES__<APP>__TOKEN`, one for each app and apart from every signing
+  key. The feeds worker holds the apps' own and no other source's secret. Of the
+  warehouse's logins it holds the one its load uses, and none that publishes, prunes or
+  reads for others. BigQuery has one login for all of the build, the owner's, so there the
+  worker holds what can change every dataset of this stack, while it parses an app's JSON
+  and calls no app. The child that loads the rows gets none of the apps' credentials.
+- **Who makes the call.** A child for each feed read (`feed_child.py`), as uid and gid 1006,
+  which nothing else in the container runs as. It has no capability, no other group, no new
+  privileges, an empty environment, and its two pipes open. The origin, the path and the
+  app's token come over its stdin, never in an argument. It looks up the name and does the
+  TLS, the HTTP and the gzip. A feed is never read in the worker's own process: without this
+  child it is refused.
+- **What a break-in there reaches.** The one app's token, which that app knows already, and
+  the network the `jobs` container has, without the guard. It can leave empty files in
+  `/tmp`, which every user of the container shares. Not the provider key, the marts,
+  the build folder, the database, or another process's environment or memory: the uid opens
+  none of them. It can hand the worker any page, as the app itself can. Before it hears of
+  the app it gives up starting a process or a program, the calls that signal one, shared
+  memory that would outlive it, folders, links and writing a file, for good
+  (`feed_confine.py`, a seccomp filter and limits), and may map at most 1 GiB. So it is one
+  process, and the worker ends that before anything else runs as its user.
+- **What the worker takes from it.** One of the guard's reasons, a status in range and at
+  most 5 MiB, with the length checked before it is read and a body only with a whole page
+  (`feed_fetch.py`). Anything else, or silence past the worker's own deadline, fails the
+  feed in fixed words. When the read ends, every process of uid 1006 is killed and
+  reaped. If that cannot be shown, the feed fails, the worker reads no further one, and it
+  ends for the supervisor to start another. A worker that is itself killed leaves its child
+  behind for the seconds until the next worker starts, which ends it before it takes work.
+- **What comes back.** At most 5 MiB decoded and 30 seconds a page; 2,000 pages, 1,000,000
+  rows and 5 minutes an app. The worker parses the JSON and compares each value with the
+  declared type, without changing it to fit. One wrong value, or a limit reached, fails that
+  feed, and the last good table stays. A column nobody declared is left out.
+- **What is said.** App, feed, counts, HTTP status, the rule and column names. An undeclared
+  column's name is said only when it reads as a name. No answer, value, `after` or
+  credential is in a step, a log or an error. The load child silences dlt and the
+  drivers and gives error types, since a warehouse quotes the value it refused.
+- **What it can hold up.** Reading holds the feeds lane's lock alone, so no build waits for
+  an app. A child that was taken over can use the container's processor, memory and thread
+  numbers until its time is up, at most 5 minutes an app, and a build may fail or wait then.
+  One load holds the build lock for at most 30 minutes, for rows on disk already.
+- **State.** What the next read goes on from is stored in the warehouse with the rows. The
+  worker's note of it is its own, mode 0700. When the two differ, as after a restore, the
+  whole table is read again.
+
+Residual risks:
+
+- An app that is taken over can put any value of the right type in its own tables, and so in
+  the models that read them. It reaches no other table.
+- A text column can hold instructions to an assistant that reads it later. It is data, as
+  every source is.
+- The feeds worker is uid 1001. It can read the secrets provider's key, and through it every
+  secret of `jobs`, and it holds the tokens of all apps with feeds, the app database's login
+  and the warehouse login of its load.
+  It still parses the JSON of every page, with Python's `json`, whose scanner is C, and
+  keeps the rows with SQLite, within the limits above. TLS and gzip are C libraries too
+  (OpenSSL and zlib), and run in the child alone.
+- A feed's `policy_tags` protect a column once the dbt source and models carry them.
+
+### The reads an app declares
+
+`POST /api/v1/apps/{name}/reads/{read}` hands governed numbers to the app's origin and to
+its server. That is a new way out of the warehouse's answers, to code we do not review.
+
+- **What it can ask.** What the reviewed file names: its metrics, its `rows` dimension,
+  its filters and a period. There is no AQL and no sort in the call. The api plans it as a
+  page's table and runs it through the query service, so Cerbos, row rules, masking and
+  `audit_event` are a page's own (`apps/api/src/services/app-reads.ts`).
+- **Who may ask.** A person's own browser session, for an app Cerbos lets them open and a
+  read whose permission they hold. Or the app's service account, which Cerbos lets `read`
+  its own app and no other (`app_service`). With its key alone it gets its own numbers.
+  With the key and a token of this app (`metrics-book-person`) it gets that person's. The
+  token alone is refused at authentication, since `/api/v1` takes no `mb-app+jwt`.
+- **The person's token.** Checked against the issuer's keys: EdDSA, the header type, issuer,
+  audience, `use`, contract, and a life of at most 60 seconds (`appTokenVerifier` in
+  `apps/api/src/auth/app-token.ts`). The person's roles and values are read again, and a
+  person who may no longer sign in or open the app is refused.
+- **Tags.** A policy tag stays masked unless the read lists it under `unmask`, also for a
+  person who may see it (`decideTags` in `apps/api/src/access/policy-tags.ts`). A masked
+  column is no key and no filter, as for any reader.
+- **How much.** 30 queries a person an app a minute, 200 keys and 1000 rows
+  (`MB_APP_READS_PER_MINUTE`, `MB_APP_READ_KEYS`, `MB_APP_READ_ROWS`). A read counts once
+  for each dataset it reads, and each query also counts against the person's query rate.
+  Every call, refused ones too, is counted for its caller at ten times the limit, before the
+  app is looked at. An app's server is counted for each person whose live token it holds, its
+  calls without a token together and those with a token that names nobody together. A minute's first refusal is recorded and no later one. A body or
+  header the route itself refuses reaches no count here and writes no `read_app` row; of an
+  API key's such calls only the ceiling below counts.
+  Two limits hold a server. Each person's: 300 calls and 30 queries a minute. The account's:
+  1200 calls a minute for all it reads for (`MB_APP_SERVER_READS_PER_MINUTE`, 120 to 12000),
+  the same count for an API key and a key pair. The person's is taken first, so their refused
+  calls past their own limit take nothing from the account's. One person's loop therefore does
+  not stop the app for the others, short of the ceiling below. The api refuses to start on a total under twenty times
+  `MB_APP_READS_PER_MINUTE`. A token that names nobody is counted apart and not in the total.
+  An API key's 120 a minute does not count what an app's server calls: its declared reads, its
+  work and its people. A key stops at ten times each of the account's two limits, the reads under one count
+  and the work and people under another, so neither raises the other's:
+  a ceiling on a flood that a loop of one person can reach.
+- **The audit.** A row `read_app` names the person the numbers are for, the app, the read
+  and, for a server, the account. It is written before the queries run and again with the
+  outcome. Each query has its own row besides.
+
+Residual risks:
+
+- An app that is taken over reads, for each person who opens it, what its declared reads
+  show that person. It can keep it. The limits slow a copy and do not stop one.
+- A server holding the key can spend a person's token on another of the app's reads within
+  its minute. The person's permission is checked on each.
+- A token is good for more than one read while it lives, up to 65 seconds with the clock
+  leeway. There is no list of spent ones.
+- Signing out does not end a token already given: a server that holds it reads with it for at
+  most 65 seconds from when it was made (60 and the api's 5 of clock leeway). The person's
+  roles, values and ban are read again on each read and Cerbos is asked again, so a person who
+  is removed, banned or loses a role reads nothing more that the loss took away. Their session
+  is not looked at. A role from an identity provider's group is as fresh as the person's last
+  sign-in, as for their session.
+- A person who may open an app can tell a read they may not use from one that does not exist:
+  the first answers 403 with the permission's words.
+- The service account's own numbers follow its roles. Give it the roles the app needs.
+
+### Work that waits, and an app's people
+
+Two things cross here: text an app chose reaches people in our pages, and the names of people
+reach an app's server (`apps/api/src/services/app-work.ts`, `app-holders.ts`).
+
+- **Who may ask.** `PUT` and `DELETE /api/v1/apps/{name}/work/{work}/{key}` and
+  `GET /api/v1/apps/{name}/people` take the service account the app's file names, which
+  Cerbos lets `set_work` and `list_people` for its own app and no other. Another account and
+  an app that does not exist get the same 404. A person is refused, an administrator too.
+- **What an app learns of people.** The id, name and permissions in this app of those who
+  hold the permission it asks about. Never an address: `nameFor` refuses a service account a
+  name that holds one, and such a person, or one with no name, is `Unnamed person`. This is
+  the one place a service account is given a list of names. Setting work never says whether
+  a named person exists, is suspended or may see it.
+- **A paused app.** The three routes answer its account 409 `apps.paused`, after the check that
+  the app is its own. Its work is left out by `app_work_waiting` itself, so out of the list, the
+  count and the decision on a message that leaves.
+- **Who sees a piece.** It is worked out when a person looks, from their roles and values of
+  that moment, and a title and a count follow one rule: it is for them, they hold the
+  permission of what it opens, and that of the screen its work stands on. `where` takes only
+  attributes the app's file lists. A person with no value for one does not match, and neither
+  does anybody once the file no longer lists it. `GET /api/v1/me/work` answers a person's own
+  browser session alone.
+- **What a piece can say.** One line of plain text, at most 140 characters, without control
+  characters, marks that turn the direction of text, `://` or `www.`, beside the app's name. It names an entry of the app's
+  `opens` and a key, never an address. Our link is built from the reviewed path. A
+  key that could leave that path, however often it is decoded, is refused.
+- **A row that opens an app.** A table's `open` puts the row's key, one value of the entry's
+  `entity`, into our address of the app, which the shell then gives the app's page: the key
+  reaches the app's origin when the person presses the link, and not before. The path is the
+  reviewed file's, the key is one encoded segment, and one that could leave the path, however
+  often it is decoded, draws no link. The browser draws it for who holds the entry's
+  permission, never for a masked or empty key or a paused app. A tagged column leaves only
+  where `unmask` lists each tag and the reader sees it in the clear: `mb check` holds the
+  file to that, and the page's answer drops `open` where the tags the column carries now
+  say otherwise or cannot be read, and for who does not hold the entry's permission, asked as
+  for the menu, so they are not told the entry (`heldOpens`). The link gives no right: the app's backend
+  decides on the token what that person may see of that key.
+- **How much.** 10,000 open pieces an app (`MB_APP_OPEN_WORK`), held by one lock an app, 600
+  sets and ends a minute (`MB_APP_WORK_PER_MINUTE`) and 60 reads of the people. Refused calls
+  count too, and are counted before what they sent is read. `where` holds at most 2 KiB. Cerbos is asked about at most 1,000 people, 8 at a time, once a minute an app.
+- **Its own connections.** Sets wait for each other on that lock, so this work has a pool of
+  three connections with 30 calls waiting at most (`appWorkPool`). Past that it answers 503. The
+  rate limits, the check of revoked tokens and the decision on a message that leaves are on
+  another pool and do not wait for it.
+- **The table.** `app_work` is read and written through three functions alone; the api's role
+  has no right on the table. It is in the backup. An ended piece is removed 30 days later, by
+  a later set of any app.
+- **Who is sent a message.** A new piece is told by email or Slack to those it is for and who
+  chose that channel. Whether each may see it is decided again when the message leaves, by the
+  same function as their list, and audited. A piece that ended, a person who left or is
+  suspended, or an access change in between ends the message: nothing is sent, not even a line
+  without the title, and a digest does not count it. The message is never in the inbox. An
+  update that changes whom a piece is for ends the messages still waiting for the others, and a
+  release with nothing left frees the sender at once, so refused messages do not hold the queue.
+- **Beside other messages.** In a digest an app's work comes after alerts and questions, in the
+  sixteen items the api decides, in what is released and in the text. It takes no place of theirs.
+- **What a message holds.** The app's label and the work's from the reviewed file, the title, the
+  day it is due and our own link. The database refuses any link outside `/apps/<that app>`, the
+  lane checks its form again, and the title is escaped as every item field is.
+- **How many messages.** 20 a UTC day to one person from one app (`MB_APP_MESSAGES_PER_DAY`), counted
+  in `query_rate` apart from the pieces, so ending one and setting it again starts no new count.
+  Everyone together gets 2,000 a day from one app (`MB_APP_MESSAGES_PER_DAY_TOTAL`), counted the same way.
+  An update sends none. A piece is counted on the day it is set, on however many channels it goes.
+- **The audit.** Every set, end and read of the people is recorded for the account, before
+  it is done and with its outcome, with the app and the work. The key is the app's own text,
+  so its digest is recorded.
+
+Residual risks:
+
+- An app that is taken over can put up to 10,000 lines of its own text in the lists of people who
+  may open it, under its own name, and learns the names of those people.
+- Such an app can also send each of those people 20 lines of its own text a day by email or Slack,
+  under its label, 2,000 in all. A title with `://` or `www.` is refused, and a mail holds it with a
+  zero-width space after each dot before a letter, so a bare `example.com` is no link; Slack is sent
+  `parse: none`. Both rest on how the clients read text. The messages share a queue with digests and
+  question events, which can wait behind that day's 2,000. A person can turn the
+  work's messages off, and removing the app's file ends them at the next deploy.
+- A burst of one app's sets can make other calls about apps' work, a person's own list of what
+  waits included, answer 503 for some seconds. No other request waits for it.
+- A person who lost a permission can be in an app's list of people for up to a minute. Their
+  own list of work follows at once.
+- An app can guess at what a person's values are only from what its own people tell it: no
+  answer says whom a piece reached.
+
+Tests: `rest/app-work_security_test.ts`, `rest/app-work-messages_security_test.ts` and
+`test_notify_lane.py` (runner) for this part. For the whole section:
+`vectors_security_test.ts` and `browser_security_test.ts` (`packages/app`),
+`apps_verify_security_test.py`, `guide_python_security_test.py` and
+`app_origins_security_test.py` (CLI), `rest/records_security_test.ts`,
+`rest/apps_security_test.ts`, `rest/app-reads_security_test.ts`,
+`numbers_security_test.ts` (`packages/app`), `access/app-origins_security_test.ts`,
+`http/cookie-header_security_test.ts`, `auth/sign-in_security_test.ts`,
+`auth/auth_security_test.ts`, `auth/impersonation_security_test.ts`,
+`http/public-paths_security_test.ts` and `spa/spa_security_test.ts` (api).
+
+### Pausing an app or a connection
+
+A pause is the quick stop for an app or an outside service that may be taken over, without a
+deployment (`pauses.ts` and `access-pauses.ts` in `apps/api/src/services`, migration
+`0166_paused.sql`).
+
+- **Who may.** The credential rule of every access change: a person's own browser session, or
+  their `mb` login with `access:write` for at most an hour. Not an assistant, a service account
+  or somebody viewing as another. Cerbos decides, and `access_pause` checks the session again.
+- **What holds it.** The table `paused`. The api, jobs and backup roles may only read it, and
+  constraints refuse a name no file can have. Each change writes one `audit_event` row in its
+  transaction, or does not happen.
+- **What it reveals.** Nothing to who may not open the app: they get the answer of an unknown
+  app, and the navigation leaves it out. A paused connection is named only to who may run the
+  action on that row. The navigation and an action's refusal tell a person who made the pause,
+  by display name and no more, also to a client that acts for that person. No name goes to an
+  app's page or server, a service account or a script in a frame:
+  `apps.paused` never holds one, since the web app hands it on to the app's page, a service
+  account's refusal has none, and the web app takes it out of what a custom block or an HTML app
+  is told. An app's page gets one fixed sentence for any refused action, and the api's own,
+  with the name, is shown by the shell to the person alone. A sign-in without a name stores the address as one, so a name holding `@` is said as
+  an administrator. The address and the reason are read
+  only under the `pauses` route and `access_pause`, both Cerbos's `admin` actions, and from the
+  audit log. That route also says which roles give each permission of an app, as Cerbos decides it
+  for the people who hold them, and how many people hold the role, never who: `read_access` reads
+  people and their roles already. One read makes a bounded number of checks, and reads that
+  overlap share one. How many apps and connections there are, in the list of people, is left out
+  for a reader who has `read_audit` without `read_access`. The query that tells others reads
+  neither the address nor the reason.
+- **The reason** is text a person typed, shown in a terminal and in Access. The table refuses
+  more than one line: control characters, line and paragraph separators and marks that turn
+  the direction of text.
+- **An app.** No token, no work, no people, no reads, no call for its feeds: the job asks again
+  before each page and before the load. Without an answer from Postgres the token route signs
+  nothing. No action on it either: the press, the release and `action_send_take` each ask by the
+  app's name, which its send holds, so a queued send ends before its grant is spent.
+- **A connection.** `action_send_take` refuses a queued send before it spends the grant, so a
+  sender that is wrong or taken over gets no authorized send from it. `action_send_pause`, which
+  the sender calls for a handler's further connections, can only end a send, and only for a name
+  that is paused.
+- **Not a sync.** Syncs and pipelines keep running, also a sync that writes to the same
+  service. A sync stops when a reviewed pull request takes it out of `syncs.yml` and that is
+  deployed, or when an operator sets `sync_grant_consumer` to `NOLOGIN`, which also stops
+  every action send and notification. `NOLOGIN` ends no session that is already open.
+- **After a restore** what was paused at the backup is still paused. A pause made later is lost,
+  and what it stopped runs again, so the operator checks the pauses before reopening traffic
+  (`docs/operations/backup-restore.md`).
+
+Residual risks:
+
+- A token given just before the pause works at the app for the rest of its life, at most 60
+  seconds (`APP_TOKEN_SECONDS`), and for up to 30 more where the app allows that much clock
+  leeway. An app that keeps a session with `@metrics-book/app` hears of the pause before its frame
+  goes, and its session is over within 2 minutes at most. One of the app's own making is its own.
+- A page open at the pause. The shell takes the frame away when a token or a read is refused
+  with `apps.paused`, says that what was not saved in it is lost, and reads the menu before it
+  answers `records`, `open`, `sent` or `action`, for an action again after the person confirms.
+  `sent` is refused by the api as well, with `apps.paused` or `app_not_found`, so a pause
+  after the menu was read holds, and it tells nothing of a send, its status neither. So nothing of the project is read, opened or sent
+  through the shell after the pause. Once the api or the menu has said paused or gone, the tab
+  draws no frame of the app, its own page or a view, until it has read the menu again, so a
+  failed read leaves it closed. "Gone" is the answer `app_not_found`; a refusal about one view
+  (`app_part_not_found`, `403`) reads the page again. A reload forgets what the tab heard: it
+  may draw a frame from the menu it kept until the new menu answers, and the api signs nothing
+  for it. Calls that do not read the menu (`can`, `title`,
+  `path`, `notice`, `unsaved`) are answered until the shell learns of it, and tell nothing of
+  the project but which of the app's permissions the person held. A page that makes no call which tells the shell can stay on screen
+  until the tab reads its menu again. It can talk to its own backend on Metrics Book's word for
+  at most one token's life, 60 seconds.
+- A send already on its way is not stopped. A handler's further connection that is paused in the
+  moment between the sender's check and the take is still called by that one run.
+- A sender that is taken over holds the secrets of its connections and could call them without the
+  database. Revoke the secret at the service as well.
+- A pause does not take away what the app's service account may query as an account. Revoke its
+  key for that.
+
+### Gaining a sensitive permission of an app
+
+An administrator can change anyone's access, their own as well. A permission marked `sensitive`
+holds what they have no reason to see, so gaining one is never silent, and nobody gives one to
+themselves while another administrator could (`access-sensitive.ts` and `app-rights.ts` in
+`apps/api/src/services`, migration `0168_sensitive_permissions.sql`).
+
+- **Who decides.** Postgres, in the transaction of the change. `access_apply` compares what each person
+  the change touches held and holds. A deferred trigger does the same for each other write to
+  an assignment or to what a sign-in proved, so an invitation or a rule met later is caught.
+  The refusal rolls the change back and is in the audit.
+- **What it trusts.** The api says which roles give the permission, from Cerbos. A taken-over api could
+  say nothing, as it could skip Cerbos. It cannot write the audit row, the notice or the tables:
+  `access_owner`'s functions do. It can no longer call the change without the rule, since
+  `access_apply_change` is granted to nobody. `access_owner` reads no column of `audit_event`. When an
+  administrator was suspended stands there alone, so `access_admin_suspended_since`, which the
+  migrator owns, answers that one time from the last 24 hours, and null for anyone who is not
+  suspended or would not be admin. Only `access_owner` may call it. Whoever could add rows to the
+  audit still cannot write one that starts with `access_`. What the maker of a change holds before and after it is
+  the api's word as well, from Cerbos. The database takes it only for exactly the roles and values it
+  finds itself, and refuses every possible gain without it.
+- **What leaves.** Nothing. The owner of the app reads names in their own inbox, never an address. The
+  refusal and the preview name administrators and people to an administrator alone, who can list them.
+- **The preview** needs what a change needs in Cerbos and in the database, and no `access:write`,
+  because it changes nothing: the database takes the change back before it answers.
+- **A rollback** of the migration refuses while a permission is guarded, and a restore keeps both
+  tables.
+
+Residual risks:
+
+- An administrator can suspend the others and then give it to themselves, or be added to a group that
+  a rule names. Both are recorded and told, and neither is refused. For 24 hours after a suspension
+  the audit row, the owner's notice and the preview name the administrators without whose suspension
+  the change would have been refused.
+- They are not named where the change comes later than that, where the others lost `admin` instead, or
+  where the gain waits for a sign-in through another provider. The gain itself is still told, and the
+  suspension or the lost role is in the audit.
+- The owner is told, not asked. An owner without an account is not told, which the change's answer
+  and the audit say.
+- With password sign-in an administrator can issue a password link for another administrator, open it
+  and set the password, and then act as them. The owner and the audit are then told the wrong
+  name for the change. The link itself is in the audit under the name of who issued it, and the other
+  administrator's own password stops working.
+- Where a project's rules can suppress a role's permission (a `policy:` that reads an assigned
+  value, or a deny rule on a role), an administrator can build that exception: hold everyone
+  back with a rule, give themselves and another administrator the role, then revoke the rule.
+  Every step is audited and the owner is told of the gain. The shipped policies alone have no
+  such rule.
+- A change that only takes away passes where every other administrator would gain a sensitive
+  permission by it too. It is recorded and told.
+- Which roles give a permission is read, not proven. What the reading misses is in
+  `docs/decisions/apps.md`.
+
+Tests: `services/access-sensitive_security_test.ts` and `db/sensitive-migration.test.ts`.
+
+### Guests of an open demo
+
+On an open demo anyone who finds the address gets a signed statement for one app, without a
+sign-in. It says that they are a guest, and nothing about a person.
+
+- **Where it can happen.** Only with `ALLOW_ANONYMOUS_ACCESS=1`, `access/anonymous.yml` and a
+  permission that says `guests: true`. Without all three the token route, the screens, the
+  shell and the page's policy answer as before. `mb check` and `mb build` refuse the word
+  without the file, and the file lets the project hold the shipped Orders app with its one action
+  and no other. The key its calls are signed with is the one secret such a project may name.
+- **Who decides.** Cerbos, asked for the shared visitor with the policy version `guest`. Only
+  the demo's sample has policies of that version, and both name that one app. No policy is a no.
+- **What a guest's id is worth.** It tells two visitors apart and proves nothing else. It is a
+  random uuid in `__Host-mb_guest`, HttpOnly, Secure and SameSite=Strict, with a MAC under a key
+  derived from `AUTH_SECRET` for it alone. No other key of the api is made from it, and it opens
+  route but an action that takes guests and the status of that guest's own send. Whoever steals the
+  cookie sees that guest's orders for up to a day, and can send in their name within the caps.
+- **The demo's edge and key.** `DEMO_APP_ORIGIN` gives the app a host of its own in the same
+  Caddyfile, with the same trust in Cloudflare alone, so the caps by address hold the visitor's.
+  The app's container has a loopback port, a read-only file system, no capabilities, no new
+  privileges, one CPU, no volume and none of the stack's networks. It is alone on a bridge network
+  of its own with traffic between containers off, so a taken-over app reaches no container there
+  and none reaches it. The network is not internal: the internet stays reachable, and so do the
+  host's own open ports, those other containers publish beyond loopback among them, any private
+  network the host is on and a cloud host's metadata address. The scripts filter none of these.
+  The signing key is made for one stack.
+  It is in the stack's `.env.local` (mode 0600), so in the environment of the api and jobs
+  containers, and in `app.key` (mode 0600, owned by the app's user), which the app's container
+  mounts; it is on no command line and in no log. Whoever is in the docker group reads it.
+- **The demo's sender.** Setting this opens the sender on the demo's stack: it can send to the
+  Orders app and to nothing else. The operator who sets `DEMO_APP_ORIGIN` is the person who opens
+  the login, with `activate_sender`, for `sync_grant_consumer` alone. "Nothing else" is what the
+  project declares, which the `anonymous_access` check holds to the shipped files: no sync, no
+  connection, no notification and one action that sends. No network rule adds to it. The password is
+  in `sender.env` (mode 0600, beside the project), in the environment of the jobs container, and in
+  that of the script's one run in the Postgres container. The api and the file it reads do not
+  have it. The stack also runs VictoriaMetrics and Gatus, on internal networks and published nowhere,
+  and nothing that judges or sends an alert; the api and jobs hold its VictoriaMetrics password.
+- **Telling a guest from a person.** The token's `use` is `guest`, so an app that checks the
+  contract refuses it until it says `guests: true`, and this api's own reads refuse it always.
+  The id begins with `guest:` and the SDK holds the two together. A session, a key or a bearer in
+  the request makes it no guest's, and a session that is over is refused as before.
+- **Another site.** The Origin guard and the cross-site rule hold on the token route, so a
+  page elsewhere, the app's own page included, gets no token and sets no cookie. The same two hold
+  on a press, and the cookie does not travel with a request from another site.
+- **What a guest can write.** One row in `action_send`, its grant and its audit row for each press,
+  of an action on an operation whose permission says `guests: true` and that needs no policy, total,
+  warehouse row or assigned value. The key is an id of at most 64 letters, digits and `_.:-`. The
+  project's file says the fields, and the demo's has none a guest types text in. The api holds no
+  right to insert: `action_send_enqueue` refuses a guest, `action_send_enqueue_guest` takes nobody else.
+- **How much.** That function takes one press at a time, so the caps hold when many press at once: 1
+  waiting and 5 in 24 hours for a guest, 20 in an hour for an address, 20 waiting and 500 in 24
+  hours for all. It counts under read committed alone and refuses any other isolation, where the
+  count could be stale. A refused order counts towards a guest's 5, as a sent one does. At most 20
+  sends of guests are ever in front of a person's.
+- **The audit a guest writes.** Presses, dialogs and status reads stand behind the demo's limits by
+  address as every request, and the first two behind 600 a minute for all guests. A dialog writes
+  one audit row at most and a press two, so about 1,200 rows a minute. A guest's reads of a status
+  are audited too, and only the requests of an address bound them.
+- **What is kept.** The guest's id, the fields and a keyed digest of the address, never the address.
+  The api cannot read the digest, and without `AUTH_SECRET` nobody can test a guess against it. It is
+  in a backup of that day. Its key does not change, so the backups of several days link the sends
+  of one address, without saying which it is. `prune_anonymous_history` deletes a guest's send a day after it ended,
+  with its steps, result and grant, before the audit rows; one that has not ended stays until it has.
+- **The take asks again.** The deploy has to take guests for that very action still, and the app must
+  not be paused. Anonymous access turned off, or the word taken away, ends what waits. The entry of
+  an action counts only while it is also the action's binding: an api from before guests deploys
+  the bindings alone, and what it leaves behind opens nothing.
+- **What the app hears.** `guest:<uuid>`, the name Guest and `guest: true` in the signed body, no
+  email and no assigned value. An app that was not made for guests refuses the call.
+- **A cache.** The demo's pages are public for a minute. They name the apps that take guests and
+  no guest, and are the same to the byte with a guest's cookie. The token's answer is `no-store`.
+  Which apps they name is kept for ten seconds and asked by one page at a time, a failure too. So
+  a Cerbos that hangs holds the pages up once in ten seconds, and a page it could not decide for is
+  `no-store`.
+- **What it costs.** Making an id stores nothing. One audit row for each opening is written
+  before the token is signed and goes a day later. All guests together get 600 tokens a minute,
+  counted in the database, behind the demo's limits of requests, bodies and slots by address. Only
+  a token that would be signed counts: a request with the wrong person, origin or app uses up none.
+  Refusals get as many audit rows a minute as there are tokens, and no more: 1,200 rows in all.
+- **In the app.** The starter keeps a guest's orders in memory for that id alone, and another's
+  order is not there in any route or operation. It takes no text, three drafts and ten sent orders
+  a guest, 30 changes a minute a guest and 600 in all, and counts only a change that is made. It keeps 6,000 orders.
+  When it is full the order left alone the longest goes, and nobody is refused. At 600 changes a
+  minute that takes ten minutes, and never under eight, so what a visitor saved in that time is
+  safe. An order is sent by the signed call alone, whose fields have to be the draft's. Its demo start
+  has the pretend supplier alone, in the same process and on loopback, so no order can leave it.
+- **Memory of the app's server.** It checks the token before it reads a body. The demo start takes
+  50 connections, 16 KiB a request, three seconds for the headers and five for the whole request,
+  in a container of 256 MiB.
+
+Residual risks:
+
+- A stranger who asks well can still use up the 600 tokens or the app's 600 changes of a minute.
+  Others then read that the demo is busy until the minute is over, and again for as long as the
+  flood lasts. The pages stay open. Whoever drops the cookie is a new guest, so no count for each
+  guest prevents it: the demo's limits by address do, with each visitor's own address from the
+  edge (`docs/operations/public-demo.md`, "Visitor addresses").
+- The same stranger can use up the 20 waiting sends, the 500 of a day or an address's 20 of an hour.
+  One address can take 480 of the day's 500. Others then read that the demo is busy, for up to a
+  day. What they drafted stays.
+- A flood that takes every change for ten minutes pushes out the drafts of everyone else, also of
+  a visitor who is still there: their saves are among those that read that the demo is busy.
+- A stranger can hold the app server's 50 connections for as long as they keep asking. Others then
+  get no answer from the app, and nor does its health check.
+- The app's server is as open as the demo is.
+
+Tests: `rest/app-guests_security_test.ts`, `rest/action-guests_security_test.ts`,
+`auth/anonymous_security_test.ts` and `db/grants_security_test.ts` (api),
+`app_action_lane_security_test.py` (the sender), `app_files_security_test.py` and `test_anonymous_project.py`
+(CLI), `vectors_security_test.ts` and `operations_security_test.ts` (`packages/app`) and `app.test.ts` (the starter).
+
+## Page layouts, 23 December 2026
+
+`layouts/<name>.yml` is a definition folder
+(`docs/specs/2026-12-18-page-layouts.md`). It adds no route, credential, role,
+network, fetch or query, and what it adds is this:
+
+- The jobs image copies `layouts/*.yml` and nothing else from the folder,
+  root-owned and read-only to the jobs user, as it does `pages/`. `mb build`
+  reads the files into the page catalog. The api and the browser read no layout
+  file.
+- The definition digest covers the files, and a sync review asks for an owner of
+  `layouts/` once a reviewed commit holds it. `mb init` names one in
+  `CODEOWNERS`. An open demo refuses a layout the sample does not have.
+- What reaches the page is names: of layouts, rows, columns and classes, held to
+  a short pattern by `mb check` and again by the api's catalog schema, and
+  written to the page as attributes. A layout places parts and cannot leave one
+  out, so it never decides what a reader may see, query or export. Each part
+  still checks its own permission.
+
+## The project's stylesheet, 23 December 2026
+
+A project ships CSS, `styles.css`, that the signed-in web app loads on the project's
+pages (`docs/specs/2026-12-18-page-layouts.md`, L3). It may colour, frame and space
+what a page holds. styles.css says how a part looks. The layout says where it stands
+and how wide it is. Whoever wants another shape draws the part. It adds no credential, role, table or query. Its one new
+address is `/brand/project.css`, an exact name in the public-paths list as every
+brand file is: public, `nosniff`, and under the brand files' own policy. It holds
+colours, sizes and class names, so a project's class names are public. The page's
+content security policy is unchanged.
+
+What it must not do, and what stops it:
+
+- **Load or read anything.** `mb check` refuses `url()`, `image-set()`, `@import`,
+  `@font-face`, every at-rule but `@media` for print and the core's widths, and every
+  attribute selector but the public hooks and four `aria-` states, so no rule can
+  fetch or test a value on the page.
+- **Say something to the browser the check did not read.** The parser
+  (`project/styles_css.py`) knows a small part of CSS and refuses the rest: a
+  backslash, a rule inside a rule, an unclosed block, quote or comment, and any
+  character outside plain ASCII in a rule. Properties and values are an allow list
+  (`styles_properties.yml`). A custom property of the project's own and a fallback in
+  `var()` are refused, since they carry a value past the check of the property that
+  reads it.
+- **Leave its layer and scope.** The build prints the served file from the parsed
+  rules, so the file's bytes never reach a browser. The api holds the file to the
+  SHA-256 in `brand.json` and does not start when they differ or one is missing.
+- **Reach the shell, the access pages or the core's own markup.** The scope starts at
+  the page and stops at each sealed element. The sign-in, consent and device pages do
+  not link the file and their policy does not name it, nor does the kit specimen load
+  it. Each project class is served under `own-`, so it matches no class of the core.
+- **Hide, move, cover, fade or fake a control or a warning.** The list holds no
+  property that does, `!important` is refused, no pseudo-element can be named, and
+  text is measured at 4.5:1 in light and dark. It holds no size and nothing that
+  arranges boxes, `margin: auto` included: two reviews found sheets of allowed sizes
+  and arrangements that hid a withheld line's words or a masked value. The build caps
+  the spacing and type of the filters, the actions and the saved views, and in and
+  round a table the spacing, the type and the corners; the words of a table's held
+  column wrap, outside every layer. Without the check, the filter
+  chips still stand on an unlayered floor (`pages/filter-chips.css`): they start at
+  the start of a bar never narrower than a chip, and a value keeps its room. A sealed
+  element gets values of its own for all that inherits and stands over what a
+  neighbour paints. A browser test sets every allowed property to its extremes, alone
+  and in pairs, on a real table and statement, and fails on a property with none.
+- **Take long to check.** More than 40 selectors or more than
+  60 declarations in a rule are refused before anything is measured.
+
+The page exports load the file too: the renderer's two allow lists
+(`page-export-path.ts`, `report_previews.py`) gain that one path, read only. The
+definition digest covers `styles.css`, a sync review asks for its owner once a
+reviewed commit holds it, and an open demo refuses one the sample does not have.
+
+What is left. `--mb-chip-ink` on `--mb-chip-ground` is measured by the check alone,
+since CSS measures no contrast. For other text the check compares what the rules of
+one selector set, in any state and at any width. It does not see that two different
+selectors, such as `.a p` and `.a > p`, or `.a p:not(:hover)`, find one element: the
+ink of one on the ground of the other is not measured. `.toned h1 { color:
+var(--mb-accent-ink); background: var(--mb-accent); }` beside `.whole h1 { color:
+var(--mb-accent); }` passes and draws a page's title green on green. A hostile
+stylesheet drawn in review with no check does it to the title and the tabs
+with `.toned, .summary-panel { background: var(--mb-accent); color: var(--mb-accent); }`
+and `.whole { color: var(--mb-surface); }`; the check refuses those two as written. A
+follow-up. A sealed element and a chip have an ink and a ground
+no such rule reaches. Much spacing round a table leaves it less width, so the core
+leaves out more of its columns. It says how many it shows and names each one left
+out that the reader may not see or gets masked, as in a narrow window. The rest of a page
+has no floor: a file that skipped
+the check could still hide a figure or a button of the page. A person who controls the
+project's repository can make a page ugly or misleading in how it is laid out, as they
+can with its words, and review of that repository is for that.
+
+Tests: `styles_security_test.py`, `brand_image_security_test.py`,
+`definition_digest_security_test.py` and `sync_definitions_security_test.py` (CLI),
+`brand/brand_security_test.ts`, `services/sync-review_security_test.ts` and the
+anonymous route snapshot (api), `kit_preview_security_test.py` (runner) and
+`filter-chips_browser_security_test.ts` (web).
+
+## Tools of a project for a person's assistant, 24 December 2026
+
+Spec: `docs/specs/2026-12-23-what-an-assistant-may-do.md`, step M2. A connector gets tools that
+the project declares: a read of an app, or an action that reads. New at the boundary: a
+connector causes a call to an outside service, and reads what an app's page reads.
+
+- **An assistant raises its own level.** What a person lets it do is in `assistant_choice`, which
+  hangs on their consent. Only the person's own browser session writes it
+  (`services/assistant-choices.ts`): the consent page and `PUT
+  /api/v1/me/connections/{id}/apps/{app}`, both held to this site's own origin. A connector, `mb`,
+  a declared app, a key, and somebody who views as the person are refused, and the refusal is in
+  `audit_event`. So are the changes, with what was there before.
+- **A wide choice outlives its connection.** The row is deleted with the consent by a foreign key,
+  in the same transaction: a disconnect, an administrator's revoke, sign out everywhere, access
+  that ends, a deleted client or person. A new consent replaces the choices whole. It is in no
+  backup.
+- **A choice outlives the app it was made for.** An api that starts without an app or a service
+  deletes every choice for it (`forgetGoneApps`), so one declared by that name later starts from
+  Off, and My connected apps names no app that is gone. An app that one deployment replaces by
+  another under the same name looks like an app that changed, and keeps its choices. The review of
+  `apps/` and `connections/` holds that.
+- **A forged form.** The consent page's answer is checked again against the person, the files and
+  the ceiling. One app or level that is not offered, or given twice, refuses the whole of it. The
+  provider's signed query stays the proof of who asks.
+- **A connection stands that the person was told does not.** The provider stores its consent apart
+  from the choices, and a client with a consent gets a code with no page. So what an answer takes
+  away is stored before the provider is asked: where that fails, nothing was approved and nothing
+  wider stands. The provider writes its consent before the last things that can fail in it, one of
+  them a lookup at the client's own host, so a client could make its answer fail at will. Where an
+  Allow comes back without a code, or the choices cannot be stored after it, the whole grant is
+  ended: consent, tokens, codes, and a revocation. Where ending it fails as well, the page says that
+  it may be connected and names Settings, My connected apps. No code goes out with either page. A
+  401, a 403 and a 503 come before the consent is written and end nothing. An Allow whose client
+  cannot be read never reaches the provider. A client's own redirect address may hold a `code` or an
+  `error`: only what the provider added to it says how the answer went.
+- **A tool shows more than its call allows, or a person learns what exists.** The list and the call
+  ask one function: the person, the file, the ceiling, the choice (`services/assistant-calls.ts`).
+  A tool that is withheld and a name that is none get the same words, and each costs one tool's
+  questions more than what is switched on. A read of an app and an action also ask their own
+  services again.
+- **Text from a service steers the assistant.** An answer names the app or service it is from and
+  says that it is data. The names and descriptions of tools come from the project's files, under
+  review.
+- **An assistant puts what it read into what it sends.** An action that reads may send typed fields
+  to a service the project declared. `mb check` warns of it (`assistants.sends_out`), and the
+  person switches that service on by itself, with a line under its name that says so on the consent
+  page and in Settings. It is the most that a deceived assistant can do here:
+  a value the person may see, to a host the project chose. A column that must not leave carries a
+  tag the ceiling withholds.
+- **What an assistant did is told to others, or in its own words.** My connected apps reads the last
+  three things from `audit_event` for the person who asks and no other
+  (`services/assistant-connections.ts`), and words them from the project's files: a name an
+  assistant made up is no line, and takes no line's place. An alert or a question is a line without
+  its metric or its text. Whoever manages access sees the levels, not the lines. A client's own
+  name is plain text, with "Name not checked" where no host vouches for it.
+- **A person learns from those lines what is withheld from them.** An assistant can call a tool by a
+  name it guessed. A call that the person's rights or the file refused is no line. A tool is named
+  if the person may use it now, and a page if they may open it now, by the checks that the tool and
+  the page themselves ask. Otherwise, and where nobody can say, the line is "Used an app" or "Read a
+  page".
+- **An administrator reads what others' assistants get.** `GET /admin/assistants` and
+  `GET /admin/people/{id}/assistants` need a person with `read_access`, are counted and audited, and
+  name no row, value or call. They ask what a list asks (`services/assistant-rights.ts`).
+- **How much.** Every list and call is counted for the person, at ten times
+  `MB_APP_READS_PER_MINUTE`, refused ones too, and each call of a batch by itself, also beside a
+  list. A call then counts against the limits a person's own press or read counts against. A list
+  holds at most `MB_ASSISTANT_TOOLS`. A call whose client left before the answer is in `audit_event`
+  as any other, as `interrupted`.
+
+- **An assistant changes something by itself.** The action service asks who is calling from the
+  sign-in alone. A change from anything but the person's own browser session, a service account or a
+  guest becomes a row in `assistant_request` (`services/assistant-requests.ts`), whatever route or
+  tool sent it, and so does nothing. To continue a send is refused too (`assistants.press_required`).
+  `MB_ASSISTANT_WRITES=run` lifts this on a development stack, and stops the start of any other.
+- **An assistant answers its own request.** `approve` and `decline` need the person's own browser
+  session, not impersonated, from our own origin. A connector, `mb`, a declared app, a key, another
+  person and an administrator who views as them get `request_not_found`, in the words for a request
+  that does not exist. The page is not framed and not kept by a browser (`no-store`). An assistant
+  that drives the person's signed-in browser is the person to us.
+- **The person approves something else than they saw.** The approval carries a digest of all the page
+  showed. The press is held to those values as it is decided, in the transaction that marks the
+  request, and throws where the row, a total, a unit, the action's definition, what it goes to or the
+  text is another one. Nothing is sent then, and the answer is the new page.
+- **The digest covers what the person was never told.** What an approval counts for is on the page in
+  words: the record by its key, with what it holds, the metric, the period and what narrows it, a
+  closed period that is filled, the old text under the new. Two actions with one label
+  carry their names there too. What the page says is in the digest, also its heading and the name on its link. A press that may delete says so, with the red button: a
+  handler with a DELETE operation as well as an action with `does: delete`. The confirmation goes to
+  the action only from a page that said it. The records come through their history as the person, with
+  its row rules and masks. Who may change a record and not read it cannot approve it, and nobody is
+  asked (`assistants.record_unreadable`). A mask on a value that narrows it counts as not reading it,
+  since two records would then look the same. A test holds this for every kind of request.
+- **It counts twice.** The request's row is locked as it is answered, in the transaction of the send or
+  the record. An answer that is not the first undoes that transaction.
+- **The level is lowered in the middle of an approval.** `assistant_request_answer` locks the consent
+  and the choices before the request, in the order in which a disconnect and a new choice take them,
+  and refuses where a switch the action needs is not at "Look and ask". So a choice or a disconnect
+  that was saved first wins, for a record as for a send, and neither waits for the other in a circle.
+- **A right ends while it waits.** The person, the file, the ceiling and the choice are read anew when
+  it is shown, listed, answered, and once more before the send leaves. The end of a connection ends
+  what it asked for, in the same transaction, by a trigger.
+- **What the assistant wrote passes for ours, or for a link.** It stands apart under the client's name,
+  as plain text, without control characters or direction marks. Headings and buttons come from the
+  project's files. A client's name is marked "not checked" where nobody vouches for it.
+- **A request tells what is withheld.** One the person may no longer do, or whose row they may not see,
+  is not listed and not counted, and its page is one sentence without a name. Alerts, the bell and
+  "What it did last" ask what the page asks: the row or the record by its own key, and the metric of a
+  target with its tags. The assistant reads a state, never a value, a reason or which of the four
+  said no.
+- **A flood of requests.** At most `MB_ASSISTANT_REQUESTS` wait for a person, 20 by default, counted
+  under one lock. The same change asked twice while it waits is one. Each ends after a day.
+- **Values stay behind.** What was typed and shown is deleted as the request ends, and is in no backup
+  and no audit row.
+
+What is left. A client that a person allowed the same scopes before is not asked again, and keeps
+its choices: they are in view under Settings. An api that stops after the provider took a consent and
+before the choices are stored leaves that consent, with no level the person had not chosen both
+before and now. A target that is over keeps its metric and not what narrowed it, so "What it did
+last" asks only for the metric then. A batch that is over keeps no metric, and is told by its
+action's label and how it ended. Where a value that narrows a waiting target gets a tag that masks
+it, the page is closed at once, and the bell counts the request until it runs out. A `look` that waits in the queue is asked again only
+where its action already is; the choice is asked again before its answer is given, not before it
+leaves. That is seconds. A person can approve without reading. The words of `tools_left_out` tell an assistant the names of apps its
+person switched on for it, and no others.
+
+Tests: `services/assistant-requests_security_test.ts`,
+`services/assistant-requests-records_security_test.ts`, `services/assistant-requests.test.ts`,
+`services/assistant-choices_security_test.ts`, `services/assistant-tools_security_test.ts`,
+`services/assistant-calls_security_test.ts`, `services/assistant-access_security_test.ts`,
+`services/assistant-connections_security_test.ts`,
+`auth/consent-choices_security_test.ts` and `mcp/project-tools_security_test.ts` (api),
+`checks/assistant_tools_security_test.py` (CLI).

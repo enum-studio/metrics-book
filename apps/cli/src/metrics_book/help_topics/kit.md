@@ -47,10 +47,12 @@ Say which layers you ran when you report the work.
    `kit.preview.no_stack`; run `mb dev up --json` first. It runs the build
    chain as `mb dev run chain --wait` does, then shoots the page or report
    at 1920x1080, 1280x800, 768x1024 and 375x812 in each mode `brand.modes`
-   offers, as the stored previews do (`--size` picks fewer). It writes the
-   PNGs and `measurements.json` under
-   `.metrics_book/state/kit-preview/<kind>-<target>/`, and lists each PNG
-   with its size and mode. Each finding names the size, mode and CSS
+   offers, as the stored previews do (`--size` picks fewer). The job writes
+   the PNGs and `measurements.json` to a volume of the dev stack, and the
+   command copies them into
+   `.metrics_book/state/kit-preview/<kind>-<target>/` and lists each PNG
+   with its size and mode. A folder there that it cannot write refuses
+   `kit.preview.failed` with the command that removes it. Each finding names the size, mode and CSS
    selector in `field`, and its `owner`:
 
    - `project`: what the project's files draw. A report, a custom block's
@@ -272,7 +274,7 @@ every kit refusal it leaves and every file that is not UTF-8 for you to fix.
 | `kit.role.property` | a colour outside its row above, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)`, or where the role belongs, such as `use cat-1 in fill or stroke` |
 | `kit.chart.stretched` | an SVG chart with text in it whose `viewBox` is fixed numbers, over 120 wide, at a width in percent: the text grows and shrinks with the window | a `viewBox` set from `clientWidth` and `clientHeight`, and again by a `ResizeObserver` |
 | `kit.file.encoding` | a report, block or page that is not UTF-8, so none of the other checks reached it | save the file as UTF-8 |
-| `kit.compose.kpi_row` | more than eight KPI tiles in one row of a dashboard page (`pages/**/*.yml`): the adjacent full-width `kpi_tiles` blocks of one section with no `draw` share a row, as the app merges them. Alerts and records blocks are left out, as the app hides them from others. Names the block that brings the ninth; `value` is the row's tile count | move the blocks from the ninth tile on into a new section (a title is optional), since a row ends at a section boundary |
+| `kit.compose.kpi_row` | more than eight KPI tiles in one row of a dashboard page (`pages/**/*.yml`): the adjacent full-width `kpi_tiles` blocks of one section with no `draw` share a row, as the app merges them; a block with a `title` or a `hint` starts a new row, and one with a `class` stands in a row of its own. Alerts and records blocks are left out, as the app hides them from others. Names the block that brings the ninth; `value` is the row's tile count | move the blocks from the ninth tile on into a new section (a title is optional), since a row ends at a section boundary |
 | `kit.compose.glow` | more than one `mb-glow` in a report, a custom block, or a page (the glows of each block it draws, counted each time it is drawn; the class in markup or in a script string, never a selector or `classList.contains`; a regex literal or a `${}` in a template string is not read); `value` is the count | keep the first glow |
 | `kit.compose.primary` | more than one `mb-button primary` (both classes, any order) in one report or one block; `value` is the count | keep the first, drop `primary` from the rest |
 

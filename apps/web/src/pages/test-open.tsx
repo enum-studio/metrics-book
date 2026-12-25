@@ -15,7 +15,13 @@ import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
 import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
 import { treeQuery } from "../api/catalog";
-import { pageQuery, shellQuery, type Page, type Shell } from "./data";
+import {
+  pageQuery,
+  shellQuery,
+  type Page,
+  type Shell,
+  type ShellPage,
+} from "./data";
 import type { FilterSearch } from "./filters";
 import {
   pageReadQuery,
@@ -46,7 +52,10 @@ export const DAYS = { today: TODAY, through: "2026-11-23" };
  */
 export const OVER = { today: TODAY, through: TODAY };
 
-export const SHELL: Shell = {
+/** The sample project: pages alone, no app. */
+export const SHELL: Omit<Shell, "groups"> & {
+  groups: (Omit<Shell["groups"][number], "pages"> & { pages: ShellPage[] })[];
+} = {
   days: DAYS,
   guides: [],
   guide_jobs: [],

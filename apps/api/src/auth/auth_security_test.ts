@@ -103,9 +103,11 @@ async function sessionCookieOf(baseUrl: string) {
 }
 
 describe("the session cookie", () => {
-  it("is __Secure-, HttpOnly, Secure and SameSite=Lax on an https base URL", async () => {
+  it("is __Host-, for this host and path / alone, HttpOnly, Secure and SameSite=Lax on an https base URL", async () => {
     expect(await sessionCookieOf("https://metrics.example.com")).toEqual({
-      name: "__Secure-better-auth.session_token",
+      name: "__Host-better-auth.session_token",
+      // No Domain: a browser refuses the prefix with one, and without Secure
+      // or with another path.
       attributes: {
         "max-age": "86400",
         path: "/",
@@ -140,7 +142,69 @@ describe("the session cookie", () => {
       "better-auth-39538.session_token",
     );
     expect((await sessionCookieOf("https://metrics.example.com")).name).toBe(
-      "__Secure-better-auth.session_token",
+      "__Host-better-auth.session_token",
+    );
+    expect((await sessionCookieOf("https://metrics.example.com:8443")).name)
+      // A browser keeps cookies by host, so the port would hold nothing apart.
+      .toBe("__Host-better-auth.session_token");
+  });
+
+  it("signs nobody in under its name from before __Host-, and is cleared", async () => {
+    const [pool] = pools;
+    if (pool === undefined) throw new Error("no pool");
+    const baseUrl = "https://metrics.example.com";
+    const { app } = apiOn(pool, baseUrl);
+    await grantAccess([
+      { email: `someone@${EMAIL_DOMAIN}`, roles: ["viewer"] },
+    ]);
+    const signedIn = await app.request("/api/auth/dev/sign-in", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `someone@${EMAIL_DOMAIN}` }),
+    });
+    const now = (signedIn.headers.getSetCookie()[0] ?? "").split(";")[0] ?? "";
+    const old = now.replace(/^__Host-/u, "__Secure-");
+    expect(old).toMatch(/^__Secure-better-auth\.session_token=./u);
+    const session = async (cookie: string) => {
+      const response = await app.request("/api/auth/get-session", {
+        headers: { cookie },
+      });
+      return {
+        person: await response.json(),
+        set: response.headers.getSetCookie(),
+      };
+    };
+    expect(await session(now)).toMatchObject({
+      person: { user: { email: `someone@${EMAIL_DOMAIN}` } },
+      set: [],
+    });
+    const refused = await session(old);
+    expect(refused.person).toBeNull();
+    expect(refused.set.map(parseSetCookie)).toEqual([
+      {
+        name: "__Secure-better-auth.session_token",
+        attributes: {
+          "max-age": "0",
+          path: "/",
+          httponly: true,
+          secure: true,
+          samesite: "Lax",
+        },
+      },
+    ]);
+    // A browser with the old one is sent to sign in like any other.
+    const page = await app.request("/catalog", {
+      headers: { cookie: old, accept: "text/html" },
+    });
+    expect(page.status).toBe(302);
+    expect(page.headers.getSetCookie().join()).toContain("Max-Age=0");
+    // One a sibling host planted beside the real one changes nothing.
+    expect((await session(`${old.slice(0, -4)}AAAA; ${now}`)).person).toEqual(
+      expect.objectContaining({
+        user: expect.objectContaining({
+          email: `someone@${EMAIL_DOMAIN}`,
+        }) as unknown,
+      }),
     );
   });
 

@@ -49,7 +49,7 @@ rules:
       include: ["/stack/runner/src/**"]
       exclude:
         # Exact exceptions keep new modules from acquiring an unreviewed client.
-        - "/stack/runner/src/metrics_book_runner/sync_sender.py" # Vetted HTTPS upserts.
+        - "/stack/runner/src/metrics_book_runner/sync_sender.py" # Vetted HTTPS upserts and app feed pages.
         - "/stack/runner/src/metrics_book_runner/entry.py" # Drop root to the worker uid through setpriv
         - "/stack/runner/src/metrics_book_runner/report.py" # Report API HTTP.
         - "/stack/runner/src/metrics_book_runner/catalog/embed.py" # Fixed embedding HTTP.
@@ -92,6 +92,7 @@ rules:
         - "/stack/runner/src/metrics_book_runner/cli.py" # Supervisor credential children.
         - "/stack/runner/src/metrics_book_runner/context.py" # Recorded step children.
         - "/stack/runner/src/metrics_book_runner/sync_worker.py" # Sync child over the protected pipe.
+        - "/stack/runner/src/metrics_book_runner/feed_fetch.py" # uid 1006 feed page child over its own pipes.
         - "/stack/runner/src/metrics_book_runner/map_tiles/fetch.py" # uid 1000 map tile reader child, given no credential.
         - "/stack/runner/src/metrics_book_runner/warehouses/__init__.py" # Published input ACL check child.
         - "/stack/runner/src/metrics_book_runner/warehouses/duckdb.py" # Killable publish copy child.
@@ -105,7 +106,7 @@ rules:
               - pattern: metrics_book_runner.identity.$NAME
           - metavariable-regex:
               metavariable: $NAME
-              regex: "^(?:start_child|run_child|launch_child|start_with_credentials|start_sync)$"
+              regex: "^(?:start_child|run_child|launch_child|start_with_credentials|start_sync|start_handler|start_feed_child)$"
       - pattern: getattr(metrics_book_runner.identity, ...)
       - pattern: vars(metrics_book_runner.identity)
       - pattern: metrics_book_runner.identity.__dict__
@@ -135,7 +136,7 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Production code imports SyncSender and SendResult only. DNS, dial, CA,
+      Production code imports SyncSender, SendResult and FeedReader only. DNS, dial, CA,
       registry and mutable sender internals are confined to security tests.
     paths:
       include: ["**/*.py"]
@@ -160,7 +161,7 @@ rules:
           - pattern: from metrics_book_runner.sync_sender import $NAME
           - metavariable-regex:
               metavariable: $NAME
-              regex: "^(?!(?:SyncSender|SendResult|metrics_book_runner\\.sync_sender\\.(?:SyncSender|SendResult))$).+"
+              regex: "^(?!(?:SyncSender|SendResult|FeedReader|metrics_book_runner\\.sync_sender\\.(?:SyncSender|SendResult|FeedReader))$).+"
       - patterns:
           - pattern-either:
               - pattern: setattr($SENDER, $ATTRIBUTE, ...)
@@ -173,3 +174,13 @@ rules:
       - pattern: $SENDER._tls_context
       - pattern: $SENDER._descriptor
       - pattern: $SENDER._host
+  - id: feed-reader-confined
+    languages: [python]
+    severity: ERROR
+    message: Only the feeds worker's page child calls an app for its feed, with that app's credential.
+    paths:
+      include: ["/stack/runner/src/**"]
+      exclude:
+        - "/stack/runner/src/metrics_book_runner/sync_sender.py" # Defines it.
+        - "/stack/runner/src/metrics_book_runner/feed_child.py" # uid 1006, holds that credential alone.
+    pattern-regex: '\bFeedReader\b'

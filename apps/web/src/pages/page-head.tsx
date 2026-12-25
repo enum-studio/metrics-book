@@ -183,7 +183,12 @@ function Masked({ cell, children }: { cell: Cell; children: ReactNode }) {
   if (cell.masked.length === 0) return children;
   const title = maskedValueTitle(cell.masked);
   return (
-    <span className={MASKED_VALUE} title={title} data-masked-value>
+    <span
+      className={MASKED_VALUE}
+      title={title}
+      data-masked-value
+      data-mb-sealed=""
+    >
       <span className="sr-only">{title}</span>
       {children ?? <span aria-hidden="true" className="inline-block w-6" />}
     </span>
@@ -246,7 +251,7 @@ function MetricFact({
 }
 
 const Unread = ({ hidden }: { hidden: boolean }) => (
-  <span className="text-ink-muted">
+  <span className="text-ink-muted" data-mb-sealed="">
     {hidden ? "Not visible to you" : "Not available right now"}
   </span>
 );

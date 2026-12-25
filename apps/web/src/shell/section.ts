@@ -25,6 +25,7 @@ const OTHER_SECTIONS = {
   questions: { to: "/questions", label: "Questions" },
   search: { to: "/search", label: "Search" },
   alerts: { to: "/inbox", label: "Alerts" },
+  sent: { to: "/sent", label: "Sent" },
   settings: { to: "/settings", label: "Settings" },
 } as const;
 
@@ -88,7 +89,10 @@ export function sectionOf(
   if (/^\/(settings|admin)(\/|$)/u.test(trimmed))
     return OTHER_SECTIONS.settings;
   if (trimmed === "/search") return OTHER_SECTIONS.search;
-  if (trimmed === "/inbox") return OTHER_SECTIONS.alerts;
+  // What an assistant asks for is answered under Alerts, where it waits.
+  if (trimmed === "/inbox" || trimmed.startsWith("/requests/"))
+    return OTHER_SECTIONS.alerts;
+  if (trimmed === "/sent") return OTHER_SECTIONS.sent;
   for (const own of ["goals", "saved", "questions"] as const) {
     const section = OTHER_SECTIONS[own];
     if (trimmed === section.to || trimmed.startsWith(section.to + "/"))

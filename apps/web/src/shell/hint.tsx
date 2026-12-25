@@ -32,6 +32,8 @@ export function useTopLayer(
   }: Record<"wrapper" | "anchor" | "panel", RefObject<HTMLElement | null>>,
   over = false,
   allowed?: () => boolean,
+  /** Opened at another origin's word: it does not take the place of one that is open. */
+  yields = false,
 ) {
   // Read when the text is about to be shown, not when the hook is called.
   const permit = useRef(allowed);
@@ -45,7 +47,13 @@ export function useTopLayer(
       close();
       return;
     }
-    if (closeShown !== close) closeShown?.();
+    if (closeShown !== close) {
+      if (yields && closeShown !== null) {
+        close();
+        return;
+      }
+      closeShown?.();
+    }
     closeShown = close;
     // The top layer keeps the text after its button in the document, so Tab
     // reaches its links, and lets no ancestor clip it.
@@ -94,8 +102,18 @@ export function useTopLayer(
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", escape, true);
     };
-  }, [open, close, wrapper, anchor, panel, over]);
+  }, [open, close, wrapper, anchor, panel, over, yields]);
 }
+
+/**
+ * One to three sentences, and the same words for screen readers. Links are
+ * fine: the keyboard reaches them after the button. Children that are not one
+ * string, two pieces of text too, say their words in `description`, or null
+ * where `about` already says them all.
+ */
+type Words =
+  | { children: string; description?: string }
+  | { children: ReactNode; description: string | null };
 
 /**
  * A short explanation behind a small (?) beside a title, a column's name or
@@ -118,7 +136,7 @@ export function Hint({
   tabIndex,
   children,
   description,
-}: {
+}: Words & {
   /** What it explains, such as the title it stands beside: the button is "About <about>". */
   about: string;
   /** The words of the button this stands in for; `about` is then its whole name. */
@@ -127,10 +145,6 @@ export function Hint({
   icon?: ReactNode;
   /** -1 where the text repeats what a screen reader already has elsewhere. */
   tabIndex?: number;
-  /** One to three sentences. Links are fine: the keyboard reaches them after the button. */
-  children: ReactNode;
-  /** The same words as plain text for screen readers; needed when `children` is not a string. */
-  description?: string;
 }) {
   const [open, setOpen] = useState(false);
   /** A click keeps it open; hover and focus only show it while they last. */

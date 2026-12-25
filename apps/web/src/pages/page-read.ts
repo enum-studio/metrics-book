@@ -761,6 +761,8 @@ export const PageReadContext = createContext<
 >(undefined);
 /** The id of the block being drawn, `<section>.<block>`, as the read names it. */
 export const BlockIdContext = createContext<string | undefined>(undefined);
+/** Whether the block's section has it on the screen: not folded or out of sight. */
+export const BlocksShownContext = createContext(true);
 
 /**
  * Where this block's data comes from: undefined where there is no page read

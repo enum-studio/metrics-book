@@ -22,7 +22,12 @@ export const PROBE_DATASET: AccessResource = {
 
 /** Who must never read a restricted domain's dataset by default. */
 function principals(anonymousRoles: readonly string[] | null): Principal[] {
-  const base = { attributes: {}, via: "api", client_id: null } as const;
+  const base = {
+    attributes: {},
+    via: "api",
+    client_id: null,
+    nobody_calls: true,
+  } as const;
   return [
     { ...base, kind: "person", id: "mb-start-probe", roles: ["viewer"] },
     ...(anonymousRoles === null

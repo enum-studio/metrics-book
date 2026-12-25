@@ -31,10 +31,13 @@ export const SPEC_ROUTES: readonly string[] = [
   "/catalog/policy-tags/$name",
   "/search",
   "/inbox",
+  "/requests/$id",
+  "/sent",
   "/questions",
   "/questions/$id",
   "/saved",
   "/reports/$",
+  "/apps/$app/$",
   "/pages/$",
   "/guides",
   "/book",
@@ -76,6 +79,13 @@ export const CANNOT_LOAD: Readonly<
     }
   >
 > = {
+  "/requests/$id": {
+    path: "/api/v1/requests/00000000-0000-4000-8000-000000000000",
+    status: 404,
+    reason:
+      "no assistant asks for anything in the seeded project, so the sample id is one nobody has",
+    allowErrorState: true,
+  },
   "/questions/$id": {
     path: "/api/v1/questions/00000000-0000-4000-8000-000000000000",
     status: 404,
@@ -90,6 +100,7 @@ export const MAY_BE_EMPTY: Readonly<Record<string, string>> = {
   "/catalog/reverse-etl": "the seeded project sends no outbound syncs",
   "/catalog/reverse-etl/$sync":
     "the seeded project has no outbound sync detail",
+  "/sent": "the seeded project has sent nothing",
   "/questions": "the seeded project holds no question",
   "/saved": "the dev sign-in has saved nothing",
   "/settings/following": "the dev sign-in follows no metric",

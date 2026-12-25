@@ -548,10 +548,8 @@ function FailedRun({ run }: { run: Run }) {
         </p>
         <p className="max-w-(--measure)">
           <strong>What to do.</strong> Fix the cause, then the next scheduled
-          run loads again. If the source refused a credential, a person sets a
-          new one with <code>mb secrets set &lt;NAME&gt;</code>, using the name
-          this pipeline has in <code>secrets.yml</code>. The value never appears
-          here.
+          run loads again. If the source refused a credential, whoever manages
+          the project's secrets sets a new one. The value never appears here.
         </p>
         {run.steps.length > 0 && (
           <DataTable

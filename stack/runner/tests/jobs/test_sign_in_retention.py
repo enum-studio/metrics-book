@@ -127,3 +127,33 @@ def test_retention_deletes_sync_callers_a_week_after_they_expire(
             "select job_request_id from sync_caller where job_request_id=any(%s)",
             (callers,),
         ).fetchall() == [(callers[1],)]
+
+
+def test_retention_deletes_the_visits_opened_over_a_day_ago(
+    runs: Runs, database: Database
+) -> None:
+    person = str(uuid4())
+    old, today = uuid4(), uuid4()
+    with psycopg.connect(database.url("migrator")) as connection:
+        connection.execute(
+            'insert into "user" (id, name, email, provider) values (%s, %s, %s, %s)',
+            (person, "Example Buyer", f"{person}@example.com", "dev"),
+        )
+        for visit, age in ((old, "25 hours"), (today, "23 hours")):
+            connection.execute(
+                "insert into app_visit (person_id, app, id, part, permissions_digest,"
+                " opened_at) values (%s, 'purchasing', %s, '', sha256('x'),"
+                " now() - %s::interval)",
+                (person, visit, age),
+            )
+    assert take_build_lock(runs.connection, 0)
+    context = runs.start("retention")
+    retention.run(context)
+    recorded = [
+        step for step in steps(context.run_id) if step.name == "app_visit_retention"
+    ]
+    assert [(step.status, step.rows) for step in recorded] == [("passed", 1)]
+    with psycopg.connect(database.url("migrator")) as connection:
+        assert connection.execute(
+            "select id from app_visit where person_id = %s", (person,)
+        ).fetchall() == [(today,)]

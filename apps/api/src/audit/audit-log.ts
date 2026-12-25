@@ -65,6 +65,63 @@ export type AuditEvent = {
    * row's `after` column as confirmed.
    */
   confirmed?: { replaces?: string; rollback_run?: string };
+  /**
+   * What an action's own policy was asked about: its name, the typed fields and
+   * the row's columns. Kept in the row's `after` column as submitted. Names
+   * alone, since a value or an address does not belong in the log.
+   */
+  submitted?: {
+    policy: string;
+    fields: readonly string[];
+    row: readonly string[];
+    /** The running totals, only where the action has one. */
+    totals?: readonly string[];
+  };
+  /**
+   * The columns of the row that were read to leave with an action's send. Kept in the
+   * row's `after` column as from_row. Names alone: a value is in no audit row.
+   */
+  fromRow?: readonly string[];
+  /**
+   * Whoever pressed was shown that the row is not in the data yet, so no name was known.
+   * Kept in the row's `after` column as row_not_in_data.
+   */
+  rowNotInData?: true;
+  /**
+   * The send this press goes on from, and the first one of that chain. Kept in the
+   * row's `after` column as continues.
+   */
+  continues?: { send: string; first: string };
+  /**
+   * What a person lets one connected assistant do, by app, before and after they
+   * changed it; an app that is not there is Off. Kept in the row's `after` column as
+   * assistant_choices.
+   */
+  assistantChoices?: {
+    client: string;
+    before: Readonly<Record<string, string>>;
+    after: Readonly<Record<string, string>>;
+  };
+  /**
+   * The project's tool an assistant called, the level its file gives and, where it was
+   * refused, which of the four answers said no. Kept in the row's `after` column as
+   * assistant_tool.
+   */
+  assistantTool?: { level: string | null; refused_by?: string };
+  /**
+   * What a person's assistant asked them for: the action, the client that asked and the
+   * door it came through, the level its file gave, which of the four answers said no and
+   * the send it became. Kept in the row's `after` column as assistant_request. No value
+   * that was typed is in it.
+   */
+  assistantRequest?: {
+    action: string;
+    client: string;
+    door: string;
+    level: string | null;
+    refused_by?: string;
+    send?: string;
+  };
 };
 const SECRET_ACTIONS = ["list_secrets", "read_secret_hints"];
 
@@ -311,7 +368,10 @@ export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
 /**
  * What a row keeps in `after`: the tags a query read and the number whose rows
  * it lists, the positions of the secrets an answer held, or what a start of a
- * run confirmed.
+ * run confirmed, what an action's own policy was asked about, the columns of the
+ * row that leave with its send, that its row was not in the data yet, the send it
+ * goes on from, what a person lets an assistant do, the tool an assistant called, or
+ * what it asked its person for.
  */
 function after({
   action,
@@ -319,6 +379,13 @@ function after({
   rowsBehind,
   secrets,
   confirmed,
+  submitted,
+  fromRow,
+  rowNotInData,
+  continues,
+  assistantChoices,
+  assistantTool,
+  assistantRequest,
 }: AuditEvent): string | null {
   if (secrets !== undefined) {
     if (!SECRET_ACTIONS.includes(action))
@@ -329,15 +396,52 @@ function after({
     });
   }
   if (confirmed !== undefined) return JSON.stringify({ confirmed });
-  return masking === undefined && rowsBehind === undefined
+  return masking === undefined &&
+    rowsBehind === undefined &&
+    submitted === undefined &&
+    fromRow === undefined &&
+    rowNotInData === undefined &&
+    continues === undefined &&
+    assistantChoices === undefined &&
+    assistantTool === undefined &&
+    assistantRequest === undefined
     ? null
     : JSON.stringify(
         {
+          ...(submitted && {
+            submitted: {
+              policy: submitted.policy,
+              fields: submitted.fields,
+              row: submitted.row,
+              ...(submitted.totals && { totals: submitted.totals }),
+            },
+          }),
           ...(masking && {
             unmasked: masking.unmasked,
             masked: masking.masked,
           }),
           ...(rowsBehind && { rows_behind: rowsBehind }),
+          ...(fromRow && { from_row: fromRow }),
+          ...(rowNotInData && { row_not_in_data: true }),
+          ...(continues && {
+            continues: { send: continues.send, first: continues.first },
+          }),
+          ...(assistantChoices && {
+            assistant_choices: {
+              client: assistantChoices.client,
+              before: assistantChoices.before,
+              after: assistantChoices.after,
+            },
+          }),
+          ...(assistantTool && {
+            assistant_tool: {
+              level: assistantTool.level,
+              ...(assistantTool.refused_by && {
+                refused_by: assistantTool.refused_by,
+              }),
+            },
+          }),
+          ...(assistantRequest && { assistant_request: assistantRequest }),
         },
         // One value that holds a credential is hashed, not the whole object.
         (_key, value: unknown) =>

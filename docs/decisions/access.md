@@ -23,6 +23,9 @@ the next Cerbos bump; the policy tests and `apps/cli/tests/check/test_cerbos_che
 | `ops_reader` | `ops` `read` |
 | `admin` | every action the kinds name, on every resource (on `secret`, as a person only), and `open` every domain |
 
+`assistant` is no resource of its own but a ceiling on the others: every role has it as
+shipped ("A person's assistant is asked about twice", below).
+
 **A dataset is decided by its declared domain.** Since phase 2 of access by
 domain (Martin, 29 November 2026), Cerbos reads three attributes the build
 baked into the api image, never a tag. `mb build` writes each dataset's one
@@ -300,6 +303,9 @@ functions; the request, runtime values, auxiliary data, the clock and any other
 function are reads. The api reads the file at start (`access/policy-reads.ts`):
 when it names a policy, is missing or does not parse, the authorizer keeps no
 answer and logs once for each file why. Cerbos still decides every question.
+Each listed file also says `clock`: whether it may call `now()` or `timeSince()`. Only the
+words about a person's limits read it, to say that more rules apply; a list without it says
+yes, and it never turns the store on.
 `policy_reads_security_test.py` proves the shipped policies read only the
 question and that each kind of read is found, and `policy-reads_security_test.ts`
 proves the api keeps nothing for each. A key written twice, a CEL comment and a file the walk cannot parse count as reads. The record and Cerbos's policies come from one `mb build`; images of different commits must be replaced together. An `mb check` refusal that shows the
@@ -355,8 +361,9 @@ No action shows a value.
   every other caller before it asks (`secretsRefusal` in
   `apps/api/src/services/secrets.ts`). No edit here lets in a token but one: a
   person's own `mb` holding `secrets:read`, for `open` and `list` and never `hint`.
-- **The resource has no name.** Cerbos logs every decision with the resource's id
-  and attributes. The id is the secret's position, such as `secret-17`, and the
+- **The resource has no name.** A question to Cerbos carries the resource's id
+  and attributes, and Cerbos can be set to log it whole (see "Cerbos keeps no
+  decision log"). The id is the secret's position, such as `secret-17`, and the
   attributes are its `area`, `origin` and `containers`. A grant for one pipeline's
   secrets alone is therefore not possible.
 - **`secret.yaml` names `admin` beside each derived role.** A project can take
@@ -378,6 +385,231 @@ No action shows a value.
 
 Stops being right when a project needs a grant for one secret. Then Cerbos must
 see something that stands for the name, and its log with it.
+
+## A person's assistant is asked about twice
+
+Decided 23 December 2026 (`docs/specs/2026-12-23-what-an-assistant-may-do.md`, step M1). A
+person who connects an assistant gives it all they may see. A project can want less for it,
+such as margin for people and not for their assistants. So for an assistant Cerbos is asked
+two questions: the one about the thing itself, unchanged, and one of the resource
+`assistant`. Both must say yes, so a rule about assistants can only take away.
+
+- **The authorizer asks it, never a route** (`apps/api/src/access/authorize.ts`). Every way
+  of asking goes through it: `authorize`, `decide`, `ask`, `plan`, `hasAdminPermission` and
+  the sync lane. Both halves travel in one request to Cerbos, up to its 50 resources. An
+  error, or an answer that lacks either half, refuses as an unavailable Cerbos does.
+- **One function says who is an assistant**: `assistantOf` in `action-question.ts`, from the
+  stored connection behind the request and never from a token's words. A person in their own
+  browser session is not one, viewing as somebody included. A connector, `mb`, any other
+  OAuth client and a declared app are, the last unless `access/apps.yml` says
+  `used_directly`. Service accounts and guests are not. Where the api asks about somebody
+  who is not calling, such as for an alert that is due, it marks the question
+  (`nobody_calls`). A caller without a connection and without the mark is taken for one.
+  One marked caller is reading as the question is asked: the person whose own browser has an
+  app's page open, read through the app's server (`statedPerson`). That server holds their
+  token for 60 seconds, and a replay of it by the server is not under the ceiling.
+- **A CSV link, an export and a stored result keep it.** A link and an export store the
+  connection they were made through. A result is decided again for whoever reads it.
+- **A question put because of an action names it beside the thing.** Its run, its submit, the
+  app permission behind an operation and the record type it writes each keep the thing's own
+  `kind` and `name`, and carry the action's name as `action`, which is `""` elsewhere. So a
+  rule on a record type or a permission holds where an action asks, and a rule on
+  `R.attr.action` holds on every question of that action. `app` is the thing's own, else the
+  action's. A record's hide is `delete` and a write that may replace is `update`. Only a look
+  at a record's button has `does: ""`. A submit this ceiling alone refuses says that
+  assistants may not do this here, not that the action's policy said no.
+- **A deny says `roles: ["*"]`** and names a role in its condition. Cerbos decides each
+  role by itself and takes the first that allows, so `mb check` refuses any other deny.
+- **A withheld value makes no alert.** An assistant creates and edits none on a metric whose
+  value the ceiling takes from it, and its inbox, lists, counts, `GET /alerts` and the alert
+  test leave those alerts out whole, since that one fired says what the value is. The
+  follow-ups they opened are left out too, and marking read leaves them unread. Only what the
+  ceiling takes is left out: the api asks the same question once more as the person alone, and
+  what they may not see either is told to the assistant as to them. It asks the datasets and
+  the tags first, so where the ceiling takes neither, no metric is compiled.
+  `GET /me/views` likewise leaves out saved views of a page the ceiling withholds.
+- **Denying `ask` does not make an assistant read only.** Questions, personal alerts,
+  metric follows, saved views and pins never ask it. That stays in this step.
+- **A question carries the level its file gives**, as `level`: `assistants:` of the action,
+  or of the app's read when an assistant calls it as a tool. It is `""` where the file says
+  nothing and for everything that has no such key.
+- **`look` reads, `ask` changes something.** `LEVELS` in `assistant-ceiling.ts` says which,
+  by kind and action. A new kind does not compile until it stands there, and an action
+  nobody judged is `ask`.
+- **Every attribute is always there**, empty where it does not apply, because Cerbos
+  evaluates strictly and a rule on `app` would fail for a dataset.
+- **A client has a name only if the project declared it.** Anything else, `mb` too, is `""`:
+  a public client can say it is anybody.
+- **Kept answers cannot cross.** Each half is kept under its own exact question, and the
+  columns masked after both answers are part of the key of every kept result.
+- **A plan is not joined with a condition.** For a list Cerbos answers with a filter. A
+  ceiling that says yes leaves it as it is, and anything else, a condition included, lists
+  nothing. A project that meets this writes its rule on what the question holds.
+- **A project without the policy is refused** by `mb check`, and `mb upgrade` adds it, also
+  where somebody deleted it. To close, a project writes `EFFECT_DENY`.
+
+Scoped policies of Cerbos were considered: an action a scope does not mention falls back to
+its parent, and here forgetting must mean no. This stops being right if Cerbos gets a way to
+intersect two principals, or if a plan ever needs a condition of the ceiling.
+
+## What a person lets their assistant do hangs on their consent
+
+Decided 24 December 2026 (`docs/specs/2026-12-23-what-an-assistant-may-do.md`, step M2). For
+each connected client a person chooses, app by app, Off, Look, or Look and ask. `assistant_choice`
+holds one row for an app, an outside service or our own records (`@records`). No row is Off.
+
+- **It hangs on the consent** (`oauth_consent`), which is one person and one client. Whatever
+  deletes a consent deletes the choices in the same transaction: a disconnect, an administrator's
+  revoke, sign out everywhere, access that ends, a client or a person that is deleted. No code has
+  to remember it, and a client that connects again starts from Off.
+- **It ends with the app.** At start the api deletes the choices for an app or a service that the
+  project no longer has (`forgetGoneApps`), before the first request, so one of that name later
+  starts from Off, and logs how many by name. Two apps of one name that follow each other within one
+  deployment, or a service and an app, cannot be told apart. Nor is a choice deleted that a person
+  makes with the old api in the moment both run, until the next start. This stops being enough when an app gets an identity besides its name.
+- **Only the person's own browser session writes it**: the consent page, and Settings, My
+  connected apps. A connector, `mb`, a key and a declared app are refused, since an assistant that
+  could write it would raise its own level. Viewing as somebody else refuses every change.
+- **A new answer replaces the old one whole.** The consent page opens with what is stored, so
+  nothing wider is kept unseen, and what is pressed counts.
+- **It is read from the database at every call** and never from the token. The token carries only
+  `apps:use`, which says that the connection may have choices at all.
+- **It is in no backup.** A restore ends every connection.
+
+This stops being right if one client ever holds more than one connection of a person at a time,
+each with choices of its own.
+
+## An assistant's tool is a press or a read
+
+Decided 24 December 2026 (the same spec, step M2). An action or a read of an app whose file says
+`assistants: look` is one named tool of the connector (`services/assistant-calls.ts`).
+
+- **One question for the list and the call.** Both ask the same function, at every request: the
+  person, then the file, then the ceiling, then what the person chose. So the list never holds
+  more than a call allows.
+- **A tool that is withheld is one that is not there:** the same words, and about the same time,
+  since a name nobody declared is answered for another tool that is off. `audit_event` says which
+  of the four said no, and holds a digest of a name that is no tool.
+- **It goes through the action service or the app read service,** with their own checks, limits,
+  masks and rows. Nothing is decided twice in two places. The row `use_assistant_tool` comes
+  beside theirs.
+- **What comes back is under the name of the app or service,** and is said to be data.
+- **A call waits for the sender, at most 25 seconds,** since clients give up after a minute. What
+  the person switched off meanwhile is not answered.
+- **At most 40 tools of a project in one list** (`MB_ASSISTANT_TOOLS`), whole apps only, and a tool
+  that says which app is left out.
+
+This stops being right when a client can be told that its list changed while it is connected.
+
+## An assistant asks, and the person presses
+
+Decided 24 December 2026 (the same spec, step M3). A change that any sign-in which counts as an
+assistant sends is never made. The action service itself keeps it in `assistant_request` and
+answers `waiting` with a link (`services/assistant-requests.ts`), so there is no route or tool
+around it. A person's own browser session, a service account and a guest press as before.
+
+- **The whole press is kept, and nothing of it is read twice.** `body` is what was sent, checked as
+  a dry run of the assistant's and then of the person's. So every kind of action can be asked for:
+  on a row, a record, several targets at once. Texts lose control characters and direction marks
+  as they are kept, so what the page shows is what goes.
+- **The page is a press that is undone.** `GET /requests/{id}` runs the press as the person, dry, and
+  shows what it was decided on: the row's name and values, the units, what the record holds now.
+  Its `digest` names all of it, with the action's definition and what it goes to, keyed with the
+  server's secret.
+- **What the digest holds stands on the page in words, and the other way round.** The record is read
+  through its history as the person, so row rules and masks hold: its key, its fields, the metric,
+  the period and what narrows it. A field the change leaves out is shown as emptied, since a new
+  version replaces all of them. A handler that may delete is shown as deleting. Where the record
+  cannot be read there is no Approve, and an assistant that asks for one gets
+  `assistants.record_unreadable`.
+- **An approval names that digest, and is held to the values themselves.** The page is worked out
+  again. The press then gets the same facts as it is decided, and throws where one of them is not
+  what was shown. The request is marked in the transaction that queues the send or saves the
+  record (`assistant_request_answer`), with its row locked, so two presses, or a press and a
+  decline, count once. Before that row it locks the consent and the choices, and refuses where the
+  assistant's level was lowered meanwhile. Whoever writes these tables keeps to that order: person,
+  consent, choices, request.
+- **Only the person's own browser session answers it,** not impersonated, from our own pages. The
+  assistant that asked reads the outcome with `get_request`: the state and how far a send came.
+  For everybody else there is no such request, in the same words.
+- **The four are asked when it is asked for, shown, listed, answered and released.** A person who
+  may no longer do it, or see its row, reads one sentence with no name in it. `audit_event` says
+  which of the four said no.
+- **Approved, it is a send of the person's,** `via` the browser and `asked_via` the assistant, which
+  policies read as `via: assistant`. It always waits for a release, whatever its action needs, so
+  the four are asked once more before it leaves.
+- **A connection that ends takes its open requests with it.** They become `gone`, by a trigger on the
+  consent and on every revocation, whoever ended it. Connecting again starts with none. They are
+  in no backup, for the same reason.
+- **`mb` asks for any action its person may run,** also one whose file names no level: it is no list
+  of tools, and nobody loses a command. A connector needs `assistants: ask`.
+- **A development stack may let it happen at once,** `MB_ASSISTANT_WRITES=run`. The api refuses to
+  start with it unless `NODE_ENV` is development or test and the address is loopback.
+- **No elicitation.** The connector keeps no session, so it does not know at a call whether the client
+  can open a link by itself, and the answer that asks a client to do so makes it call the tool
+  again, which would ask twice. The link is in every answer.
+
+This stops being right when an assistant may change something by itself (M4), or when the connector
+keeps sessions.
+
+## Cerbos keeps no decision log
+
+Cerbos logs a decision with the whole question it was asked. Since an action may
+have a policy of its own, that question can hold what a person typed, columns of
+a row and their email address. So the shipped config sets
+`decisionLogsEnabled: false`, and `mb check` holds a project's config to it.
+`audit_event` is the record of every decision: for `submit` it names the
+policy, the fields and the row's columns, never a value or an address. The
+access log stays on, which records each call to Cerbos without its content.
+
+This stops being right if Cerbos can leave the attributes out of its decision
+log, or if a decision is ever made that `audit_event` does not record.
+
+## An assigned value may be a number
+
+What a person or a service account is given under a name is a list of text, such as
+`markets: [DK, SE]`, or one number, such as `refund_limit: 1000`. So one rule serves
+everyone: `R.attr.fields.amount <= P.attr.refund_limit`, beside `min: 0` on the field
+`amount`. Without the `min`, any negative amount passes the rule.
+
+- **One finite number, at most 9007199254740991 either way**, which is what a double
+  holds exactly. Postgres, the api and Cerbos then read the same whole number. There
+  is no list of numbers. `access_valid_attributes` holds people's values to this, and
+  the schema of `access/service_accounts.yml` holds a service account's.
+- **Several assignments give the largest number**, as lists give their union: one
+  more of the same kind adds to what somebody may do. So **an assigned
+  number is always a ceiling: the most a person may**. As a minimum it would ask for
+  more with each assignment, so a minimum is written in the policy. `mb check` warns
+  where the condition of a rule in an action's own policy compares a typed value or a
+  column with an assigned number that way round (`actions.assigned_minimum`). It reads
+  plain comparisons, alone or joined by `&&` and `||`, and says nothing of a form it
+  cannot read, such as a variable, a derived role or arithmetic.
+- **Nobody is without a limit by accident.** Somebody with no number is refused by the
+  rule that needs it, since Cerbos evaluates strictly. Access and
+  `mb access people explain` show the number that holds and the assignment that gives
+  it. They cannot know which numbers a policy needs, so one nobody gave is not listed,
+  and both say that it refuses.
+- **A name that is a number in one matching assignment and a list in another has no
+  value.** Neither can be the meant one, and a rule about a missing value refuses. So
+  here one more assignment does take away. A restriction behind a guard then goes the
+  other way: `!has(P.attr.refund_limit) || R.attr.fields.amount <= P.attr.refund_limit`,
+  or one on `type(P.attr.refund_limit)`, no longer holds the person to anything. So a
+  policy never guards an assigned value, and never lets its absence allow.
+- **What reads texts finds none in a number**: row rules, a field's `within`, page
+  exports and the token of an app (`assignedTexts` in
+  `apps/api/src/access/principal.ts`). A row rule on one gives no rows, and no number
+  leaves for an app. Only Cerbos compares it.
+- **A send that waits ends when its number is another one** at the moment it is
+  taken (`action_send_take`), a higher one too, as for any other assigned value. The
+  person presses again.
+- **Going back below migration 0161 takes the numbers off the assignments**, and a
+  notice names each assignment and what it loses. It refuses while a name is a number
+  in one live assignment and a list in another, because the list would count again for
+  whoever has both. It also refuses while an active assignment with a number has an
+  address its person no longer signs in with, since no change of that one is accepted.
+
+This stops being right when a right needs several numbers under one name, such as a
+limit for each currency. Until then each has a name of its own.
 
 ## A project's own roles
 

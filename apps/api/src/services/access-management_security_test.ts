@@ -1,7 +1,11 @@
 import { createMetricOwners } from "./metric-owners.js";
 import { databaseRolesForUser } from "../access/database-access.js";
 import { accessTestResult, createAdminPeople } from "./admin-people.js";
-import { noAccessRoles } from "../../test/no-access-roles.js";
+import {
+  noAccessRoles,
+  noAssistantRights,
+} from "../../test/no-access-roles.js";
+import { noActionRights } from "../../test/no-action-rights.js";
 import { createAdminActions } from "./admin-action.js";
 import { z } from "zod";
 import {
@@ -451,6 +455,8 @@ it("accepts a pending invitation through real sign-in and loses access immediate
     accessManagement: service,
     adminPeople: createAdminPeople({
       accessRoles: noAccessRoles,
+      assistantRights: noAssistantRights,
+      actionRights: noActionRights,
       authorizer: createAuthorizer(cerbosUrl()),
       metricOwners: createMetricOwners({
         pool,
@@ -537,6 +543,8 @@ it("serves access reads and changes through authenticated routes with CSRF and n
     accessManagement: service,
     adminPeople: createAdminPeople({
       accessRoles: noAccessRoles,
+      assistantRights: noAssistantRights,
+      actionRights: noActionRights,
       authorizer: createAuthorizer(cerbosUrl()),
       metricOwners: createMetricOwners({
         pool,
@@ -781,6 +789,50 @@ it("refuses database-invalid role and matcher values without a second validator"
     code: "invalid_body",
     field: "access_assignment_matcher_check",
   });
+});
+
+it("takes a number as an attribute, and leaves its bounds to the database", async () => {
+  expect(
+    await apply({
+      ...invite(),
+      attributes: { refund_limit: 1000.5, m: ["DK"] },
+    }),
+  ).toMatchObject({
+    assignment: { attributes: { refund_limit: 1000.5, m: ["DK"] } },
+  });
+  await expect(
+    apply({ ...invite(), attributes: { refund_limit: 2 ** 53 } }),
+  ).rejects.toMatchObject({
+    code: "invalid_body",
+    field: "access_assignment_attributes_check",
+  });
+});
+
+it("says when a name is a list for some and a number for others", async () => {
+  // Everyone of a domain, and one person who may be of it.
+  const domain = `${randomUUID()}.example.com`;
+  const first = await apply({
+    kind: "create",
+    domain,
+    provider: "dev",
+    roles: ["viewer"],
+    attributes: { seats: ["DK"] },
+  });
+  expect(first.warnings).toBeUndefined();
+  const clash = await apply({
+    ...invite(`ida@${domain}`),
+    attributes: { seats: 3 },
+  });
+  expect(clash.warnings).toEqual([
+    expect.stringMatching(
+      `^seats is a list in one assignment and a number in another \\(.*${first.assignment?.id ?? "missing"}`,
+    ),
+  ]);
+  const alone = await apply({ ...invite(), attributes: { desks: 3 } });
+  expect(alone.warnings).toBeUndefined();
+  // Nobody has two addresses, so these two never meet in one person.
+  const apart = await apply({ ...invite(), attributes: { desks: ["DK"] } });
+  expect(apart.warnings).toBeUndefined();
 });
 
 it("records refused service accounts with their true kind and no person actor", async () => {
@@ -1078,6 +1130,8 @@ function reviewApplication(authPool: pg.Pool = pool) {
     accessManagement: service,
     adminPeople: createAdminPeople({
       accessRoles: noAccessRoles,
+      assistantRights: noAssistantRights,
+      actionRights: noActionRights,
       authorizer: createAuthorizer(cerbosUrl()),
       metricOwners: createMetricOwners({
         pool,
@@ -1275,6 +1329,8 @@ it("uses the SQL matcher for non-ASCII admission and address-only previews", asy
   const application = reviewApplication();
   const people = createAdminPeople({
     accessRoles: noAccessRoles,
+    assistantRights: noAssistantRights,
+    actionRights: noActionRights,
     authorizer: createAuthorizer(cerbosUrl()),
     metricOwners: createMetricOwners({
       pool,

@@ -45,6 +45,7 @@ def definition_inputs(root: Path, folder: str) -> Iterator[Path]:
 PROJECT_FILES = (
     "stack.yml",
     "shell.yml",
+    "styles.css",
     "secrets.yml",
     "warehouse_drops.yml",
     "access/assignments.yml",
@@ -56,10 +57,14 @@ PROJECT_FILES = (
 PAGE_DIRECTORIES = (
     "goals",
     "pages",
+    "layouts",
     "blocks",
+    "shell",
     "actions",
     "records",
     "connections",
+    "apps",
+    "handlers",
     "alerts",
     "palettes",
     "brand",
@@ -70,9 +75,15 @@ PAGE_DIRECTORIES = (
 def project_file_findings(root: Path) -> list[dict[str, object]]:
     findings: list[dict[str, object]] = []
     refused: set[Path] = set()
-    directories = set(PAGE_DIRECTORIES)
+    # mb check runs in the core's repository too, whose apps/ is source code.
+    folders = [
+        folder
+        for folder in PAGE_DIRECTORIES
+        if folder not in ("apps", "handlers") or lexists(root / "stack.yml")
+    ]
+    directories = set(folders)
     names = list(PROJECT_FILES)
-    for relative in PAGE_DIRECTORIES:
+    for relative in folders:
         base = root / relative
         names.append(relative)
         if base.is_dir() and not base.is_symlink():

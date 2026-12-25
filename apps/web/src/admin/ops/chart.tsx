@@ -122,8 +122,8 @@ function DiskUse({ usage }: { usage: Usage }) {
         {use.observed === null
           ? "From the latest disk report."
           : `From the disk report of ${dateTime(use.observed)}.`}{" "}
-        Other is everything the report does not measure. Run{" "}
-        <code>mb ops disk</code> for a new report.
+        Other is everything the report does not measure. Whoever runs the server
+        can make a new report.
       </p>
     </>
   );
