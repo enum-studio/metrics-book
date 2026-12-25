@@ -160,7 +160,7 @@ processes ourselves and asked us to wait for the pool. It shipped in 0.28.0,
 with one worker for the anfra-node that anfra starts
 ([upgrade_0_28.md](anfra/upgrade_0_28.md#the-worker-pool-one-worker-as-anfra-sets-it)),
 so each process still compiles one query at a time and the replicas stay. Since
-0.29.0 anfra's default is half the machine's cores, so the project image sets
+0.29.0 anfra's default is half the container's cores, so the project image sets
 `ANFRA_NODE_ENV_ANFRA_WORKERS=1`
 ([upgrade_0_30.md](anfra/upgrade_0_30.md#one-worker-now-set-by-the-core)). More
 workers take a higher number there, and each keeps its own copy of the program. With more workers, these go:

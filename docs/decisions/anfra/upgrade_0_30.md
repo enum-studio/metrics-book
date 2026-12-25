@@ -6,7 +6,7 @@ One changes how anfra runs here, and the core puts it back:
 
 | Release | Change | What the core does |
 | --- | --- | --- |
-| 0.29.0 | anfra no longer starts anfra-node with one worker. anfra-node's own default counts: half the machine's cores | Sets `ANFRA_NODE_ENV_ANFRA_WORKERS=1` wherever it starts anfra |
+| 0.29.0 | anfra no longer starts anfra-node with one worker. anfra-node's own default counts: half the container's cores | Sets `ANFRA_NODE_ENV_ANFRA_WORKERS=1` wherever it starts anfra |
 | 0.29.0 | anfra can record traces, and `core.status` says where they go | Nothing: it is off, and the parser drops the new key |
 | 0.29.0 | `core.search` is refused under `--restrict-to` | Nothing: the core never passes that flag |
 | 0.30.0 | How long an idle data source stays open is a setting | Nothing yet (see below) |
@@ -51,15 +51,24 @@ What `api/openapi.yaml` changes:
 
 anfra compiles in anfra-node, which runs its requests in worker processes. 0.28.0
 started it with one. Since 0.29.0 anfra leaves the number out, and anfra-node allows
-half of the machine's cores. The pool starts with one worker and adds more while
-requests wait. Each keeps its own copy of the project's compiled program.
+half of the cores its container may use. The pool starts with one worker and adds more
+while requests wait. Each keeps its own copy of the project's compiled program.
 
-`mb sizing` already runs one anfra per core of its share, at most 8, and gives each an
-even part of the memory on the measure of one compiler. On a 16-core machine the new
-default would allow 8 workers in each of 8 processes, all inside the same memory
-limits. A process that passes its limit is killed. So the project image sets one
-worker, as before, and `mb check`, the template's script and the tests start anfra the
-same way. A test reads the running image's pool and refuses any other number.
+`mb sizing` already runs one anfra per core of its share, at most 8, and splits the
+memory between them on the measure of one compiler. In share mode every process may use
+all of anfra's cores, so each would start several workers inside that memory. Measured on
+one anfra 0.30.0 with 8 cores and a limit of 2 GiB, two rounds each, the template's
+1,911 queries sent eight at once:
+
+| | One worker | anfra's default, 4 workers |
+| --- | --- | --- |
+| Container's peak memory | 983 and 656 MiB | 1,340 and 1,348 MiB |
+| Compiling all of them | 39 and 38 s | 15 and 15 s |
+
+The smallest process `mb sizing` makes has 1,536 MiB, DuckDB's share included, and a
+process that passes its limit is killed. So the project image sets one worker, as before,
+and `mb check`, the template's script and the tests start anfra the same way. A test reads
+the running image's pool and refuses any other number.
 
 More workers in fewer processes stays
 [its own change](../anfra.md#what-goes-when-the-worker-pool-ships), measured first.
@@ -117,3 +126,45 @@ once the allowlist test names the two new operations.
 `go.mod` still names `golang.org/x/net` v0.59.0 and Go 1.27.3, and anfra-canal is the
 same file, so holistics/anfra#209 is still open and not solved
 ([anfra.md](../anfra.md#the-pin-waits-on-an-upstream-golangorgxnet-fix-9-december-2026)).
+
+## Speed and memory
+
+0.30.0 compiles the same SQL at the same speed. Compared on a shared Linux test host, the
+two versions in turn, three rounds each, one anfra with one worker and a limit of 2 GiB.
+Each round compiled 1,911 queries of the template one at a time, then 400 of them with
+eight at once:
+
+| | 0.28.0, rounds 1, 2 and 3 | 0.30.0, rounds 1, 2 and 3 |
+| --- | --- | --- |
+| One compile, median | 27, 26 and 24 ms | 26, 26 and 24 ms |
+| One compile, 95th percentile | 56, 57 and 51 ms | 58, 52 and 50 ms |
+| Container's peak memory | 619, 613 and 915 MiB | 943, 840 and 643 MiB |
+
+- **The SQL is the same.** Both compiled 1,770 queries to identical SQL and refused the
+  same 141.
+- **Memory swings by some 300 MiB between rounds of the same version**, so three rounds
+  show no difference between the two, and could hide one smaller than that.
+
+## Checks
+
+Run on 25 December 2026 on the Linux test hosts, shared with other runs. Durations are not
+measurements.
+
+| Check | Result | Duration |
+| --- | --- | --- |
+| API and web `tsc` against SDK 0.30.0 | passed | under a minute |
+| `MB_PROBE_NO_MEASUREMENTS=1 uv run python stack/probe/run_probe.py` | 19 of 19 observations. Only times, process names, the version and the new `observability` key change | 62 s |
+| `MB_RECORD_ANFRA=1` cassette re-record (metric values, template semantics, anfra check) | 362 passed. The 436 answers a test reads are 0.28.0's but for times, row order and temporary names. 660 that none reads are left out of the file | 1,168 s |
+| e2e `anfra_upgrade_duckdb`, full mode: 0.28.0 against 0.30.0 | 2 passed: the same answers, equal to the pinned digest | 826 s |
+| e2e `anfra_upgrade_grouped_duckdb`, full mode | 2 passed: the same answers, equal to the pinned digest | 823 s |
+| e2e `main_duckdb` | 36 passed | 1,293 s |
+| `project_images_security_test.py`: the running image has one worker and sends no trace | 28 passed | 492 s |
+| Compose, anfra render and image pin security tests | 284 passed | 49 s |
+| anfra serving and served tables security tests | 126 passed | 963 s |
+| Eval image and grader security tests | 97 of 109 passed, none failed. 11 cases of `test_models_cannot_hide_from_sqlfluff` and `test_grading_restores_seed_attributes`, which start no anfra, were cut off by the time limit | about 45 min |
+| Semantic rules against the image, among them the shared lists of holistics/anfra#267, and lineage | 17 passed | 245 s |
+| API: `src/semantic` and 6 engine, masking and health files | 2,070 passed. `plan-parser-memory_security_test.ts` failed once on a loaded host. It reads the api's own memory and starts no anfra | 423 s |
+| API: 49 more files that ask anfra: queries, pages, exports, alerts, rows, masking, MCP | 48 files, 2,031 tests passed. `connection-recovery.test.ts` fails on `main` too: it counts 14 database pools, and the api has had 15 since #1219 | 887 s |
+| Web: `src/reports` | 124 passed. "retries a real query limit once" fails on `main` too | 626 s |
+| CLI: anfra check, secrets, shipped files, sizing, help, agent files | 1,575 passed. Two of the 4 failures were this change's and are fixed. The other two fail on `main` too | 506 s |
+| 11,411 warning decisions compiled again | not run yet | |
