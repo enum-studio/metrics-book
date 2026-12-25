@@ -46,12 +46,24 @@ LIGHT_PYTEST = (
     "::test_every_compose_interpolation_is_reserved_for_projects"
     " apps/cli/tests/secrets/test_core_secrets.py"
     "::test_every_variable_a_core_container_reads_is_declared_or_not_a_secret"
+    # A pull request that left copied files stale, a test folder in no shard and
+    # an agent guide too long merged red: only a run of the whole suite saw them.
+    # The deselected test asks Vitest, and this job installs no Node packages.
+    " --deselect apps/cli/tests/checks/test_suite_shards.py"
+    "::test_vitest_lists_every_file_in_exactly_one_shard"
+    " apps/cli/tests/checks/test_suite_shards.py"
+    " apps/cli/tests/init/test_assets.py"
+    "::test_every_asset_equals_its_source_in_the_core"
+    " apps/cli/tests/init/test_assets.py"
+    "::test_examples_ecommerce_holds_what_this_mb_writes"
+    " apps/cli/tests/init/test_init_project.py"
+    "::test_the_block_stays_short_and_points_to_each_topic_file_once"
 )
 
 
 def test_the_light_gate_leaves_the_heavy_checks_to_the_release():
     runs = " ".join(step.get("run", "") for step in steps(CI))
-    # The one pytest the light gate runs: ten file checks that take seconds.
+    # The one pytest the light gate runs: fourteen file checks that take seconds.
     assert runs.count("pytest") == 1
     assert LIGHT_PYTEST in runs
     for heavy in ("mypy", "pnpm lint", "test:unit", "astro sync"):
