@@ -35,11 +35,34 @@ ALIASES = {
     "BOOLEAN": "BOOL",
     "DECIMAL": "NUMERIC",
 }
+# What dbt writes for these DuckDB types where the project builds in BigQuery.
+BUILD_TYPES = {
+    "bigint": "int64",
+    "decimal(38, 9)": "numeric",
+    "boolean": "bool",
+    "timestamp": "datetime",
+    "timestamp with time zone": "timestamp",
+}
 NAME = re.compile(r"([A-Z][A-Z0-9]*)(?: ?\( ?(\d{1,18})(?: ?, ?(\d{1,2}))? ?\))?")
 ARRAY = re.compile(r"ARRAY ?< ?(.+?) ?>")
 # NUMERIC(P, S): S is at most 9, and at most 29 digits stand before the point.
 NUMERIC_SCALE = 9
 NUMERIC_WHOLE_DIGITS = 29
+
+
+def on_either(in_cloud: str, other: str) -> str:
+    """dbt's words for one of two, by where the project builds."""
+    return f"{{{{ {in_cloud} if target.type == 'bigquery' else {other} }}}}"
+
+
+def reserved_words(warehouse_type: object) -> frozenset[str]:
+    """The words this warehouse keeps for itself besides DuckDB's own."""
+    if not copied_types(warehouse_type):
+        return frozenset()
+    # Imported here: only a command that writes models asks.
+    from sqlglot.dialects.bigquery import BigQuery
+
+    return frozenset(BigQuery.Generator.RESERVED_KEYWORDS)
 
 
 def lake_type(declared: str) -> str | None:

@@ -18,7 +18,6 @@ from typing import Any
 import yaml
 from sqlfmt.api import format_string
 from sqlfmt.mode import Mode
-from sqlglot.dialects.bigquery import BigQuery
 
 from metrics_book.brand.assets import safe_write
 from metrics_book.conventions.load import load_conventions
@@ -29,6 +28,7 @@ from metrics_book.output.dry_run import atomic_applied, compare
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.project import STACK_FILE, ProjectError, parse_stack
 from metrics_book.project.app_files import FOLDER, AppFile, app_file_problems
+from metrics_book.project.cloud_types import BUILD_TYPES, on_either, reserved_words
 from metrics_book.project.domains import load_domains, model_path, nearest_domain
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.semantic_rules.rules import label_words
@@ -43,14 +43,6 @@ RAW = {
     "timestamp": "timestamp with time zone",
 }
 MODEL = {**RAW, "timestamp": "timestamp"}
-# BigQuery's own words for them, where it has others.
-BIGQUERY = {
-    "bigint": "int64",
-    "decimal(38, 9)": "numeric",
-    "boolean": "bool",
-    "timestamp": "datetime",
-    "timestamp with time zone": "timestamp",
-}
 SEMANTIC = {
     "text": "text",
     "integer": "number",
@@ -83,8 +75,6 @@ RESERVED = frozenset(
     when where window with
     """.split()  # noqa: SIM905
 )
-# What BigQuery keeps besides those. A project on DuckDB may use them.
-RESERVED_IN_BIGQUERY = frozenset(BigQuery.Generator.RESERVED_KEYWORDS)
 FRESHNESS = """\
     # Fresh is what dlt's own record of its loads says. The feeds job reads the app
     # each hour, and one it cannot read keeps the last good table: a day is slack.
@@ -281,16 +271,11 @@ def aml(text: str) -> str:
     return "'''" + re.sub(r"([\\$])", r"\\\1", text) + "'''"
 
 
-def on_either(bigquery: str, other: str) -> str:
-    """dbt's words for one of two, by where the project builds."""
-    return f"{{{{ {bigquery} if target.type == 'bigquery' else {other} }}}}"
-
-
 def _column_lines(column: Column, data_type: str, name: str) -> Iterator[str]:
     yield f"      - name: {name}"
-    in_bigquery = BIGQUERY.get(data_type)
-    if in_bigquery is not None:
-        data_type = f'"{on_either(repr(in_bigquery), repr(data_type))}"'
+    in_cloud = BUILD_TYPES.get(data_type)
+    if in_cloud is not None:
+        data_type = f'"{on_either(repr(in_cloud), repr(data_type))}"'
     yield f"        data_type: {data_type}"
     yield f"        description: {scalar(column.description)}"
     if column.tags:
@@ -654,9 +639,8 @@ def feed_files(
     in_domain = _checked_domain(root, domain)
     loaded = load_conventions(root)
     style = loaded.conventions if loaded else DEFAULTS
-    words = RESERVED
-    if _warehouse(root) == "bigquery":
-        words |= RESERVED_IN_BIGQUERY
+    # A project on DuckDB may use the words that only a cloud warehouse keeps.
+    words = RESERVED | reserved_words(_warehouse(root))
     feeds = [_models(app, name, style, words) for name in chosen]
     first = feeds[0]
     models = model_path(root)
