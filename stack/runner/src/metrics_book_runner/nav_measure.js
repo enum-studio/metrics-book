@@ -115,28 +115,50 @@
         !scope.contains(element)
       )
         return { inside: false };
-      // Where it stands with nothing scrolled.
-      let x = window.scrollX;
-      let y = window.scrollY;
+      const all = [...scope.querySelectorAll("*")];
+      // Where each stands with nothing scrolled.
+      const placed = (each) => {
+        let x = window.scrollX;
+        let y = window.scrollY;
+        for (
+          let node = each.parentElement;
+          node && node !== document.scrollingElement;
+          node = node.parentElement
+        ) {
+          x += node.scrollLeft;
+          y += node.scrollTop;
+        }
+        const box = each.getBoundingClientRect();
+        return {
+          at: all.indexOf(each),
+          left: box.left + x,
+          top: box.top + y,
+          right: box.right + x,
+          bottom: box.bottom + y,
+        };
+      };
+      // The lists it scrolls in, the outer one first: what is beside a list is read
+      // against the list, not against how far down in it an entry is.
+      const lists = [];
       for (
         let node = element.parentElement;
-        node && node !== document.scrollingElement;
+        node && node !== scope && scope.contains(node);
         node = node.parentElement
       ) {
-        x += node.scrollLeft;
-        y += node.scrollTop;
+        const { overflowX, overflowY } = getComputedStyle(node);
+        if (
+          (node.scrollHeight > node.clientHeight && overflowY !== "visible") ||
+          (node.scrollWidth > node.clientWidth && overflowX !== "visible")
+        )
+          lists.unshift(placed(node));
       }
-      const box = element.getBoundingClientRect();
       return {
         inside: true,
-        at: [...scope.querySelectorAll("*")].indexOf(element),
         stands: wanted.flatMap((each, index) =>
           find(each).includes(element) ? [index] : [],
         ),
-        left: box.left + x,
-        top: box.top + y,
-        right: box.right + x,
-        bottom: box.bottom + y,
+        lists,
+        ...placed(element),
       };
     }
     case "focus": {

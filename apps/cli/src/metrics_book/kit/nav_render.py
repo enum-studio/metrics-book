@@ -527,6 +527,9 @@ def _reachable(
     return found
 
 
+_Box = tuple[float, float, float, float]
+
+
 def out_of_order(
     stops: Sequence[Mapping[str, object]],
 ) -> tuple[Mapping[str, object], Mapping[str, object]] | None:
@@ -534,7 +537,7 @@ def out_of_order(
     one line, or up in one column. Up and to the side is the next column. Places
     are the document's, so scrolling moves none."""
     for before, after in pairwise(stops):
-        a, b = _box(before), _box(after)
+        a, b = _side_by_side(before, after)
         if a is None or b is None:
             continue
         same_line = min(a[3], b[3]) - max(a[1], b[1]) > SLACK_PX
@@ -546,7 +549,22 @@ def out_of_order(
     return None
 
 
-def _box(stop: Mapping[str, object]) -> tuple[float, float, float, float] | None:
+def _side_by_side(
+    before: Mapping[str, object], after: Mapping[str, object]
+) -> tuple[_Box | None, _Box | None]:
+    """The places of two stops in the same list. Where only one of them is in a
+    list that scrolls, that list stands for it."""
+    for a, b in zip(
+        [*_maps(before.get("lists")), before],
+        [*_maps(after.get("lists")), after],
+        strict=False,
+    ):
+        if a.get("at") != b.get("at"):
+            return _box(a), _box(b)
+    return _box(before), _box(after)
+
+
+def _box(stop: Mapping[str, object]) -> _Box | None:
     values = [stop.get(key) for key in ("left", "top", "right", "bottom")]
     if not all(
         isinstance(each, int | float) and not isinstance(each, bool) for each in values

@@ -131,6 +131,22 @@ def test_a_drawing_that_does_it_all_has_no_finding(browser: Browser) -> None:
     assert nav["unfinished"] == 0
 
 
+def test_a_foot_under_a_list_that_scrolls_is_no_step_back(browser: Browser) -> None:
+    search, home, orders = DRAWN.strip().splitlines()
+    drawing = (
+        f"{search}<div style='height:200px;overflow:auto'>{home}"
+        f"<div style='height:600px'></div>{orders}</div>"
+        f"<button style='{LINK}'>Theme</button>"
+    )
+    facts, codes = shot_of(browser, drawing)
+    assert codes == []
+    last, foot = facts["nav"]["stops"][-2:]
+    assert (last["stands"], foot["stands"]) == ([2], [])
+    # Further down in its list than the foot stands on the screen.
+    assert last["top"] > foot["bottom"]
+    assert [each["bottom"] <= foot["top"] for each in last["lists"]] == [True]
+
+
 @pytest.mark.parametrize(
     ("before", "after", "code"),
     [

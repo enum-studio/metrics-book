@@ -70,6 +70,7 @@ def item(name: str, **more: object) -> dict[str, object]:
 
 def stop(index: int, left: float, top: float) -> dict[str, object]:
     return {
+        "at": index,
         "stands": [index],
         "left": left,
         "top": top,
@@ -161,6 +162,31 @@ def test_tab_going_back_is_against_the_reading_order(
     stops = [stop(index, *place) for index, place in enumerate(places)]
     codes_found = [each.code for each in found({**good(), "stops": stops})]
     assert codes_found == (["nav.every_entry_reachable"] if against else [])
+
+
+@pytest.mark.parametrize(
+    ("list_top", "foot", "against"),
+    [
+        # The last entry is far down in a list that ends above the foot.
+        (0, 760, False),
+        # A bar above the list that Tab comes to after it.
+        (60, 0, True),
+    ],
+)
+def test_what_is_beside_a_list_that_scrolls_is_read_against_the_list(
+    list_top: float, foot: float, against: bool
+) -> None:
+    in_list = {"lists": [{**stop(9, 0, list_top), "bottom": 750}]}
+    stops = [{**stop(0, 0, 1400), **in_list}, stop(1, 0, foot)]
+    codes_found = [each.code for each in found({**good(), "stops": stops})]
+    assert codes_found == (["nav.every_entry_reachable"] if against else [])
+
+
+def test_within_a_list_that_scrolls_the_entries_are_read_against_each_other() -> None:
+    in_list = {"lists": [{**stop(9, 0, 0), "bottom": 750}]}
+    stops = [{**stop(0, 0, 1400), **in_list}, {**stop(1, 0, 900), **in_list}]
+    (finding,) = found({**good(), "stops": stops})
+    assert finding.code == "nav.every_entry_reachable"
 
 
 def test_an_entry_enter_does_not_open_is_named_and_an_untried_one_is_not() -> None:
