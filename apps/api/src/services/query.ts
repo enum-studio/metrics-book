@@ -1373,7 +1373,7 @@ export function fanOutOnPath(
 /**
  * The models a filter on `source` reaches through `relationships`: from the
  * one side to the many side always, and back across a two-way relationship and
- * across any one-to-one, whose written direction anfra 0.28.0 does not heed.
+ * across any one-to-one, whose written direction anfra 0.30.0 does not heed.
  */
 export function reachableModels(
   relationships: RelationshipAnswer[],
@@ -2727,7 +2727,7 @@ export function filterCheck(
         : reaches(metric, field),
     /**
      * Whether anfra may hand one of `metrics` the days a filter chose for
-     * another. anfra 0.28.0 works a filter's days out once per query, so where
+     * another. anfra 0.30.0 works a filter's days out once per query, so where
      * a range join is among the joins, metrics read under different ones can
      * share them, and a filter changes a metric it has no path to.
      */

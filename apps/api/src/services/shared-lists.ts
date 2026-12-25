@@ -3,7 +3,7 @@ import type { UncataloguedJoinState } from "./catalog-shapes.js";
 import type { JoinState } from "./dataset-joins.js";
 
 // Two measures of one explore may count the same thing, such as days or shops,
-// and reach it by different joins. anfra 0.28.0 works out once which of them a
+// and reach it by different joins. anfra 0.30.0 works out once which of them a
 // filter or a breakdown leaves, by the first measure's joins, and uses that for
 // both, so the second answers a wrong number without a warning. It does so
 // only where the filter goes back across a fact to get there: a filter that

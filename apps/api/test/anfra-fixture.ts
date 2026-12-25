@@ -751,6 +751,8 @@ async function launch(options: {
       "--env",
       "ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust",
       "--env",
+      "ANFRA_NODE_ENV_ANFRA_WORKERS=1",
+      "--env",
       "ANFRA_NODE_ENV_TMPDIR=/home/anfra/.anfra",
       anfraImage(),
       "serve",

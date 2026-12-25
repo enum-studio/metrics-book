@@ -101,6 +101,9 @@ ENV ANFRA_HIDE_ERROR_CAUSES=0 ANFRA_QUERY_CACHE_ENABLED=0
 COPY --from=sidecars --chown=1000:1000 --chmod=u=rX,go= /tmp/anfra-rust/ /opt/anfra-rust/
 RUN chmod 0500 /opt/anfra-rust
 ENV ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust ANFRA_NODE_ENV_TMPDIR=/opt/anfra-rust
+# One compiler per process, as mb sizing counts them. anfra's own default, half
+# the machine's cores, would start more in every replica (docs/decisions/anfra.md).
+ENV ANFRA_NODE_ENV_ANFRA_WORKERS=1
 CMD ["serve", "--no-apps", "--no-mcp", "--addr", "0.0.0.0:7878"]
 
 # /repo/.anfra is root-owned and 0555 from the project stage, so UID 1000 can

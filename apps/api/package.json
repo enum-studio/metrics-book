@@ -31,7 +31,7 @@
     "@cerbos/core": "0.33.3",
     "@cerbos/http": "0.30.3",
     "@expo-google-fonts/inter": "0.4.3",
-    "@holistics/anfra-sdk": "0.28.0",
+    "@holistics/anfra-sdk": "0.30.0",
     "@hono/node-server": "2.1.13",
     "@hono/standard-validator": "0.4.3",
     "@metrics-book/charts": "workspace:*",

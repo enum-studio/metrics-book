@@ -46,7 +46,7 @@ const refusedAsAql = (expr: string) =>
  * The input as anfra is sent it: an `is` filter with one value on a text field
  * becomes the condition `field == 'value'`.
  *
- * Both keep the same rows. For a filter anfra 0.28 and 0.29 write LEFT JOIN all
+ * Both keep the same rows. For a filter anfra 0.28 to 0.30 write LEFT JOIN all
  * the way to the field, for the condition INNER JOIN, so the warehouse drops
  * the other rows before it joins and adds up instead of after. The first needs
  * about twice the memory (docs/decisions/anfra.md). Several values and every

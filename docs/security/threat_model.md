@@ -8041,7 +8041,7 @@ guard in Phase 7.
     misparses, for the writer and the lister alike. A step already had anfra's
     DuckDB parse its Parquet, in the same read-only container; the native file
     reader is other code in the same library. The worker's checks run on the
-    pinned DuckDB 1.5.6, the version anfra 0.28.0 runs too. The file is in
+    pinned DuckDB 1.5.6, the version anfra 0.30.0 runs too. The file is in
     DuckDB's 1.5 format, and a test refuses a format newer than the version
     anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the

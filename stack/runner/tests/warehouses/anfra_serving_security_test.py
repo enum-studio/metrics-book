@@ -17,7 +17,7 @@ import pytest
 import yaml
 from runner_support import REPOSITORY
 from test_rotation_support import full_test
-from testkit.anfra import RUST_ENGINE
+from testkit.anfra import ENGINE
 from testkit.postgres import TEST_WAIT_SECONDS, Database, container_name, docker
 
 SHORT_GRACE_SECONDS = 5
@@ -468,7 +468,7 @@ def test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers(
             "/tmp:size=64m",
             "--tmpfs",
             "/home/anfra/.anfra:size=512m,uid=1000,gid=1000,mode=0700,exec",
-            *RUST_ENGINE,
+            *ENGINE,
             "--env",
             "ANFRA_NODE_ENV_TMPDIR=/home/anfra/.anfra",
             "--publish",

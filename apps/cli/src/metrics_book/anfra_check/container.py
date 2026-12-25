@@ -149,9 +149,11 @@ def serving(image: str, repo: Path, volumes: Sequence[Path] = ()) -> Iterator[st
                 "--init",
                 "--env",
                 "ANFRA_QUERY_CACHE_ENABLED=0",
-                # The engine the stack serves with (stack/project/anfra.Dockerfile).
+                # As the stack serves (stack/project/anfra.Dockerfile).
                 "--env",
                 "ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust",
+                "--env",
+                "ANFRA_NODE_ENV_ANFRA_WORKERS=1",
                 "--name",
                 container,
                 *("--network", "none", "--tmpfs", SIDECARS),
@@ -192,7 +194,11 @@ def _serve_installed(binary: str, repo: Path) -> Iterator[str]:
             [binary, "serve", "--addr", address],
             cwd=repo,
             # The eval image holds no Rust library, so evals check with ts.
-            env={**os.environ, "ANFRA_QUERY_CACHE_ENABLED": "0"},
+            env={
+                **os.environ,
+                "ANFRA_QUERY_CACHE_ENABLED": "0",
+                "ANFRA_NODE_ENV_ANFRA_WORKERS": "1",
+            },
             stdin=subprocess.DEVNULL,
             stdout=logs,
             stderr=subprocess.STDOUT,

@@ -30,7 +30,7 @@ test("status reads server health separately from repository metadata", () => {
       state: "healthy",
       url: "http://[::]:7878",
       instance_id: "sample",
-      version: "0.28.0",
+      version: "0.30.0",
       sidecars: { node: { health: "ok" }, "canal-query": { health: "ok" } },
     },
   };
@@ -67,7 +67,7 @@ test("status reads each sidecar as an object and drops anfra-node's pool", () =>
     node: { health: "ok" },
     "canal-query": { health: "unavailable" },
   });
-  // anfra 0.26.0's strings are refused: the core pins 0.28.0.
+  // anfra 0.26.0's strings are refused: the core pins 0.30.0.
   expect(() =>
     parseStatusResult(
       server({ node: "ok", "canal-query": "ok" }),

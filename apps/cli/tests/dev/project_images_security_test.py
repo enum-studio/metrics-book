@@ -569,6 +569,11 @@ def test_anfra_compiles_with_rust_from_a_library_it_cannot_change_under_compose(
                     raise
                 time.sleep(0.5)
         assert "valid: true" in inside("anfra", "validate")
+        status = json.loads(inside("anfra", "status", "--json"))
+        # One worker, whatever the machine's cores, and no trace leaves anfra.
+        assert status["server"]["sidecars"]["node"]["pool"]["max_workers"] == 1
+        assert status["observability"]["state"] == "off"
+        assert "endpoint" not in status["observability"]
         folder = "/opt/anfra-rust"
         held = inside("find", folder, "-printf", "%y %U %m %p\n").splitlines()
         (top, library) = sorted(held)

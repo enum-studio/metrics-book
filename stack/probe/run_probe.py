@@ -352,6 +352,7 @@ def start_anfra(probe: Probe, name: str, image: str, marts_mode: str) -> str:
         "--env", "ANFRA_LOG_STDERR=1",
         "--env", "ANFRA_QUERY_CACHE_ENABLED=0",
         "--env", "ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust",
+        "--env", "ANFRA_NODE_ENV_ANFRA_WORKERS=1",
         "--env", "ANFRA_NODE_ENV_TMPDIR=/home/anfra/.anfra",
         "--env", f"PGPASSWORD={probe.password}",
         "--env", f"PROBE_PG_PASSWORD={probe.password}",
