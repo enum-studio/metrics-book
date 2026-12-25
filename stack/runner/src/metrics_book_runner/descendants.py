@@ -116,18 +116,21 @@ def pid_namespace_is_own(proc: Path = PROC) -> bool:
     return True
 
 
-Lane = Literal["build", "sync", "actions"]
+Lane = Literal["build", "sync", "actions", "feeds"]
 SYNC_UID = 1003
 # An action's handler: project code beside the sender, under a user of its own.
 HANDLER_UID = 1004
 # An action's sender. Not the sync child's user: cleanup kills by user, and a send and
 # a sync run at once.
 ACTION_UID = 1005
+# What fetches the pages of an app's feed, for the feeds worker (feed_fetch.py).
+FEED_UID = 1006
 # No user is in two lanes, so the cleanup of one never reaches another.
 LANE_UIDS = {
     "build": frozenset({1000, 1002}),
     "sync": frozenset({SYNC_UID}),
     "actions": frozenset({HANDLER_UID, ACTION_UID}),
+    "feeds": frozenset({FEED_UID}),
 }
 
 

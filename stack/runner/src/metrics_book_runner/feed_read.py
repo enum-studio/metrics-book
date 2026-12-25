@@ -18,10 +18,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from metrics_book.project.app_files import CONTRACTS, AppFile, load_app_files
-from metrics_book_runner.sync_sender import FeedReader
+from metrics_book_runner.feed_page import FeedPage
 
 DELETED: Final = "_deleted"
 MAX_PAGES: Final = 2_000
@@ -310,6 +310,10 @@ def shown_names(extra: set[str]) -> tuple[tuple[str, ...], int]:
     return tuple(named), len(extra) - len(named)
 
 
+class PageReader(Protocol):
+    def page(self, after: str | None, seconds: float) -> FeedPage: ...
+
+
 # Keeps an app that sends new column names in every row from filling the memory.
 MAX_EXTRA: Final = 1000
 
@@ -317,7 +321,7 @@ MAX_EXTRA: Final = 1000
 def fetch(
     feed: Feed,
     origin: str,
-    credential: str,
+    reader: PageReader,
     base: State | None,
     target: Path,
     budget: Budget,
@@ -327,7 +331,6 @@ def fetch(
     """Every page of the feed, checked, in one file at `target`; the changes since
     `base`, or the whole table without it. Fails with nothing to load."""
     started = datetime.now(UTC)
-    reader = FeedReader(origin, feed.path, credential)
     after = None if base is None else base.after
     seen = set() if after is None else {after}
     extra: set[str] = set()

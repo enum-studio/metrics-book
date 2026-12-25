@@ -168,7 +168,7 @@ def test_non_linux_keeps_inherited_zero_hard_limit() -> None:
     assert result.returncode == 0, result.stderr.decode()
 
 
-@pytest.mark.parametrize("uid", [0, 1000, 1001, 1002, 1003, 1004, 1005])
+@pytest.mark.parametrize("uid", [0, 1000, 1001, 1002, 1003, 1004, 1005, 1006])
 def test_linux_refuses_zero_hard_core_limit_at_every_uid(uid: int) -> None:
     result = subprocess.run(
         [
@@ -588,7 +588,7 @@ assert not {'dlt', 'duckdb', 'dbt'} & sys.modules.keys()
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("uid", [0, 1000, 1001, 1002, 1004])
+@pytest.mark.parametrize("uid", [0, 1000, 1001, 1002, 1004, 1006])
 def test_no_other_user_counts_as_a_protected_sender(
     monkeypatch: pytest.MonkeyPatch, uid: int
 ) -> None:
@@ -598,6 +598,17 @@ def test_no_other_user_counts_as_a_protected_sender(
     for asked in (uid, protection.SYNC_UID, protection.ACTION_UID):
         with pytest.raises(ValueError, match="sync_identity"):
             protection.protect_sync_process(asked)
+
+
+@pytest.mark.parametrize("uid", [0, 1000, 1001, 1002, 1003, 1004, 1005])
+def test_no_other_user_fetches_a_feed(
+    monkeypatch: pytest.MonkeyPatch, uid: int
+) -> None:
+    monkeypatch.setattr(protection.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(protection.os, "getuid", lambda: uid)
+    monkeypatch.setattr(protection.os, "getgid", lambda: uid)
+    with pytest.raises(ValueError, match="sync_identity"):
+        protection.protect_feed_child()
 
 
 @pytest.mark.parametrize("uid,asked", [(1003, 1005), (1005, 1003)])

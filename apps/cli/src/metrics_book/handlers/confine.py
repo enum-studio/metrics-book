@@ -79,8 +79,11 @@ class _Program(ctypes.Structure):
     ]
 
 
-def filter_program(machine: str) -> list[tuple[int, int, int, int]]:
-    """The filter as (code, jump if true, jump if false, value)."""
+# One instruction of a filter: its code, the jump if true and if false, and a value.
+Program = list[tuple[int, int, int, int]]
+
+
+def filter_program(machine: str) -> Program:
     if machine not in _MACHINES:
         raise ConfinementError(f"no filter for {machine}")
     architecture, column = _MACHINES[machine]
@@ -126,8 +129,8 @@ def confine() -> None:
     sys.addaudithook(_refuse_event)
 
 
-def _filter_calls(machine: str) -> None:
-    program = filter_program(machine)
+def install_filter(program: Program) -> ctypes.CDLL:
+    """The filter on this process for good; the C library, to ask whether it holds."""
     libc = ctypes.CDLL(None, use_errno=True)
     libc.prctl.argtypes = [ctypes.c_int, *[ctypes.c_ulong] * 4]
     instructions = (_Instruction * len(program))(
@@ -140,6 +143,11 @@ def _filter_calls(machine: str) -> None:
         or libc.prctl(_SET_SECCOMP, _FILTER_MODE, ctypes.addressof(filters), 0, 0)
     ):
         raise ConfinementError("the filter was refused")
+    return libc
+
+
+def _filter_calls(machine: str) -> None:
+    libc = install_filter(filter_program(machine))
     # Asked, not assumed: a socket and a file, each of which worked a moment ago.
     attempts: tuple[tuple[str, tuple[object, ...]], ...] = (
         ("socket", (1, 1, 0)),

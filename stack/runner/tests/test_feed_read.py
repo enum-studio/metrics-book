@@ -10,6 +10,7 @@ import pytest
 from feed_support import COLUMNS, order, page
 
 from metrics_book_runner import feed_read
+from metrics_book_runner.feed_page import FeedPage
 from metrics_book_runner.feed_read import (
     RULES,
     Budget,
@@ -23,7 +24,6 @@ from metrics_book_runner.feed_read import (
     parse_page,
     shown_names,
 )
-from metrics_book_runner.sync_sender import FeedPage
 
 FEED = Feed("purchasing", "orders", "/feeds/orders", "id", "weekly", COLUMNS)
 ORIGIN = "https://purchasing.example.com"
@@ -34,7 +34,7 @@ Read = Callable[..., Fetched]
 
 
 @pytest.fixture
-def read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Read:
+def read(tmp_path: Path) -> Read:
     """fetch() against answers in the order they are given."""
 
     def run(
@@ -47,17 +47,13 @@ def read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Read:
         asked: list[str | None] = []
 
         class Reader:
-            def __init__(self, origin: str, path: str, credential: str) -> None:
-                assert (origin, path, credential) == (ORIGIN, feed.path, "credential")
-
             def page(self, after: str | None, seconds: float) -> FeedPage:
                 asked.append(after)
                 return FeedPage("ok", 200, left.pop(0)[2])
 
-        monkeypatch.setattr(feed_read, "FeedReader", Reader)
         target = tmp_path / "rows.sqlite"
         target.unlink(missing_ok=True)
-        found = fetch(feed, ORIGIN, "credential", base, target, budget or Budget())
+        found = fetch(feed, ORIGIN, Reader(), base, target, budget or Budget())
         assert asked[0] == (None if base is None else base.after)
         assert left == []
         return found

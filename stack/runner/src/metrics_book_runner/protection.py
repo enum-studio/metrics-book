@@ -20,7 +20,12 @@ from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
 from metrics_book.output.codes import MAX_CREDENTIAL_BYTES
-from metrics_book_runner.descendants import ACTION_UID, SYNC_UID, process_status
+from metrics_book_runner.descendants import (
+    ACTION_UID,
+    FEED_UID,
+    SYNC_UID,
+    process_status,
+)
 
 if TYPE_CHECKING:
     from metrics_book_runner.sync_control import RunFact
@@ -236,12 +241,21 @@ def enable_subreaper() -> None:
 def protect_sync_process(uid: int = SYNC_UID) -> None:
     """Refuse sensitive work unless the sync identity is fully isolated. An action's
     sender passes its own uid and is held to the same."""
-    if (
-        platform.system() != "Linux"
-        or uid not in (SYNC_UID, ACTION_UID)
-        or os.getuid() != uid
-        or os.getgid() != uid
-    ):
+    if uid not in (SYNC_UID, ACTION_UID):
+        raise ValueError("sync_identity")
+    _protect_isolated(uid)
+    os.umask(0o077)
+    os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"
+
+
+def protect_feed_child() -> None:
+    """The same refusal for the process that fetches an app's feed. It is no sender:
+    nothing that asks for one takes it."""
+    _protect_isolated(FEED_UID)
+
+
+def _protect_isolated(uid: int) -> None:
+    if platform.system() != "Linux" or os.getuid() != uid or os.getgid() != uid:
         raise ValueError("sync_identity")
     protect_process()
     status = process_status()
@@ -255,8 +269,6 @@ def protect_sync_process(uid: int = SYNC_UID) -> None:
         or set(status[b"Gid"].split()) != {str(uid).encode()}
     ):
         raise ValueError("sync_privileges")
-    os.umask(0o077)
-    os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"
 
 
 def private_sync_state(uri: str) -> Path:

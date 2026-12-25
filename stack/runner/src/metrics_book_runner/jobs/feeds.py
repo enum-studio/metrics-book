@@ -38,6 +38,7 @@ from metrics_book_runner.disk_floor import (
     DEFAULT_BUILD_DISK_FLOOR_BYTES,
     refuse_if_below,
 )
+from metrics_book_runner.feed_fetch import reading
 from metrics_book_runner.feed_load import INPUT
 from metrics_book_runner.feed_read import (
     Budget,
@@ -262,17 +263,18 @@ def read_and_load(
             if not goes_on(feed, base, digest, started):
                 base = None
             try:
-                fetched.append(
-                    fetch(
+                with reading(origin, feed.path, credential) as reader:
+                    found = fetch(
                         feed,
                         origin,
-                        credential,
+                        reader,
                         base,
                         folder / f"{feed.name}.sqlite",
                         budget,
                         before_page=before_page,
                     )
-                )
+                # Only once the process that fetched it is gone.
+                fetched.append(found)
             except AppPaused:
                 raise
             except Exception as error:

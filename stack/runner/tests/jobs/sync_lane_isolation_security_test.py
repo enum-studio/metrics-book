@@ -186,10 +186,10 @@ descriptor = int(sys.argv[3])
 Path('/tmp/peer_' + str(os.getuid())).touch()
 until = __import__('time').monotonic() + 5
 while not all(Path('/tmp/peer_' + str(uid)).exists()
-              for uid in (1000, 1002, 1004, 1005)):
+              for uid in (1000, 1002, 1004, 1005, 1006)):
     assert __import__('time').monotonic() < until
     __import__('time').sleep(.01)
-assert os.getuid() in (1000, 1002, 1004, 1005) and os.getgroups() == []
+assert os.getuid() in (1000, 1002, 1004, 1005, 1006) and os.getgroups() == []
 from metrics_book_runner.descendants import process_status
 assert not any(int(v, 16) for k, v in process_status().items() if k.startswith(b'Cap'))
 results = []
@@ -231,7 +231,8 @@ for action in (lambda: list(root.iterdir()), lambda: (root/'forged').touch(),
 print('denied')
 """
 peers = [launch(command, probe, pid, package, descriptor)
-         for command in (child_command, render_command, as_uid(1004), as_uid(1005))]
+         for command in (child_command, render_command, as_uid(1004), as_uid(1005),
+                         as_uid(1006))]
 for peer in peers:
     out, err = peer.communicate(timeout=15)
     assert peer.returncode == 0, err.decode()
@@ -302,7 +303,7 @@ def refused(uid, pid):
                             capture_output=True, timeout=15, start_new_session=True)
     assert result.returncode == 0, (uid, result.stderr.decode())
     assert result.stdout.strip() == b'denied'
-for uid in (1000, 1002, 1003, 1004):
+for uid in (1000, 1002, 1003, 1004, 1006):
     refused(uid, child.pid)
 refused(1005, peer.pid)
 # The credential is in no argument, which every user can read.
@@ -315,9 +316,10 @@ for process in (child, peer):
 
 CLEANUP = r'''
 lane = sys.argv[1]
-others = [each for each in ('build', 'sync', 'actions') if each != lane]
+others = [each for each in ('build', 'sync', 'actions', 'feeds') if each != lane]
 commands = {'build': child_command, 'renderer': render_command,
-    'sync': start_sync, 'actions': start_action, 'handler': as_uid(1004)}
+    'sync': start_sync, 'actions': start_action, 'handler': as_uid(1004),
+    'feeds': as_uid(1006)}
 # Escaped grandchildren retain their stdout pipe until cleanup.
 body = """
 import os, sys, time
@@ -335,7 +337,7 @@ for other in others:
     peer.wait(timeout=3)
 targets = []
 for target in {'build': ('build', 'renderer'), 'sync': ('sync',),
-               'actions': ('actions', 'handler')}[lane]:
+               'actions': ('actions', 'handler'), 'feeds': ('feeds',)}[lane]:
     process = launch(commands[target], body)
     pid = int(process.stdout.readline())
     process.wait(timeout=3)
@@ -553,6 +555,7 @@ exec(sys.argv[2])
         "build",
         "sync",
         "actions",
+        "feeds",
         "unsafe",
         "failure_build",
         "failure_sync",
@@ -629,7 +632,7 @@ os.execv('/usr/bin/setpriv',
                 *(["--cap-add=SYS_PTRACE"] if vector == "isolation" else []),
                 *(
                     [f"--security-opt=seccomp={reach.only_broadcast_kills(tmp_path)}"]
-                    if vector in ("build", "sync", "actions")
+                    if vector in ("build", "sync", "actions", "feeds")
                     else []
                 ),
                 *(
@@ -669,9 +672,9 @@ os.execv('/usr/bin/setpriv',
         )
         raise
     assert result.returncode == 0, result.stdout + result.stderr
-    if vector in ("build", "sync", "actions"):
+    if vector in ("build", "sync", "actions", "feeds"):
         reaper = tmp_path / "lane_reaper.py"
-        uid = {"build": 1002, "sync": 1003, "actions": 1005}[vector]
+        uid = {"build": 1002, "sync": 1003, "actions": 1005, "feeds": 1006}[vector]
         source = (
             REPOSITORY / "stack/runner/src/metrics_book_runner/lane_reaper.py"
         ).read_text()

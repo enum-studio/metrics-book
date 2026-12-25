@@ -112,7 +112,8 @@ serving history and benchmark markers, preventing symlink reads as the worker.
 
 KILL lets the worker target descendants. Broad cleanup runs only in the core
 `lane_reaper` with no groups or capabilities, as uid 1000 and uid 1002 for build
-and existing previews, uid 1003 for sync, or uids 1005 and 1004 for actions. No
+and existing previews, uid 1003 for sync, uids 1005 and 1004 for actions, or uid
+1006 for the child that fetches a feed. No
 uid is in two lanes. UID 1001 never broadcasts.
 `LaneCleanup.quiescent` must be true before
 locks are released or `supervise` restarts only the failed lane. Unproved cleanup
@@ -1555,8 +1556,18 @@ refuses to start without the build lock, so the run machinery's guarantees are u
 A run waits up to an hour for the build lock and reads the same rows again next time if
 it never got it.
 
-The worker reads as uid 1001, in its own process. A child of uid 1000 would make the build
-lane read as busy for as long as an app hangs, and no build starts in a busy lane.
+A child fetches each feed's pages, as uid 1006, and holds that app's token alone. The worker
+is uid 1001, which can read the secrets provider's key, so it must not be what speaks TLS,
+HTTP and gzip with an app nobody here wrote. A child of uid 1000 would make the build lane
+read as busy for as long as an app hangs, and no build starts in a busy lane. Uid 1003 or
+1005 would let one lane's cleanup kill the other's work. The worker checks the form of every
+answer, then parses the JSON and checks the values itself: the rows, the budget, the pause
+and the locks stay in one place. One child a feed costs the start of an interpreter, and means
+no app's token is ever beside another's. It gives up starting processes before it hears of the
+app (`feed_confine.py`), so ending one process ends all of it, and a child that was taken over
+cannot fork faster than the cleanup counts. The handler's filter would not do: this child needs
+sockets, files and a thread for the name lookup. There is no way to fetch without the child, on a
+developer's machine either: a second path would be the one that is not tested in the image.
 
 Where a feed goes on from lands in dlt's state with the rows, in one load. Reading it back
 needs the warehouse, and on duckdb therefore the build lock, before the first request. So
@@ -1565,4 +1576,6 @@ two before it merges. It is not in `run_step`: an app's `after` is the app's own
 runs are read by people and agents. A lost or older note costs one read of the whole table.
 
 Stops being right when the build worker runs jobs side by side, or when an app's feeds need
-to load more often than the hour.
+to load more often than the hour. The split between child and worker stops being right when
+a feed's body needs a parser with a worse record than `json`: then the parsing moves into
+the child too, and the worker takes checked rows.
