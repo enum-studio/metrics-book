@@ -6446,16 +6446,26 @@ still run on anfra's compiled SQL for every query it lets through or splits.
   `row_scoped_expression` already says that a rule applies.
 - **A total the breakdown does not split, 25 December 2026.** The same refusal
   comes when anfra's compiled SQL would leave such a total out of some rows
-  (`lost-totals.ts`). It is read last, after the row, masking and function proofs
-  passed on that SQL, so it answers nobody whom they refuse. It walks the parse
-  tree they read, under a budget of 500,000 steps. A page, a Markdown export and a
+  (`lost-totals.ts`). It is read last: after the row, masking and function proofs
+  passed on that SQL, and after masking decided what each measure and step may show.
+  So a reader whom one of them refuses gets that refusal, and does not learn which
+  measures share a list. Where anfra described no columns with the SQL, masking
+  decides on the answer's header, and this check follows it there, after the query
+  ran and before its first row. It walks the parse
+  tree they read, under a budget of 500,000 steps. The refusal also names the
+  queries by the places of the caller's own measures (`apart`), for the web app's
+  own blocks. A page, a Markdown export and a
   goal then ask the queries the refusal names (`apart-answer.ts`). Each is a query
   of the same reader through the query service: decided, masked, proved, run and
   audited by itself, and a page export's carries the export's own bounds. They
   count toward the 120 of a page, the cap of a goals read and the anonymous
-  export's work. Their rows are joined only where that is certain: no cut answer,
+  export's work. The refused query is compiled and does not run. A bridge in a page
+  export is never split: its grant is for the text of the whole query, and a part
+  would get the export's pinned days instead. Their rows are joined only where that is certain: no cut answer,
   no masked breakdown and no two rows that read the same, since two people can
-  read the same once masked. The joined answer has no stored result and no link.
+  read the same once masked. Under row rules nothing is split for this: the row
+  proof refuses SQL with a full join first. So does the masking proof where a masked
+  breakdown joins two lists. The joined answer has no stored result and no link.
   `totalsFromAnyRow` leaves the check out for a metric's own page, which reads
   each total from any row that has it. No route or tool sets it.
 - **A failed lookup.** A page whose lookup fails or takes over 5 s keeps the figures

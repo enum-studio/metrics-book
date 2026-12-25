@@ -131,7 +131,8 @@ The planner turns blocks into asks and merges asks that one explore answers:
   Only anfra's compiled SQL says that a total the breakdown does not split would
   be left out of some rows ("A total the breakdown does not split", same file).
   The query service then refuses the query, and the read asks the queries the
-  refusal names and joins their rows (`apart-answer.ts`), inside the same 120.
+  refusal names and joins their rows (`apart-answer.ts`), inside the same 120. The
+  refused query is compiled and does not run, so it does not count.
 
 A merge never crosses datasets, date fields or dimension filters, and never
 joins asks of different priority bands (D3) when that would make a top

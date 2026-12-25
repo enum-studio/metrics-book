@@ -2102,6 +2102,84 @@ describe("a total the breakdown does not split", () => {
     }
   }, 300_000);
 
+  it("fills a row the total alone does not have", async () => {
+    // Orders whose customer's consent nobody knows. The plan lists the values
+    // of the customer table, and they are not among them.
+    const fixture = queryFixture();
+    const queries = service(fixture.engine);
+    const plan = "plan_number_of_new_customers";
+    const returning = "number_of_returning_customers";
+    const run = (aql: string) =>
+      completedQuery(queries, {
+        dataset: "ecommerce_customers",
+        aql,
+        page_size: 1000,
+      });
+    const consent = "dim_customers_base__customers.has_marketing_consent";
+    const unknown = JSON.stringify([null]);
+    try {
+      const alone = valuesOf(await run(ask([plan], [consent])))[plan] ?? {};
+      const [total] = new Set(Object.values(alone));
+      expect(total).toBeDefined();
+      expect(alone).not.toHaveProperty([unknown]);
+      const measures = [
+        "repeat_purchase_rate_within_90_days",
+        "average_365_day_net_sales_per_new_customer_excl_vat",
+        plan,
+        returning,
+      ];
+      const asked: string[] = [];
+      const together = valuesOf(
+        await answerApart(ask(measures, [consent]), (aql) => {
+          asked.push(aql);
+          return run(aql);
+        }),
+      );
+      expect(asked.length).toBeGreaterThan(1);
+      expect(together[returning]).toHaveProperty([unknown]);
+      expect(together[plan]).toHaveProperty([unknown], total);
+      expect(new Set(Object.values(together[plan] ?? {}))).toEqual(
+        new Set([total]),
+      );
+    } finally {
+      fixture.close();
+    }
+  }, 300_000);
+
+  it.each(["person", "anonymous"] as const)(
+    "is asked apart for the %s reader as queries of that reader, each audited",
+    async (kind) => {
+      const fixture = queryFixture();
+      const principal: Principal = { ...person(["viewer"]), kind };
+      try {
+        const queries = service(fixture.engine);
+        const measures = [spend, efficiency, cost];
+        const answer = await answerApart(ask(measures), (aql) =>
+          queries.queryDataset(principal, {
+            dataset: "ecommerce_marketing",
+            aql,
+            page_size: 1000,
+          }),
+        );
+        expect(answer.result.records.filter((row) => row[1] === null)).toEqual(
+          [],
+        );
+        const { rows } = await migrator.query<{ kind: string; status: string }>(
+          "select principal_kind as kind, status from audit_event where principal_id = $1 and action = 'query' and status <> 'decided' order by at",
+          [principal.id],
+        );
+        expect(rows).toEqual(
+          ["measures_not_together", ...measures.map(() => "ok")].map(
+            (status) => ({ kind, status }),
+          ),
+        );
+      } finally {
+        fixture.close();
+      }
+    },
+    300_000,
+  );
+
   it("stands beside measures of one list, and beside other totals, in one query", async () => {
     const fixture = queryFixture();
     const queries = service(fixture.engine);

@@ -1473,12 +1473,20 @@ adds the later lists with a `FULL JOIN`. An order that only a later list holds n
 met the total. With two breakdowns, such as month and order, spend has a month. It
 then joins on the month alone, and the same orders lose it without a `CROSS JOIN`.
 
-**The rule reads the SQL anfra compiled** (`apps/api/src/services/lost-totals.ts`),
-before the query runs. The joins of the catalog cannot decide this one. They tell that
-spend has no order. They do not tell how many lists anfra makes or which comes first:
-that depends on the text of each filter and on the order of the measures. The SQL
-says both. The parse tree is the one the row, masking and function proofs already
-read, and a query without a `FULL JOIN` is not looked at.
+**The rule reads the SQL anfra compiled** (`apps/api/src/services/lost-totals.ts`).
+A query with a breakdown and two or more measures is compiled first, read, and only then
+run. No other query can hold the fault, so no other is compiled first for this.
+
+The joins of the catalog cannot decide this one. They tell that spend has no order. They do
+not tell how many lists anfra makes or which comes first: that depends on the text of each
+filter and on the order of the measures. The SQL says both. The parse tree is the one the
+row, masking and function proofs already read, and a query without a `FULL JOIN` is not
+looked at. SQL that has one and that the rule cannot read runs, and its answer carries
+`warnings_not_checked`.
+
+The rule comes after the row, masking and function proofs, and after masking has decided
+what each measure may show. A reader who may not see a metric gets that refusal, and does
+not learn which metrics share a list with it.
 
 A measure loses a total when a list joined after the total has rows of its own and
 splits by more. A `CROSS JOIN` before a `FULL JOIN` alone is not the rule, since it
@@ -1495,23 +1503,35 @@ row, and it fills in the rows the other queries bring. It adds none: an order wi
 any of the other numbers does not show up for its sake. One query can show such a row,
 with the total and nothing else. Two totals share that query.
 
+It fills them by the breakdowns that split it, which the SQL names, and not by the whole
+row. Spend by month and order fills by month. A total asked alone can lack a row the
+others have, such as orders whose customer is not in the customer table, or orders of
+another period. It holds for those rows too. Should a total differ between two rows that
+these breakdowns say are one, the rows are not joined and the refusal stands.
+
 The other measures go into as few queries as keep every value. The rule works out
 the order of the lists as anfra does: the first list with a breakdown, then the
 others as the measures name them. On 912 queries of the sample shop that order was
 the one in the SQL. Each query asked apart is compiled and checked again, so a wrong
 guess ends in a refusal and not in a wrong number.
 
+A query that sorts by a measure is asked apart without that sort, since only one of the
+queries has the measure. The joined rows are sorted instead.
+
 **Who asks again** (`apps/api/src/services/apart-answer.ts`). The refusal is the one
 above, `measures_not_together`, with a `rule` that names this cause. A direct query
 gets it with the queries to send instead. A page, its files and a goal send
-those queries themselves, one after another, and join the rows by their breakdowns.
+those queries themselves, one after another, and join the rows by their breakdowns. A
+block that sends its own query from the browser reads the same queries from the refusal
+(`apart`, `apps/web/src/pages/apart.ts`) and joins them with the same function.
 Each is a query like any other: decided, masked, proved, run, kept and audited by
 itself. An answer joined this way has no stored result, so a table's CSV is made in
 the browser.
 
 The refusal stands where the rows cannot be matched for sure: an answer that is
 cut, a breakdown masked for the reader, or two rows that read the same. It also stands
-for a table drawn by a script, which reads one stored result.
+for a table drawn by a script, which reads one stored result, and for a bridge in a page
+export, whose grant is for the text of the whole query.
 
 A metric's own page reads each total from any row that has it, so it asks as before.
 
@@ -1521,9 +1541,19 @@ answers wrong today. A reason with refunds and nothing returned would have no re
 rate by value, and the SQL cannot tell whether such a row will come. A question that
 splits costs one compile that does not run, and its queries instead of one.
 
+A question that is right pays for the compile before the run, once: the SQL is then run as
+it is, without a second compile. On the sample shop in DuckDB, on a shared test server, the
+median of a first read rose by about 20 ms, from 165 to 186 ms and from 137 to 156 ms (two
+questions, 116 reads each way). With six at a time, as on a page, it rose by 7 and 11 ms on
+416 and 448 ms. Nothing is added where the SQL is kept already, as for a page's default view
+("Pages compiled ahead"), nor in a project with tags or row rules, which proves every query
+first. The alternative was to read the SQL only once the warehouse had run it. A query that
+is refused would then cost a whole run on every read.
+
 **Not done: a measure that loses its own total.** A variance from plan is worked out
 from two lists and a total, and can lose the total even when it is asked alone. No
-split helps. It is answered as anfra answers it, as before.
+split helps. It is answered as anfra answers it, as before, and without a warning: a
+known fault, named in the changelog.
 
 **How it was checked.** 1,137 questions of the sample shop were asked whole, apart and
 joined, and every value was compared with the measure asked alone. No value was lost or

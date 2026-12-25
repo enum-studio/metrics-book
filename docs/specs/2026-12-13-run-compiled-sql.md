@@ -114,6 +114,10 @@ proved.
    no proof before the run today, only the function wall on the streamed
    SQL. Such a read runs the function wall before it sends SQL, or keeps
    `lang: "aql"`; the build picks the first if it costs under a millisecond.
+   Since 25 December 2026 a query with a breakdown and two or more measures is
+   compiled and proved before the run there too, so that one whose total would
+   be missing in some rows never runs (`docs/decisions/semantic.md`, "A total
+   the breakdown does not split").
 4. **Its columns travel with it and match the SQL** ("Columns for masking",
    below).
 5. **The AQL has no `limit:` directive** ("Paging", below).

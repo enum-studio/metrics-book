@@ -65,7 +65,7 @@ import {
 } from "./query.js";
 import { type AnswerFlights, answerFlights } from "./answer-flights.js";
 import { auditRequestOf, ServiceError } from "./service-error.js";
-import { answerApart, MeasuresApart } from "./apart-answer.js";
+import { answerApart } from "./apart-answer.js";
 import { readRunsInForce, RUNS_IN_FORCE } from "./lineage-flags.js";
 import { requestMasking } from "./query-masking.js";
 import { narrowMasking } from "./narrow-masking.js";
@@ -1207,60 +1207,57 @@ describe("a function that reads a column the plan does not name (P-C1)", () => {
 });
 
 describe("measures asked in queries of their own (apart-answer.ts)", () => {
-  // The plan has no order and no customer, so beside two lists of orders one
-  // query would leave its total out of some rows.
-  const ask = (by: string) =>
-    `explore { dimensions { k: ${orders}.${by} } measures { plan: plan_total_net_sales_excl_vat, net: total_net_sales_excl_vat, placed: number_of_orders } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }`;
-  /** The page's own way to ask, and what the audit holds of it afterwards. */
-  const read = async (principal: Principal, by: string) => {
+  // The plan has no customer, so beside two lists of orders one query would
+  // leave its total out of some rows.
+  const aql = `explore { dimensions { k: ${orders}.customer_id } measures { plan: plan_total_net_sales_excl_vat, net: total_net_sales_excl_vat, placed: number_of_orders } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }`;
+  /** Asked as a page asks, with what the audit then holds of it. */
+  const read = async (principal: Principal) => {
     const { queries, asked } = services();
-    const result = await answerApart(ask(by), (aql) =>
-      queries.queryDataset(principal, { dataset, aql, page_size: 1000 }),
-    ).catch((error: unknown) => error);
-    const { rows } = await migrator.query<{ kind: string; status: string }>(
-      "select principal_kind as kind, status from audit_event where principal_id = $1 and action = 'query' and status <> 'decided' order by at",
+    const result = await refusalOr(
+      answerApart(aql, (each) =>
+        queries.queryDataset(principal, {
+          dataset,
+          aql: each,
+          page_size: 1000,
+        }),
+      ),
+    );
+    const { rows } = await migrator.query<{ status: string; after: unknown }>(
+      "select status, after from audit_event where principal_id = $1 and action = 'query' and status <> 'decided' order by at",
       [principal.id],
     );
     return { result, audited: rows, runs: asked.rows };
   };
-  const rowsOf = (result: unknown) =>
-    (result as Awaited<ReturnType<typeof answerApart>>).result.records;
+  const refusalOr = <T>(promise: Promise<T>) =>
+    promise.catch((error: unknown) => error as ServiceError);
 
-  it.each([
-    ["a person who sees the breakdown", reader, "customer_id"],
-    ["a masked person, by a field no tag is on", viewer, "order_id"],
-    [
-      "the anonymous reader, by a field no tag is on",
-      () => caller(["viewer"], "anonymous"),
-      "order_id",
-    ],
-  ])("are joined for %s, each audited", async (_who, who, by) => {
-    const principal = who();
-    const { result, audited, runs } = await read(principal, by);
-    const kind = principal.kind;
-    // The query that is refused never runs, and each asked apart does once.
+  it("are decided, masked and audited each on its own", async () => {
+    const { result, audited, runs } = await read(reader());
+    const after = { unmasked: ["pii"], masked: [] };
+    // The query that is refused never runs, and each asked apart runs once.
     expect(audited).toEqual([
-      { kind, status: "measures_not_together" },
-      { kind, status: "ok" },
-      { kind, status: "ok" },
+      { status: "measures_not_together", after },
+      { status: "ok", after },
+      { status: "ok", after },
     ]);
     expect(runs).toBe(2);
-    const rows = rowsOf(result);
-    expect(rows.length).toBeGreaterThan(1);
-    // The plan's one total is in every row.
-    const [total] = new Set(rows.map((row) => row[1]));
-    expect(total).not.toBeNull();
-    expect(rows.every((row) => row[1] === total)).toBe(true);
+    if (result instanceof Error) throw result;
+    const totals = result.result.records.map((row) => row[1]);
+    expect(totals.length).toBeGreaterThan(1);
+    expect(totals[0]).not.toBeNull();
+    expect(new Set(totals).size).toBe(1);
   });
 
-  it("are not joined by a breakdown that is masked, since two people can read the same", async () => {
-    const { result, audited } = await read(viewer(), "customer_id");
-    expect(result).toBeInstanceOf(MeasuresApart);
+  it("are not asked at all by a breakdown that is masked: masking refuses the one query first", async () => {
+    const { result, audited, runs } = await read(viewer());
+    expect(result).toMatchObject({ status: 403, code: "masked_field_use" });
     expect(audited).toEqual([
-      { kind: "person", status: "measures_not_together" },
-      { kind: "person", status: "ok" },
-      { kind: "person", status: "ok" },
+      {
+        status: "masked_field_use",
+        after: { unmasked: [], masked: ["pii"] },
+      },
     ]);
+    expect(runs).toBe(0);
   });
 });
 

@@ -7,17 +7,29 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Changed**
+
+- Queries that ran before are now refused with `measures_not_together`: those that ask for such a
+  total beside two or more metrics the field does split. This is for direct queries, from an AI tool,
+  the CLI, a report or a Page's own script. The refusal lists the queries to send instead.
+- An answer says `warnings_not_checked` where the api cannot read whether a total is missing.
+
 **Fixed**
 
-- A metric that the chosen field cannot split, such as ad spend by order, now has its total in every
-  row again. Asked for together with two or more metrics that the field does split, the total was
-  empty in a few rows, and a metric worked out from it, such as a variance from plan, was wrong there.
-  This was the known fault of 0.5.38 and 0.5.39. A Page, a file and a goal now ask for such metrics in queries of
-  their own and join the rows. So does a table or a profit and loss statement with two metrics that
-  count the same thing by different joins, which was refused before. A direct query, from an AI tool,
-  the CLI or a Page's own script, is refused with `measures_not_together`, and the refusal lists the
-  queries to send instead. **What to do:** ask again any answer by a field that did not split one of
-  its metrics. A Page's kept answers correct themselves.
+- A metric that the chosen field cannot split, such as ad spend by order, no longer loses its total
+  beside other metrics. Asked for together with two or more metrics that the field does split, the
+  total was empty in a few rows, and a metric worked out from it, such as a variance from plan, was
+  wrong there. This was the known fault of 0.5.38 and 0.5.39. A Page, a file and a goal now ask for
+  such metrics in queries of their own and join the rows. So does a table or a profit and loss
+  statement with two metrics that count the same thing by different joins, which was refused before.
+  **What to do:** ask again any answer by a field that did not split one of its metrics. A Page's kept
+  answers correct themselves.
+
+**Known fault, not new in this version**
+
+- A metric worked out from a total and from two or more other lists of rows, such as a variance from
+  plan, can lose that total even when it is asked for alone. It is still answered as before, and no
+  warning says so. Asking for its parts in queries of their own gives the right numbers.
 
 ## 0.5.39 (2026-12-25)
 
