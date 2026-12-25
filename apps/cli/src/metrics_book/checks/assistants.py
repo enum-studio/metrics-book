@@ -57,6 +57,7 @@ KINDS: dict[str, frozenset[str]] = {
     "app": LOOK,
     "app_permission": LEVELS,
     "app_service": LEVELS,
+    "ask_in_search": ASK,
     "dataset": LOOK,
     "metric": ASK,
     "ops": LEVELS,
