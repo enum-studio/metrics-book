@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
+from types import FrameType
 from typing import Final
 
 from metrics_book_runner.descendants import (
@@ -176,12 +177,28 @@ def reading(origin: str, path: str, credential: str) -> Iterator[Reader]:
 
 @contextmanager
 def _signals_wait() -> Iterator[None]:
-    """A stop that arrives now is taken once the process is gone."""
-    held = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})
+    """A stop that arrives now is taken once the process is gone. The handlers wait, and
+    not this thread's mask: any other thread could take the signal."""
+    if threading.current_thread() is not threading.main_thread():
+        # Python hands a signal to the main thread alone.
+        yield
+        return
+    came: list[int] = []
+
+    def later(signum: int, _: FrameType | None) -> None:
+        came.append(signum)
+
+    before = {
+        each: signal.signal(each, later) or signal.SIG_DFL
+        for each in (signal.SIGTERM, signal.SIGINT)
+    }
     try:
         yield
     finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+        for each, handler in before.items():
+            signal.signal(each, handler)
+        for signum in came:
+            signal.raise_signal(signum)
 
 
 def _stop(process: ChildProcess | None) -> None:
