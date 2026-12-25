@@ -123,6 +123,8 @@
     --font-labels: var(--font-text);
     --label-case: none;
     --label-tracking: normal;
+    /* Words in a sentence, which a look's spread labels never spread. */
+    --text-tracking: normal;
     --heading-tracking: -0.01em;
     /* Keep intrinsic row heights, including wrapped cells and borderless last rows. */
     --density-row: auto;

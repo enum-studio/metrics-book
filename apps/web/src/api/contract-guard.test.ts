@@ -19,6 +19,8 @@ const CLIENT = join(SRC, "../../../packages/client/src");
 export const ALLOWED: Readonly<Record<string, string>> = {
   "boot.ts":
     "replays, byte for byte, a page read @metrics-book/client sent before, so it can start before the client's script arrives; the page then checks it is the read it asks for (pages/early-read.ts)",
+  "pages/blocks/table/live-ask.ts":
+    "asks a declared app itself, at the origin its file names, for what a page shows live from it; the api calls no app, and the app's answer is no part of the contract. It sends no cookie, follows no redirect and reads a bounded answer (docs/security/agents.md, rule 4)",
   "shell/brand.ts":
     "reads the project's brand files under /brand/, which are static files and no part of the contract",
 };
