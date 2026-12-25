@@ -45,7 +45,7 @@ Steps 10 and 17 are what people notice.
 8. `mb upgrade` adds to the project's `CODEOWNERS` an owner for each of `apps/`, `handlers/`, `actions/`, `connections/`, `layouts/`, `shell/` and `styles.css` that your project holds and nobody owns. A folder you do not have, or one with only `.gitkeep`, gets nothing. The owner is the one of your `/access/` rule, or else of the rule for that `CODEOWNERS` file itself, such as `/.github/CODEOWNERS`. With neither, nothing is written, and `mb check` reports a missing owner of `apps/`, `handlers/` or `shell/`. The new lines go above your rules, so each rule of yours still wins. A path with a line of its own is left alone. Review and merge what it adds. In a project with syncs, a changed `CODEOWNERS` pauses exports until a person records a new activation, and the check `mb upgrade` runs asks you to commit the file for review. The file is the one GitHub reads, the first of `.github/CODEOWNERS`, `CODEOWNERS` and `docs/CODEOWNERS`. Only a project with none of them gets a new `.github/CODEOWNERS`. `mb check` still asks `.github/CODEOWNERS` to own `/secrets/`, `/secrets.yml` and itself, so a project that keeps the file in its root or in `docs/` moves it to `.github/` rather than starting a second one. If you have more than one of them, perhaps from an earlier upgrade, GitHub reads only the first and asks no owner named in the others. `mb upgrade` and `mb check` (`codeowners.shadowed`) name them. A person moves the lines that still count into the first, above its own lines since the last match wins, and removes the rest.
 9. A path under `allow` in `connections/<name>.yml` may no longer have a `.` between slashes, as in `/v1/./tasks`. `mb check` refuses it (`connections.path_invalid`), and an action over it sends nothing. Remove the `/.`: a server reads both paths as one.
 10. Over https everyone signs in again once after the upgrade, because the session cookie has a new name. The old one is cleared.
-11. Code of your own that calls `POST /api/v1/actions/{name}` for an action on a connection now sends `press_id`, a new UUID for each press. Without it the answer is 400 `actions.press_id_required`. The same id again answers with the first send, so send it again after a lost answer. A delete also sends back the `confirm` value that its refusal gives. An action with `confirm: true` on a row that has a name also needs `row_digest`: without it the refusal, `actions.row_unconfirmed`, holds the name and the digest to send back. `mb actions run`, the screens and HTML apps do both already.
+11. Code of your own that calls `POST /api/v1/actions/{name}` for an action on a connection now sends `press_id`, a new UUID for each press. Without it the answer is 400 `actions.press_id_required`. The same id again answers with the first send, so send it again after a lost answer. A delete also sends back the `confirm` value that its refusal gives. Any action with `confirm: true`, also one that writes a record, needs `row_digest` too when its row has a name or its key is not in your data yet. Without it the answer is 409 `actions.row_unconfirmed`, which holds what to show the person and the digest to send back. `mb actions run`, the screens and HTML apps do both already.
 12. A `min` or `max` of a field in `actions/` or `records/` is a finite number. `mb check` refuses `.nan` and `.inf` (`actions.field_bound`, `records.field_bound`): `.nan` held nothing back.
 13. Code of your own that reads `layout_definition` in the answer of a page: at each of the three `widths`, `parts` is now `settings`, and `order` of the filters, `period_first` or `as_listed`, is now `period_first`, `true` or `false`. Every part is in `settings` with its `class`, a list. `body` also holds `columns`, `stack`, `tiles` and `top_band` beside `scroll`. `@metrics-book/client` has the new types.
 14. A table that lists an action on a connection with an `entity` now needs a key that is the primary key of the entity's model, since the button sends the row's key and the api reads it as a value of that primary key. Before, a table of customers could list an action about orders, and the button sent a customer's key as an order's. `mb check` and `mb build` refuse it (`pages.app_action`) and name the action, its `entity`, the table's `rows` and the fix. Set `rows` to the primary key, or to another dimension of the same model where the table has no breakdown and no link that opens a page by another name, or remove the action from the table's `actions:`. Where the model has no primary key, set `rows` to the `entity`. An action with no `entity`, and one that starts from nothing, needs no change. A row whose key is masked for the person now draws no button for a connection's action, as for an app's. For an action that writes a record, `mb check` only warns (`pages.record_key`): nothing fails, and you fix the table when you choose.
@@ -61,19 +61,14 @@ Steps 10 and 17 are what people notice.
 **What can't be undone**
 
 - Rows that only the Postgres warehouse held are gone once its database `warehouse` is dropped. The upgrade copies nothing out of it.
-- Going back to the version before needs the databases `warehouse` and `warehouse_benchmark`, their roles and the secrets you removed. Keep a copy of the secrets, and drop the databases only when you are sure. Also take the migrations down. Stop `api` and `jobs` first. Run [the down files](https://github.com/enum-studio/metrics-book/tree/v0.6.0/apps/api/drizzle/down) from 0179 to 0158, newest first, as the role `migrator`, each in one transaction (`psql --single-transaction --set=ON_ERROR_STOP=1`). Then run `delete from drizzle.__drizzle_migrations where created_at >= 1798190179924;`. Without that last line a later upgrade believes the migrations are still there, applies none, and the api runs without its tables. The version before also refuses to restore a backup that holds a table it does not know. A Postgres project with syncs runs the activation command of its delivery roles again, because the new version took the password from `warehouse_export_reader`.
+- Going back to the version before needs the databases `warehouse` and `warehouse_benchmark`, their roles and the secrets you removed. Keep a copy of the secrets, and drop the databases only when you are sure. Also take the migrations down, as [Take the migrations down](#take-the-migrations-of-060-down) says. The version before refuses to restore a backup that holds a table it does not know.
+- A Postgres project with syncs that goes back also needs its delivery roles back, because the new version took the login and the password from `warehouse_export_reader`. Put the line `WAREHOUSE_EXPORT_READER_PASSWORD` back in the host's environment file, run `mb secrets provision --enable-delivery` of the version before, which sets `MB_DELIVERY_ROLES` to `sync_postgres` again, recreate Postgres and run the activation command it prints. With Infisical a person sets both by hand.
 - A BigQuery project's old raw, staging and intermediate datasets are refused with `publish_foreign_marts`, and the first run keeps only the rows that a source still holds, incremental marts included. Export every other row before you upgrade, and only then delete those datasets.
 - On BigQuery, the `installation` table holds the id that marks the datasets this version makes. If you restore the app database from a backup taken before the upgrade, or take the migrations down, that id is lost, and the core then refuses those datasets with `publish_foreign_marts`.
 
-The earlier version needs these migrations taken down, and that ends or deletes what it does not know:
+#### Take the migrations of 0.6.0 down
 
-- What waits: actions that look again later, actions somebody could continue, and what an assistant asked a person for. Each ends without being sent again, and one that may already have changed something is marked as not known
-- What people let each assistant do, and the scope `apps:use` of every connected app. The connections stay, without tools
-- The running totals of actions. After the upgrade is done again they start at nothing, so a person may do their whole limit once more until its time has passed
-- A number given to a person as their own limit. A person without it no longer has that value, so give it again after a new upgrade
-- The steps of each send, the visits of apps, what an app said was waiting for somebody, and everything a guest of an open demo sent. What people sent, and its result, stays
-
-Four things stop it until you have changed them. Look for them before you start:
+First look for the four things below that stop it, while the new version still runs, because you need it to change them:
 
 - an app or a connection that is paused
 - a permission marked `sensitive` that a role gives
@@ -81,6 +76,31 @@ Four things stop it until you have changed them. Look for them before you start:
 - an active assignment with a number whose address its person no longer signs in with
 
 The earlier version knows neither a pause nor a sensitive permission, so it would run what you stopped.
+
+Then stop `api` and `jobs`, and leave `postgres` running. Get [the down files](https://github.com/enum-studio/metrics-book/tree/v0.6.0/apps/api/drizzle/down) and run them in their folder, newest first, each in one transaction. Run them as the role `migrator`, never as `postgres`: what `postgres` makes belongs to it, and a later upgrade then fails. Give `docker compose` the same `-f` and `--env-file` options as your deployment:
+
+```bash
+migrator() { docker compose exec -T postgres bash -c 'PGPASSWORD="$MIGRATOR_PASSWORD" psql --host=127.0.0.1 --username=migrator --dbname=metrics_book --no-psqlrc --quiet --single-transaction --set=ON_ERROR_STOP=1 --file=-'; }
+for file in $(ls -r 015[89]_*.sql 01[67]?_*.sql); do
+  echo "$file" && migrator < "$file" || break
+done
+```
+
+When all 22 have run, forget them. Without this line a later upgrade believes the migrations are still there, applies none, and the api runs without its tables:
+
+```bash
+echo 'delete from drizzle.__drizzle_migrations where created_at >= 1798190179924;' | migrator
+```
+
+If a file refuses after others have run, delete the rows of those that ran and start the new version again, which puts them back: `created_at > 1798190189924` for a sensitive permission, `> 1798190187924` for a pause and `> 1798190182924` for an assigned value. Then change what the file named and begin again. What the files ended or deleted stays gone.
+
+Taking them down ends or deletes what the earlier version does not know:
+
+- What waits: actions that look again later, actions somebody could continue, and what an assistant asked a person for. Each ends without being sent again, and one that may already have changed something is marked as not known
+- What people let each assistant do, and the scope `apps:use` of every connected app. The connections stay, without tools
+- The running totals of actions. After the upgrade is done again they start at nothing, so a person may do their whole limit once more until its time has passed
+- A number given to a person as their own limit. A person without it no longer has that value, so give it again after a new upgrade
+- The steps of each send, the visits of apps, what an app said was waiting for somebody, and everything a guest of an open demo sent. What people sent, and its result, stays
 
 **Added**
 
@@ -195,7 +215,7 @@ The earlier version knows neither a pause nor a sensitive permission, so it woul
 - The semantic engine is anfra 0.30.0, and its report SDK 0.30.0. No number moves: the sample shop's metrics and golden answers are the same as on 0.28.0. anfra may now start several compilers in one process, which takes more memory, so the project image keeps it at one, as before. `mb upgrade` rewrites `compose.yml` for the new image. Deploy the api and anfra together, and to go back, go back to the earlier core version whole ([upgrade_0_30.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_30.md)).
 - The shop template builds in BigQuery as it does in DuckDB. Models that need the first day of a week use the new macro `monday_of_week`, because BigQuery starts a week on a Sunday.
 - The shop template's estimated lost sales divides once instead of twice, so a value can move by 0.0001 where the fifth decimal is a tie. On the sample data no value changes.
-- `mb sizing --json` no longer has `warehouse`: every project's memory is now split in the same way. A project that was on Postgres gets other sizes (step 20).
+- `mb sizing show --json` and `mb sizing apply --json` no longer have `warehouse`: every project's memory is now split in the same way. A project that was on Postgres gets other sizes (step 20).
 - These refusal codes are gone with what raised them: `build.target_requires_env`, `build.target_requires_postgres`, `dialect_golden_compile`, `image_build_holds_credential`, `sync_warehouse_unsupported`, `warehouse_type_invalid`, and the API's `warehouse_resources.unbounded` and `warehouse_resources.unsupported`.
 - A daily limit under Warehouse resources stops loads, builds and profiling. It no longer stops questions, because DuckDB answers them on your server and the cloud warehouse bills nothing.
 - Queries that ran before are now refused with `measures_not_together`: those that ask for a metric the chosen field cannot split, such as ad spend by order, beside two or more metrics it does split. This is for direct queries, from an AI tool, the CLI, a report, an app or a Page's own script. The refusal lists the queries to send instead (step 19).
