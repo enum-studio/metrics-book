@@ -88,12 +88,16 @@ const WORDS = {
 } as const;
 
 /** The status as a chip of the kit: late and not certain in the worse colour. */
-export function pill(order: Pick<Shown, "state" | "late" | "unsure">) {
-  const [text, status] = order.unsure
-    ? ["Not certain", "worse"]
-    : order.late > 0
-      ? [`${counted(order.late, "day")} late`, "worse"]
-      : [WORDS[order.state], order.state === "on_its_way" ? "better" : ""];
+export function pill(
+  order: Pick<Shown, "state" | "late" | "unsure" | "sending">,
+) {
+  const [text, status] = order.sending
+    ? ["Sending", ""]
+    : order.unsure
+      ? ["Not certain", "worse"]
+      : order.late > 0
+        ? [`${counted(order.late, "day")} late`, "worse"]
+        : [WORDS[order.state], order.state === "on_its_way" ? "better" : ""];
   return el("span", { class: "mb-status", "data-status": status }, text);
 }
 

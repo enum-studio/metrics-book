@@ -33,7 +33,7 @@ export const isGuest = (id: string) => id.startsWith("guest:");
 export function openGuests(now: () => number) {
   /** The one that was changed last stands last, as a Map keeps them. */
   const kept = new Map<string, { owner: string; until: number; doc: string }>();
-  const sending = new Set<string>();
+  const sending = new Map<string, string>();
   const asked = new Map<string, number>();
   // The samples have the numbers up to here.
   let last = Math.max(

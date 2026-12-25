@@ -37,7 +37,8 @@ export function drawDraft(
 ) {
   const lang = page.lang();
   let saved = order;
-  const locked = !page.mayEdit || (order?.unsure ?? false);
+  const sending = order?.sending ?? false;
+  const locked = !page.mayEdit || sending || (order?.unsure ?? false);
   const draft = {
     supplier: order?.supplier.id ?? catalog.suppliers[0]!.id,
     wanted:
@@ -166,6 +167,7 @@ export function drawDraft(
     button.textContent = `Send to ${supplier().name}`;
     button.disabled =
       !page.mayEdit ||
+      sending ||
       draft.lines.length === 0 ||
       !draft.lines.every((line) => whole(line.units));
   }
@@ -339,11 +341,13 @@ export function drawDraft(
     remove.textContent = "Delete draft";
   });
 
-  badge.textContent = order?.unsure
-    ? "Not certain"
-    : order
-      ? "Draft saved"
-      : "";
+  badge.textContent = sending
+    ? "Sending"
+    : order?.unsure
+      ? "Not certain"
+      : order
+        ? "Draft saved"
+        : "";
   const choose = (input: HTMLElement) => el("span", { class: "choose" }, input);
   const field = (id: string, label: string, input: HTMLElement) =>
     el("div", { class: "field" }, el("label", { for: id }, label), input);
@@ -362,19 +366,25 @@ export function drawDraft(
         send && button,
       ),
     ),
-    order?.unsure
+    order?.sending
       ? el(
           "p",
           { class: "mb-notice" },
-          `It is not certain whether ${order.supplier.name} got this order. Soon after the first try you can send it again, and it is ordered once.${catalog.guest ? "" : " Later, ask them first and say below what they told you."}`,
+          `This order is being sent to ${order.supplier.name} right now.`,
         )
-      : order?.problem
+      : order?.unsure
         ? el(
             "p",
             { class: "mb-notice" },
-            `${order.supplier.name}: ${order.problem}`,
+            `It is not certain whether ${order.supplier.name} got this order. Soon after the first try you can send it again, and it is ordered once.${catalog.guest ? "" : " Later, ask them first and say below what they told you."}`,
           )
-        : "",
+        : order?.problem
+          ? el(
+              "p",
+              { class: "mb-notice" },
+              `${order.supplier.name}: ${order.problem}`,
+            )
+          : "",
     el(
       "div",
       { class: "two barred" },
@@ -423,7 +433,7 @@ export function drawDraft(
             history(lang, order!),
           ),
         catalog.pretend && el("p", { class: "side-note small" }, PRETEND),
-        !order?.unsure && page.mayEdit && remove,
+        !order?.unsure && !sending && page.mayEdit && remove,
       ),
     ),
   );

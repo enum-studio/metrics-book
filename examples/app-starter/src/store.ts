@@ -88,8 +88,8 @@ export function openStore(file: string, now: () => number) {
         .get(id);
       return row && read(row);
     },
-    /** Orders whose send is with the supplier right now, in this process. */
-    sending: new Set<string>(),
+    /** Orders whose send is with the supplier right now, in this process, with its call's id. */
+    sending: new Map<string, string>(),
     /** When the supplier was last asked about each order, as a count. */
     asked: new Map<string, number>(),
     /** A number no order has had, also one that was deleted. */

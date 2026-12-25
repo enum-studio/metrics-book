@@ -209,6 +209,7 @@ type Seen = {
   total: string;
   problem: string | null;
   unsure: boolean;
+  sending: boolean;
   tried: string | null;
   expected: string | null;
   version: number;
@@ -416,6 +417,42 @@ it("does not say nothing was sent when an earlier send may have been", async () 
   expect(await seen("PO-1052")).toMatchObject({ unsure: true });
   const receive = await app(call("PO-1052", "send-3"));
   expect(await receive.text()).toContain("not certain");
+});
+
+it("says to whoever presses meanwhile that the order is being sent", async () => {
+  const arrived = Promise.withResolvers<undefined>();
+  const goOn = Promise.withResolvers<undefined>();
+  const taken = answering(201, { number: "NW-1", status: "received" });
+  const { url, keys } = await supplierThat((request, response) => {
+    arrived.resolve(undefined);
+    void goOn.promise.then(() => taken(request, response));
+  });
+  app = started(undefined, url);
+  const first = app(sendDraft("send-1"));
+  await arrived.promise;
+
+  // Another press did nothing, and Metrics Book may say so.
+  const second = await app(sendDraft("send-2"));
+  expect(second.status).toBe(409);
+  expect(await second.json()).toEqual({
+    message: "This order is being sent right now.",
+  });
+  // The same press again may be the one that is on its way.
+  expect((await app(sendDraft("send-1"))).status).toBe(502);
+  expect(await seen("PO-1052")).toMatchObject({
+    state: "draft",
+    sending: true,
+    unsure: false,
+  });
+  expect((await save(DRAFT, "PO-1052")).status).toBe(409);
+
+  goOn.resolve(undefined);
+  expect((await first).status).toBe(200);
+  expect(keys).toEqual(["send-1"]);
+  expect(await seen("PO-1052")).toMatchObject({
+    state: "sent",
+    sending: false,
+  });
 });
 
 it("lets a person settle what nobody could tell", async () => {

@@ -118,8 +118,13 @@ export async function send(
   /** This call orders nothing. That says nothing of an earlier one. */
   const nothing = (message: string) =>
     earlier === undefined ? no(message) : no(CANNOT_TELL, 502);
-  if (store.sending.has(key))
-    return no("This order is being sent right now.", 502);
+  // Another press did nothing. The same one again may be the one that is on its way.
+  const underWay = store.sending.get(key);
+  if (underWay !== undefined)
+    return no(
+      "This order is being sent right now.",
+      underWay === id ? 502 : 409,
+    );
   if (order.lines.length === 0) return nothing("The order has no products");
   const gone = order.lines.find(
     ({ product, price }) =>
@@ -152,7 +157,7 @@ export async function send(
   }));
   delete order.problem;
   store.save(order);
-  store.sending.add(key);
+  store.sending.set(key, id);
   const placed = await supplier
     .place(
       {

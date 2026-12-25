@@ -83,8 +83,9 @@ export function createApp(config: Config) {
   /** Asked once, and again only while the supplier has not said. */
   const isPretend = async () => (pretend ??= await asking?.pretend()) === true;
 
-  const view = (order: Order) => shown(order, now());
-  const current = () => sorted(store.all().map(view));
+  const view = (order: Order, from: Orders = store) =>
+    shown(order, now(), from.sending.has(order.id));
+  const current = () => sorted(store.all().map((order) => view(order)));
   /**
    * The sent orders of the first start, for every guest to look at. Nobody changes
    * these, and what your people did since is not in them.
@@ -92,7 +93,7 @@ export function createApp(config: Config) {
   const samples = () =>
     firstOrders(now())
       .filter(({ state }) => state !== "draft")
-      .map((order): Shown => ({ ...view(order), read_only: true }));
+      .map((order): Shown => ({ ...shown(order, now()), read_only: true }));
   let count = 0;
   /**
    * Asks the supplier where these stand, for those that may still move. Those that
@@ -294,7 +295,10 @@ export function createApp(config: Config) {
       refreshLater(orders, who.guest ? who.id : "");
       if (!who.guest) return json({ orders: current() });
       return json({
-        orders: sorted([...samples(), ...orders.all().map(view)]),
+        orders: sorted([
+          ...samples(),
+          ...orders.all().map((order) => view(order, orders)),
+        ]),
         guest: { pretend: await isPretend(), full: guests.full(who.id) },
       });
     }
@@ -327,7 +331,7 @@ export function createApp(config: Config) {
       const found = orders.order(id);
       if (found) await refresh(orders, [found]);
       const order = orders.order(id);
-      return order ? json({ order: view(order), ...guest }) : missing();
+      return order ? json({ order: view(order, orders), ...guest }) : missing();
     }
     // What the person found out from the supplier, where nobody could tell.
     if (request.method === "POST" && id !== undefined && check) {
@@ -404,7 +408,10 @@ export function createApp(config: Config) {
         change: 0,
       };
       orders.save(order);
-      return json({ order: view(orders.order(order.id)!) }, old ? 200 : 201);
+      return json(
+        { order: view(orders.order(order.id)!, orders) },
+        old ? 200 : 201,
+      );
     }
     return json({ error: "not_found" }, 404);
   }

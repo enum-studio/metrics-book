@@ -67,7 +67,7 @@ export function daysLate(order: Order, now: number): number {
 }
 
 /** An order as the page gets it: names, prices and sums worked out here. */
-export function shown(order: Order, now: number) {
+export function shown(order: Order, now: number, sending = false) {
   const lines = order.lines.map(({ product, units, name, price }) => {
     const found = productOf(order.supplier, product);
     const each = price ?? found?.price ?? "0";
@@ -96,7 +96,9 @@ export function shown(order: Order, now: number) {
     currency: CURRENCY,
     events: order.events,
     problem: order.problem ?? null,
-    unsure: order.attempt !== undefined,
+    /** Its send is with the supplier right now, so nobody has to ask them. */
+    sending,
+    unsure: order.attempt !== undefined && !sending,
     tried: order.attempt === undefined ? null : (order.tried ?? null),
     /** A draft is saved over this version alone. */
     version: order.change,

@@ -261,6 +261,7 @@ const receive = (order: Shown) => (button: HTMLButtonElement) =>
 function notSent({ id, supplier }: Shown) {
   if (read?.id !== id)
     return `It is not known whether ${id} was sent. Look at the order.`;
+  if (read.sending) return `${id} is being sent right now.`;
   if (read.unsure)
     return `It is not certain whether ${supplier.name} got ${id}.`;
   return read.state === "draft"
@@ -296,7 +297,8 @@ const offered = async (action: string) =>
 
 /** A sample never moves, so nobody asks after it again and again. */
 const moving = (order: Shown) =>
-  !order.read_only && (order.state === "sent" || order.state === "confirmed");
+  !order.read_only &&
+  (order.sending || order.state === "sent" || order.state === "confirmed");
 
 /** Draws the screen of a path. `quiet` keeps what stands there until it has new. */
 async function draw(path: string, quiet = false) {
@@ -336,14 +338,19 @@ async function draw(path: string, quiet = false) {
         ({ guest } = catalog);
         const sends = await offered(SEND);
         if (mine !== turn) return;
-        leave = drawDraft(
-          page,
-          screen,
-          catalog,
-          order,
-          sends ? send : undefined,
-        );
-        watch = false;
+        // While it is being sent nothing on it can change, so it is only looked at.
+        if (!quiet || drawn !== JSON.stringify(order)) {
+          tell("");
+          leave = drawDraft(
+            page,
+            screen,
+            catalog,
+            order,
+            sends ? send : undefined,
+          );
+        }
+        drawn = JSON.stringify(order);
+        watch = order?.sending === true;
       } else {
         guest = answer?.guest === true;
         const receives = await offered(RECEIVE);
