@@ -2453,11 +2453,10 @@ function apartQueries(
  */
 function mayLoseTotals(aql: string) {
   const { source, measures, explores, unfinished } = scanWarningText(aql);
-  return (
-    explores !== 1 ||
-    unfinished ||
-    (measures.length > 1 && /\bdimensions\b/.test(source))
-  );
+  if (unfinished || explores > 1) return true;
+  return explores === 1
+    ? measures.length > 1 && /\bdimensions\b/.test(source)
+    : source.includes(",");
 }
 
 /** Whether a query over this dataset can switch a join at all. */
