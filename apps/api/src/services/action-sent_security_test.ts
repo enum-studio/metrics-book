@@ -263,7 +263,7 @@ async function list(cookie: string, query = "", on = app) {
   });
   const answer = await body(response);
   const { rows: audit } = await migrator.query(
-    "select action,resource_id,decision,status,rows::int from audit_event where request_id=$1 and resource_kind='action'",
+    "select action,resource_id,decision,status,rows::int,reason from audit_event where request_id=$1 and resource_kind='action'",
     [response.headers.get("x-request-id")],
   );
   return {
@@ -354,6 +354,7 @@ it("lists a person's own sends, and never another person's", async () => {
       decision: "allow",
       status: "ok",
       rows: 1,
+      reason: null,
     },
   ]);
 });
@@ -384,7 +385,12 @@ it("says of one send that it could not be decided, and still tells the others", 
     }),
   );
   expect(audit).toEqual([
-    expect.objectContaining({ decision: "allow", status: "ok", rows: 2 }),
+    expect.objectContaining({
+      decision: "allow",
+      status: "ok",
+      rows: 2,
+      reason: "1 could not be decided",
+    }),
   ]);
 });
 
@@ -611,8 +617,11 @@ it("says that a row could not be checked, and still lists the send", async () =>
   const cookie = await somebody();
   await send(cookie);
   unread = true;
-  const { status, sends, text } = await list(cookie);
+  const { status, sends, text, audit } = await list(cookie);
   expect(status).toBe(200);
+  expect(audit).toEqual([
+    expect.objectContaining({ rows: 1, reason: "1 could not be decided" }),
+  ]);
   expect(sends).toEqual([
     expect.objectContaining({
       on: { label: UNREAD_ROW, visible: false, unnamed: "unread" },

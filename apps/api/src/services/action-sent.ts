@@ -390,7 +390,7 @@ export function createSentList({
     principal: Principal,
     requestId: string,
     { everyone, limit, cursor }: z.output<typeof sentQuery>,
-  ): Promise<SentAnswer> {
+  ): Promise<{ answer: SentAnswer; undecided: number }> {
     const after = cursor === undefined ? null : place(cursor);
     const { rows: found } = await pool.query<Row>(
       `select l.*,k.* from public.action_send_list($1,$2,$3,$4,$5,$6) l
@@ -427,7 +427,15 @@ export function createSentList({
     );
     const names = await rowsOf(principal, requestId, sends);
     const last = rows.at(-1);
-    return {
+    /** The lines nobody could say more of just now: the action, or the row it is about. */
+    const undecided = sends.filter(({ row, action }) => {
+      const name = names.get(row.id);
+      return (
+        action === UNDECIDED ||
+        (name !== undefined && "unnamed" in name && name.unnamed === "unread")
+      );
+    }).length;
+    const answer: SentAnswer = {
       sends: sends.map(({ row, action }) => {
         const name = names.get(row.id);
         const opens =
@@ -487,6 +495,7 @@ export function createSentList({
           ? Buffer.from(`${last.at}|${last.id}`).toString("base64url")
           : null,
     };
+    return { answer, undecided };
   }
 
   return async (
@@ -498,6 +507,7 @@ export function createSentList({
       decision: "allow" | "deny",
       status: string,
       rows?: number,
+      undecided = 0,
     ) => {
       try {
         await audit.record({
@@ -511,6 +521,9 @@ export function createSentList({
           decision,
           status,
           ...(rows !== undefined && { rows }),
+          ...(undecided > 0 && {
+            reason: `${String(undecided)} could not be decided`,
+          }),
         });
       } catch (cause) {
         throw unavailable(cause);
@@ -532,10 +545,10 @@ export function createSentList({
         taken.retryAfter,
       );
     }
-    let answer: SentAnswer | undefined;
+    let read: Awaited<ReturnType<typeof page>> | undefined;
     try {
       if (!query.everyone || (await mayReadEveryones(authorizer, principal)))
-        answer = await page(principal, requestId, query);
+        read = await page(principal, requestId, query);
     } catch (cause) {
       logger.error("Sent list failed", {
         request_id: requestId,
@@ -544,11 +557,12 @@ export function createSentList({
       await record("deny", "unavailable");
       throw unavailable(cause);
     }
-    if (answer === undefined) {
+    if (read === undefined) {
       await record("deny", "forbidden");
       throw forbidden();
     }
-    await record("allow", "ok", answer.sends.length);
+    const { answer, undecided } = read;
+    await record("allow", "ok", answer.sends.length, undecided);
     return answer;
   };
 }

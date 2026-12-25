@@ -13222,7 +13222,8 @@ opens nothing by itself. Without `everyone` the database gives only the
 caller's own, by id and principal kind. `everyone=true` takes a person who holds the admin
 role, their own browser session or `mb`'s short-lived token, and Cerbos' yes to
 `admin/read_audit`; a service account and any other client get 403. Each page is one audit
-row (`sent:mine` or `sent:everyone`, with how many sends), written before the answer, and so
+row (`sent:mine` or `sent:everyone`, with how many sends, and in `reason` how many of them could
+not be decided or whose row could not be read), written before the answer, and so
 is a refusal. The key of a row is in the answer only where the caller may run the action now,
 query its datasets, see that row by their row rules, and see the key and entity columns
 unmasked. Otherwise the line says that they can no longer see it, and the key is in no field
