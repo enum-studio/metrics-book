@@ -8,9 +8,14 @@ const UNIT = [
   "scripts/**/*.test.ts",
 ];
 
-/** Whether a test's source opens a browser: it imports Playwright's test package. */
+/**
+ * Whether a test's source opens a browser: it imports Playwright's test package, or
+ * a helper that opens one for it, whose name ends in `-browser`.
+ */
 export function opensBrowser(source: string): boolean {
-  return /^import\b[^;]*?from\s+["']@playwright\/test["']/m.test(source);
+  return /^import\b[^;]*?from\s+["'](?:@playwright\/test|\.{1,2}\/[^"']*-browser)["']/m.test(
+    source,
+  );
 }
 
 /**
