@@ -328,6 +328,11 @@ it("says why the folders could not be read", async () => {
 
 it("closes on Escape and returns focus to the button", async () => {
   await open();
+  // Save stands in the box that a phone folds away, a dialog that is not open here.
+  // pages/dashboard.css shows it, and jsdom, which loads no stylesheet of ours,
+  // would call the button hidden. filter-actions-browser.test.ts has the real one.
+  const shown = document.head.appendChild(document.createElement("style"));
+  shown.textContent = "[data-strip-menu]:not([open]) { display: contents; }";
   const anchor = button();
   await click(anchor ?? undefined);
   expect(pop()).not.toBeNull();
@@ -338,6 +343,7 @@ it("closes on Escape and returns focus to the button", async () => {
   });
   expect(pop()).toBeNull();
   expect(document.activeElement).toBe(anchor);
+  shown.remove();
 });
 
 it("pins from the P key, and ignores P while typing", async () => {
