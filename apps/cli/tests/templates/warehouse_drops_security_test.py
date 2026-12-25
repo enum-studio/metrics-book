@@ -14,7 +14,7 @@ from metrics_book.project import FORMAT, load_project
 
 
 @pytest.fixture(scope="module")
-def app_url(docker_engine: None) -> Iterator[str]:
+def sample_drop_server(docker_engine: None) -> Iterator[str]:
     """The app database, which the drop's run and lock live in."""
     from uuid import uuid4
 
@@ -66,7 +66,7 @@ def test_drop_project_has_no_unrelated_findings(
 def test_template_drop_removes_both_dlt_datasets(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    app_url: str,
+    sample_drop_server: str,
     sample_only: bool,
     staging_exists: bool,
 ) -> None:
@@ -159,7 +159,7 @@ def test_template_drop_removes_both_dlt_datasets(
     published = tuple(sorted(published_types(root)))
     assert ("budget" in published) is not drops_budget
     manifest: dict[str, object] = {"nodes": {}, "sources": {}, "macros": {}}
-    with psycopg.connect(app_url, autocommit=True) as lock:
+    with psycopg.connect(sample_drop_server, autocommit=True) as lock:
         assert take_build_lock(lock, 0)
         run_id = start_run(lock, job="chain", trigger="manual", git_sha="0" * 40)
         warehouse.bind_run(lock, run_id)
