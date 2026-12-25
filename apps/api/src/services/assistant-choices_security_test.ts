@@ -132,7 +132,12 @@ it("ends with the app it was made for, so a new one of that name starts from Off
   ] as const)
     await choices.change(person, randomUUID(), connection, name, level);
   // The api starts with a project that has the shop, and no app purchasing any more.
-  await forgetGoneApps(api, { connections: [{ name: "shop" }] as never });
+  const gone = await forgetGoneApps(api, {
+    connections: [{ name: "shop" }] as never,
+  });
+  expect(gone.purchasing).toBeGreaterThanOrEqual(1);
+  expect(gone).not.toHaveProperty("shop");
+  expect(gone).not.toHaveProperty("@records");
   const left = { shop: "look", "@records": "ask" };
   expect(await stored(person, clientId)).toEqual(left);
   // And again with another app by that name.

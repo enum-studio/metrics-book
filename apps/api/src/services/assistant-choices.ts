@@ -127,15 +127,19 @@ export function checkChoice(
 /**
  * What the api does at start (main.ts), before the first request: a choice for an app or a
  * service that the project no longer has is deleted. One that is declared by that name
- * later is another one, and starts from Off.
+ * later is another one, and starts from Off. Answers how many it deleted, by name.
  */
 export async function forgetGoneApps(
   pool: Pick<Pool, "query">,
   pages: Parameters<typeof switchNames>[0],
-): Promise<void> {
-  await pool.query("delete from assistant_choice where app<>all($1)", [
-    switchNames(pages),
-  ]);
+): Promise<Record<string, number>> {
+  const { rows } = await pool.query<{ app: string }>(
+    "delete from assistant_choice where app<>all($1) returning app",
+    [switchNames(pages)],
+  );
+  const gone: Record<string, number> = {};
+  for (const { app } of rows) gone[app] = (gone[app] ?? 0) + 1;
+  return gone;
 }
 
 /** The name of the field that holds the choice for an app on the consent page. */

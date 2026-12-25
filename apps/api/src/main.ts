@@ -898,7 +898,10 @@ await syncDeclaredApps(
   oauthResources(config.publicBaseUrl).api,
 ).catch(refuseToStart);
 // What a person let an assistant do in an app goes with the app.
-await forgetGoneApps(pool, pages).catch(refuseToStart);
+// The log holds what no person did, and so no audit row says.
+const goneChoices = await forgetGoneApps(pool, pages).catch(refuseToStart);
+for (const [app, choices] of Object.entries(goneChoices))
+  logger.info("assistant choices of a gone app deleted", { app, choices });
 
 const act = createAdminActions({
   baseUrl: config.publicBaseUrl,
