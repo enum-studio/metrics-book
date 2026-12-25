@@ -162,7 +162,7 @@ COPIED = {
         ("semantic", "/project/semantic"),
         ("terms", "/project/terms"),
         (
-            "--parents stack.yml shell.ym[l] page[s] block[s] action[s] "
+            "--parents stack.yml shell.ym[l] palette[s] page[s] block[s] action[s] "
             "record[s] connection[s] alert[s] goal[s]",
             "/project/",
         ),
@@ -735,6 +735,7 @@ def test_jobs_context_admits_only_page_and_write_definitions(
     )
     admitted = {
         "shell.yml",
+        "palettes/ecommerce.yml",
         "pages/overview.yml",
         "pages/partners/[partner].yml",
         "blocks/chart.js",
@@ -749,6 +750,8 @@ def test_jobs_context_admits_only_page_and_write_definitions(
         for name in ("note.md", "binary.bin", "script.py", "nested/note.txt")
     } | {
         "shell.yml/note.txt",
+        "palettes/nested/ecommerce.yml",
+        "palettes/note.md",
         "pages/overview.yml/note.txt",
         "blocks/chart.js/note.txt",
         "blocks/nested/chart.js",
@@ -772,6 +775,7 @@ def test_jobs_context_admits_only_page_and_write_definitions(
         paths = [project / "shell.yml"] + [
             path
             for root in (
+                "palettes",
                 "pages",
                 "blocks",
                 "actions",
