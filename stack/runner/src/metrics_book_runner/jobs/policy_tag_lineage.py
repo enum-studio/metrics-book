@@ -687,7 +687,7 @@ with model as (
                                               where went.run_id = r.id
                                                 and went.kind = 'ops'
                                                 and starts_with(went.name,
-                                                      'feed_tables.')))))))
+                                                      'feed_tables.'))))))))
 ), built as (
   select model.id as model, model."table", model.mart, model.never, model.named,
          a.run_id, a.git_sha,
