@@ -164,7 +164,7 @@ def database(
         connection.execute(
             "truncate action_send_grant,action_send_result,action_send_row,\n"
             "action_send_wait,\n"
-            "action_send,\n"
+            "assistant_request,action_send,\n"
             "sync_verification,audit_event,sync_authorization_request,\n"
             "sync_caller,sync_grant,sync_quota,alert_check,run,run_step,dbt_test_result,\n"
             "policy_tag_lineage,policy_tag_lineage_flag,\n"
@@ -2709,7 +2709,7 @@ def test_normal_restore_fits_the_capped_sandbox(
             connection.execute(
                 "truncate action_send_grant,action_send_result,action_send_row,"
                 "action_send_wait,"
-                "action_send,"
+                "assistant_request,action_send,"
                 "sync_verification,audit_event,sync_grant,sync_quota"
             )
     after = sandbox_memory(database.sandbox)
