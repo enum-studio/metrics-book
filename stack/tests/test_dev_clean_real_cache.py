@@ -7,8 +7,12 @@ the clean reported the same records as removed again and again while the cache
 stayed far over its cap, because images still held its layers.
 """
 
+import hashlib
+import io
+import json
 import os
 import subprocess
+import tarfile
 import time
 from pathlib import Path
 
@@ -114,3 +118,59 @@ def test_a_clean_brings_a_real_cache_under_its_cap_and_says_when_it_cannot(
         moved = clean.Item("image", "sha256:" + "0" * 64, BUILT, 0, 1.0, "over_cap")
         assert clean._remove(moved) is False
         assert BUILT in inner("image", "ls", "--format={{.Repository}}:{{.Tag}}")
+
+
+def _image_without_a_config(path: Path) -> None:
+    """An image archive that says only its platform, as some tools write one: no
+    creation time and no config."""
+    layer = io.BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as files:
+        files.addfile(tarfile.TarInfo("empty"))
+    digest = hashlib.sha256(layer.getvalue()).hexdigest()
+    config = json.dumps(
+        {
+            "architecture": "amd64",
+            "os": "linux",
+            "rootfs": {"type": "layers", "diff_ids": [f"sha256:{digest}"]},
+        }
+    ).encode()
+    name = hashlib.sha256(config).hexdigest()
+    manifest = [{"Config": f"{name}.json", "RepoTags": None, "Layers": ["layer.tar"]}]
+    with tarfile.open(path, "w") as archive:
+        for member, content in (
+            (f"{name}.json", config),
+            ("layer.tar", layer.getvalue()),
+            ("manifest.json", json.dumps(manifest).encode()),
+        ):
+            info = tarfile.TarInfo(member)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+
+
+def test_an_image_without_a_config_does_not_stop_the_clean(
+    docker: Docker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _image_without_a_config(tmp_path / "bare.tar")
+    with own_daemon(docker, f"--label={clean.TEST_HOST}=true") as daemon:
+
+        def inner(*arguments: str) -> str:
+            return subprocess.run(
+                ["docker", "exec", daemon.name, "docker", *arguments],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+
+        monkeypatch.setattr(clean, "_docker", inner)
+        docker("cp", str(tmp_path / "bare.tar"), f"{daemon.name}:/bare.tar")
+        inner("load", "--input", "/bare.tar")
+        (bare,) = inner("image", "ls", "--quiet", "--filter=dangling=true").split()
+        # What makes Docker read the raw JSON, where a missing key is an error.
+        assert inner("image", "inspect", "--format={{json .Config}}", bare) == "null\n"
+
+        settings = clean.Settings(older_than_hours=1, build_cache_cap_bytes=MB)
+        outcome = clean.clean(settings, dry_run=False)
+
+        # No creation time counts as now, so the image is too young to remove.
+        assert [i for i in outcome.items if i.kind == "image"] == []
+        assert bare in inner("image", "ls", "--quiet", "--filter=dangling=true")

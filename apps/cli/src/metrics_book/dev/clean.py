@@ -559,10 +559,13 @@ def _inspect_images(
     ids: list[str],
 ) -> list[tuple[_Labelled, list[str], list[str]]]:
     # .ID, not .Id: a name Docker's own type lacks makes it read the raw JSON,
-    # where an image without labels fails the whole inspect.
+    # where an image without labels fails the whole inspect. An image without a
+    # config does the same, so its labels are asked for only when it has one.
+    # Its creation time is then empty, which _time reads as too young to remove.
     columns = (
         "{{json .ID}}\t{{json .RepoTags}}\t{{json .Created}}"
-        "\t{{json .Metadata.LastTagTime}}\t{{json .Config.Labels}}"
+        "\t{{json .Metadata.LastTagTime}}"
+        "\t{{with .Config}}{{json .Labels}}{{else}}null{{end}}"
         "\t{{json .RepoDigests}}"
     )
     found = []

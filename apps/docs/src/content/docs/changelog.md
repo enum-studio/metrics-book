@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- `mb dev clean` no longer stops at an image that has no config. It refused to run at all on a machine that held one, so old test containers and images piled up there.
 
 ## 0.6.0 (2026-12-25)
 
