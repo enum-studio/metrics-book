@@ -5265,7 +5265,7 @@ export interface components {
       recorded: true;
     };
     Refusal: {
-      /** @description With measures_not_together: the queries to send instead. places are the measures of each, by their place in the query. A query with repeats only repeats totals: fill each in by the breakdowns named there, by their place, or in every row where none is named. Fill the one that names most first. Where some are named, add one row for each of their values that no row has, with the other breakdowns empty. */
+      /** @description With measures_not_together: the queries to send instead. places are the measures of each, by their place in the query. A query with repeats only repeats totals: fill each in by the breakdowns named there, by their place, or in every row where none is named. Fill the one that names most first. Where some are named, add one row for each of their values that no row has, with the other breakdowns empty; fill no total into such a row by a breakdown it leaves empty. */
       apart?: {
         places: number[];
         repeats?: number[];

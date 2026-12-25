@@ -202,7 +202,7 @@ Two things stop it until you have changed them: an app or a connection that is p
 **Known fault, not new in this version**
 
 - A metric worked out from a total and from two or more other lists of rows, such as a variance from plan, can lose that total even when it is asked for alone. It is still answered as before, and no warning says so. Asking for its parts in queries of their own gives the right numbers.
-- When a question by two fields, such as day and order, asks for totals alone, a total that neither field splits can be empty in a row that only a later total has. Naming it last gives the right number.
+- When a question by two or more fields, such as day and order, asks for totals alone, a total that fewer of the fields split can be empty in a row that only a later total has. Naming it last gives the right number.
 
 ## 0.5.39 (2026-12-25)
 
