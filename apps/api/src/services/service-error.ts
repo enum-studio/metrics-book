@@ -7,6 +7,17 @@ import {
   type ServiceCode,
 } from "./codes.js";
 
+/** One of the queries that together answer what one query answers wrong. */
+export type ApartGroup = {
+  /** Where its measures stand in the query that was refused. */
+  places: readonly number[];
+  /**
+   * Its measures only repeat totals, so it brings no row of its own: the
+   * places of the breakdowns that split them, none where all rows share one.
+   */
+  repeats?: readonly number[] | undefined;
+};
+
 /** The fields a refusal carries besides its code and message, as the CLI's do. */
 export type RefusalDetail = {
   team?: string;
@@ -18,6 +29,8 @@ export type RefusalDetail = {
   rule?: string;
   /** What would pass. */
   suggestion?: string;
+  /** The queries to send instead, for the web app's own blocks. */
+  apart?: readonly ApartGroup[];
   /** The query engine's own error, redacted (semantic/engine-errors.ts). */
   detail?: EngineDetail;
   /** A press's row: its name and the values it would send, for who has to confirm them. */
@@ -41,6 +54,7 @@ export class ServiceError extends Error {
   readonly value: string | number | boolean | null;
   readonly rule: string | null;
   readonly suggestion: string | null;
+  readonly apart: readonly ApartGroup[] | undefined;
   readonly detail: EngineDetail | undefined;
   readonly row: ShownRow | undefined;
   readonly columns: readonly RefusedColumn[] | undefined;
@@ -65,6 +79,7 @@ export class ServiceError extends Error {
     this.value = options.value ?? null;
     this.rule = options.rule ?? null;
     this.suggestion = options.suggestion ?? null;
+    this.apart = options.apart;
     this.detail = options.detail;
     this.row = options.row;
     this.columns = options.columns;

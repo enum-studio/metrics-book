@@ -74,6 +74,10 @@ A metric definition the api cannot read (`keep_grains`, `dimensionalize`,
 reach the metric only through a `many_to_many` join, or one that reaches another
 metric of the query where the two switch different joins beside such a join. An expression
 such as `x: some_metric * 1` is not covered; select the named metric directly.
+`measures_not_together` refuses measures that one query would answer wrong: they
+count the same thing by different joins, or the breakdown does not split one of
+them, as ad spend by order. Send the queries its `suggestion` lists and join
+their rows.
 
 `mb check` and `mb build` refuse a missing or unowned `.github/CODEOWNERS`
 and placeholder owners. Add rules for `/secrets/`, `/secrets.yml` and

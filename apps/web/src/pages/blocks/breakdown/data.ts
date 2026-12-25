@@ -4,7 +4,9 @@ import {
   breakdownGroups,
   breakdownLabel,
   breakdownUnsplit,
+  figureAql,
 } from "@metrics-book/charts/page-queries";
+import { askedApart } from "../../apart";
 import {
   metricDefinition,
   numberCell,
@@ -68,12 +70,20 @@ export const breakdownRead = (
       const parts = new Map<number, TileParts>();
       await Promise.all(
         groups.map(async (group) => {
-          const answer = await runQuery(
-            client,
-            signal,
-            dataset,
+          const answer = await askedApart(
             breakdownAql(group, filters.range),
-            scopedInput(filters.input, parameter),
+            group.tiles.map((tile) => ({
+              alias: `value_${String(tile.index)}`,
+              name: figureAql(tile),
+            })),
+            (aql) =>
+              runQuery(
+                client,
+                signal,
+                dataset,
+                aql,
+                scopedInput(filters.input, parameter),
+              ),
           );
           const at = (name: string) => answer.result.fields.indexOf(name);
           const category = at("category");

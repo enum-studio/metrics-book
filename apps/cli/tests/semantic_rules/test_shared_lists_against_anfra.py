@@ -5,12 +5,17 @@ that counts them, and uses that for every measure of the query. The api keeps
 such measures in queries of their own (apps/api/src/services/shared-lists.ts)
 and reads the same cases in shared-lists.test.ts. A case that fails here says
 that anfra changed: one more it answers wrong, or one it now answers right, so
-the api's rule can go. Needs docker and the pinned image; the test fails, never
-skips, without them.
+the api's rule can go.
+
+A total the breakdown does not split is another cause of the same kind. The api
+reads that one from the SQL anfra compiles (apps/api/src/services/lost-totals.ts),
+so the cases under `totals` hold that SQL too. Needs docker and the pinned image;
+the tests fail, never skip, without them.
 """
 
 import itertools
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +25,12 @@ import pytest
 
 from metrics_book.anfra_check.check import CORE_ANFRA_SETTINGS
 
-from .semantic_rules_support import CHECKOUT, anfra_client, write_files
+from .semantic_rules_support import (
+    CHECKOUT,
+    anfra_client,
+    compiled_sql,
+    write_files,
+)
 
 SHOP: dict[str, Any] = json.loads(
     (CHECKOUT / "apps/api/test/shared-lists-cases.json").read_text()
@@ -91,35 +101,40 @@ def repository(root: Path, day_first: bool) -> Path:
     return root
 
 
-def answers(
-    client: httpx.Client,
-    measures: tuple[str, ...],
-    narrowed: str | None,
-    breakdown: str | None,
-) -> dict[str, Rows]:
-    """Each measure's value by the breakdown's, with nothing for no value."""
+def question(
+    measures: tuple[str, ...], narrowed: str | None, breakdowns: tuple[str, ...]
+) -> dict[str, Any]:
     days = SHOP["dates"]
     filters = [f"dates.day >= @{days['from']}", f"dates.day <= @{days['to']}"]
     if narrowed:
         filters.append(narrowed)
+    parts = ", ".join(f"part{at}: {field}" for at, field in enumerate(breakdowns))
     query = (
         "explore { "
-        + (f"dimensions {{ part: {breakdown} }} " if breakdown else "")
+        + (f"dimensions {{ {parts} }} " if parts else "")
         + "measures { "
         + ", ".join(f"m{at}: {measure}" for at, measure in enumerate(measures))
         + f" }} filters {{ {', '.join(filters)} }} }}"
     )
-    answer = client.post(
-        "/api/core.query",
-        json={"dataset": "shop", "query": query, "lang": "aql", "page_size": 50},
-    )
+    return {"dataset": "shop", "query": query, "lang": "aql"}
+
+
+def answers(
+    client: httpx.Client,
+    measures: tuple[str, ...],
+    narrowed: str | None,
+    *breakdowns: str,
+) -> dict[str, Rows]:
+    """Each measure's value by the breakdowns', with nothing for no value."""
+    asked = question(measures, narrowed, breakdowns)
+    answer = client.post("/api/core.query", json={**asked, "page_size": 100})
     assert answer.status_code == 200, answer.text
     body = answer.json()
     rows = body.get("result", body)["records"]
-    start = 1 if breakdown else 0
+    start = len(breakdowns)
     return {
         measure: {
-            row[0] if breakdown else None: float(row[start + at])
+            tuple(row[:start]): float(row[start + at])
             for row in rows
             if row[start + at] is not None and float(row[start + at]) != 0
         }
@@ -136,7 +151,7 @@ def test_anfra_shares_a_list_between_measures_as_the_api_expects(
         valid = client.post("/api/core.validate", json={}).json()
         assert valid["valid"], json.dumps(valid, indent=1)
         for case in SHOP["cases"]:
-            within = (case["filter"], case["breakdown"])
+            within = (case["filter"], *filter(None, [case["breakdown"]]))
             alone = {
                 measure: answers(client, (measure,), *within)[measure]
                 for measure in case["measures"]
@@ -149,11 +164,31 @@ def test_anfra_shares_a_list_between_measures_as_the_api_expects(
             if right != case["together"]:
                 unexpected[case["why"]] = "right" if right else "wrong"
         mixed = SHOP["mixed"]
-        whole = answers(client, (mixed["measure"],), mixed["filter"], None)
+        whole = answers(client, (mixed["measure"],), mixed["filter"])
         parts = [
-            answers(client, (part,), mixed["filter"], None)[part][None]
+            answers(client, (part,), mixed["filter"])[part][()]
             for part in mixed["parts"]
         ]
-        if whole[mixed["measure"]][None] == sum(part or 0 for part in parts):
+        if whole[mixed["measure"]][()] == sum(part or 0 for part in parts):
             unexpected[mixed["why"]] = "right"
+    assert unexpected == {}, "anfra now answers these differently"
+
+
+def test_anfra_leaves_a_total_out_as_the_api_reads_from_its_sql(tmp_path: Path) -> None:
+    unexpected = {}
+    with anfra_client(repository(tmp_path / "repo", False)) as client:
+        for case in SHOP["totals"]:
+            measures = tuple(case["measures"])
+            asked = question(measures, None, tuple(case["breakdowns"]))
+            sql = compiled_sql(client, asked["dataset"], asked["query"])
+            sql = " ".join(re.sub(r"--.*", "", sql).split())
+            assert sql == case["sql"], case["why"]
+            alone = {
+                measure: answers(client, (measure,), None, *case["breakdowns"])[measure]
+                for measure in measures
+            }
+            assert all(alone.values()), case
+            right = answers(client, measures, None, *case["breakdowns"]) == alone
+            if right != case["together"]:
+                unexpected[case["why"]] = "right" if right else "wrong"
     assert unexpected == {}, "anfra now answers these differently"

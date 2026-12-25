@@ -1,5 +1,6 @@
 import { shortColumn } from "../../../charts/compact-value";
 import { pageCsv, type PageCsv } from "../../page-csv";
+import { askedApart } from "../../apart";
 import { csvText } from "../csv";
 import {
   QueryObserver,
@@ -232,19 +233,21 @@ const queryRows = (
   pageRead(client, signal, async () =>
     everyRow(
       signal,
-      await read(
-        api.POST("/api/v1/query", {
-          signal,
-          ...(headers !== undefined && { headers }),
-          body: {
-            dataset,
-            aql,
-            // One row past the cap tells a cut table from one that fits.
-            ...(limit !== undefined && { limit }),
-            ...(page_size !== undefined && { page_size }),
-            input,
-          },
-        }),
+      await askedApart(aql, fields, (asked) =>
+        read(
+          api.POST("/api/v1/query", {
+            signal,
+            ...(headers !== undefined && { headers }),
+            body: {
+              dataset,
+              aql: asked,
+              // One row past the cap tells a cut table from one that fits.
+              ...(limit !== undefined && { limit }),
+              ...(page_size !== undefined && { page_size }),
+              input,
+            },
+          }),
+        ),
       ),
       fields,
     ),
@@ -925,7 +928,10 @@ export const tableQuery = (
             data: { columns: main.answer.columns, rows: main.rawRows },
             types: typed(main.types),
             csv:
-              over !== null || withheld.length > 0 || changes.length > 0
+              over !== null ||
+              withheld.length > 0 ||
+              changes.length > 0 ||
+              main.answer.joined
                 ? null
                 : pageCsv(main.answer, source, partNames.table),
           };
