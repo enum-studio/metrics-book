@@ -45,18 +45,6 @@ Two things stop it until you have changed them: an app or a connection that is p
 
 **Added**
 
-- Search finds the chart or table a page already shows: `search` answers it as kind `block`, with its page, among the blocks its reader may see. A hit is `strong` when the block holds at least half of the asked words, and beside a strong one the app's All view lists no weak one.
-- Every data block on a page takes `title` and `about:`, the questions it answers. `mb check` warns about what is missing or repeated (`pages.block_about_missing`, `pages.block_title_missing`, `pages.block_title_repeated`, `pages.block_question_repeated`); it refuses only for a section your project marks `required`. A title is your choice: `off: [pages.block_title_missing]` in `conventions.yml` turns that warning off.
-- A block's question can carry `opens: {split: ...}` where a table answers it only after a button. Search answers that press with the hit, and `mb check` refuses a split the table does not offer (`pages.about_opens_not_offered`).
-- `mb check` warns when what a block shows changed since the merge base with `main` and its questions did not (`pages.block_question_stale`).
-- `mb quality --questions` asks each block's own questions of the search of `mb dev` and says where each block came.
-- `get_page` and the Markdown export head each block with its `title` and list its questions under it.
-- A link with `#block=<section>.<block>-<key>` opens a page at that block. The page answer carries each block's key in `block_keys`.
-- The panel behind a report's (?) lists its charts and tables under their titles, with the questions each one answers.
-- ⌘K lists up to three charts and tables that answer what you type, above its pages.
-- `documentation.block` in `conventions.yml` sets what a block documents, `mb conventions show` lists the sections of every documentation type, and `mb conventions apply` writes a project's block sections into its agent files.
-- Ask AI in search, off until a project turns it on. A person types a question and gets one block a page has, or a new one made from your metrics, with a line that says how the question was read. The provider gets the question and names, never a figure. `ask_in_search` in `stack.yml` names the provider, Claude, OpenAI or Gemini, and the model; a policy says who may ask. [Ask AI in search](/docs/guides/ask-ai/)
-- `mb ask limits show` and `mb ask limits set`, and a settings page, hold what a project and each person may spend on AI. They start at 1 US dollar a day and 10 a month for the project and 2 a month for each person, and cover search embeddings too where Ask AI is on.
 - A field of an action can be `type: list`, several of its `options` or of the choices of a read action, ticked in the form. It reaches a handler as a list and an operation's JSON body as an array, and never a path. `mb actions run` takes `--field` once for each choice. Migration 0176 lets the database hold the values
 - A field of an action can be `type: row`, a row of a model picked by searching the ones you may see, and a `choice` can take `options_from: <a read action>`, choices the service gives. The api holds a press to the row you may see and to your own last answer of the read. A key with a policy tag leaves only where `unmask` names the tag, and `mb check` refuses it without (`actions.row_of_tagged`). `mb actions options <action> <field>` prints the choices
 - A project can hold people's assistants to less than the people themselves, in `access/policies/assistant.yaml`: a connector, `mb` and a declared frontend. It can withhold a dataset, a page, the columns with a policy tag, an app, or every change, by role. A withheld column arrives masked, and the assistant is told so. `mb check` refuses a rule that names a metric, with the columns to tag instead (`assistants.metric_by_name`), and one that trusts a client nobody declared (`assistants.client_unproven`). It refuses a deny for a named role, with the rule to write (`assistants.deny_by_role`), and one about something the api never asks (`assistants.never_asked`). An assistant makes and reads no alert on a metric whose value is withheld from it. It warns about an `EFFECT_ALLOW` that changes nothing (`assistants.allow_without_effect`) ([access policies](/docs/guides/access-policies/#limit-what-assistants-may-do))
@@ -154,10 +142,6 @@ Two things stop it until you have changed them: an app or a connection that is p
 
 **Changed**
 
-- What agents read about a data block's title and questions has a topic file of its own, `.metrics_book/agents/block-questions.md`, so `pages.md` stays short enough to be read whole. `mb upgrade` writes both.
-- The app draws a block's `title` above every data block that has one, the same whatever draws the block. Only key numbers drawn by the app showed theirs before. A saved block in your space does not repeat the name its card shows.
-- The sample shop's blocks say which questions they answer, and those a section's title does not already name have a title.
-- `mb quality --local` has one more check for each page: the share of its blocks that say what they answer. Its page scores fall until you write the lines. The score the app and the API show counts no blocks.
 - The audit log has one row when a person opens an app (`open_app`) and one when what they hold there changes (`app_permissions_changed`), and no longer one for each token. A refused token still has a row each time
 - An action that sends to a service or an app no longer waits for a running sync: actions have a worker, users and secrets of their own inside `jobs`. A sync and an action may now reach the same service at the same moment, where they used to take turns, so its rate limit is shared and either may write a row first. Actions still send one at a time, so a long handler holds up the actions behind it. Monitoring says when the worker stopped and did not start again (`metrics_book_action_lane_stopped`)
 - The last row of a press in `audit_event` now says how it ended. A press that Postgres refuses after its `accepted` row adds the refusal, each accepted item of a refused batch adds one with the reason `batch_refused`, and a write that was never answered says `outcome_unknown`. A delete that waits for its confirmation names the policy that allowed it, and a row names a policy only where the policy was asked
@@ -169,10 +153,45 @@ Two things stop it until you have changed them: an app or a connection that is p
 
 **Fixed**
 
-- `mb kit preview` works in a project with a palette of its own in `palettes/`, the sample shop among them. The jobs image held no such file, so the command ended with `preview_render_failed`. A palette that cannot be read now has a code of its own, `kit_preview_palette_invalid`.
-- A chart in a PDF or a PowerPoint no longer shows the screen's controls, such as the metric tabs, the switch between chart and table and the download button. The chart takes their room, and the shown metric's name stands above it as text. A list that a guide cuts short on screen says there how much of it is shown, such as "5 of 7 metrics".
 - `mb page preview --width` and `mb shell preview` work in a project with a palette of its own in `palettes/` too
 - `mb kit preview`, `mb page preview --width` and `mb shell preview` work on Linux. They ended in `kit.preview.failed` with `kit_preview_output_unsafe`, because Docker made the folder the job wrote to owned by root. The job now writes a volume of the dev stack, and `mb` copies the results into `.metrics_book/state/kit-preview/`, where they were before. Run `mb dev up` again after the upgrade. If `mb` says it cannot write that folder, remove it with `rm -r .metrics_book/state/kit-preview`
+
+## 0.5.39 (2026-12-25)
+
+Project format 4. To upgrade: `mb upgrade 0.5.39`.
+
+There is a database migration, which the api applies when it starts.
+
+**Added**
+
+- Search finds the chart or table a page already shows: `search` answers it as kind `block`, with its page, among the blocks its reader may see. A hit is `strong` when the block holds at least half of the asked words, and beside a strong one the app's All view lists no weak one.
+- Every data block on a page takes `title` and `about:`, the questions it answers. `mb check` warns about what is missing or repeated (`pages.block_about_missing`, `pages.block_title_missing`, `pages.block_title_repeated`, `pages.block_question_repeated`); it refuses only for a section your project marks `required`. A title is your choice: `off: [pages.block_title_missing]` in `conventions.yml` turns that warning off.
+- A block's question can carry `opens: {split: ...}` where a table answers it only after a button. Search answers that press with the hit, and `mb check` refuses a split the table does not offer (`pages.about_opens_not_offered`).
+- `mb check` warns when what a block shows changed since the merge base with `main` and its questions did not (`pages.block_question_stale`).
+- `mb quality --questions` asks each block's own questions of the search of `mb dev` and says where each block came.
+- `get_page` and the Markdown export head each block with its `title` and list its questions under it.
+- A link with `#block=<section>.<block>-<key>` opens a page at that block. The page answer carries each block's key in `block_keys`.
+- The panel behind a report's (?) lists its charts and tables under their titles, with the questions each one answers.
+- ⌘K lists up to three charts and tables that answer what you type, above its pages.
+- `documentation.block` in `conventions.yml` sets what a block documents, `mb conventions show` lists the sections of every documentation type, and `mb conventions apply` writes a project's block sections into its agent files.
+- Ask AI in search, off until a project turns it on. A person types a question and gets one block a page has, or a new one made from your metrics, with a line that says how the question was read. The provider gets the question and names, never a figure. `ask_in_search` in `stack.yml` names the provider, Claude, OpenAI or Gemini, and the model; a policy says who may ask. [Ask AI in search](/docs/guides/ask-ai/)
+- `mb ask limits show` and `mb ask limits set`, and a settings page, hold what a project and each person may spend on AI. They start at 1 US dollar a day and 10 a month for the project and 2 a month for each person, and cover search embeddings too where Ask AI is on.
+
+**Changed**
+
+- What agents read about a data block's title and questions has a topic file of its own, `.metrics_book/agents/block-questions.md`, so `pages.md` stays short enough to be read whole. `mb upgrade` writes both.
+- The app draws a block's `title` above every data block that has one, the same whatever draws the block. Only key numbers drawn by the app showed theirs before. A saved block in your space does not repeat the name its card shows.
+- The sample shop's blocks say which questions they answer, and those a section's title does not already name have a title.
+- `mb quality --local` has one more check for each page: the share of its blocks that say what they answer. Its page scores fall until you write the lines. The score the app and the API show counts no blocks.
+
+**Fixed**
+
+- `mb kit preview` works in a project with a palette of its own in `palettes/`, the sample shop among them. The jobs image held no such file, so the command ended with `preview_render_failed`. A palette that cannot be read now has a code of its own, `kit_preview_palette_invalid`.
+- A chart in a PDF or a PowerPoint no longer shows the screen's controls, such as the metric tabs, the switch between chart and table and the download button. The chart takes their room, and the shown metric's name stands above it as text. A list that a guide cuts short on screen says there how much of it is shown, such as "5 of 7 metrics".
+
+**Known fault, not new in this version**
+
+- A metric that the chosen field cannot split, such as ad spend by order, repeats its total in every row. Asked for together with two or more metrics that the field does split, that total can be empty in a few rows, and a metric worked out from it, such as a variance from plan, is then wrong there. Metrics that the field splits stay right, and so do metrics asked for one at a time. **Until it is fixed:** ask for a metric that the field cannot split in a query of its own.
 
 ## 0.5.38 (2026-12-24)
 

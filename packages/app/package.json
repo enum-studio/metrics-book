@@ -1,6 +1,6 @@
 {
   "name": "@metrics-book/app",
-  "version": "0.5.38",
+  "version": "0.5.39",
   "description": "What an app with its own backend needs inside Metrics Book: the check of the person's token for its server, and the calls to the shell for its page.",
   "license": "Apache-2.0",
   "repository": {
