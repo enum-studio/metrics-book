@@ -310,9 +310,12 @@ A command that needs a key, such as a paid test, reads it from standard input wi
 own machine and sends it over ssh:
 
 ```bash
-ssh "$HOST" /srv/checkouts/main/stack/dev/test-vm.sh proof --stdin $SHA -- \
+ssh "$HOST" /srv/checkouts/main/stack/dev/test-vm.sh proof --exclusive --stdin $SHA -- \
   "bash -c 'SOME_KEY=\$(cat) exec uv run --frozen pytest -n 0 path/to/test_file.py'" < key.json
 ```
+
+Keep `--exclusive`: every run shares one test container and one user, so a run beside
+it could read the key from the command's environment.
 
 The script never reads the value: it goes to the command alone, so it is in no command
 line, no summary and no file of the run. That holds only if the command keeps it so. What
