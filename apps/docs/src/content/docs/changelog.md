@@ -20,6 +20,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- **A large project's build reaches the size limit of its record much later.** The record a build keeps of what it built may be at most 32 MiB, and a larger one fails the run, so nothing is published even when every test passed. The record no longer repeats compiled SQL and takes less space. The run's log warns above 80% of the limit, and the error says how large the record is.
 - The sample shop's question on why customers send items back is now two questions, one for money and one for items. Since 0.6.0 the api answers these two rates by return reason only apart, so a direct query with both was refused with `measures_not_together`.
 - A metric's description no longer shows `[[some_metric]]` with its brackets. A metric marked `hidden: true` has no page to link, so its label stands there as plain words. A name the app does not know, or that the reader may not see, reads as its words.
 
