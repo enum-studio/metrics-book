@@ -343,6 +343,9 @@ class _Tracer:
         # of the first item, and invents an edge. A scope makes lineage skip it.
         # lineage() logs a warning where it drops part of a column's parents,
         # such as a scalar subquery it cannot place. That column is unresolved.
+        # Trimming copies the whole query at every step, only to label a node
+        # with less SQL. Of a node's source, _parents_of reads the kind and a
+        # table's name, which trimming never changes.
         warnings = _Warnings()
         logger = logging.getLogger("sqlglot")
         logger.addHandler(warnings)
@@ -354,6 +357,7 @@ class _Tracer:
                 dialect=self.dialect,
                 scope=scope,
                 copy=False,
+                trim_selects=False,
             )
         finally:
             logger.removeHandler(warnings)
