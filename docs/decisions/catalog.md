@@ -158,6 +158,25 @@ serves only its own run.
 Stops being right when partial runs, which only `mbr run` starts, need the
 traces of an earlier run.
 
+## Trace a model in place, in one process
+
+sqlglot's `lineage` can trim each query it passes to the one column it follows.
+It copies the whole query to do so, once for each column at each step, so the
+cost grew with the square of a model's width. The tracer reads nothing of the
+trimmed SQL, only what kind of query a node came from and which table, so it
+asks for no trimming (`trim_selects=False`, `column_lineage.py`). On a real
+project with about 400 models, reading the dbt layer with nothing kept went from
+17.3 s to 3.6 s on a laptop, and every edge, reason and output name stayed equal.
+`column_lineage_equality_security_test.py` compares the two ways.
+
+Tracing models in several processes was measured and left out. With the copies
+gone, four processes would save about 3 s of 4 s there. Each would hold a part of
+what decides masking, and the runner would have to bound them, keep secrets from
+them and prove none outlives its lane.
+
+Stops being right when tracing is again a large part of a job on a server, with
+the time of its `read catalog graph` or `policy_tag_lineage` step to show it.
+
 ## Anchor a fresh deployment before its first publication
 
 Before a non-benchmark publish step has passed, startup records one core
