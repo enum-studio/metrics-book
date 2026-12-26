@@ -71,8 +71,9 @@ jobs:
       # Node 24 ships corepack, which installs the pnpm that package.json pins.
       - run: corepack enable && pnpm install --frozen-lockfile
       # astro:content's types are generated, not committed; without them ESLint
-      # reads the docs collection as `any`.
+      # reads the collections of the docs and the site as `any`.
       - run: pnpm --dir apps/docs exec astro sync
+      - run: pnpm --dir apps/site exec astro sync
       # Typed lint of the whole repository passed Node's default heap of about
       # 4 GB at v0.4.0. The runner has 16 GB.
       - run: pnpm lint
