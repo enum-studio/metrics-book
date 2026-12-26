@@ -73,7 +73,12 @@ def _assert_budget_equality_and_one_above(stack: E2eStack) -> None:
         stack.compose("restart", "api")
         stack.wait_api()
         code, result = stack.cli("check")
-        assert code == int(breached)
+        failed = [
+            (c["field"], c.get("code"), c.get("value"))
+            for c in result["data"]["checks"]
+            if not c["passed"]
+        ]
+        assert code == int(breached), f"maximum {maximum}, failed checks: {failed}"
         (check,) = [
             c for c in result["data"]["checks"] if c["field"] == "measured_memory"
         ]
