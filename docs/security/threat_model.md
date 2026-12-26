@@ -423,7 +423,9 @@ file and grants no read or write operation.
   is served. After a rollback to a run older than the recorded one, with any
   rollback between the recorded run's publish and the served one's, or with no
   recorded date, no timestamp is answered: the inputs the caller may see are
-  listed with a null `loaded_at`. The access checks are the same in every case.
+  listed with a null `loaded_at` and no `checked_at`. The access checks are the same
+  in every case. `checked_at`, when a source was last asked and had no new rows, is a
+  timestamp like the others: only a listed input carries it.
   One walk goes past withheld nodes (`readsLiveInput`): it finds whether a raw
   table that is not frozen feeds the answer without being listed in it. Only
   its yes leaves, as `live_input_withheld: true`: never a name, a count, a kind,

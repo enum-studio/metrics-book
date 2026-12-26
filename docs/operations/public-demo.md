@@ -57,7 +57,7 @@ Each stack lives in its own folder under `DEMO_ROOT` (default `/srv/demo`), name
 
 The chain runs once when the stack starts and then daily at 00:30 UTC (`schedules` in `stack.yml`).
 The sample regenerates its history up to yesterday in UTC on every load, so the numbers reach yesterday and the freshness chip reads current.
-A page counts an input as behind after 36 hours without a load, so one missed run still reads as fresh.
+A page counts an input as behind after 36 hours without a load or an answer that there is nothing new, so one missed run still reads as fresh.
 The api refuses anonymous requests with `demo_disk_low` while the host's free disk is under its floor.
 The demo sets that floor to 8% (`MB_DEMO_MIN_FREE_DISK_PERCENT`), not the default 15%, because it shares a large disk with test runs whose Docker grows and shrinks by tens of gigabytes.
 When visitors see "Demo temporarily busy", check `df`, and let `stack/dev/test-vm.sh clean` free test objects.

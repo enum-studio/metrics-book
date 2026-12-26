@@ -432,7 +432,7 @@ const pageAnswer = z.object({
    * names them. Reading the page again asks again.
    */
   live_unchecked: z.array(z.string()).optional(),
-  /** When the inputs of the page's metrics the viewer may see last loaded; `behind` after 36 hours. */
+  /** When the inputs of the page's metrics the viewer may see last loaded, or had no new rows when asked (`checked_at`); `behind` after 36 hours without either. */
   data_freshness: pageDataFreshness.optional(),
   metric_descriptors: z
     .object({

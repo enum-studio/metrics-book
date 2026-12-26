@@ -31,6 +31,12 @@ RECORDS_PACKAGE = "records"
 # (docs/standards/pipelines.md, "A load that brings nothing") reads nothing. An
 # answer without rows may name no table, so the resource's other loads say which
 # tables it fills.
+#
+# `checked_at` is the one place that says a quiet table is up to date: the newest
+# read after the last failed load, given only where it brought no rows, so it is
+# later than `ingested_at` or stands alone. Whoever judges a table's age takes it
+# before `ingested_at` (the api's `upToDateAt`, quality_score.py). A frozen table
+# has none: an answer says nothing about how far a copy goes.
 RAW_INGESTION = """
 with packages as (
   select s.run_id, s.name, s.started_at, s.status,
@@ -58,14 +64,18 @@ with packages as (
            or l.package = any(%(feeds)s) as current
   from loads l cross join lateral jsonb_each(l.tables) as transferred(name, rows)
   where jsonb_typeof(transferred.rows)='number'
+), asked as (
+  select package, node_id, started_at from transfers where current
+  union all
+  select l.package, t.node_id, l.started_at
+  from (select distinct node_id, resource from transfers) t
+  join loads l on l.resource=t.resource and l.answered
 ), reads as (
-  select node_id, max(started_at) as at from (
-    select node_id, started_at from transfers where current
-    union all
-    select t.node_id, l.started_at
-    from (select distinct node_id, resource from transfers) t
-    join loads l on l.resource=t.resource and l.answered
-  ) as read group by node_id
+  select a.node_id, max(a.started_at) as at,
+         max(a.started_at) filter (where f.started_at is null
+           or a.started_at > f.started_at or a.package = any(%(feeds)s)) as sound
+  from asked a left join failures f on f.name=a.package
+  group by a.node_id
 ), ingestions as (
   select t.node_id, max(t.finished_at) as at
   from transfers t left join failures f on f.name=t.package
@@ -73,7 +83,8 @@ with packages as (
     or t.package = any(%(feeds)s))
   group by t.node_id
 )
-select r.node_id, i.at, r.at
+select r.node_id, i.at, r.at,
+       case when i.at is null or r.sound > i.at then r.sound end
 from reads r left join ingestions i using (node_id)
 where r.node_id = any(%(tables)s)
 """
@@ -255,10 +266,15 @@ def _ingestions(
         node_id: {
             **({} if ingested is None else {"ingested_at": _iso_time(ingested)}),
             "read_at": _iso_time(asked),
+            **(
+                {}
+                if checked is None or graph.nodes[node_id].attrs.get("frozen")
+                else {"checked_at": _iso_time(checked)}
+            ),
             "freshness_run_id": publication,
         }
         for limit, read in tables.items()
-        for node_id, ingested, asked in connection.execute(
+        for node_id, ingested, asked, checked in connection.execute(
             RAW_INGESTION,
             {
                 "started_at": limit,

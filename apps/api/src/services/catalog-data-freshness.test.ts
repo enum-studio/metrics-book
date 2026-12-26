@@ -62,6 +62,7 @@ const REFERENCE_STATEMENT = `with recursive visible as materialized (
            'transformed_at', n.attrs->'transformed_at',
            'ingested_at', n.attrs->'ingested_at',
            'read_at', n.attrs->'read_at',
+           'checked_at', n.attrs->'checked_at',
            'freshness_inputs_incomplete', n.attrs->'freshness_inputs_incomplete',
            'frozen', n.attrs->'frozen'
          )) as evidence,
@@ -150,6 +151,7 @@ const SEED = [
           jsonb_strip_nulls(jsonb_build_object('freshness_run_id', $2::text,
             'ingested_at', '2026-11-' || lpad((k % 26 + 1)::text, 2, '0') || 'T04:00:00Z',
             'read_at', '2026-11-' || lpad((k % 26 + 1)::text, 2, '0') || 'T03:00:00Z',
+            'checked_at', case when k % 10 = 0 then '2026-11-28T03:00:00Z' end,
             'freshness_inputs_incomplete', case when k % 7 = 0 then true end,
             'frozen', case when k % 9 = 0 then true end))
      from generate_series(1, $1::int) k

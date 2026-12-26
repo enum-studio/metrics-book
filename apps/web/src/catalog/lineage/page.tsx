@@ -3,7 +3,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { oldest } from "../../pages/freshness";
+import { oldest, upToDateAt } from "../../pages/freshness";
 import { ResourceChips, ResourceMeta } from "../../shell/resource-meta";
 import { useRecordVisit } from "../../home/record-visit";
 import { Link, getRouteApi } from "@tanstack/react-router";
@@ -294,9 +294,8 @@ function RawTableFacts({
   });
   const root = inventory.data?.root;
   const inputs = root?.data_freshness?.inputs ?? [];
-  const loaded =
-    inputs.find((input) => input.node_id === id)?.loaded_at ??
-    oldest(inputs, "loaded_at");
+  const own = inputs.find((input) => input.node_id === id);
+  const current = (own && upToDateAt(own)) ?? oldest(inputs, "up_to_date_at");
   const rows = profile.data?.profile?.row_count;
   return (
     <div className="resource-facts">
@@ -309,11 +308,11 @@ function RawTableFacts({
           {profile.data?.profile?.sampled ? "sampled rows" : "rows"}
         </span>
       )}
-      {loaded && (
+      {current && (
         <span className="resource-fact">
-          Loaded{" "}
-          <time dateTime={loaded} title={utcDateTime(new Date(loaded))}>
-            {utcDateTime(new Date(loaded))}
+          {own?.checked_at === undefined ? "Loaded" : "No new rows. Checked"}{" "}
+          <time dateTime={current} title={utcDateTime(new Date(current))}>
+            {utcDateTime(new Date(current))}
           </time>
         </span>
       )}

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
@@ -331,10 +332,11 @@ def test_a_source_that_answers_with_nothing_new_was_still_read(
     context: JobContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`read_at` moves with every load whose source answered, rows or not, and
-    stays where a load asked nobody. `ingested_at` moves with rows only."""
+    stays where a load asked nobody. `ingested_at` moves with rows only.
+    `checked_at` is a read without rows, unless a load has failed since."""
     connection = context.connection
 
-    def load(hour: int, detail: dict[str, object]) -> str:
+    def load(hour: int, detail: dict[str, object], *, failed: bool = False) -> str:
         run = start_run(
             connection, job="chain", trigger="manual", git_sha=context.git_sha
         )
@@ -353,7 +355,7 @@ def test_a_source_that_answers_with_nothing_new_was_still_read(
                 kind=kind,
                 started_at=datetime(2026, 12, 9, at, tzinfo=UTC),
                 wall_ms=1000,
-                status="passed",
+                status="failed" if failed and name == "shop" else "passed",
                 detail=extra,
             )
         return run
@@ -380,22 +382,45 @@ def test_a_source_that_answers_with_nothing_new_was_still_read(
         ],
     )
 
-    def seen(run: str) -> tuple[object, object]:
+    def seen(run: str) -> tuple[object, ...]:
         monkeypatch.setattr(
             type(context.warehouse), "current_run", lambda warehouse: run
         )
         table = read_freshness(context, graph)["raw_table:raw_shop.orders"]
-        return table["ingested_at"], table["read_at"]
+        return tuple(
+            table.get(each) for each in ("ingested_at", "read_at", "checked_at")
+        )
 
-    first = ("2026-12-09T01:00:01Z", "2026-12-09T01:00:00Z")
-    assert seen(load(1, {"tables": {"orders": 9}})) == first
-    # Answered, with no table to name.
-    assert seen(load(4, {"answered": True, "tables": {}})) == (
-        first[0],
-        "2026-12-09T04:00:00Z",
+    answered: dict[str, object] = {"answered": True, "tables": {}}
+    # Asked, and never a row: only the check is known.
+    asked = "2026-12-09T00:00:00Z"
+    assert seen(load(0, {"answered": True, "tables": {"orders": 0}})) == (
+        None,
+        asked,
+        asked,
     )
+    first = "2026-12-09T01:00:01Z"
+    assert seen(load(1, {"answered": True, "tables": {"orders": 9}})) == (
+        first,
+        "2026-12-09T01:00:00Z",
+        None,
+    )
+    # Answered, with no table to name.
+    quiet = "2026-12-09T04:00:00Z"
+    assert seen(load(4, answered)) == (first, quiet, quiet)
     # Asked nobody: the read before it stands.
-    assert seen(load(7, {"tables": {}})) == (first[0], "2026-12-09T04:00:00Z")
+    served = load(7, {"tables": {}})
+    assert seen(served) == (first, quiet, quiet)
+    # A copy is judged by its own load, whatever its source answers.
+    table = graph.nodes["raw_table:raw_shop.orders"]
+    graph.nodes[table.id] = replace(table, attrs={"frozen": True})
+    assert seen(served) == (first, quiet, None)
+    graph.nodes[table.id] = table
+    # A failed load may have written a part, so nothing before it counts.
+    assert seen(load(10, answered, failed=True)) == (None, quiet, None)
+    # The source has answered since.
+    later = "2026-12-09T13:00:00Z"
+    assert seen(load(13, answered)) == (None, later, later)
 
 
 def test_a_load_is_no_news_to_a_model_the_build_skipped(

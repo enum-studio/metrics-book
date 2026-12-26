@@ -185,6 +185,58 @@ it("says honestly when freshness is incomplete", async () => {
   );
 });
 
+it("says when a source without new rows was checked, and takes its age from that", async () => {
+  const quiet = {
+    ...ORDERS,
+    node_id: "raw_table:shop.holidays",
+    label: "Holidays",
+    loaded_at: "2026-03-02T06:00:00Z",
+    source_updated_at: null,
+    checked_at: "2026-11-24T06:35:00Z",
+  };
+  const never = {
+    ...quiet,
+    node_id: "raw_table:shop.refunds",
+    label: "Refunds",
+    loaded_at: null,
+  };
+  await openWith({
+    complete: true,
+    transformed_at: null,
+    inputs: [ORDERS, quiet, never],
+  });
+  expect(pill()?.dataset.fresh).toBe("fresh");
+  expect(pill()?.getAttribute("aria-label")).toBe(
+    "Updated 5 h ago · through 24 Nov",
+  );
+  const panel = openList();
+  expect(rows(panel).map((each) => each.text)).toEqual([
+    "Shopify ordersLoaded 24 Nov, 10:00",
+    "HolidaysNo new rows. Checked 24 Nov, 06:35",
+    "RefundsNo new rows. Checked 24 Nov, 06:35",
+  ]);
+  expect(panel.textContent).toContain(
+    "Oldest input load or check 24 Nov 2026, 06:35 UTC",
+  );
+  expect(panel.textContent).not.toContain("load record");
+  close();
+  await openWith({
+    complete: true,
+    transformed_at: null,
+    inputs: [
+      ORDERS,
+      { ...quiet, checked_at: "2026-11-22T06:35:00Z", behind: true },
+    ],
+  });
+  expect(pill()?.getAttribute("aria-label")).toBe(
+    "Holidays is behind · through 22 Nov",
+  );
+  expect(rows(openList())[1]).toMatchObject({
+    text: "HolidaysBehind. Last checked 22 Nov, 06:35",
+    behind: true,
+  });
+});
+
 it("says that a live input is not shown, without a name or a date", async () => {
   await openWith({
     complete: false,

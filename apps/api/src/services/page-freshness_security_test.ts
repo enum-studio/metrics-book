@@ -358,6 +358,122 @@ it("never counts a frozen input as behind, unless it has no load date", async ()
   ]);
 });
 
+it("takes a source that was asked and had no new rows as up to date as of then", async () => {
+  await publish(hours(INPUT_BEHIND_HOURS * 10));
+  const { pageService, catalogService } = services();
+  const viewer = caller(["viewer"]);
+  const netSales = metricName(fixture.id.netSales);
+  const record = (attrs: Record<string, unknown>, without = "") =>
+    fixture.db.query(
+      "update catalog_node set attrs = (attrs - $3::text) || $2::jsonb where id = $1",
+      [fixture.id.table, JSON.stringify(attrs), without],
+    );
+  const read = async () => {
+    const page = await pageService.getPage(viewer, "fresh");
+    return {
+      input: page.data_freshness?.inputs[0],
+      complete: page.data_freshness?.complete,
+      metrics: await catalogService.metricsBehind(viewer, [netSales]),
+    };
+  };
+  // A read on record that brought nothing is no check: a load may have failed
+  // since, or the resource asked nobody (catalog/freshness.py).
+  await record({ read_at: hours(1) });
+  const unchecked = await read();
+  expect(unchecked.input).toMatchObject({ behind: true });
+  expect(unchecked.input).not.toHaveProperty("checked_at");
+  expect(unchecked.metrics).toEqual([netSales]);
+
+  const checked = hours(1);
+  await record({ checked_at: checked });
+  const quiet = await read();
+  expect(quiet.input).toMatchObject({ checked_at: checked, behind: false });
+  expect(quiet.input?.loaded_at).toMatch(/Z$/u);
+  expect(quiet.metrics).toEqual([]);
+
+  // Never a row, and asked: its age is known, so nothing is missing.
+  await record({}, "ingested_at");
+  const never = await read();
+  expect(never.input).toMatchObject({
+    loaded_at: null,
+    checked_at: checked,
+    behind: false,
+  });
+  expect(never.metrics).toEqual([]);
+  expect(never.complete).toBe(quiet.complete);
+
+  // Not asked for too long either.
+  await record({ checked_at: hours(INPUT_BEHIND_HOURS + 1) });
+  expect(await read()).toMatchObject({
+    input: { behind: true },
+    metrics: [netSales],
+  });
+
+  // Neither time on record, as after a failed load.
+  await record({}, "checked_at");
+  expect(await read()).toMatchObject({
+    input: { loaded_at: null, behind: true },
+    complete: false,
+    metrics: [netSales],
+  });
+});
+
+it("orders and cuts a list by the time each input is up to date as of", () => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const input = (
+    node_id: string,
+    loaded_at: string | null,
+    checked_at?: string,
+  ) => ({
+    node_id,
+    label: node_id,
+    loaded_at,
+    source_updated_at: null,
+    ...(checked_at !== undefined && { checked_at }),
+  });
+  const today = Array.from({ length: 22 }, (_, index) =>
+    input(`raw:new_${String(index)}`, "2026-11-30T06:00:00Z"),
+  );
+  const merged = mergePageFreshness(
+    ["metric:a.x"],
+    new Map([
+      [
+        "metric:a.x",
+        {
+          transformed_at: null,
+          inputs: [
+            input("raw:quiet", "2026-01-10T00:00:00Z", "2026-11-30T07:00:00Z"),
+            input("raw:never", null, "2026-11-30T07:00:00Z"),
+            ...today,
+            input("raw:late", "2026-11-20T00:00:00Z"),
+            input(
+              "raw:unasked",
+              "2026-01-01T00:00:00Z",
+              "2026-11-21T00:00:00Z",
+            ),
+            input("raw:unknown", null),
+          ],
+          complete: true,
+        },
+      ],
+    ]),
+    now,
+  );
+  expect(merged?.inputs.slice(0, 3).map(({ node_id }) => node_id)).toEqual([
+    "raw:unknown",
+    "raw:late",
+    "raw:unasked",
+  ]);
+  expect(merged?.inputs.filter(({ behind }) => behind)).toHaveLength(3);
+  // The two checked last are the ones a cut leaves out.
+  expect(merged?.inputs).toHaveLength(24);
+  expect(
+    merged?.inputs.filter(({ node_id }) =>
+      ["raw:quiet", "raw:never"].includes(node_id),
+    ),
+  ).toEqual([]);
+});
+
 it("keeps late and undated inputs in a cut list, and puts dated frozen ones last", () => {
   const now = Date.parse("2026-11-30T12:00:00Z");
   const input = (node_id: string, loaded_at: string | null, frozen?: true) => ({

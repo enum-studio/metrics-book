@@ -41,7 +41,7 @@ import { Completeness, MetricSection, MovesWith, ReadItBy } from "./sections";
 import { linked, metricQuery, operands, type Metric } from "./queries";
 import { utcDateTime } from "../../shell/dates";
 import { Fact, SideGroup } from "../../shell/facts";
-import { allFrozen } from "../../pages/freshness";
+import { ageOf, allFrozen } from "../../pages/freshness";
 import { NotVisible } from "../../pages/blocks/guide/value";
 import { PolicyTags, PolicyTagsNotes } from "../../shell/policy-tags";
 import { BudgetOwner, ExplainedIn, TestsFact } from "./side-facts";
@@ -477,12 +477,17 @@ function MetricContent({
     metric.data_freshness,
     metric.freshness_target_hours,
   );
-  // Late as the API measures it: known late, or an input with no load record.
+  // Late as the API measures it: known late, or an input with neither a load nor
+  // a check on record.
   const stale =
     metric.freshness_target_hours !== undefined && (unrecorded || knownLate);
   const partial = metric.data_freshness
     ? isPartial(metric.data_freshness)
     : false;
+  const dated =
+    metric.data_freshness && ageOf(metric.data_freshness.inputs) !== "load"
+      ? "loaded or checked"
+      : "loaded";
   // The line names the target only on whole evidence, or when it is late.
   const targetOnLine =
     metric.freshness_target_hours !== undefined && (!partial || stale);
@@ -688,12 +693,12 @@ function MetricContent({
                     {through &&
                       targetOnLine &&
                       (knownLate
-                        ? ` \u00b7 loaded past the ${String(metric.freshness_target_hours)} h target`
+                        ? ` \u00b7 ${dated} past the ${String(metric.freshness_target_hours)} h target`
                         : unrecorded
                           ? " \u00b7 an input's load time is unknown"
                           : allFrozen(metric.data_freshness.inputs)
                             ? " \u00b7 every input is frozen"
-                            : ` \u00b7 loaded within the ${String(metric.freshness_target_hours)} h target`)}
+                            : ` \u00b7 ${dated} within the ${String(metric.freshness_target_hours)} h target`)}
                   </p>
                   <details className="mt-1">
                     <summary className="cursor-pointer text-meta text-ink-secondary">

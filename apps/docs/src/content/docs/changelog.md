@@ -8,6 +8,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 ## Unreleased
 
 - **The [feeds of an app](/docs/guides/apps-with-a-backend/) are proven on BigQuery.** On a real account, new, changed and deleted rows arrived as they do on DuckDB. Until 0.6.1 the guide said that feeds had never been loaded there.
+- **A source that has nothing new no longer counts as behind.** A table that seldom changes, such as holidays or prices, put a warning on every Page that reads it 36 hours after its last row. When its source was asked and answered, **Data freshness** now says "No new rows. Checked 26 Dec, 06:35", also for a table that never had a row. The Targets tab, a metric's page, the home and the quality score go by the same time, so a score can rise. A resource that asks nobody, a failed load and a table with no load on record still warn. In the API's `data_freshness`, an input has the new `checked_at` where this is so, and `loaded_at` keeps its meaning. The new times come with the first catalog job after the upgrade, which a deploy runs.
 
 ## 0.6.1 (2026-12-26)
 

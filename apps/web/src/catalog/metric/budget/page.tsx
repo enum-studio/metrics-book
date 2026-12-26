@@ -388,9 +388,10 @@ export function BudgetView({
     period.to < today &&
     live !== undefined &&
     (live === null || live <= period.to);
-  // A load date moves only when new rows arrive, so an old one can also be a
-  // table that seldom changes. The metric's own later actuals tell them apart,
-  // each value of a split for itself, and none dated after today.
+  // A date moves only when new rows arrive or the source answers that it has
+  // none, so an old one can also be a load that asks nobody while nothing
+  // changes. The metric's own later actuals tell them apart, each value of a
+  // split for itself, and none dated after today.
   const latest = useQuery({
     ...latestQuery({
       dataset,

@@ -50,6 +50,7 @@ export const GRAPH_STATEMENT = `select
         'transformed_at', attrs->'transformed_at',
         'ingested_at', attrs->'ingested_at',
         'read_at', attrs->'read_at',
+        'checked_at', attrs->'checked_at',
         'freshness_inputs_incomplete', attrs->'freshness_inputs_incomplete',
         'frozen', attrs->'frozen')),
       attrs->'row_scoped', attrs->'aliases'))

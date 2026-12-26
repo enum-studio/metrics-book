@@ -2011,6 +2011,52 @@ it("traces current serving refresh to older raw inputs and hides restricted bran
       expanded: true,
     });
   expect((await model()).root?.data_freshness).toEqual(visible);
+  // Nor when a source the viewer may not see was last asked: the answer is the
+  // same to the byte, while whoever may see the table reads both times.
+  const asked = "2026-11-26T05:06:07Z";
+  const quiet = async () =>
+    JSON.stringify([
+      (await catalog.getMetric(viewer, { name: fixture.ask.netSales }))
+        .data_freshness,
+      (await catalog.getDataset(viewer, { name: sales })).data_freshness,
+      await catalog.pageDataFreshness(viewer, [fixture.ask.netSales]),
+    ]);
+  const before = await quiet();
+  await db.query(
+    "update catalog_node set attrs=attrs || jsonb_build_object('checked_at',$2::text) where id=$1",
+    [restrictedTable, asked],
+  );
+  expect(await quiet()).toBe(before);
+  expect(JSON.stringify(await model())).not.toContain(asked);
+  expect(
+    (await catalog.getMetric(admin, { name: fixture.ask.netSales }))
+      .data_freshness?.inputs,
+  ).toContainEqual({
+    node_id: restrictedTable,
+    label: "Restricted orders",
+    loaded_at: secret,
+    source_updated_at: null,
+    checked_at: asked,
+  });
+  // One that was asked and never had a row has a known age: nothing is missing.
+  await db.query(
+    "update catalog_node set attrs=attrs - 'ingested_at' where id=$1",
+    [restrictedTable],
+  );
+  expect(
+    (await catalog.getMetric(admin, { name: fixture.ask.netSales }))
+      .data_freshness,
+  ).toMatchObject({
+    complete: true,
+    inputs: [
+      { node_id: id.table, loaded_at: loaded },
+      { node_id: restrictedTable, loaded_at: null, checked_at: asked },
+    ],
+  });
+  await db.query(
+    "update catalog_node set attrs=(attrs - 'checked_at') || jsonb_build_object('ingested_at',$2::text) where id=$1",
+    [restrictedTable, secret],
+  );
   // A frozen input brings nothing new, so leaving it out is not worth a word.
   const freeze = (frozen: boolean) =>
     db.query(
