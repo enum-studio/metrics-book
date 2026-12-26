@@ -131,6 +131,8 @@ def save_fixture(
     *,
     status: str = "passed",
     compiled_code: str = "select 1",
+    results: Sequence[Mapping[str, object]] = (),
+    carried_from: str | None = None,
 ) -> Path:
     from datetime import UTC, datetime
 
@@ -163,9 +165,9 @@ def save_fixture(
     path = directory / "manifest.json"
     path.write_text(json.dumps(manifest))
     (directory / "run_results.json").write_text(
-        json.dumps({"metadata": metadata, "results": []})
+        json.dumps({"metadata": metadata, "results": list(results)})
     )
-    save_manifest(context, path)
+    save_manifest(context, path, carried_from=carried_from)
     return path
 
 
@@ -459,6 +461,119 @@ def test_bundles_refuse_raw_and_json_escaped_secret_values(
     with pytest.raises(ArtifactError, match="secret"):
         save_fixture(context, tmp_path, compiled_code=secret)
     assert not list(artifact_root.glob("*.json"))
+
+
+RESULT = {
+    "unique_id": "model.fixture.test",
+    "status": "success",
+    "compiled_code": "select 'compiled'",
+}
+
+
+def test_saved_bundle_leaves_compiled_code_out_of_results_only(
+    context: JobContext, tmp_path: Path, artifact_root: Path
+) -> None:
+    source = save_fixture(context, tmp_path, results=[RESULT])
+    data = (artifact_root / f"{context.run_id}.json").read_bytes()
+    bundle = json.loads(data)
+    assert bundle["run_results"]["results"] == [
+        {"unique_id": "model.fixture.test", "status": "success"}
+    ]
+    assert (
+        bundle["manifest"]["nodes"]["model.fixture.test"]["compiled_code"] == "select 1"
+    )
+    assert data == json.dumps(bundle, separators=(",", ":")).encode()
+    written = json.loads(source.with_name("run_results.json").read_text())
+    assert written["results"] == [RESULT]
+
+
+def test_bundle_saved_with_spaces_and_compiled_code_is_still_read(
+    context: JobContext, tmp_path: Path, artifact_root: Path
+) -> None:
+    import hashlib
+
+    from psycopg.types.json import Jsonb
+
+    from metrics_book_runner.artifacts import carried_results, read_bundle
+
+    save_fixture(context, tmp_path, results=[RESULT])
+    earlier = context.run_id
+    path = artifact_root / f"{earlier}.json"
+    bundle = json.loads(path.read_text())
+    bundle["run_results"]["results"] = [RESULT]
+    path.write_text(json.dumps(bundle))
+    context.connection.execute(
+        "update run_step set detail = detail || %s where run_id = %s "
+        "and kind = 'dbt_build'",
+        (
+            Jsonb({"artifact_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}),
+            earlier,
+        ),
+    )
+    carried = [
+        {"unique_id": "model.fixture.test", "status": "success", "run_id": earlier}
+    ]
+    assert read_bundle(context, earlier)["run_results"] == bundle["run_results"]
+    assert carried_results(context, earlier) == carried
+    context.run_id = records.start_run(
+        context.connection, job="transform", trigger="manual", git_sha=context.git_sha
+    )
+    save_fixture(context, tmp_path, carried_from=earlier)
+    assert read_bundle(context, context.run_id)["carried_results"] == carried
+
+
+@pytest.mark.parametrize(
+    "secret", ["sample_credential_91", 'line\n"sample_credential_91']
+)
+def test_bundles_refuse_secret_values_in_results(
+    context: JobContext, tmp_path: Path, artifact_root: Path, secret: str
+) -> None:
+    from metrics_book_runner.artifacts import ArtifactError
+
+    context.secret_values = (secret,)
+    with pytest.raises(ArtifactError, match="secret"):
+        save_fixture(context, tmp_path, results=[{**RESULT, "message": secret}])
+    assert not list(artifact_root.glob("*.json"))
+
+
+def test_bundle_size_is_warned_near_the_limit_and_refused_above_it(
+    context: JobContext,
+    tmp_path: Path,
+    artifact_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from metrics_book_runner import artifacts
+
+    # Large enough that the manifest file alone stays under the patched limits.
+    sql = "x" * 100_000
+    save_fixture(context, tmp_path, compiled_code=sql)
+    size = (artifact_root / f"{context.run_id}.json").stat().st_size
+    assert "a build fails" not in caplog.text
+
+    def next_run() -> None:
+        context.run_id = records.start_run(
+            context.connection,
+            job="transform",
+            trigger="manual",
+            git_sha=context.git_sha,
+        )
+
+    next_run()
+    monkeypatch.setattr(artifacts, "MAX_BYTES", size + 1000)
+    save_fixture(context, tmp_path, compiled_code=sql)
+    assert caplog.text.count("a build fails at the limit") == 1
+    assert sql not in caplog.text
+
+    next_run()
+    monkeypatch.setattr(artifacts, "MAX_BYTES", size - 1)
+    with pytest.raises(artifacts.ArtifactError) as refused:
+        save_fixture(context, tmp_path, compiled_code=sql)
+    message = str(refused.value)
+    assert "MiB and the limit is" in message
+    assert "fewer or shorter queries" in message
+    assert sql not in message
+    assert not (artifact_root / f"{context.run_id}.json").exists()
 
 
 def test_self_consistent_swapped_bundle_is_refused(

@@ -63,7 +63,10 @@ The worker records dlt resources and dbt models in run history. Saved build
 bundles hold compiled SQL and run_results, with a SHA-256 in the dbt build
 step. Their root is worker-private on jobs' build volume, never mounted by
 api. Exact raw/JSON-escaped matches against known secrets refuse writing;
-encoded variants can pass. Trusted worker code with filesystem access and
+encoded variants can pass. A bundle is compact JSON and leaves out the
+`compiled_code` of each run result: no reader takes it from there, the
+manifest holds the compiled SQL of each model and data test, and the copy
+took a large share of the 32 MiB a bundle may be. Trusted worker code with filesystem access and
 jobs_rw can rewrite both evidence and digest; the DB role alone changes history.
 
 The earlier dlt-plus-run-history ownership inference and previous tagged-view
