@@ -133,7 +133,9 @@ export function freshnessSummary(freshness: DataFreshness, now = Date.now()) {
           ? `${String(behind.length)} inputs are behind`
           : allFrozen(inputs)
             ? `Every ${partial ? "known " : ""}input is frozen`
-            : `${partial ? "Known inputs updated" : "Updated"} ${ago(current, now)}`;
+            : ageOf(inputs) === "load"
+              ? `${partial ? "Known inputs updated" : "Updated"} ${ago(current, now)}`
+              : `${partial ? "Known inputs up" : "Up"} to date as of ${loadTime(current)}`;
   return { behind, current, through, partial, unrecorded, text };
 }
 
@@ -346,9 +348,13 @@ export function FreshnessPill({
                     {input.frozen === true
                       ? "Frozen, through "
                       : input.checked_at !== undefined
-                        ? input.behind
-                          ? "Last checked "
-                          : "No new rows. Checked "
+                        ? // A failed load takes the date away, so without one
+                          // nobody knows whether rows ever came.
+                          `No new rows${
+                            input.loaded_at === null
+                              ? ""
+                              : ` since ${shortDate.format(new Date(input.loaded_at))}`
+                          }. ${input.behind ? "Last checked" : "Checked"} `
                         : input.behind
                           ? "Last loaded "
                           : "Loaded "}

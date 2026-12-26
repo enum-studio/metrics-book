@@ -11,8 +11,9 @@ What it measures, from the app database and the runner's own artefacts only:
 - tests passing and models built, from the latest dbt build's recorded results;
 - inputs and sources loaded within their freshness target, from the load times
   the catalog records and the 36-hour rule of page freshness, or a source's own
-  declared `warn_after`; a source that was asked and had no new rows counts from
-  when it was asked, and a frozen source's recorded load is always within it;
+  declared `warn_after`; by the 36-hour rule a source that was asked and had no new
+  rows counts from when it was asked, and a frozen source's recorded load is always
+  within it;
 - a metric's business owner, from `metric_owner`.
 
 A measured check's `detail` is fixed phrasing with counts and hours only. No
@@ -92,7 +93,8 @@ class Measures:
     # raw_table id -> when it last loaded, as the catalog recorded it.
     loaded: Mapping[str, datetime] = field(default_factory=dict)
     # raw_table id -> when its source was last asked, where that brought no rows:
-    # later than its load, and what its age counts from (catalog/freshness.py).
+    # later than its load, and what its age counts from (catalog/freshness.py) unless
+    # the source declares a target, which is how often it must bring rows.
     checked: Mapping[str, datetime] = field(default_factory=dict)
     # raw_table ids whose source says it is frozen (pipeline.yml).
     frozen: frozenset[str] = frozenset()
@@ -156,7 +158,9 @@ def _tests(nodes: Iterable[str], measures: Measures) -> tuple[float, str]:
 
 def _within(node: str, measures: Measures) -> tuple[bool, float, float | None]:
     target = measures.targets.get(node, INPUT_BEHIND_HOURS)
-    current = measures.checked.get(node) or measures.loaded.get(node)
+    current = measures.loaded.get(node)
+    if node not in measures.targets:
+        current = measures.checked.get(node) or current
     if current is None:
         return False, target, None
     age = max((measures.now - current).total_seconds() / 3600, 0.0)
@@ -187,7 +191,7 @@ def measure(kind: str, node: str, check: str, measures: Measures) -> tuple[float
             return 0.0, f"no load recorded, target {_target(target)} hours"
         if node in measures.frozen:
             return 1.0, f"frozen, loaded {_hours(age)} hours ago"
-        if node in measures.checked:
+        if node in measures.checked and node not in measures.targets:
             return (
                 1.0 if fresh else 0.0,
                 f"no new rows, checked {_hours(age)} hours ago, "

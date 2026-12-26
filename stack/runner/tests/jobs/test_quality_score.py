@@ -155,6 +155,21 @@ def test_a_source_asked_without_new_rows_counts_from_when_it_was_asked() -> None
             assert "no load recorded" not in inputs["detail"]
 
 
+def test_a_check_does_not_meet_a_target_the_source_declares() -> None:
+    now = datetime(2026, 11, 30, 12, tzinfo=UTC)
+    orders = "raw_table:raw.orders"
+    checked = {orders: now - timedelta(hours=5)}
+    for loaded, detail in (
+        ({orders: now - timedelta(hours=52)}, "loaded 52 hours ago, target 26"),
+        ({}, "no load recorded, target 26 hours"),
+    ):
+        filled = quality.fill(document(), measures(loaded=loaded, checked=checked))
+        source = by_check(filled, orders)["loaded_within_target"]
+        assert (source["earned"], source["detail"]) == (0.0, detail)
+        inputs = by_check(filled, "metric:shop.total_sales")["inputs_fresh"]
+        assert inputs["earned"] == 0.0
+
+
 def test_inputs_fresh_earns_nothing_without_lineage() -> None:
     filled = quality.fill(document(), measures(upstream={}))
 
@@ -244,7 +259,7 @@ def test_the_job_scores_a_frozen_table_as_within_its_target(
     assert "frozen, loaded 52 hours ago" in [check["detail"] for check in checks]
 
 
-def test_the_job_scores_a_table_asked_without_new_rows_as_within_its_target(
+def test_the_job_scores_a_table_with_its_own_target_by_its_load(
     scored_context: JobContext,
 ) -> None:
     connection = scored_context.connection
@@ -260,9 +275,11 @@ def test_the_job_scores_a_table_asked_without_new_rows_as_within_its_target(
         "select checks from quality_score where resource_kind = 'source' "
         "and resource_key = 'raw.orders'",
     )
-    assert "no new rows, checked 5 hours ago, target 26" in [
-        check["detail"] for check in checks
-    ]
+    assert "loaded 52 hours ago, target 26" in [check["detail"] for check in checks]
+    # What the 36-hour rule goes by instead, read from the same catalog.
+    assert set(quality.table_times(connection, "checked_at")) == {
+        "raw_table:raw.orders"
+    }
 
 
 def test_the_job_replaces_scores_and_keeps_400_days(

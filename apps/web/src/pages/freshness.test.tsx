@@ -207,18 +207,23 @@ it("says when a source without new rows was checked, and takes its age from that
   });
   expect(pill()?.dataset.fresh).toBe("fresh");
   expect(pill()?.getAttribute("aria-label")).toBe(
-    "Updated 5 h ago · through 24 Nov",
+    "Up to date as of 24 Nov, 06:35 · through 24 Nov",
   );
   const panel = openList();
   expect(rows(panel).map((each) => each.text)).toEqual([
     "Shopify ordersLoaded 24 Nov, 10:00",
-    "HolidaysNo new rows. Checked 24 Nov, 06:35",
+    "HolidaysNo new rows since 2 Mar. Checked 24 Nov, 06:35",
     "RefundsNo new rows. Checked 24 Nov, 06:35",
   ]);
   expect(panel.textContent).toContain(
     "Oldest input load or check 24 Nov 2026, 06:35 UTC",
   );
   expect(panel.textContent).not.toContain("load record");
+  close();
+  await openWith({ complete: false, transformed_at: null, inputs: [quiet] });
+  expect(pill()?.getAttribute("aria-label")).toBe(
+    "Known inputs up to date as of 24 Nov, 06:35 · through 24 Nov",
+  );
   close();
   await openWith({
     complete: true,
@@ -232,7 +237,7 @@ it("says when a source without new rows was checked, and takes its age from that
     "Holidays is behind · through 22 Nov",
   );
   expect(rows(openList())[1]).toMatchObject({
-    text: "HolidaysBehind. Last checked 22 Nov, 06:35",
+    text: "HolidaysBehind. No new rows since 2 Mar. Last checked 22 Nov, 06:35",
     behind: true,
   });
 });

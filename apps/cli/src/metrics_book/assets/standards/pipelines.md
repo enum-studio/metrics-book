@@ -330,7 +330,8 @@ each resource hands dlt:
 | The resource | Means | Data sources says | A Page's Data freshness says |
 |---|---|---|---|
 | yields rows | it asked its source | when it loaded | "Loaded 26 Dec, 06:35" |
-| yields an empty page (`yield []`) | it asked, and there was nothing new | when it loaded | "No new rows. Checked 26 Dec, 06:35", also for a table that never had a row |
+| yields empty pages alone (`yield []`) | it asked, and there was nothing new | when it loaded | "No new rows since 16 Dec. Checked 26 Dec, 06:35", without the first date where no load date is on record |
+| yields rows, and a filter or its incremental cursor leaves out every one | it got what it already had, as from a file nobody replaced | when it loaded | the last load or check, and "Behind" once it is 36 hours old |
 | yields nothing at all | it asked nobody: no login yet, or a file that has not changed | "No new rows since 8 Dec 2026", once 36 hours have passed | the last load or check, and "Behind" once it is 36 hours old |
 | yields nothing, and no row ever came | the source waits for its first load | "Not loaded yet" | "Behind. No load record" |
 
@@ -347,6 +348,24 @@ nothing when a new file should have come and did not.
 So a resource that asks for changes and gets none yields the empty page it got.
 `RESTClient.paginate` does that by itself. A filter the source adds to a resource
 runs first: one that leaves out every row leaves nothing to see.
+
+The Data freshness list counts an empty page only where it can mean one thing:
+
+- **No row came with it,** before any filter. An API that sends the last row again on
+  each load, because it compares with "at or after", never has nothing new: ask for
+  what came after the cursor, or yield `[]` when you know every row.
+- **The resource fills one table.** Its child tables (`<table>__<field>`) follow. Of
+  several tables the page does not say which it is about, and one skipped would look
+  checked. A new `table_name` counts too, since dlt keeps the old table in its
+  schema. Give each table a resource of its own.
+- **The resource is no transformer.** The empty page may come from rows that its
+  parent left out.
+- `dlt.mark.materialize_table_schema()` makes the table and is no page. Where the
+  source was asked, yield `[]` as well.
+
+Two resources that write to one table cannot be told apart: dlt names one of them as
+the table's own, and its empty page counts for the whole table. Do not share a table
+between resources that can stop one by one.
 
 ### Raw tables in a lake
 

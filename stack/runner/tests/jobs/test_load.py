@@ -128,9 +128,85 @@ def imported():
     yield dlt.mark.with_file_import("KEPT", "parquet", 2, hints=hints)
 
 
+# RESTClient.paginate yields a list of its own kind.
+class Page(list):
+    pass
+
+
+ID = {"id": {"data_type": "bigint"}}
+
+
+def make_table():
+    hints = dlt.mark.make_hints(file_format="insert_values")
+    return dlt.mark.with_hints(dlt.mark.materialize_table_schema(), hints)
+
+
+@dlt.resource(name="first_load", columns=ID)
+def first_load():
+    yield Page()
+    yield make_table()
+
+
+@dlt.resource(name="only_made", columns=ID)
+def only_made():
+    yield make_table()
+
+
+@dlt.resource(name="filtered", columns=ID)
+def filtered():
+    yield Page([{"id": 1}])
+    yield Page()
+
+
+@dlt.transformer(name="details", data_from=filtered, columns=ID)
+def details(page):
+    yield [row for row in page]
+
+
 @dlt.source(name="answers")
 def source():
-    return [waiting, no_changes, seen_before, imported]
+    filtered.add_filter(lambda row: False)
+    first_load.add_filter(lambda row: False).add_map(lambda row: row)
+    return [
+        waiting, no_changes, seen_before, imported,
+        first_load, only_made, filtered, details,
+    ]
+"""
+
+# One source on two nights: rows on the first, an empty page on the second, when
+# `renamed` has a new name for its table.
+TWO_NIGHTS_SOURCE = """
+import dlt
+
+FIRST = True
+
+
+@dlt.resource(name="one_table")
+def one_table():
+    yield [{"id": 1, "items": [{"sku": "a"}]}] if FIRST else []
+
+
+@dlt.resource(name="two_tables")
+def two_tables():
+    if FIRST:
+        yield dlt.mark.with_table_name({"id": 1}, "prices")
+        yield dlt.mark.with_table_name({"id": 1}, "holidays")
+    else:
+        yield []
+
+
+@dlt.resource(
+    name="renamed",
+    table_name="old_name" if FIRST else "new_name",
+    columns={"id": {"data_type": "bigint"}},
+)
+def renamed():
+    yield [{"id": 1}] if FIRST else []
+
+
+@dlt.source(name="nights")
+def source():
+    return [one_table, two_tables, renamed]
 """
 
 # Values plain JSON cannot hold, or that simplejson refuses or writes unlike
@@ -524,20 +600,60 @@ def test_a_resource_says_whether_its_source_answered(
         str(step["name"]).removeprefix("answers."): (
             step["rows"],
             step["detail"]["answered"],
+            step["detail"]["nothing_new"],
         )
         for step in steps(loader)
         if step["kind"] == "dlt_resource" and isinstance(step["detail"], dict)
     }
     assert found == {
         # Waits for its login: it asked nobody.
-        "waiting": (0, False),
-        # Asked for changes and got an empty page, or rows it had already.
-        "no_changes": (0, True),
-        "seen_before": (0, True),
+        "waiting": (0, False, False),
+        # Asked for changes and got an empty page. No table is known yet.
+        "no_changes": (0, True, False),
+        # Got rows it had already: an old file does the same.
+        "seen_before": (0, True, False),
         # A file dlt imports carries no item, and its rows still arrive.
-        "imported": (2, True),
+        "imported": (2, True, False),
+        # A table that never had a row, and a filter that had none to leave out.
+        "first_load": (0, True, True),
+        # Made its table and asked nobody.
+        "only_made": (0, True, False),
+        # A filter of the source's own left out the rows before the empty page,
+        # which is all a transformer behind it sees.
+        "filtered": (0, True, False),
+        "details": (0, True, False),
     }
     assert target.query("select count(*) from raw_answers.imported") == [(2,)]
+
+
+def test_an_empty_page_vouches_for_the_only_table_of_its_resource(
+    loader: JobContext, target: Target
+) -> None:
+    write_package(loader.project.root, "nights", TWO_NIGHTS_SOURCE)
+    load(loader)
+    module = loader.project.root / "pipelines/nights/__init__.py"
+    module.write_text(TWO_NIGHTS_SOURCE.replace("FIRST = True", "FIRST = False"))
+    load(loader)
+
+    found: dict[str, list[tuple[object, object]]] = {}
+    for step in steps(loader):
+        if step["kind"] == "dlt_resource" and isinstance(step["detail"], dict):
+            name = str(step["name"]).removeprefix("nights.")
+            detail = step["detail"]
+            found.setdefault(name, []).append(
+                (sorted(detail["tables"]), detail["nothing_new"])
+            )
+    first, second = (
+        {name: seen[night] for name, seen in found.items()} for night in (0, 1)
+    )
+    assert not any(nothing_new for _, nothing_new in first.values())
+    assert second == {
+        "one_table": (["one_table", "one_table__items"], True),
+        # The page does not say which of the two was asked for.
+        "two_tables": (["holidays", "prices"], False),
+        # Nobody asked for the old one, which dlt keeps in its schema.
+        "renamed": (["new_name", "old_name"], False),
+    }
 
 
 def test_an_imported_file_that_holds_a_dropped_column_stops_the_load(

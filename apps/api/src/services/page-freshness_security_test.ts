@@ -271,6 +271,11 @@ it("warns with no load record, never with a newer build's dates, after a rollbac
     [earlier],
   );
   await publish(hours(1));
+  // A check by the newer run's load says nothing of the older run either.
+  await fixture.db.query(
+    "update catalog_node set attrs = attrs || jsonb_build_object('checked_at', $2::text) where id = $1",
+    [fixture.id.table, hours(1)],
+  );
   const { pageService } = services();
   const viewer = caller(["viewer"]);
 
@@ -285,6 +290,7 @@ it("warns with no load record, never with a newer build's dates, after a rollbac
     }),
   ]);
   expect(JSON.stringify(unknown)).not.toContain("ledger");
+  expect(unknown?.inputs[0]).not.toHaveProperty("checked_at");
 
   // A build published since may be a partial one that still serves the older
   // run's rows, so the dates stay unknown until its catalog job.

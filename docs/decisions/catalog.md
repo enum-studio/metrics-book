@@ -535,18 +535,31 @@ replaces its table, so it always counts). A load of 0 rows, a chain with
 **An input is up to date as of its last load, or as of the last time its source was
 asked and had no new rows.** A source read by its changes has quiet tables, such as
 holidays or prices. Until 0.6.1 each of them went behind 36 hours after its last row
-and stayed there, so people stopped looking at the warning. Since 0.5.37 a resource's
-step says whether its source answered (`answered`). The catalog job turns that into
-`checked_at` on the raw table, in `catalog/freshness.py`, the one place with the rule:
-the newest read in which the source answered, given only where it is later than the
-last load with rows, or where no row ever came. The answer carries it beside
+and stayed there, so people stopped looking at the warning. A resource's step now says
+whether its source had nothing new (`nothing_new`): the resource handed over an empty
+page and no row, before any filter, and fills one root table. The catalog job turns
+that into `checked_at` on the raw table, in `catalog/freshness.py`: the newest load
+that says so, given only where it is later than the last load with rows, or where no
+row ever came. The answer carries it beside
 `loaded_at`, which keeps its meaning, so an older web app reads it as before.
 `upToDateAt` takes `checked_at`, else `loaded_at`, and everything that judges an age
 goes by it: `behind`, the order and the cut of the list, `complete`, the Data
-freshness list, a metric's page, the Targets tab, the home and the quality score.
+freshness list, a metric's page, the Targets tab, the home and the quality score. In
+the score a target that a source declares itself (`warn_after`) goes by loads alone: it
+says how often rows must come.
 
-- **A resource that asked nobody has no check,** so a file that nobody replaced
-  still goes behind after 36 hours. So does a source that was last asked that long ago.
+- **Where the answer could mean something else, there is no check.** The worst outcome
+  is a source that stopped and looks healthy. So a resource that asked nobody has none,
+  and neither has one whose rows were all left out (an unchanged file that is read
+  again each night), one that fills several root tables or was given a new table name,
+  a transformer, or a step an older runner recorded. Each goes behind after 36 hours,
+  as does a source that was last asked that long ago.
+- **`answered` is not enough.** Since 0.5.37 it says that the source handed over
+  anything, rows it had already sent included. That is right for how far the days of a
+  change go (`read_at`), and it would keep an old file fresh for good.
+- **Two resources that write to one table are not told apart.** dlt records one of them
+  as the table's own, so its empty page counts for both
+  (`docs/standards/pipelines.md`, "A load that brings nothing").
 - **A failed load takes the check away** with the load date. `read_at`, which says how
   far the days of a change go, stays: a failure takes nothing from it. That is why the
   two are apart.
@@ -572,7 +585,9 @@ build, which every scheduled chain is.
 A failed load of a source may have written some of its rows, so only its loads
 after the last failure count. A source that failed and has since passed with 0
 rows alone has no load date until it brings rows. It shows when it was checked, or
-"No load record" if it asked nobody.
+"No load record" if it has no check either. So an input with a check and no load date
+reads "No new rows. Checked 26 Dec, 06:35", never that no row came yet: rows may have
+come before the failure.
 
 A source that is meant to bring no new rows, such as a one-time copy, says so
 in its `pipeline.yml` (`frozen:`, with the reason). The catalog marks its raw

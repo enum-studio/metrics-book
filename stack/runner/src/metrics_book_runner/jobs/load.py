@@ -99,6 +99,7 @@ from metrics_book_runner.identity import is_worker
 from metrics_book_runner.pipeline_privacy import apply as apply_column_maps
 from metrics_book_runner.pipeline_privacy import settings_key
 from metrics_book_runner.pipeline_values import apply as apply_plain_values
+from metrics_book_runner.pipeline_values import watch_pages
 from metrics_book_runner.records import Connection
 from metrics_book_runner.refusals import StepRefusal, refusal_in
 from metrics_book_runner.warehouses import load_warehouse
@@ -167,6 +168,10 @@ class ResourceReport:
     # its source. One that yields nothing at all did not, such as a source that
     # waits for its login or a file that has not changed.
     answered: bool = False
+    # Whether its source had nothing new: the resource handed over an empty page, no
+    # row even before a filter, and fills one root table. Of several the answer does
+    # not say which it is about, and one that was renamed keeps its old table.
+    nothing_new: bool = False
 
     @property
     def wall_ms(self) -> int:
@@ -364,6 +369,7 @@ def load_packages(
                     "load_ms": report.load_ms,
                     "tables": report.tables,
                     "answered": report.answered,
+                    "nothing_new": report.nothing_new,
                 }
                 if report.before_load:
                     detail["before_load"] = report.before_load
@@ -921,6 +927,7 @@ def read_reports(result: Path) -> list[ResourceReport]:
         "tables": dict,
         "before_load": dict,
         "answered": bool,
+        "nothing_new": bool,
     }
     for value in document["resources"]:
         report = fields(value, shape)
@@ -1026,6 +1033,7 @@ def load_in_child(
             f"{PIPELINES_FOLDER}/{package}: source() returned "
             f"{type(data).__name__}, not a dlt source; decorate it with @dlt.source"
         )
+    pages = watch_pages(data)
     maps = apply_column_maps(data, settings, key)
     warehouse = load_warehouse(load_project(project_root).stack.warehouse)
     in_lake = settings.store == LAKE_STORE
@@ -1053,8 +1061,16 @@ def load_in_child(
         else report
         for report in report_resources(pipeline, data, steps)
     ]
+    tables = pipeline.default_schema.tables
     reports = [
-        replace(report, answered=values[report.name].answered) for report in reports
+        replace(
+            report,
+            answered=values[report.name].answered,
+            nothing_new=(watched := pages.get(report.name)) is not None
+            and watched.nothing_new
+            and sum("parent" not in tables[table] for table in report.tables) == 1,
+        )
+        for report in reports
     ]
     result.write_text(json.dumps({"resources": [asdict(r) for r in reports]}))
 
