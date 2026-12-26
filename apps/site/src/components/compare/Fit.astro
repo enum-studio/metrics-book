@@ -1,0 +1,60 @@
+---
+// Who should pick which, said before the details: two cards of equal weight.
+interface Props {
+  us: string[];
+  them: { title: string; items: string[] };
+}
+const { us, them } = Astro.props;
+const sides = [
+  { title: "Choose Metrics Book if", items: us, ours: true },
+  { ...them, ours: false },
+];
+---
+
+<section class="sec" id="fit" aria-labelledby="fit-h">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="fit-h" class="h2">See which one fits you</h2>
+    </div>
+    <div class="sides">
+      {
+        sides.map((side) => (
+          <div class:list={["panel", { ours: side.ours }]}>
+            <h3>{side.title}</h3>
+            <ul class="steps">
+              {side.items.map((item) => (
+                <li>
+                  <span set:html={item} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .sides {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-5);
+    max-width: 62rem;
+    margin: 0 auto;
+  }
+  .sides > div {
+    padding: clamp(1.5rem, 3.5vw, 2.5rem);
+  }
+  .ours {
+    background: var(--accent-soft);
+  }
+  ul {
+    margin-top: var(--space-5);
+  }
+  @media (max-width: 767px) {
+    .sides {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

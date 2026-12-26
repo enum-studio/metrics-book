@@ -1,0 +1,122 @@
+---
+title: "Metrics Book vs Power BI: an open-source alternative, compared"
+description: "An open-source, self-hosted Power BI alternative with data loading, warehouse, metrics and reports on one server. Prices, a part-by-part table and what you give up."
+rival: Power BI
+order: 1
+eyebrow: Metrics Book vs Power BI
+note: "$14 a person each month, or one server for everyone. And who should stay on Power BI."
+headline: The open-source Power BI alternative that covers the whole chain
+lede: "From loading the data to answering the question, all on one server you own. No price per person, and no warehouse bill for each question. Your agent builds it, and you approve it."
+read: 2026-12-26
+price:
+  title: 50 people, one month
+  rival: { name: Power BI Pro, usd: 700 }
+  us: { name: "Metrics Book, the server", usd: 22 }
+  note: "List prices. The server is sized for 50 GB of data and 500 questions a day. Left out: the time to set it up and run it, and what you pay for your agent."
+  cites: [powerbi, cost]
+fit:
+  us:
+    - You already work with Claude Code, Codex or Cursor, and want the agent to do the building
+    - Most of your people only read the numbers
+    - You have a server, or can rent one
+    - You want loading, tables, metrics and pages in one project
+  them:
+    title: Stay on Power BI if
+    items:
+      - Your team likes building reports by hand
+      - You live in Microsoft 365 and want one vendor to call
+      - You need apps for iPhone and Android
+      - 'You only want to ask Claude about your reports. <a href="https://learn.microsoft.com/en-us/fabric/iq/connectors/fabric-iq-mcp">Microsoft''s own connector</a> does that'
+table:
+  title: Compare them part by part
+  intro: The reports, and every step before and after them.
+  groups:
+    - name: From source to answer
+      rows:
+        - { part: Load the data, us: 'dlt, as code: SQL databases, Shopify, HubSpot and <a href="/integrations/">more</a>', them: "Power Query, or Data Factory in Fabric" }
+        - { part: Build the tables, us: "dbt, as code", them: "Power Query, or Fabric" }
+        - { part: Store it and answer, us: DuckDB on your server, them: "Power BI's own copy, your warehouse, or Fabric" }
+        - { part: Agree on metrics, us: "One definition for each, reviewed in git", them: Semantic models }
+        - { part: Show it, us: "Pages and small apps, built by your agent", them: 'Reports, built by hand or by an agent with <a href="https://learn.microsoft.com/en-us/power-bi/developer/agentic/power-bi-agentic-overview">Microsoft''s skills</a>' }
+        - { part: Ask from Claude, us: Included, them: 'Yes, with <a href="https://learn.microsoft.com/en-us/fabric/iq/connectors/fabric-iq-mcp">Fabric IQ</a>' }
+    - name: Plan and follow up
+      rows:
+        - { part: Goals, us: Included, them: "Scorecards, with Pro" }
+        - { part: Budgets, us: 'Included, <a href="/plan/budgets/">typed on the metric</a>', them: "Planning, in Fabric" }
+        - { part: Why a number moved, us: "Notes on the chart, which agents read too", them: Comments }
+        - { part: Alerts, us: "Inbox, email and Slack", them: "Yes" }
+    - name: Who sees what
+      rows:
+        - { part: Rules, us: "Row rules, and hidden personal columns", them: Row rules }
+        - { part: Log, us: Every request is logged, them: "Audit log, in Microsoft Purview" }
+        - { part: Sign-in, us: "Microsoft, Google, Okta or another OIDC provider", them: Microsoft Entra }
+    - name: Owning it
+      rows:
+        - { part: Price, us: "Free, plus your server", them: "$14 or $24 a person each month, or a capacity" }
+        - { part: Runs on, us: Your own Linux server, them: "Microsoft's cloud, or your own with Report Server" }
+        - { part: Code, us: 'Open source, apart from two parts of <a href="/docs/project/open-source/">the metrics engine</a>', them: Closed }
+        - { part: Changes in git, us: Every change, them: 'Possible, with <a href="https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-overview">project files</a>' }
+        - { part: Drag and drop, us: "No", them: "Yes" }
+        - { part: On a phone, us: In the browser, them: Apps for iPhone and Android }
+        - { part: Age, us: First release in December 2026, them: In use for years }
+faq:
+  - { q: Can I keep Power BI and use both?, a: "Yes. They can read the same source side by side. That's also the safest way to try it." }
+  - { q: Can I import my Power BI reports?, a: "No. There is no import. Your agent builds the metrics again, which is a good time to drop the reports nobody opens." }
+  - { q: Do my colleagues need to know git?, a: "No. They open pages in a browser or ask their assistant. Only the people who approve changes use git." }
+  - { q: Do our numbers go to Anthropic or OpenAI?, a: "The answers do, when someone asks through Claude or ChatGPT. The rest of your data stays on your server. Personal columns you mark are hidden first, unless that person may see them." }
+  - { q: Which part isn't open source?, a: 'The metrics engine, anfra, is made by Holistics, and its compiler and query runner are closed. Everything we wrote is open under Apache 2.0. <a href="/docs/project/open-source/">Open source</a> has the details.' }
+  - { q: How big can it get?, a: 'We design for up to tens of terabytes on a bigger server, and <a href="/docs/cost/">the cost page</a> shows how we size one. We have not published a test at that size.' }
+trademark: Power BI and Microsoft Fabric are trademarks of Microsoft. Metrics Book is not connected to Microsoft.
+related: [compare/data-stack, blog/cut-your-bigquery-bill, blog/why-a-number-is-wrong]
+---
+
+## Pay for a server, not for every reader
+
+Power BI Pro costs $14 a person each month, and people need it to open a shared report. Metrics Book is free. You pay for the server.
+
+| People | Power BI Pro, a month | Metrics Book server, a month |
+|---|---|---|
+| 10 | $140 | $22 |
+| 50 | $700 | $22 |
+| 100 | $1,400 | $22 |
+
+The $22 holds while 500 questions a day are enough. More data or more questions need a bigger server. [Work out yours](/docs/cost/).
+
+Does your Microsoft 365 plan already include Power BI Pro, as E5 does? Then you save nothing on licences until you change that plan.
+
+<Sources cites={["powerbi", "cost"]} />
+
+## Stop paying a warehouse for every question
+
+A cloud warehouse can bill the questions as well as the data, and agents ask far more of them than people do. Here your own server answers, so asking more costs nothing extra until you need a bigger one.
+
+<WarehouseBill />
+
+A question here is one query. Agents run many for each answer: 50 people who each ask 20 things a day, at 30 queries an answer, make 30,000.
+
+**How this looks in Power BI.** Power BI can keep its own copy of the data, and then opening a report doesn't reach your warehouse. With Pro that copy can be up to 1 GB for each model, refreshed eight times a day. With DirectQuery, every chart on a page sends [at least one query](https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-directquery-about). So does an agent that asks the warehouse itself.
+
+<Sources cites={["powerbifeatures"]} />
+
+## Look at Microsoft Fabric too
+
+Microsoft sells the whole chain as well. It's called Fabric, and it's a good fit if you want one vendor to run it all.
+
+The smallest size costs about $317 a month, and everyone who opens a report still needs a Pro licence. The size called F64 costs about $10,138 a month. From there up, people who only read need no licence.
+
+<Sources cites={["fabric", "powerbifeatures"]} />
+
+## Know what you give up
+
+- **It's new.** The first release came out in December 2026, and we have no customer story to show you yet.
+- **Nobody drags and drops.** If your analysts love that, they'll miss it.
+- **You run the server.** Your agent helps, but backups and updates are yours.
+- **Nothing sends tables back yet.** If you need finished tables in your CRM today, keep the tool that does it.
+- **We can't say how long a move takes.** We haven't timed one on a real company's reports. When we have, the number goes here.
+
+## Try it beside Power BI first
+
+1. [Open the demo](https://demo.metricsbook.io/), or [ask it from Claude Code](/blog/ask-a-live-bi-demo-from-claude-code/). No sign-in.
+2. Run the sample project on your own computer with the [quickstart](/docs/quickstart/).
+3. Pick one report people argue about. Have your agent build it from the same source.
+4. Compare the numbers. Keep Power BI until they match.

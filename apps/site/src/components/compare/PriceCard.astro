@@ -1,0 +1,88 @@
+---
+// The comparison's hero picture: two monthly prices as bars on one scale, with
+// what each leaves out and its sources under them.
+import type { SourceKey } from "../../lib/sources";
+import SourceFold from "../SourceFold.astro";
+
+interface Props {
+  title: string;
+  rival: { name: string; usd: number };
+  us: { name: string; usd: number };
+  note: string;
+  cites: SourceKey[];
+}
+const { title, rival, us, note, cites } = Astro.props;
+const rows = [
+  { ...rival, ours: false },
+  { ...us, ours: true },
+];
+const most = Math.max(rival.usd, us.usd);
+---
+
+<div class="card price">
+  <p class="what">{title}</p>
+  <dl>
+    {
+      rows.map((row) => (
+        <div class:list={{ ours: row.ours }}>
+          <dt>{row.name}</dt>
+          <dd>
+            <b>${row.usd.toLocaleString("en-US")}</b>
+            <i style={`width: ${String((row.usd / most) * 100)}%`} aria-hidden="true" />
+          </dd>
+        </div>
+      ))
+    }
+  </dl>
+  <p class="note">{note}</p>
+  <SourceFold cites={cites} />
+</div>
+
+<style>
+  .price {
+    padding: clamp(1.25rem, 3vw, 2rem);
+  }
+  .what {
+    margin: 0;
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  dl {
+    display: grid;
+    gap: var(--space-6);
+    margin: var(--space-6) 0;
+  }
+  dt {
+    font-size: var(--type-ui);
+  }
+  dd {
+    margin: 0;
+  }
+  b {
+    display: block;
+    margin: 2px 0 var(--space-2);
+    font-size: var(--type-section-small);
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  i {
+    display: block;
+    min-width: 6px;
+    height: 10px;
+    border-radius: var(--radius-pill);
+    background: var(--line-strong);
+  }
+  .ours i {
+    background: var(--accent);
+  }
+  .note {
+    margin: 0;
+    font-size: var(--type-meta);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+</style>

@@ -1,0 +1,114 @@
+---
+title: "Metrics Book vs Tableau: an open-source alternative, compared"
+description: "An open-source, self-hosted Tableau alternative with data loading, warehouse, metrics and reports on one server. Prices, a part-by-part table and what you give up."
+rival: Tableau
+order: 2
+eyebrow: Metrics Book vs Tableau
+note: "$15 to $75 a person each month, or one server for everyone. And who should stay on Tableau."
+headline: The open-source Tableau alternative that covers the whole chain
+lede: "From loading the data to answering the question, all on one server you own. No price per person, and no warehouse bill for each question. Your agent builds it, and you approve it."
+read: 2026-12-26
+price:
+  title: 50 people, one month
+  rival: { name: "Tableau Standard, one Creator and 49 Viewers", usd: 810 }
+  us: { name: "Metrics Book, the server", usd: 22 }
+  note: "List prices. The server is sized for 50 GB of data and 500 questions a day. Left out: the time to set it up and run it, and what you pay for your agent."
+  cites: [tableau, cost]
+fit:
+  us:
+    - You already work with Claude Code, Codex or Cursor, and want the agent to do the building
+    - Most of your people only read the numbers
+    - You have a server, or can rent one
+    - You want loading, tables, metrics and pages in one project
+  them:
+    title: Stay on Tableau if
+    items:
+      - Your analysts love exploring data by hand. Tableau has spent years on that
+      - You want a vendor to run it and to call
+      - You need a mobile app
+      - 'You only want to ask Claude about your data. <a href="https://tableau.github.io/tableau-mcp/docs/hosted-tableau-mcp">Tableau''s own connector</a> works on every Cloud plan'
+table:
+  title: Compare them part by part
+  intro: The reports, and every step before and after them.
+  groups:
+    - name: From source to answer
+      rows:
+        - { part: Load the data, us: 'dlt, as code: SQL databases, Shopify, HubSpot and <a href="/integrations/">more</a>', them: Connects to your data. Filling a warehouse takes another tool }
+        - { part: Build the tables, us: "dbt, as code", them: 'Tableau Prep. Running it on a schedule <a href="https://help.tableau.com/current/online/en-us/dm_license.htm">needs Enterprise or higher</a>' }
+        - { part: Store it and answer, us: DuckDB on your server, them: "Tableau's own copy, or your warehouse" }
+        - { part: Agree on metrics, us: "One definition for each, reviewed in git", them: Tableau Pulse }
+        - { part: Show it, us: "Pages and small apps, built by your agent", them: Workbooks and Tableau Data Apps }
+        - { part: Ask from Claude, us: Included, them: Included on every Cloud plan }
+    - name: Plan and follow up
+      rows:
+        - { part: Goals, us: Included, them: 'Goals in Pulse, <a href="https://help.tableau.com/current/online/en-us/pulse_create_metrics.htm">typed by hand or from your data</a>' }
+        - { part: Why a number moved, us: "Notes on the chart, which agents read too", them: '<a href="https://help.tableau.com/current/pro/desktop/en-us/comment.htm">Comments</a> on a view' }
+        - { part: Alerts, us: "Inbox, email and Slack", them: "Yes" }
+    - name: Who sees what
+      rows:
+        - { part: Rules, us: "Row rules, and hidden personal columns", them: 'Row rules, <a href="https://help.tableau.com/current/pro/desktop/en-us/publish_userfilters.htm">set on the data or the workbook</a>' }
+        - { part: Log, us: Every request is logged, them: '<a href="https://help.tableau.com/current/online/en-us/activity_log_overview.htm">Activity Log</a>. Your plan decides how long it is kept' }
+        - { part: Sign-in, us: "Microsoft, Google, Okta or another OIDC provider", them: '<a href="https://help.tableau.com/current/online/en-us/security_auth.htm">Tableau</a>, Google, Salesforce, OIDC or SAML' }
+    - name: Owning it
+      rows:
+        - { part: Price, us: "Free, plus your server", them: "$15 to $75 a person each month on Standard, $35 to $115 on Enterprise" }
+        - { part: Contract, us: None, them: Paid yearly }
+        - { part: Runs on, us: Your own Linux server, them: "Tableau's cloud, or your own with Tableau Server" }
+        - { part: Code, us: 'Open source, apart from two parts of <a href="/docs/project/open-source/">the metrics engine</a>', them: Closed. Its connector is open source }
+        - { part: Drag and drop, us: "No", them: "Yes" }
+        - { part: On a phone, us: In the browser, them: Mobile app }
+        - { part: Age, us: First release in December 2026, them: In use for years }
+faq:
+  - { q: Can I keep Tableau for the analysts?, a: "Yes. Both can read the same source. You could keep a few Creators in Tableau and give everyone else Metrics Book." }
+  - { q: Can I import my workbooks?, a: "No. There is no import. Your agent builds the metrics again, which is a good time to drop the workbooks nobody opens." }
+  - { q: Do my colleagues need to know git?, a: "No. They open pages in a browser or ask their assistant. Only the people who approve changes use git." }
+  - { q: Do our numbers go to Anthropic or OpenAI?, a: "The answers do, when someone asks through Claude or ChatGPT. The rest of your data stays on your server. Personal columns you mark are hidden first, unless that person may see them." }
+  - { q: Which part isn't open source?, a: 'The metrics engine, anfra, is made by Holistics, and its compiler and query runner are closed. Everything we wrote is open under Apache 2.0. <a href="/docs/project/open-source/">Open source</a> has the details.' }
+trademark: Tableau is a trademark of Salesforce. Metrics Book is not connected to Salesforce or Tableau.
+related: [compare/data-stack, blog/cut-your-bigquery-bill, blog/internal-apps-with-ai]
+---
+
+## Pay for a server, not for every reader
+
+Tableau charges by role. On Standard a Creator is $75 a month, an Explorer $42 and a Viewer $15. Metrics Book is free. You pay for the server.
+
+| People | Tableau Standard, a month | Metrics Book server, a month |
+|---|---|---|
+| 10 | $210 | $22 |
+| 50 | $810 | $22 |
+| 100 | $1,560 | $22 |
+
+That's Tableau's cheapest mix: one Creator, and everyone else a Viewer. Each Creator in place of a Viewer adds $60. The $22 holds while 500 questions a day are enough. More data or more questions need a bigger server on our side. [Work out yours](/docs/cost/).
+
+<Sources cites={["tableau", "cost"]} />
+
+## Stop paying a warehouse for every question
+
+A cloud warehouse can bill the questions as well as the data, and agents ask far more of them than people do. Here your own server answers, so asking more costs nothing extra until you need a bigger one.
+
+<WarehouseBill />
+
+A question here is one query. Agents run many for each answer: 50 people who each ask 20 things a day, at 30 queries an answer, make 30,000.
+
+**How this looks in Tableau.** Tableau can keep its own copy, called [an extract](https://help.tableau.com/current/pro/desktop/en-us/extracting_data.htm). Then opening a view doesn't reach your warehouse until the next refresh. With a live connection, the questions go to the warehouse. So do those of an agent that asks the warehouse itself.
+
+## Bring the agent you already have
+
+Tableau's own agent in Tableau Studio comes with its top plan, Cloud+, and the [price is through sales](https://www.tableau.com/pricing/cloud). You can also have Claude or another agent build Tableau Data Apps on any Cloud plan.
+
+Metrics Book has one version. Your own agent builds everything in it, and every feature is in the free download.
+
+## Know what you give up
+
+- **It's new.** The first release came out in December 2026, and we have no customer story to show you yet.
+- **Free exploring by hand.** Tableau is very good at it. Here people ask an agent, or read pages built for them.
+- **You run the server.** Your agent helps, but backups and updates are yours.
+- **Nothing sends tables back yet.** If you need finished tables in your CRM today, keep the tool that does it.
+- **We can't say how long a move takes.** We haven't timed one on a real company's workbooks. When we have, the number goes here.
+
+## Try it beside Tableau first
+
+1. [Open the demo](https://demo.metricsbook.io/), or [ask it from Claude Code](/blog/ask-a-live-bi-demo-from-claude-code/). No sign-in.
+2. Run the sample project on your own computer with the [quickstart](/docs/quickstart/).
+3. Pick one workbook people argue about. Have your agent build it from the same source.
+4. Compare the numbers. Keep Tableau until they match.

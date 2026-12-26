@@ -1,0 +1,87 @@
+import { glob } from "astro/loaders";
+import { defineCollection } from "astro:content";
+import { z } from "astro/zod";
+import { SOURCES, type SourceKey } from "./lib/sources";
+import { TOPICS } from "./lib/articles";
+
+const cites = z.array(
+  z.enum(SOURCES.map((s) => s.key) as [SourceKey, ...SourceKey[]]),
+);
+/** Other pages to read next, such as "compare/tableau" or "blog/cut-your-bigquery-bill". */
+const related = z.array(z.string().regex(/^(compare|blog)\/[a-z0-9-]+$/));
+// What a search result shows: a longer title or description is cut off there.
+const title = z.string().max(75);
+const description = z.string().min(70).max(200);
+
+// One MDX file is one page. The fields below are the parts every page of its
+// kind has, in the page's order; the text under them is the rest. A missing or
+// misspelled field fails the build. Cells and answers may hold inline HTML.
+export const collections = {
+  compare: defineCollection({
+    loader: glob({ base: "./src/content/compare", pattern: "*.mdx" }),
+    schema: z.strictObject({
+      title,
+      description,
+      /** The other side's name, over its column. */
+      rival: z.string(),
+      /** Its place on /compare/ and the one line under its name there. */
+      order: z.number().int().positive(),
+      note: z.string(),
+      eyebrow: z.string(),
+      headline: z.string(),
+      lede: z.string(),
+      /** The day every fact about the other side was read on its own pages. */
+      read: z.date(),
+      price: z.strictObject({
+        title: z.string(),
+        rival: z.strictObject({ name: z.string(), usd: z.number() }),
+        us: z.strictObject({ name: z.string(), usd: z.number() }),
+        note: z.string(),
+        cites,
+      }),
+      fit: z.strictObject({
+        us: z.array(z.string()).min(2),
+        them: z.strictObject({
+          title: z.string(),
+          items: z.array(z.string()).min(2),
+        }),
+      }),
+      table: z.strictObject({
+        title: z.string(),
+        intro: z.string(),
+        groups: z.array(
+          z.strictObject({
+            name: z.string(),
+            rows: z.array(
+              z.strictObject({
+                part: z.string(),
+                us: z.string(),
+                them: z.string(),
+              }),
+            ),
+          }),
+        ),
+      }),
+      faq: z.array(z.strictObject({ q: z.string(), a: z.string() })).min(3),
+      /** Whose trademarks the page names. */
+      trademark: z.string(),
+      related,
+    }),
+  }),
+  blog: defineCollection({
+    loader: glob({ base: "./src/content/blog", pattern: "*.mdx" }),
+    schema: z.strictObject({
+      title,
+      description,
+      headline: z.string(),
+      topic: z.enum(TOPICS),
+      /** Comes first of the posts of its day; the newest day's first post is the wide one on /blog/. */
+      featured: z.boolean().default(false),
+      published: z.date(),
+      updated: z.date().optional(),
+      /** The card's picture: the post's one figure or line, and what it is. */
+      cover: z.strictObject({ text: z.string().max(40), note: z.string() }),
+      related,
+    }),
+  }),
+};

@@ -44,6 +44,11 @@ export const LINKS = {
   integrations: "/integrations/",
   pricing: "/pricing/",
   manifesto: "/manifesto/",
+  compare: "/compare/",
+  comparePowerBi: "/compare/power-bi/",
+  compareTableau: "/compare/tableau/",
+  compareDataStack: "/compare/data-stack/",
+  blog: "/blog/",
   github: GITHUB,
   demo: "https://demo.metricsbook.io/",
   githubRepositoryApi:
@@ -75,6 +80,13 @@ export const LINKS = {
     "https://www.microsoft.com/en-us/power-platform/products/power-bi/pricing",
   tableauPricing: "https://www.tableau.com/pricing/teams-orgs",
   lookerPricing: "https://cloud.google.com/looker/pricing",
+  powerBiFeatures:
+    "https://learn.microsoft.com/en-us/power-bi/fundamentals/service-features-license-type",
+  fabricLicences:
+    "https://learn.microsoft.com/en-us/fabric/enterprise/licenses",
+  fivetranPricing: "https://www.fivetran.com/pricing",
+  dbtPricing: "https://www.getdbt.com/pricing",
+  retoolPricing: "https://retool.com/pricing",
   snowflakeWarehouses:
     "https://docs.snowflake.com/en/user-guide/warehouses-overview",
   anfraDevelopment:

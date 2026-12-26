@@ -6,6 +6,7 @@
 // is in src/links.ts. The look is the shared tokens (packages/tokens).
 import Agents from "../components/Agents.astro";
 import Ask from "../components/Ask.astro";
+import Compare from "../components/Compare.astro";
 import Closing from "../components/Closing.astro";
 import DataApps from "../components/DataApps.astro";
 import Hero from "../components/Hero.astro";
@@ -17,7 +18,7 @@ import Trust from "../components/Trust.astro";
 
 const title = "Metrics Book: the open-source BI platform built for agents";
 const description =
-  "An all-in-one BI platform your coding agent sets up and runs. Standards, templates and checks on every change keep its work right, from source to answer.";
+  "Metrics Book is an open-source, self-hosted platform for BI and internal apps: data loading, warehouse, metrics, reports, apps and an MCP connector on one server.";
 ---
 
 <Page title={title} description={description} path="/">
@@ -28,6 +29,7 @@ const description =
   <Tour />
   <Ask />
   <Trust />
+  <Compare />
   <OpenSource />
   <Closing />
   <script>

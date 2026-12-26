@@ -1,0 +1,147 @@
+---
+// Every comparison, one card each, and the rules they are written by.
+import { getCollection } from "astro:content";
+import Closing from "../../components/Closing.astro";
+import Logo from "../../components/Logo.astro";
+import Page from "../../components/Page.astro";
+
+const title = "Compare Metrics Book with Power BI, Tableau and separate data tools";
+const description =
+  "How an open-source BI platform on your own server compares with the tools you pay for per person or per question: prices, parts, and what you give up.";
+const comparisons = (await getCollection("compare")).sort((a, b) => a.data.order - b.data.order);
+const rules = [
+  { title: "Their facts, from their pages", text: "We read them on the other side's own site, link the sources and say which day it was." },
+  { title: "What you give up", text: "Every page says who should stay where they are, and what you lose by moving." },
+  { title: "Prices anyone can check", text: "We use list prices, and say what they leave out." },
+];
+---
+
+<Page title={title} description={description} path="/compare/">
+  <section class="intro" aria-labelledby="page-h">
+    <div class="wrap">
+      <h1 id="page-h">See what you gain, and what you give up</h1>
+      <p>Metrics Book next to the tools it can replace, with the prices and the gaps.</p>
+    </div>
+  </section>
+
+  <section class="list" aria-label="Comparisons">
+    <div class="wrap">
+      <ul>
+        {
+          comparisons.map(({ id, data }) => (
+            <li>
+              <a class="panel" href={`/compare/${id}/`}>
+                <Logo name={data.rival} size={32} letter />
+                <h2>{data.eyebrow}</h2>
+                <p>{data.note}</p>
+                <span>See the comparison</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="rules-h">
+    <div class="wrap">
+      <div class="head">
+        <h2 id="rules-h" class="h2 small">We write these the way we'd want to read them</h2>
+      </div>
+      <dl>
+        {
+          rules.map((rule) => (
+            <div>
+              <dt>{rule.title}</dt>
+              <dd>{rule.text}</dd>
+            </div>
+          ))
+        }
+      </dl>
+    </div>
+  </section>
+
+  <Closing />
+</Page>
+
+<style>
+  .intro {
+    padding-top: clamp(3.5rem, 8vw, 7rem);
+    text-align: center;
+  }
+  h1 {
+    max-width: 48rem;
+    margin: 0 auto;
+    font-size: var(--type-hero);
+    line-height: 1.06;
+    letter-spacing: -0.022em;
+  }
+  .intro p {
+    max-width: 36rem;
+    margin: var(--space-6) auto 0;
+    font-size: var(--type-lede);
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+    text-wrap: pretty;
+  }
+  .list {
+    margin-top: clamp(3rem, 6vw, 5rem);
+  }
+  ul {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: clamp(1.5rem, 2.5vw, 2rem);
+    color: inherit;
+    text-decoration: none;
+  }
+  h2:not(.h2) {
+    margin-top: var(--space-6);
+    font-size: var(--type-heading);
+    line-height: 1.3;
+  }
+  .panel p {
+    margin: var(--space-3) 0 var(--space-6);
+    text-wrap: pretty;
+  }
+  .panel span:last-child {
+    margin-top: auto;
+    font-weight: 500;
+    color: var(--accent);
+  }
+  .panel span:last-child::after {
+    content: " \2192" / "";
+  }
+  .panel:hover span:last-child {
+    text-decoration: underline;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-8);
+    max-width: 62rem;
+    margin: 0 auto;
+  }
+  dt {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  dd {
+    margin: var(--space-2) 0 0;
+    text-wrap: pretty;
+  }
+  @media (max-width: 959px) {
+    ul,
+    dl {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

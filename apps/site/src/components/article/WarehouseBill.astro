@@ -1,0 +1,45 @@
+---
+// One month of 1 TB of data at three question volumes, worked out by the cost
+// page's own code (apps/docs/src/lib/costs.ts), so the figures are the same
+// there and here and a price change moves both.
+import { cloudBuilds, queryVolume } from "../../../../docs/src/lib/costs";
+import SourceFold from "../SourceFold.astro";
+import Table from "./Table.astro";
+
+const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const rows = cloudBuilds.map((build, at) => ({
+  questions: build.case.queries_per_day.toLocaleString("en-US"),
+  bigquery: usd(build.all_on_bigquery_usd),
+  split: usd(build.monthly_usd),
+  server: usd(queryVolume[at].cheapest_vm_usd),
+}));
+const network = usd(Math.max(...cloudBuilds.map((build) => build.possible_network_usd)));
+---
+
+<Table>
+  <thead>
+    <tr>
+      <th>Questions a day</th>
+      <th>BigQuery does it all</th>
+      <th>BigQuery builds, your server answers</th>
+      <th>Your server does it all</th>
+    </tr>
+  </thead>
+  <tbody>
+    {
+      rows.map((row) => (
+        <tr>
+          <td>{row.questions}</td>
+          <td>{row.bigquery}</td>
+          <td>{row.split}</td>
+          <td>{row.server}</td>
+        </tr>
+      ))
+    }
+  </tbody>
+</Table>
+<p class="cap">
+  List prices for one month and 1 TB of data, before VAT. When BigQuery builds, Google may also bill up to {network} for
+  sending the finished tables to your server. Setting up and running the server isn't in the figures.
+</p>
+<SourceFold cites={["cost"]} />

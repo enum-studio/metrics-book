@@ -92,8 +92,18 @@ const resources: { title: string; items: Item[] }[] = [
       { label: "Docs", note: "Guides, concepts and reference", href: LINKS.docs },
       { label: "Quickstart", note: "A project on your machine", href: LINKS.quickstart },
       { label: "Manifesto", note: "What we believe about BI", href: LINKS.manifesto },
+      { label: "Blog", note: "Costs, agents and internal apps", href: LINKS.blog },
       { label: "Why agent-first BI", note: "And when it does not fit", href: LINKS.why },
       { label: "What it costs", note: "One server against a warehouse bill", href: LINKS.cost },
+    ],
+  },
+  {
+    title: "Compare",
+    items: [
+      { label: "Power BI", note: "Price per person, and what you give up", href: LINKS.comparePowerBi },
+      { label: "Tableau", note: "Creators and Viewers against a server", href: LINKS.compareTableau },
+      { label: "Separate data tools", note: "Fivetran, dbt, BigQuery and a BI tool", href: LINKS.compareDataStack },
+      { label: "All comparisons", note: "And how we write them", href: LINKS.compare },
     ],
   },
   {
@@ -364,8 +374,9 @@ const chevron =
     }
   }
   .card.narrow {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.15fr);
-    max-width: 50rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.15fr);
+    gap: var(--space-6);
+    max-width: 66rem;
   }
   @keyframes drop {
     from {

@@ -1,0 +1,176 @@
+---
+// The comparison itself: one row for each part, Metrics Book first. From 768px
+// it is a table under both names; below that each part is a card with the two
+// answers under each other, each with its name.
+import mark from "@enum-studio/tokens/tile.svg?raw";
+import Logo from "../Logo.astro";
+
+interface Props {
+  title: string;
+  intro: string;
+  rival: string;
+  groups: { name: string; rows: { part: string; us: string; them: string }[] }[];
+}
+const { title, intro, rival, groups } = Astro.props;
+---
+
+<section class="sec" id="compare" aria-labelledby="compare-h">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="compare-h" class="h2">{title}</h2>
+      <p>{intro}</p>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <td></td>
+          <th scope="col">
+            <span class="name"><span class="mark" aria-hidden="true" set:html={mark} />Metrics Book</span>
+          </th>
+          <th scope="col"><span class="name"><Logo name={rival} size={22} />{rival}</span></th>
+        </tr>
+      </thead>
+      {
+        groups.map((group) => (
+          <tbody>
+            <tr class="group">
+              <th colspan="3" scope="rowgroup">
+                {group.name}
+              </th>
+            </tr>
+            {group.rows.map((row) => (
+              <tr>
+                <th scope="row">{row.part}</th>
+                <td class="us" data-label="Metrics Book">
+                  <span set:html={row.us} />
+                </td>
+                <td data-label={rival}>
+                  <span set:html={row.them} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        ))
+      }
+    </table>
+    <slot />
+  </div>
+</section>
+
+<style>
+  table {
+    width: 100%;
+    max-width: 68rem;
+    margin: 0 auto;
+    border-collapse: separate;
+    border-spacing: 0;
+    line-height: 1.5;
+  }
+  th,
+  td {
+    width: 38%;
+    padding: var(--space-4) var(--space-5);
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+    text-wrap: pretty;
+  }
+  th:first-child,
+  td:first-child {
+    width: 24%;
+    padding-left: 0;
+  }
+  thead td,
+  thead th {
+    border: 0;
+    font-size: var(--type-heading);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .name {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .mark {
+    display: flex;
+    width: 1.5rem;
+  }
+  .mark :global(svg) {
+    width: 100%;
+    height: auto;
+  }
+  tbody th {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .group th {
+    padding-top: var(--space-8);
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .us {
+    color: var(--ink);
+  }
+  thead th:nth-child(2),
+  .us {
+    background: var(--accent-soft);
+  }
+  thead th:nth-child(2) {
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+  }
+  @media (max-width: 767px) {
+    table,
+    tbody,
+    tr,
+    tbody th,
+    tbody td {
+      display: block;
+      width: auto;
+    }
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    tr:not(.group) {
+      margin-bottom: var(--space-3);
+      padding: var(--space-4);
+      border-radius: var(--radius-card);
+      background: var(--raised);
+    }
+    tbody th,
+    tbody th:first-child,
+    tbody td {
+      width: auto;
+      padding: 0;
+      border: 0;
+    }
+    tbody th[scope="row"] {
+      margin-bottom: var(--space-2);
+      font-weight: 600;
+    }
+    .group th:first-child {
+      padding: var(--space-6) 0 var(--space-3);
+    }
+    tbody td {
+      display: grid;
+      grid-template-columns: 6.5rem minmax(0, 1fr);
+      gap: var(--space-3);
+      padding: 6px 0;
+      background: none;
+    }
+    td::before {
+      content: attr(data-label);
+      font-size: var(--type-ui);
+      color: var(--ink-3);
+    }
+    .us::before {
+      font-weight: 500;
+      color: var(--accent);
+    }
+  }
+</style>

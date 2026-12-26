@@ -84,7 +84,7 @@ export const SOURCES = [
     publisher: "Microsoft",
     title: "Power BI pricing",
     href: LINKS.powerBiPricing,
-    date: "Read 10 December 2026",
+    date: "Read 26 December 2026",
     detail:
       "List price in USD: Power BI Pro at $14.00 per user a month, paid yearly, and Premium Per User at $24.00. Sharing reports needs Pro or Premium; publishing to a Fabric capacity needs a Pro licence too.",
   },
@@ -93,9 +93,54 @@ export const SOURCES = [
     publisher: "Tableau",
     title: "Tableau Pricing for Teams & Organizations",
     href: LINKS.tableauPricing,
-    date: "Read 10 December 2026",
+    date: "Read 26 December 2026",
     detail:
-      "List price in USD for the Enterprise edition, per user a month, billed annually: Creator $115, Explorer $70 and Viewer $35. Tableau+ is the premium package for AI-powered analytics, through sales.",
+      "List price in USD, per user a month, billed annually. Standard edition: Creator $75, Explorer $42 and Viewer $15. Enterprise edition: Creator $115, Explorer $70 and Viewer $35. Every contract needs a Creator. Tableau+ is the premium package for AI-powered analytics, through sales.",
+  },
+  {
+    key: "powerbifeatures",
+    publisher: "Microsoft",
+    title: "Power BI features by licence type",
+    href: LINKS.powerBiFeatures,
+    date: "Read 26 December 2026",
+    detail:
+      "Microsoft's documentation: with Pro a model holds up to 1 GB and refreshes eight times a day. Premium and Fabric allow more. On a capacity of F64 or larger, people who only read need no Pro licence.",
+  },
+  {
+    key: "fabric",
+    publisher: "Microsoft",
+    title: "Microsoft Fabric licences",
+    href: LINKS.fabricLicences,
+    date: "Read 26 December 2026",
+    detail:
+      "The prices are from Microsoft's Azure price list for West Europe: $0.22 per capacity unit an hour, for a month of 30 days running day and night. Storage is extra. A year paid ahead costs less, and a capacity can be paused.",
+  },
+  {
+    key: "fivetran",
+    publisher: "Fivetran",
+    title: "Pricing",
+    href: LINKS.fivetranPricing,
+    date: "Read 26 December 2026",
+    detail:
+      "Fivetran's own example for a company of 1 to 200 people: Facebook Ads, Google Analytics 4, Marketo and Google Ads at median use. It is not sized to 1 TB, and small volumes are free.",
+  },
+  {
+    key: "dbtprice",
+    publisher: "dbt Labs",
+    title: "Pricing",
+    href: LINKS.dbtPricing,
+    date: "Read 26 December 2026",
+    detail:
+      "The Starter plan at $100 per user a month. dbt Core is free, and Metrics Book uses that.",
+  },
+  {
+    key: "retool",
+    publisher: "Retool",
+    title: "Pricing",
+    href: LINKS.retoolPricing,
+    date: "Read 26 December 2026",
+    detail:
+      "Business plan, paid yearly: EUR 46 for each builder and EUR 14 for each internal user a month. The page lists single sign-on and git source control as not included in Business.",
   },
   {
     key: "looker",

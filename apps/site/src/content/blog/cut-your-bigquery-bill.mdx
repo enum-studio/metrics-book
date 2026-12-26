@@ -1,0 +1,59 @@
+---
+title: How to cut a BigQuery bill that grows with every question
+description: "Agents and dashboards made the BigQuery bill climb? Try these five fixes first. Then let BigQuery build the tables and answer the questions on your own server."
+headline: How to cut a BigQuery bill that grows with every question
+topic: Costs
+published: 2026-12-26
+featured: true
+cover: { text: "$5,797 to $529 a month", note: "Build, storage and server. 1 TB, 30,000 queries a day" }
+related: [compare/data-stack, compare/power-bi, blog/why-a-number-is-wrong]
+---
+
+BigQuery's normal price bills each question by how much data it reads. That was fine when ten people opened a dashboard on Monday morning. Then the agents came.
+
+One question to an agent can become dozens of queries. It looks around, tries, checks and tries again. MotherDuck looked at its own users and found that agents ran 29 times more queries than people did.
+
+You can fix this in two steps. First make each question cheaper. Then stop paying for questions at all.
+
+<Sources cites={["motherduck", "google"]} />
+
+## First, five fixes inside BigQuery
+
+Do these before you move anything. They need no new tool, and Google [describes most of them](https://docs.cloud.google.com/bigquery/docs/best-practices-costs) itself.
+
+1. **Find the few queries that cost the most.** `INFORMATION_SCHEMA.JOBS` lists every query with the bytes it was billed for. Sort by that, and start at the top.
+2. **Split big tables by date.** A question about last week then reads last week, and not five years.
+3. **Ask for columns by name.** `SELECT *` reads all of them, and you pay for all of them.
+4. **Point dashboards and agents at small, finished tables.** Raw events are for building. Few people need them to answer a question.
+5. **Set a ceiling.** Give each user or project a daily limit, and each query a maximum. An agent in a loop then stops at your limit, and not at Google's.
+
+BigQuery also remembers the exact same question for about 24 hours and [doesn't bill it again](https://docs.cloud.google.com/bigquery/docs/cached-results). That helps dashboards. It helps agents less, since they seldom ask the same way twice.
+
+## Then see what is left
+
+After the fixes, look at what each part costs: the nightly build, the storage, and the questions. If the questions are small, stop here. You're done.
+
+If they're the biggest part and still growing, making each one cheaper only buys you time. Next month there are more agents.
+
+## Let BigQuery build, and answer somewhere else
+
+Building the tables is heavy work, done once a night. Answering is light work, done all day. They don't have to happen in the same place.
+
+So let BigQuery load and build, as it does now. Then copy the finished tables to a server of your own, and answer every question there. You still pay BigQuery for the build and the storage. A server costs the same at ten questions as at ten thousand, until it's too small.
+
+<WarehouseBill />
+
+A question here is one query, and an agent may run 30 for one answer. Look at the first row. With 300 questions a day, the split costs *more* than BigQuery alone. It pays off when the questions grow.
+
+## When you shouldn't do this
+
+- **You have 50 GB of data.** At that size BigQuery is cheap too, and your licences probably cost more than your questions.
+- **The finished tables won't fit on one server's disk.** Then a warehouse is the right tool.
+- **Nobody wants a server.** Someone has to own the backups and the updates, even when an agent does the work.
+- **You pay BigQuery for reserved capacity.** Then you don't pay per question, so this math isn't yours.
+
+## How it works in Metrics Book
+
+Metrics Book is an open-source BI platform that runs on one server. It can build in BigQuery and answer from DuckDB on your server. Every page, report and agent reads that copy, so a question costs nothing at BigQuery. The build still does.
+
+It isn't a switch you flip. Your loading and your dbt models move into the Metrics Book project. [Build in BigQuery](/docs/guides/cloud-warehouse/) has the steps, and [What it costs](/docs/cost/) has every price and how we got there. Building in Snowflake is planned, and not ready.
