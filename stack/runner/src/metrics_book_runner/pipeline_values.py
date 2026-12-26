@@ -449,8 +449,14 @@ class Pages(ItemTransform[Any, dict[str, Any]]):
         super().__init__(plain)
         self.empty = False
         self.rows = False
+        # The table names its items brought with them, each a text or a function.
+        self.named: set[Any] = set()
 
     def __call__(self, item: Any, meta: Any = None) -> Any:
+        if isinstance(meta, TableNameMeta):
+            self.named.add(meta.table_name)
+        elif isinstance(meta, HintsMeta) and meta.hints:
+            self.named.add(meta.hints.get("table_name"))
         if isinstance(meta, ImportFileMeta):
             self.rows = True
             # dlt drops an item a step returns as None, and the file with it.
@@ -483,6 +489,23 @@ def watch_pages(data: DltSource) -> dict[str, Pages]:
             steps[name] = Pages()
             resource.add_step(steps[name], insert_at=1)
     return steps
+
+
+def tables_named(
+    data: DltSource, pages: Mapping[str, Pages]
+) -> dict[str, set[str] | None]:
+    """The tables each resource of the source names, one this load leaves out too;
+    None where a function names them row by row. Read it after the extract."""
+    naming = data.schema.naming
+    tables: dict[str, set[str] | None] = {}
+    for name, resource in data.resources.items():
+        named = [resource.table_name, *(pages[name].named if name in pages else ())]
+        tables[name] = (
+            None
+            if any(callable(table) for table in named)
+            else {naming.normalize_tables_path(str(table)) for table in named if table}
+        )
+    return tables
 
 
 def apply(data: DltSource, loader_file_format: str | None) -> dict[str, PlainValues]:

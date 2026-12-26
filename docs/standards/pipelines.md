@@ -360,12 +360,20 @@ The Data freshness list counts an empty page only where it can mean one thing:
   schema. Give each table a resource of its own.
 - **The resource is no transformer.** The empty page may come from rows that its
   parent left out.
+- **No other resource of the source writes to that table,** whether this load runs it
+  or not. dlt names one of them as the table's own, so its page would also speak for
+  one that stopped. Where a resource has a function for its `table_name`, nobody can
+  say which tables it writes, and no other resource of the source gets a check.
+- **The resource does not `replace` its table.** There an empty page takes the rows
+  away, so the last ones are not still there.
 - `dlt.mark.materialize_table_schema()` makes the table and is no page. Where the
   source was asked, yield `[]` as well.
 
-Two resources that write to one table cannot be told apart: dlt names one of them as
-the table's own, and its empty page counts for the whole table. Do not share a table
-between resources that can stop one by one.
+One case stays unseen: a resource that names the table only as it yields, with
+`dlt.mark.with_table_name` or `dlt.mark.with_hints`, on a night when it yields nothing,
+or a transformer that does so and whose rows are all left out. Then the empty page of
+the table's other resource counts. Give a table that several resources write to as `table_name` on each
+of them.
 
 ### Raw tables in a lake
 

@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING, Any
 import dlt
 from dlt.common.metrics import EMPTY_DATA_WRITER_METRICS, StepMetrics
 from dlt.common.pipeline import ExtractInfo, LoadInfo, NormalizeInfo, StepInfo
+from dlt.common.schema.typing import TTableSchema
 from dlt.common.schema.utils import get_root_table
 from dlt.extract import DltSource
 
@@ -99,7 +100,7 @@ from metrics_book_runner.identity import is_worker
 from metrics_book_runner.pipeline_privacy import apply as apply_column_maps
 from metrics_book_runner.pipeline_privacy import settings_key
 from metrics_book_runner.pipeline_values import apply as apply_plain_values
-from metrics_book_runner.pipeline_values import watch_pages
+from metrics_book_runner.pipeline_values import tables_named, watch_pages
 from metrics_book_runner.records import Connection
 from metrics_book_runner.refusals import StepRefusal, refusal_in
 from metrics_book_runner.warehouses import load_warehouse
@@ -1061,6 +1062,7 @@ def load_in_child(
         else report
         for report in report_resources(pipeline, data, steps)
     ]
+    named = tables_named(data, pages)
     tables = pipeline.default_schema.tables
     reports = [
         replace(
@@ -1068,11 +1070,31 @@ def load_in_child(
             answered=values[report.name].answered,
             nothing_new=(watched := pages.get(report.name)) is not None
             and watched.nothing_new
-            and sum("parent" not in tables[table] for table in report.tables) == 1,
+            and page_vouches(report, named, tables),
         )
         for report in reports
     ]
     result.write_text(json.dumps({"resources": [asdict(r) for r in reports]}))
+
+
+def page_vouches(
+    report: ResourceReport,
+    named: Mapping[str, set[str] | None],
+    tables: Mapping[str, TTableSchema],
+) -> bool:
+    """Whether an empty page can mean that the rows of the resource's table still
+    stand: it has one root table, which the page did not empty, and no other resource
+    of the source writes to its tables, or may do so."""
+    roots = [tables[table] for table in report.tables if "parent" not in tables[table]]
+    return (
+        len(roots) == 1
+        and roots[0].get("write_disposition") != "replace"
+        and not any(
+            written is None or written & report.tables.keys()
+            for name, written in named.items()
+            if name != report.name
+        )
+    )
 
 
 def record_engine() -> "Engine":

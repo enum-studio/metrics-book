@@ -105,6 +105,7 @@ def source():
 
 ANSWERS_SOURCE = """
 import dlt
+import pyarrow as pa
 
 
 @dlt.resource(name="waiting", columns={"id": {"data_type": "bigint"}})
@@ -147,6 +148,17 @@ def first_load():
     yield make_table()
 
 
+@dlt.resource(name="arrow_page")
+def arrow_page():
+    yield pa.table({"id": pa.array([], pa.int64())})
+
+
+# dlt runs its generator in a thread and hands on a function first.
+@dlt.resource(name="in_a_thread", columns=ID, parallelized=True)
+def in_a_thread():
+    yield []
+
+
 @dlt.resource(name="only_made", columns=ID)
 def only_made():
     yield make_table()
@@ -169,12 +181,13 @@ def source():
     first_load.add_filter(lambda row: False).add_map(lambda row: row)
     return [
         waiting, no_changes, seen_before, imported,
-        first_load, only_made, filtered, details,
+        first_load, arrow_page, in_a_thread, only_made, filtered, details,
     ]
 """
 
 # One source on two nights: rows on the first, an empty page on the second, when
-# `renamed` has a new name for its table.
+# `renamed` has a new name for its table. Each table that two resources write has one
+# that asks and one that stopped, which yields nothing or rows a filter leaves out.
 TWO_NIGHTS_SOURCE = """
 import dlt
 
@@ -204,9 +217,62 @@ def renamed():
     yield [{"id": 1}] if FIRST else []
 
 
+def asks(name, **hints):
+    def pages():
+        yield [{"id": 1}] if FIRST else []
+
+    return dlt.resource(pages, name=name, **hints)
+
+
+def stopped(name, **hints):
+    def pages():
+        if FIRST:
+            yield [{"id": 2}]
+
+    return dlt.resource(pages, name=name, **hints)
+
+
+@dlt.resource(name="by_item")
+def by_item():
+    yield dlt.mark.with_table_name([{"id": 2}], "targets")
+    goals = dlt.mark.make_hints(table_name="goals")
+    yield dlt.mark.with_hints([{"id": 2}], goals, create_table_variant=True)
+
+
 @dlt.source(name="nights")
 def source():
-    return [one_table, two_tables, renamed]
+    left_out = stopped("left_out", table_name="budgets")
+    left_out.selected = False
+    return [
+        one_table, two_tables, renamed,
+        asks("replaced", write_disposition="replace"),
+        asks("orders_a", table_name="orders"),
+        stopped("orders_b", table_name="orders"),
+        stopped("returns_b", table_name="Returns"),
+        asks("returns_a", table_name="returns"),
+        left_out, asks("budgets"),
+        by_item.add_filter(lambda row: FIRST), asks("targets"), asks("goals"),
+    ]
+"""
+
+# A function names the tables of one resource, which sends nothing tonight.
+NAMED_BY_ROW_SOURCE = """
+import dlt
+
+
+@dlt.resource(name="prices", columns={"id": {"data_type": "bigint"}})
+def prices():
+    yield []
+
+
+@dlt.resource(name="events", table_name=lambda row: row["type"])
+def events():
+    yield from ()
+
+
+@dlt.source(name="by_row")
+def source():
+    return [prices, events]
 """
 
 # Values plain JSON cannot hold, or that simplejson refuses or writes unlike
@@ -616,6 +682,8 @@ def test_a_resource_says_whether_its_source_answered(
         "imported": (2, True, False),
         # A table that never had a row, and a filter that had none to leave out.
         "first_load": (0, True, True),
+        "arrow_page": (0, True, True),
+        "in_a_thread": (0, True, True),
         # Made its table and asked nobody.
         "only_made": (0, True, False),
         # A filter of the source's own left out the rows before the empty page,
@@ -653,7 +721,33 @@ def test_an_empty_page_vouches_for_the_only_table_of_its_resource(
         "two_tables": (["holidays", "prices"], False),
         # Nobody asked for the old one, which dlt keeps in its schema.
         "renamed": (["new_name", "old_name"], False),
+        # The empty page took its rows away, so the last ones are not still there.
+        "replaced": (["replaced"], False),
+        # Another resource of the source writes the table too, before it or after it,
+        # and that one stopped, was left out of the load or named the table by item.
+        "orders_a": (["orders"], False),
+        "orders_b": ([], False),
+        "returns_a": (["returns"], False),
+        "returns_b": ([], False),
+        "budgets": (["budgets"], False),
+        "targets": (["targets"], False),
+        "goals": (["goals"], False),
+        "by_item": ([], False),
     }
+    assert target.query("select count(*) from raw_nights.replaced") == [(0,)]
+
+
+def test_an_empty_page_vouches_for_nothing_beside_tables_a_function_names(
+    loader: JobContext, target: Target
+) -> None:
+    write_package(loader.project.root, "by_row", NAMED_BY_ROW_SOURCE)
+
+    load(loader)
+
+    (prices,) = [step for step in steps(loader) if step["name"] == "by_row.prices"]
+    assert isinstance(prices["detail"], dict)
+    assert prices["detail"]["tables"] == {"prices": 0}
+    assert prices["detail"]["nothing_new"] is False
 
 
 def test_an_imported_file_that_holds_a_dropped_column_stops_the_load(

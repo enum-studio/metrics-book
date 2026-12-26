@@ -35,10 +35,10 @@ RECORDS_PACKAGE = "records"
 # `checked_at` is the one place that says a quiet table is up to date: the newest
 # load since the last failed one whose step says `nothing_new` and names the table,
 # given only where it is later than `ingested_at` or no row ever came. A step says
-# that of a resource that fills one root table and got only empty pages (load.py);
-# one of an older runner never does. Whoever judges a table's age takes it before
-# `ingested_at` (the api's `upToDateAt`, quality_score.py). A frozen table has none:
-# an answer says nothing about how far a copy goes.
+# that of a resource that alone fills one root table, adds to it and got only empty
+# pages (load.py); one of an older runner never does. Whoever judges a table's age
+# takes it before `ingested_at` (the api's `upToDateAt`, quality_score.py). A frozen
+# table has none: an answer says nothing about how far a copy goes.
 RAW_INGESTION = """
 with packages as (
   select s.run_id, s.name, s.started_at, s.status,

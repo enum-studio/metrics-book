@@ -537,7 +537,8 @@ asked and had no new rows.** A source read by its changes has quiet tables, such
 holidays or prices. Until 0.6.1 each of them went behind 36 hours after its last row
 and stayed there, so people stopped looking at the warning. A resource's step now says
 whether its source had nothing new (`nothing_new`): the resource handed over an empty
-page and no row, before any filter, and fills one root table. The catalog job turns
+page and no row, before any filter, and fills one root table that it does not replace
+and that no other resource of the source writes to. The catalog job turns
 that into `checked_at` on the raw table, in `catalog/freshness.py`: the newest load
 that says so, given only where it is later than the last load with rows, or where no
 row ever came. The answer carries it beside
@@ -552,14 +553,18 @@ says how often rows must come.
   is a source that stopped and looks healthy. So a resource that asked nobody has none,
   and neither has one whose rows were all left out (an unchanged file that is read
   again each night), one that fills several root tables or was given a new table name,
-  a transformer, or a step an older runner recorded. Each goes behind after 36 hours,
-  as does a source that was last asked that long ago.
+  one whose table is replaced (its empty page takes the rows away), a transformer, or a
+  step an older runner recorded. Each goes behind after 36 hours, as does a source that
+  was last asked that long ago.
 - **`answered` is not enough.** Since 0.5.37 it says that the source handed over
   anything, rows it had already sent included. That is right for how far the days of a
   change go (`read_at`), and it would keep an old file fresh for good.
-- **Two resources that write to one table are not told apart.** dlt records one of them
-  as the table's own, so its empty page counts for both
-  (`docs/standards/pipelines.md`, "A load that brings nothing").
+- **Two resources that write to one table have no check.** dlt records one of them as
+  the table's own, so its empty page would count for one that stopped. A resource
+  beside one that names its tables with a function has none either, since that one may
+  write to any table. What stays unseen is a resource that names the table only as it
+  yields and yields nothing (`docs/standards/pipelines.md`, "A load that brings
+  nothing").
 - **A failed load takes the check away** with the load date. `read_at`, which says how
   far the days of a change go, stays: a failure takes nothing from it. That is why the
   two are apart.
