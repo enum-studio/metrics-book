@@ -370,10 +370,11 @@ The Data freshness list counts an empty page only where it can mean one thing:
   source was asked, yield `[]` as well.
 
 One case stays unseen: a resource that names the table only as its rows come, with
-`dlt.mark.with_table_name` or `dlt.mark.with_hints` in its function or in an `add_map`,
-on a night when it yields nothing, or whose rows are all left out before they get that
-name. Then the empty page of the table's other resource counts. Give a table that
-several resources write to as `table_name` on each of them.
+`dlt.mark.with_table_name` or `dlt.mark.with_hints`, on a night when it yields nothing.
+The same goes for a night when all its rows are left out, before or after they get that
+name, where an `add_map` or a transformer gives it. Then the empty page of the table's
+other resource counts. Give a table that several resources write to as `table_name` on
+each of them.
 
 ### Raw tables in a lake
 

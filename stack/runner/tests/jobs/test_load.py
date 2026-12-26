@@ -189,9 +189,16 @@ def source():
 # `renamed` has a new name for its table. Each table that two resources write has one
 # that asks and one that stopped, which yields nothing or rows a filter leaves out.
 TWO_NIGHTS_SOURCE = """
+from enum import Enum
+
 import dlt
 
 FIRST = True
+
+
+class Tables(str, Enum):
+    PLANS = "plans"
+    TAXES = "taxes"
 
 
 @dlt.resource(name="one_table")
@@ -249,6 +256,11 @@ def rates_b():
         yield dlt.mark.with_hints([{"id": 2}], fees)
 
 
+@dlt.resource(name="taxes_b")
+def taxes_b():
+    yield dlt.mark.with_table_name([{"id": 2}], Tables.TAXES)
+
+
 @dlt.source(name="nights")
 def source():
     left_out = stopped("left_out", table_name="budgets")
@@ -263,6 +275,8 @@ def source():
         left_out, asks("budgets"),
         by_item.add_filter(lambda row: FIRST), asks("targets"), asks("goals"),
         rates_b, asks("rates_a", table_name="rates"),
+        stopped("plans_b", table_name=Tables.PLANS), asks("plans"),
+        taxes_b.add_filter(lambda row: FIRST), asks("taxes"),
     ]
 """
 
@@ -767,6 +781,11 @@ def test_an_empty_page_vouches_for_the_only_table_of_its_resource(
         "by_item": ([], False),
         "rates_a": (["rates"], False),
         "rates_b": (["fees"], False),
+        # Its name is a member of an enum, whose text is what dlt reads.
+        "plans": (["plans"], False),
+        "plans_b": ([], False),
+        "taxes": (["taxes"], False),
+        "taxes_b": ([], False),
     }
     assert target.query("select count(*) from raw_nights.replaced") == [(0,)]
 

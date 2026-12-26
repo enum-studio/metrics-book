@@ -479,7 +479,8 @@ class Pages(ItemTransform[Any, dict[str, Any]]):
         if callable(table):
             self.named_by_function = True
         elif table:
-            self.named.add(str(table))
+            # As it is: `str` of a member of a (str, Enum) is not the name dlt reads.
+            self.named.add(table)
 
     @property
     def nothing_new(self) -> bool:
@@ -513,7 +514,7 @@ def tables_named(
     naming = data.schema.naming
     tables: dict[str, set[str] | None] = {}
     for name, resource in data.resources.items():
-        named = [declared.get(name), resource.table_name]
+        named: list[Any] = [declared.get(name), resource.table_name]
         by_function = any(callable(table) for table in named)
         if name in pages:
             named += pages[name].named
@@ -521,7 +522,7 @@ def tables_named(
         tables[name] = (
             None
             if by_function
-            else {naming.normalize_tables_path(str(table)) for table in named if table}
+            else {naming.normalize_tables_path(table) for table in named if table}
         )
     return tables
 
