@@ -522,17 +522,18 @@ def test_bundle_saved_with_spaces_and_compiled_code_is_still_read(
     assert read_bundle(context, context.run_id)["carried_results"] == carried
 
 
+@pytest.mark.parametrize("field", ["message", "compiled_code"])
 @pytest.mark.parametrize(
     "secret", ["sample_credential_91", 'line\n"sample_credential_91']
 )
 def test_bundles_refuse_secret_values_in_results(
-    context: JobContext, tmp_path: Path, artifact_root: Path, secret: str
+    context: JobContext, tmp_path: Path, artifact_root: Path, secret: str, field: str
 ) -> None:
     from metrics_book_runner.artifacts import ArtifactError
 
     context.secret_values = (secret,)
     with pytest.raises(ArtifactError, match="secret"):
-        save_fixture(context, tmp_path, results=[{**RESULT, "message": secret}])
+        save_fixture(context, tmp_path, results=[{**RESULT, field: secret}])
     assert not list(artifact_root.glob("*.json"))
 
 

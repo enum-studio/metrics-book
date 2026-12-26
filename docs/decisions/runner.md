@@ -66,8 +66,8 @@ api. Exact raw/JSON-escaped matches against known secrets refuse writing;
 encoded variants can pass. A bundle is compact JSON and leaves out the
 `compiled_code` of each run result: no reader takes it from there, the
 manifest holds the compiled SQL of each model and data test, and the copy
-took a large share of the 32 MiB a bundle may be. Trusted worker code with filesystem access and
-jobs_rw can rewrite both evidence and digest; the DB role alone changes history.
+took a large share of the 32 MiB a bundle may be. The secret scan still reads
+that copy. Trusted worker code with filesystem access and jobs_rw can rewrite both evidence and digest; the DB role alone changes history.
 
 The earlier dlt-plus-run-history ownership inference and previous tagged-view
 removal were replaced on 2 November 2026. Only the reviewed

@@ -458,9 +458,11 @@ def save_manifest(
             f"artifact bundle is {size} and the limit is {limit}: "
             "compile fewer or shorter queries"
         )
+    # The SQL left out is scanned too: a compiled unit test stands nowhere else.
+    scanned = data if results is None else data + json.dumps(results).encode()
     for secret in context.secret_values:
         if secret and (
-            secret.encode() in data or json.dumps(secret)[1:-1].encode() in data
+            secret.encode() in scanned or json.dumps(secret)[1:-1].encode() in scanned
         ):
             raise ArtifactError("artifact bundle contains a secret value")
     if len(data) > MAX_BYTES * 0.8:
