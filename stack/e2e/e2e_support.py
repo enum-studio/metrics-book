@@ -503,6 +503,8 @@ def api_startup_categories(output: str) -> list[str]:
     lowered = output.lower()
     patterns = {
         "api_refused_startup": ("the api will not start",),
+        "authorizer_slow": ("cerbos has not answered yet",),
+        "authorizer_unavailable": ("cerbos could not decide",),
         "sync_startup_refused": ("sync_startup_refused",),
         "sync_worker_stopped": ("sync_worker_stopped",),
         "sync_definition_changed": ("sync.definition_changed",),
@@ -523,6 +525,13 @@ def api_startup_categories(output: str) -> list[str]:
             "econnrefused",
             "connection refused",
             "connect_timeout",
+        ),
+        "database_timeout": (
+            "timeout exceeded when trying to connect",
+            "connection terminated",
+            "query read timeout",
+            "statement timeout",
+            "lock timeout",
         ),
         "database_missing_relation": ("does not exist", "undefined_table"),
         "database_constraint": ("violates check constraint", "23514"),
@@ -647,6 +656,72 @@ def api_startup_diagnostics(
     return summary
 
 
+def api_start_history(root: Path, *, wait: float = 180) -> dict[str, object] | None:
+    """After a failed start: whether Docker brought the api back, and each step's time.
+
+    Seconds, counts and closed categories only, never a word of the log.
+    """
+    try:
+        document = yaml.safe_load((root / "compose.yml").read_text())
+        name = document["services"]["api"]["container_name"]
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,255}", name) is None:
+            return None
+        begun = time.monotonic()
+        form = "{{.RestartCount}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}"
+        while True:
+            state = subprocess.run(
+                ["docker", "inspect", "--format", form, name],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=5,
+            ).stdout.strip()
+            restarts, _, health = state.partition("|")
+            waited = round(time.monotonic() - begun)
+            if health == "healthy" or waited >= wait:
+                break
+            time.sleep(2)
+        lines = subprocess.run(
+            ["docker", "logs", "--timestamps", "--tail", "400", name],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        steps: list[tuple[datetime, str]] = []
+        for line in (lines.stdout[-262144:] + "\n" + lines.stderr[-262144:]).split(
+            "\n"
+        ):
+            stamp, _, rest = line.partition(" ")
+            found = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\.\d+Z", stamp)
+            if found:
+                at = datetime.fromisoformat(found[1])
+                steps += [(at, each) for each in api_startup_categories(rest)]
+        del lines
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        yaml.YAMLError,
+        subprocess.SubprocessError,
+    ):
+        return None
+    steps.sort()
+    named = [step for step in steps if step[1] != "unclassified_output"]
+    first = steps[0][0] if steps else None
+    return {
+        "restarts": int(restarts) if restarts.isdecimal() else None,
+        "healthy_after_seconds": waited if health == "healthy" else None,
+        "log_seconds": round((steps[-1][0] - first).total_seconds()) if first else 0,
+        "steps": [
+            [round((at - first).total_seconds()), each]
+            for at, each in named[:40]
+            if first
+        ],
+    }
+
+
 def dev_up(root: Path, *, with_monitoring: bool = False) -> None:
     record_stack_resources(root)
     record_project_images(root)
@@ -658,6 +733,9 @@ def dev_up(root: Path, *, with_monitoring: bool = False) -> None:
             summary = api_startup_diagnostics(root)
             state = CORE_ROOT / ".metrics_book/state/e2e/startup"
             failure.add_note("Safe API startup diagnostic: " + json.dumps(summary))
+            history = api_start_history(root)
+            if history is not None:
+                failure.add_note("Safe API start history: " + json.dumps(history))
             try:
                 state.mkdir(parents=True, exist_ok=True)
                 (state / f"{uuid.uuid4().hex}.json").write_text(

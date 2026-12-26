@@ -180,6 +180,10 @@ def command_of(kind: str, root: str, files: list[str]) -> list[str]:
             "-v",
             "-n",
             "2",
+            # The end-to-end tests that go on from one another share a stack, and so
+            # one worker (stack/e2e/conftest.py).
+            "--dist",
+            "loadgroup",
             "-p",
             "no:cacheprovider",
         ]

@@ -414,6 +414,132 @@ def test_a_proofs_output_leaves_its_errors_in_the_log(
     assert (results / "log.txt").read_text() == "first\nbroken\nlast\n"
 
 
+# A daemon that runs a proof's command for real, in the clone, and gives it the
+# input only when asked to, as docker exec does. Every other call to docker
+# reads all the input it is given, into $STUB_TAKEN.
+READING_DOCKER = DOCKER.replace(
+    'case "$1" in\n',
+    'case "$*" in *"bash -c"*) ;; *) cat >> "$STUB_TAKEN" ;; esac\ncase "$1" in\n',
+    1,
+).replace(
+    "        echo ran\n",
+    """        case "$*" in *--interactive*) ;; *) exec < /dev/null ;; esac
+        while [ "$1" != metrics-book-test ]; do
+          [ "$1" != --workdir ] || cd "$2"
+          shift
+        done
+        shift
+        exec "$@"
+""",
+)
+# Two lines and no newline at the end, as a key file may be.
+VALUE = b'{"private_key": "example-value-only-for-this-test",\n "id": "7"}'
+
+
+def proof_with_input(
+    repo_root: Path, tmp_path: Path, *arguments: str, given: int | None = None
+) -> tuple[subprocess.CompletedProcess[bytes], Path]:
+    """The script given VALUE on its standard input, or the descriptor given, with
+    a setup.sh in the clone that reads all the input it gets."""
+    script, environment, checkouts, _ = stand_in_vm(
+        repo_root,
+        tmp_path,
+        docker=READING_DOCKER,
+        extra={"STUB_TAKEN": str(tmp_path / "taken")},
+    )
+    setup = checkouts / SHA / "stack/dev/setup.sh"
+    setup.parent.mkdir(parents=True)
+    setup.write_text(f"#!/bin/sh\ncat >> '{tmp_path}/taken'\n")
+    setup.chmod(0o755)
+    bash = shutil.which("bash")
+    assert bash
+    command = [bash, str(script), *arguments]
+    if given is not None:
+        result = subprocess.run(
+            command, stdin=given, capture_output=True, check=False, env=environment
+        )
+    else:
+        result = subprocess.run(
+            command, input=VALUE, capture_output=True, check=False, env=environment
+        )
+    return result, checkouts
+
+
+def test_a_proofs_command_alone_reads_the_input_and_nothing_keeps_it(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    received = tmp_path / "received"
+
+    result, checkouts = proof_with_input(
+        repo_root,
+        tmp_path,
+        *("proof", "--stdin", SHA, "--", "sh", "-c", 'cat > "$0"', str(received)),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert received.read_bytes() == VALUE
+    received.unlink()
+    assert (tmp_path / "taken").read_bytes() == b""
+    [results] = (checkouts / "results" / SHA).glob("proof-*")
+    assert {"log.txt", "summary.json", "summary.txt"} <= {
+        kept.name for kept in results.iterdir()
+    }
+    # calls.log holds every command line the script started.
+    written = [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert tmp_path / "calls.log" in written
+    secret = b"example-value-only-for-this-test"
+    assert [path for path in written if secret in path.read_bytes()] == []
+    assert secret not in result.stdout + result.stderr
+
+
+def test_a_proofs_command_reads_nothing_unless_asked(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    received = tmp_path / "received"
+
+    result, _ = proof_with_input(
+        repo_root,
+        tmp_path,
+        *("proof", SHA, "--", "sh", "-c", 'cat > "$0"', str(received)),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert received.read_bytes() == b""
+
+
+@pytest.mark.parametrize(
+    ("arguments", "reason"),
+    [
+        (("full", "--stdin", SHA), "full runs read nothing"),
+        (("release", "--stdin", SHA), "release runs read nothing"),
+        (("proof", "--stdin", "--tests", SHA, "a_test.py"), "a command that reads it"),
+    ],
+)
+def test_input_is_refused_where_no_command_reads_it(
+    repo_root: Path, tmp_path: Path, arguments: tuple[str, ...], reason: str
+) -> None:
+    result, checkouts = proof_with_input(repo_root, tmp_path, *arguments)
+
+    assert result.returncode == 1
+    assert reason in result.stderr.decode()
+    assert not (checkouts / "results").exists()
+
+
+def test_input_from_a_terminal_is_refused(repo_root: Path, tmp_path: Path) -> None:
+    ours, theirs = os.openpty()
+    try:
+        result, checkouts = proof_with_input(
+            *(repo_root, tmp_path, "proof", "--stdin", SHA, "--", "cat"), given=theirs
+        )
+    finally:
+        os.close(ours)
+        os.close(theirs)
+
+    assert result.returncode == 1
+    assert "not a terminal" in result.stderr.decode()
+    assert not (checkouts / "results").exists()
+
+
 def test_a_full_run_writes_check_json(repo_root: Path, tmp_path: Path) -> None:
     result, checkouts, calls = run_vm(repo_root, tmp_path, "full", SHA)
 

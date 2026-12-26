@@ -12,11 +12,14 @@
 #                                             run the named test files, and the security
 #                                             tests of the areas A, such as apps/api
 #                                             or apps/cli/tests/dev (plan prints both)
-#   stack/dev/test-vm.sh proof [--exclusive] [--minutes N] SHA -- CMD...
+#   stack/dev/test-vm.sh proof [--exclusive] [--minutes N] [--stdin] SHA -- CMD...
 #                                             run CMD in a clone of SHA, stopped
 #                                             after N minutes (1 to 60, default 10)
 #                                             counted from when it gets its slot;
-#                                             name the test files in CMD
+#                                             name the test files in CMD; --stdin
+#                                             gives CMD this script's standard
+#                                             input, for a key no file or command
+#                                             line may hold
 #   stack/dev/test-vm.sh full [--exclusive] SHA
 #                                             mb check --all --e2e --json
 #   stack/dev/test-vm.sh release [--exclusive] SHA
@@ -114,7 +117,7 @@ real_path() {
 # there is no container; any other failure is kept for check_queue to refuse.
 installed_checkouts='' installed_error=''
 if installed_env=$(docker inspect --type container \
-  --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" 2>&1); then
+  --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" 2>&1 < /dev/null); then
   installed_checkouts=$(sed -n 's/^MB_TEST_CHECKOUTS=//p' <<< "$installed_env" | head -n 1)
 else
   case "$installed_env" in
@@ -136,7 +139,7 @@ die() {
 }
 
 usage() {
-  sed -n '6,33p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '6,34p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -989,12 +992,20 @@ run() {
   if [ -n "${MB_CHECK_CPUS:-}" ]; then
     passed+=(--env "MB_CHECK_CPUS=$MB_CHECK_CPUS")
   fi
+  # A command in the background reads nothing unless it is told what to read.
+  if [ "$run_stdin" = 1 ]; then
+    passed+=(--interactive)
+  else
+    exec {input_fd}< /dev/null
+  fi
   # Both streams append: a proof's go to one file, and a plain > would write its
-  # output over the errors already there.
+  # output over the errors already there. Only the command itself reads the
+  # input: setup.sh gets none.
   docker exec "${passed[@]}" --workdir "$clone" "$container" bash -c \
-    'echo $$ > "$1"; shift; stack/dev/setup.sh > /dev/null && exec "$@"' \
-    run "$pid_file" "$@" >> "$stdout_file" 2>> "$results/log.txt" &
+    'echo $$ > "$1"; shift; stack/dev/setup.sh < /dev/null > /dev/null && exec "$@"' \
+    run "$pid_file" "$@" <&"$input_fd" >> "$stdout_file" 2>> "$results/log.txt" &
   exec_pid=$!
+  exec {input_fd}<&-
   run_status=0
   # A proof has a limit, counted from here: the slot is held and the command
   # started. The watchdog signals this script, which stops the run as a kill does.
@@ -1195,6 +1206,8 @@ fi
 exclusive=0
 run_limit_minutes=''
 run_tests=0
+run_stdin=0
+input_fd=
 if [[ ${1:-} =~ ^(proof|full|release)$ ]]; then
   kind=$1
   shift
@@ -1216,9 +1229,21 @@ if [[ ${1:-} =~ ^(proof|full|release)$ ]]; then
         run_tests=1
         shift
         ;;
+      --stdin)
+        [ "$kind" = proof ] || die "--stdin is for the command of a proof; $kind runs read nothing"
+        run_stdin=1
+        shift
+        ;;
       *) break ;;
     esac
   done
+  if [ "$run_stdin" = 1 ]; then
+    [ "$run_tests" = 0 ] || die "--stdin needs a command that reads it: proof --stdin SHA -- CMD"
+    [ ! -t 0 ] || die "--stdin takes a pipe or a file, not a terminal, which would show what is typed"
+    # Set aside until the command starts, so nothing this script runs from here
+    # on, such as git or docker, can read any of it.
+    exec {input_fd}<&0 < /dev/null
+  fi
   set -- "$kind" "$@"
 fi
 [ "${1:-}" != proof ] || run_limit_minutes=${run_limit_minutes:-10}
