@@ -428,7 +428,7 @@ function MetricContent({
   tree: Tree;
   dataset: string;
 }) {
-  const resolve = operands(tree, dataset);
+  const resolve = operands(tree, dataset, metric);
   const label = (key: string) => resolve(key)?.label;
   const markdown = (text: string) => (
     <Markdown

@@ -34,8 +34,6 @@ function said(
   const digits = typeof value === "number" ? String(value) : value;
   if (type === "number" && typeof digits === "string" && isDecimal(digits))
     return `${exact(digits)}${unit === null ? "" : ` ${spelled(unit)}`}`;
-  if (type === "date" && typeof value === "string" && value !== "")
-    return calendarDate(value);
   return saidValue(
     value,
     { name, type: type as "text", ...(options && { options }) },

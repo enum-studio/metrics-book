@@ -298,8 +298,11 @@ function MetricSheet({
   const detail = useQuery(metricQuery(reference.dataset, reference.metric));
   const catalog = useQuery(treeQuery);
   const resolve = useMemo(
-    () => (catalog.data ? operands(catalog.data, reference.dataset) : null),
-    [catalog.data, reference.dataset],
+    () =>
+      catalog.data
+        ? operands(catalog.data, reference.dataset, detail.data)
+        : null,
+    [catalog.data, reference.dataset, detail.data],
   );
   const metric = detail.data;
   const label = metric?.label ?? sentence(reference.metric);

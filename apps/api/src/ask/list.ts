@@ -2,6 +2,7 @@
 // for (docs/specs/2026-12-23-ask-in-search.md, decision 4). Everything here is
 // given what the reader may see: it decides nothing about access. No number, no
 // stored value, no owner, tag or formula goes on the list.
+import { namedReferences } from "@metrics-book/charts";
 import type { Opens } from "../services/block-opens.js";
 
 /** The most characters a list holds; a larger project is narrowed to fit. */
@@ -143,10 +144,7 @@ export function splitsOf(
 
 /** A definition's first sentence, its links as words. */
 function firstSentence(definition: string): string {
-  const plain = definition
-    .replace(/\[\[(\w+)\]\]/gu, "$1")
-    .replace(/\s+/gu, " ")
-    .trim();
+  const plain = namedReferences(definition).replace(/\s+/gu, " ").trim();
   return plain.split(/(?<=\.)\s/u)[0] ?? "";
 }
 

@@ -160,8 +160,8 @@ processes ourselves and asked us to wait for the pool. It shipped in 0.28.0,
 with one worker for the anfra-node that anfra starts
 ([upgrade_0_28.md](anfra/upgrade_0_28.md#the-worker-pool-one-worker-as-anfra-sets-it)),
 so each process still compiles one query at a time and the replicas stay. Since
-0.29.0 anfra's default is half the container's cores, so the project image sets
-`ANFRA_NODE_ENV_ANFRA_WORKERS=1`
+0.29.0 anfra's default is half of the cores the container may use, so the project
+image sets `ANFRA_NODE_ENV_ANFRA_WORKERS=1`
 ([upgrade_0_30.md](anfra/upgrade_0_30.md#one-worker-now-set-by-the-core)). More
 workers take a higher number there, and each keeps its own copy of the program. With more workers, these go:
 - the replicas in `stack/compose.yml`, `MB_HOST_ANFRA_PROCESSES`, and the split
@@ -653,6 +653,27 @@ a dimension: #46 renewed the answer pins they had moved, and not this one. The
 older list cannot be made again, so the 159 pairs are not named here. Every
 warned pair in the new list passed the sweep's own check: either its numbers do
 not move, or they move for an accepted reason.
+
+#### Renewed on 25 December 2026, and the 14 exceptions removed
+
+The full sweep gives 8,273 warned pairs with SHA-256
+`02a1be07bef14f5645f0e13bb27e8f430db7cb2acaee078af6ecf99e2b989641`. It ran on
+the move to anfra 0.30.0 and on the commit before it, with 0.28.0. Both lists
+are the same, pair for pair, so the engine is not the reason for the 325 more.
+
+- 169 are pairs of what the template gained: the order fields
+  `shipping_city_id` and `delivery_status`, the fields of the shipping cities
+  and the metric `late_delivery_rate`.
+- 156 are pairs of older fields. The sample shop's history was rebuilt (#888)
+  and several fixes make the api warn where it was silent (#1010, #1155,
+  #1185). The older list was not kept, so they are not divided between the two.
+
+Every pair passed the sweep's own check on both versions.
+
+The 14 pairs of `number_of_returning_customers` above are still warned, and
+their numbers no longer move: each group repeats the total, as the warning says.
+They need no exception, so the sweep has none any more, and a warned count that
+moves to zero is unexplained again.
 
 The Postgres sweep passed in the combined run. DuckDB's sidecar stopped
 answering its Unix socket during that run; its cause is not established.

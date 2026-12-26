@@ -12,7 +12,7 @@ origin: https://app-starter.example.com
 permissions:
   see_orders:
     label: See orders
-    roles: [viewer]
+    roles: [viewer, admin]
   edit_orders:
     label: Make, send and receive orders
     roles: [admin]

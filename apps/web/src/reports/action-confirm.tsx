@@ -30,7 +30,10 @@ type Declaration = {
   label: string;
   confirm?: boolean;
   to?: string;
-} & Partial<Pick<Action, "target" | "services" | "fields">>;
+  /** An app's list names those alone whose value needs its type or unit to be said. */
+  fields?: readonly (Pick<Action["fields"][number], "name" | "type"> &
+    Partial<Pick<Action["fields"][number], "unit" | "options">>)[];
+} & Partial<Pick<Action, "target" | "services">>;
 
 type Pending = Save & {
   action: Declaration | undefined;

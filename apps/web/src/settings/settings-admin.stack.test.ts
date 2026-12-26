@@ -188,23 +188,44 @@ it("confirms own and other people's grant revocation and refreshes the list", as
         })
       ).status(),
     ).toBe(200);
-    for (const [path, email] of [
-      ["/settings/connections", "dev@metrics-book.test"],
-      ["/admin/connections", "guest@example.com"],
-    ]) {
-      await pool.query(
-        "insert into oauth_consent (id, client_id, user_id, scopes, created_at, updated_at) select $1, (select client_id from oauth_client where name = 'check:ui' limit 1), id, array['metrics:read'], now(), now() from \"user\" where email = $2",
-        ["screen-grant", email],
-      );
-      const page = await context.newPage();
-      await page.goto(path ?? "");
+    // A person's own connections are a panel each, everybody's are one table.
+    const panel = async (page: Page) => {
+      const assistant = page.getByRole("region", {
+        name: "check:ui",
+        exact: true,
+      });
+      await check(
+        assistant
+          .getByRole("listitem")
+          .filter({ hasText: "Metrics, pages and reports" }),
+      ).toContainText("Look");
+      await check(
+        assistant.getByRole("heading", { name: "What it did last" }),
+      ).toBeVisible();
+    };
+    const table = async (page: Page) => {
+      await check(
+        page.getByRole("rowheader", { name: "guest@example.com", exact: true }),
+      ).toBeVisible();
       await check(
         page.getByRole("cell", { name: "Read metrics", exact: true }),
       ).toBeVisible();
       await check(
         page.getByRole("columnheader", { name: "Expires" }),
       ).toBeVisible();
-      await shots(page, (path ?? "").slice(1).replace("/", "-"));
+    };
+    for (const [path, email, lists] of [
+      ["/settings/connections", "dev@metrics-book.test", panel],
+      ["/admin/connections", "guest@example.com", table],
+    ] as const) {
+      await pool.query(
+        "insert into oauth_consent (id, client_id, user_id, scopes, created_at, updated_at) select $1, (select client_id from oauth_client where name = 'check:ui' limit 1), id, array['metrics:read'], now(), now() from \"user\" where email = $2",
+        ["screen-grant", email],
+      );
+      const page = await context.newPage();
+      await page.goto(path);
+      await lists(page);
+      await shots(page, path.slice(1).replace("/", "-"));
       await page.getByRole("button", { name: "Disconnect check:ui" }).click();
       expect(
         (

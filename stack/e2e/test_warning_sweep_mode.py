@@ -58,56 +58,6 @@ def test_warning_identity_pin_rejects_same_count_substitution() -> None:
     )
 
 
-def test_approved_warning_delta_keeps_the_previous_pin() -> None:
-    from warning_sweep import APPROVED_COUNT_BREAKDOWNS
-
-    assert len(APPROVED_COUNT_BREAKDOWNS) == 14
-    assert all(
-        row[0:2] == ("ecommerce_customers", "number_of_returning_customers")
-        and row[3] == "breakdown"
-        for row in APPROVED_COUNT_BREAKDOWNS
-    )
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        "valid",
-        "null_total",
-        "zero_total",
-        "unknown_field",
-        "metric",
-        "filter",
-        "nonzero",
-        "null",
-        "empty",
-    ],
-)
-def test_only_approved_empty_count_breakdowns_explain_changed_totals(case: str) -> None:
-    from warning_sweep import APPROVED_COUNT_BREAKDOWNS, approved_empty_count
-
-    pair = next(iter(APPROVED_COUNT_BREAKDOWNS))
-    rows: list[list[str | None]] = [["one", "0"], ["two", "0.000000000"]]
-    if case == "unknown_field":
-        pair = (
-            *pair[:2],
-            "fct_ecommerce_high_level__customer_lifetimes.unknown",
-            pair[3],
-        )
-    elif case == "metric":
-        pair = (pair[0], "other", *pair[2:])
-    elif case == "filter":
-        pair = (*pair[:3], "filter")
-    elif case == "nonzero":
-        rows[1][1] = "0.000000001"
-    elif case == "null":
-        rows[1][1] = None
-    elif case == "empty":
-        rows = []
-    total = [None] if case == "null_total" else ["0"] if case == "zero_total" else ["5"]
-    assert approved_empty_count(pair, total, rows) is (case in {"valid", "null_total"})
-
-
 @pytest.mark.parametrize("mode,rotation", [("full", None), (None, "all")])
 def test_full_modes_select_every_numeric_pair(
     mode: str | None, rotation: str | None
@@ -499,10 +449,9 @@ def test_accepted_reasons_leave_a_moved_warning_explained() -> None:
     from warning_sweep import unexplained_observation
 
     pair = ("ecommerce_customers", "a_metric", "a_model.a_field", "breakdown")
-    for reason in ("empty_count", "scope_context"):
-        assert not unexplained_observation([*pair, False, True, reason], False)
+    assert not unexplained_observation([*pair, False, True, "scope_context"], False)
     # Moved and warned with no reason, or another reason, is unexplained.
-    for reason in ("", "counterfactual_moved", "target_not_split"):
+    for reason in ("", "empty_count", "counterfactual_moved", "target_not_split"):
         assert unexplained_observation([*pair, False, True, reason], False)
     # A coarse filter is never odd unless explicitly unexplained.
     assert not unexplained_observation([*pair, False, True, "shared_key"], True)

@@ -488,7 +488,7 @@ export default function Alerts() {
       {query.error && <BlockFailure error={query.error} />}
       {mark.error && <BlockFailure error={mark.error} />}
       {query.isPending && <Loading what="alerts" />}
-      {data?.notifications.length === 0 && (
+      {data?.notifications.length === 0 && !waiting.some && (
         <EmptyState title="No alerts yet">
           Alerts and questions sent to you appear here.{" "}
           <Link to="/settings/alerts" className="link">

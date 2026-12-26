@@ -362,7 +362,12 @@ export function shellApp(
   /** The project's actions this person may run now, by name. */
   runnable: ReadonlyMap<
     string,
-    { label: string; target?: object; starts_from?: "nothing" | undefined }
+    {
+      label: string;
+      target?: object;
+      starts_from?: "nothing" | undefined;
+      fields?: PageCatalog["actions"][number]["fields"];
+    }
   >,
   /** What is paused: the shell shows such an app and does not open it. */
   held: ReadonlyMap<string, Held>,
@@ -380,6 +385,13 @@ export function shellApp(
     if (found === undefined) return [];
     // The app an action is sent to, so the shell's dialog can name it.
     const { target, starts_from } = found;
+    // What the shell's dialog needs to write a value out: 245 DKK, 22 Jan 2027.
+    const fields: { name: string; type: "number" | "date"; unit?: string }[] =
+      [];
+    for (const { name, type, unit } of found.fields ?? [])
+      if (type === "date") fields.push({ name, type });
+      else if (type === "number" && typeof unit === "string")
+        fields.push({ name, type, unit });
     const to =
       target !== undefined && "app" in target && "label" in target
         ? String(target.label)
@@ -391,6 +403,7 @@ export function shellApp(
         // So the shell can refuse a key it has no use for, or ask for one.
         ...(starts_from !== undefined && { starts_from }),
         ...(to !== undefined && { to }),
+        ...(fields.length > 0 && { fields }),
       },
     ];
   });

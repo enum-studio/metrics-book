@@ -17,6 +17,7 @@ import testkit
 import yaml
 
 from metrics_book.checks.access import check_root
+from metrics_book.init.compose import project_compose
 from metrics_book.project import load_project
 from metrics_book.project.writes import app_target, connection_names, read_writes
 from metrics_book.secrets.provision import delivery_logins
@@ -88,6 +89,24 @@ def test_with_the_app_the_key_is_in_two_private_files_and_nowhere_else(
     tracked = subprocess.run(["git", "grep", "--quiet", key], cwd=project, check=False)
     assert tracked.returncode == 1
     assert check_root(project) == []
+
+
+def test_with_the_app_jobs_gets_what_a_sender_needs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demo_stack = script()
+    project = sample(tmp_path, monkeypatch)
+    compose = project / "compose.yml"
+    assert "SYNC_STATE_URI" not in compose.read_text()
+
+    demo_stack.prepare(project, app=True)
+
+    assert compose.read_text() == project_compose(
+        "metrics_book_demo", connection_actions_enabled=True
+    )
+    jobs = yaml.safe_load(compose.read_text())["services"]["jobs"]
+    assert jobs["environment"]["SYNC_STATE_URI"] == "file:///data/sync"
+    assert "/data/sync" in [each["target"] for each in jobs["volumes"]]
 
 
 @pytest.mark.parametrize("app", [None, APP])

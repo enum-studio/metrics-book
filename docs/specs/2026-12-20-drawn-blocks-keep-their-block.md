@@ -311,8 +311,10 @@ needs. The frame provides, each optional:
   direction. It replaced `mb.tone` before release.
 - `mb.tone(metric, change)`: better, worse or neither, from the metric's
   direction, and the token that colours it.
-- `mb.tip(element, read)`: the block's own hover, tap and focus box, so every
-  drawing's numbers open the same way and a project keeps no copy of the code.
+- `mb.tip({title, rows}, {x, y, touch})`: the page's own hover, tap and focus box, so
+  every drawing's numbers open the same way and a project keeps no copy of the code.
+  Built in contract 1.9. It was planned as `mb.tip(element, read)`, drawn inside the
+  frame; there the edge of a low drawing cut the box, so the page draws it.
 - `mb.meaning(name)`: the governed name and first sentence of a metric or
   dimension, as the block shows them on hover. Built for the table in
   contract 1.2, with `mb.format`; so are a column's `full_name`, `unit`,
@@ -399,15 +401,16 @@ The contract carries these rules, and the contract tests measure them:
 - **Choices the host can answer at once are answered at once.** A sort, a
   direction, a search or opening a row already read changes the data in the
   browser with no query; only a split or a filter reads again.
-- **Hover never leaves the frame.** `mb.tip` and `mb.format` run inside the
-  frame, so pointing at marks costs no message to the host.
+- **Hover costs little.** `mb.format` runs inside the frame, so writing a mark's number
+  costs no message to the host. `mb.tip` sends one, at most once a frame of the screen,
+  and only the box on the page is drawn again.
 - **Off screen, not drawn.** A frame starts its script when it comes near the
   viewport, at the height it will take, so a long page draws what the reader
   sees first. An export and Present draw everything.
 - **Budgets the tests enforce.** Each template draws its block's largest
   answer (1,000 table rows, 120 trend points, 2,000 map points) within its
   budget: first marks in 50 ms after its data, a redraw on new data in 16 ms,
-  no layout read inside a draw loop, nothing sent to the host on hover. The
+  no layout read inside a draw loop, nothing but `mb.tip` sent to the host on hover. The
   host reports each drawing's draw time with `mb pages plan --measure`, and the
   page's settled time counts it.
 - **Small, cached frames.** The frame document and the SDK are the same bytes
