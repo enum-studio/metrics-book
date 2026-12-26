@@ -407,8 +407,8 @@ def take_request(
 
 def settle_deploy_catalog(
     connection: Connection, request: Request, git_sha: str
-) -> bool:
-    """Ends a taken deploy catalog that has nothing left to do; False when it must run.
+) -> Finished | None:
+    """Ends a taken deploy catalog that has nothing left to do; None when it must run.
 
     It has nothing to do once the image's catalog has passed, as in the deploy's
     chain: its run then passes, which is the image's deployment evidence also when
@@ -426,7 +426,7 @@ def settle_deploy_catalog(
         (git_sha, request.id),
     ).fetchone()
     if row is None or not any(row):
-        return False
+        return None
     superseded = bool(row[0])
     insert_step(
         connection,
@@ -440,6 +440,6 @@ def settle_deploy_catalog(
     )
     if superseded:
         finish_run(connection, request.run_id, "skipped", NEWER_DEPLOY)
-    else:
-        finish_run(connection, request.run_id, "passed", None)
-    return True
+        return "skipped"
+    finish_run(connection, request.run_id, "passed", None)
+    return "passed"

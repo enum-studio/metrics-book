@@ -276,13 +276,30 @@ function growth(points: readonly OpsItem[], now: number) {
     ? { slope, reason: slope > 0 ? "measured" : "nonpositive_growth" }
     : { slope: null, reason: "unsafe_growth" };
 }
+/**
+ * The worker's own catalog and noop say nothing about the jobs a deploy asked for,
+ * and may end after them (docs/decisions/runner.md). So:
+ *
+ * - `deployment` is the newest deploy run, but a passed catalog or noop does not
+ *   count while the version's last other deploy run failed. Neither run's time
+ *   decides that: the chain may be asked for before or after the catalog.
+ * - `first_job` is the first job after the last passed deploy run. The worker's own
+ *   request counts from when it was made, as a job a person started may go first.
+ */
 const STATE = `select 'catalog' as name,git_sha as value,status,finished_at as observed_at from
   (select * from catalog_sync where status != 'running' and started_at <= $1 order by started_at desc,id desc limit 1) catalog
 union all select 'deployment',git_sha,status,finished_at from
-  (select * from run where trigger='deploy' and status not in ('running','skipped') and started_at <= $1 order by started_at desc,id desc limit 1) deployment
+  (select * from run where trigger='deploy' and status not in ('running','skipped') and started_at <= $1
+    and (git_sha<>$2 or status<>'passed' or job not in ('catalog','noop') or (
+      select status from run where trigger='deploy' and git_sha=$2 and job not in ('catalog','noop')
+        and status not in ('running','skipped') and started_at <= $1 order by started_at desc,id desc limit 1
+    ) is distinct from 'failed')
+    order by started_at desc,id desc limit 1) deployment
 union all select 'first_job',git_sha,status,finished_at from
   (select * from run where git_sha=$2 and trigger != 'bench' and trigger != 'deploy'
-    and started_at >= (select max(finished_at) from run where trigger='deploy' and git_sha=$2 and status='passed')
+    and started_at >= (select max(coalesce((select max(requested_at) from job_request
+        where run_id=deploy.id and trigger='deploy' and requested_by='worker'),deploy.finished_at))
+      from run deploy where deploy.trigger='deploy' and deploy.git_sha=$2 and deploy.status='passed')
     and status not in ('running','skipped') and started_at <= $1 order by started_at,id limit 1) first_job
 union all select 'queue',count(*)::text,'measured',min(requested_at) from job_request
   where taken_at is null and completed_at is null and requested_at <= $1::timestamptz - interval '10 minutes'

@@ -72,15 +72,33 @@ nothing: the request and its time are rows.
 - No chain came, or it ended before its catalog step: the catalog runs.
 - The image's catalog has passed since: the request ends as a passed run without
   work, with a skipped `deploy_catalog` step. It passes because it is the image's
-  deployment evidence when a person started the chain.
+  deployment evidence when a person started the chain. The worker looks before it
+  waits for the build lock and once more when it holds it, for a chain that started
+  late and got the lock first.
 - A newer image asked too: the older request ends as a skipped run. Each image asks
-  for itself, because schedule deadlines count from its own first request.
+  for itself, because schedule deadlines count from its own first request. After a
+  quick rollback the older image's worker takes the newer one's request. That did
+  nothing for the newer image, so it asks again when it comes back. A request that
+  its own worker took is never repeated, whatever came of it.
 
 A held request is not a stale queue: `mb ops doctor` and the queue's age leave it
 out while the chain's runner lives. Nor does it stop `serving_tables`. A catalog
 that a person asks for never waits.
 
-A chain that starts later than the 120 seconds still waits for the catalog.
+The catalog can end after the deploy's own jobs, so `mb ops doctor` does not let
+its time decide two checks:
+
+- `deployment` reads the newest deploy run, but leaves out a passed `catalog` or
+  `noop` while the image's last other deploy run failed. Only a later deploy run
+  that passes, such as `mbr run chain --trigger deploy`, repairs a failed chain.
+  Ordering by when each run was asked for was not enough: a chain can be asked for
+  just before the worker's own request, and the observer asks after a failed chain.
+- `first_job` reads the first other job after the last passed deploy run. A deploy
+  run the worker asked for counts from its request, any other from its end. So a
+  chain a person starts right after a deploy counts, also when it failed.
+
+A chain that starts later than the 120 seconds still waits for the catalog when the
+catalog got the build lock first.
 This stops being right when a deploy can say beforehand that a chain follows, or
 when chains no longer write the catalog.
 

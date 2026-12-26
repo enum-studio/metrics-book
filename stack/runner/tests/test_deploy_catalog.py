@@ -242,3 +242,67 @@ def test_a_second_deploy_asks_for_itself_and_ends_the_first_one_s_request(
         assert take_and_run(worker, project, NEXT_SHA)
         assert catalog_runs(worker) == [superseded, ("passed", None, None)]
     assert catalogs == [NEXT_SHA]
+
+
+@pytest.mark.parametrize("cataloged", [True, False], ids=["passed", "failed"])
+def test_a_late_chain_that_wins_the_lock_leaves_only_what_it_did_not_do(
+    database: Database,
+    project: Project,
+    monkeypatch: pytest.MonkeyPatch,
+    catalogs: list[str],
+    cataloged: bool,
+) -> None:
+    def after_a_late_chain(connection: records.Connection, wait: float) -> bool:
+        with connect(database) as deploy:
+            chain = records.start_run(
+                deploy, job="chain", trigger="deploy", git_sha=GIT_SHA
+            )
+            assert take_build_lock(deploy, 0)
+            if cataloged:
+                record_catalog(deploy, chain, GIT_SHA)
+            records.finish_run(deploy, chain, "passed" if cataloged else "failed", None)
+        return take_build_lock(connection, wait)
+
+    monkeypatch.setattr(cli, "take_build_lock", after_a_late_chain)
+    with connect(database) as worker, connect(database) as other:
+        enqueue_deploy_catalog(worker, GIT_SHA)
+        pass_time(database)
+        assert take_and_run(worker, project, GIT_SHA)
+        outcome = "already_passed" if cataloged else None
+        assert catalog_runs(worker) == [("passed", None, outcome)]
+        # The next run gets the lock either way.
+        assert take_build_lock(other, 0)
+    assert catalogs == ([] if cataloged else [GIT_SHA])
+
+
+def test_an_image_asks_again_after_a_rollback_took_its_request(
+    database: Database, project: Project, catalogs: list[str]
+) -> None:
+    def asked(connection: records.Connection) -> list[tuple[str]]:
+        return connection.execute(
+            "select args->>'git_sha' from job_request order by requested_at"
+        ).fetchall()
+
+    with connect(database) as worker:
+        older = records.start_run(
+            worker, job="chain", trigger="deploy", git_sha=GIT_SHA
+        )
+        record_catalog(worker, older, GIT_SHA)
+        records.finish_run(worker, older, "passed", None)
+        enqueue_deploy_catalog(worker, NEXT_SHA)
+        # The rollback: the older image's worker finds its own catalog passed.
+        enqueue_deploy_catalog(worker, GIT_SHA)
+        pass_time(database)
+        assert take_and_run(worker, project, GIT_SHA)
+        assert catalog_runs(worker) == [("passed", None, "already_passed")]
+        for _ in range(2):
+            enqueue_deploy_catalog(worker, NEXT_SHA)
+        assert asked(worker) == [(NEXT_SHA,), (NEXT_SHA,)]
+        pass_time(database)
+        assert take_and_run(worker, project, NEXT_SHA)
+        # Its own worker took this one, so it never asks again, passed or not.
+        with psycopg.connect(database.url("migrator")) as owner:
+            owner.execute("delete from catalog_sync where git_sha = %s", (NEXT_SHA,))
+        enqueue_deploy_catalog(worker, NEXT_SHA)
+        assert asked(worker) == [(NEXT_SHA,), (NEXT_SHA,)]
+    assert catalogs == [NEXT_SHA]

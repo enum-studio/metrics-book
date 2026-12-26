@@ -801,6 +801,73 @@ it("failed deployment evidence never passes doctor", async () => {
     false,
   );
 });
+it("a failed deploy chain fails the deployment until a later one passes, whatever the catalog does", async () => {
+  // Its own reader: the shared one's request allowance is for the others.
+  const own = await person(["ops_reader"]);
+  const passed = async () =>
+    field(await health().doctor(own), "deployment")?.passed;
+  const older = await seed("chain", "failed", 1000, "deploy");
+  await migrator.query("update run set git_sha=$2 where id=$1", [
+    older,
+    "b".repeat(40),
+  ]);
+  for (const [job, status, age, trigger, expected] of [
+    // Another version's failed chain is not this one's.
+    ["noop", "passed", 900, "deploy", true],
+    ["chain", "failed", 800, "deploy", false],
+    ["catalog", "passed", 700, "deploy", false],
+    ["noop", "passed", 600, "deploy", false],
+    ["chain", "passed", 500, "manual", false],
+    ["chain", "passed", 400, "deploy", true],
+    ["catalog", "passed", 300, "deploy", true],
+    ["catalog", "failed", 200, "deploy", false],
+  ] as const) {
+    await seed(job, status, age, trigger);
+    expect(await passed(), `${job} ${status} ${trigger}`).toBe(expected);
+  }
+});
+it("a chain started by hand before the deploy's catalog ended is the first job", async () => {
+  // Its own reader: the shared one's request allowance is for the others.
+  const own = await person(["ops_reader"]);
+  const firstJob = async () => field(await health().doctor(own), "first_job");
+  const missing = { passed: false, evidence: "missing" };
+  const request = randomUUID();
+  const chain = await seed("chain", "passed", 300);
+  const catalog = await seed("catalog", "passed", 100, "deploy");
+  // The disk report every test shares is a run of this version too.
+  const shared = "update run set git_sha=$2 where id=$1";
+  await migrator.query(shared, [runId, "b".repeat(40)]);
+  try {
+    // Without the worker's request the deploy run counts from its end.
+    expect(await firstJob()).toMatchObject(missing);
+    await migrator.query(
+      "insert into job_request(id,job,args,trigger,requested_by,requested_at,taken_at,run_id) values($1,'catalog',$2,'deploy','worker',now()-interval '400 seconds',now(),$3)",
+      [request, { git_sha: SHA }, catalog],
+    );
+    expect(await firstJob()).toMatchObject({ value: SHA, passed: true });
+    // A chain that failed is not hidden by the catalog that passed after it.
+    await migrator.query("update run set status='failed' where id=$1", [chain]);
+    expect(await firstJob()).toMatchObject({ value: SHA, passed: false });
+    // Nor does a job from before the deploy stand in for one after it.
+    await migrator.query(
+      "update run set status='passed',started_at=now()-interval '500 seconds' where id=$1",
+      [chain],
+    );
+    expect(await firstJob()).toMatchObject(missing);
+    // After a deploy's own chain only a job that started later counts.
+    await migrator.query(
+      "update run set started_at=now()-interval '300 seconds' where id=$1",
+      [chain],
+    );
+    await seed("chain", "passed", 200, "deploy");
+    expect(await firstJob()).toMatchObject(missing);
+    await seed("transform", "failed", 50);
+    expect(await firstJob()).toMatchObject({ value: SHA, passed: false });
+  } finally {
+    await migrator.query(shared, [runId, SHA]);
+    await migrator.query("delete from job_request where id=$1", [request]);
+  }
+});
 it("failed backup evidence never passes doctor", async () => {
   await greenDoctor();
   await record("backup", "failed", 0);

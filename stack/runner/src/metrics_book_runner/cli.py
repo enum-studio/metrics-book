@@ -289,13 +289,17 @@ def execute(
 
 
 def run_when_free(
-    run: Run, job: Job | JobError | None, arguments: Mapping[str, object], wait: float
+    run: Run,
+    job: Job | JobError | None,
+    arguments: Mapping[str, object],
+    wait: float,
+    request: records.Request | None = None,
 ) -> Outcome:
     """Runs job once run holds the build lock; skipped if it stays held. A feeds
     run holds its own lane's lock instead and takes the build lock for each load.
 
     A JobError stands for a job that was not found: the run fails with it
-    without taking the lock.
+    without taking the lock. request is the one the run was taken from, if any.
     """
     try:
         values = secret_values(run.project, os.environ)
@@ -319,6 +323,13 @@ def run_when_free(
         name = "feeds" if run.job == FEEDS_JOB else "build"
         error = f"another run held the {name} lock for all of {seconds} seconds"
         return run.finish("skipped", error)
+    # A chain that started late may have written the catalog while this waited.
+    if request and (
+        settled := records.settle_deploy_catalog(run.connection, request, run.git_sha)
+    ):
+        return Outcome(
+            run.job, run.id, settled, run.started_at, datetime.now(UTC), None
+        )
     begun = replace(run, started_at=datetime.now(UTC))
     context = JobContext(
         connection=begun.connection,
@@ -747,7 +758,7 @@ def take_and_run(
             job = error
     # A job that fails to import has its run record why; the worker goes on.
     with suppress(JobError):
-        run_when_free(run, job, request.args, wait)
+        run_when_free(run, job, request.args, wait, request)
     return True
 
 
@@ -771,7 +782,9 @@ def enqueue_deploy_catalog(
 ) -> None:
     """Ask once per image, serializing concurrent starts inside Postgres.
 
-    Revisiting an image does not refresh the catalog; mbr run catalog does.
+    Revisiting an image does not refresh the catalog; mbr run catalog does. But a
+    request that another image's worker took, as after a quick rollback, did nothing
+    for this image, which then asks again.
     The worker lets the deploy's own chain go first (records.DEPLOY_CATALOG_HELD).
     So another image's request may still wait: this image asks for itself all the
     same, which gives it its first-seen time and its own grace period, and the
@@ -825,10 +838,12 @@ def enqueue_deploy_catalog(
                 "where not exists (select 1 from catalog_sync "
                 "where status = 'passed' and git_sha = %s) "
                 "and not exists (select 1 from job_request where job = 'catalog' "
-                "and ((trigger = 'deploy' and args->>'git_sha' = %s) "
+                "and ((trigger = 'deploy' and args->>'git_sha' = %s "
+                "and not exists (select 1 from run "
+                "where run.id = job_request.run_id and run.git_sha <> %s)) "
                 "or (taken_at is null and not {deploy_catalog})))"
             ).format(deploy_catalog=records.DEPLOY_CATALOG),
-            (Jsonb({"git_sha": git_sha}), git_sha, git_sha),
+            (Jsonb({"git_sha": git_sha}), git_sha, git_sha, git_sha),
         )
 
 

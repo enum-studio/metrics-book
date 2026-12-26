@@ -120,5 +120,8 @@ way, `overdue` after 6 hours in one job, `failed` with `step` and `error`, or
 `not_started` after 5 minutes without a job. `checks` names the checks that
 wait. They fail in the report either way. Read it with `--json`: text output
 stops at a page of rows.
+`deployment` fails while the version's last deploy chain failed: a catalog that
+passed later does not repair it, a passed `mbr run chain --trigger deploy` does.
+`first_job` is the first job after the deploy that the deploy did not ask for.
 Phase 9 owns the laptop VictoriaMetrics proxy guarded by `ops/read`.
 Phase 10 owns off-VM backups, deployment, `agent_readonly` and full `mb verify`.
