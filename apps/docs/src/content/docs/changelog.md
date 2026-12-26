@@ -8,6 +8,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 ## Unreleased
 
 - **The [feeds of an app](/docs/guides/apps-with-a-backend/) are proven on BigQuery.** On a real account, new, changed and deleted rows arrived as they do on DuckDB. Until 0.6.1 the guide said that feeds had never been loaded there.
+- **Following columns through a project's models takes about a quarter of the time.** `mb check`'s policy tag check, the check in front of each publish and the catalog of a new image all do it. On a project with about 400 models, reading every model went from 17 to 4 seconds on a laptop, and wide models gain most. Which columns are masked does not change.
 
 ## 0.6.1 (2026-12-26)
 
