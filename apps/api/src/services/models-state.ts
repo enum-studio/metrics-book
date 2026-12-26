@@ -29,6 +29,16 @@ export const RUNNER_GONE = `(r.status='running' and not exists (
      and l.objid::bigint=(hashtext(r.id::text)::bigint & 4294967295)))`;
 
 /**
+ * Whether an untaken `job_request` is a deploy's catalog that waits for the chain
+ * of its own version (the runner's records.py). That chain writes the catalog too,
+ * so the request is no sign of a queue that stands still, however long it takes.
+ */
+export const WAITS_FOR_ITS_CHAIN = `(job_request.job='catalog' and job_request.trigger='deploy'
+  and job_request.requested_by='worker' and exists (select from run r where r.job='chain'
+    and r.trigger<>'bench' and r.git_sha=job_request.args->>'git_sha'
+    and r.status='running' and not ${RUNNER_GONE}))`;
+
+/**
  * A run's status, `failed` for one whose runner is gone. The runner holds an
  * advisory lock on its run's id for as long as it lives (the runner's
  * records.py), while the row says `running` until the next run starts. The

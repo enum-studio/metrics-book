@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Fixed**
+
+- **A deploy that starts a chain no longer waits for the catalog first.** A new version refreshes the catalog when it starts, and a chain started right after had to wait until that was done, about 7 minutes on a large project, only to write the catalog again itself. The chain now goes first. Without a chain, or when the chain fails before it reaches the catalog, the catalog is refreshed as before, at most about 2 minutes later.
 
 ## 0.6.1 (2026-12-26)
 

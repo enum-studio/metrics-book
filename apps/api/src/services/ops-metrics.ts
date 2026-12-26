@@ -6,6 +6,7 @@ import {
   type ResponseObserver,
 } from "../http/request-log.js";
 import type { EventLoopDelay } from "../ops/event-loop-delay.js";
+import { WAITS_FOR_ITS_CHAIN } from "./models-state.js";
 import type { OpsBudgets } from "./ops-budgets.js";
 import {
   warehouseIsMetered,
@@ -18,6 +19,9 @@ export type OpsMetrics = {
   observe: ResponseObserver;
 };
 type Sample = { value: string | null };
+const QUEUE = `select coalesce(greatest(0,extract(epoch from ($1::timestamptz-min(requested_at)))),0)::text as value
+  from job_request where taken_at is null and completed_at is null
+    and not ${WAITS_FOR_ITS_CHAIN}`;
 const STEP_KINDS = [
   "dlt_pipeline",
   "dlt_resource",
@@ -174,11 +178,7 @@ export function createOpsMetrics({
                 scope,
               });
           }
-          const queue = await db.query<Sample>(
-            `select coalesce(greatest(0,extract(epoch from ($1::timestamptz-min(requested_at)))),0)::text as value
-          from job_request where taken_at is null and completed_at is null`,
-            [now],
-          );
+          const queue = await db.query<Sample>(QUEUE, [now]);
           const oldest = queue.rows[0];
           if (!oldest) throw new Error("queue aggregate returned no row");
           sample("queue_oldest_seconds", oldest.value);

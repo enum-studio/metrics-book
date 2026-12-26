@@ -496,6 +496,43 @@ it("exports measured result percentiles and RSS with bounded catalogue labels", 
   ).toBeGreaterThanOrEqual(120);
 });
 
+it("a deploy's catalog that waits for its own chain does not age the queue", async () => {
+  const [request, chain] = [randomUUID(), randomUUID()];
+  const runner = await migrator.connect();
+  const oldest = async () =>
+    Number(
+      samples(
+        await (await scrape()).text(),
+        "metrics_book_queue_oldest_seconds",
+      )[0]
+        ?.split(" ")
+        .at(-1),
+    );
+  try {
+    await migrator.query(
+      "insert into job_request (id,job,args,trigger,requested_by,requested_at) values ($1,'catalog',$2,'deploy','worker',now()-interval '30 minutes')",
+      [request, { git_sha: SHA }],
+    );
+    expect(await oldest()).toBeGreaterThanOrEqual(1800);
+    await migrator.query(
+      "insert into run (id,job,trigger,git_sha,status) values ($1,'chain','deploy',$2,'running')",
+      [chain, SHA],
+    );
+    await runner.query(
+      "select pg_advisory_lock(hashtext('metrics_book.run'),hashtext($1))",
+      [chain],
+    );
+    expect(await oldest()).toBeLessThan(1800);
+    await runner.query("select pg_advisory_unlock_all()");
+    expect(await oldest()).toBeGreaterThanOrEqual(1800);
+  } finally {
+    await runner.query("select pg_advisory_unlock_all()");
+    runner.release();
+    await migrator.query("delete from job_request where id=$1", [request]);
+    await migrator.query("delete from run where id=$1", [chain]);
+  }
+});
+
 it("declared ops service credentials scrape and revoked keys have no expiry sample", async () => {
   const account = await withApiKeys({ roles: ["ops_reader"] });
   const key = await account.make();

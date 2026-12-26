@@ -57,6 +57,33 @@ on the next start. An unchanged jobs container is preserved only with a cached
 build: a rebuilt project image can replace jobs and interrupt a chain.
 Schedules and production requests do not use this development retry condition.
 
+## A deploy's own chain goes before its catalog
+
+Each start of a new image asks for one `catalog` run. A deploy often starts a
+chain some seconds later, and a chain writes the catalog itself. On a project of
+about 400 models the catalog took the build lock first and held it for 7 minutes, and
+the chain then wrote the same catalog again.
+
+So the worker leaves the image's own request in the queue for 120 seconds, counted
+in Postgres from when it was made, and for as long as a chain of the same Git SHA
+works or waits for the build lock. Other requests go past it. A restart loses
+nothing: the request and its time are rows.
+
+- No chain came, or it ended before its catalog step: the catalog runs.
+- The image's catalog has passed since: the request ends as a passed run without
+  work, with a skipped `deploy_catalog` step. It passes because it is the image's
+  deployment evidence when a person started the chain.
+- A newer image asked too: the older request ends as a skipped run. Each image asks
+  for itself, because schedule deadlines count from its own first request.
+
+A held request is not a stale queue: `mb ops doctor` and the queue's age leave it
+out while the chain's runner lives. Nor does it stop `serving_tables`. A catalog
+that a person asks for never waits.
+
+A chain that starts later than the 120 seconds still waits for the catalog.
+This stops being right when a deploy can say beforehand that a chain follows, or
+when chains no longer write the catalog.
+
 ## Phase 7 evidence and deletion authority
 
 The worker records dlt resources and dbt models in run history. Saved build

@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 
 import typer
+from psycopg.sql import SQL
 
 from metrics_book_runner import records
 from metrics_book_runner.context import JobContext
@@ -42,14 +43,17 @@ ASK = (
 )
 # Other lanes have their own worker, and this job has nothing to add to a chain
 # that writes the same tables. A run started by hand waits for the build lock
-# without a request; it holds its run lock, as a dead one does not.
-WAITING = (
+# without a request; it holds its run lock, as a dead one does not. A deploy's
+# catalog that is held for its chain waits for no one yet.
+WAITING = SQL(
     "select 1 from job_request where taken_at is null and completed_at is null"
     " and job not in ('sync', 'restore_test', 'serving_tables')"
-    " union all select 1 from run where status = 'running' and id <> %s"
+    " and not {held}"
+    " union all select 1 from run where status = 'running' and id <> %(run)s::uuid"
     " and job not in ('sync', 'restore_test', 'serving_tables')"
-    " and not pg_try_advisory_xact_lock(hashtext(%s), hashtext(id::text)) limit 1"
-)
+    " and not pg_try_advisory_xact_lock(hashtext(%(run_lock)s), hashtext(id::text))"
+    " limit 1"
+).format(held=records.DEPLOY_CATALOG_HELD)
 
 
 @runtime_checkable
@@ -122,7 +126,7 @@ def write(context: JobContext, warehouse: ServesTables, run_id: str) -> None:
         if time.monotonic() - looked < WATCH_SECONDS:
             return
         looked = time.monotonic()
-        waiting = (context.run_id, records.RUN_LOCK)
+        waiting = records.deploy_catalog_held(context.git_sha, context.run_id)
         if context.connection.execute(WAITING, waiting).fetchone():
             raise RunWaitingError
 

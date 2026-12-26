@@ -20,6 +20,7 @@ import type {
   OpsScalar,
   OpsWhoami,
 } from "./ops-contracts.js";
+import { WAITS_FOR_ITS_CHAIN } from "./models-state.js";
 import { readSetup, setupItem } from "./ops-version-setup.js";
 import { auditTarget } from "./ops-action.js";
 import { secretObservations } from "./ops-secrets.js";
@@ -285,6 +286,7 @@ union all select 'first_job',git_sha,status,finished_at from
     and status not in ('running','skipped') and started_at <= $1 order by started_at,id limit 1) first_job
 union all select 'queue',count(*)::text,'measured',min(requested_at) from job_request
   where taken_at is null and completed_at is null and requested_at <= $1::timestamptz - interval '10 minutes'
+    and not ${WAITS_FOR_ITS_CHAIN}
 union all select 'alert_checks',count(*)::text,'measured',min(requested_at) from alert_check
   where (status='pending' and requested_at <= $1::timestamptz - interval '1 hour')
     or (status='failed' and attempts=3 and finished_at > $1::timestamptz - interval '24 hours')`;

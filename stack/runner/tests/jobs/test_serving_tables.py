@@ -132,6 +132,44 @@ def test_a_chain_writes_its_tables_whatever_the_idle_worker_asked_for(
     assert served_path(warehouse) == tables_path(warehouse, run)
 
 
+def test_a_deploy_catalog_held_for_the_chain_stops_no_tables(
+    runs: Runs, served: tuple[DuckdbWarehouse, str], database: Database
+) -> None:
+    warehouse, run = served
+    records.request_job(
+        runs.connection,
+        "catalog",
+        {"git_sha": GIT_SHA},
+        by="worker",
+        trigger="deploy",
+    )
+    # Past its grace period, so only the chain that asks still holds it.
+    with psycopg.connect(database.url("migrator")) as owner:
+        owner.execute("update job_request set requested_at=now()-interval '1 hour'")
+    chain = runs.start("chain")
+    serving_tables.after_publish(chain)
+    (step,) = steps(chain.run_id)
+    assert (step.status, step.detail["outcome"]) == ("passed", "written")
+    assert served_path(warehouse) == tables_path(warehouse, run)
+
+
+def test_the_idle_worker_writes_tables_while_a_deploy_catalog_is_held(
+    runs: Runs, served: tuple[DuckdbWarehouse, str]
+) -> None:
+    warehouse, run = served
+    records.request_job(
+        runs.connection,
+        "catalog",
+        {"git_sha": GIT_SHA},
+        by="worker",
+        trigger="deploy",
+    )
+    assert not take_and_run(runs.connection, runs.project, GIT_SHA)
+    assert serving_tables.request_due(runs.connection, warehouse)
+    assert take_and_run(runs.connection, runs.project, GIT_SHA)
+    assert served_path(warehouse) == tables_path(warehouse, run)
+
+
 def test_nobody_asks_while_a_chain_works(
     runs: Runs, served: tuple[DuckdbWarehouse, str], database: Database
 ) -> None:

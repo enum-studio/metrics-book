@@ -111,6 +111,12 @@ def test_concurrent_deploy_starts_enqueue_once_per_image(
         assert rows == [
             ("catalog" if published else "noop", "deploy", {"git_sha": GIT_SHA})
         ]
+        if published:
+            # Past the time it leaves to the deploy's own chain.
+            with psycopg.connect(database.url("migrator")) as owner:
+                owner.execute(
+                    "update job_request set requested_at=now()-interval '1 hour'"
+                )
         # A taken request still counts for this image, even before its sync passes.
         assert records.take_request(connection, GIT_SHA) is not None
     enqueue(GIT_SHA)

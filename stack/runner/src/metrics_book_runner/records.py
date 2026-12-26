@@ -7,12 +7,13 @@ the build and run locks are held by the session, not by a transaction.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
 import psycopg
 from psycopg.rows import TupleRow
+from psycopg.sql import SQL
 from psycopg.types.json import Jsonb
 
 Connection = psycopg.Connection[TupleRow]
@@ -26,6 +27,28 @@ STOPPED_MID_RUN = "the runner stopped mid-run"
 # How the error of a run a signal ended starts (cli.Stopped).
 STOPPED_BY = "stopped by "
 ROLLBACK_SWITCH_UNCERTAIN = "rollback_switch_uncertain: switch may have landed"
+
+# How long a deploy's catalog request leaves the build lock to the deploy's own
+# chain, which writes the catalog itself.
+DEPLOY_CATALOG_GRACE_SECONDS = 120
+# The request each worker start makes for its image (cli.enqueue_deploy_catalog).
+# One a person makes has another requested_by and never waits.
+DEPLOY_CATALOG = SQL(
+    "(job = 'catalog' and trigger = 'deploy' and requested_by = 'worker')"
+)
+# How the skipped run of an older image's request ends.
+NEWER_DEPLOY = "a newer deploy asked for the catalog"
+# Such a request that nobody takes yet: its grace period is not over, or a chain of
+# the image works or waits for the build lock. A chain that asks this itself (run)
+# holds its own run lock, which its own session could take again.
+DEPLOY_CATALOG_HELD = SQL(
+    "({deploy_catalog} and (requested_at > now() - make_interval(secs => %(grace)s)"
+    " or exists (select 1 from run as live where live.job = 'chain'"
+    " and live.status = 'running' and live.trigger <> 'bench'"
+    " and live.git_sha = %(git_sha)s and (live.id = %(run)s::uuid"
+    " or not pg_try_advisory_xact_lock("
+    "hashtext(%(run_lock)s), hashtext(live.id::text))))))"
+).format(deploy_catalog=DEPLOY_CATALOG)
 
 # What a job may get wrong through record_step; the database refuses it, and
 # this says which rule in words. Every other refusal is a bug in the runner.
@@ -311,6 +334,16 @@ def request_job(
         ) from error
 
 
+def deploy_catalog_held(git_sha: str, run_id: str | None = None) -> dict[str, object]:
+    """The parameters of DEPLOY_CATALOG_HELD."""
+    return {
+        "grace": DEPLOY_CATALOG_GRACE_SECONDS,
+        "git_sha": git_sha,
+        "run": run_id,
+        "run_lock": RUN_LOCK,
+    }
+
+
 def take_request(
     connection: Connection,
     git_sha: str,
@@ -324,23 +357,35 @@ def take_request(
     feeds is for a project whose feeds have a worker of their own: that one takes
     their requests alone (True) and the build worker leaves them (False).
 
+    A deploy's catalog request is passed over while it is held for the deploy's
+    chain (DEPLOY_CATALOG_HELD), and stays in the queue.
+
     Both happen in one transaction, so a taken request always has a run.
     skip locked lets two workers each take a different row at the same moment
     instead of one waiting for the other's and then finding it taken.
     """
     with connection.transaction():
         row = connection.execute(
-            "select id, job, args, trigger, extract(epoch from now() - requested_at),"
-            " args->>'scale'"
-            " from job_request where taken_at is null and completed_at is null"
-            " and ((job = 'restore_test') = %s)"
-            " and ((job = 'sync') = %s)"
-            " and (%s::boolean is null or (job = 'feeds') = %s::boolean)"
-            # A saved target waits on its run, so it goes before older work.
-            " order by (job = 'rollback') desc, (job = 'records_refresh') desc,"
-            " requested_at, id"
-            " limit 1 for update skip locked",
-            (restore_only, sync_only, feeds, feeds),
+            SQL(
+                "select id, job, args, trigger,"
+                " extract(epoch from now() - requested_at), args->>'scale'"
+                " from job_request where taken_at is null and completed_at is null"
+                " and ((job = 'restore_test') = %(restore_only)s)"
+                " and ((job = 'sync') = %(sync_only)s)"
+                " and (%(feeds)s::boolean is null"
+                " or (job = 'feeds') = %(feeds)s::boolean)"
+                " and not {held}"
+                # A saved target waits on its run, so it goes before older work.
+                " order by (job = 'rollback') desc, (job = 'records_refresh') desc,"
+                " requested_at, id"
+                " limit 1 for update skip locked"
+            ).format(held=DEPLOY_CATALOG_HELD),
+            {
+                "restore_only": restore_only,
+                "sync_only": sync_only,
+                "feeds": feeds,
+                **deploy_catalog_held(git_sha),
+            },
         ).fetchone()
         if row is None:
             return None
@@ -358,3 +403,43 @@ def take_request(
     return Request(
         str(request_id), job, arguments, trigger, run_id, float(queued_seconds)
     )
+
+
+def settle_deploy_catalog(
+    connection: Connection, request: Request, git_sha: str
+) -> bool:
+    """Ends a taken deploy catalog that has nothing left to do; False when it must run.
+
+    It has nothing to do once the image's catalog has passed, as in the deploy's
+    chain: its run then passes, which is the image's deployment evidence also when
+    a person started that chain. Nor when a later deploy asked for its own catalog:
+    its run is skipped. Monitoring hears of neither, since no job ran.
+    """
+    row = connection.execute(
+        SQL(
+            "select exists (select 1 from job_request newer"
+            " where {deploy_catalog} and newer.requested_at > asked.requested_at),"
+            " exists (select 1 from catalog_sync"
+            " where status = 'passed' and git_sha = %s)"
+            " from job_request asked where asked.id = %s and {deploy_catalog}"
+        ).format(deploy_catalog=DEPLOY_CATALOG),
+        (git_sha, request.id),
+    ).fetchone()
+    if row is None or not any(row):
+        return False
+    superseded = bool(row[0])
+    insert_step(
+        connection,
+        run_id=request.run_id,
+        name="deploy_catalog",
+        kind="ops",
+        started_at=datetime.now(UTC),
+        wall_ms=0,
+        status="skipped",
+        detail={"outcome": "newer_deploy" if superseded else "already_passed"},
+    )
+    if superseded:
+        finish_run(connection, request.run_id, "skipped", NEWER_DEPLOY)
+    else:
+        finish_run(connection, request.run_id, "passed", None)
+    return True

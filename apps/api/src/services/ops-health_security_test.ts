@@ -1338,6 +1338,44 @@ it("queued observations exclude completed legacy requests", async () => {
   }
 });
 
+it("a deploy's catalog that waits for its own chain is no stale queue", async () => {
+  // Its own reader: the shared one's request allowance is for the others.
+  const own = await person(["ops_reader"]);
+  const id = randomUUID();
+  const runner = await migrator.connect();
+  const queue = async () => field(await health().doctor(own), "queue");
+  try {
+    await migrator.query(
+      "insert into job_request(id,job,args,trigger,requested_by,requested_at) values($1,'catalog',$2,'deploy','worker',now()-interval '30 minutes')",
+      [id, { git_sha: SHA }],
+    );
+    expect(await queue()).toMatchObject({ value: "1", passed: false });
+    const chain = await seed("chain", "running", 1700);
+    await runner.query(
+      "select pg_advisory_lock(hashtext('metrics_book.run'),hashtext($1))",
+      [chain],
+    );
+    expect(await queue()).toMatchObject({ value: "0", passed: true });
+    // Another version's chain writes another catalog.
+    await migrator.query("update job_request set args=$2 where id=$1", [
+      id,
+      { git_sha: "b".repeat(40) },
+    ]);
+    expect(await queue()).toMatchObject({ value: "1", passed: false });
+    await migrator.query("update job_request set args=$2 where id=$1", [
+      id,
+      { git_sha: SHA },
+    ]);
+    // The chain's runner is gone, so somebody should have taken the catalog.
+    await runner.query("select pg_advisory_unlock_all()");
+    expect(await queue()).toMatchObject({ value: "1", passed: false });
+  } finally {
+    await runner.query("select pg_advisory_unlock_all()");
+    runner.release();
+    await migrator.query("delete from job_request where id=$1", [id]);
+  }
+});
+
 it("an alert check that waits more than an hour, or failed all its tries today, fails the doctor", async () => {
   // Its own reader: the shared one's request allowance is for the others.
   const own = await person(["ops_reader"]);

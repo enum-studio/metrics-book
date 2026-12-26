@@ -23,6 +23,7 @@ from uuid import UUID
 
 import psycopg
 import typer
+from psycopg.sql import SQL
 from psycopg.types.json import Jsonb
 
 from metrics_book.ops import CHAIN_PENDING
@@ -723,6 +724,8 @@ def take_and_run(
     if request is None:
         return False
     _reported_lane_pauses.discard("build")
+    if records.settle_deploy_catalog(connection, request, git_sha):
+        return True
     started_at = datetime.now(UTC)
     run = Run(connection, project, request.job, request.run_id, git_sha, started_at)
     wait = max_wait(project, request.job, request.args)
@@ -769,6 +772,10 @@ def enqueue_deploy_catalog(
     """Ask once per image, serializing concurrent starts inside Postgres.
 
     Revisiting an image does not refresh the catalog; mbr run catalog does.
+    The worker lets the deploy's own chain go first (records.DEPLOY_CATALOG_HELD).
+    So another image's request may still wait: this image asks for itself all the
+    same, which gives it its first-seen time and its own grace period, and the
+    older request then ends without work.
     """
     wait_for_migrations(connection)
     with connection.transaction():
@@ -812,12 +819,15 @@ def enqueue_deploy_catalog(
         ):
             return
         connection.execute(
-            "insert into job_request (job, args, trigger, requested_by) "
-            "select 'catalog', %s, 'deploy', 'worker' "
-            "where not exists (select 1 from catalog_sync "
-            "where status = 'passed' and git_sha = %s) "
-            "and not exists (select 1 from job_request where job = 'catalog' "
-            "and (taken_at is null or (trigger = 'deploy' and args->>'git_sha' = %s)))",
+            SQL(
+                "insert into job_request (job, args, trigger, requested_by) "
+                "select 'catalog', %s, 'deploy', 'worker' "
+                "where not exists (select 1 from catalog_sync "
+                "where status = 'passed' and git_sha = %s) "
+                "and not exists (select 1 from job_request where job = 'catalog' "
+                "and ((trigger = 'deploy' and args->>'git_sha' = %s) "
+                "or (taken_at is null and not {deploy_catalog})))"
+            ).format(deploy_catalog=records.DEPLOY_CATALOG),
             (Jsonb({"git_sha": git_sha}), git_sha, git_sha),
         )
 
