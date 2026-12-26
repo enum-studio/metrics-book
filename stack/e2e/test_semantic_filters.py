@@ -497,6 +497,31 @@ def test_existing_template_goldens(stack: E2eStack, tmp_path: Path) -> None:
                 ]
 
 
+def test_the_api_answers_every_sample_question(admin: httpx.Client) -> None:
+    # The questions are examples to copy, and anfra answers some that the api refuses.
+    entries = read_golden(SEMANTIC)[0]
+    assert entries
+    failed = []
+    for entry in entries:
+        query = {"dataset": entry["dataset"], "aql": entry["aql"], "limit": 1000}
+        response = admin.post("/api/v1/query", json=query)
+        if response.status_code == 429:  # 60 queries a minute for one person.
+            time.sleep(int(response.headers["retry-after"]) + 1)
+            response = admin.post("/api/v1/query", json=query)
+        if response.status_code != 200:
+            failed.append((entry["question"], response.text))
+            continue
+        expected = ordered(entry["expected"])
+        actual = ordered(response.json()["result"]["records"])
+        tolerance = Decimal(str(entry.get("tolerance", 0)))
+        if len(actual) != len(expected) or not all(
+            close(want, got, tolerance)
+            for want, got in zip(expected, actual, strict=True)
+        ):
+            failed.append((entry["question"], actual))
+    assert not failed, failed
+
+
 COMPOSITE_SQL = """
 with
     lines as (
