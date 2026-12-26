@@ -234,6 +234,9 @@ uv run --frozen pytest -s -n 0 stack/e2e_real/test_build_and_copy.py
 uv run --frozen pytest -n 0 stack/e2e_real/test_real_account.py
 ```
 
+On a test server the key goes in through `test-vm.sh proof --stdin`
+(`stack/dev/README.md`), never through a file there or a command line.
+
 What each measured is in `.metrics_book/state/e2e_real/build_and_copy.json` and
 `real_account.json`, which git ignores. The key, the project and the account are
 replaced in both, and in all that the tests print. Stop a run with Ctrl-C once: it

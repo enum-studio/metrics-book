@@ -305,6 +305,21 @@ One test file:
 /srv/checkouts/main/stack/dev/test-vm.sh proof $SHA -- uv run pytest stack/e2e/demo_flood_test.py
 ```
 
+A command that needs a key, such as a paid test, reads it from standard input with
+`--stdin`. Without it a proof's command has no input. This reads the key file on your
+own machine and sends it over ssh:
+
+```bash
+ssh "$HOST" /srv/checkouts/main/stack/dev/test-vm.sh proof --stdin $SHA -- \
+  "bash -c 'SOME_KEY=\$(cat) exec uv run --frozen pytest -n 0 path/to/test_file.py'" < key.json
+```
+
+The script never reads the value: it goes to the command alone, so it is in no command
+line, no summary and no file of the run. That holds only if the command keeps it so. What
+the command prints is in `log.txt`, and a container it starts with the key in its
+environment has it in Docker's own record until that container is removed. `--stdin`
+refuses a terminal, `--tests`, `full` and `release`.
+
 Each clones the commit to `/srv/checkouts/$SHA` with `main` and no other
 ref, since `/srv/mb.git` may hold history `gitleaks_history` must not scan.
 It runs `setup.sh` and the command in the container, and exits with the command's exit code. A proof stops after 10 minutes,
