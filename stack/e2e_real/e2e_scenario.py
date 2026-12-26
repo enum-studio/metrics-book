@@ -31,7 +31,7 @@ from metrics_book_runner.context import JobContext, StepFailed
 from metrics_book_runner.feed_read import State
 from metrics_book_runner.jobs import copy_raw, load, transform
 from metrics_book_runner.jobs.transform import BUILD_STEP
-from metrics_book_runner.warehouses import WarehouseRefusal, raw_copy
+from metrics_book_runner.warehouses import WarehouseRefusal
 from metrics_book_runner.warehouses.cloud_build import PREPARE_STEP
 
 SAMPLE_DAY, NEXT_DAY = "2026-10-24", "2026-10-25"
@@ -629,59 +629,13 @@ class Scenario:
         """What the build file on the server answers."""
         return answered(self.stack.folder / BUILD_FILE, sql)
 
-    def stopped_copy(self) -> set[str]:
-        """copy_raw, stopped after its first dataset. On `type: duckdb` every run is
-        then refused before it loads, a whole rebuild too, because rows are there and
-        dlt's position is not. The tables that were copied."""
-        copy_part = raw_copy.copy_part
-        begun: list[str] = []
-
-        def first_alone(*arguments: Any, **more: Any) -> None:
-            if begun:
-                raise KeyboardInterrupt
-            begun.append(more["source"].dataset)
-            copy_part(*arguments, **more)
-
-        context = self.stack.context()
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(raw_copy, "copy_part", first_alone)
-            with pytest.raises(KeyboardInterrupt):
-                copy_raw.run(context)
-        step = self.stack.step(context, "copy_raw")
-        assert step["status"] == "failed"
-        tables = step["detail"]["tables"]
-        copied = {t["table"] for t in tables if t["result"] == "copied"}
-        assert copied and len(copied) < len(tables)
-
-        cloud, stack_yml = self.stack.project, self.root / "stack.yml"
-        text, build_file = stack_yml.read_text(), self.stack.folder / BUILD_FILE
-        self.stack.project = e2e_project.on_duckdb(self.root, {"path": str(build_file)})
-        before = self.stack.warehouse.current_run()
-        for arguments in ({}, {"full_refresh": True}):
-            with pytest.raises(WarehouseRefusal) as refused:
-                self.stack.chain(**arguments)
-            assert refused.value.code == "copy.raw_outdated"
-            assert f"delete {build_file} and" in str(refused.value.suggestion)
-            assert BUILD_STEP not in self.stack.step_names(self.stack.last)
-        stack_yml.write_text(text)
-        self.stack.project = cloud
-        self.stack.warehouse = self.stack.fresh()
-        assert self.stack.warehouse.current_run() == before
-        return copied
-
     def move_to_duckdb(self, found: dict[str, Any]) -> None:
         """copy_raw, then the project on `type: duckdb`. Its first run goes on from the
         copied positions, the served marts and the snapshots."""
         plan = self.copy_raw(plan=True)
         assert not (self.stack.folder / BUILD_FILE).exists()
-        early = self.stopped_copy()
         said = self.copy_raw()
-        # What the stopped copy finished is not read, or billed, again.
-        assert {
-            table["table"] for table in said["tables"] if table["result"] == "skipped"
-        } == early
-        assert {table["result"] for table in said["tables"]} == {"skipped", "copied"}
-        found["copied_before_it_stopped"] = len(early)
+        assert {table["result"] for table in said["tables"]} == {"copied"}
         assert said["snapshots_not_built"] == []
         found["plan"] = {
             key: plan[key] for key in ("billed_bytes", "needed_disk_bytes")

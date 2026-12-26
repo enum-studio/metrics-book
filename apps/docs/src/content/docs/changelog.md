@@ -18,6 +18,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - A drawing can show its hover box over the whole page: `mb.tip({title, rows: [{name, value, color}]}, {x, y, touch})`, and `mb.tip(null)` closes it. A box a script drew in its own frame was cut off when the drawing was lower than the box. The page now draws it, in the look's own tooltip, as plain text. A script that draws its own box works as before. The contract is 1.9 (`mb help reports`).
 
+- The [feeds of an app](/docs/guides/apps-with-a-backend/) are proven on BigQuery. On a real account, new, changed and deleted rows arrived as they do on DuckDB. 0.6.0 said that they had never been loaded there.
+
 **Fixed**
 
 - The sample shop's question on why customers send items back is now two questions, one for money and one for items. Since 0.6.0 the api answers these two rates by return reason only apart, so a direct query with both was refused with `measures_not_together`.

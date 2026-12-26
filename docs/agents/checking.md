@@ -238,6 +238,11 @@ On a test server the key goes in through `test-vm.sh proof --exclusive --stdin`
 (`stack/dev/README.md`), never through a file there or a command line, and no other
 run goes on beside it.
 
+Leave time before the proof's limit. A run that reaches it is killed 30 seconds later, before it
+has deleted its datasets or written its evidence. On a server the first test's first run took 29
+minutes at scale 0.1, so use 0.02 or fewer steps there. After such a run, look
+at what is left in the project, and name it in `MB_E2E_DROP_DATASETS` for the next one.
+
 What each measured is in `.metrics_book/state/e2e_real/build_and_copy.json` and
 `real_account.json`, which git ignores. The key, the project and the account are
 replaced in both, and in all that the tests print. Stop a run with Ctrl-C once: it

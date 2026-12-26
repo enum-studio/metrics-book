@@ -871,7 +871,19 @@ script that failed or was cancelled after a billed step each have their number a
   passed twice, the second time on commit `2be9f921`. The first attempt had failed: the
   shop's largest mart refused BigQuery's type for money.
 
-The first test last ran with the side by side copies, but before the test's marts declared
+- **App feeds.** On 26 December 2026 a feed was loaded five times into BigQuery and into a DuckDB
+  file, on commit `1a1deb5e`: whole, with new, changed and deleted rows, without a change, from a
+  state that was no longer the last, and whole again. Each time both tables held what the app
+  held. The run also passed the first and the changed chain. It then reached its limit
+  of 60 minutes in the move to DuckDB, which had passed on 24 December, so that step was not
+  proven again. It billed 12.0 GiB. The first run took 29 minutes on that server, where it
+  had taken 10 on 24 December.
+- **A Linux server.** On 26 December the whole stack ran on one, on commit `05afeca3`: a chain
+  took 13 minutes and billed 6.1 GiB, and 119 of the 120 golden questions got the recorded
+  answer. The api refused the last one, which it does on `duckdb` too, and the test ended there. The
+  question is now two. The second chain and the rollback have not run on a server with BigQuery.
+
+The first test last ran whole with the side by side copies, but before the test's marts declared
 their types and before the fixes of 24 December. The second passed twice, the last time on
 commit `0c08bdb9`.
 
