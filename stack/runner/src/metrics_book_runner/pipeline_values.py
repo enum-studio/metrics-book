@@ -449,14 +449,15 @@ class Pages(ItemTransform[Any, dict[str, Any]]):
         super().__init__(plain)
         self.empty = False
         self.rows = False
-        # The table names its items brought with them, each a text or a function.
-        self.named: set[Any] = set()
+        # The table names its items brought with them, and whether one was a function.
+        self.named: set[str] = set()
+        self.named_by_function = False
 
     def __call__(self, item: Any, meta: Any = None) -> Any:
         if isinstance(meta, TableNameMeta):
-            self.named.add(meta.table_name)
+            self.name(meta.table_name)
         elif isinstance(meta, HintsMeta) and meta.hints:
-            self.named.add(meta.hints.get("table_name"))
+            self.name(meta.hints.get("table_name"))
         if isinstance(meta, ImportFileMeta):
             self.rows = True
             # dlt drops an item a step returns as None, and the file with it.
@@ -472,6 +473,13 @@ class Pages(ItemTransform[Any, dict[str, Any]]):
         elif item is not None:
             self.rows = True
         return item
+
+    def name(self, table: Any) -> None:
+        # A function is not kept: it may have no hash.
+        if callable(table):
+            self.named_by_function = True
+        elif table:
+            self.named.add(str(table))
 
     @property
     def nothing_new(self) -> bool:
@@ -491,18 +499,28 @@ def watch_pages(data: DltSource) -> dict[str, Pages]:
     return steps
 
 
+def tables_declared(data: DltSource) -> dict[str, Any]:
+    """The table name of each resource, a text or a function. Read it before the
+    extract, where the hints of an item can take its place."""
+    return {name: resource.table_name for name, resource in data.resources.items()}
+
+
 def tables_named(
-    data: DltSource, pages: Mapping[str, Pages]
+    data: DltSource, declared: Mapping[str, Any], pages: Mapping[str, Pages]
 ) -> dict[str, set[str] | None]:
     """The tables each resource of the source names, one this load leaves out too;
     None where a function names them row by row. Read it after the extract."""
     naming = data.schema.naming
     tables: dict[str, set[str] | None] = {}
     for name, resource in data.resources.items():
-        named = [resource.table_name, *(pages[name].named if name in pages else ())]
+        named = [declared.get(name), resource.table_name]
+        by_function = any(callable(table) for table in named)
+        if name in pages:
+            named += pages[name].named
+            by_function = by_function or pages[name].named_by_function
         tables[name] = (
             None
-            if any(callable(table) for table in named)
+            if by_function
             else {naming.normalize_tables_path(str(table)) for table in named if table}
         )
     return tables

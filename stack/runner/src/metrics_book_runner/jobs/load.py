@@ -100,7 +100,11 @@ from metrics_book_runner.identity import is_worker
 from metrics_book_runner.pipeline_privacy import apply as apply_column_maps
 from metrics_book_runner.pipeline_privacy import settings_key
 from metrics_book_runner.pipeline_values import apply as apply_plain_values
-from metrics_book_runner.pipeline_values import tables_named, watch_pages
+from metrics_book_runner.pipeline_values import (
+    tables_declared,
+    tables_named,
+    watch_pages,
+)
 from metrics_book_runner.records import Connection
 from metrics_book_runner.refusals import StepRefusal, refusal_in
 from metrics_book_runner.warehouses import load_warehouse
@@ -1034,6 +1038,7 @@ def load_in_child(
             f"{PIPELINES_FOLDER}/{package}: source() returned "
             f"{type(data).__name__}, not a dlt source; decorate it with @dlt.source"
         )
+    declared = tables_declared(data)
     pages = watch_pages(data)
     maps = apply_column_maps(data, settings, key)
     warehouse = load_warehouse(load_project(project_root).stack.warehouse)
@@ -1062,7 +1067,7 @@ def load_in_child(
         else report
         for report in report_resources(pipeline, data, steps)
     ]
-    named = tables_named(data, pages)
+    named = tables_named(data, declared, pages)
     tables = pipeline.default_schema.tables
     reports = [
         replace(

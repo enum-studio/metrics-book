@@ -562,9 +562,9 @@ says how often rows must come.
 - **Two resources that write to one table have no check.** dlt records one of them as
   the table's own, so its empty page would count for one that stopped. A resource
   beside one that names its tables with a function has none either, since that one may
-  write to any table. What stays unseen is a resource that names the table only as it
-  yields and yields nothing (`docs/standards/pipelines.md`, "A load that brings
-  nothing").
+  write to any table. What stays unseen is a resource that names the table only as its
+  rows come, and that yields nothing or whose rows are all left out before
+  (`docs/standards/pipelines.md`, "A load that brings nothing").
 - **A failed load takes the check away** with the load date. `read_at`, which says how
   far the days of a change go, stays: a failure takes nothing from it. That is why the
   two are apart.

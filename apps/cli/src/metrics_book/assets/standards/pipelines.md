@@ -369,11 +369,11 @@ The Data freshness list counts an empty page only where it can mean one thing:
 - `dlt.mark.materialize_table_schema()` makes the table and is no page. Where the
   source was asked, yield `[]` as well.
 
-One case stays unseen: a resource that names the table only as it yields, with
-`dlt.mark.with_table_name` or `dlt.mark.with_hints`, on a night when it yields nothing,
-or a transformer that does so and whose rows are all left out. Then the empty page of
-the table's other resource counts. Give a table that several resources write to as `table_name` on each
-of them.
+One case stays unseen: a resource that names the table only as its rows come, with
+`dlt.mark.with_table_name` or `dlt.mark.with_hints` in its function or in an `add_map`,
+on a night when it yields nothing, or whose rows are all left out before they get that
+name. Then the empty page of the table's other resource counts. Give a table that
+several resources write to as `table_name` on each of them.
 
 ### Raw tables in a lake
 

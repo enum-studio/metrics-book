@@ -239,6 +239,16 @@ def by_item():
     yield dlt.mark.with_hints([{"id": 2}], goals, create_table_variant=True)
 
 
+# The hints of its item take the place of the table name it declares.
+@dlt.resource(name="rates_b", table_name="rates")
+def rates_b():
+    if FIRST:
+        yield [{"id": 2}]
+    else:
+        fees = dlt.mark.make_hints(table_name="fees")
+        yield dlt.mark.with_hints([{"id": 2}], fees)
+
+
 @dlt.source(name="nights")
 def source():
     left_out = stopped("left_out", table_name="budgets")
@@ -252,6 +262,7 @@ def source():
         asks("returns_a", table_name="returns"),
         left_out, asks("budgets"),
         by_item.add_filter(lambda row: FIRST), asks("targets"), asks("goals"),
+        rates_b, asks("rates_a", table_name="rates"),
     ]
 """
 
@@ -274,6 +285,27 @@ def events():
 def source():
     return [prices, events]
 """
+
+# The same function comes with an item, and has no hash.
+NAMED_BY_HINTED_FUNCTION_SOURCE = NAMED_BY_ROW_SOURCE.replace(
+    """@dlt.resource(name="events", table_name=lambda row: row["type"])
+def events():
+    yield from ()
+""",
+    """@dataclass
+class ByType:
+    column: str
+
+    def __call__(self, row):
+        return row[self.column]
+
+
+@dlt.resource(name="events")
+def events():
+    hints = dlt.mark.make_hints(table_name=ByType("type"))
+    yield dlt.mark.with_hints({"type": "visits"}, hints)
+""",
+).replace("import dlt", "from dataclasses import dataclass\n\nimport dlt")
 
 # Values plain JSON cannot hold, or that simplejson refuses or writes unlike
 # orjson, which wrote these tables before it left the lock.
@@ -733,14 +765,19 @@ def test_an_empty_page_vouches_for_the_only_table_of_its_resource(
         "targets": (["targets"], False),
         "goals": (["goals"], False),
         "by_item": ([], False),
+        "rates_a": (["rates"], False),
+        "rates_b": (["fees"], False),
     }
     assert target.query("select count(*) from raw_nights.replaced") == [(0,)]
 
 
+@pytest.mark.parametrize(
+    "source", [NAMED_BY_ROW_SOURCE, NAMED_BY_HINTED_FUNCTION_SOURCE]
+)
 def test_an_empty_page_vouches_for_nothing_beside_tables_a_function_names(
-    loader: JobContext, target: Target
+    loader: JobContext, target: Target, source: str
 ) -> None:
-    write_package(loader.project.root, "by_row", NAMED_BY_ROW_SOURCE)
+    write_package(loader.project.root, "by_row", source)
 
     load(loader)
 
