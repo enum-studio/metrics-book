@@ -54,6 +54,10 @@ verified-sources commit with the pin. It imports dlt's private
   official source pinned in `SOURCES.md` beside it, rebuilt from its path data;
   `src/lib/logos_security_test.ts` refuses anything that runs or fetches. A
   name with no official logo keeps its first-letter tile. Prose stays text.
+- `robots.txt`, `sitemap.xml` and `llms.txt` are written by
+  `scripts/page-files.mjs` from the built pages. A page's title and
+  description are what a search result and an assistant show, so write them
+  to stand alone. The docs keep their own under `/docs/`.
 - Every address the page links to is in `src/links.ts`; `src/links.test.ts`
   fails when a docs link has no page. A link with nothing real behind it is
   left out.

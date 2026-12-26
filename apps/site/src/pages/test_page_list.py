@@ -3,6 +3,9 @@
 The browser checks name their pages by hand. So a page added under
 src/pages fails here until the phone checks (test_phone.py) and the theme
 checks (test_theme.py) list it and the header links it.
+
+robots.txt, sitemap.xml and llms.txt are written from the built pages
+(scripts/page-files.mjs), so search engines and assistants find each one.
 """
 
 import ast
@@ -11,7 +14,9 @@ from pathlib import Path
 
 SITE = Path(__file__).parents[2]
 PAGES_DIR = SITE / "src/pages"
-HOME = (SITE / "dist/index.html").read_text()
+DIST = SITE / "dist"
+HOME = (DIST / "index.html").read_text()
+ORIGIN = "https://metricsbook.io"
 
 
 def listed(test_file: str) -> set[str]:
@@ -65,3 +70,36 @@ def test_the_theme_checks_list_every_page() -> None:
 
 def test_the_header_links_every_page() -> None:
     assert site_pages() - {"/"} - header_links() == set()
+
+
+def built(path: str) -> Path:
+    """The built file an address of the site opens."""
+    file = DIST / path.lstrip("/")
+    return file / "index.html" if path.endswith("/") else file
+
+
+def test_the_sitemap_lists_every_page_once() -> None:
+    addresses = re.findall(r"<loc>([^<]+)</loc>", (DIST / "sitemap.xml").read_text())
+    assert sorted(addresses) == sorted(ORIGIN + path for path in site_pages())
+
+
+def test_robots_lets_every_crawler_in_and_names_both_sitemaps() -> None:
+    lines = (DIST / "robots.txt").read_text().splitlines()
+    assert "User-agent: *" in lines
+    assert not [line for line in lines if line.startswith("Disallow")]
+    sitemaps = [line.split()[1] for line in lines if line.startswith("Sitemap:")]
+    assert sitemaps == [f"{ORIGIN}/sitemap.xml", f"{ORIGIN}/docs/sitemap-index.xml"]
+    for address in sitemaps:
+        assert built(address.removeprefix(ORIGIN)).is_file(), address
+
+
+def test_llms_txt_lists_every_page_and_links_only_pages_that_exist() -> None:
+    index = (DIST / "llms.txt").read_text()
+    assert index.startswith("# Metrics Book\n\n> ")
+    links = re.findall(rf"\]\({re.escape(ORIGIN)}(/[^)]*)\)", index)
+    assert len(links) == len(set(links))
+    assert set(links) >= site_pages() - {"/"}
+    for path in links:
+        assert built(path).is_file(), path
+    # A title or description that kept its HTML would show as one of these.
+    assert not re.search(r"&\w+;|&#|<", index)
