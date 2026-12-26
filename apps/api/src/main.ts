@@ -322,7 +322,7 @@ countPool.on("error", (error) => {
 });
 
 function refuseToStart(error: unknown): never {
-  logger.error("the api will not start", { error: String(error) });
+  logger.error("the api will not start", describeError(error));
   process.exit(1);
 }
 // A slow database holds up the start and does not end it: each step below that may

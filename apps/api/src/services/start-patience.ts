@@ -7,8 +7,20 @@ import { setTimeout as pause } from "node:timers/promises";
 export const START_PATIENCE_MS = 20_000;
 const ASK_AGAIN_MS = 500;
 
-/** The server stopped a statement at its deadline, is starting or is going away. */
-const LATE_STATES = new Set(["57014", "57P01", "57P02", "57P03"]);
+/**
+ * The server stopped a statement at its deadline, is starting or is going away, or
+ * the connection is lost. Not all of class 08: a pooler refuses a login with 08P01.
+ */
+const LATE_STATES = new Set([
+  "57014",
+  "57P01",
+  "57P02",
+  "57P03",
+  "08000",
+  "08001",
+  "08003",
+  "08006",
+]);
 const LATE_SOCKETS = new Set([
   "EAI_AGAIN",
   "ECONNREFUSED",
@@ -38,7 +50,7 @@ export function isLate(error: unknown): boolean {
     const code = "code" in current ? current.code : undefined;
     if (
       typeof code === "string" &&
-      (LATE_STATES.has(code) || LATE_SOCKETS.has(code) || /^08/u.test(code))
+      (LATE_STATES.has(code) || LATE_SOCKETS.has(code))
     )
       return true;
     if (LATE_WORDS.has(current.message)) return true;
