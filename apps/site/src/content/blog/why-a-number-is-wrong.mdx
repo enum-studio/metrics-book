@@ -1,0 +1,63 @@
+---
+title: Can your AI agent find out why a number is wrong?
+description: "An agent that sees only the report has to guess. What it needs to follow a number to its source, what open source adds, and five questions to ask any BI tool."
+headline: Can your AI agent find out why a number is wrong?
+topic: Agents
+published: 2026-12-26
+cover: { text: "Page, metric, table, load", note: "The four places a number can go wrong" }
+related: [compare/power-bi, blog/internal-apps-with-ai, blog/ask-a-live-bi-demo-from-claude-code]
+---
+
+Sales are down 12% this morning. You ask your agent why. It gives you three good reasons, and all of them are guesses.
+
+It isn't stupid. It can see the chart, and nothing behind it.
+
+## A number can go wrong in four places
+
+1. **The page.** A filter leaves out a country.
+2. **The metric.** Someone changed "net sales" so it no longer counts gift cards.
+3. **The table.** A join drops the orders without a customer.
+4. **The load.** Last night's run stopped halfway.
+
+From the outside, all four look the same: a line that goes down. To tell them apart, somebody has to look in each place.
+
+In most companies those are four tools with four logins. The agent has a connector to one of them, so it explains the number it was given.
+
+## What the agent needs
+
+**Every step as a file.** An agent is good at reading files. It's bad at clicking through a settings screen to find a hidden filter.
+
+**The steps in one place.** When the page names the metric, and the metric names the table, the agent can follow the names.
+
+**The history.** "What changed since Friday?" is the best question when a number moves. With files in git, that's one command.
+
+**A way to check.** It has to run the metric for the day before and compare. It also has to see the SQL that ran.
+
+## What open source adds
+
+Files are half of it. The other half is the engine that turns them into a number.
+
+Sometimes the files are right and the number is still wrong. With a closed tool the trail ends there. Your agent reads the manual, and then it guesses again. With open source it can read the code that ran, and the bug reports of everyone who hit the same thing.
+
+Two honest limits:
+
+- **We're not open all the way down.** Two parts of anfra, the metrics engine in Metrics Book, are closed: its compiler and its query runner. Your agent can see the SQL they produce, but not how they made it.
+- **We know of no fair test.** We looked for one that gives the same agent the same broken number in an open and a closed tool. We didn't find it. So this is our reasoning, and you should try it on your own numbers.
+
+<Sources cites={["closed"]} />
+
+## It's not only an open-source thing
+
+Power BI can save a report and its model as [text files](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-overview), and Microsoft has [skills for agents](https://learn.microsoft.com/en-us/power-bi/developer/agentic/power-bi-agentic-overview) that work on them. If you're staying there, turn that on. Your agent then sees the page and the metric.
+
+## Five questions to ask any BI tool
+
+1. Can my agent read the definition of a metric, or only its name?
+2. Can it get from a chart to the table behind it without a person?
+3. Can it see what changed, and who changed it?
+4. Can it see the query that ran?
+5. When it finds the cause, can it suggest the fix as a change I approve?
+
+In Metrics Book all five are a yes. Pages, metrics, tables and loads are files in one project. A change goes through checks, and a person approves it before it's live.
+
+You can start with the first question today. [Connect Claude Code to our demo shop](/blog/ask-a-live-bi-demo-from-claude-code/) and ask what net sales leaves out.

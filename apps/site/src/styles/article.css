@@ -1,0 +1,157 @@
+/* The text of a comparison or a blog post, written in MDX (src/content/), and
+   its tables. Astro's scoped styles do not reach MDX, so these are plain. */
+
+.prose > * {
+  margin-block: 0;
+}
+.prose > * + * {
+  margin-top: var(--space-5);
+}
+.prose {
+  color: var(--ink-2);
+  line-height: 1.7;
+}
+.prose p,
+.prose li {
+  text-wrap: pretty;
+}
+.prose h2 {
+  font-size: var(--type-title);
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  scroll-margin-top: var(--space-6);
+}
+.prose > * + h2 {
+  margin-top: clamp(3rem, 6vw, 4.5rem);
+}
+.prose > h2 + * {
+  margin-top: var(--space-4);
+}
+.prose > * + h3 {
+  margin-top: var(--space-8);
+}
+.prose strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.prose ul,
+.prose ol {
+  padding-left: 1.25em;
+}
+.prose li + li {
+  margin-top: var(--space-3);
+}
+.prose li::marker {
+  color: var(--accent);
+}
+.prose :not(pre) > code {
+  font-size: 0.92em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+/* A command in a source keeps the fold's own size, 12px. */
+.prose .source-fold code {
+  font-size: inherit;
+}
+.prose blockquote {
+  margin-inline: 0;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-card);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.prose blockquote p {
+  margin: 0;
+}
+/* A command or a file: dark in both themes, as .term is. */
+.prose pre {
+  overflow-x: auto;
+  padding: 18px var(--space-5);
+  border-radius: var(--radius-card);
+  background: light-dark(var(--ink), var(--canvas));
+  color: light-dark(var(--line), var(--ink));
+  font-size: 12px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.prose .cap,
+.prose .source-fold {
+  margin-top: var(--space-3);
+}
+.prose .cap {
+  font-size: var(--type-ui);
+  line-height: 1.55;
+  color: var(--ink-3);
+}
+
+/* ---- Tables --------------------------------------------------------------- */
+
+.cells {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--type-ui);
+  line-height: 1.5;
+}
+.cells th,
+.cells td {
+  padding: var(--space-3) var(--space-4) var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.cells th {
+  font-weight: 600;
+  color: var(--ink);
+  vertical-align: bottom;
+}
+.cells td {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.cells td:first-child {
+  font-weight: 500;
+  color: var(--ink);
+}
+.cells :is(th, td):last-child {
+  padding-right: 0;
+}
+
+@media (max-width: 639px) {
+  .cells,
+  .cells tbody,
+  .cells tr,
+  .cells td {
+    display: block;
+  }
+  .cells thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .cells tr {
+    padding: var(--space-4);
+    border-radius: var(--radius-card);
+    background: var(--raised);
+  }
+  .cells tr + tr {
+    margin-top: var(--space-3);
+  }
+  .cells td {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-3);
+    padding: 6px 0;
+    border: 0;
+  }
+  .cells td::before {
+    content: attr(data-label);
+    font-weight: 400;
+    color: var(--ink-3);
+  }
+  .cells td:first-child {
+    font-weight: 600;
+  }
+}

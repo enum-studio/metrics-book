@@ -1,0 +1,91 @@
+---
+// One comparison, from its file in src/content/compare/. Every comparison has
+// the same parts in the same order: the promise with the two prices, who
+// should pick which, the table, the longer text, the questions, what to read
+// next, and the day the other side's facts were read.
+import { getCollection, render } from "astro:content";
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import SourceFold from "../../components/SourceFold.astro";
+import KeepReading from "../../components/article/KeepReading.astro";
+import Table from "../../components/article/Table.astro";
+import WarehouseBill from "../../components/article/WarehouseBill.astro";
+import CompareTable from "../../components/compare/CompareTable.astro";
+import Fit from "../../components/compare/Fit.astro";
+import PriceCard from "../../components/compare/PriceCard.astro";
+import Faq from "../../components/product/Faq.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import { dayText, isoDay, jsonLd } from "../../lib/articles";
+import { LINKS, repositoryLink } from "../../links";
+import "../../styles/article.css";
+
+export const getStaticPaths = async () =>
+  (await getCollection("compare")).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+
+const { entry } = Astro.props;
+const page = entry.data;
+const { Content } = await render(entry);
+const repository = repositoryLink();
+const plain = (html: string) => html.replace(/<[^>]+>/g, "");
+---
+
+<Page title={page.title} description={page.description} path={`/compare/${entry.id}/`}>
+  <script
+    slot="head"
+    type="application/ld+json"
+    is:inline
+    set:html={jsonLd({
+      "@type": "FAQPage",
+      mainEntity: page.faq.map(({ q, a }) => ({
+        "@type": "Question",
+        name: q,
+        acceptedAnswer: { "@type": "Answer", text: plain(a) },
+      })),
+    })}
+  />
+  <ProductHero
+    eyebrow={page.eyebrow}
+    title={page.headline}
+    link={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+  >
+    {page.lede}
+    <PriceCard slot="show" {...page.price} />
+  </ProductHero>
+
+  <Fit {...page.fit} />
+
+  <CompareTable {...page.table} rival={page.rival}>
+    <p class="read">
+      Facts about the other side come from its own pages, read on <time datetime={isoDay(page.read)}
+        >{dayText(page.read)}</time
+      >.{repository && <> Something wrong or out of date? <a href={`${repository}/issues`}>Tell us on GitHub</a>.</>}
+    </p>
+  </CompareTable>
+
+  <section class="sec">
+    <div class="wrap prose text">
+      <Content components={{ table: Table, Sources: SourceFold, WarehouseBill }} />
+    </div>
+  </section>
+
+  <Faq items={page.faq} />
+  <KeepReading related={page.related} />
+  <p class="wrap trademark">{page.trademark}</p>
+  <Closing />
+</Page>
+
+<style>
+  .text {
+    max-width: calc(46rem + 2 * var(--page-pad));
+  }
+  .read {
+    max-width: 68rem;
+    margin: var(--space-5) auto 0;
+    font-size: var(--type-ui);
+  }
+  .trademark {
+    margin-top: var(--space-8);
+    font-size: var(--type-meta);
+    text-align: center;
+  }
+</style>

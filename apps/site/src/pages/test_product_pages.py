@@ -356,7 +356,9 @@ def test_the_old_addresses_lead_to_data_apps() -> None:
 
 def test_our_own_product_is_never_called_a_dashboard() -> None:
     """The word stays where the Data apps page compares the two, in its search
-    description, and where the manifesto describes the tools people use today."""
+    description, and where the manifesto describes the tools people use today.
+    The comparisons and the blog write about other tools' dashboards, so they
+    are left out here."""
     allowed = {
         "read/data-apps/index.html": [
             text("<p" + section(PAGES["data-apps"], "dashboard")),
@@ -366,7 +368,7 @@ def test_our_own_product_is_never_called_a_dashboard() -> None:
     }
     for path in DIST.rglob("*.html"):
         name = path.relative_to(DIST).as_posix()
-        if name.startswith("docs/"):
+        if name.startswith(("docs/", "compare/", "blog/")):
             continue
         html = path.read_text()
         said = re.findall(r'(?:content|alt|aria-label)="([^"]*)"', html)

@@ -1,0 +1,14 @@
+---
+// A table written in Markdown. From 640px it is a table; on a phone each row is
+// a card, where every cell names its column (data-label, added here from the
+// header row). article.css draws both.
+const html = await Astro.slots.render("default");
+const text = (cell: string) => cell.replace(/<[^>]+>/g, "").trim();
+const labels = [...html.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].map(([, cell]) => text(cell));
+const rows = html.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/g, (row) => {
+  let at = 0;
+  return row.replace(/<td\b/g, () => `<td data-label="${(labels[at++] ?? "").replaceAll('"', "&quot;")}"`);
+});
+---
+
+<table class="cells" set:html={rows} />

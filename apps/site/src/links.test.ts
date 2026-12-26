@@ -58,11 +58,20 @@ describe("links", () => {
       "/integrations/",
       "/pricing/",
       "/manifesto/",
+      "/compare/",
+      "/compare/power-bi/",
+      "/compare/tableau/",
+      "/compare/data-stack/",
+      "/blog/",
     ]);
-    // A page is x.astro or x/index.astro.
+    // A page is x.astro, x/index.astro or a file in src/content.
     for (const link of site) {
       const slug = link.slice(1, -1);
-      const files = [`${slug}.astro`, `${slug}/index.astro`];
+      const files = [
+        `${slug}.astro`,
+        `${slug}/index.astro`,
+        `../content/${slug}.mdx`,
+      ];
       expect(
         files.some((file) => existsSync(new URL(file, pages))),
         link,

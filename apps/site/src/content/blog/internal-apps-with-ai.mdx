@@ -1,0 +1,90 @@
+---
+title: Let your teams build internal apps with AI, safely
+description: "Your teams already build small apps with Claude, Codex or Lovable. How to keep the speed and still have one set of numbers, one sign-in, clear rules and a log."
+headline: Let your teams build internal apps with AI, safely
+topic: Internal apps
+published: 2026-12-26
+cover: { text: "One file a person approves", note: "Which screens, which numbers, who may act" }
+related: [blog/why-a-number-is-wrong, compare/power-bi, compare/data-stack]
+---
+
+Someone in sales builds a small tool with Claude in an afternoon. It works, so the whole team uses it.
+
+But it runs on a file somebody exported in October. It has its own idea of what "revenue" means. Nobody knows who can open it.
+
+Ten of those, and you have a mess. Forbid them, and you lose the best idea your teams have had in years.
+
+## The apps are good. The copies are the problem
+
+What goes wrong is nearly always under the app: old data, a homemade login, no rules and no log. So don't review every button. Give all the apps the same floor to stand on.
+
+| Every app gets | So nobody has to |
+|---|---|
+| The company's agreed numbers | Export data, or guess what "revenue" means |
+| The company sign-in | Build a login |
+| Rules for who sees which numbers | Build those rules again in every app |
+| A step where a person says yes | Trust an agent with the send button |
+| Limits, such as an amount for each order | Find out afterwards |
+| A log of who asked and who acted | Search five systems |
+
+You can build that floor yourself. Below is how it works in Metrics Book, which has had it since version 0.6.0.
+
+## One file says what the app may do
+
+Each app is declared in one short file: its screens, the numbers it reads, what people can do there, and which roles may do it.
+
+```yaml
+# apps/purchasing.yml
+label: Purchasing
+owner: supply@example.com
+origin: https://purchasing.example.com
+
+permissions:
+  see_orders:
+    label: See purchase orders
+    roles: [viewer]
+  edit_orders:
+    label: Create and change purchase orders
+    roles: [buyer]
+    writes: true
+```
+
+An agent can write the app. A person reads this file and approves it before the app goes live. And when something is wrong, an administrator can pause the app for everyone at once.
+
+## See the problem and fix it on the same screen
+
+A report shows that a product runs out on Thursday. In most companies the buyer now opens another system and types it all in again.
+
+Put the button beside the row. The buyer presses it, sees what will happen, and sends the order. The page, the report and the app read the same numbers.
+
+## Let an agent prepare it. Let a person send it
+
+You decide what an assistant may do in each app. It may do nothing, it may read, or it may read and ask for changes.
+
+When it asks for a change, the person gets a link that shows what will change. Nothing happens until they approve it.
+
+## If you're looking at Retool
+
+Retool is a common choice here, and a good one. People build on screen, and it connects to nearly everything.
+
+| | Metrics Book | Retool Business |
+|---|---|---|
+| 5 people who build, 60 who use | Free, plus your server | €1,070 a month |
+| Company sign-in (SSO) | Included | Enterprise plan |
+| Changes in git | Included | Enterprise plan |
+| Drag and drop | No | Yes |
+| Ready-made connections | Few. Your agent writes them | Many |
+
+Choose Retool if your people like to build on screen, or if you need many connections today.
+
+<Sources cites={["retool"]} />
+
+## What you should know first
+
+- **It's new.** Apps came with version 0.6.0 in December 2026, and we have no customer story yet.
+- **You need an agent or a developer.** Nobody drags and drops an app here.
+- **An app with its own backend is yours to run.** You get a working starter, the sign-in and the rules.
+- **The log stops at the app's door.** Metrics Book logs who opened the app and every action that passes through it. What the app does inside, it has to log itself.
+- **The app package isn't on npm yet.** You make it once from our repository, and the starter shows how.
+
+[Apps with their own backend](/docs/guides/apps-with-a-backend/) has the first steps, with a small purchasing app that works from the start.

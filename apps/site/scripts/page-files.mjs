@@ -8,13 +8,15 @@ import { join } from "node:path";
 import { LINKS } from "../src/links.ts";
 
 const SITE = "https://metricsbook.io";
-// The product menu's groups. Any other page goes under "More".
+// The product menu's groups, the comparisons and the blog. Any other page goes under "More".
 const GROUPS = {
   Build: LINKS.build,
   Read: LINKS.read,
   Ask: LINKS.ask,
   Govern: LINKS.govern,
   Plan: LINKS.plan,
+  Compare: LINKS.compare,
+  Blog: LINKS.blog,
 };
 // The docs pages that say what it takes, what it costs and when it does not fit.
 const DOCS = [
@@ -40,6 +42,8 @@ function found(source, pattern, file, what) {
 /** Each page of the site but the 404, in the order src/links.ts names them. */
 function sitePages(dist) {
   const order = Object.values(LINKS);
+  // A page the links do not name, such as a blog post, comes last.
+  const place = (path) => order.indexOf(path) + 1 || order.length + 1;
   return readdirSync(dist, { recursive: true })
     .filter((file) => /(^|\/)index\.html$/.test(file))
     .filter((file) => !file.startsWith("docs/"))
@@ -57,7 +61,7 @@ function sitePages(dist) {
         ),
       };
     })
-    .sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path));
+    .sort((a, b) => place(a.path) - place(b.path));
 }
 
 /**
