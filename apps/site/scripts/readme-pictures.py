@@ -338,7 +338,10 @@ def film(folder: Path) -> Path:
     frames += [(session(question, n, 0), 750) for n in range(1, len(SALES_CALLS) + 1)]
     for n in range(1, len(SALES_ANSWER) + 1):
         frames.append((session(question, len(SALES_CALLS), n), 1500))
-    frames[-1] = (frames[-1][0], 9000)
+    frames[-1] = (frames[-1][0], 6000)
+    # The whole answer comes first too: a reader who has turned animations off
+    # sees only the first frame, and an empty terminal looks broken.
+    frames.insert(0, (frames[-1][0], 4000))
     pictures = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
