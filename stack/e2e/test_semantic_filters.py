@@ -497,6 +497,39 @@ def test_existing_template_goldens(stack: E2eStack, tmp_path: Path) -> None:
                 ]
 
 
+def several_by_a_breakdown(aql: str) -> bool:
+    """Only such a query can lose a total, so the api can refuse it for one."""
+    measures = re.search(r"\bmeasures \{(.*?)\}", aql, re.DOTALL)
+    dimensions = re.search(r"\bdimensions \{(.*?)\}", aql, re.DOTALL)
+    return bool(
+        measures
+        and "," in measures[1]
+        and dimensions is not None
+        and dimensions[1].strip()
+    )
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [e for e in read_golden(SEMANTIC)[0] if several_by_a_breakdown(e["aql"])],
+    ids=lambda entry: entry["question"],
+)
+def test_the_api_answers_a_sample_question_as_it_is_written(
+    admin: httpx.Client, entry: dict[str, Any]
+) -> None:
+    # The questions are examples to copy, and anfra answers some that the api refuses.
+    response = admin.post(
+        "/api/v1/query",
+        json={"dataset": entry["dataset"], "aql": entry["aql"], "limit": 1000},
+    )
+    assert response.status_code == 200, response.text
+    actual = ordered(response.json()["result"]["records"])
+    assert len(actual) == len(entry["expected"]) > 0
+    tolerance = Decimal(str(entry.get("tolerance", 0)))
+    for want, got in zip(ordered(entry["expected"]), actual, strict=True):
+        assert close(want, got, tolerance), (want, got)
+
+
 COMPOSITE_SQL = """
 with
     lines as (

@@ -61,16 +61,30 @@
 - question: Why do customers send items back, as a share of sales paid back?
   dataset: ecommerce_returns
   aql: >-
-    explore { dimensions { c: fct_orders_base__returns.return_reason } measures { return_rate_value, return_rate_items } sorts { c asc } }
+    explore { dimensions { c: fct_orders_base__returns.return_reason } measures { return_rate_value } sorts { c asc } }
   tolerance: 0.000001
   expected:
     [
-      ["changed_mind", "0.017767394792028334", "0.018943389592123768"],
-      ["damaged", "0.0037063665077609552", "0.004966596343178622"],
-      ["not_as_described", "0.011380664486973868", "0.013801"],
-      ["other", "0.004597", "0.0050105485232067514"],
-      ["size_too_large", "0.012620329864478327", "0.017185302390998594"],
-      ["size_too_small", "0.013084282031532406", "0.018152250351617442"],
+      ["changed_mind", "0.017767394792028334"],
+      ["damaged", "0.0037063665077609552"],
+      ["not_as_described", "0.011380664486973868"],
+      ["other", "0.004597"],
+      ["size_too_large", "0.012620329864478327"],
+      ["size_too_small", "0.013084282031532406"],
+    ]
+- question: Why do customers send items back, as a share of items sold?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { dimensions { c: fct_orders_base__returns.return_reason } measures { return_rate_items } sorts { c asc } }
+  tolerance: 0.000001
+  expected:
+    [
+      ["changed_mind", "0.018943389592123768"],
+      ["damaged", "0.004966596343178622"],
+      ["not_as_described", "0.013801"],
+      ["other", "0.0050105485232067514"],
+      ["size_too_large", "0.017185302390998594"],
+      ["size_too_small", "0.018152250351617442"],
     ]
 - question: Which product categories have the highest return rate and the most exchanges?
   dataset: ecommerce_returns
