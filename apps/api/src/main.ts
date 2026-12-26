@@ -108,6 +108,8 @@ import {
   deadlinedPool,
   keepOpen,
 } from "./services/deadlined-pool.js";
+import { createStartPatience } from "./services/start-patience.js";
+import { describeError } from "./auth/database-errors.js";
 import {
   loadReportCatalog,
   type ReportCatalog,
@@ -323,7 +325,17 @@ function refuseToStart(error: unknown): never {
   logger.error("the api will not start", { error: String(error) });
   process.exit(1);
 }
-await auditPool.query("select 1").catch(refuseToStart);
+// A slow database holds up the start and does not end it: each step below that may
+// run twice is asked again, all of them within one time (start-patience.ts).
+const patience = createStartPatience((step, error) => {
+  logger.warn("the start waits for the database and asks again", {
+    step,
+    ...describeError(error),
+  });
+});
+await patience
+  .step("audit log", () => auditPool.query("select 1"))
+  .catch(refuseToStart);
 // Each query in flight writes audit rows, counts its rate and reads the app
 // database, and the host sizing sets how many the api runs at once
 // (ANFRA_QUERIES_IN_FLIGHT, from mb sizing's query slots). Those three pools
@@ -409,15 +421,20 @@ const authorizer = timeMethods(
 // Cerbos serves its own image's policies. One older than this api would open a
 // restricted domain to viewer, so the start asks it first and stops unless a
 // restricted dataset is denied to viewer and to the anonymous roles.
-await assertRestrictedClosed(
-  authorizer,
-  config.anonymous === null ? null : config.anonymous.roles,
-  () => {
-    logger.warn(
-      "Cerbos has not answered yet; the api asks again before it serves",
-    );
-  },
-).catch(refuseToStart);
+await patience
+  .within((leftMs) =>
+    assertRestrictedClosed(
+      authorizer,
+      config.anonymous === null ? null : config.anonymous.roles,
+      () => {
+        logger.warn(
+          "Cerbos has not answered yet; the api asks again before it serves",
+        );
+      },
+      leftMs,
+    ),
+  )
+  .catch(refuseToStart);
 const audit = timeMethods(createAuditLog(auditPool, limiterPool), "audit", [
   "record",
   "recordAll",
@@ -755,7 +772,9 @@ const deliveryReconciliation = createDeliveryReconciliation(
     logger,
   }),
 );
-await deliveryReconciliation.start().catch(refuseToStart);
+await patience
+  .step("delivery reconciliation", () => deliveryReconciliation.start())
+  .catch(refuseToStart);
 const enabledNotifications = notificationChannels(config.projectRoot);
 const questions = createQuestions({
   teams,
@@ -811,7 +830,9 @@ const alertChecks = createAlertChecks({
   queries,
   weekStarts: queries.weekStarts,
 });
-await alertChecks.start().catch(refuseToStart);
+await patience
+  .step("alert checks", () => alertChecks.start())
+  .catch(refuseToStart);
 const teamCuration = createTeamCuration({
   teams,
   pool: limiterPool,
@@ -901,26 +922,38 @@ if (order === undefined && (google ?? microsoft ?? oidc) !== undefined)
 
 // The signing key is made here, once, and not by the first visitor to the key
 // set (src/http/signing-key.ts).
-await ensureSigningKey(auth).catch(refuseToStart);
+await patience
+  .step("signing key", () => ensureSigningKey(auth))
+  .catch(refuseToStart);
 
 // The clients of the project's service accounts follow its declarations: made
 // when new, and disabled when gone, before the first request.
-await syncServiceAccounts(
-  pool,
-  config.access,
-  Object.values(oauthResources(config.publicBaseUrl)),
-).catch(refuseToStart);
+await patience
+  .step("service accounts", () =>
+    syncServiceAccounts(
+      pool,
+      config.access,
+      Object.values(oauthResources(config.publicBaseUrl)),
+    ),
+  )
+  .catch(refuseToStart);
 // The clients of the project's declared apps (access/apps.yml) follow it the
 // same way: made or changed when declared, and removed with every consent and
 // token when gone.
-await syncDeclaredApps(
-  pool,
-  config.access,
-  oauthResources(config.publicBaseUrl).api,
-).catch(refuseToStart);
+await patience
+  .step("declared apps", () =>
+    syncDeclaredApps(
+      pool,
+      config.access,
+      oauthResources(config.publicBaseUrl).api,
+    ),
+  )
+  .catch(refuseToStart);
 // What a person let an assistant do in an app goes with the app.
 // The log holds what no person did, and so no audit row says.
-const goneChoices = await forgetGoneApps(pool, pages).catch(refuseToStart);
+const goneChoices = await patience
+  .step("assistant choices", () => forgetGoneApps(pool, pages))
+  .catch(refuseToStart);
 for (const [app, choices] of Object.entries(goneChoices))
   logger.info("assistant choices of a gone app deleted", { app, choices });
 
@@ -944,7 +977,9 @@ const sync = createSyncRuntime({
   logger,
 });
 // An unverified review disables sync routes while unrelated API services start.
-await sync.start().catch(refuseToStart);
+await sync
+  .start((listen) => patience.step("sync requests", listen))
+  .catch(refuseToStart);
 const notifications = createNotifications(limiterPool, {
   gitSha: config.gitSha,
   actions: pages.actions,
