@@ -7,6 +7,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+- **The [feeds of an app](/docs/guides/apps-with-a-backend/) are proven on BigQuery.** On a real account, new, changed and deleted rows arrived as they do on DuckDB. Until 0.6.1 the guide said that feeds had never been loaded there.
+
 **Fixed**
 
 - **A deploy that starts a chain no longer waits for the catalog first.** A new version refreshes the catalog when it starts, and a chain started right after had to wait until that was done, about 7 minutes on a large project, only to write the catalog again itself. The chain now goes first. Without a chain, or when the chain fails before it reaches the catalog, the catalog is refreshed as before, at most about 2 minutes later.

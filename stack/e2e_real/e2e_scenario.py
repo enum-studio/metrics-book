@@ -6,6 +6,7 @@ served mart is compared with the run's own dataset, value by value."""
 
 import json
 import os
+import shutil
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -16,6 +17,7 @@ from typing import Any, Protocol
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import duckdb
+import e2e_feeds
 import e2e_project
 import pytest
 from cloud_build_support import Ledger, Server, run_schema, served_path
@@ -26,6 +28,7 @@ from preflight import STEPS
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.project import Project
 from metrics_book_runner.context import JobContext, StepFailed
+from metrics_book_runner.feed_read import State
 from metrics_book_runner.jobs import copy_raw, load, transform
 from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.warehouses import WarehouseRefusal
@@ -44,6 +47,27 @@ TOO_FEW_BYTES = 1
 # The expiry of step 2: the oldest of the 30 days of events are then past it.
 EXPIRY_DAYS = 25
 DECOY = "e2e_decoy"
+BUILD_FILE = "build/build.duckdb"
+
+
+def answered(file: Path, sql: str) -> list[tuple[Any, ...]]:
+    with duckdb.connect(str(file), read_only=True) as opened:
+        opened.execute("set TimeZone = 'UTC'")
+        return opened.execute(sql).fetchall()
+
+
+def table_in(file: Path, schema: str, name: str) -> Rows:
+    """Every row of one table of a DuckDB file."""
+    columns = answered(
+        file,
+        "select column_name, data_type from duckdb_columns() where "
+        f"schema_name = '{schema}' and table_name = '{name}' order by column_index",
+    )
+    return Rows(
+        tuple(column for column, _ in columns),
+        answered(file, f'select * from {schema}."{name}"'),
+        frozenset(column for column, kind in columns if kind == "JSON"),
+    )
 
 
 class Cloud(Protocol):
@@ -89,7 +113,7 @@ class Stack(Server):
             self.patch.setenv(name, value)
         self.patch.setattr(
             "metrics_book_runner.warehouses.duckdb.DEFAULT_BUILD_PATH",
-            self.folder / "build/build.duckdb",
+            self.folder / BUILD_FILE,
         )
         self.patch.setattr(load, "write_record_inputs", write_budgets)
 
@@ -226,6 +250,7 @@ class Scenario:
             self.refusals,
             self.kept_views,
             self.prune,
+            self.app_feeds,
             # The stand-in's raw data is not in its folder. The runner's own
             # test_raw_copy makes the same move with real dlt and dbt.
             *([self.move_to_duckdb] if self.moves else []),
@@ -514,6 +539,84 @@ class Scenario:
         assert {DECOY, foreign, "staging", *staying} <= after
         found["dropped"], found["left"] = len(before - after), len(after)
 
+    # What an app sends.
+
+    def app_feeds(self, found: dict[str, Any]) -> None:
+        """A feed's whole table, its changes, a quiet hour, changes that follow from
+        another state, and a whole table again. Each goes to a DuckDB file too, and
+        both tables must hold what the app holds."""
+        folder = self.stack.folder.parent / "feeds"
+        folder.mkdir()
+        root = folder / "project"
+        shutil.copytree(self.root, root, symlinks=True)
+        settings = {"path": str(folder / BUILD_FILE)}
+        project = e2e_project.on_duckdb(root, settings)
+        local = Stack(folder, project, self.stack.patch)
+        orders = e2e_feeds.Orders()
+        found["loads"] = {}
+
+        def both(name: str, bases: Sequence[State | None]) -> list[State]:
+            # Each store goes on from the state of its own last load.
+            answers, states = [], []
+            for stack, base in zip((local, self.stack), bases, strict=True):
+                stack.enter()
+                with stack.limited(stack.load_limit):
+                    fetched, answer = e2e_feeds.load_feed(stack, orders, base)
+                answers.append((answer["lost"], answer["changed"]))
+                states.append(fetched.state)
+            assert answers[0] == answers[1]
+            found["loads"][name] = {
+                "whole": fetched.whole,
+                "rows": fetched.rows,
+                "deleted": fetched.deleted,
+                "lost": answers[0][0],
+            }
+            return states
+
+        def same(expected: Rows) -> None:
+            held = {
+                "duckdb": table_in(folder / BUILD_FILE, e2e_feeds.DATASET, "orders"),
+                "the cloud": self.cloud.rows(e2e_feeds.DATASET, "orders"),
+            }
+            for place, table in held.items():
+                problems = all_equal(
+                    {place: e2e_feeds.feed_rows(table)}, {place: expected}
+                )
+                assert not problems, "\n".join(problems)
+
+        orders.save(*(e2e_feeds.order(number) for number in range(300)))
+        first = both("whole", (None, None))
+        same(orders.rows())
+
+        # Changed twice, new, new and gone again, gone, and gone without ever being
+        # there for the warehouse.
+        orders.save(*(e2e_feeds.order(n, supplier="New") for n in range(40)))
+        orders.save(*(e2e_feeds.order(n, total=None) for n in range(20, 60)))
+        orders.save(*(e2e_feeds.order(n) for n in range(300, 330)))
+        orders.delete(*(f"o-{number}" for number in (*range(100, 125), 329)))
+        second = both("changes", first)
+        after_changes = orders.rows()
+        same(after_changes)
+
+        both("quiet", second)
+        same(after_changes)
+
+        # Changes since a load that is no longer the last one: nothing may be merged.
+        orders.delete("o-0")
+        both("from another state", first)
+        assert found["loads"]["from another state"]["lost"] == ["orders"]
+        same(after_changes)
+
+        # The app forgot what it deleted, so only a whole table takes that out.
+        forgetful = e2e_feeds.Orders()
+        forgetful.save(*[row for row in orders.held.values() if row][50:])
+        orders = forgetful
+        both("whole again", (None, None))
+        same(orders.rows())
+        assert [each["whole"] for each in found["loads"].values()] == [
+            *(True, False, False, False, True)
+        ]
+
     # The way out of BigQuery.
 
     def copy_raw(self, **arguments: object) -> dict[str, Any]:
@@ -524,27 +627,13 @@ class Scenario:
 
     def built(self, sql: str) -> list[tuple[Any, ...]]:
         """What the build file on the server answers."""
-        path = self.stack.folder / "build/build.duckdb"
-        with duckdb.connect(str(path), read_only=True) as opened:
-            opened.execute("set TimeZone = 'UTC'")
-            return opened.execute(sql).fetchall()
-
-    def built_table(self, schema: str, name: str) -> Rows:
-        columns = self.built(
-            "select column_name, data_type from duckdb_columns() where "
-            f"schema_name = '{schema}' and table_name = '{name}' order by column_index"
-        )
-        return Rows(
-            tuple(column for column, _ in columns),
-            self.built(f'select * from {schema}."{name}"'),
-            frozenset(column for column, kind in columns if kind == "JSON"),
-        )
+        return answered(self.stack.folder / BUILD_FILE, sql)
 
     def move_to_duckdb(self, found: dict[str, Any]) -> None:
         """copy_raw, then the project on `type: duckdb`. Its first run goes on from the
         copied positions, the served marts and the snapshots."""
         plan = self.copy_raw(plan=True)
-        assert not (self.stack.folder / "build/build.duckdb").exists()
+        assert not (self.stack.folder / BUILD_FILE).exists()
         said = self.copy_raw()
         assert {table["result"] for table in said["tables"]} == {"copied"}
         assert said["snapshots_not_built"] == []
@@ -556,7 +645,8 @@ class Scenario:
         for table in said["tables"]:
             dataset, name = table["table"].split(".")
             source[table["table"]] = self.cloud.rows(dataset, name)
-            copied[table["table"]] = self.built_table(*table["into"].split("."))
+            build_file = self.stack.folder / BUILD_FILE
+            copied[table["table"]] = table_in(build_file, *table["into"].split("."))
         problems = all_equal(copied, source)
         assert not problems, "\n".join(problems)
         # Nothing changed since, so there is nothing left to copy.
@@ -572,7 +662,7 @@ class Scenario:
             later = self.root / path.relative_to(e2e_project.LATER)
             later.unlink(missing_ok=True)
         self.stack.project = e2e_project.on_duckdb(
-            self.root, {"path": str(self.stack.folder / "build/build.duckdb")}
+            self.root, {"path": str(self.stack.folder / BUILD_FILE)}
         )
         self.stack.warehouse = self.stack.fresh()
         context = self.stack.chain()
