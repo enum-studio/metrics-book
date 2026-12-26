@@ -93,8 +93,17 @@ def delivery_commands(project: Project) -> list[list[str]]:
     required.update(
         name for sync in project.syncs for name in sync.destination.secret_names
     )
-    if any(not os.environ.get(name) for name in required):
-        raise SyncRefusedError("sync.unavailable")
+    # The names stand in the project's files and in compose.yml; a value is never told.
+    missing = sorted(name for name in required if not os.environ.get(name))
+    if missing:
+        raise SyncRefusedError(
+            "sync.unavailable",
+            field="environment",
+            value=", ".join(missing),
+            rule="Every setting that the sender needs has a value",
+            suggestion="Set these for the jobs service in compose.yml, a secret with "
+            "mb secrets set, and start the service again.",
+        )
     if any(
         sync.destination.adapter not in {adapter.name for adapter in ADAPTERS}
         for sync in project.syncs

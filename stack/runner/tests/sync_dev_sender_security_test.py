@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from metrics_book_runner import sync_startup
+from metrics_book_runner.cli import startup_refusal
 from metrics_book_runner.sync_preview import SyncRefusedError
 
 LOCAL = "http://localhost:3999"
@@ -66,3 +67,31 @@ def test_every_other_stack_is_still_checked(
 
     with pytest.raises(SyncRefusedError):
         sync_startup.delivery_commands(project)
+
+
+def test_a_sender_without_its_settings_names_them_and_no_value(
+    project: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("SYNC_STATE_URI", "VICTORIAMETRICS_URL", "GATUS_URL", "GATUS_TOKEN"):
+        monkeypatch.setenv(name, "synthetic-value")
+    monkeypatch.setenv("SHOP_TOKEN", "synthetic-value")
+    monkeypatch.setenv("VICTORIAMETRICS_PASSWORD", "")
+    monkeypatch.setenv("MB_SYNC_ENABLED", "1")
+    monkeypatch.setenv("SYNC_DEFINITION_DIGEST", "digest")
+    monkeypatch.setattr(sync_startup, "is_worker", lambda: True)
+    monkeypatch.setattr(sync_startup, "definition_digest", lambda _: "digest")
+    monkeypatch.setattr(sync_startup, "connection_names", lambda _: ["SHOP_TOKEN"])
+    monkeypatch.setattr(sync_startup, "action_apps", lambda _: ["orders"])
+
+    with pytest.raises(SyncRefusedError) as raised:
+        sync_startup.delivery_commands(project)
+
+    assert startup_refusal(raised.value) == {
+        "stage": "sync_startup_refused",
+        "code": "sync.unavailable",
+        "field": "environment",
+        "value": "PUBLIC_BASE_URL, SYNC_GRANT_DATABASE_URL, VICTORIAMETRICS_PASSWORD",
+        "rule": "Every setting that the sender needs has a value",
+        "suggestion": "Set these for the jobs service in compose.yml, a secret with "
+        "mb secrets set, and start the service again.",
+    }

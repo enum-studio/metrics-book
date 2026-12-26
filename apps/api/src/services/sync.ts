@@ -630,8 +630,13 @@ export function createSyncService(deps: SyncServiceDeps) {
       void client.end().catch(() => undefined);
       if (!stopped) reconnect ??= setTimeout(retry, RECONNECT_MS);
     });
-    await client.connect();
-    await client.query("listen sync_authorization");
+    try {
+      await client.connect();
+      await client.query("listen sync_authorization");
+    } catch (error) {
+      void client.end().catch(() => undefined);
+      throw error;
+    }
     listener = client;
     wake();
   }

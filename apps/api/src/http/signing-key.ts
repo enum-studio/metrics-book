@@ -14,18 +14,20 @@ import type { Auth } from "../auth/auth.js";
  */
 export async function ensureSigningKey(auth: Auth): Promise<void> {
   const holder = await auth.pool.connect();
+  let failed = true;
   try {
     await holder.query(
       "select pg_advisory_lock(hashtext('metrics_book.signing_key'))",
     );
     await auth.api.getJwks();
+    await holder.query(
+      "select pg_advisory_unlock(hashtext('metrics_book.signing_key'))",
+    );
+    failed = false;
   } finally {
-    // Ending the session would release the lock too; this keeps the pool's
-    // connection clean.
-    await holder
-      .query("select pg_advisory_unlock(hashtext('metrics_book.signing_key'))")
-      .finally(() => {
-        holder.release();
-      });
+    // After an error the session ends, and the lock with it. A statement that ran
+    // out of time may still hold the connection, so an unlock could be lost, and
+    // the next instance would wait for the lock as long as this one lives.
+    holder.release(failed);
   }
 }

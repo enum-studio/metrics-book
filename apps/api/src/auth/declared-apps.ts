@@ -130,6 +130,7 @@ export async function syncDeclaredApps(
   const apps = [...access.apps.values()];
   const kept = apps.map((app) => appClientIdOf(app.name));
   const client = await pool.connect();
+  let failed = true;
   try {
     await client.query("begin");
     const { rows } = await client.query<{ client_id: string }>(
@@ -193,10 +194,10 @@ export async function syncDeclaredApps(
       );
     }
     await client.query("commit");
-  } catch (error) {
-    await client.query("rollback");
-    throw error;
+    failed = false;
   } finally {
-    client.release();
+    // After an error the session ends, and its transaction with it. A statement that
+    // ran out of time may still hold the connection, so a rollback could be lost.
+    client.release(failed);
   }
 }
