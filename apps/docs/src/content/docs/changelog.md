@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **The [feeds of an app](/docs/guides/apps-with-a-backend/) are proven on BigQuery.** On a real account, new, changed and deleted rows arrived as they do on DuckDB. Until 0.6.1 the guide said that feeds had never been loaded there.
 
 ## 0.6.1 (2026-12-26)
 

@@ -1583,12 +1583,10 @@ to load more often than the hour. The split between child and worker stops being
 a feed's body needs a parser with a worse record than `json`: then the parsing moves into
 the child too, and the worker takes checked rows.
 
-**Open: feeds on BigQuery.** Rule 11 of `AGENTS.md` is not met for feeds. Every test that loads
-one runs on DuckDB. For BigQuery the tests cover the SQL and types `mb apps feed` writes, the
-key the worker gets and the order of the calls, and no load. On the real account dlt has
-replaced a table and read a cursor back for a pipeline (24 December 2026), but it has never
-made a feed's tables or merged a feed's rows there. Nobody would notice a merge that passes and
-leaves wrong rows, so the guide and the changelog say that feeds there are untried. This closes
-when a test loads a feed on BigQuery, merge and deletion included, and compares it row by row
-with the same load on DuckDB. If the rows differ, the merge is repaired. Refusing feeds there
-instead would break a project that already has one, so it needs a minor version (rule 16).
+**Feeds on BigQuery are compared with DuckDB.** `stack/e2e_real` loads one feed five times into
+both: a whole table of 300 rows, its changes with new, changed and deleted rows, an hour without
+a change, changes that follow from another state, and a whole table again. After each load both
+tables must hold what the app holds, value by value. It passed on a real account on
+26 December 2026, on commit `1a1deb5e`. The app there is a stand-in in the test's process, so
+the token, the network and the feeds worker are proven on DuckDB only. The same steps run on
+stand-ins in `test_stand_in.py`.

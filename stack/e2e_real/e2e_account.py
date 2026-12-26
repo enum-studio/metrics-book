@@ -131,7 +131,11 @@ class Account:
         # Without all_users BigQuery lists the jobs of this account alone.
         return list(
             self.client.list_jobs(
-                min_creation_time=since, timeout=REQUEST_SECONDS, **options
+                min_creation_time=since,
+                timeout=REQUEST_SECONDS,
+                # A run has some 1,800 jobs, and Google's own page holds 50.
+                page_size=1000,
+                **options,
             )
         )
 
