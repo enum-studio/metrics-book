@@ -3393,8 +3393,12 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   `domains.policies_outdated` unless both are denied. A Cerbos image built
   from older policies, or a project rule that opens every restricted domain to
   `viewer`, stops the start instead of opening a restricted domain. A Cerbos
-  that cannot decide yet is asked again for up to 20 seconds, and without both
-  answers the api does not start. Only
+  that cannot decide yet is asked again, and without both answers the api does
+  not start. Most of the start's steps in the database are asked again too, only
+  after a missed deadline or a lost connection, and none is asked again after the 20
+  seconds that they share with Cerbos (`start-patience.ts`). The migration before
+  them runs once. A wrong password, a missing right or an outdated policy is an
+  answer and stops the start at once. Only
   compose's `restart: true` reruns the probe, so a Cerbos container replaced
   outside a compose `up`, by hand or by a tool that redeploys one service, is
   not rechecked until the api restarts.

@@ -5,6 +5,7 @@ import {
   AuthorizerUnavailable,
 } from "./authorize.js";
 import type { Principal } from "./principal.js";
+import { START_PATIENCE_MS } from "../services/start-patience.js";
 
 /**
  * A dataset in a restricted domain no project declares, shaped as the catalog
@@ -58,8 +59,6 @@ export class PoliciesOutdated extends Error {
   }
 }
 
-/** Under the api's health check, which gives a start about a minute. */
-const ANSWER_WAIT_MS = 20_000;
 const ASK_AGAIN_MS = 500;
 
 async function answered(
@@ -92,7 +91,7 @@ async function answered(
  * and, when anonymous access is on, for the anonymous roles. Throws
  * PoliciesOutdated unless both are denied, so an api image and an older Cerbos
  * image cannot open a restricted domain together. A Cerbos that cannot decide
- * yet, on a host busy with the start, is asked again for ANSWER_WAIT_MS, and
+ * yet, on a host busy with the start, is asked again for `waitMs`, and
  * `waiting` is called before each time, so the log can say so. After
  * that AuthorizerUnavailable stops the start too: the api never starts without
  * both answers.
@@ -101,7 +100,7 @@ export async function assertRestrictedClosed(
   authorizer: Authorizer,
   anonymousRoles: readonly string[] | null,
   waiting: () => void,
-  waitMs = ANSWER_WAIT_MS,
+  waitMs = START_PATIENCE_MS,
 ): Promise<void> {
   const until = performance.now() + waitMs;
   for (const principal of principals(anonymousRoles)) {

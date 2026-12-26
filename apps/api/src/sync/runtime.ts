@@ -185,7 +185,11 @@ export function createSyncRuntime(deps: {
       pool: requestsPool,
       catalog,
     }),
-    async start() {
+    /** `patiently` may run the listening again; the review is asked once. */
+    async start(
+      patiently: (listen: () => Promise<void>) => Promise<void> = (listen) =>
+        listen(),
+    ) {
       active = false;
       try {
         await verifier.start(() => {
@@ -206,7 +210,7 @@ export function createSyncRuntime(deps: {
         deps.logger.error("sync.review_unverified");
         return;
       }
-      await service.start();
+      await patiently(() => service.start());
       active = true;
     },
     async close() {
