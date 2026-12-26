@@ -25,7 +25,7 @@ from e2e_account import DECOY_LABEL, Account, written
 from e2e_compare import answers_agree
 from e2e_project import add_own_models
 from e2e_redact import private_values, redacted
-from e2e_support import E2eStack, make_project, run, running_stack
+from e2e_support import E2eStack, make_project, remove_prebuilt, run, running_stack
 from preflight import CORE_ROOT, CREDENTIAL, SCALE, STATE, Plan, preflight
 
 from metrics_book.output.refusal import RefusalError, refuse
@@ -170,6 +170,8 @@ def paid(request: pytest.FixtureRequest) -> Iterator[Paid]:
         evidence["left_in_the_project"] = sorted(account.datasets())
         text = redacted(written(evidence), private_values(os.environ))
         EVIDENCE.write_text(text)
+        # The images mb dev up built; what is left fails the session.
+        remove_prebuilt()
     assert not evidence["cleanup"]["failed"], evidence["cleanup"]["failed"]
 
 

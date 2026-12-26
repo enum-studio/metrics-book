@@ -9,6 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - **A slow database holds up the api's start and does not end it.** After a missed deadline or a lost connection the api asks again, for up to 20 seconds in all, and its log names the step that waits. A wrong password or a missing right still stops the start at once, and the migration before the start still runs once.
 - **The jobs service names the settings its sender lacks.** It refused to start with `sync.unavailable` and a text about authorization. The refusal now lists the names that have no value.
+- **The [feeds of an app](/docs/guides/apps-with-a-backend/) are proven on BigQuery.** On a real account, new, changed and deleted rows arrived as they do on DuckDB. Until 0.6.1 the guide said that feeds had never been loaded there.
 
 ## 0.6.1 (2026-12-26)
 

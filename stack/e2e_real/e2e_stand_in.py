@@ -20,7 +20,8 @@ import pytest
 from cloud_build_dbt import read_table
 from cloud_build_support import INSTALLATION, LocalCloud, LocalCloudBuild
 from e2e_compare import Rows
-from e2e_scenario import Stack
+from e2e_scenario import Stack, table_in
+from e2e_stand_in_load import FILE
 from google.api_core.exceptions import BadRequest
 from marts_copy_support import child_script
 
@@ -66,6 +67,8 @@ class StandInCloud(LocalCloud):
         return set(self.table_names(dataset))
 
     def rows(self, dataset: str, name: str) -> Any:
+        if dataset.startswith("raw_"):
+            return table_in(self.folder / FILE, dataset, name)
         table = read_table(self.folder / dataset / f"{name}.arrow")
         documents = {each.name for each in table.schema if each.type == pa.json_()}
         rows = [tuple(row.values()) for row in table.to_pylist()]

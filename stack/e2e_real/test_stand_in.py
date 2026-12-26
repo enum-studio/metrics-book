@@ -50,7 +50,7 @@ def test_every_step_passes_on_the_stand_in(tmp_path: Path) -> None:
     )
     found: dict[str, Any] = json.loads(evidence.read_text())
     steps = found["steps"]
-    assert len(steps) == 10
+    assert len(steps) == 11
     assert {step["status"] for step in steps.values()} == {"passed"}
     # DuckDB builds both here, so a mart that is not equal to the last digit is wrong.
     assert steps["first_run"]["equal_but_for_rounding"]["marts"] == {}

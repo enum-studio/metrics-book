@@ -2,7 +2,7 @@
 
 DuckDB serves every project. Postgres is the app database, not a warehouse.
 With `bigquery`, dlt loads and dbt builds in BigQuery, and each run's finished marts are copied to DuckDB on the server, which publishes, serves and rolls back.
-`bigquery` is supported: the whole stack passed on a real account on 24 December 2026 ("Real account run: bigquery" below). That run was a small shop on a laptop, and the docs say so. No run has measured a server or a mart of many gigabytes.
+`bigquery` is supported: the whole stack passed on a real account on 24 December 2026 ("Real account run: bigquery" below). That run was a small shop on a laptop, and the docs say so. On a Linux server only a first chain and its questions have run. No run has measured a mart of many gigabytes.
 `snowflake` is planned as a place to build, and `mb check` refuses it with `warehouse.build_not_ready`.
 The design, and why serving from a cloud warehouse or from Postgres was removed on 23 December 2026, is in `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`.
 One way of serving means one set of answers, one security boundary for anfra and no bill per question.
@@ -145,7 +145,7 @@ Both tests of `stack/e2e_real` passed on a real BigQuery account. What they show
 
 - That the contract forms run on a real warehouse, and that contract type names match what each warehouse reports.
 - The real `catalog.json` of each dbt adapter. The fixture is hand-written from dbt's documented shape.
-- BigQuery: the stack on a Linux server, a mart of many gigabytes, and server deadlines.
+- BigQuery: a second chain and a rollback on a Linux server, a mart of many gigabytes, and server deadlines.
 - BigQuery: how soon `INFORMATION_SCHEMA.PARTITIONS` shows a write on a busy day. Google promises nothing.
 - Snowflake: key-pair login, dlt's stage load, dbt build, session parameters, stage hostnames, SHOW output, objects in other databases and `DROP SCHEMA ... RESTRICT`.
 
