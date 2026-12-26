@@ -368,6 +368,23 @@ def statuses(results: Mapping[str, object] | None) -> dict[str, str]:
     }
 
 
+def without_compiled_code(results: dict[str, object]) -> dict[str, object]:
+    """A copy of dbt's run results without each result's compiled_code. No reader
+    of a bundle takes it from there, and it grows with the project."""
+    listed = results.get("results")
+    if not isinstance(listed, list):
+        return results
+    return {
+        **results,
+        "results": [
+            {key: value for key, value in result.items() if key != "compiled_code"}
+            if isinstance(result, dict)
+            else result
+            for result in listed
+        ],
+    }
+
+
 def save_manifest(
     context: JobContext,
     manifest_path: Path,
@@ -403,7 +420,7 @@ def save_manifest(
         "status": status,
         "build_step_id": step_id,
         "manifest": manifest,
-        "run_results": results,
+        "run_results": None if results is None else without_compiled_code(results),
     }
     if baseline is not None:
         document["baseline"] = baseline(manifest, statuses(results))
@@ -433,14 +450,25 @@ def save_manifest(
                 and reran(result["unique_id"])
             )
         ]
-    data = json.dumps(document, allow_nan=False).encode()
+    data = json.dumps(document, allow_nan=False, separators=(",", ":")).encode()
+    size = f"{len(data) / 2**20:.2f} MiB"
+    limit = f"{MAX_BYTES / 2**20:.2f} MiB"
     if len(data) > MAX_BYTES:
-        raise ArtifactError("artifact bundle exceeds 32 MiB")
+        raise ArtifactError(
+            f"artifact bundle is {size} and the limit is {limit}: "
+            "compile fewer or shorter queries"
+        )
+    # The SQL left out is scanned too: a compiled unit test stands nowhere else.
+    scanned = data if results is None else data + json.dumps(results).encode()
     for secret in context.secret_values:
         if secret and (
-            secret.encode() in data or json.dumps(secret)[1:-1].encode() in data
+            secret.encode() in scanned or json.dumps(secret)[1:-1].encode() in scanned
         ):
             raise ArtifactError("artifact bundle contains a secret value")
+    if len(data) > MAX_BYTES * 0.8:
+        logging.getLogger(__name__).warning(
+            "artifact bundle is %s; a build fails at the limit of %s", size, limit
+        )
     name = f"{context.run_id}.json"
     with root_directory(context, create=True) as root:
         temporary = f".{uuid4()}.tmp"
