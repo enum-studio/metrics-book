@@ -1548,6 +1548,23 @@ answers wrong today. A reason with refunds and nothing returned would have no re
 rate by value, and the SQL cannot tell whether such a row will come. A question that
 splits costs one compile that does not run, and its queries instead of one.
 
+**It also refuses questions that are right, and we keep that**, since 26 December 2026.
+Return rate by value counts every return of a sold item, and return rate by items only
+those that came back. The second list's filters contain the first's, so asked in that
+order no row lacks the total. The rule does not compare filters, so it refuses both orders.
+Both were asked by return reason for 90 single days of the sample shop, 77 rows:
+
+| Order | Rows unlike the measures asked alone |
+|---|---|
+| value, items | 2, which show 0 items where items alone has no row |
+| items, value | 2, which are missing, where value alone has the row and reads 0 |
+
+A refusal that names the two queries to send is better than an answer that depends on the
+order two measures are written in. Look at it again if people or assistants meet the
+refusal often in direct questions. The sample shop's question on why items come back is
+two questions for this reason, and `test_the_api_answers_every_sample_question` asks the
+api all of them.
+
 A question that is right pays for the compile before the run, once: the SQL is then run as
 it is, without a second compile. On the sample shop in DuckDB, on a shared test server, the
 median of a first read rose by about 20 ms, from 165 to 186 ms and from 137 to 156 ms (two

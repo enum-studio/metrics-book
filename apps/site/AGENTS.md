@@ -13,6 +13,11 @@ front page, the product pages (`/build/`, `/read/`, `/ask/`, `/govern/`)
 and Pricing (`/pricing/`) share one design. Every page uses
 `components/Page.astro` for its head, header and footer, and the product
 pages are built from `components/product/`.
+`/compare/` and `/blog/` are written, not drawn: each comparison is one MDX
+file in `src/content/compare/`, each post one in `src/content/blog/`, and
+`src/content.config.ts` says which parts a file has. `pages/compare/[slug].astro`
+and `pages/blog/[slug].astro` draw them, so every page of a kind has the same
+parts in the same order. "Write a comparison or a post" below has the rules.
 `/integrations/` renders `src/data/integrations.json` and the warehouses and
 projects in `src/lib/stack.ts`, which the front page's `#oss` shares. A person
 regenerates the JSON's dlt half by hand, with network, after every dlt
@@ -61,6 +66,23 @@ verified-sources commit with the pin. It imports dlt's private
 - Every address the page links to is in `src/links.ts`; `src/links.test.ts`
   fails when a docs link has no page. A link with nothing real behind it is
   left out.
+
+## Write a comparison or a post
+
+1. Add the file. Its name is its address: `src/content/blog/cut-your-bigquery-bill.mdx`
+   is `/blog/cut-your-bigquery-bill/`. A missing or misspelled part fails the build.
+2. The title, the description and the first lines hold the answer, in the words
+   a reader or their agent would search for. Many agents read only those.
+3. Read every fact about another product on its own site that day, put the day
+   in `read`, and link the page in the cell or cite it with
+   `<Sources cites={["key"]} />` from `src/lib/sources.ts`.
+4. A comparison says who should stay where they are and what a reader gives up.
+5. Take our prices from the cost page's code: `<WarehouseBill />` draws the
+   BigQuery table, and `src/lib/compare-figures.test.ts` holds the ones in the text.
+6. Say "reports" or "data apps" of our own screens, "dashboard" only of others'.
+7. Write Markdown tables: each becomes one card per row on a phone.
+8. Name the page in `PAGES` of `test_phone.py` and `test_theme.py`. A comparison
+   also needs a row in the header's Compare menu and in `src/links.ts`.
 
 ## Check
 

@@ -47,6 +47,15 @@ PAGES = [
     "/ask/api/",
     "/ask/frontend/",
     "/ask/syncs/",
+    "/compare/",
+    "/compare/power-bi/",
+    "/compare/tableau/",
+    "/compare/data-stack/",
+    "/blog/",
+    "/blog/ask-a-live-bi-demo-from-claude-code/",
+    "/blog/cut-your-bigquery-bill/",
+    "/blog/internal-apps-with-ai/",
+    "/blog/why-a-number-is-wrong/",
 ]
 PHONE = {
     "viewport": {"width": 375, "height": 812},

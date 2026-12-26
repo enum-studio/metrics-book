@@ -5,7 +5,7 @@ uv run python apps/cli/scripts/sync_pypi_readme.py -->
 
 **The open-source BI platform built for agents**
 
-An all-in-one BI platform your coding agent sets up and runs. Standards, templates and checks on every change keep its work right, from source to answer.
+Everything from source to answer on one server you own: data loading, warehouse, metrics, reports, internal apps and an MCP connector. Your coding agent sets it up and runs it, and checks on every change keep its work right.
 
 **[Open the live demo](https://demo.metricsbook.io/)** · [Website](https://metricsbook.io/) · [Docs](https://metricsbook.io/docs/) · [Pricing](https://metricsbook.io/pricing/)
 

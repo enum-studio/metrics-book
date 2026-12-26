@@ -1,0 +1,63 @@
+---
+title: Ask a live BI demo from Claude Code in one command
+description: "Connect Claude Code to a working BI platform over MCP with one command and no account. What we asked, what it answered, and what still went wrong."
+headline: Ask a live BI demo from Claude Code in one command
+topic: Agents
+published: 2026-12-26
+cover: { text: "3 runs, the same sales", note: "And one total that was €2 off" }
+related: [blog/why-a-number-is-wrong, compare/power-bi, blog/cut-your-bigquery-bill]
+---
+
+Our demo is a made-up shop with real plumbing: loads, tables, metrics and access rules. You can ask it questions from your own agent. No account, no key and nothing to install.
+
+## Connect it
+
+```bash
+claude mcp add --transport http metrics-book-demo https://demo.metricsbook.io/api/mcp
+```
+
+The shop is made up, and so is its data. Nothing you ask can change its numbers.
+
+## Ask it something
+
+> What were our net sales last month, by sales channel, and what does net sales leave out?
+
+We asked that three times, in three new sessions, on 25 December 2026 with Claude Sonnet. Each answer took about 14 seconds. All three gave the same sales for each channel:
+
+| Channel | Net sales, November 2026 |
+|---|---|
+| Web | €249,054 |
+| App | €87,563 |
+| Store | €64,612 |
+| Marketplace | €41,637 |
+
+Claude also said what the number leaves out: VAT, shipping, gift cards, and cancelled and test orders. It didn't guess that. It read the shop's own definition first.
+
+## See what still goes wrong
+
+The channel numbers matched, but the runs weren't perfect.
+
+- In every run, Claude needed two or three tries to write a query that worked.
+- One run added up the total itself and was €2 off.
+- One run told us to check the dates, because it couldn't confirm them.
+
+So ask for the total as a number of its own. Don't let the model do the sums.
+
+## Try these next
+
+- Which products run out first, and how many weeks are left?
+- Did we hit our sales target last month?
+- Which country sends back the most?
+- What's the difference between net sales and order value?
+
+## Do it with your own numbers
+
+The [quickstart](/docs/quickstart/) runs the same shop on your computer. Then your agent can swap in your own data.
+
+To remove the demo from Claude Code:
+
+```bash
+claude mcp remove metrics-book-demo
+```
+
+We tested this in Claude Code only. [Connect your agent](/docs/guides/connecting-mcp/) covers the others.

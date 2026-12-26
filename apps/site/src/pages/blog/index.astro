@@ -1,0 +1,77 @@
+---
+// The blog: every post in src/content/blog/, newest first, the first one wide.
+import { getCollection } from "astro:content";
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import PostCard from "../../components/article/PostCard.astro";
+
+const title = "Blog: BI, data costs and AI agents | Metrics Book";
+const description =
+  "Working notes on running BI with AI agents on your own server: what it costs, what goes wrong, and how to build apps on numbers people agree on.";
+// Of two posts from one day the featured one comes first, then by name.
+const posts = (await getCollection("blog")).sort(
+  (a, b) => b.data.published.getTime() - a.data.published.getTime() ||
+    Number(b.data.featured) - Number(a.data.featured) ||
+    a.id.localeCompare(b.id),
+);
+const [newest, ...rest] = posts;
+---
+
+<Page title={title} description={description} path="/blog/">
+  <section class="intro" aria-labelledby="page-h">
+    <div class="wrap">
+      <h1 id="page-h">Metrics Book blog</h1>
+      <p>Running BI with AI agents: what it costs, what goes wrong and what works.</p>
+    </div>
+  </section>
+  <section class="posts" aria-label="Posts">
+    <div class="wrap">
+      <PostCard post={newest} lead />
+      <ul>
+        {
+          rest.map((post) => (
+            <li>
+              <PostCard post={post} />
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+  <Closing />
+</Page>
+
+<style>
+  .intro {
+    padding-top: clamp(3rem, 6vw, 5rem);
+    text-align: center;
+  }
+  h1 {
+    font-size: var(--type-section);
+    line-height: 1.06;
+    letter-spacing: -0.022em;
+  }
+  .intro p {
+    max-width: 34rem;
+    margin: var(--space-4) auto 0;
+    font-size: var(--type-lede);
+    line-height: 1.4;
+    text-wrap: pretty;
+  }
+  .posts {
+    margin-top: clamp(2.5rem, 5vw, 4rem);
+  }
+  ul {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-5);
+    margin: var(--space-5) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  @media (max-width: 959px) {
+    ul {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

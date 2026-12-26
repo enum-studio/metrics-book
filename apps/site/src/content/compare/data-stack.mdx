@@ -1,0 +1,101 @@
+---
+title: "One open-source data stack instead of Fivetran, dbt, BigQuery and BI"
+description: "Self-hosted, all in one: data ingestion, transformation, warehouse, semantic layer, reports and MCP on one server. What it costs next to a paid tool for each step."
+rival: Separate tools
+order: 3
+eyebrow: Metrics Book vs separate data tools
+note: Fivetran, dbt, BigQuery and Power BI, or one project that does all four jobs.
+headline: One open-source data stack instead of four paid tools
+lede: "Loading, tables, warehouse, metrics, reports and an AI connector in one project, on one server you own. One agent can follow a number from the source to the screen."
+read: 2026-12-26
+price:
+  title: "50 people, 1 TB of data, one month"
+  rival: { name: "Fivetran, dbt, BigQuery and Power BI Pro", usd: 2154 }
+  us: { name: "Metrics Book, the server", usd: 70 }
+  note: "List prices, at 3,000 questions a day. Left out: the time to set it up and run it, and what you pay for your agent."
+  cites: [fivetran, dbtprice, powerbi, cost]
+fit:
+  us:
+    - You're starting from nothing, or tired of four bills and four logins
+    - Your data fits on one server. We design for up to tens of terabytes, and have not published a test at that size
+    - You work with a coding agent, and want it to see the whole chain
+    - You want your data to stay on a server you own
+  them:
+    title: Keep separate tools if
+    items:
+      - A team already runs each one well
+      - You need hundreds of ready-made connectors that someone else maintains
+      - You have petabytes of data, or hundreds of thousands of readers
+      - You want each vendor to answer for its own part
+table:
+  title: Compare them step by step
+  intro: The same jobs have to be done either way. The question is who does them, and in how many places.
+  groups:
+    - name: The steps
+      rows:
+        - { part: Load the data, us: 'dlt, as code. <a href="/integrations/">See every source</a>', them: "Fivetran or Airbyte, with connectors they maintain" }
+        - { part: Build the tables, us: dbt Core, them: "dbt, on its own or hosted" }
+        - { part: Store it and answer, us: "DuckDB on your server. BigQuery can do the building", them: "BigQuery, Snowflake or Databricks" }
+        - { part: Agree on metrics, us: "anfra, one definition for each number", them: "The BI tool, dbt or Cube. Often two of them" }
+        - { part: Show it, us: "Pages, small apps, goals and budgets", them: "Power BI, Tableau, Looker or Metabase" }
+        - { part: Ask from Claude, us: One connector to the agreed metrics, them: "One connector for each tool" }
+    - name: Living with it
+      rows:
+        - { part: One change across all steps, us: "One pull request, checked as a whole", them: "A change in each tool, in the right order" }
+        - { part: When a load or a key test fails, us: Nothing new goes live. People keep the last good numbers, them: "Set up by you, across the tools" }
+        - { part: Who sees what, us: "One set of rules, for people and agents", them: "Rules in the warehouse and again in the BI tool" }
+        - { part: Bills, us: The server, them: "One for each tool. Some follow rows, some questions, some people" }
+        - { part: Support, us: 'GitHub, or <a href="https://enumstudio.com/contact">Enum Studio</a> sets it up for you', them: Each vendor }
+faq:
+  - { q: Can I keep BigQuery?, a: 'Yes, for the building. BigQuery loads and builds, the finished tables are copied to your server, and every question is answered there. <a href="/docs/guides/cloud-warehouse/">Build in BigQuery</a> shows how. Building in Snowflake is planned.' }
+  - { q: Can I keep my dbt project?, a: "The tables are built with dbt Core, so the models move over. Expect your agent to change some SQL, since DuckDB's differs a little from your warehouse's." }
+  - { q: Is one server safe enough?, a: 'If it stops, your pages stop until it is back. Backups can go to storage somewhere else, and <a href="/docs/deploy/vm/">the server guide</a> covers them. If you cannot live with that, keep a hosted warehouse.' }
+  - { q: Can many people read at once while the data loads?, a: "Yes. A load builds new tables beside the ones people read, and switches when they pass their tests." }
+  - { q: Which part isn't open source?, a: 'The metrics engine, anfra, is made by Holistics, and its compiler and query runner are closed. Everything we wrote is open under Apache 2.0. <a href="/docs/project/open-source/">Open source</a> has the details.' }
+trademark: Product names are trademarks of their owners. Metrics Book is not connected to any of the companies named here.
+related: [compare/power-bi, blog/cut-your-bigquery-bill, blog/why-a-number-is-wrong]
+---
+
+## Add up what four tools cost
+
+Many teams buy a tool for each step. Here is one way that adds up for 50 people, 1 TB of data and 3,000 questions a day.
+
+| Step | A tool for it | A month | Metrics Book |
+|---|---|---|---|
+| Load the data | Fivetran, four common sources | $511 | Included |
+| Build the tables | dbt, one developer | $100 | Included |
+| Store it and answer | BigQuery | $843 | Included |
+| Show it to 50 people | Power BI Pro | $700 | Included |
+| **Total** | | **$2,154** | **$70 for the server** |
+
+You may pay less. If Power BI keeps its own copy of the data, fewer questions reach BigQuery. And Fivetran is free for small volumes.
+
+<Sources cites={["fivetran", "dbtprice", "powerbi", "cost"]} />
+
+## Let one agent see the whole chain
+
+Say sales look too low on Monday. With four tools, somebody checks the report, then the tables, then the load, each with its own login. An agent that sees one of them can only explain that one.
+
+Here every step is a file in the same project. Your agent can go from the page to the metric, to the table, to the load that filled it. It fixes the cause in one change. Checks run on that change, and nothing goes live until a person approves it.
+
+## Watch what the questions cost
+
+Agents ask far more questions than people do. On BigQuery's normal price, each question is billed. On your own server it isn't.
+
+<WarehouseBill />
+
+[How to cut a BigQuery bill that grows with every question](/blog/cut-your-bigquery-bill/) goes through it, with the things to try before you move anything.
+
+## Know what you give up
+
+- **It's new.** The first release came out in December 2026, and we have no customer story to show you yet.
+- **Fewer ready-made connectors.** dlt has the common ones. For the rest, your agent writes the load.
+- **You run the server.** Your agent helps, but backups and updates are yours.
+- **Nothing sends tables back yet.** If you need finished tables in your CRM today, keep the tool that does it.
+
+## Try one number first
+
+1. [Open the demo](https://demo.metricsbook.io/). It's a made-up shop with the whole chain behind it.
+2. Run the same shop on your own computer with the [quickstart](/docs/quickstart/).
+3. Have your agent load one real source and build one number people argue about.
+4. Compare it with today's. Then decide.

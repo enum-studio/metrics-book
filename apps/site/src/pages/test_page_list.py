@@ -6,6 +6,8 @@ checks (test_theme.py) list it and the header links it.
 
 robots.txt, sitemap.xml and llms.txt are written from the built pages
 (scripts/page-files.mjs), so search engines and assistants find each one.
+A comparison or a blog post is a file in src/content/, drawn by the [slug]
+page of its folder. The header links every comparison, and /blog/ every post.
 """
 
 import ast
@@ -14,6 +16,7 @@ from pathlib import Path
 
 SITE = Path(__file__).parents[2]
 PAGES_DIR = SITE / "src/pages"
+CONTENT = SITE / "src/content"
 DIST = SITE / "dist"
 HOME = (DIST / "index.html").read_text()
 ORIGIN = "https://metricsbook.io"
@@ -38,10 +41,18 @@ def page_path(page: Path) -> str:
     return "/" + "".join(f"{part}/" for part in parts)
 
 
+def written_pages(folder: str) -> set[str]:
+    """Each comparison's or post's path, from its file in src/content."""
+    return {f"/{folder}/{page.stem}/" for page in (CONTENT / folder).glob("*.mdx")}
+
+
 def site_pages() -> set[str]:
-    """Each page's path, from every .astro file under src/pages but the 404."""
-    pages = PAGES_DIR.rglob("*.astro")
-    return {page_path(page) for page in pages if page.stem != "404"}
+    """Each page's path, from every .astro file under src/pages but the 404,
+    with the files of src/content in place of each folder's [slug] page."""
+    pages = {page for page in PAGES_DIR.rglob("*.astro") if page.stem != "404"}
+    slugs = {page for page in pages if page.stem == "[slug]"}
+    paths = {page_path(page) for page in pages - slugs}
+    return paths.union(*(written_pages(page.parent.name) for page in slugs))
 
 
 def header_links() -> set[str]:
@@ -51,6 +62,8 @@ def header_links() -> set[str]:
 
 def test_the_site_has_pages() -> None:
     assert {"/", "/build/", "/govern/", "/plan/", "/plan/budgets/"} <= site_pages()
+    assert written_pages("compare") and written_pages("blog")
+    assert written_pages("compare") | written_pages("blog") <= site_pages()
 
 
 def test_a_page_in_a_folder_has_the_folders_path() -> None:
@@ -68,8 +81,13 @@ def test_the_theme_checks_list_every_page() -> None:
     assert site_pages() - listed("test_theme.py") == set()
 
 
-def test_the_header_links_every_page() -> None:
-    assert site_pages() - {"/"} - header_links() == set()
+def test_the_header_links_every_page_but_the_posts() -> None:
+    assert site_pages() - {"/"} - written_pages("blog") - header_links() == set()
+
+
+def test_the_blog_links_every_post() -> None:
+    blog = (DIST / "blog/index.html").read_text()
+    assert written_pages("blog") - set(re.findall(r'href="([^"]+)"', blog)) == set()
 
 
 def built(path: str) -> Path:
