@@ -820,7 +820,7 @@ Prices and quotas are from Google's pages, read the same day.
 ## What only a real account can prove
 
 - D7's price, on a bill, and its speed from a server.
-- The stack on a Linux server. It has run in Docker on a laptop.
+- The whole stack on a Linux server. A first chain and its questions have run there.
 - What reading the partitions of very many marts bills, against its limit of 100 MiB. For
   seven marts it billed 10 MiB a reading, the least BigQuery bills.
 
