@@ -41,7 +41,9 @@ YEAR = "?period=year_to_date&compare=prior_year"
 WIDE, NARROW = (1280, 860), (660, 1100)
 CAPTURES = {
     "map": (f"/pages/management/areas{YEAR}", WIDE),
-    "read": (f"/pages/management/overview{YEAR}", NARROW),
+    # Last year's months are all over. The running month's plan counts today,
+    # whose sales come in tomorrow, so its bar reads low beside ask.gif.
+    "read": ("/pages/management/overview?period=last_year", NARROW),
     "tools": ("/pages/products/reorder", NARROW),
     "goals": ("/goals", NARROW),
     "metric": ("/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat", NARROW),
@@ -99,7 +101,7 @@ CHECK = """<p><i>$</i> mb check</p>
 CARDS = {
     "build": ("Your agent builds it.<br>Checks send mistakes back.", None, (0, 0, 1)),
     "read": (
-        "Your team reads it,<br>with the plan beside it.",
+        "Your team reads it:<br>last year's sales against plan.",
         "read",
         (12, 487, 1.15),
     ),
@@ -107,7 +109,7 @@ CARDS = {
     "goals": (
         "Goals show what is<br>off track, and by how much.",
         "goals",
-        (12, 246, 1.15),
+        (12, 106, 1.15),
     ),
     "metric": ("Every number has<br>one definition.", "metric", (12, 533, 1.15)),
     "access": ("Each person sees<br>what they may see.", "access", (12, 386, 1.15)),
