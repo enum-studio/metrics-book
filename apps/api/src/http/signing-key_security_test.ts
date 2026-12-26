@@ -4,12 +4,22 @@ import { signInAudit } from "../../test/sign-in-audit.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { accessWith } from "../../test/access.js";
 import { roleUrl } from "../../test/database.js";
 import { createApp } from "../app.js";
 import { createAuth } from "../auth/auth.js";
 import { logger } from "../../test/log-sink.js";
+import { createStartPatience } from "../services/start-patience.js";
+import { stallingDatabase } from "../../test/stalling-database.js";
 import { ensureSigningKey } from "./signing-key.js";
 
 /*
@@ -46,11 +56,12 @@ afterAll(async () => {
 });
 
 /** The schema's jwks table emptied, and a pool that sees it before the real one. */
-async function emptyJwks() {
+async function emptyJwks(limits: pg.PoolConfig = {}) {
   await migrator.query("truncate jwks_test.jwks");
   const pool = new pg.Pool({
     connectionString: roleUrl("api_rw"),
     options: "-c search_path=jwks_test,public",
+    ...limits,
   });
   pools.push(pool);
   const keys = async () =>
@@ -118,6 +129,37 @@ describe("the signing key", () => {
     expect(await keys()).toHaveLength(1);
     await Promise.all(instances.map(({ auth }) => ensureSigningKey(auth)));
     expect(await keys()).toHaveLength(1);
+  });
+
+  it("leaves its lock to the next instance when the lock's answer came too late", async () => {
+    const database = await stallingDatabase(
+      roleUrl("api_rw"),
+      "pg_advisory_lock",
+    );
+    onTestFinished(database.close);
+    const { pool, keys } = await emptyJwks({
+      connectionString: database.url,
+      connectionTimeoutMillis: 2_000,
+      query_timeout: 1_000,
+    });
+    const { auth } = instanceOn(pool);
+    const waiting = vi.fn(database.answer);
+
+    await createStartPatience(waiting).step("signing key", () =>
+      ensureSigningKey(auth),
+    );
+
+    expect([database.stalls(), waiting.mock.calls.length]).toEqual([1, 1]);
+    expect(await keys()).toHaveLength(1);
+    // This instance lives on, and another one can start.
+    await expect
+      .poll(async () => {
+        const { rows } = await migrator.query<{ free: boolean }>(
+          "select pg_try_advisory_xact_lock(hashtext('metrics_book.signing_key')) as free",
+        );
+        return rows[0]?.free;
+      })
+      .toBe(true);
   });
 
   it("is refused a second live key by the database, so only a rotation can add one", async () => {
