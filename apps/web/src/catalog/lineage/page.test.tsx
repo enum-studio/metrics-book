@@ -260,6 +260,28 @@ it("names the oldest live load when it leaves a frozen copy out", () => {
   expect(html).toContain("26 Nov");
 });
 
+it("names a check beside a load when a source had no new rows", () => {
+  const html = renderToStaticMarkup(
+    <FreshnessCardFacts
+      freshness={{
+        transformed_at: null,
+        complete: true,
+        inputs: [
+          {
+            node_id: "raw_table:shop.holidays",
+            label: "Holidays",
+            loaded_at: null,
+            checked_at: "2026-11-26T08:00:00Z",
+            source_updated_at: null,
+          },
+        ],
+      }}
+    />,
+  );
+  expect(html).toContain("Oldest input load or check");
+  expect(html).toContain("26 Nov");
+});
+
 it("shows the oldest load, not a source update, when only one input reports one", () => {
   const html = renderToStaticMarkup(
     <FreshnessCardFacts

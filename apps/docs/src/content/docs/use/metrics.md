@@ -32,6 +32,14 @@ The Values tab shows the numbers for a date range you pick. Group them by a peri
 
 The Built from fold shows the chain from the dataset back to the source the data came from. "Open full lineage" draws all of it.
 
+## See how fresh a number is
+
+"Data freshness" in the side column says how old the data is. On a data app, select the small clock to list each source:
+
+- **Loaded** is when new rows last came.
+- **No new rows since 16 Dec. Checked 26 Dec, 06:35** means the source was asked on 26 December and had nothing new, so it is up to date.
+- **Behind** means nothing shows that the data is recent. For 36 hours no new rows came and the source did not say that it has none, or a load failed and neither has happened since. The newest numbers may be missing.
+
 ## Follow it, save it or ask about it
 
 - **Follow** sends you its alerts. See [Get alerts](/docs/use/alerts/).

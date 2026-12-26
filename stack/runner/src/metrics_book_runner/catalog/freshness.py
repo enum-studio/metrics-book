@@ -31,6 +31,14 @@ RECORDS_PACKAGE = "records"
 # (docs/standards/pipelines.md, "A load that brings nothing") reads nothing. An
 # answer without rows may name no table, so the resource's other loads say which
 # tables it fills.
+#
+# `checked_at` is the one place that says a quiet table is up to date: the newest
+# load since the last failed one whose step says `nothing_new` and names the table,
+# given only where it is later than `ingested_at` or no row ever came. A step says
+# that of a resource that alone fills one root table, adds to it and got only empty
+# pages (load.py); one of an older runner never does. Whoever judges a table's age
+# takes it before `ingested_at` (the api's `upToDateAt`, quality_score.py). A frozen
+# table has none: an answer says nothing about how far a copy goes.
 RAW_INGESTION = """
 with packages as (
   select s.run_id, s.name, s.started_at, s.status,
@@ -44,6 +52,7 @@ with packages as (
 ), loads as (
   select p.name as package, p.started_at, p.finished_at, s.name as resource,
          s.detail->'answered' = 'true'::jsonb as answered,
+         coalesce(s.detail->'nothing_new' = 'true'::jsonb, false) as nothing_new,
          case when jsonb_typeof(s.detail->'tables')='object'
               then s.detail->'tables' else '{}'::jsonb end as tables
   from packages p
@@ -52,7 +61,8 @@ with packages as (
   where p.status='passed' and p.finished_at <= %(started_at)s
     and s.started_at <= p.finished_at
 ), transfers as (
-  select l.package, l.resource, l.started_at, l.finished_at, transferred.name,
+  select l.package, l.resource, l.started_at, l.finished_at, l.nothing_new,
+         transferred.name,
          'raw_table:raw_' || l.package || '.' || transferred.name as node_id,
          transferred.rows > '0'::jsonb or l.package = %(replacing)s
            or l.package = any(%(feeds)s) as current
@@ -67,13 +77,15 @@ with packages as (
     join loads l on l.resource=t.resource and l.answered
   ) as read group by node_id
 ), ingestions as (
-  select t.node_id, max(t.finished_at) as at
+  select t.node_id, max(t.finished_at) filter (where t.current) as at,
+         max(t.started_at) filter (where t.nothing_new) as checked
   from transfers t left join failures f on f.name=t.package
-  where t.current and (f.started_at is null or t.started_at > f.started_at
-    or t.package = any(%(feeds)s))
+  where f.started_at is null or t.started_at > f.started_at
+    or t.package = any(%(feeds)s)
   group by t.node_id
 )
-select r.node_id, i.at, r.at
+select r.node_id, i.at, r.at,
+       case when i.at is null or i.checked > i.at then i.checked end
 from reads r left join ingestions i using (node_id)
 where r.node_id = any(%(tables)s)
 """
@@ -255,10 +267,15 @@ def _ingestions(
         node_id: {
             **({} if ingested is None else {"ingested_at": _iso_time(ingested)}),
             "read_at": _iso_time(asked),
+            **(
+                {}
+                if checked is None or graph.nodes[node_id].attrs.get("frozen")
+                else {"checked_at": _iso_time(checked)}
+            ),
             "freshness_run_id": publication,
         }
         for limit, read in tables.items()
-        for node_id, ingested, asked in connection.execute(
+        for node_id, ingested, asked, checked in connection.execute(
             RAW_INGESTION,
             {
                 "started_at": limit,

@@ -300,8 +300,9 @@ resources:
 
 ### A frozen source
 
-A Page warns when an input has not loaded new rows in 36 hours. A one-time
-copy of an old system never will, so say so with `frozen:` and the reason, in
+A Page warns when an input has had no new rows for 36 hours, and its source has not
+answered in that time that it has none ("A load that brings nothing", below). A one-time
+copy of an old system never loads again, so say so with `frozen:` and the reason, in
 at most 200 characters. Its inputs then read "Frozen, through 4 Dec" and never
 count as behind, and the Page's age is that of its other inputs. **Data
 sources** says "One-time copy, 30 Jun 2024", with the day from `copied_on:`: the
@@ -316,23 +317,29 @@ nobody knows it.
   `pipelines.frozen_source_loaded` and the resource's step carries
   `frozen_source_loaded`. A new copy is fine; for a source that loads, remove
   `frozen`.
-- An input with no load date still warns, frozen or not: nothing says how far
+- A frozen input with no load date still warns, whatever its source answers: nothing says how far
   its data goes. A failed load of the package takes its dates away, since it may
   have written a part, and a later load of 0 rows does not bring them back. Load
   the copy again to clear the warning; the log line above is then expected.
 
 ### A load that brings nothing
 
-**Data sources** tells three cases apart, by what each resource hands dlt:
+**Data sources**, and the **Data freshness** list of a Page, tell the cases apart by what
+each resource hands dlt:
 
-| The resource | Means | The page says |
-|---|---|---|
-| yields rows, or an empty page (`yield []`) | it asked its source | when it loaded |
-| yields nothing at all | it asked nobody: no login yet, or a file that has not changed | "No new rows since 8 Dec 2026", once 36 hours have passed |
-| yields nothing, and no row ever came | the source waits for its first load | "Not loaded yet" |
+| The resource | Means | Data sources says | A Page's Data freshness says |
+|---|---|---|---|
+| yields rows | it asked its source | when it loaded | "Loaded 26 Dec, 06:35" |
+| yields empty pages alone (`yield []`) | it asked, and there was nothing new | when it loaded | "No new rows since 16 Dec. Checked 26 Dec, 06:35", without the first date where no load date is on record |
+| yields rows, and a filter or its incremental cursor leaves out every one | it got what it already had, as from a file nobody replaced | when it loaded | the last load or check, and "Behind" once it is 36 hours old |
+| yields nothing at all | it asked nobody: no login yet, or a file that has not changed | "No new rows since 8 Dec 2026", once 36 hours have passed | the last load or check, and "Behind" once it is 36 hours old |
+| yields nothing, and no row ever came | the source waits for its first load | "Not loaded yet" | "Behind. No load record" |
 
-The first two also decide which day a Page's changes end on (`docs/decisions/pages.md`,
-"A change ends on the last complete day"). A resource that asked its source moves that
+In that list a failed load takes back what the loads before it said, until the source
+answers again.
+
+Whether a resource asked also decides which day a Page's changes end on
+(`docs/decisions/pages.md`, "A change ends on the last complete day"). A resource that asked its source moves that
 day on, with rows or without. One that yields nothing leaves it where it was, so every
 change over its table ends there too. Yield `[]` for a file that you looked at and
 know to be still current, and mark a copy that never changes again as `frozen`. Yield
@@ -341,6 +348,33 @@ nothing when a new file should have come and did not.
 So a resource that asks for changes and gets none yields the empty page it got.
 `RESTClient.paginate` does that by itself. A filter the source adds to a resource
 runs first: one that leaves out every row leaves nothing to see.
+
+The Data freshness list counts an empty page only where it can mean one thing:
+
+- **No row came with it,** before any filter. An API that sends the last row again on
+  each load, because it compares with "at or after", never has nothing new: ask for
+  what came after the cursor, or yield `[]` when you know every row.
+- **The resource fills one table.** Its child tables (`<table>__<field>`) follow. Of
+  several tables the page does not say which it is about, and one skipped would look
+  checked. A new `table_name` counts too, since dlt keeps the old table in its
+  schema. Give each table a resource of its own.
+- **The resource is no transformer.** The empty page may come from rows that its
+  parent left out.
+- **No other resource of the source writes to that table,** whether this load runs it
+  or not. dlt names one of them as the table's own, so its page would also speak for
+  one that stopped. Where a resource has a function for its `table_name`, nobody can
+  say which tables it writes, and no other resource of the source gets a check.
+- **The resource does not `replace` its table.** There an empty page takes the rows
+  away, so the last ones are not still there.
+- `dlt.mark.materialize_table_schema()` makes the table and is no page. Where the
+  source was asked, yield `[]` as well.
+
+One case stays unseen: a resource that names the table only as its rows come, with
+`dlt.mark.with_table_name` or `dlt.mark.with_hints`, on a night when it yields nothing.
+The same goes for a night when all its rows are left out, before or after they get that
+name, where an `add_map` or a transformer gives it. Then the empty page of the table's
+other resource counts. Give a table that several resources write to as `table_name` on
+each of them.
 
 ### Raw tables in a lake
 

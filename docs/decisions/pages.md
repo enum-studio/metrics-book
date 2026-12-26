@@ -1611,6 +1611,9 @@ today's orders beside it.
   page (`docs/standards/pipelines.md`). Guessing here would call a day complete
   that is not.
 
+The freshness warning goes by a check of its own, `checked_at`, which a failed load
+takes back (`docs/decisions/catalog.md`).
+
 Alerts keep their own period, whole days, weeks and months in UTC, until they wait for
 a late source too. `read_at` says when we read, not how far the source itself had come:
 a copy that lags behind its own source still looks complete.

@@ -11,7 +11,7 @@ import "./views.css";
 type DataFreshness = NonNullable<Page["data_freshness"]>;
 type Input = Pick<
   DataFreshness["inputs"][number],
-  "loaded_at" | "source_updated_at" | "frozen"
+  "loaded_at" | "checked_at" | "source_updated_at" | "frozen"
 >;
 
 const HOUR = 3_600_000;
@@ -31,6 +31,21 @@ const shortTime = new Intl.DateTimeFormat("en-GB", {
 
 /** A load's time, and any moment compared with one, as the page writes it. */
 export const loadTime = (at: string | number) => shortTime.format(new Date(at));
+
+/**
+ * How far an input's data goes: when its source was last asked and had no new
+ * rows, else its last load. The api gives `checked_at` only where it is the
+ * later one; an older api never does.
+ */
+export const upToDateAt = (
+  input: Pick<Input, "checked_at" | "loaded_at">,
+): string | null => input.checked_at ?? input.loaded_at;
+
+/** What the oldest age of these inputs is of: a load, or a check that found nothing new. */
+export const ageOf = (inputs: readonly Input[]) =>
+  loading(inputs).some((input) => input.checked_at !== undefined)
+    ? "load or check"
+    : "load";
 
 /**
  * The inputs whose age says how fresh the numbers are: a frozen one brings no
@@ -63,10 +78,11 @@ export function allFrozen(inputs: readonly Input[]): boolean {
 /** The earliest of one timestamp across the loading inputs that have it. */
 export function oldest(
   inputs: readonly Input[],
-  key: "loaded_at" | "source_updated_at",
+  key: "up_to_date_at" | "source_updated_at",
 ): string | null {
   return loading(inputs).reduce<string | null>((earliest, input) => {
-    const value = input[key];
+    const value =
+      key === "up_to_date_at" ? upToDateAt(input) : input.source_updated_at;
     if (value && (!earliest || Date.parse(value) < Date.parse(earliest)))
       return value;
     return earliest;
@@ -75,7 +91,7 @@ export function oldest(
 
 /**
  * The time the data runs through: the oldest source update when every input
- * reports one, else the oldest load.
+ * reports one, else the oldest load or check.
  */
 export function throughOf(inputs: readonly Input[]): string | null {
   const updates = loading(inputs).every(
@@ -83,7 +99,7 @@ export function throughOf(inputs: readonly Input[]): string | null {
   );
   return (
     (updates ? oldest(inputs, "source_updated_at") : null) ??
-    oldest(inputs, "loaded_at")
+    oldest(inputs, "up_to_date_at")
   );
 }
 
@@ -98,17 +114,18 @@ export function ago(value: string, now = Date.now()): string {
 
 /**
  * What the pill and its list say about a page's inputs. The numbers run through
- * the oldest source update when every input reports one, else the oldest load.
+ * the oldest source update when every input reports one, else the oldest load or
+ * check.
  */
 export function freshnessSummary(freshness: DataFreshness, now = Date.now()) {
   const { inputs } = freshness;
   const behind = inputs.filter((input) => input.behind);
-  const loaded = oldest(inputs, "loaded_at");
-  const unrecorded = inputs.some((input) => input.loaded_at === null);
+  const current = oldest(inputs, "up_to_date_at");
+  const unrecorded = inputs.some((input) => upToDateAt(input) === null);
   const through = throughOf(inputs);
   const partial = !freshness.complete || unrecorded;
   const text =
-    loaded === null
+    current === null
       ? "Load time unknown"
       : behind.length === 1
         ? `${behind[0]?.label ?? "An input"} is behind`
@@ -116,8 +133,10 @@ export function freshnessSummary(freshness: DataFreshness, now = Date.now()) {
           ? `${String(behind.length)} inputs are behind`
           : allFrozen(inputs)
             ? `Every ${partial ? "known " : ""}input is frozen`
-            : `${partial ? "Known inputs updated" : "Updated"} ${ago(loaded, now)}`;
-  return { behind, loaded, through, partial, unrecorded, text };
+            : ageOf(inputs) === "load"
+              ? `${partial ? "Known inputs updated" : "Updated"} ${ago(current, now)}`
+              : `${partial ? "Known inputs up" : "Up"} to date as of ${loadTime(current)}`;
+  return { behind, current, through, partial, unrecorded, text };
 }
 
 /**
@@ -286,57 +305,68 @@ export function FreshnessPill({
         }}
       >
         <p className="pop-note fresh-said">{said}</p>
-        {summary.loaded !== null && (
+        {summary.current !== null && (
           <p className="pop-note">
-            Oldest {summary.partial ? "known " : ""}input load{" "}
-            <time dateTime={summary.loaded}>{utcDateTime(summary.loaded)}</time>
+            Oldest {summary.partial ? "known " : ""}input{" "}
+            {ageOf(freshness.inputs)}{" "}
+            <time dateTime={summary.current}>
+              {utcDateTime(summary.current)}
+            </time>
           </p>
         )}
-        {freshness.inputs.map((input) => (
-          <KindLink
-            key={input.node_id}
-            kind="model"
-            values={{ name: input.node_id.replace(/^dbt_model:/u, "") }}
-            className="opt-row src-row"
-            render={(content) => (
-              <Link
-                to="/catalog/lineage/$node"
-                params={{ node: input.node_id }}
-                className="opt-row src-row"
-                data-behind={input.behind ? "" : undefined}
-              >
-                {content}
-              </Link>
-            )}
-          >
-            {input.behind ? (
-              <TriangleAlert size={16} aria-hidden="true" />
-            ) : (
-              <Clock3 size={16} aria-hidden="true" />
-            )}
-            <span className="min-w-0 truncate">{input.label}</span>
-            <span className="src-when">
-              {input.behind && <strong>Behind. </strong>}
-              {input.loaded_at === null ? (
-                "No load record"
-              ) : (
-                <>
-                  {input.frozen === true
-                    ? "Frozen, through "
-                    : input.behind
-                      ? "Last loaded "
-                      : "Loaded "}
-                  <time
-                    dateTime={input.loaded_at}
-                    title={utcDateTime(input.loaded_at)}
-                  >
-                    {loadTime(input.loaded_at)}
-                  </time>
-                </>
+        {freshness.inputs.map((input) => {
+          const at = upToDateAt(input);
+          return (
+            <KindLink
+              key={input.node_id}
+              kind="model"
+              values={{ name: input.node_id.replace(/^dbt_model:/u, "") }}
+              className="opt-row src-row"
+              render={(content) => (
+                <Link
+                  to="/catalog/lineage/$node"
+                  params={{ node: input.node_id }}
+                  className="opt-row src-row"
+                  data-behind={input.behind ? "" : undefined}
+                >
+                  {content}
+                </Link>
               )}
-            </span>
-          </KindLink>
-        ))}
+            >
+              {input.behind ? (
+                <TriangleAlert size={16} aria-hidden="true" />
+              ) : (
+                <Clock3 size={16} aria-hidden="true" />
+              )}
+              <span className="min-w-0 truncate">{input.label}</span>
+              <span className="src-when">
+                {input.behind && <strong>Behind. </strong>}
+                {at === null ? (
+                  "No load record"
+                ) : (
+                  <>
+                    {input.frozen === true
+                      ? "Frozen, through "
+                      : input.checked_at !== undefined
+                        ? // A failed load takes the date away, so without one
+                          // nobody knows whether rows ever came.
+                          `No new rows${
+                            input.loaded_at === null
+                              ? ""
+                              : ` since ${shortDate.format(new Date(input.loaded_at))}`
+                          }. ${input.behind ? "Last checked" : "Checked"} `
+                        : input.behind
+                          ? "Last loaded "
+                          : "Loaded "}
+                    <time dateTime={at} title={utcDateTime(at)}>
+                      {loadTime(at)}
+                    </time>
+                  </>
+                )}
+              </span>
+            </KindLink>
+          );
+        })}
         {late && (
           <p className="pop-note">
             An input that is behind has not loaded on time, so the newest

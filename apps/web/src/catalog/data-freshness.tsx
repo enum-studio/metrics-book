@@ -2,12 +2,14 @@ import { Link } from "@tanstack/react-router";
 import { Clock3 } from "lucide-react";
 import { utcDateTime } from "../shell/dates";
 import {
+  ageOf,
   allFrozen,
   FROZEN_NOTE,
   loading,
   oldest,
   partNote,
   throughOf,
+  upToDateAt,
 } from "../pages/freshness";
 import type { LineageNode } from "./lineage/graph";
 
@@ -42,9 +44,10 @@ export function dataThrough(freshness?: DataFreshness | null): string | null {
 }
 
 /**
- * The day every live input is loaded through: null when one has no load on
- * record or is not shown, undefined when there is no live input. A frozen copy never
- * decides it, and neither does a part of the upstream that is not traced.
+ * The day every live input is up to date through, by its last load or a check
+ * that found nothing new: null when one has neither on record or is not shown,
+ * undefined when there is no live input. A frozen copy never decides it, and
+ * neither does a part of the upstream that is not traced.
  */
 export function liveThrough(
   freshness?: DataFreshness | null,
@@ -52,13 +55,13 @@ export function liveThrough(
   if (freshness?.live_input_withheld) return null;
   const live = freshness?.inputs.filter((input) => input.frozen !== true) ?? [];
   if (live.length === 0) return undefined;
-  if (live.some((input) => input.loaded_at === null)) return null;
+  if (live.some((input) => upToDateAt(input) === null)) return null;
   return throughOf(live)?.slice(0, 10) ?? null;
 }
 
-/** True when an input has no recorded load time. */
+/** True when an input has no recorded load, nor a check that found nothing new. */
 export function hasUnrecordedLoad(freshness: DataFreshness) {
-  return freshness.inputs.some((input) => input.loaded_at === null);
+  return freshness.inputs.some((input) => upToDateAt(input) === null);
 }
 
 /** True when the traced data is partial: untraced parts, or an input with no load time. */
@@ -66,7 +69,7 @@ export function isPartial(freshness: DataFreshness) {
   return !freshness.complete || hasUnrecordedLoad(freshness);
 }
 
-/** True when the oldest known input load is older than the target allows. */
+/** True when the oldest known input load or check is older than the target allows. */
 export function isKnownLate(
   freshness: DataFreshness | null | undefined,
   targetHours: number | undefined,
@@ -74,9 +77,9 @@ export function isKnownLate(
 ) {
   if (!freshness || targetHours === undefined) return false;
   if (allFrozen(freshness.inputs)) return false;
-  const loaded = oldest(freshness.inputs, "loaded_at");
-  if (!loaded) return false;
-  return now - Date.parse(loaded) > targetHours * 3_600_000;
+  const current = oldest(freshness.inputs, "up_to_date_at");
+  if (!current) return false;
+  return now - Date.parse(current) > targetHours * 3_600_000;
 }
 
 export function FreshnessCardFacts({
@@ -91,8 +94,7 @@ export function FreshnessCardFacts({
   const byUpdate = live.every((input) => input.source_updated_at !== null);
   const kind = live.length < freshness.inputs.length ? "live input" : "input";
   const whole =
-    freshness.complete &&
-    (byUpdate || freshness.inputs.every((input) => input.loaded_at !== null));
+    freshness.complete && (byUpdate || !hasUnrecordedLoad(freshness));
   return (
     <div className="lineage-freshness">
       {freshness.transformed_at && (
@@ -107,8 +109,8 @@ export function FreshnessCardFacts({
               ? "Oldest source update"
               : "Known source update"
             : whole
-              ? `Oldest ${kind} load`
-              : `Known ${kind} load`}{" "}
+              ? `Oldest ${kind} ${ageOf(freshness.inputs)}`
+              : `Known ${kind} ${ageOf(freshness.inputs)}`}{" "}
           <Timestamp value={asOf} short />
         </div>
       ) : (
@@ -132,7 +134,7 @@ export function DataFreshnessDetails({
 }) {
   if (!freshness) return null;
   const updated = oldest(freshness.inputs, "source_updated_at");
-  const loaded = oldest(freshness.inputs, "loaded_at");
+  const current = oldest(freshness.inputs, "up_to_date_at");
   const upstream = freshness.inputs.filter(
     (input) => input.node_id !== currentNode,
   );
@@ -174,12 +176,10 @@ export function DataFreshnessDetails({
         )}
         <div>
           <dt className="text-meta text-ink-muted">
-            {freshness.complete &&
-            freshness.inputs.every((input) => input.loaded_at !== null)
-              ? "Oldest input load"
-              : "Oldest known input load"}
+            {isPartial(freshness) ? "Oldest known input" : "Oldest input"}{" "}
+            {ageOf(freshness.inputs)}
           </dt>
-          <dd>{loaded ? <Timestamp value={loaded} /> : "Unavailable"}</dd>
+          <dd>{current ? <Timestamp value={current} /> : "Unavailable"}</dd>
         </div>
         <div>
           <dt className="text-meta text-ink-muted">
@@ -224,16 +224,24 @@ export function DataFreshnessDetails({
                 >
                   {input.label}
                 </Link>
-                <span className="text-meta text-ink-secondary">
-                  {input.frozen && input.loaded_at
-                    ? "Frozen, through"
-                    : "Loaded"}{" "}
-                  {input.loaded_at ? (
-                    <Timestamp value={input.loaded_at} />
-                  ) : (
-                    "Unknown"
-                  )}
-                </span>
+                {(input.loaded_at !== null ||
+                  input.checked_at === undefined) && (
+                  <span className="text-meta text-ink-secondary">
+                    {input.frozen && input.loaded_at
+                      ? "Frozen, through"
+                      : "Loaded"}{" "}
+                    {input.loaded_at ? (
+                      <Timestamp value={input.loaded_at} />
+                    ) : (
+                      "Unknown"
+                    )}
+                  </span>
+                )}
+                {input.checked_at !== undefined && (
+                  <span className="text-meta text-ink-secondary">
+                    No new rows. Checked <Timestamp value={input.checked_at} />
+                  </span>
+                )}
                 <span className="text-meta text-ink-secondary">
                   Source updated{" "}
                   {input.source_updated_at ? (

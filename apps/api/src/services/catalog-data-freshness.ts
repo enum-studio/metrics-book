@@ -16,6 +16,7 @@ const observation = z.object({
   transformed_at: z.iso.datetime().optional(),
   ingested_at: z.iso.datetime().optional(),
   read_at: z.iso.datetime().optional(),
+  checked_at: z.iso.datetime().optional(),
   freshness_inputs_incomplete: z.boolean().optional(),
   frozen: z.boolean().optional(),
 });
@@ -98,6 +99,7 @@ export const DATA_FRESHNESS_STATEMENT = `with recursive visible as materialized 
            'transformed_at', n.attrs->'transformed_at',
            'ingested_at', n.attrs->'ingested_at',
            'read_at', n.attrs->'read_at',
+           'checked_at', n.attrs->'checked_at',
            'freshness_inputs_incomplete', n.attrs->'freshness_inputs_incomplete',
            'frozen', n.attrs->'frozen'
          )) as evidence,
@@ -125,6 +127,17 @@ const temporalKinds = new Set([
 export const hasDataFreshness = (kind: string) => temporalKinds.has(kind);
 
 /**
+ * How far an input's data goes, null when nothing says so: when its source was
+ * last asked, where that brought no rows, else its last load. The catalog job
+ * records the first only where it is the later one
+ * (stack/runner/src/metrics_book_runner/catalog/freshness.py).
+ */
+export const upToDateAt = (input: {
+  checked_at?: string | undefined;
+  loaded_at: string | null;
+}): string | null => input.checked_at ?? input.loaded_at;
+
+/**
  * A frozen input whose load is on record: its age is no fault. Without a date
  * nothing says how far its data goes, so it warns like any other.
  */
@@ -148,7 +161,7 @@ export function byUrgency(
 ): number {
   return (
     Number(isSettled(left)) - Number(isSettled(right)) ||
-    oldestFirst(left.loaded_at, right.loaded_at) ||
+    oldestFirst(upToDateAt(left), upToDateAt(right)) ||
     left.node_id.localeCompare(right.node_id)
   );
 }
@@ -517,6 +530,9 @@ export async function readDataFreshness(
           label: node.label,
           loaded_at: node.evidence?.ingested_at ?? null,
           source_updated_at: null,
+          ...(node.evidence?.checked_at !== undefined && {
+            checked_at: node.evidence.checked_at,
+          }),
           ...(node.frozen && { frozen: true }),
         });
       } else if (
@@ -556,7 +572,7 @@ export async function readDataFreshness(
       complete:
         !unknownInputs &&
         ordered.length <= INPUT_LIMIT &&
-        ordered.every((input) => input.loaded_at !== null),
+        ordered.every((input) => upToDateAt(input) !== null),
       ...(live && { live_input_withheld: true }),
     });
   }

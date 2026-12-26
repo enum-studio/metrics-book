@@ -1504,6 +1504,17 @@ describe("a column pasted down the year", () => {
       ).toContain("-100");
     });
 
+    it("compares it when a source was asked past it and had no new rows", async () => {
+      const checked = (at: string) => ({ ...stopped, checked_at: at });
+      expect(
+        await december([checked("2027-01-05T02:00:00Z"), recent]),
+      ).toContain("-100");
+      // It was last asked in the month: what came after it is not known.
+      expect(await december([checked("2026-12-30T02:00:00Z"), recent])).toBe(
+        "Through 30 Dec",
+      );
+    });
+
     it("compares it when a table is only quiet, since January has rows", async () => {
       const latest = "2027-01-01";
       expect(await december([stopped, recent], { latest })).toContain("-100");

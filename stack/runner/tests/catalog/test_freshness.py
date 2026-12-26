@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
@@ -244,6 +245,7 @@ def _chain(
     skipped: tuple[str, ...] = (),
     *,
     recorded: bool = True,
+    loaded: bool = True,
 ) -> str:
     """A chain that loads new orders and refunds, builds and publishes."""
     connection = context.connection
@@ -256,6 +258,8 @@ def _chain(
         ("shop.orders", "dlt_resource", 1, {"tables": {"orders": 9}}),
         ("shop.refunds", "dlt_resource", 1, {"tables": {"refunds": 9}}),
     ]
+    if not loaded:
+        steps.clear()
     if recorded:
         steps.append(("dbt build", "dbt_build", 3, selection))
         steps += [
@@ -278,22 +282,44 @@ def _chain(
     return run
 
 
-def _loaded(
-    context: JobContext,
-    monkeypatch: pytest.MonkeyPatch,
-    served: str,
+def _load(
+    context: JobContext, day: int, tables: dict[str, int], *, nothing_new: bool = True
+) -> None:
+    """A load alone, in which the resource of the orders names these tables."""
+    run = start_run(
+        context.connection, job="load", trigger="manual", git_sha=context.git_sha
+    )
+    detail = {"answered": True, "nothing_new": nothing_new, "tables": tables}
+    for name, kind, extra in (
+        ("shop", "dlt_pipeline", None),
+        ("shop.orders", "dlt_resource", detail),
+    ):
+        insert_step(
+            context.connection,
+            run_id=run,
+            name=name,
+            kind=kind,
+            started_at=datetime(2026, 12, day, 1, tzinfo=UTC),
+            wall_ms=1000,
+            status="passed",
+            detail=extra,
+        )
+
+
+def _shop(
     renamed: dict[str, str] | None = None,
-) -> dict[str, str]:
-    """The load date of each raw table: orders is read by stg_orders, that by
-    fct_orders and that by fct_daily; refunds by fct_refunds, and by a model new
-    in this commit that nothing has built. `renamed` gives models new names."""
+    tables: tuple[str, ...] = ("orders", "refunds"),
+) -> Graph:
+    """Orders is read by stg_orders, that by fct_orders and that by fct_daily;
+    refunds by fct_refunds, and by a model new in this commit that nothing has
+    built. `renamed` gives models new names."""
     names = {model: model for model in (*MODELS, "fct_new")} | (renamed or {})
-    graph = Graph(
+    return Graph(
         [
             Node("source:shop", "source", "source", "shop"),
             *(
                 Node(f"raw_table:raw_shop.{table}", "raw_table", "raw", table)
-                for table in ("orders", "refunds")
+                for table in tables
             ),
             *(
                 Node(
@@ -317,24 +343,40 @@ def _loaded(
             )
         ],
     )
+
+
+def _dates(context: JobContext, graph: Graph, name: str) -> dict[str, str]:
+    """The day under this name of each raw table that has one."""
+    return {
+        id.removeprefix("raw_table:raw_shop."): evidence[name][:10]
+        for id, evidence in read_freshness(context, graph).items()
+        if name in evidence
+    }
+
+
+def _loaded(
+    context: JobContext,
+    monkeypatch: pytest.MonkeyPatch,
+    served: str,
+    renamed: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """The load date of each raw table."""
     monkeypatch.setattr(
         type(context.warehouse), "current_run", lambda warehouse: served
     )
-    return {
-        id.removeprefix("raw_table:raw_shop."): evidence["ingested_at"][:10]
-        for id, evidence in read_freshness(context, graph).items()
-        if "ingested_at" in evidence
-    }
+    return _dates(context, _shop(renamed), "ingested_at")
 
 
 def test_a_source_that_answers_with_nothing_new_was_still_read(
     context: JobContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`read_at` moves with every load whose source answered, rows or not, and
-    stays where a load asked nobody. `ingested_at` moves with rows only."""
+    stays where a load asked nobody. `ingested_at` moves with rows only.
+    `checked_at` is a load that says it had nothing new, unless one has failed
+    since."""
     connection = context.connection
 
-    def load(hour: int, detail: dict[str, object]) -> str:
+    def load(hour: int, detail: dict[str, object], *, failed: bool = False) -> str:
         run = start_run(
             connection, job="chain", trigger="manual", git_sha=context.git_sha
         )
@@ -353,7 +395,7 @@ def test_a_source_that_answers_with_nothing_new_was_still_read(
                 kind=kind,
                 started_at=datetime(2026, 12, 9, at, tzinfo=UTC),
                 wall_ms=1000,
-                status="passed",
+                status="failed" if failed and name == "shop" else "passed",
                 detail=extra,
             )
         return run
@@ -380,22 +422,111 @@ def test_a_source_that_answers_with_nothing_new_was_still_read(
         ],
     )
 
-    def seen(run: str) -> tuple[object, object]:
+    def seen(run: str) -> tuple[object, ...]:
         monkeypatch.setattr(
             type(context.warehouse), "current_run", lambda warehouse: run
         )
         table = read_freshness(context, graph)["raw_table:raw_shop.orders"]
-        return table["ingested_at"], table["read_at"]
+        return tuple(
+            table.get(each) for each in ("ingested_at", "read_at", "checked_at")
+        )
 
-    first = ("2026-12-09T01:00:01Z", "2026-12-09T01:00:00Z")
-    assert seen(load(1, {"tables": {"orders": 9}})) == first
-    # Answered, with no table to name.
-    assert seen(load(4, {"answered": True, "tables": {}})) == (
-        first[0],
-        "2026-12-09T04:00:00Z",
+    answered: dict[str, object] = {"answered": True, "tables": {}}
+    nothing: dict[str, object] = {
+        "answered": True,
+        "nothing_new": True,
+        "tables": {"orders": 0},
+    }
+    # Asked, and never a row: only the check is known.
+    asked = "2026-12-09T00:00:00Z"
+    assert seen(load(0, nothing)) == (None, asked, asked)
+    first = "2026-12-09T01:00:01Z"
+    assert seen(load(1, {"answered": True, "tables": {"orders": 9}})) == (
+        first,
+        "2026-12-09T01:00:00Z",
+        None,
     )
+    # Answered, with no table to name. An older runner's step says no more, and one
+    # that got rows it had already, or fills several tables, says it is not so.
+    assert seen(load(2, answered)) == (first, "2026-12-09T02:00:00Z", None)
+    said: dict[str, object] = {**nothing, "nothing_new": False}
+    assert seen(load(3, said)) == (first, "2026-12-09T03:00:00Z", None)
+    quiet = "2026-12-09T04:00:00Z"
+    assert seen(load(4, nothing)) == (first, quiet, quiet)
     # Asked nobody: the read before it stands.
-    assert seen(load(7, {"tables": {}})) == (first[0], "2026-12-09T04:00:00Z")
+    served = load(7, {"tables": {}})
+    assert seen(served) == (first, quiet, quiet)
+    # A copy is judged by its own load, whatever its source answers.
+    table = graph.nodes["raw_table:raw_shop.orders"]
+    graph.nodes[table.id] = replace(table, attrs={"frozen": True})
+    assert seen(served) == (first, quiet, None)
+    graph.nodes[table.id] = table
+    # A failed load may have written a part, so nothing before it counts.
+    assert seen(load(10, nothing, failed=True)) == (None, quiet, None)
+    # The source has answered since, with rows it had, and then with none.
+    assert seen(load(12, said)) == (None, "2026-12-09T12:00:00Z", None)
+    later = "2026-12-09T13:00:00Z"
+    assert seen(load(13, nothing)) == (None, later, later)
+
+
+def test_a_check_counts_for_the_tables_its_own_load_names(
+    context: JobContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A child table follows its root. A table that another load of the resource
+    filled is not in this one's answer."""
+    _chain(context, 11)
+    _load(context, 12, {"orders": 3, "orders_old": 3}, nothing_new=False)
+    _load(context, 20, {"orders": 0, "orders__items": 0})
+    served = _chain(context, 21, loaded=False)
+    graph = _shop(tables=("orders", "orders__items", "orders_old", "refunds"))
+    monkeypatch.setattr(
+        type(context.warehouse), "current_run", lambda warehouse: served
+    )
+    assert _dates(context, graph, "checked_at") == {
+        "orders": "2026-12-20",
+        "orders__items": "2026-12-20",
+    }
+
+
+def test_a_check_counts_once_a_build_that_took_every_reader_has_followed(
+    context: JobContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As a load does: what a partial build skipped serves what it had."""
+    whole = _chain(context, 11)
+    _load(context, 20, {"orders": 0})
+    partial = _chain(context, 21, ("fct_orders",), loaded=False)
+    graph = _shop()
+
+    def checked(served: str) -> dict[str, str]:
+        monkeypatch.setattr(
+            type(context.warehouse), "current_run", lambda warehouse: served
+        )
+        return _dates(context, graph, "checked_at")
+
+    assert checked(partial) == {}
+    after = _chain(context, 22, loaded=False)
+    assert checked(after) == {"orders": "2026-12-20"}
+    # A load that finished after the served build is in nothing that is served.
+    _load(context, 23, {"orders": 0, "refunds": 0})
+    assert checked(after) == {"orders": "2026-12-20"}
+    # Back to the build before the check: nobody had asked by then.
+    insert_step(
+        context.connection,
+        run_id=start_run(
+            context.connection,
+            job="rollback",
+            trigger="manual",
+            git_sha=context.git_sha,
+        ),
+        name="rollback",
+        kind="rollback",
+        started_at=datetime(2026, 12, 24, tzinfo=UTC),
+        wall_ms=1000,
+        status="passed",
+        detail={"run_id": whole},
+    )
+    assert checked(whole) == {}
+    assert _dates(context, graph, "ingested_at")["orders"] == "2026-12-11"
 
 
 def test_a_load_is_no_news_to_a_model_the_build_skipped(

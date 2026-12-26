@@ -12472,6 +12472,8 @@ export interface operations {
               complete: boolean;
               inputs: {
                 behind: boolean;
+                /** Format: date-time */
+                checked_at?: string;
                 /** @constant */
                 frozen?: true;
                 label: string;
@@ -17677,6 +17679,8 @@ export interface operations {
             data_freshness?: {
               complete: boolean;
               inputs: {
+                /** Format: date-time */
+                checked_at?: string;
                 /** @constant */
                 frozen?: true;
                 label: string;
@@ -18563,6 +18567,8 @@ export interface operations {
                   data_freshness?: {
                     complete: boolean;
                     inputs: {
+                      /** Format: date-time */
+                      checked_at?: string;
                       /** @constant */
                       frozen?: true;
                       label: string;
@@ -18724,6 +18730,8 @@ export interface operations {
                     data_freshness?: {
                       complete: boolean;
                       inputs: {
+                        /** Format: date-time */
+                        checked_at?: string;
                         /** @constant */
                         frozen?: true;
                         label: string;
@@ -18881,6 +18889,8 @@ export interface operations {
               data_freshness?: {
                 complete: boolean;
                 inputs: {
+                  /** Format: date-time */
+                  checked_at?: string;
                   /** @constant */
                   frozen?: true;
                   label: string;
@@ -26217,6 +26227,8 @@ export interface operations {
             data_freshness?: {
               complete: boolean;
               inputs: {
+                /** Format: date-time */
+                checked_at?: string;
                 /** @constant */
                 frozen?: true;
                 label: string;
@@ -29970,6 +29982,8 @@ export interface operations {
               complete: boolean;
               inputs: {
                 behind: boolean;
+                /** Format: date-time */
+                checked_at?: string;
                 /** @constant */
                 frozen?: true;
                 label: string;

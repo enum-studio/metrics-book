@@ -11,7 +11,9 @@ What it measures, from the app database and the runner's own artefacts only:
 - tests passing and models built, from the latest dbt build's recorded results;
 - inputs and sources loaded within their freshness target, from the load times
   the catalog records and the 36-hour rule of page freshness, or a source's own
-  declared `warn_after`; a frozen source's recorded load is always within it;
+  declared `warn_after`; by the 36-hour rule a source that was asked and had no new
+  rows counts from when it was asked, and a frozen source's recorded load is always
+  within it;
 - a metric's business owner, from `metric_owner`.
 
 A measured check's `detail` is fixed phrasing with counts and hours only. No
@@ -90,6 +92,10 @@ class Measures:
     built: frozenset[str] | None = None
     # raw_table id -> when it last loaded, as the catalog recorded it.
     loaded: Mapping[str, datetime] = field(default_factory=dict)
+    # raw_table id -> when its source was last asked, where that brought no rows:
+    # later than its load, and what its age counts from (catalog/freshness.py) unless
+    # the source declares a target, which is how often it must bring rows.
+    checked: Mapping[str, datetime] = field(default_factory=dict)
     # raw_table ids whose source says it is frozen (pipeline.yml).
     frozen: frozenset[str] = frozenset()
     # raw_table id -> its declared freshness target in hours.
@@ -152,10 +158,12 @@ def _tests(nodes: Iterable[str], measures: Measures) -> tuple[float, str]:
 
 def _within(node: str, measures: Measures) -> tuple[bool, float, float | None]:
     target = measures.targets.get(node, INPUT_BEHIND_HOURS)
-    loaded = measures.loaded.get(node)
-    if loaded is None:
+    current = measures.loaded.get(node)
+    if node not in measures.targets:
+        current = measures.checked.get(node) or current
+    if current is None:
         return False, target, None
-    age = max((measures.now - loaded).total_seconds() / 3600, 0.0)
+    age = max((measures.now - current).total_seconds() / 3600, 0.0)
     return age <= target or node in measures.frozen, target, age
 
 
@@ -183,6 +191,12 @@ def measure(kind: str, node: str, check: str, measures: Measures) -> tuple[float
             return 0.0, f"no load recorded, target {_target(target)} hours"
         if node in measures.frozen:
             return 1.0, f"frozen, loaded {_hours(age)} hours ago"
+        if node in measures.checked and node not in measures.targets:
+            return (
+                1.0 if fresh else 0.0,
+                f"no new rows, checked {_hours(age)} hours ago, "
+                f"target {_target(target)}",
+            )
         return (
             1.0 if fresh else 0.0,
             f"loaded {_hours(age)} hours ago, target {_target(target)}",
@@ -195,7 +209,7 @@ def measure(kind: str, node: str, check: str, measures: Measures) -> tuple[float
             return 1.0, "reads no loaded source"
         within = sum(1 for n in inputs if _within(n, measures)[0])
         # An input with no load recorded is not stale: say so apart.
-        unknown = sum(1 for n in inputs if n not in measures.loaded)
+        unknown = sum(1 for n in inputs if _within(n, measures)[2] is None)
         return (
             1.0 if within == len(inputs) else 0.0,
             f"{within} of {len(inputs)} inputs within their freshness target"
@@ -390,18 +404,22 @@ def upstream_of(
     return found
 
 
-def loaded_at(connection: psycopg.Connection[Any]) -> dict[str, datetime]:
-    loaded = {}
+def table_times(
+    connection: psycopg.Connection[Any], recorded: str
+) -> dict[str, datetime]:
+    """When each raw table was `ingested_at` or `checked_at`, as the catalog says."""
+    times = {}
     for node, text in connection.execute(
-        "select id, attrs->>'ingested_at' from catalog_node "
-        "where kind = 'raw_table' and attrs ? 'ingested_at'"
+        "select id, attrs->>%(recorded)s::text from catalog_node "
+        "where kind = 'raw_table' and attrs ? %(recorded)s::text",
+        {"recorded": recorded},
     ):
         try:
             when = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
         except ValueError:
             continue
-        loaded[node] = when if when.tzinfo else when.replace(tzinfo=UTC)
-    return loaded
+        times[node] = when if when.tzinfo else when.replace(tzinfo=UTC)
+    return times
 
 
 def frozen_tables(connection: psycopg.Connection[Any]) -> frozenset[str]:
@@ -433,7 +451,8 @@ def gather(context: JobContext, document: Mapping[str, Any]) -> Measures:
         now=datetime.now(UTC),
         tests=tests,
         built=built,
-        loaded=loaded_at(connection),
+        loaded=table_times(connection, "ingested_at"),
+        checked=table_times(connection, "checked_at"),
         frozen=frozen_tables(connection),
         targets=targets,
         upstream=upstream_of(

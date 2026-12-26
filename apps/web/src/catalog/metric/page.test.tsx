@@ -634,6 +634,52 @@ it("says an unknown load time is unknown, not past the target", async () => {
   expect(document.body.textContent).not.toContain("Data is late");
 });
 
+it("counts an input whose source had no new rows from when it was checked", async () => {
+  const hours = (n: number) =>
+    new Date(Date.now() - n * 3_600_000).toISOString();
+  const input = fresh(hours(1)).inputs[0] as ReturnType<
+    typeof fresh
+  >["inputs"][0];
+  const quiet = { ...input, node_id: "raw_table:shop.b", loaded_at: null };
+  const data_freshness = (checked_at: string) => ({
+    ...fresh(hours(1)),
+    inputs: [input, { ...quiet, source_updated_at: null, checked_at }],
+  });
+  await show({
+    ...metric,
+    freshness_target_hours: 36,
+    data_freshness: data_freshness(hours(2)),
+  });
+  const trust = document.querySelector('[aria-label="Trust"]');
+  expect(trust?.textContent).toContain(
+    "loaded or checked within the 36 h target",
+  );
+  expect(trust?.textContent).toContain("Oldest input load or check");
+  expect(trust?.textContent).toContain("No new rows. Checked");
+  expect(document.body.textContent).not.toMatch(/Data (is|may be) late/u);
+});
+
+it("says data is late when a source was last checked before the target", async () => {
+  const old = new Date(Date.now() - 48 * 3_600_000).toISOString();
+  const input = fresh(old).inputs[0] as ReturnType<typeof fresh>["inputs"][0];
+  await show({
+    ...metric,
+    freshness_target_hours: 36,
+    data_freshness: {
+      ...fresh(old),
+      inputs: [
+        {
+          ...input,
+          loaded_at: null,
+          source_updated_at: null,
+          checked_at: old,
+        },
+      ],
+    },
+  });
+  expect(document.body.textContent).toContain("Data is late");
+});
+
 it("words the target clause as a load measure, not a source-update one", async () => {
   const hours = (n: number) =>
     new Date(Date.now() - n * 3_600_000).toISOString();

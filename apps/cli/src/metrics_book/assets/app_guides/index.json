@@ -85,7 +85,7 @@
     "feature": null,
     "order": 5,
     "section": "read",
-    "digest": "7c71340bd32f3088",
+    "digest": "26912f7e4f4cd159",
     "jobs": [
       {
         "title": "Find a metric",
@@ -133,7 +133,7 @@
     "feature": null,
     "order": 8,
     "section": "plan",
-    "digest": "2055abf29c61a4f9",
+    "digest": "9403ad7fbe32043d",
     "jobs": []
   },
   {

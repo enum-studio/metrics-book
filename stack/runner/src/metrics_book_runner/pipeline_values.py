@@ -31,7 +31,11 @@ from dlt.common.libs import is_pydantic_model
 from dlt.common.normalizers.json.helpers import get_row_hash
 from dlt.common.schema.typing import C_DLT_ID
 from dlt.extract import DltResource, DltSource
-from dlt.extract.extractors import ImportFileMeta, with_file_import
+from dlt.extract.extractors import (
+    ImportFileMeta,
+    MaterializedEmptyList,
+    with_file_import,
+)
 from dlt.extract.hints import HintsMeta
 from dlt.extract.items import TableNameMeta
 from dlt.extract.items_transform import ItemTransform
@@ -434,6 +438,93 @@ class RowsAsBefore(ItemTransform[Any, dict[str, Any]]):
         if keep:
             self.tables[table.name] = table
         return table
+
+
+class Pages(ItemTransform[Any, dict[str, Any]]):
+    """Sees what a resource hands over before any filter of the source or of dlt,
+    to tell a source with nothing new from rows that were left out: an unchanged
+    file that is read again each night has rows, and none of them is new."""
+
+    def __init__(self) -> None:
+        super().__init__(plain)
+        self.empty = False
+        self.rows = False
+        # The table names its items brought with them, and whether one was a function.
+        self.named: set[str] = set()
+        self.named_by_function = False
+
+    def __call__(self, item: Any, meta: Any = None) -> Any:
+        if isinstance(meta, TableNameMeta):
+            self.name(meta.table_name)
+        elif isinstance(meta, HintsMeta) and meta.hints:
+            self.name(meta.hints.get("table_name"))
+        if isinstance(meta, ImportFileMeta):
+            self.rows = True
+            # dlt drops an item a step returns as None, and the file with it.
+            return [] if item is None else item
+        module = type(item).__module__.split(".")[0]
+        if isinstance(item, MaterializedEmptyList):
+            pass  # It makes the table, and says nothing of the source.
+        elif isinstance(item, list) or module in ("pyarrow", "pandas"):
+            if len(item):
+                self.rows = True
+            else:
+                self.empty = True
+        elif item is not None:
+            self.rows = True
+        return item
+
+    def name(self, table: Any) -> None:
+        # A function is not kept: it may have no hash.
+        if callable(table):
+            self.named_by_function = True
+        elif table:
+            # As it is: `str` of a member of a (str, Enum) is not the name dlt reads.
+            self.named.add(table)
+
+    @property
+    def nothing_new(self) -> bool:
+        return self.empty and not self.rows
+
+
+def watch_pages(data: DltSource) -> dict[str, Pages]:
+    """Adds the step right behind each resource's generator. Call it before the
+    column maps are added, which then go in front: they check an imported file, and
+    dlt shows a map no empty page. A transformer gets none, since its empty page may
+    come from rows that a filter on its parent left out."""
+    steps = {}
+    for name, resource in data.selected_resources.items():
+        if not resource.is_transformer:
+            steps[name] = Pages()
+            resource.add_step(steps[name], insert_at=1)
+    return steps
+
+
+def tables_declared(data: DltSource) -> dict[str, Any]:
+    """The table name of each resource, a text or a function. Read it before the
+    extract, where the hints of an item can take its place."""
+    return {name: resource.table_name for name, resource in data.resources.items()}
+
+
+def tables_named(
+    data: DltSource, declared: Mapping[str, Any], pages: Mapping[str, Pages]
+) -> dict[str, set[str] | None]:
+    """The tables each resource of the source names, one this load leaves out too;
+    None where a function names them row by row. Read it after the extract."""
+    naming = data.schema.naming
+    tables: dict[str, set[str] | None] = {}
+    for name, resource in data.resources.items():
+        named: list[Any] = [declared.get(name), resource.table_name]
+        by_function = any(callable(table) for table in named)
+        if name in pages:
+            named += pages[name].named
+            by_function = by_function or pages[name].named_by_function
+        tables[name] = (
+            None
+            if by_function
+            else {naming.normalize_tables_path(table) for table in named if table}
+        )
+    return tables
 
 
 def apply(data: DltSource, loader_file_format: str | None) -> dict[str, PlainValues]:

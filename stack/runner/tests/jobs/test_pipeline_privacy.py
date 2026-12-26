@@ -486,6 +486,7 @@ def test_a_report_with_a_malformed_before_load_is_refused(tmp_path: Path) -> Non
         "tables": {"customers": 1},
         "before_load": {"drop": {"notes": 2}},
         "answered": True,
+        "nothing_new": False,
     }
     path = tmp_path / "shop.json"
     path.write_text(json.dumps({"resources": [report]}))

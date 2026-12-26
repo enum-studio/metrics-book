@@ -528,7 +528,7 @@ Metrics, datasets and lineage can also carry `data_freshness` for the serving
 warehouse generation. `transformed_at` is the oldest confirmed build among the
 dbt tables directly read, or the build time of the model being described.
 `inputs` lists the raw tables and the last load that supplied rows to the
-serving build. A source update time is absent as a measurement unless the
+serving build, with `checked_at` where the source has since had none. A source update time is absent as a measurement unless the
 connector has an upstream watermark. A blocked branch, missing input evidence
 or truncated input list makes the set incomplete. The older `freshness` field
 still identifies the active publication event.
@@ -549,10 +549,52 @@ still has no answer.
 
 A load date changes only when a load brought rows (a record type's load
 replaces its table, so it always counts). A load of 0 rows, a chain with
-`skip_load`, a rebuild and a deploy all keep it, so data from a source that
-reads an unchanged copy each night goes behind after 36 hours. Since 0.5.37 a
-resource's step says whether its source answered (`answered`), which Data sources
-reads; these dates do not yet (#985). The catalog job takes the dates
+`skip_load`, a rebuild and a deploy all keep it.
+
+**An input is up to date as of its last load, or as of the last time its source was
+asked and had no new rows.** A source read by its changes has quiet tables, such as
+holidays or prices. Until 0.6.1 each of them went behind 36 hours after its last row
+and stayed there, so people stopped looking at the warning. A resource's step now says
+whether its source had nothing new (`nothing_new`): the resource handed over an empty
+page and no row, before any filter, and fills one root table that it does not replace
+and that no other resource of the source writes to. The catalog job turns
+that into `checked_at` on the raw table, in `catalog/freshness.py`: the newest load
+that says so, given only where it is later than the last load with rows, or where no
+row ever came. The answer carries it beside
+`loaded_at`, which keeps its meaning, so an older web app reads it as before.
+`upToDateAt` takes `checked_at`, else `loaded_at`, and everything that judges an age
+goes by it: `behind`, the order and the cut of the list, `complete`, the Data
+freshness list, a metric's page, the Targets tab, the home and the quality score. In
+the score a target that a source declares itself (`warn_after`) goes by loads alone: it
+says how often rows must come.
+
+- **Where the answer could mean something else, there is no check.** The worst outcome
+  is a source that stopped and looks healthy. So a resource that asked nobody has none,
+  and neither has one whose rows were all left out (an unchanged file that is read
+  again each night), one that fills several root tables or was given a new table name,
+  one whose table is replaced (its empty page takes the rows away), a transformer, or a
+  step an older runner recorded. Each goes behind after 36 hours, as does a source that
+  was last asked that long ago.
+- **`answered` is not enough.** Since 0.5.37 it says that the source handed over
+  anything, rows it had already sent included. That is right for how far the days of a
+  change go (`read_at`), and it would keep an old file fresh for good.
+- **Two resources that write to one table have no check.** dlt records one of them as
+  the table's own, so its empty page would count for one that stopped. A resource
+  beside one that names its tables with a function has none either, since that one may
+  write to any table. What stays unseen is a resource that names the table only as its
+  rows come, and that yields nothing, or whose rows are all left out where an `add_map`
+  or a transformer gives the name (`docs/standards/pipelines.md`, "A load that brings
+  nothing").
+- **A failed load takes the check away** with the load date. `read_at`, which says how
+  far the days of a change go, stays: a failure takes nothing from it. That is why the
+  two are apart.
+- **A frozen input has none.** An answer says nothing about how far a copy goes.
+- **A partial build counts a check as it counts a load** (below): only one before the
+  newest build that made every model reading the table.
+
+A check says when we asked, not how far the source itself had come: a copy that lags
+behind its own source still looks up to date. This stops being right when a source
+reports that date (#985). The catalog job takes the dates
 of the served run whichever commit built it, because a deploy runs that job
 alone before any chain at its commit.
 
@@ -567,7 +609,10 @@ build, which every scheduled chain is.
 
 A failed load of a source may have written some of its rows, so only its loads
 after the last failure count. A source that failed and has since passed with 0
-rows alone has no load date until it brings rows, and shows as "No load record".
+rows alone has no load date until it brings rows. It shows when it was checked, or
+"No load record" if it has no check either. So an input with a check and no load date
+reads "No new rows. Checked 26 Dec, 06:35", never that no row came yet: rows may have
+come before the failure.
 
 A source that is meant to bring no new rows, such as a one-time copy, says so
 in its `pipeline.yml` (`frozen:`, with the reason). The catalog marks its raw
@@ -600,8 +645,8 @@ behind it (a chain between the two, one whose catalog job failed, a
 `records_refresh`), the api keeps answering the dates it has: they can only be
 too old. After a rollback to a run older than the recorded one, with any
 rollback between the recorded run's publish and the served one's, or when the
-catalog recorded none, each input is listed with a null `loaded_at`, and a page
-counts it as behind. Until 0.5.32 all of these answered no `data_freshness`, so
+catalog recorded none, each input is listed with a null `loaded_at` and no
+`checked_at`, and a page counts it as behind. Until 0.5.32 all of these answered no `data_freshness`, so
 a page of old data drew no warning at all. A catalog job that cannot read the
 dates says so in its log (`mbr: catalog.freshness_unread`).
 
