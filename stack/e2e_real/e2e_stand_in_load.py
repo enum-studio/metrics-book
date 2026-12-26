@@ -22,6 +22,10 @@ def main(folder: Path, argv: list[str]) -> None:
         dlt_loader_file_format="jsonl",
     )
     load.load_warehouse = lambda config: warehouse  # type: ignore[assignment,return-value]
+    if "--feeds-input" in argv:
+        from metrics_book_runner import feed_load
+
+        feed_load.load_warehouse = load.load_warehouse
     load.main(argv)
 
 
