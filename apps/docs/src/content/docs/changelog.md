@@ -7,6 +7,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.6.1 (2026-12-26)
+
+Project format 5. To upgrade: `mb upgrade 0.6.1`. A project on 0.6.0 has nothing to change, unless it keeps its own copy of `compose.yml` (see the api's two minutes below).
+
+**Fixed**
+
+- **A large project's build reaches the size limit of its record much later.** The record a build keeps of what it built may be at most 32 MiB, and a larger one fails the run, so nothing is published even when every test passed. The record no longer repeats compiled SQL and takes less space. The run's log warns above 80% of the limit, and the error says how large the record is.
 - **An open project whose app sends actions can be built again.** `mb build` wrote its guest rules with an extra empty line and then refused them. The demo with the Orders app has what its sender needs to start.
 - **`mb assistants try` connects.** It stopped with an error before it reached the project.
 - **The starter app shows its orders to whoever set the project up**, also when they are an administrator without the viewer role. An app made earlier gets this with `roles: [viewer, admin]` on `see_orders` in its file.
@@ -14,15 +23,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - **The step that confirms an app's action writes 245 DKK and 22 Jan 2027**, where it wrote 245 and 2027-01-22. The unit is the one the action's file names.
 - **Alerts no longer says that there is nothing yet** below a list of what waits for you.
 - **The api gets two minutes to start** before it counts as unhealthy, up from 30 seconds, so a slow machine or a long migration no longer ends a deploy that would have worked. A project that keeps its own copy of `compose.yml` gets this only by taking the value over: set `start_period: 120s` in the `healthcheck` of `api`.
-**New**
-
-- A drawing can show its hover box over the whole page: `mb.tip({title, rows: [{name, value, color}]}, {x, y, touch})`, and `mb.tip(null)` closes it. A box a script drew in its own frame was cut off when the drawing was lower than the box. The page now draws it, in the look's own tooltip, as plain text. A script that draws its own box works as before. The contract is 1.9 (`mb help reports`).
-
-**Fixed**
-
-- **A large project's build reaches the size limit of its record much later.** The record a build keeps of what it built may be at most 32 MiB, and a larger one fails the run, so nothing is published even when every test passed. The record no longer repeats compiled SQL and takes less space. The run's log warns above 80% of the limit, and the error says how large the record is.
 - The sample shop's question on why customers send items back is now two questions, one for money and one for items. Since 0.6.0 the api answers these two rates by return reason only apart, so a direct query with both was refused with `measures_not_together`.
 - A metric's description no longer shows `[[some_metric]]` with its brackets. A metric marked `hidden: true` has no page to link, so its label stands there as plain words. A name the app does not know, or that the reader may not see, reads as its words.
+
+**Added**
+
+- A drawing can show its hover box over the whole page: `mb.tip({title, rows: [{name, value, color}]}, {x, y, touch})`, and `mb.tip(null)` closes it. A box a script drew in its own frame was cut off when the drawing was lower than the box. The page now draws it, in the look's own tooltip, as plain text. A script that draws its own box works as before. The contract is 1.9 (`mb help reports`).
 
 ## 0.6.0 (2026-12-25)
 
