@@ -35,7 +35,7 @@ import { createOpsQueries } from "../services/ops-queries.js";
 import { createOpsUsage } from "../services/ops-usage.js";
 import { createOpsHealth } from "../services/ops-health.js";
 import { createMonitoringClient } from "../ops/monitoring-client.js";
-import { realpathSync, symlinkSync, existsSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { serve } from "@hono/node-server";
 import { execFile } from "node:child_process";
@@ -917,6 +917,60 @@ it("checks the inner authentication and screen lists without the app gate", asyn
         })
       ).status,
     ).toBe(401);
+});
+/**
+ * The screens a visitor is sent to sign-in from. Each is about one person or
+ * needs an account's rights; an app opens to guests alone, where its file
+ * says so (rest/app-guests_security_test.ts).
+ */
+const SIGN_IN_SCREENS = [
+  "/admin/ai-spending",
+  "/admin/usage",
+  "/apps/sample/sample",
+  "/inbox",
+  "/questions",
+  "/questions/sample",
+  "/requests/sample",
+  "/saved",
+  "/sent",
+  "/settings/secrets",
+];
+it("opens every page address of the app to a visitor, or sends them to sign-in from a screen named here", async () => {
+  // The addresses come from the web app's own route table, so a new screen
+  // fails here until somebody decides whether a visitor may open it.
+  const routes = readFileSync(resolve("../web/src/router.tsx"), "utf8");
+  const addresses = [...routes.matchAll(/^\s+path: "([^"]+)",$/gmu)].map(
+    ([, path = ""]) =>
+      `/${path.replace(/^\//u, "").replaceAll(/\$\w*/gu, "sample")}`,
+  );
+  expect(addresses).toHaveLength(routes.match(/\bpath:/gu)?.length ?? 0);
+  expect(addresses).toEqual(expect.arrayContaining(["/", "/guides"]));
+  file(true);
+  const { app } = start("1");
+  const closed = start().app;
+  const signIn: string[] = [];
+  for (const address of addresses) {
+    const headers = { accept: "text/html" };
+    const opened = await app.request(address, { headers });
+    if (opened.status === 200)
+      expect(await opened.text(), address).toContain("<title>Demo</title>");
+    else {
+      expect(opened.status, address).toBe(302);
+      expect(opened.headers.get("location"), address).toBe(
+        `/sign-in?return=${encodeURIComponent(address)}`,
+      );
+      signIn.push(address);
+    }
+    expect((await closed.request(address, { headers })).status, address).toBe(
+      302,
+    );
+  }
+  expect(signIn.sort()).toEqual(SIGN_IN_SCREENS);
+  // The overview opened, and nothing beside it.
+  for (const path of ["/guides/", "/guides/sample", "/guidesx"])
+    expect((await app.request(path)).status, path).toBe(401);
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"])
+    expect(anonymousMayReach(method, "/guides"), method).toBe(false);
 });
 it("uses Cerbos and writes the anonymous data audit, hiding restricted datasets", async () => {
   file(true);
