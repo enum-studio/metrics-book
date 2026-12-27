@@ -1,6 +1,7 @@
 """sqlfluff over dbt models, rendered by dbt so its macros are not undefined."""
 
 import io
+import os
 import tomllib
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import redirect_stdout
@@ -16,7 +17,7 @@ from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.dbt_rules import format as format_module
 from metrics_book.dbt_rules import lint as lint_module
 from metrics_book.dbt_rules.harness import Harness, HarnessError
-from metrics_book.dbt_rules.lint import main
+from metrics_book.dbt_rules.lint import linter_settings, main
 
 # dbt's own macros, a macro of the project, ref and source: what the jinja
 # templater cannot render.
@@ -461,8 +462,8 @@ def test_format_check_loads_conventions_once(
 def test_many_processes_find_what_one_finds(monkeypatch: pytest.MonkeyPatch) -> None:
     config = Path(f"{CONFIG}/sqlfluff.cfg").read_text()
     settings = [
-        (config, "duckdb", Conventions(not_equal="ansi"), False),
-        (config, "duckdb", DEFAULTS, False),
+        linter_settings(config, "duckdb", Conventions(not_equal="ansi")),
+        linter_settings(config, "duckdb", DEFAULTS),
     ]
     sql = [
         "select 1 as value\n",
@@ -483,7 +484,7 @@ def test_many_processes_find_what_one_finds(monkeypatch: pytest.MonkeyPatch) -> 
             super().__init__(processes, **kwargs)
 
     monkeypatch.setattr(lint_module, "ProcessPoolExecutor", Pool)
-    monkeypatch.setattr(lint_module.os, "process_cpu_count", lambda: 3)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 3)
     one = lint_module.lint_all(models, settings)
     assert started == []
     monkeypatch.setattr(lint_module, "MODELS_PER_PROCESS", 1)

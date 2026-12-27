@@ -66,6 +66,8 @@ VENDOR_TIMEOUT_SECONDS = 60
 # The head start the run's end has over the check runner's deadline, which that
 # runner started before this module did. At most half the deadline.
 DEADLINE_MARGIN_SECONDS = 60
+# SQLFluff's config file and what goes over it: plain text, to send to a process.
+type Settings = tuple[str, dict[str, str]]
 # With fewer models, starting a process costs more than it saves.
 MODELS_PER_PROCESS = 8
 # mb check runs other checks beside this one, and each process holds about 150 MB.
@@ -73,14 +75,14 @@ MOST_PROCESSES = 8
 SQL_RULE_IDS = {code: name for name, _, code, _ in SQL_RULES}
 
 
-def configured_linter(
+def linter_settings(
     text: str,
     dialect: str,
     conventions: Conventions | None = None,
     *,
     vendor: bool = False,
-) -> Linter:
-    overrides: ConfigMappingType = {"templater": "raw", "dialect": dialect}
+) -> Settings:
+    overrides = {"templater": "raw", "dialect": dialect}
     excluded = [COMPILED_EXCLUSIONS] if vendor else []
     if conventions is not None:
         config = ConfigParser(interpolation=None)
@@ -110,20 +112,31 @@ def configured_linter(
         text = output.getvalue()
     if excluded:
         overrides["exclude_rules"] = ",".join(excluded)
-    return Linter(config=FluffConfig.from_string(text, overrides=overrides))
+    return text, overrides
 
 
-# A linter's config file, its dialect, its conventions, and whether SQL is a vendor's.
-type Settings = tuple[str, str, Conventions | None, bool]
+def make_linter(settings: Settings) -> Linter:
+    text, overrides = settings
+    typed: ConfigMappingType = {**overrides}
+    return Linter(config=FluffConfig.from_string(text, overrides=typed))
+
+
+def configured_linter(
+    text: str,
+    dialect: str,
+    conventions: Conventions | None = None,
+    *,
+    vendor: bool = False,
+) -> Linter:
+    return make_linter(linter_settings(text, dialect, conventions, vendor=vendor))
+
+
 # What a process that lints holds: one linter for each set of settings.
 LINTERS: list[Linter] = []
 
 
 def make_linters(settings: Sequence[Settings]) -> None:
-    LINTERS[:] = [
-        configured_linter(text, dialect, conventions, vendor=vendor)
-        for text, dialect, conventions, vendor in settings
-    ]
+    LINTERS[:] = [make_linter(one) for one in settings]
 
 
 def violations_of(model: tuple[int, str, str]) -> list[tuple[int, str, str]]:
@@ -316,9 +329,10 @@ def main(
                 conventions = loaded.conventions if loaded else None
                 vendor = target is not None
                 # With conventions, the core's own files keep the core's defaults.
-                settings = [(config_text, arguments.dialect, conventions, vendor)]
-                if loaded:
-                    settings.append((config_text, arguments.dialect, DEFAULTS, vendor))
+                settings = [
+                    linter_settings(config_text, arguments.dialect, kept, vendor=vendor)
+                    for kept in ((conventions, DEFAULTS) if loaded else (None,))
+                ]
                 linted: set[Path] = set()
                 findings: list[str] = []
                 models: list[tuple[Path, bool, str]] = []
