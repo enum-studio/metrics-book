@@ -51,6 +51,8 @@ After the upgrade, read the moved texts. `details.migrated` names each file and 
 
 Terms, reports and dataset fields keep their own sections.
 
+**Short name** is now one of the core's sections. If your `conventions.yml` declared a section of your own with that name, its text becomes the name pages show for the metric, and `mb check` refuses one that is not a plain name of at most 30 characters. Give a longer note another section name.
+
 If you read the API or MCP yourself, change these field names:
 
 | Where | Before | Now |

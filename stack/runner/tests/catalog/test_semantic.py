@@ -450,7 +450,11 @@ def test_documentation_links_do_not_propagate_datasets() -> None:
     assert downstream_datasets(graph).nodes["metric:b.y"].datasets == ("b",)
 
 
-def test_project_documentation_is_not_a_display_name(tmp_path: Path) -> None:
+def test_short_name_is_the_core_section_unless_a_compiled_template_says_not(
+    tmp_path: Path,
+) -> None:
+    """Naming it in conventions.yml asks for the core's section, as for any other.
+    A template compiled before format 6 can still call it the project's own."""
     semantic = tmp_path / "semantic"
     semantic.mkdir()
     (semantic / "sales.aml").write_text("""Dataset sales {
@@ -472,7 +476,7 @@ def test_project_documentation_is_not_a_display_name(tmp_path: Path) -> None:
         attrs = read_semantic(tmp_path).nodes["metric:sales.orders"].attrs
         return attrs["short_name"], attrs["aliases"]
 
-    assert names() == (None, ["Receipts"])
+    assert names() == ("Orders", ["Orders", "Receipts"])
     conventions.unlink()
     catalog = tmp_path / "catalog"
     catalog.mkdir()

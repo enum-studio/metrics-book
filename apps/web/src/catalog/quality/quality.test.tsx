@@ -256,9 +256,8 @@ it("says when the project's score will appear before the first run", async () =>
   );
   expect(document.querySelector("[data-quality-page]")).toBeNull();
   expect(document.querySelector("[data-quality-chart]")).toBeNull();
-  expect(
-    document.querySelector("[data-empty-state] code")?.className,
-  ).toContain("whitespace-nowrap");
+  // The page is for a reader: no command to run.
+  expect(document.querySelector("[data-empty-state] code")).toBeNull();
 });
 
 it("lives in Settings, offers no catalog path, and sits in the Settings frame", async () => {
@@ -429,9 +428,8 @@ it("treats a 404 on the Quality tab as no score for the resource", async () => {
     NO_SCORE,
   );
   expect(document.querySelector('[role="alert"]')).toBeNull();
-  expect(
-    document.querySelector("[data-empty-state] code")?.className,
-  ).toContain("whitespace-nowrap");
+  // The page is for a reader: no command to run.
+  expect(document.querySelector("[data-empty-state] code")).toBeNull();
   expect(
     document.querySelector("[data-quality-tab-empty]")?.className,
   ).toContain("mt-6");
