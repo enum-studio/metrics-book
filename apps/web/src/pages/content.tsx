@@ -55,7 +55,13 @@ import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { filtersOfBlock } from "@metrics-book/charts/drawn-refs";
 import { guidePeriodWords, wholeWords } from "./blocks/guide/value";
-import { ChangesUntil, missesChange, NOTHING_COMPLETE } from "./ends-apart";
+import {
+  ChangesUntil,
+  missesChange,
+  NOTHING_COMPLETE,
+  PlanUntil,
+  tableWaits,
+} from "./ends-apart";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { useEntityName } from "./entity";
@@ -459,19 +465,30 @@ function PageBlock({
                     {saysUntil(name, inputsOf(inputs)) && (
                       <ChangesUntil filters={blockFilters} />
                     )}
-                    {missesChange(
-                      name,
-                      inputsOf(inputs),
-                      blockFilters,
-                      filters,
-                    ) && (
-                      <p
-                        data-nothing-complete
-                        className="text-meta text-ink-muted"
-                      >
-                        {NOTHING_COMPLETE}
-                      </p>
+                    {/* A guide without a filter bar reads its own 90 days. */}
+                    {(!guide || shared.filtered === true) && (
+                      <PlanUntil
+                        name={name}
+                        inputs={inputsOf(inputs)}
+                        filters={blockFilters}
+                      />
                     )}
+                    {/* Beside a plan the line above says it. */}
+                    {blockFilters.asked === undefined &&
+                      !tableWaits(name, blockFilters) &&
+                      missesChange(
+                        name,
+                        inputsOf(inputs),
+                        blockFilters,
+                        filters,
+                      ) && (
+                        <p
+                          data-nothing-complete
+                          className="text-meta text-ink-muted"
+                        >
+                          {NOTHING_COMPLETE}
+                        </p>
+                      )}
                   </BlockReachScope>
                 </ToolsHint.Provider>
               </BlockCsv>

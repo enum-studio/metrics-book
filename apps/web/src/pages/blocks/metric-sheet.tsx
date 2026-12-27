@@ -136,7 +136,8 @@ export function MetricSheetHost({
       {reference !== undefined && (
         <MetricSheet
           reference={reference}
-          // The figure's own days, as the block it was opened from has them.
+          // The figure's own days. The sheet is of the metric alone, so an actual
+          // keeps today here, also where its block set it against a plan.
           filters={figureFilters(filters, filtered, [reference])}
           parameter={parameter}
           opener={opener.current}

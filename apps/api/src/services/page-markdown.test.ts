@@ -1930,6 +1930,35 @@ describe("a table of several datasets", () => {
     expect(whole.join()).not.toContain("filters");
   });
 
+  it("keeps the rows and their actuals on a period's first day, with the plan's cells empty", async () => {
+    const { markdown, reads } = joinedReader(answers);
+    const text = await markdown(
+      principal,
+      {
+        ...joinedPage({
+          columns: ["net_sales", "plan_net_sales"].map((metric) => ({
+            metric,
+            dataset: "sales",
+          })),
+        }),
+        days: { today: "2026-12-01", through: "2026-11-30" },
+      },
+      { period: "month_to_date" },
+    );
+    const sent = reads.flatMap(({ input }) =>
+      input.aql === "" ? [] : input.aql,
+    );
+    // The rows and the total, both of the day so far and neither with the plan.
+    expect(sent).toHaveLength(2);
+    for (const aql of sent) {
+      expect(aql).toContain("@2026-12-01");
+      expect(aql).not.toContain("plan_net_sales");
+    }
+    expect(text).toMatch(/\| D1 \| 10 \| +\|/u);
+    expect(text).toMatch(/\| 27 \| +\|/u);
+    expect(text).toContain("No complete day to compare with the plan yet.");
+  });
+
   it.each([true, "rows"] as const)(
     "reads both periods' totals of a changing column on their own days, over %s",
     async (totals) => {
@@ -3329,6 +3358,52 @@ it("writes a statement's section band, its bold bottom line and a rate in points
   expect(reads).toHaveLength(3);
 });
 
+it("says no total of a statement before a day is complete, where a count of no days would read 0", async () => {
+  const { markdown, dependencies } = reader();
+  const { queryDataset } = dependencies.queries;
+  dependencies.queries.queryDataset = async (as, input) => {
+    const columns = input.aql.includes("bucket");
+    return {
+      ...(await queryDataset(as, input)),
+      result: {
+        fields: [...(columns ? ["bucket"] : []), "value_0", "value_1"],
+        records: columns ? [] : [["0", null]],
+      },
+    };
+  };
+  const read = (today: string, through: string) =>
+    markdown(
+      principal,
+      {
+        ...page,
+        days: { today, through },
+        sections: [
+          {
+            blocks: [
+              {
+                profit_and_loss: {
+                  compare: false,
+                  lines: ["orders", "plan_orders"].map((metric) => ({
+                    metric: { dataset: "sales", metric },
+                    label: metric,
+                  })),
+                },
+              },
+            ],
+          },
+        ],
+      },
+      { period: "month_to_date" },
+    );
+  const row = (text: string) =>
+    text.split("\n").find((line) => line.startsWith("| orders |"));
+  const first = await read("2026-12-01", "2026-11-30");
+  expect(row(first)).toMatch(/^\| orders \|[ |]*$/u);
+  expect(first).toContain("No complete day to compare with the plan yet.");
+  // With a complete day, no orders is a number like any other.
+  expect(row(await read("2026-12-05", "2026-12-04"))).toMatch(/\| 0/u);
+});
+
 /** A page read that plans `asks` and answers each as `answerOf` says. */
 function sharedPageRead(
   asks: PageAsk[],
@@ -4358,4 +4433,57 @@ it("writes the number with today so far, and a change of the complete days that 
     { period: "month_to_date" },
   );
   expect(text).toMatch(/\| 25 \| -50% to 2026-11-24 \|/u);
+});
+
+it("ends a plan and its actual on the last complete day, and says which", async () => {
+  const { markdown, dependencies } = reader();
+  const { queryDataset } = dependencies.queries;
+  const sent: string[] = [];
+  dependencies.queries.queryDataset = async (as, input) => {
+    sent.push(input.aql);
+    const answer = await queryDataset(as, input);
+    return { ...answer, result: { fields: ["value"], records: [["7"]] } };
+  };
+  const metrics = [
+    "net_sales",
+    "plan_net_sales",
+    "plan_variance_of_net_sales",
+  ].map((metric) => ({ metric, dataset: "sales" }));
+  const read = (today: string, through: string, period = "month_to_date") => {
+    sent.length = 0;
+    return markdown(
+      principal,
+      {
+        ...page,
+        days: { today, through },
+        sections: [
+          {
+            title: "Details",
+            blocks: [
+              { kpi_tiles: { metrics } },
+              { trend: { metrics, grain: "month", compare: false } },
+            ],
+          },
+        ],
+      },
+      { period },
+    );
+  };
+  const running = await read("2026-11-25", "2026-11-24");
+  expect(running.match(/\(to 2026-11-24\) \| 7 \|/gu)).toHaveLength(3);
+  expect(running.match(/\(Current, 2026-11-01 to 2026-11-24\)/gu)).toHaveLength(
+    3,
+  );
+  expect(running).toContain(
+    "These numbers end on 2026-11-24, the last complete day of their sources.",
+  );
+  expect(sent.join()).not.toContain("@2026-11-25");
+  // A month that is over says nothing, and its numbers are of all its days.
+  const over = await read("2026-12-01", "2026-11-30", "last_month");
+  expect(over).not.toMatch(/to 2026-11-30\)|last complete day of their/u);
+  expect(sent.join()).toContain("@2026-11-30");
+  // On a period's first day there is nothing to compare yet.
+  const first = await read("2026-12-01", "2026-11-30");
+  expect(first).toContain("No complete day to compare with the plan yet.");
+  expect(first).toMatch(/\(no complete day yet\)/u);
 });

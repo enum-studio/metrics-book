@@ -162,3 +162,25 @@ it("says so when the period holds no value", () => {
   draw([entry("Net sales", []), entry("Plan", []), entry("Variance", [])]);
   expect(document.querySelector("svg text")?.textContent).toMatch(/No values/u);
 });
+
+it("says to which day the last month runs while it holds only some of its days", () => {
+  width = 375;
+  const over = (end: string) => {
+    document.body.replaceChildren();
+    draw(
+      [
+        entry("Net sales", [10, 12]),
+        entry("Plan", [11, 11]),
+        entry("Variance", [-0.1, 0.1], "0.0%"),
+      ].map((each) => ({ ...each, range: { start: "2026-01-01", end } })),
+    );
+    return [...document.querySelectorAll("svg g > title")].map(
+      (title) => title.textContent,
+    );
+  };
+  const [january, february] = over("2026-02-26");
+  expect(january).not.toContain(" to ");
+  expect(february).toMatch(/2026 to (?:26 Feb|Feb 26): /u);
+  // A month held whole is named alone.
+  expect(over("2026-02-28")[1]).not.toContain(" to ");
+});

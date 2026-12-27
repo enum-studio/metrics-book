@@ -126,6 +126,18 @@ export type PageFilters = {
    * `today`: it compares with nothing.
    */
   soFar?: boolean | undefined;
+  /**
+   * The period's own days, where `range` holds only its complete ones: the
+   * numbers are set against a plan (`plannedMetrics`), and a plan already holds
+   * all of a day that has only begun. With no complete day `range` ends before
+   * it starts, so it reads nothing.
+   */
+  asked?: Range | undefined;
+  /**
+   * The metrics of a block that it sets against a plan, by `dataset.metric`.
+   * Empty where the block has such metrics and keeps its own days.
+   */
+  planned?: readonly string[] | undefined;
   /** The last complete day behind these numbers. */
   through?: string | undefined;
   /** The days this was worked out from, for a block whose sources are behind (`filtersFor`). */
@@ -301,16 +313,110 @@ export type PeriodFilters = Pick<
   | "comparison"
   | "whole"
   | "soFar"
+  | "asked"
+  | "planned"
   | "through"
   | "days"
 >;
 
+const PLAN = "plan_";
+const VARIANCE = "plan_variance_of_";
+const nameOf = (metric: string) => metric.slice(metric.indexOf(".") + 1);
+const datasetOf = (metric: string) => metric.slice(0, metric.indexOf("."));
+/**
+ * The metric a plan is for, by the names the standard gives them
+ * (docs/standards/naming.md): `plan_orders` and `plan_variance_of_orders` are
+ * of `orders`. Any other metric is its own.
+ */
+const actualOf = (name: string) =>
+  name.startsWith(VARIANCE)
+    ? name.slice(VARIANCE.length)
+    : name.startsWith(PLAN)
+      ? name.slice(PLAN.length)
+      : name;
+
+/** The metrics among these that a plan or a gap is of: those of its own dataset, else of any. */
+function actualsOf(metric: string, among: readonly string[]): string[] {
+  const actual = actualOf(nameOf(metric));
+  const named = among.filter((each) => nameOf(each) === actual);
+  const own = named.filter((each) => datasetOf(each) === datasetOf(metric));
+  return own.length > 0 ? own : named;
+}
+
+/**
+ * The metrics among these (`dataset.metric`) that are set against a plan: a
+ * plan's variance always, and a metric and its plan where both are there. A
+ * plan alone is compared with nothing.
+ */
+export function plannedMetrics(metrics: readonly string[]): string[] {
+  const planned = new Set<string>();
+  for (const metric of metrics) {
+    const name = nameOf(metric);
+    const actual = actualOf(name);
+    if (actual === name) continue;
+    const actuals = actualsOf(metric, metrics);
+    if (
+      actuals.length > 0 ||
+      metrics.some((each) => nameOf(each) === VARIANCE + actual)
+    )
+      for (const each of [metric, ...actuals]) planned.add(each);
+  }
+  return metrics.filter((metric) => planned.has(metric));
+}
+
+/**
+ * The metrics whose sources say how far these are complete. A plan is written
+ * ahead, so when it was last loaded says nothing about the days it is for: the
+ * metric it is for decides, also where the block does not draw it.
+ */
+export function decidingDays(
+  metrics: readonly string[],
+  planned: readonly string[],
+): string[] {
+  const all = [...new Set([...metrics, ...planned])];
+  return metrics.flatMap((metric) => {
+    const actual = actualOf(nameOf(metric));
+    if (actual === nameOf(metric) || !planned.includes(metric)) return [metric];
+    const drawn = actualsOf(metric, all);
+    return drawn.length > 0 ? drawn : [`${datasetOf(metric)}.${actual}`];
+  });
+}
+
 /**
  * A page's filters for one number or one block, by the metrics it draws
  * (`dataset.metric`): the page's own, or with a change over fewer days when a
- * source of one of them is behind.
+ * source of one of them is behind. Numbers set against a plan hold complete
+ * days only, so the actual, the plan and the gap cover the same ones. Which
+ * they are says the block (`planned`, none for one with days of its own), and
+ * where it says nothing, their names.
  */
 export function filtersFor<T extends PeriodFilters>(
+  filters: T,
+  metrics: readonly string[],
+): T {
+  const planned = filters.planned ?? plannedMetrics(metrics);
+  const own = daysFor(filters, decidingDays(metrics, planned));
+  return metrics.some((metric) => planned.includes(metric))
+    ? completeDays(own, metrics)
+    : own;
+}
+
+/**
+ * Whether a metric is a plan, or the gap to one, in a table whose period has no
+ * complete day yet. The table then shows the day so far and leaves these cells
+ * empty: a plan already holds all of that day.
+ */
+export const plansWait = (
+  { asked, planned, soFar }: Pick<PageFilters, "asked" | "planned" | "soFar">,
+  metric: string,
+): boolean =>
+  soFar === true &&
+  asked === undefined &&
+  planned?.includes(metric) === true &&
+  actualOf(nameOf(metric)) !== nameOf(metric);
+
+/** The filters with the day of the slowest source of these metrics. */
+function daysFor<T extends PeriodFilters>(
   filters: T,
   metrics: readonly string[],
 ): T {
@@ -324,6 +430,31 @@ export function filtersFor<T extends PeriodFilters>(
       periodRanges(filters, days.today, through)),
     // Its day is settled: a figure inside the block has the block's.
     days: { today: days.today, through },
+  };
+}
+
+/**
+ * The filters with their numbers over complete days only, for numbers set
+ * against a plan. A metric keeps its number so far where the period has no
+ * complete day yet; its plan and the gap then hold nothing.
+ */
+function completeDays<T extends PeriodFilters>(
+  filters: T,
+  metrics: readonly string[],
+): T {
+  const { range, through, soFar } = filters;
+  if (filters.asked !== undefined || through === undefined) return filters;
+  if (soFar !== true && through >= range.end) return filters;
+  if (
+    soFar === true &&
+    metrics.every((metric) => actualOf(nameOf(metric)) === nameOf(metric))
+  )
+    return filters;
+  return {
+    ...filters,
+    range: { start: range.start, end: through },
+    asked: range,
+    whole: undefined,
   };
 }
 
@@ -604,6 +735,7 @@ type TrendPage = Pick<
   | "weekStarts"
   | "soFar"
   | "through"
+  | "asked"
 >;
 type TrendInputs = Readonly<Record<string, unknown>>;
 
@@ -673,13 +805,23 @@ function readableSteps(inputs: TrendInputs, page: TrendPage): TrendGrain[] {
   });
 }
 
+/** A trend's steps are those of the whole period, also where its numbers hold complete days only. */
+const wholePeriod = (page: TrendPage): TrendPage =>
+  page.asked === undefined
+    ? page
+    : { ...page, range: page.asked, asked: undefined };
+
 /**
  * The step a trend opens on: its author's. Where the page's period gives that
  * fewer than three points, such as seven days by month, it is the finest step
  * the trend offers that gives three or more, and the author's where none does.
  * A `window` holds the number of points its author chose, so it stays.
  */
-export function trendGrain(inputs: TrendInputs, page: TrendPage): TrendGrain {
+export function trendGrain(
+  inputs: TrendInputs,
+  filters: TrendPage,
+): TrendGrain {
+  const page = wholePeriod(filters);
   const own = authorGrain(inputs.grain, page.range);
   if (
     !changesStep(inputs) ||
@@ -699,7 +841,11 @@ export function trendGrain(inputs: TrendInputs, page: TrendPage): TrendGrain {
  * `grain_switch: false`, or drawn by the project's script, offers its
  * author's step alone.
  */
-export function trendSteps(inputs: TrendInputs, page: TrendPage): TrendGrain[] {
+export function trendSteps(
+  inputs: TrendInputs,
+  filters: TrendPage,
+): TrendGrain[] {
+  const page = wholePeriod(filters);
   const own = authorGrain(inputs.grain, page.range);
   if (!changesStep(inputs)) return [own];
   const readable = readableSteps(inputs, page);
@@ -1004,10 +1150,24 @@ export const offeredBlockChoices = (
  *   whole weeks back, so each week meets one with as many days.
  * - The comparison line ends with the last complete day (`through`), so the
  *   unfinished last step of the line is not set against a whole one.
+ * - Set against a plan (`asked`), every line ends with that day.
  * - With the page comparing nothing, the comparison is null. The block's own
  *   `compare: false` is its caller's to honour.
  */
-export function trendRanges(inputs: TrendInputs, page: TrendPage): TrendRanges {
+export function trendRanges(
+  inputs: TrendInputs,
+  filters: TrendPage,
+): TrendRanges {
+  const ranges = rangesOver(inputs, wholePeriod(filters));
+  if (filters.asked === undefined) return ranges;
+  const { start, end } = ranges.range;
+  return {
+    ...ranges,
+    range: { start, end: minDay(end, filters.range.end) },
+  };
+}
+
+function rangesOver(inputs: TrendInputs, page: TrendPage): TrendRanges {
   const own = trendGrain(inputs, page);
   const grain =
     (inputs.shown_grain === undefined
@@ -1304,10 +1464,11 @@ export function coveredDays(
   page: TrendPage,
   { range }: TrendRanges,
 ): Range | null {
+  const period = page.asked ?? page.range;
   const leftOut =
-    range.end < page.range.end ||
-    (windowSteps(inputs) === null && range.start > page.range.start);
-  return leftOut ? range : null;
+    range.end < period.end ||
+    (windowSteps(inputs) === null && range.start > period.start);
+  return leftOut && range.start <= range.end ? range : null;
 }
 
 /** The days a trend's notes cover: those it draws, and any that whole steps leave out. */
@@ -1316,9 +1477,10 @@ export function noteDays(
   page: TrendPage,
   { range }: TrendRanges,
 ): Range {
+  const period = page.asked ?? page.range;
   return {
-    start: windowSteps(inputs) === null ? page.range.start : range.start,
-    end: page.range.end,
+    start: windowSteps(inputs) === null ? period.start : range.start,
+    end: period.end,
   };
 }
 

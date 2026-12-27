@@ -45,6 +45,7 @@ import {
   tableSortName,
   tableText as text,
   tableTotalLabel,
+  tableWaiting,
   tableWithout,
   pivotHeading as label,
   type PartRefusal,
@@ -108,7 +109,7 @@ import {
   usePicturedViews,
   useTableSplit,
 } from "../../block-choices";
-import { withTableSplit } from "../../filters";
+import { plansWait, withTableSplit } from "../../filters";
 import { changeUntil } from "../../ends-apart";
 import { against, Change } from "./change";
 import { dateWords } from "../../../shell/dates";
@@ -754,7 +755,12 @@ function SplitTable({
     answer.data !== undefined &&
     (readRows.length === 0
       ? answer.data.withheld === undefined
-      : declared.length > 1 && valued.length === 1) &&
+      : declared.length > 1 &&
+        valued.length === 1 &&
+        // A plan that waits for a complete day leaves its rows standing.
+        !(filters.planned ?? []).some((metric) =>
+          plansWait(filters, metric),
+        )) &&
     (print !== null ||
       (!undated && (splits.length < 2 || inputs.rows === splits[0]?.rows)));
   const matches = (row: TableRow, column: string) =>
@@ -1607,10 +1613,14 @@ function SplitTable({
           ]
         : []),
       ...tablePartsNotes(
-        // A column withheld from this reader has no parts to speak of.
+        // A column withheld from this reader has no parts to speak of, nor
+        // has a plan that waits for a complete day.
         tableWithout(
           inputs,
-          answer.data.withheld ?? [],
+          [
+            ...(answer.data.withheld ?? []),
+            ...tableWaiting(inputs, filters, answer.data.behind?.dataset ?? ""),
+          ],
           answer.data.behind?.dataset ?? "",
         ),
         breakdown,

@@ -15,6 +15,11 @@ const stepName = new Intl.DateTimeFormat(locale, {
   month: "short",
   ...(grain === "month" ? {} : { day: "numeric" }),
 });
+const lastDay = new Intl.DateTimeFormat(locale, {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+});
 const fullDate = new Intl.DateTimeFormat(locale, {
   timeZone: "UTC",
   month: "long",
@@ -244,13 +249,29 @@ function draw() {
   });
   plot.append(axis);
 
+  // The step the period ends in holds its days so far: it says to which day.
+  const end = actual.range?.end;
+  const lastOf = (date) => {
+    const at = new Date(date);
+    if (grain === "month") at.setUTCMonth(at.getUTCMonth() + 1);
+    else at.setUTCDate(at.getUTCDate() + (grain === "week" ? 7 : 1));
+    return at.getTime() - 86_400_000;
+  };
+  const named = ({ date }) => {
+    const name = fullDate.format(new Date(date));
+    return end &&
+      Date.parse(end) >= Date.parse(date) &&
+      lastOf(date) > Date.parse(end)
+      ? `${name} to ${lastDay.format(new Date(end))}`
+      : name;
+  };
   const percents = formatter(variance?.format);
   const ahead = (step) =>
     step.variance == null ? step.value >= step.plan : step.variance >= 0;
   shown.forEach((step, index) => {
     const centre = left + slot * (index + 0.5);
     const group = node("g");
-    const when = fullDate.format(new Date(step.date));
+    const when = named(step);
     const against =
       step.plan == null
         ? "no plan"
@@ -318,8 +339,8 @@ function draw() {
 
   const summary = latest
     ? latest.plan == null
-      ? `The latest value was ${numbers.format(latest.value)} in ${fullDate.format(new Date(latest.date))}, with no plan set.`
-      : `The latest value was ${numbers.format(latest.value)} in ${fullDate.format(new Date(latest.date))}, ${ahead(latest) ? "on or above" : "below"} a plan of ${numbers.format(latest.plan)}.`
+      ? `The latest value was ${numbers.format(latest.value)} in ${named(latest)}, with no plan set.`
+      : `The latest value was ${numbers.format(latest.value)} in ${named(latest)}, ${ahead(latest) ? "on or above" : "below"} a plan of ${numbers.format(latest.plan)}.`
     : "There is no value in the selected period.";
   description.textContent = `Bars of each ${grain} against its plan. ${summary}`;
 }

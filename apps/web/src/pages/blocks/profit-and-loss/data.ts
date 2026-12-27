@@ -223,6 +223,8 @@ export const statementQuery = (
         range: Range,
       ) => {
         const found = empty();
+        // Beside a plan no day may be complete yet: a count of no days reads 0.
+        if (range.end < range.start) return found;
         await Promise.all(
           groups.map(async (group) => {
             const values =
