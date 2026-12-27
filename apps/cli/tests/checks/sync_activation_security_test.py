@@ -22,5 +22,9 @@ def test_main_wires_public_services_and_lifecycle(repo_root: Path) -> None:
     main = (repo_root / "apps/api/src/main.ts").read_text()
     assert "syncReview: sync.review" in main
     assert "syncRequests: sync.requests" in main
-    assert "await sync.start()" in main
+    # Whole and in one piece, however the formatter breaks the line.
+    assert (
+        'awaitsync.start((listen)=>patience.step("syncrequests",listen))'
+        ".catch(refuseToStart);"
+    ) in "".join(main.split())
     assert "sync.close()" in main
