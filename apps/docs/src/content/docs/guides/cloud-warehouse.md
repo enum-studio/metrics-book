@@ -164,6 +164,22 @@ Three limits keep the bill where you want it:
 | `max_chain_runs_per_day` | `stack.yml` | Schedules that add up to more runs a day. The app may start what they leave. A run you start on the server with `mbr run chain` is not stopped |
 | Daily warehouse limit | **Settings > System > Warehouse resources** | Loads, builds and copies once the day's bytes are used. Pages and questions go on |
 
+### What previews and profiles cost
+
+BigQuery bills nothing for [row previews](/docs/guides/catalog/) and column profiles, because no query runs for them:
+
+| What is previewed | Where the rows come from |
+|---|---|
+| A finished table | The copy in DuckDB |
+| Another stored table, a raw one too | Google's free read of a table's first rows, at most 10,000 |
+| A view, as most staging models are | Nowhere: a view has no preview and no profile |
+
+BigQuery would have to run a view to show its rows. To have a preview and a profile of a staging model, store it as a table with `materialized: table`. BigQuery then bills its build and its storage.
+
+A sample is the first rows BigQuery returns, not a random choice, and a profile says when it is of a sample. A table read from BigQuery has no preview when one of its approved columns is a `STRUCT`, or is guarded in BigQuery itself by a policy tag or a data policy. In a finished table only [Metrics Book's own tags](/docs/features/masking/) decide, since the copy in DuckDB has no BigQuery guard.
+
+That the read is free follows from Google's price page of 27 December 2026. We have not yet seen it on a bill.
+
 ## When a run is refused
 
 A refused run changes nothing for readers. They keep the last good tables.

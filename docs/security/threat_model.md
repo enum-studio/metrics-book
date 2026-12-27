@@ -56,6 +56,18 @@ The API checks the current publication and requires both describe and query
 for every consuming dataset, with row-scoped datasets excluded. Anonymous
 readers can see only approved synthetic ecommerce samples from the core.
 
+Where the project builds in BigQuery, `warehouses/bigquery_sample.py` reads the
+sample with the owner's credential, which the jobs lane already holds. It lists
+the first rows of the approved columns of a stored table, and no query runs. It
+gives no sample with a `STRUCT` among them, whose fields can be private one by
+one, nor with a column that BigQuery itself guards with a policy tag or a data
+policy. It never runs a view's SQL, so a view gives no sample.
+The copy of a mart carries no guard of BigQuery's: there the project's own policy
+tags decide.
+DuckDB measures the rows in the native child, which gets no credential and opens
+no file. A failed read gives no sample, and its message is dropped, because it
+can quote a value.
+
 ## Who is trusted
 
 - The operator who holds the VM and the operator's age key. They can read

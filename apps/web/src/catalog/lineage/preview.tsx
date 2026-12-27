@@ -287,7 +287,11 @@ export function RowsSheet({
       width="sm:max-w-6xl"
     >
       {target.kind === "model" ? (
-        <ModelPreview name={target.name} columns={node.columns} />
+        <ModelPreview
+          name={target.name}
+          columns={node.columns}
+          materialization={node.materialization}
+        />
       ) : (
         <RawTablePreview name={target.name} />
       )}

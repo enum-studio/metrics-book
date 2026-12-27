@@ -65,6 +65,7 @@ SUPPORT_MODULES = frozenset(
         "changed_partitions",
         "cloud_build",
         "cloud_source",
+        "bigquery_sample",
         "cloud_sql",
         "native",
         "native_child",

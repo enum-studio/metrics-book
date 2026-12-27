@@ -710,6 +710,10 @@ remains null. The preview is unavailable until the catalog publishes a fresh
 capture from the current warehouse generation. A model with unresolved data
 sources or row permissions may offer documentation and lineage only.
 
+Where the project builds in BigQuery, a stored table is sampled without a query, and
+a view has no preview. A `STRUCT` column is left out, and a model whose
+`model_previews` list names one has no preview.
+
 ### Column profiles in the catalog
 
 Open **Data** to see the latest successful profile and when it was measured.

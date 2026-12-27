@@ -104,7 +104,13 @@ def every_model(
             continue
         name = item["name"]
         physical = catalog["nodes"].get(key, {}).get("columns", {}).values()
-        available = {column["name"] for column in physical}
+        # A cloud build lists the fields of a STRUCT as columns too, and one of them
+        # can be hidden or tagged where the column around it is not.
+        available = {
+            column["name"]
+            for column in physical
+            if "STRUCT<" not in str(column.get("type")).upper()
+        }
         fields = [
             column
             for column, declared in item["columns"].items()
@@ -564,6 +570,9 @@ def collect_model_previews(
     try:
         if configured and not synthetic:
             functions = context.warehouse.defined_functions()
+            if functions is None:
+                # No model is proven then, so none has a preview.
+                detail["functions"] = "unknown"
             model_scopes = (
                 {}
                 if functions is None

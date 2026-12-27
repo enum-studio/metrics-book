@@ -38,14 +38,15 @@ HALVES = {
         dlt_destination dlt_read_destination source_tables dbt_target
         dbt_catalog_target dbt_environment explain_model orphaned_keys plan_prune
         apply_prune dlt_lake_destination refuse_unsafe_raw_lake refuse_moved_raw
-        refuse_unsafe_build_file refuse_build_per_save read_model_previews
-        defined_functions profile_model benchmark_environment benchmark_size_bytes""",
+        refuse_unsafe_build_file refuse_build_per_save
+        defined_functions benchmark_environment benchmark_size_bytes""",
     "serve": """publish rollback rollback_target current_run prepare_serving
         serving_catalog_missing read_published explain build_disks clear_stale_build
         remove_stale_staging engine_limit_mib
         refuse_unbuilt_marts tables_wanted write_tables""",
-    "both": """bind_run prepare_lake fill_lake refuse_unreadable_served_generation
-        prune_published storage dbt_catalog_environment copy_raw""",
+    "both": """bind_run read_model_previews profile_model prepare_lake fill_lake
+        refuse_unreadable_served_generation prune_published storage
+        dbt_catalog_environment copy_raw""",
 }
 
 
@@ -491,7 +492,6 @@ def test_what_a_cloud_build_cannot_do_yet(shop: Shop) -> None:
     with pytest.raises(WarehouseRefusal):
         warehouse.refuse_unsafe_raw_lake()
     assert warehouse.read_model_previews({}) == {}
-    assert warehouse.defined_functions() is None
     with pytest.raises(WarehouseError):
         warehouse.benchmark_environment("run")
 
