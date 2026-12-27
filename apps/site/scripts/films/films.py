@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -462,20 +463,33 @@ def draw(job: tuple[Path, str, list[tuple[int, float]], Path]) -> None:
         browser.close()
 
 
-def join(frames: Path, out: Path) -> None:
+def join(frames: Path, name: str, cut: str) -> list[Path]:
+    """The film twice: AV1, less than half the size at the same sharpness, and
+    H.264 for a browser that can't play AV1."""
     # The frames are JPEGs, whose colours are stored another way than a
     # video's: without the conversion every green comes out stronger.
     colours = (
         "scale=in_color_matrix=bt601:in_range=pc:out_range=tv:out_color_matrix=bt709"
-        ":flags=accurate_rnd+full_chroma_int,format=yuv420p"
+        ":flags=accurate_rnd+full_chroma_int,format="
     )
     tags = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
-    command = ["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS)]
-    command += ["-i", str(frames / "%05d.jpg"), "-vf", colours, "-c:v", "libx264"]
-    # The repository keeps every film for good, so take the time to make it small.
-    command += ["-preset", "veryslow", "-crf", "27", "-g", "300"]
-    command += ["-tune", "animation", *tags]
-    subprocess.run([*command, "-movflags", "+faststart", str(out)], check=True)
+    # The index first, so a film plays before all of it has arrived.
+    tags += ["-g", "300", "-movflags", "+faststart"]
+    source = ["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS)]
+    source += ["-i", str(frames / "%05d.jpg"), "-vf"]
+    av1 = [colours + "yuv420p10le", "-c:v", "libsvtav1", "-preset", "3", "-crf", "50"]
+    h264 = [colours + "yuv420p", "-c:v", "libx264", "-preset", "veryslow"]
+    h264 += ["-crf", "27", "-tune", "animation"]
+    if cut == "tall":
+        # Keeps the film at level 4.0, which an old phone's chip plays.
+        h264 += ["-refs", "4"]
+    written = []
+    for kind, codec in (("av1.mp4", av1), ("mp4", h264)):
+        out = OUT / f"{name}-{cut}.{kind}"
+        quiet = {**os.environ, "SVT_LOG": "1"}
+        subprocess.run([*source, *codec, *tags, str(out)], check=True, env=quiet)
+        written.append(out)
+    return written
 
 
 def poster(frame: Path, out: Path) -> None:
@@ -507,10 +521,9 @@ def make(name: str, cut: str, captures: Path, stills: list[float]) -> list[Path]
         ]
         with ProcessPoolExecutor(WORKERS) as pool:
             list(pool.map(draw, jobs))
-        written = [OUT / f"{name}-{cut}.mp4", OUT / f"{name}-{cut}.webp"]
-        join(folder, written[0])
-        poster(folder / f"{round(film['still'] * FPS):05d}.jpg", written[1])
-        return written
+        still = OUT / f"{name}-{cut}.webp"
+        poster(folder / f"{round(film['still'] * FPS):05d}.jpg", still)
+        return [*join(folder, name, cut), still]
 
 
 def main() -> None:
