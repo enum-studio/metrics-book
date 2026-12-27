@@ -1,19 +1,23 @@
 """sqlfluff over dbt models, rendered by dbt so its macros are not undefined."""
 
 import io
+import os
 import tomllib
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import redirect_stdout
 from pathlib import Path
+from typing import Any
 
 import pytest
 from dbt_rules_support import write_project
 
 from metrics_book.checks.tools import CONFIG
 from metrics_book.conventions.load import Loaded, load_conventions
+from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.dbt_rules import format as format_module
 from metrics_book.dbt_rules import lint as lint_module
 from metrics_book.dbt_rules.harness import Harness, HarnessError
-from metrics_book.dbt_rules.lint import main
+from metrics_book.dbt_rules.lint import linter_settings, main
 
 # dbt's own macros, a macro of the project, ref and source: what the jinja
 # templater cannot render.
@@ -453,3 +457,46 @@ def test_format_check_loads_conventions_once(
     monkeypatch.setattr(format_module, "load_conventions", counted)
     assert lint(project, format_check=True) == 0, capfd.readouterr()
     assert loaded == [tmp_path]
+
+
+def test_many_processes_find_what_one_finds(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = Path(f"{CONFIG}/sqlfluff.cfg").read_text()
+    settings = [
+        linter_settings(config, "duckdb", Conventions(not_equal="ansi")),
+        linter_settings(config, "duckdb", DEFAULTS),
+    ]
+    sql = [
+        "select 1 as value\n",
+        "select 1 <> 2 as value\n",
+        "select 1 != 2 as value,\n    3 other\n",
+        "select from from\n",
+    ]
+    models = [
+        (linter, text, f"models/{linter}_{number}.sql")
+        for linter in (0, 1)
+        for number, text in enumerate(sql)
+    ]
+    started = []
+
+    class Pool(ProcessPoolExecutor):
+        def __init__(self, processes: int, **kwargs: Any) -> None:
+            started.append(processes)
+            super().__init__(processes, **kwargs)
+
+    monkeypatch.setattr(lint_module, "ProcessPoolExecutor", Pool)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 3)
+    one = lint_module.lint_all(models, settings)
+    assert started == []
+    monkeypatch.setattr(lint_module, "MODELS_PER_PROCESS", 1)
+    assert lint_module.lint_all(models, settings) == one
+    assert started == [3]
+    assert [[code for _, code, _ in found] for found in one] == [
+        [],
+        [],
+        ["CV01", "AL02"],
+        ["PRS"],
+        [],
+        ["CV01"],
+        ["AL02"],
+        ["PRS"],
+    ]
