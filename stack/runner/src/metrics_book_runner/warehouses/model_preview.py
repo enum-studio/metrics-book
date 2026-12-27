@@ -1,7 +1,6 @@
 """A bounded read of approved fields in one model on the build lane."""
 
 import re
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from psycopg.sql import SQL, Composed, Identifier
@@ -15,10 +14,6 @@ from metrics_book_runner.warehouses.model_profile import (
 NAME = re.compile(r"[a-z_][a-z0-9_]{0,127}")
 ROWS = 50
 COLUMNS = 12
-# What catalog_model_preview_relation_check takes. A larger one fails the whole sync.
-DESCRIPTOR_BYTES = 4096
-# The same of catalog_demo_profile_binding_relation_check.
-BINDING_BYTES = 32768
 DEMO_PROFILE_COLUMNS = 128
 CELL = 256
 PreviewRows = list[list[str | None]]
@@ -57,10 +52,6 @@ class ModelPreviewRelation:
     profile_categories: CategoryDeclarations = field(default_factory=dict)
     profile_identifiers: frozenset[str] = frozenset()
     full_profile: bool = False
-    # What BigQuery must hold for the proof to say something of it, by schema.name: the
-    # digest (cloud_sql.definition_digest) of the SQL of the model where dbt makes it a
-    # view and of each view it reads, and nothing for a table that the views read.
-    views: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if (
@@ -100,7 +91,6 @@ class ModelPreviewRelation:
             "mart": self.mart,
             **({"raw": True} if self.raw else {}),
             **({"full_profile": True} if self.full_profile else {}),
-            **({"views": dict(self.views)} if self.views else {}),
             **(
                 {"profile_identifiers": sorted(self.profile_identifiers)}
                 if self.profile_identifiers

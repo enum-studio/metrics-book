@@ -27,13 +27,11 @@ from metrics_book_runner.catalog.model_preview import (
     model_preview_relations,
     raw_preview_relations,
     reviewed_preview_scope,
-    views_behind,
 )
 from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.jobs.catalog import Stretches, encoded_previews
 from metrics_book_runner.warehouses import WarehouseError, native
 from metrics_book_runner.warehouses import duckdb as warehouse_module
-from metrics_book_runner.warehouses.cloud_sql import definition_digest
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.model_preview import ModelPreviewRelation
 
@@ -571,7 +569,6 @@ def test_the_samples_step_records_counts_and_times_and_no_value(
             execute=lambda *_: SimpleNamespace(fetchone=lambda: ("sha",))
         ),
         warehouse=SimpleNamespace(
-            sql_dialect="duckdb",
             current_run=lambda: RUN,
             read_model_previews=read,
         ),
@@ -702,41 +699,6 @@ def test_the_versions_of_one_model_get_no_preview_scope() -> None:
     )
 
 
-def test_a_view_is_known_by_its_sql_and_that_of_the_views_it_reads() -> None:
-    def node(name: str, made: str, sql: str, *parents: str) -> dict[str, Any]:
-        return {
-            "schema": "staging",
-            "alias": name,
-            "config": {"materialized": made},
-            "compiled_code": sql,
-            "depends_on": {"nodes": list(parents)},
-        }
-
-    def digest(sql: str) -> str:
-        return definition_digest(sql, "bigquery")
-
-    # BigQuery gives a view back without its last line break or semicolon.
-    assert digest("select a -- the key\nfrom `d`.`t`\n") == digest(
-        "select a from `d`.`t`;"
-    )
-    assert digest("select a from `d`.`t`") != digest("select b as a from `d`.`t`")
-    assert digest("select 'a") == ""
-    nodes = {
-        "top": node("top", "view", "select 1", "inlined", "stored"),
-        "inlined": node("inlined", "ephemeral", "select 2", "lower"),
-        "lower": node("lower", "view", "select 3", "source.raw"),
-        "stored": node("stored", "table", "select 4", "behind"),
-        # BigQuery reads the table and not what it was made from.
-        "behind": node("behind", "view", "select 5"),
-    }
-    assert views_behind({"nodes": nodes}, "top", "bigquery") == {
-        "staging.top": digest("select 1"),
-        "staging.lower": digest("select 3"),
-        "staging.stored": "",
-    }
-    assert views_behind({"nodes": nodes}, "top", "duckdb") == {}
-
-
 def test_a_struct_is_no_field_of_every_models_preview() -> None:
     """BigQuery's catalog lists `contact.email` beside `contact`, whose value has it."""
     columns = {
@@ -829,7 +791,6 @@ def test_resolve_exact_columns_and_refuse_pii_unproven_and_stale_relations() -> 
         scopes,
         {"orders": ("status",)},
         RUN,
-        dialect="duckdb",
         stable_build=True,
         synthetic=True,
     ) == {
@@ -845,7 +806,6 @@ def test_resolve_exact_columns_and_refuse_pii_unproven_and_stale_relations() -> 
             scopes,
             {"orders": columns},
             RUN,
-            dialect="duckdb",
             stable_build=True,
             synthetic=True,
         )
@@ -856,7 +816,6 @@ def test_resolve_exact_columns_and_refuse_pii_unproven_and_stale_relations() -> 
         scopes,
         {"orders": ("status",)},
         RUN,
-        dialect="duckdb",
         stable_build=False,
         synthetic=True,
     )
@@ -867,38 +826,9 @@ def test_resolve_exact_columns_and_refuse_pii_unproven_and_stale_relations() -> 
         {},
         {"orders": ("status",)},
         RUN,
-        dialect="duckdb",
         stable_build=True,
         synthetic=True,
     )
-    # On BigQuery it carries each view it reads. One with too many has no preview,
-    # rather than a row that the database refuses together with the whole catalog.
-    nodes: dict[str, Any] = manifest["nodes"]  # type: ignore[assignment]
-    for number, fits in ((20, True), (60, False)):
-        behind = {
-            f"model.project.stg_{n}": {
-                "name": f"stg_{n}",
-                "resource_type": "seed",
-                "schema": "staging",
-                "alias": f"stg_{n}",
-                "config": {"materialized": "view"},
-                "compiled_code": f"select {n}",
-            }
-            for n in range(number)
-        }
-        orders = nodes["model.project.orders"] | {"depends_on": {"nodes": [*behind]}}
-        found = model_preview_relations(
-            manifest | {"nodes": {"model.project.orders": orders, **behind}},
-            physical,
-            graph,
-            scopes,
-            {"orders": ("status",)},
-            RUN,
-            dialect="bigquery",
-            stable_build=True,
-            synthetic=True,
-        )
-        assert [len(each.views) for each in found.values()] == [number + 1] * fits
 
 
 def test_tagged_columns_are_captured_unless_deny_unfit_undeclared_or_bare_pii() -> None:
@@ -961,7 +891,6 @@ def test_tagged_columns_are_captured_unless_deny_unfit_undeclared_or_bare_pii() 
                 {MODEL: ("sales",)},
                 {"orders": (column,)},
                 RUN,
-                dialect="duckdb",
                 stable_build=True,
                 synthetic=True,
             )
@@ -1220,7 +1149,6 @@ def test_demo_profile_scope_is_wider_than_preview_without_exposing_private_field
         graph,
         scopes,
         RUN,
-        dialect="duckdb",
         stable_build=True,
         stable_raw=True,
         marts=(),
@@ -1236,7 +1164,6 @@ def test_demo_profile_scope_is_wider_than_preview_without_exposing_private_field
         graph,
         scopes,
         RUN,
-        dialect="duckdb",
         stable_build=True,
         stable_raw=False,
         marts=(),
@@ -1248,7 +1175,6 @@ def test_demo_profile_scope_is_wider_than_preview_without_exposing_private_field
         graph,
         scopes,
         RUN,
-        dialect="duckdb",
         stable_build=False,
         stable_raw=False,
         marts=(),

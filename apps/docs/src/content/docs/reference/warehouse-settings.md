@@ -39,6 +39,4 @@ The one secret is `WAREHOUSE_BIGQUERY_CREDENTIALS_JSON`, the service account's k
 
 Open **Settings > System > Warehouse resources**. On `duckdb` it sets the profiler's limits. The saved memory, thread and deadline limits apply to the profiler only. [Sizing](/docs/deploy/vm/#step-3) sets what builds and queries may use.
 
-On `bigquery` it sets a daily limit in bytes, off by default. It counts what loads, builds, copies and the checks after publish bill in one UTC day, and at least 10 MiB for each preview or profile of a view. Once it is reached, Metrics Book stops the running job and refuses the next one until midnight. Pages, questions, publication and rollback read DuckDB, so the limit never stops them.
-
-On the same page, **Maximum data per profile** and **Daily profiling limit** let BigQuery read a whole view for its row preview or column profile. Both are 0 until you save them, and then such a view has neither. [Which views need it](/docs/guides/cloud-warehouse/#what-previews-and-profiles-cost).
+On `bigquery` it sets a daily limit in bytes, off by default. It counts what loads, builds, copies and the checks after publish bill in one UTC day. Once it is reached, Metrics Book stops the running job and refuses the next one until midnight. Pages, questions, publication and rollback read DuckDB, so the limit never stops them.

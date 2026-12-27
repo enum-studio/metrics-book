@@ -33,11 +33,8 @@ from metrics_book_runner.catalog.policy_tags import (
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import WarehouseError
-from metrics_book_runner.warehouses.cloud_sql import definition_digest
 from metrics_book_runner.warehouses.model_preview import (
-    BINDING_BYTES,
     COLUMNS,
-    DESCRIPTOR_BYTES,
     NAME,
     ModelPreviewRelation,
     PreviewRows,
@@ -128,34 +125,6 @@ def every_model(
     return result
 
 
-def views_behind(manifest: Artifact, key: str, dialect: str) -> dict[str, str]:
-    """What BigQuery has to hold for this model's proof to say something of it: the
-    digest of the SQL each view was proven by, the model's own and every one it reads,
-    and nothing for each table where that ends. A build of part of the project leaves
-    older views in place. DuckDB reads the models of one build, so it needs none."""
-    found: dict[str, str] = {}
-    if dialect != "bigquery":
-        return found
-    waiting, seen = [key], {key}
-    while waiting:
-        item = manifest["nodes"].get(waiting.pop())
-        if item is None:
-            continue
-        made = (item.get("config") or {}).get("materialized")
-        name = f"{item.get('schema')}.{item.get('alias')}"
-        if made == "view":
-            found[name] = definition_digest(
-                str(item.get("compiled_code") or ""), dialect
-            )
-        elif made != "ephemeral":
-            found[name] = ""
-            continue
-        parents = set((item.get("depends_on") or {}).get("nodes") or ()) - seen
-        seen |= parents
-        waiting += parents
-    return found
-
-
 def configured_models(
     project: Mapping[str, tuple[str, ...]], *, synthetic: bool, raw: bool = False
 ) -> Mapping[str, tuple[str, ...]]:
@@ -181,7 +150,6 @@ def model_preview_relations(
     configured: Mapping[str, tuple[str, ...]],
     publication_run: str,
     *,
-    dialect: str,
     stable_build: bool,
     synthetic: bool,
 ) -> dict[str, ModelPreviewRelation]:
@@ -228,7 +196,7 @@ def model_preview_relations(
         if not mart and not stable_build:
             continue
         try:
-            relation = ModelPreviewRelation(
+            result[node_id] = ModelPreviewRelation(
                 name,
                 "marts" if mart else schema,
                 alias,
@@ -236,13 +204,9 @@ def model_preview_relations(
                 publication_run,
                 mart,
                 synthetic,
-                views={} if mart else views_behind(manifest, key, dialect),
             )
         except WarehouseError:
             continue
-        # A model with some thirty views behind it has no preview.
-        if len(json.dumps(relation.descriptor)) <= DESCRIPTOR_BYTES:
-            result[node_id] = relation
     return result
 
 
@@ -412,7 +376,6 @@ def demo_profile_relations(
     model_scopes: Mapping[str, tuple[str, ...]],
     publication_run: str,
     *,
-    dialect: str,
     stable_build: bool,
     stable_raw: bool,
     marts: Collection[str],
@@ -470,12 +433,10 @@ def demo_profile_relations(
                 mart,
                 True,
                 full_profile=True,
-                views={} if mart else views_behind(manifest, key, dialect),
             )
         except WarehouseError:
             continue
-        if len(json.dumps(relation.descriptor)) <= BINDING_BYTES:
-            result[node.id] = DemoProfileBinding(relation, datasets)
+        result[node.id] = DemoProfileBinding(relation, datasets)
     if not stable_raw:
         return result
 
@@ -569,7 +530,6 @@ def collect_demo_profile_bindings(
         graph,
         model_scopes,
         current,
-        dialect=context.warehouse.sql_dialect,
         stable_build=stable_model_build(context.connection, current),
         stable_raw=bool(
             stable_raw_packages(context.connection, current, ["sample_ecommerce"])
@@ -646,7 +606,6 @@ def collect_model_previews(
             model_scopes,
             configured,
             current,
-            dialect=context.warehouse.sql_dialect,
             stable_build=stable_build,
             synthetic=synthetic,
         )

@@ -284,7 +284,11 @@ export function InspectNode({
         )}
       {view === "preview" && (
         <>
-          <ModelPreview name={node.name} columns={node.columns} />
+          <ModelPreview
+            name={node.name}
+            columns={node.columns}
+            materialization={node.materialization}
+          />
           <div className="mt-8">
             <ModelColumns node={node} profiling />
           </div>

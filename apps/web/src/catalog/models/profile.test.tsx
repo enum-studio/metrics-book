@@ -206,3 +206,37 @@ it("marks a column the profile shows at counts only with its policy tag chip", a
   expect(chips?.textContent).toContain("pii");
   expect(chips?.textContent).toContain("hashed for you");
 });
+
+it("says why a view can lack a preview and a profile", async () => {
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(
+      Response.json(
+        { error: { code: "not_found", message: "None" } },
+        { status: 404 },
+      ),
+    ),
+  );
+  for (const materialization of ["view", "table"]) {
+    const model = { ...root, materialization };
+    await openAt("/catalog/lineage/" + id + "?view=preview", (client) => {
+      client.setQueryData(
+        lineageQuery(
+          id,
+          rootOnly({ up: 1, down: 1, level: "models", metrics: false }),
+        ).queryKey,
+        { root: model, nodes: [model], edges: [], truncated: false },
+      );
+      client.setQueryData(["catalog", "model-profile", name], {
+        can_request: true,
+        pending: false,
+        status: "never",
+      });
+    });
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Preview unavailable");
+    });
+    const said = document.body.textContent.split("This model is a view.");
+    expect(said).toHaveLength(materialization === "view" ? 3 : 1);
+    close();
+  }
+});

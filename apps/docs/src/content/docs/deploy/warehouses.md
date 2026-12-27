@@ -117,7 +117,7 @@ Loading, building, testing, publishing, rollback, pruning, syncs and every page 
 |---|---|
 | A saved target or other record that shows at once | It shows after the next chain that loads. A build for each save would be billed |
 | A materialized view that reads a mart, also through a view | Every run is refused with `project.unusable`: dbt would keep it on an older run's marts. Make it a view or a table |
-| A row preview or column profile of a view that joins tables, reads another view, or groups, sums or ranks a large table | The catalog has none, unless [the profiling limits](/docs/reference/warehouse-settings/#warehouse-resources) allow it |
+| A row preview or column profile of a view, as most staging models are | The catalog has none. Store the model as a table to have both |
 | A row preview of a column of type `STRUCT` | The column is left out, since one of its fields can be private. A model whose `model_previews` list names it has no preview |
 | `mb ops bench` | Refused. Run it on a `duckdb` copy of the project |
 | A pipeline with `store: lake` | `mb check` refuses it |

@@ -7,10 +7,9 @@ from typing import Any
 
 import pytest
 from bigquery_sample_support import SampledWarehouse, model
-from bigquery_support import CONFIG, EmulatedWarehouse
-from bigquery_support import emulator as emulator
+from bigquery_support import CONFIG
 from google.api_core.exceptions import ServiceUnavailable
-from google.cloud.bigquery import Client, LoadJob, SchemaField
+from google.cloud.bigquery import SchemaField
 
 from metrics_book_runner.warehouses import bigquery_sample
 from metrics_book_runner.warehouses.cloud_build import CloudBuildWarehouse
@@ -69,19 +68,6 @@ def test_a_profile_says_when_it_is_of_a_part(
     profile = both.profile_model(model("order_id", "country"))
     assert profile is not None
     assert (profile["row_count"], profile["sampled"]) == (10_000, True)
-
-
-def test_a_view_over_a_part_of_its_table_is_a_part(
-    cloud: SampledWarehouse,
-) -> None:
-    sql = "select country from `test`.`raw_shop`.`orders`"
-    cloud.cloud.store("raw_shop", "orders", FIELDS, orders(20))
-    cloud.cloud.view("staging", "stg_orders", FIELDS[1:2], sql)
-    cloud.cloud.columns, cloud.cloud.rows = [("country", "STRING")], [("DK",)] * 3
-    whole = cloud.sample(model("country", sql=sql), 20)
-    part = cloud.sample(model("country", sql=sql), 19)
-    assert whole is not None and part is not None
-    assert (whole.more, part.more) == (False, True)
 
 
 def test_a_mart_comes_from_the_copy_that_is_served(
@@ -186,42 +172,3 @@ def test_the_functions_of_every_dataset_are_named(cloud: SampledWarehouse) -> No
         cloud.cloud.add_dataset(dataset, {}, [])
     cloud.cloud.routines = {"Tools": ("Clean_Name",)}
     assert cloud.defined_functions() == frozenset({"clean_name"})
-
-
-def test_bigquery_runs_a_view_over_the_rows_of_its_table(
-    emulator: Client, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The rewritten SQL, by an engine that knows BigQuery's functions."""
-
-    def loaded(job: LoadJob, **_: object) -> None:
-        # The emulator answers an upload with no state, for which the client would
-        # send the load again, as a request the emulator does not know.
-        job.reload()
-        assert (job.state, job.error_result) == ("DONE", None)
-
-    monkeypatch.setattr(LoadJob, "result", loaded)
-    for dataset in ("raw_shop", "staging", "marts__sample"):
-        emulator.create_dataset(dataset, timeout=10)
-    emulator.query_and_wait(
-        "create table raw_shop.orders as select 1 as order_id, 'dk' as country, "
-        "numeric '2.5' as amount, date '2026-01-02' as ordered_on "
-        "union all select 2, 'se', numeric '3', date '2026-01-03'"
-    )
-    found = bigquery_sample.view_over_rows(
-        "with source as (select * from `test`.`raw_shop`.`orders`) "
-        "select order_id, upper(country) as country, amount, ordered_on from source",
-        "test",
-        EmulatedWarehouse(CONFIG, emulator)._driver(),
-        "order_id, country, amount, ordered_on",
-        10,
-        10,
-        bigquery_sample.Home("marts__sample", "EU"),
-    )
-    assert found is not None
-    rows, more = found
-    assert sorted(rows) == [
-        (1, "DK", Decimal("2.5"), date(2026, 1, 2)),
-        (2, "SE", Decimal("3"), date(2026, 1, 3)),
-    ]
-    assert not more
-    assert list(emulator.list_tables("marts__sample")) == []

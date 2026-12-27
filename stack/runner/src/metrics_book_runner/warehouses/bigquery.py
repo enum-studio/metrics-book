@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager, suppress
 from copy import copy
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from threading import Event, Lock
 from time import monotonic, sleep
 from types import MappingProxyType
@@ -85,7 +85,6 @@ from metrics_book_runner.warehouses.pruning import (
 from metrics_book_runner.warehouses.resource_policy import (
     MAX_RESOURCE_UNITS,
     overall_limit,
-    profile_bytes,
     reserve,
 )
 from metrics_book_runner.warehouses.run_schemas import (
@@ -106,8 +105,6 @@ MAX_QUERY_BYTES = 2**63 - 1
 DEFAULT_JOB_TIMEOUT_SECONDS = 600
 DEFAULT_COPY_BYTES = 50 * 1024**3
 COPY_POLL_SECONDS = 1.0
-# A sample's table is dropped after its one query, which takes seconds.
-SAMPLE_TABLE_LIFE = timedelta(hours=1)
 COPY_CANCEL_SECONDS = 5.0
 # What one reading of the marts' partitions may bill, and reserves of the day's
 # allowance. BigQuery billed 10 MiB for 29 marts together.
@@ -151,9 +148,6 @@ class TableInfo:
 
 
 class BigQueryDriver(Protocol):
-    # Takes the most bytes a query may bill from the day's limit, or refuses.
-    admit_query: Callable[[int], int] | None
-
     def dataset_exists(self, dataset: str) -> bool: ...
     def create_dataset(
         self, dataset: str, location: str, labels: Mapping[str, str]
@@ -166,17 +160,9 @@ class BigQueryDriver(Protocol):
     def table_names(self, dataset: str) -> frozenset[str]: ...
     def view_kinds(self, dataset: str) -> dict[str, str]: ...
     def table(self, dataset: str, name: str) -> bigquery.Table | None: ...
-    def relation(self, dataset: str, name: str) -> bigquery.Table | None: ...
     def first_rows(
         self, table: bigquery.Table, columns: Sequence[str], most: int
     ) -> Iterator[tuple[Any, ...]]: ...
-    def text_table(
-        self,
-        dataset: str,
-        location: str,
-        width: int,
-        rows: Sequence[Sequence[str | None]],
-    ) -> AbstractContextManager[str]: ...
     def copy_table(
         self,
         name: str,
@@ -290,19 +276,14 @@ class GoogleBigQueryDriver:
 
     def list_tables(self, dataset: str) -> tuple[TableInfo, ...]:
         cloud_sql.refuse_name(dataset)
-        tables = []
-        for listed in self.client.list_tables(
-            dataset, timeout=self.job_timeout_seconds, retry=self.retry
-        ):
-            # A sample's table can be dropped between the two requests.
-            with suppress(NotFound):
-                tables.append(
-                    self.client.get_table(
-                        listed.reference,
-                        timeout=self.job_timeout_seconds,
-                        retry=self.retry,
-                    )
-                )
+        tables = (
+            self.client.get_table(
+                table.reference, timeout=self.job_timeout_seconds, retry=self.retry
+            )
+            for table in self.client.list_tables(
+                dataset, timeout=self.job_timeout_seconds, retry=self.retry
+            )
+        )
         return tuple(
             TableInfo(
                 table.table_id,
@@ -339,19 +320,15 @@ class GoogleBigQueryDriver:
 
     def table(self, dataset: str, name: str) -> bigquery.Table | None:
         """The table's metadata; None when there is none, or it is not a table."""
-        found = self.relation(dataset, name)
-        return found if found is not None and found.table_type == "TABLE" else None
-
-    def relation(self, dataset: str, name: str) -> bigquery.Table | None:
-        """The metadata of a table or a view; None when there is none."""
         try:
-            return self.client.get_table(
+            found = self.client.get_table(
                 self._reference(dataset, name),
                 timeout=self.job_timeout_seconds,
                 retry=self.retry,
             )
         except NotFound:
             return None
+        return found if found.table_type == "TABLE" else None
 
     def first_rows(
         self, table: bigquery.Table, columns: Sequence[str], most: int
@@ -366,54 +343,6 @@ class GoogleBigQueryDriver:
             retry=self.retry,
         ):
             yield tuple(row[name] for name in columns)
-
-    @contextmanager
-    def text_table(
-        self,
-        dataset: str,
-        location: str,
-        width: int,
-        rows: Sequence[Sequence[str | None]],
-    ) -> Iterator[str]:
-        """The name of a table of text columns c0, c1 and on that holds the rows until
-        the block ends. BigQuery drops it itself when this process ends first."""
-        name = f"mb_sample_{uuid4().hex}"
-        columns = [f"c{index}" for index in range(width)]
-        table = bigquery.Table(
-            self._reference(dataset, name),
-            schema=[bigquery.SchemaField(column, "STRING") for column in columns],
-        )
-        table.expires = datetime.now(UTC) + SAMPLE_TABLE_LIFE
-        limits: dict[str, Any] = {
-            "timeout": self.job_timeout_seconds,
-            "retry": self.retry,
-        }
-        try:
-            self.client.create_table(table, **limits)
-            if rows:
-                job = self.client.load_table_from_json(
-                    [dict(zip(columns, row, strict=True)) for row in rows],
-                    table.reference,
-                    location=location,
-                    job_config=bigquery.LoadJobConfig(
-                        schema=table.schema,
-                        # A load that ends after the drop must not make the table
-                        # again, which would then never expire.
-                        create_disposition=bigquery.CreateDisposition.CREATE_NEVER,
-                        write_disposition=bigquery.WriteDisposition.WRITE_EMPTY,
-                        job_timeout_ms=self.job_timeout_seconds * 1000,
-                    ),
-                    timeout=self.job_timeout_seconds,
-                )
-                try:
-                    job.result(**limits)
-                except BaseException:
-                    with suppress(Exception):
-                        job.cancel(timeout=COPY_CANCEL_SECONDS, retry=None)
-                    raise
-            yield name
-        finally:
-            self.client.delete_table(table.reference, not_found_ok=True, **limits)
 
     def copy_table(
         self,
@@ -679,7 +608,6 @@ class BigQueryWarehouse(PruningWarehouse):
             "max_copy_bytes_per_run",
         )
         self.threads = threads(config)
-        self._admission = Lock()
 
     def _driver(self) -> BigQueryDriver:
         connection = self._run_connection
@@ -690,9 +618,10 @@ class BigQueryWarehouse(PruningWarehouse):
             job_timeout_seconds=self.job_timeout_seconds,
         )
         if connection is not None:
+            admission_lock = Lock()
 
             def admit_query(amount: int) -> int:
-                with self._admission:
+                with admission_lock:
                     limit = overall_limit(connection, self.type)
                     # Zero is unset at the provider. Reserve a positive amount
                     # so the policy refuses a zero-limit operation locally.
@@ -704,19 +633,6 @@ class BigQueryWarehouse(PruningWarehouse):
 
             driver.admit_query = admit_query
         return driver
-
-    def _allowance(self) -> bigquery_sample.Allowance:
-        """What an administrator allows for the profile of a view that BigQuery has to
-        read whole, and how it is taken from the day's profiling limit."""
-        connection = self._run_connection
-        if connection is None:
-            return bigquery_sample.NOTHING_ALLOWED
-
-        def take(amount: int) -> None:
-            with self._admission:
-                reserve(connection, self.type, amount, profile=True)
-
-        return bigquery_sample.Allowance(profile_bytes(connection, self.type), take)
 
     def reserve_copy(self, amount: int) -> None:
         """Takes the bytes from the project's daily limit, before they are read."""
@@ -730,29 +646,8 @@ class BigQueryWarehouse(PruningWarehouse):
         )
         return quick._driver()
 
-    def _sample_home(
-        self, driver: BigQueryDriver, run_id: str
-    ) -> bigquery_sample.Home | None:
-        """The dataset of the served run's marts, which the owner alone can read. None
-        when it is not there or not the core's: then no table is made anywhere."""
-        dataset = run_schema(run_id)
-        # Without an answer only the views lose their sample.
-        with suppress(*self.provider_errors, WarehouseError):
-            if self._owned_run(driver, dataset, run_id):
-                return bigquery_sample.Home(dataset, self.location)
-        return None
-
     def sample(self, relation: ModelPreviewRelation, rows: int) -> Sample | None:
-        driver = self._sample_driver()
-        return bigquery_sample.read_sample(
-            driver,
-            self.project,
-            relation,
-            rows,
-            source_rows=rows,
-            allowance=self._allowance(),
-            home=self._sample_home(driver, relation.publication_run),
-        )
+        return bigquery_sample.read_sample(self._sample_driver(), relation, rows)
 
     def samples(
         self,
@@ -760,16 +655,8 @@ class BigQueryWarehouse(PruningWarehouse):
         rows: int,
         milliseconds: dict[str, int],
     ) -> dict[str, Sample]:
-        driver = self._sample_driver()
-        (run_id,) = {relation.publication_run for relation in relations.values()}
         return bigquery_sample.read_samples(
-            driver,
-            self.project,
-            relations,
-            rows,
-            allowance=self._allowance(),
-            home=self._sample_home(driver, run_id),
-            milliseconds=milliseconds,
+            self._sample_driver(), relations, rows, milliseconds
         )
 
     def defined_functions(self) -> frozenset[str] | None:
