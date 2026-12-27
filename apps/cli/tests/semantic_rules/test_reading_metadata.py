@@ -92,6 +92,10 @@ def test_reading_tags_appear_at_most_once(tmp_path: Path, tag: str) -> None:
             "\n**When it moves:**\n- [[missing]]: same way, more of them\n  are made",
             "semantic.moves_with_form",
         ),
+        (
+            "\n**When it moves:**\n- [[missing]]: same way, more of them\nare made",
+            "semantic.moves_with_form",
+        ),
         ("\n**Read it by:** chanel", "semantic.read_it_by_unknown"),
         (
             "\n**Watch out:** [Channel](/catalog/terms/dimension:orders.chanel)",

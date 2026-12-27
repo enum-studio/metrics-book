@@ -251,7 +251,7 @@ def test_a_carried_on_line_stays_with_the_metric_it_is_about() -> None:
     moved = move_description(
         "**Definition:** A.\n**When to use:** B?\n**Formula:** C.\n"
         "**Moves with:** [[orders]]: same way, more orders\n  bring more sales\n"
-        "[[refunds]]: opposite way, they take from it"
+        "[[refunds]]: opposite way, they take\nfrom it"
     )
     assert moved.endswith(
         "**When it moves:**\n"
@@ -267,13 +267,13 @@ def test_one_metric_named_twice_gets_one_line_with_both_reasons() -> None:
         "- [[orders]]: same way, more orders.\n  Every week.\n"
         "- [[refunds]]: opposite way, they take from it\n"
         "**Moves with:**\n- [[orders]]: same way, larger baskets\n"
-        "- [[refunds]]: same way, both follow orders"
+        "  - [[refunds]]: same way, both follow orders"
     )
     assert moved.endswith(
         "**When it moves:** Check the season.\n"
-        "- Look at [[refunds]]: same way, both follow orders\n"
         "- [[orders]]: same way, more orders. Every week; larger baskets\n"
-        "- [[refunds]]: opposite way, they take from it"
+        "- [[refunds]]: opposite way, they take from it; "
+        "same way, both follow orders"
     )
 
 

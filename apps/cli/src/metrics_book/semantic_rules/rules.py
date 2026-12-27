@@ -1209,12 +1209,19 @@ def reading_problems(
                 continue
             instead.add(match[1])
         linked: set[str] = set()
-        after_metric = False
+        after_metric = right_after = False
         for line in sections.get("When it moves", "").splitlines():
             match = MOVES_LINE.fullmatch(line.strip())
+            if not line.strip():
+                right_after = False
+                continue
+            carries_on = after_metric and (
+                line[0].isspace()
+                or (right_after and not line.startswith(("- ", "* ", "+ ")))
+            )
             if not match:
                 if MOVES_MEANT.match(line):
-                    after_metric = True
+                    after_metric = right_after = True
                     yield problem(
                         codes.SEMANTIC_MOVES_WITH_FORM,
                         "description.When it moves",
@@ -1223,19 +1230,20 @@ def reading_problems(
                         "direction and a reason",
                         "- [[metric_key]]: same way, explain why",
                     )
-                elif after_metric and line.strip() and line[0].isspace():
+                elif carries_on:
                     yield problem(
                         codes.SEMANTIC_MOVES_WITH_FORM,
                         "description.When it moves",
                         line,
                         "All that a When it moves line says of a metric stands on "
                         "that one line",
-                        "Join this line to the one above it",
+                        "Join this line to the one above it, or put what to check "
+                        "first above the list",
                     )
-                elif line.strip():
+                else:
                     after_metric = False
                 continue
-            after_metric = True
+            after_metric = right_after = True
             pair = frozenset((metric.name, match[1]))
             if match[1] in linked:
                 yield problem(

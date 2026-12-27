@@ -442,9 +442,12 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
   return redact;
 }
 
-/** What may stand before a line's first word: spaces, a list, quote or emphasis mark. */
-const MARKS = /^(?:\s|[-+>*_~`"'(]|\d+[.)])*/u;
-const NEW_ITEM = /^(\s*)(?:[-*+>]|\d+[.)])\s/u;
+/** What may stand before a line's first word: a number, a tick box, any mark. */
+const MARKS = /^(?:\d+[.)]\s|\[[ x]\]\s|(?!\[\[)[^\p{L}\p{N}])*/iu;
+const NEW_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/u;
+const LINK_LINE = /^\[\[[^\]\n]+\]\]:/u;
+/** A hidden metric named without a link: only before a colon is the line about it. */
+const NAMED_FIRST = /^another metric[^\p{L}\p{N}\s]*:/u;
 const LINES_ABOUT_OTHERS = new Set(["use instead", "when it moves"]);
 
 /**
@@ -465,13 +468,19 @@ function linesAboutOthers(
   let hidden: number | undefined;
   const kept = text.split("\n").filter((line) => {
     const start = startOf(line);
+    const redacted = startOf(redact(line, id) ?? "");
     const isHidden =
-      startOf(redact(line, id) ?? "").startsWith("another metric") &&
-      !start.startsWith("another metric");
+      !start.startsWith("another metric") &&
+      (start.startsWith("[[")
+        ? redacted.startsWith("another metric")
+        : NAMED_FIRST.test(redacted));
     if (isHidden) hidden = Math.min(hidden ?? Infinity, indentOf(line));
     else if (hidden !== undefined) {
       const beside = indentOf(line) <= hidden;
-      if (beside && (NEW_ITEM.test(line) || start.startsWith("[[")))
+      if (
+        LINK_LINE.test(start) ||
+        (beside && (NEW_ITEM.test(line) || start.startsWith("[[")))
+      )
         hidden = undefined;
     }
     return hidden === undefined;
@@ -586,7 +595,9 @@ export function describedMetricTexts(
       : (redact(body, id) ?? "");
     if (isAboutOthers(label) && text.trim() === "" && body.trim() !== "")
       continue;
-    kept += `**${redact(label, id) ?? ""}:**${text}`;
+    // A line left out at the end takes no space from the label after it.
+    const space = body.slice(body.trimEnd().length);
+    kept += `**${redact(label, id) ?? ""}:**${text.trimEnd()}${space}`;
   }
   return {
     description: description === null ? null : kept,

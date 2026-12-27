@@ -90,11 +90,9 @@ export type Amounts = {
   gap?: number;
 };
 
-const daysBetween = (from: string, to: string) =>
-  Date.parse(to.slice(0, 10)) - Date.parse(from.slice(0, 10));
 /**
- * Whether a term is read to an earlier day only because it is not final yet: a
- * period in months keeps its first day, one in days is moved back whole.
+ * Whether a term is read to an earlier day only because it is not final yet: its
+ * period is then moved back, so it never starts later than the metric's own.
  */
 const isEarly = (
   term: Term | undefined,
@@ -105,8 +103,7 @@ const isEarly = (
   answer !== undefined &&
   answer.headline.value !== null &&
   answer.to < own.to &&
-  (answer.from === own.from ||
-    daysBetween(answer.from, own.from) === daysBetween(answer.to, own.to));
+  answer.from <= own.from;
 
 /** Values are not rounded when they are read, so only floating point may miss. */
 const CLOSE = 1e-6;
@@ -118,9 +115,9 @@ const numberOf = (answer: Answer | undefined) =>
  * prove it: the page then shows the names alone. A term that is not final yet,
  * such as refunds that still arrive, answers fewer days. Where it is the only
  * one of a sum, its amount is what the others leave, which is what the metric
- * counted for it. That is worked out only within the metric's own dataset: a
- * row rule on another one may show this reader fewer of the term's rows than
- * the metric counts.
+ * counted for it. That is worked out only where every term is in the metric's
+ * own dataset: a row rule on another one may show this reader fewer of a term's
+ * rows than the metric counts, and what is left would hold the rest.
  */
 export function amountsOf(
   sum: Sum,
@@ -146,6 +143,7 @@ export function amountsOf(
     !sum.share &&
     missing.length === 1 &&
     left !== undefined &&
+    sum.terms.every((term) => term.sameRows) &&
     isEarly(sum.terms[left], own, answers[left])
   ) {
     const rest = (result - signed(values)) * (sum.terms[left]?.sign ?? 1);

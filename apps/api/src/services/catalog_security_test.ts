@@ -673,6 +673,12 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
     `- [[${hidden}]]: same way\n  - SECRET reason\n  - [[${own}]] less a SECRET`,
     `- [[${hidden}]]: same way\n\n  SECRET reason`,
     `- [[${hidden}]]: same way\n  *SECRET* reason`,
+    `> [[${hidden}]]: same way, it is\n> SECRET reason`,
+    `\u2022 [[${hidden}]]: ${reason}`,
+    `- [ ] [[${hidden}]]: ${reason}`,
+    `- [x] [[${hidden}]]: ${reason}`,
+    `- \u201c[[${hidden}]]\u201d: ${reason}`,
+    `| [[${hidden}]] | ${reason} |`,
   ]) {
     const text = `Check the season first.\n${line}\n${stays}`;
     const { documentation } = definitionTexts(
@@ -698,6 +704,22 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
     expect.soft(description, line).not.toContain("Use instead");
     expect.soft(description, line).toContain(stays);
   }
+  // A visible metric's own line stays, also where the list is indented under
+  // its label, which leaves only its first item without the indent.
+  expect(
+    definitionTexts(redact, fixture.id.netSales, null, null, {
+      "Use instead": `- [[${hidden}]]: ${reason}\n  - [[${own}]]: it stays`,
+    }).documentation,
+  ).toEqual({ "Use instead": `  - [[${own}]]: it stays` });
+  // The label after a line left out still starts a line of its own.
+  expect(
+    describedMetricTexts(
+      redact,
+      fixture.id.netSales,
+      `**Use instead:**\n- [[${own}]]: it stays\n- [[${hidden}]]: ${reason}\n**Watch out:** Late.`,
+      null,
+    ).description,
+  ).toBe(`**Use instead:**\n- [[${own}]]: it stays\n**Watch out:** Late.`);
   // Inside a line about something else the name alone is replaced.
   expect(
     definitionTexts(redact, fixture.id.netSales, null, null, {

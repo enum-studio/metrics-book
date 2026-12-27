@@ -292,39 +292,51 @@ def _instead(statements: Sequence[str]) -> Iterator[str]:
 def _moves(prose: str, moves: str) -> str:
     """What to check first, then one line for each metric it moves with."""
     said: list[str] = []
-    reasons: dict[tuple[str, str], list[str]] = {}
+    found: dict[str, list[str]] = {}
+    seen: set[tuple[str, ...]] = set()
+    checked = _carried_on(prose)
     listed = [
-        line if ITEM.match(line) else f"- {line}" for line in _carried_on(moves) if line
+        line if ITEM.match(line) else f"- {line}"
+        for line in map(str.strip, _carried_on(moves))
+        if line
     ]
-    prosaic = len(checked := _carried_on(prose))
     for index, line in enumerate([*checked, *listed]):
         match = MOVES_LINE.fullmatch(line.strip())
         if match is None:
-            meant = index < prosaic and MOVES_MEANT.match(line)
+            meant = index < len(checked) and MOVES_MEANT.match(line)
             said.append(LEADING_LINK.sub(r"\1Look at ", line) if meant else line)
-        elif any(key == match[1] and way != match[2] for key, way in reasons):
-            # Two directions for one metric: a person says which one holds.
-            said.append(f"- Look at {line.strip().removeprefix('- ')}")
-        else:
-            held = reasons.setdefault((match[1], match[2]), [])
-            if match[3] not in held:
-                held.append(match[3])
+            continue
+        key, way, reason = match.groups()
+        held = found.setdefault(key, [])
+        # The line has one direction; a second one stands with its own reason.
+        same = not held or held[0].startswith(f"{way}, ")
+        each = f"{way}, {reason}" if not held or not same else reason
+        if match.groups() not in seen:
+            held.append(each)
+        seen.add(match.groups())
     lines = [
-        f"- [[{key}]]: {way}, "
+        f"- [[{key}]]: "
         + "; ".join([*(each.removesuffix(".") for each in held[:-1]), held[-1]])
-        for (key, way), held in reasons.items()
+        for key, held in found.items()
     ]
     return "\n".join(filter(None, ["\n".join(said).strip(), *lines]))
 
 
 def _carried_on(text: str) -> list[str]:
-    """The text's lines. One about a metric takes in the indented lines after it,
-    so that what is said of a metric stays with it."""
+    """The text's lines. One about a metric takes in what carries it on: a line
+    right after it that is no item, and any indented one. What is said of a metric
+    then stays with it."""
     lines: list[str] = []
     about: int | None = None
     for line in text.split("\n"):
         meant = MOVES_MEANT.match(line) is not None
-        if about is not None and line.strip() and line[0].isspace() and not meant:
+        follows = about == len(lines) - 1 and not ITEM.match(line)
+        if (
+            about is not None
+            and line.strip()
+            and not meant
+            and (line[0].isspace() or follows)
+        ):
             lines[about] += f" {ITEM.sub('', line.strip(), count=1)}"
             continue
         if line.strip():

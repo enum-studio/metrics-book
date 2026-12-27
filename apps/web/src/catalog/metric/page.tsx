@@ -962,7 +962,7 @@ function MetricContent({
                 <>
                   {value}
                   <span className="block text-meta text-ink-muted">
-                    to {toDay(answer.to, brand.locale)}
+                    {toDay(answer.to, brand.locale)}
                   </span>
                 </>
               );

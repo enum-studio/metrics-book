@@ -169,6 +169,9 @@ it("gives a term read to an earlier day what the others leave", () => {
   const refunds = read(150, "2026-12-12", "2026-09-14");
   expect(amounts(net, days, sales, refunds)).toEqual([1000, 200]);
   expect(stillArriving(net, days, [sales, refunds])?.from).toBe("2026-12-13");
+  // So is one in months, where the days still open reach into a new month.
+  const months = read(150, "2026-11-28", "2025-12-01");
+  expect(amounts(net, read(800), read(1000), months)).toEqual([1000, 200]);
   // More would have to be taken off than there is: the amounts prove nothing.
   expect(amounts(net, read(1200), read(1000), early)).toBeNull();
   // Not for a term that was not read at all, nor for two of them.
@@ -189,6 +192,17 @@ it("never works out an amount the reader's own read may have been narrowed to", 
   const early = read(150, "2026-12-10");
   expect(amounts(apart, read(800), read(1000), early)).toBeNull();
   expect(stillArriving(apart, read(800), [read(1000), early])).toBeUndefined();
+  // Nor where it is another term that a rule may narrow: the rest would tell.
+  const besideFees = made(
+    tree("sum", [
+      child("sales"),
+      child("fees", -1, "service"),
+      child("refunds", -1),
+    ]),
+  );
+  expect(
+    amounts(besideFees, read(800), read(1000), read(10), early),
+  ).toBeNull();
   // Read for the same days it is the reader's own number, and shows.
   expect(amounts(apart, read(800), read(1000), read(200))).toEqual([1000, 200]);
   // No value, fewer days at the start, or a value of its own that does not

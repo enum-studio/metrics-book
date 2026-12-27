@@ -64,9 +64,9 @@ terms. The browser checks the amounts in `apps/web/src/catalog/metric/adds-up.ts
 
 - Every term answers for the same days as the metric. In a sum, one term that is
   read to an earlier day, such as refunds that still arrive, is what the others
-  leave. That is worked out only where the term is in the metric's own dataset,
-  so the same row rules narrow both, and has a value of its own. A negative rest
-  is not accepted.
+  leave. That is worked out only where every term is in the metric's own dataset,
+  so the same row rules narrow them all, and the term has a value of its own. A
+  negative rest is not accepted.
 - The equation of the amounts gives the metric's number. Values are not rounded
   when they are read, so only floating point may miss, by one part in a million.
 
