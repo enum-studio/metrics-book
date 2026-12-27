@@ -151,6 +151,7 @@ it("can enable a zero cloud allowance without changing a number", () => {
     ),
   );
   expect(container.textContent).toContain("monitors new dbt and dlt jobs");
+  expect(container.textContent).toContain("these limits stop nothing yet");
   expect(container.textContent).toContain("Usage can rise");
   click("Enable budgets");
   expect(save).toHaveBeenCalledWith(BYTE_DEFAULTS.policy);

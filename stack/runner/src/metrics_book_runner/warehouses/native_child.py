@@ -201,6 +201,10 @@ def main(configuration: list[str]) -> None:
                         if len(args) != (3 if operation == "model_profile" else 2):
                             raise native.malformed(args)
                         result = warehouse._read_model_preview(*args)
+                    elif operation in {"sample_preview", "sample_profile"}:
+                        if len(args) != (4 if operation == "sample_profile" else 2):
+                            raise native.malformed(args)
+                        result = warehouse._read_sample(*args)
                     elif operation == "functions":
                         result = warehouse._defined_functions()
                     elif operation in {"explain", "explain_model"}:

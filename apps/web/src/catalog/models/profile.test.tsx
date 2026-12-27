@@ -1,4 +1,5 @@
 import type * as apiClient from "../../api/client";
+import { ApiError } from "../../api/client";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { close, openAt } from "../../pages/test-open";
@@ -205,4 +206,37 @@ it("marks a column the profile shows at counts only with its policy tag chip", a
   const chips = row?.querySelector('[role="group"][aria-label="Policy tags"]');
   expect(chips?.textContent).toContain("pii");
   expect(chips?.textContent).toContain("hashed for you");
+});
+
+it("says why a view can lack a preview and a profile", async () => {
+  for (const materialization of ["view", "table"]) {
+    const model = { ...root, materialization };
+    await openAt("/catalog/lineage/" + id + "?view=preview", (client) => {
+      client.setQueryData(
+        lineageQuery(
+          id,
+          rootOnly({ up: 1, down: 1, level: "models", metrics: false }),
+        ).queryKey,
+        { root: model, nodes: [model], edges: [], truncated: false },
+      );
+      client.setQueryData(["catalog", "model-profile", name], {
+        can_request: true,
+        pending: false,
+        status: "never",
+      });
+      client
+        .query({
+          queryKey: ["catalog", "model-preview", name],
+          queryFn: () => Promise.reject(new ApiError(404, "not_found", "None")),
+          retry: false,
+        })
+        .catch(() => undefined);
+    });
+    const text = document.body.textContent;
+    expect(text).toContain("Preview unavailable");
+    expect(text.split("This model is a view.")).toHaveLength(
+      materialization === "view" ? 3 : 1,
+    );
+    close();
+  }
 });

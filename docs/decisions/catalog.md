@@ -1093,6 +1093,46 @@ failed and the catalog went on without samples.
 This stops being right when a sample no longer runs its model's view, such as
 when the build stores it.
 
+### A BigQuery sample bills no scan
+
+Decided 27 December 2026. BigQuery bills every byte of the columns a query names,
+and `limit 50` does not lower that on a table without clustering. The queries that
+DuckDB runs for a preview and a profile would bill about $0.007 each for 12 columns
+of 10 million rows, so 200 such models a day come to about $82 a month. A profile
+looks at 10,000 rows, so almost all of that is waste.
+
+- **A mart is read from the copy DuckDB serves.** BigQuery is not asked.
+- **A stored table's first rows come from `tabledata.list`,** which is free and runs no
+  job. Raw tables are read the same way.
+- **A view has no sample.** BigQuery would have to run it. A first version ran a view of
+  one table over a small copy of that table's first rows. Five reviews in a row found
+  another query that came through its rules and gave a wrong row or a column nobody
+  approved: a rank, a filter after the newest row of a key, a table's name that stands
+  for its whole row. It was taken out before it shipped. A second try starts from a
+  short list of whole query shapes, and not from rules about what a query may not hold.
+  Until then a staging model that needs a preview is stored as a table.
+- **A `STRUCT` is never shown.** BigQuery lists its fields as columns of their own, and
+  one of them can be hidden or tagged where the column around it is not. Nor is a column
+  that BigQuery itself guards with a policy tag or a data policy, where the table is
+  read from BigQuery. The copy of a mart has no such guard: there the project's own
+  tags decide.
+- **DuckDB makes the preview and the profile from the rows,** in the child process that
+  does so for a DuckDB project, with file access off. One set of queries decides what a
+  profile says, whatever built the table.
+- **What bounds it.** 3 MiB of text a sample, 10,000 rows for a profile, 30 seconds a
+  request, and no new sample after 120 seconds.
+- **A failure costs little.** A sample that DuckDB refuses is lost alone, and the marts
+  keep their previews when BigQuery does not answer.
+
+The content of a stored table that a partial build left out is not compared with the
+new definition, on DuckDB neither: after a change of its columns or tags, build it.
+
+A sample is not kept when a table is unchanged. It is free to read again, and an old one
+could hold a value that a new tag masks (see above).
+
+This stops being right when Google bills `tabledata.list`, or gives the first rows
+of a view for free.
+
 ### Policy tags decide preview, profile and test details per reader
 
 Decided 29 November 2026 (task 4A of the column policy tags spec, decision 5).

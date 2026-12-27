@@ -83,12 +83,18 @@ type CatalogColumn = NonNullable<LineageNode["columns"]>[number];
 /** How many rows a preview shows before "Show all". */
 const ROWS_SHOWN = 10;
 
+/** Why a model that is a view can lack a preview and a profile. */
+export const VIEW_UNSAMPLED =
+  "This model is a view. Where a cloud warehouse builds the project, only stored tables have a preview and a profile.";
+
 export function ModelPreview({
   name,
   columns,
+  materialization,
 }: {
   name: string;
   columns?: readonly CatalogColumn[];
+  materialization?: string | null;
 }) {
   const preview = useQuery({
     queryKey: ["catalog", "model-preview", name],
@@ -102,7 +108,14 @@ export function ModelPreview({
     retry: retryModelMaterial,
     retryDelay: 1000,
   });
-  return <PreviewRows preview={preview} subject="model" catalog={columns} />;
+  return (
+    <PreviewRows
+      preview={preview}
+      subject="model"
+      catalog={columns}
+      view={materialization === "view"}
+    />
+  );
 }
 
 export function RawTablePreview({ name }: { name: string }) {
@@ -177,12 +190,14 @@ function PreviewRows({
   preview,
   subject,
   catalog,
+  view = false,
 }: {
   preview: UseQueryResult<
     operations["get_model_preview"]["responses"][200]["content"]["application/json"]
   >;
   subject: "model" | "raw table";
   catalog?: readonly CatalogColumn[];
+  view?: boolean;
 }) {
   const [gone, setGone] = useState<readonly number[]>([]);
   const away = gone.length;
@@ -196,6 +211,7 @@ function PreviewRows({
         return (
           <EmptyState title="Preview unavailable">
             No data preview has been published for this {subject}.
+            {view && ` ${VIEW_UNSAMPLED}`}
           </EmptyState>
         );
       if (preview.error.status === 403)

@@ -188,7 +188,8 @@ class PruningWarehouse(ABC):
         return None
 
     def profile_model(self, relation: ModelPreviewRelation) -> ModelProfile | None:
-        """Cloud adapters require a priced policy before they can scan a model."""
+        """None where the adapter runs no profile of its own. CloudBuildWarehouse makes
+        one from a sample that BigQuery does not bill."""
         return None
 
     def monitor_child(self, kind: str) -> WarehouseChildMonitor | None:

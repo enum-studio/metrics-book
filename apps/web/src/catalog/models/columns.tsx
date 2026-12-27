@@ -14,7 +14,7 @@ import {
 import { ErrorState } from "../../shell/states";
 import { meQuery } from "../../shell/theme";
 import type { LineageNode } from "../lineage/graph";
-import { WithheldNote } from "./material";
+import { VIEW_UNSAMPLED, WithheldNote } from "./material";
 import { retryModelMaterial } from "./retry";
 import { modelTestsQuery } from "../../api/catalog";
 import { ColumnTestChips } from "./tests";
@@ -170,11 +170,15 @@ export function ModelColumns({
           {!busy && latest.data?.status === "failed" && (
             <p role="status" className="text-ui text-ink-secondary">
               The latest profile run failed.
+              {!profile &&
+                node.materialization === "view" &&
+                ` ${VIEW_UNSAMPLED}`}
             </p>
           )}
           {!profile && latest.data?.status === "never" && (
             <p className="text-ui text-ink-muted">
               No profile has been published yet.
+              {node.materialization === "view" && ` ${VIEW_UNSAMPLED}`}
             </p>
           )}
           {rawTable &&

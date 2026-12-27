@@ -699,6 +699,43 @@ def test_the_versions_of_one_model_get_no_preview_scope() -> None:
     )
 
 
+def test_a_struct_is_no_field_of_every_models_preview() -> None:
+    """BigQuery's catalog lists `contact.email` beside `contact`, whose value has it."""
+    columns = {
+        "status": "STRING",
+        "contact": "STRUCT<email STRING>",
+        "contact.email": "STRING",
+        "people": "ARRAY<STRUCT<email STRING>>",
+    }
+    manifest = {
+        "metadata": {"project_name": "project"},
+        "nodes": {
+            "model.project.orders": {
+                "name": "orders",
+                "resource_type": "model",
+                "package_name": "project",
+                "columns": {name: {} for name in columns},
+            }
+        },
+    }
+    physical = {
+        "nodes": {
+            "model.project.orders": {
+                "columns": {
+                    name: {"name": name, "type": kind} for name, kind in columns.items()
+                }
+            }
+        }
+    }
+    graph = Graph(
+        [
+            Node(dbt_column_id("orders", name), "dbt_column", "staging", name)
+            for name in columns
+        ]
+    )
+    assert every_model(manifest, physical, graph) == {"orders": ("status",)}
+
+
 def test_resolve_exact_columns_and_refuse_pii_unproven_and_stale_relations() -> None:
     field_id = dbt_column_id("orders", "status")
     graph = Graph(

@@ -15,6 +15,7 @@ import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager, suppress
+from copy import copy
 from dataclasses import dataclass
 from datetime import datetime
 from threading import Event, Lock
@@ -59,6 +60,7 @@ from metrics_book_runner.warehouses import (
     WarehouseChildMonitor,
     WarehouseError,
     WarehouseRefusal,
+    bigquery_sample,
     cloud_sql,
     diagnostics,
     environment,
@@ -72,6 +74,7 @@ from metrics_book_runner.warehouses.cloud_source import (
     SourceColumn,
     SourceTable,
 )
+from metrics_book_runner.warehouses.model_preview import ModelPreviewRelation, Sample
 from metrics_book_runner.warehouses.pruning import (
     Catalog,
     PruneBlockerError,
@@ -90,6 +93,7 @@ from metrics_book_runner.warehouses.run_schemas import (
     run_schema,
 )
 
+logger = logging.getLogger(__name__)
 OWNER_VARIABLE = "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON"
 DBT_KEYS = ("private_key", "private_key_id", "client_email")
 # google-auth's service account factory has no type annotations.
@@ -156,6 +160,9 @@ class BigQueryDriver(Protocol):
     def table_names(self, dataset: str) -> frozenset[str]: ...
     def view_kinds(self, dataset: str) -> dict[str, str]: ...
     def table(self, dataset: str, name: str) -> bigquery.Table | None: ...
+    def first_rows(
+        self, table: bigquery.Table, columns: Sequence[str], most: int
+    ) -> Iterator[tuple[Any, ...]]: ...
     def copy_table(
         self,
         name: str,
@@ -182,6 +189,7 @@ class BigQueryDriver(Protocol):
         ] = (),
     ) -> tuple[int, tuple[str, ...]]: ...
     def list_routines(self, dataset: str) -> tuple[str, ...]: ...
+    def function_names(self, dataset: str) -> tuple[str, ...]: ...
     def routine_body(self, dataset: str, name: str) -> str | None: ...
     def list_models(self, dataset: str) -> tuple[str, ...]: ...
 
@@ -322,6 +330,20 @@ class GoogleBigQueryDriver:
             return None
         return found if found.table_type == "TABLE" else None
 
+    def first_rows(
+        self, table: bigquery.Table, columns: Sequence[str], most: int
+    ) -> Iterator[tuple[Any, ...]]:
+        """The stored table's first rows, page by page as they are taken, through
+        tabledata.list: it runs no query, so BigQuery bills nothing."""
+        for row in self.client.list_rows(
+            table,
+            selected_fields=[field for field in table.schema if field.name in columns],
+            max_results=most,
+            timeout=self.job_timeout_seconds,
+            retry=self.retry,
+        ):
+            yield tuple(row[name] for name in columns)
+
     def copy_table(
         self,
         name: str,
@@ -457,11 +479,15 @@ class GoogleBigQueryDriver:
         )
 
     def list_routines(self, dataset: str) -> tuple[str, ...]:
-        cloud_sql.refuse_name(dataset)
+        return self.function_names(cloud_sql.refuse_name(dataset))
+
+    def function_names(self, dataset: str) -> tuple[str, ...]:
+        """Of any dataset BigQuery lists, whose name need not be one the core makes."""
+        reference = bigquery.DatasetReference(self.client.project, dataset)
         return tuple(
             routine.routine_id
             for routine in self.client.list_routines(
-                dataset, timeout=self.job_timeout_seconds, retry=self.retry
+                reference, timeout=self.job_timeout_seconds, retry=self.retry
             )
         )
 
@@ -611,6 +637,49 @@ class BigQueryWarehouse(PruningWarehouse):
     def reserve_copy(self, amount: int) -> None:
         """Takes the bytes from the project's daily limit, before they are read."""
         reserve(self.confirm_prune_locks(), self.type, amount)
+
+    def _sample_driver(self) -> BigQueryDriver:
+        """A driver whose requests end sooner than a model's build may."""
+        quick = copy(self)
+        quick.job_timeout_seconds = min(
+            bigquery_sample.REQUEST_SECONDS, self.job_timeout_seconds
+        )
+        return quick._driver()
+
+    def sample(self, relation: ModelPreviewRelation, rows: int) -> Sample | None:
+        return bigquery_sample.read_sample(self._sample_driver(), relation, rows)
+
+    def samples(
+        self,
+        relations: Mapping[str, ModelPreviewRelation],
+        rows: int,
+        milliseconds: dict[str, int],
+    ) -> dict[str, Sample]:
+        return bigquery_sample.read_samples(
+            self._sample_driver(), relations, rows, milliseconds
+        )
+
+    def defined_functions(self) -> frozenset[str] | None:
+        """The functions of every dataset of the Google Cloud project."""
+        driver = self._sample_driver()
+
+        def names_in(dataset: str) -> tuple[str, ...]:
+            # Another team can drop its dataset between the two requests.
+            with suppress(NotFound):
+                return driver.function_names(dataset)
+            return ()
+
+        try:
+            with ThreadPoolExecutor(bigquery_sample.AT_ONCE) as pool:
+                listed = pool.map(names_in, driver.list_datasets())
+                return frozenset(name.lower() for names in listed for name in names)
+        except (*self.provider_errors, OSError) as error:
+            logger.warning(
+                "BigQuery did not list the project's functions, so no dbt model has a "
+                "preview: %s",
+                type(error).__name__,
+            )
+            return None
 
     def monitor_child(self, kind: str) -> WarehouseChildMonitor | None:
         from metrics_book_runner.warehouses.bigquery_pipeline import (
@@ -1084,7 +1153,7 @@ class BigQueryWarehouse(PruningWarehouse):
             if not connection.execute(
                 "select 1 from run where id = %s", (run_id,)
             ).fetchone():
-                logging.getLogger(__name__).warning(
+                logger.warning(
                     "run_dataset_kept: the app database does not know the run of %s, "
                     "which may hold rows that no other has. Delete it by hand when "
                     "they are not needed",

@@ -9,6 +9,7 @@ the marts, and a sync has no cloud credential.
 """
 
 import json
+import logging
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -63,6 +64,8 @@ from metrics_book_runner.warehouses.cloud_source import Partition
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse, MartsOrigin
 from metrics_book_runner.warehouses.duckdb import warehouse as duckdb_warehouse
 from metrics_book_runner.warehouses.lake import mart_unserved
+from metrics_book_runner.warehouses.model_preview import ROWS as PREVIEW_ROWS
+from metrics_book_runner.warehouses.model_profile import ROW_LIMIT
 from metrics_book_runner.warehouses.raw_copies import PREPARE_STEP
 from metrics_book_runner.warehouses.run_schemas import (
     replay_publications,
@@ -88,6 +91,7 @@ if TYPE_CHECKING:
 # Where dbt-duckdb builds what has no schema of its own: the profile names none.
 DUCKDB_TARGET_SCHEMA = "main"
 NO_RUN = str(UUID(int=0))
+logger = logging.getLogger(__name__)
 # The newest build of a commit that kept its manifest, whatever became of the run.
 SAME_COMMIT = """
 select s.run_id::text from run_step s join run r on r.id = s.run_id
@@ -873,13 +877,35 @@ class CloudBuildWarehouse:
         relations: Mapping[str, "ModelPreviewRelation"],
         milliseconds: dict[str, int] | None = None,
     ) -> dict[str, "PreviewRows"]:
-        return self.build.read_model_previews(relations, milliseconds)
+        """A mart's sample comes from the copy that is served, and any other relation's
+        from BigQuery, read there without a billed scan."""
+        took = {} if milliseconds is None else milliseconds
+        marts = {key: each for key, each in relations.items() if each.mart}
+        others = {key: each for key, each in relations.items() if not each.mart}
+        found = self.serve.read_model_previews(marts, took) if marts else {}
+        if others:
+            try:
+                with self._asking_the_cloud():
+                    samples = self.build.samples(others, PREVIEW_ROWS, took)
+            except WarehouseError as error:
+                # The marts keep theirs. The message could quote a value.
+                logger.warning(
+                    "BigQuery gave no samples: %s",
+                    type(error.__cause__ or error).__name__,
+                )
+                samples = {}
+            found.update(self.serve.preview_samples(samples))
+        return found
 
     def defined_functions(self) -> frozenset[str] | None:
         return self.build.defined_functions()
 
     def profile_model(self, relation: "ModelPreviewRelation") -> "ModelProfile | None":
-        return self.build.profile_model(relation)
+        if relation.mart:
+            return self.serve.profile_model(relation)
+        with self._asking_the_cloud():
+            sample = self.build.sample(relation, ROW_LIMIT)
+        return None if sample is None else self.serve.profile_sample(relation, sample)
 
     def benchmark_environment(
         self, run_id: str
