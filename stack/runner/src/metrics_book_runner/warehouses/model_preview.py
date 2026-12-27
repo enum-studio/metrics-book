@@ -18,7 +18,7 @@ DEMO_PROFILE_COLUMNS = 128
 CELL = 256
 PreviewRows = list[list[str | None]]
 # The most text one sample of a cloud relation holds. It fits in a message to the
-# DuckDB child (native.MAX_BYTES) and in a request to BigQuery (10 MB).
+# DuckDB child (native.MAX_BYTES).
 SAMPLE_BYTES = 3 * 1024 * 1024
 DUCKDB_TYPE = re.compile(r"[A-Z][A-Z ]*(?:\(\d{1,2}, \d{1,2}\))?")
 

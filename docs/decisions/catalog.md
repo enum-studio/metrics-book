@@ -1111,7 +1111,9 @@ looks at 10,000 rows, so almost all of that is waste.
   Until then a staging model that needs a preview is stored as a table.
 - **A `STRUCT` is never shown.** BigQuery lists its fields as columns of their own, and
   one of them can be hidden or tagged where the column around it is not. Nor is a column
-  that BigQuery itself guards with a policy tag or a data policy.
+  that BigQuery itself guards with a policy tag or a data policy, where the table is
+  read from BigQuery. The copy of a mart has no such guard: there the project's own
+  tags decide.
 - **DuckDB makes the preview and the profile from the rows,** in the child process that
   does so for a DuckDB project, with file access off. One set of queries decides what a
   profile says, whatever built the table.

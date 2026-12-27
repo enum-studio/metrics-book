@@ -62,6 +62,8 @@ the first rows of the approved columns of a stored table, and no query runs. It
 gives no sample with a `STRUCT` among them, whose fields can be private one by
 one, nor with a column that BigQuery itself guards with a policy tag or a data
 policy. It never runs a view's SQL, so a view gives no sample.
+The copy of a mart carries no guard of BigQuery's: there the project's own policy
+tags decide.
 DuckDB measures the rows in the native child, which gets no credential and opens
 no file. A failed read gives no sample, and its message is dropped, because it
 can quote a value.

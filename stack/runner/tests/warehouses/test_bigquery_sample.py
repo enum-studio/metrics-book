@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from bigquery_sample_support import SampledWarehouse, model
 from bigquery_support import CONFIG
-from google.api_core.exceptions import ServiceUnavailable
+from google.api_core.exceptions import NotFound, ServiceUnavailable
 from google.cloud.bigquery import SchemaField
 
 from metrics_book_runner.warehouses import bigquery_sample
@@ -96,7 +96,7 @@ def test_every_type_reaches_duckdb_as_it_is(duckdb_warehouse: DuckdbWarehouse) -
         ("TIMESTAMP", datetime(2026, 1, 2, 3, tzinfo=UTC), "2026-01-02 03:00:00+00"),
         ("NUMERIC", Decimal("2.50"), "2.500000000"),
         ("BIGNUMERIC", Decimal("2.5"), "2.5"),
-        ("JSON", {"a": [1]}, '{"a": [1]}'),
+        ("JSON", {"a": ["Ærø \ud800"]}, '{"a": ["Ærø ?"]}'),
         ("STRING", None, None),
     ]
     fields = [
@@ -104,12 +104,12 @@ def test_every_type_reaches_duckdb_as_it_is(duckdb_warehouse: DuckdbWarehouse) -
     ]
     fields.append(SchemaField("many", "STRING", mode="REPEATED"))
     rows, more = bigquery_sample.fitting(
-        [[*(value for _, value, _ in values), ["a", "b"]]], fields, 5
+        [[*(value for _, value, _ in values), ["æ", "b"]]], fields, 5
     )
     assert not more
     sample = Sample(tuple(map(bigquery_sample.duckdb_type, fields)), rows, more)
     assert duckdb_warehouse.preview_samples({"all": sample}) == {
-        "all": [[*(shown for _, _, shown in values), '["a", "b"]']]
+        "all": [[*(shown for _, _, shown in values), '["æ", "b"]']]
     }
 
 
@@ -166,9 +166,31 @@ def test_wide_rows_stop_the_sample_early(monkeypatch: pytest.MonkeyPatch) -> Non
     assert (len(kept), more, len(taken)) == (9, True, 10)
 
 
-def test_the_functions_of_every_dataset_are_named(cloud: SampledWarehouse) -> None:
+def test_a_preview_cuts_long_text_before_it_is_full(
+    cloud: SampledWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bigquery_sample, "SAMPLE_BYTES", 20_000)
+    long = [{"order_id": "1", "country": "x" * 9_000, "amount": "1"}] * 50
+    cloud.cloud.store("staging", "stg_orders", FIELDS, long)
+    sample = cloud.samples({"model": model("country")}, 50, {})["model"]
+    assert (len(sample.rows), sample.rows[0], sample.more) == (50, ["x" * 256], False)
+
+
+def test_the_functions_of_every_dataset_are_named(
+    cloud: SampledWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # A dataset another team made need not have a name the core would give.
     for dataset in ("staging", "Tools"):
         cloud.cloud.add_dataset(dataset, {}, [])
     cloud.cloud.routines = {"Tools": ("Clean_Name",)}
+    assert cloud.defined_functions() == frozenset({"clean_name"})
+    # One that is dropped while they are listed has none.
+    names = cloud.driver.function_names
+
+    def dropped(dataset: str) -> tuple[str, ...]:
+        if dataset == "staging":
+            raise NotFound("gone")  # type: ignore[no-untyped-call]
+        return names(dataset)
+
+    monkeypatch.setattr(cloud.driver, "function_names", dropped)
     assert cloud.defined_functions() == frozenset({"clean_name"})

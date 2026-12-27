@@ -662,9 +662,16 @@ class BigQueryWarehouse(PruningWarehouse):
     def defined_functions(self) -> frozenset[str] | None:
         """The functions of every dataset of the Google Cloud project."""
         driver = self._sample_driver()
+
+        def names_in(dataset: str) -> tuple[str, ...]:
+            # Another team can drop its dataset between the two requests.
+            with suppress(NotFound):
+                return driver.function_names(dataset)
+            return ()
+
         try:
             with ThreadPoolExecutor(bigquery_sample.AT_ONCE) as pool:
-                listed = pool.map(driver.function_names, driver.list_datasets())
+                listed = pool.map(names_in, driver.list_datasets())
                 return frozenset(name.lower() for names in listed for name in names)
         except (*self.provider_errors, OSError) as error:
             logger.warning(

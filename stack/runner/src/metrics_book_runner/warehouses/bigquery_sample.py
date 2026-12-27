@@ -17,11 +17,8 @@ from datetime import time as clock_time
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from google.api_core.exceptions import GoogleAPIError
-from google.auth.exceptions import GoogleAuthError
 from google.cloud import bigquery
 
-from metrics_book_runner.warehouses import WarehouseError
 from metrics_book_runner.warehouses.model_preview import (
     CELL,
     SAMPLE_BYTES,
@@ -37,17 +34,17 @@ REQUEST_SECONDS = 30
 # How long the samples of a project may take together, while the build lock is held.
 SAMPLES_SECONDS = 120
 AT_ONCE = 8
-FAILURES = (
-    GoogleAPIError,
-    GoogleAuthError,
-    WarehouseError,
-    OSError,
-    ValueError,
-)
+
+
+def as_json(value: object) -> str:
+    """JSON that keeps its letters. Half of a surrogate pair is no text, so it goes."""
+    found = json.dumps(value, default=text, ensure_ascii=False)
+    return found.encode("utf-8", "replace").decode()
 
 
 def text(value: object) -> str | None:
-    """A value as text that both BigQuery and DuckDB cast back to it."""
+    """A value as text that DuckDB casts back to it, or shows as it is where the
+    column is text there."""
     if value is None or isinstance(value, str):
         return value
     if isinstance(value, bool):
@@ -59,27 +56,33 @@ def text(value: object) -> str | None:
     if isinstance(value, bytes):
         return base64.b64encode(value).decode()
     if isinstance(value, (dict, list)):
-        return json.dumps(value, default=text)
+        return as_json(value)
     return str(value)
 
 
 def as_text(value: object, field: bigquery.SchemaField) -> str | None:
     """The client parses JSON, so a JSON value is written again, a string included."""
     if value is not None and field.field_type == "JSON" and field.mode != "REPEATED":
-        return json.dumps(value)
+        return as_json(value)
     return text(value)
 
 
 def fitting(
-    rows: Iterable[Sequence[object]], fields: Sequence[bigquery.SchemaField], most: int
+    rows: Iterable[Sequence[object]],
+    fields: Sequence[bigquery.SchemaField],
+    most: int,
+    longest: int | None = None,
 ) -> tuple[list[list[str | None]], bool]:
     """The first `most` rows as text, as many as SAMPLE_BYTES holds, and whether
-    there are more. It stops reading where it is full."""
+    there are more. It stops reading where it is full. `longest` cuts what is text in
+    DuckDB too, for a preview, which shows no more of it."""
     result: list[list[str | None]] = []
     size = 0
+    cut = [longest if duckdb_type(field) == "VARCHAR" else None for field in fields]
     for row in rows:
         record = [
-            as_text(value, field) for value, field in zip(row, fields, strict=True)
+            None if (cell := as_text(value, field)) is None else cell[:end]
+            for value, field, end in zip(row, fields, cut, strict=True)
         ]
         size += len(json.dumps(record)) + 2
         if len(result) == most or size > SAMPLE_BYTES:
@@ -110,7 +113,10 @@ def is_open(field: bigquery.SchemaField) -> bool:
 
 
 def read_sample(
-    driver: "BigQueryDriver", relation: ModelPreviewRelation, rows: int
+    driver: "BigQueryDriver",
+    relation: ModelPreviewRelation,
+    rows: int,
+    longest: int | None = None,
 ) -> Sample | None:
     """The first rows of the approved columns of a stored table. None where it has no
     sample: an error's message can quote a value, so none is passed on."""
@@ -125,25 +131,14 @@ def read_sample(
         if not all(map(is_open, fields)):
             return None
         values = driver.first_rows(found, relation.columns, rows + 1)
-        records, more = fitting(values, fields, rows)
+        records, more = fitting(values, fields, rows, longest)
         if more and not records:
             # One row is larger than a sample may be. The table is not empty.
             return None
         return Sample(tuple(map(duckdb_type, fields)), records, more)
-    except FAILURES:
+    except Exception:
+        # One odd table must not cost the others theirs, nor the catalog its update.
         return None
-
-
-def shown(sample: Sample) -> Sample:
-    """The sample with no more text of a cell than a preview shows."""
-    rows = [
-        [
-            cell[:CELL] if cell is not None and kind == "VARCHAR" else cell
-            for cell, kind in zip(row, sample.types, strict=True)
-        ]
-        for row in sample.rows
-    ]
-    return Sample(sample.types, rows, sample.more)
 
 
 def read_samples(
@@ -160,9 +155,9 @@ def read_samples(
         started = time.monotonic()
         if started >= ends:
             return key, None
-        sample = read_sample(driver, relation, rows)
+        sample = read_sample(driver, relation, rows, CELL)
         milliseconds[key] = round((time.monotonic() - started) * 1000)
-        return key, None if sample is None else shown(sample)
+        return key, sample
 
     with ThreadPoolExecutor(AT_ONCE) as threads:
         return {

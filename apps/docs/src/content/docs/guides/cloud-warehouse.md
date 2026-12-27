@@ -176,7 +176,7 @@ BigQuery bills nothing for [row previews](/docs/guides/catalog/) and column prof
 
 BigQuery would have to run a view to show its rows. To have a preview and a profile of a staging model, store it as a table with `materialized: table`. BigQuery then bills its build and its storage.
 
-A sample is the first rows BigQuery returns, not a random choice, and a profile says when it is of a sample. A model has no preview when one of its approved columns is a `STRUCT`, or is guarded in BigQuery itself by a policy tag or a data policy.
+A sample is the first rows BigQuery returns, not a random choice, and a profile says when it is of a sample. A table read from BigQuery has no preview when one of its approved columns is a `STRUCT`, or is guarded in BigQuery itself by a policy tag or a data policy. In a finished table only [Metrics Book's own tags](/docs/features/masking/) decide, since the copy in DuckDB has no BigQuery guard.
 
 That the read is free follows from Google's price page of 27 December 2026. We have not yet seen it on a bill.
 
