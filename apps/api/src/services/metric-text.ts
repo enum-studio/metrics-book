@@ -25,9 +25,10 @@ export const VISIBLE_MODELS = `select id from catalog_node
   and not (kind = 'report' and id <> all($2::text[])) and kind in ('model', 'dbt_model', 'raw_table')`;
 
 // AQL strings and comments are whole tokens, so apostrophes in comments cannot
-// start a string. Prose has neither strings nor escapes. Keys stay lookup data.
+// start a string. Prose has no strings, and one escape: Markdown's `\_`, which
+// shows as an underscore. Keys stay lookup data.
 const TOKENS =
-  /\{\{|\}\}|\[\[[^\[\]\n]*\]\]|(?<![\w])(?:template:[\w@.-]+\/)?(?:\/?(?:metric|dataset|model|dimension|dbt_model|dbt_column|raw_table|raw_column):)?[a-z_]\w*(?:\.[a-z_]\w*)*/gi;
+  /\{\{|\}\}|\[\[[^\[\]\n]*\]\]|(?<![\w])(?:template:[\w@.-]+\/)?(?:\/?(?:metric|dataset|model|dimension|dbt_model|dbt_column|raw_table|raw_column):)?(?:[a-z_]|\\_)(?:\w|\\_)*(?:\.(?:[a-z_]|\\_)(?:\w|\\_)*)*/gi;
 const AQL_TOKENS =
   /'(?:\\[\s\S]|[^'\\])*'?|"(?:\\[\s\S]|[^"\\])*"?|\/\/[^\n]*|\{\{|\}\}|\[\[[^\[\]\n]*\]\]|(?<![\w])(?:template:[\w@.-]+\/)?(?:\/?(?:metric|dataset|model|dimension|dbt_model|dbt_column|raw_table|raw_column):)?[a-z_]\w*(?:\.[a-z_]\w*)*/gi;
 const AQL_WORDS = new Set([
@@ -372,7 +373,10 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
           if (reference.startsWith("'") || reference.startsWith('"'))
             return reference;
           if (reference.startsWith("//")) return redact(reference, id) ?? "";
-          const token = reference.toLowerCase();
+          const token =
+            mode === "prose"
+              ? reference.toLowerCase().replaceAll("\\_", "_")
+              : reference.toLowerCase();
           if (token.startsWith("[[")) {
             const key = token.slice(2, -2);
             return current.keys.has(key) || visibleReference(key)
@@ -431,9 +435,19 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
             (target.hidden.has(name) || current.hidden.has(name)) &&
             !target.models.has(name) &&
             !target.datasets.has(name);
-          return (current.hidden.has(token) || prefixed) &&
+          if (
+            (current.hidden.has(token) || prefixed) &&
             ownKeys.get(id) !== token
-            ? "another metric"
+          )
+            return "another metric";
+          // `_key_` and `__key__` are a key in italics or bold, not a longer name.
+          const bare =
+            mode === "prose" ? token.replace(/^_+|_+$/gu, "") : token;
+          return bare !== token &&
+            current.hidden.has(bare) &&
+            !current.keys.has(token) &&
+            ownKeys.get(id) !== bare
+            ? reference.replace(/[^_\\].*[^_\\]|[^_\\]/u, "another metric")
             : reference;
         },
       ) ?? null

@@ -61,6 +61,9 @@ export const requestQuery = (id: string) =>
     // What was shown before is never shown for what is so now.
     staleTime: 0,
     gcTime: 0,
+    // What a person reads does not move because they looked away and came back.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     refetchInterval: ({ state: { data } }) =>
       data !== undefined && underWay(data) ? UNDER_WAY_MS : false,
   });

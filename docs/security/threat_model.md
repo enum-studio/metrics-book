@@ -620,7 +620,8 @@ file and grants no read or write operation.
   filter values and reader included. They are the answers the api already
   decided, audited and masked for that account, as JSON (a page read's Maps
   as entry lists). Never kept: whom the tab views as, the admin screens'
-  people, access, service accounts, recipients, audit and team
+  people, access, service accounts, recipients, audit, what an assistant asks
+  the person for, what waits for them in an app and team
   curation (the person's own home is kept), a page read that
   has not finished, and a query read as `staleTime: "static"`, which would
   not be asked again. A reload puts them back only after a fresh
@@ -16727,7 +16728,9 @@ connector causes a call to an outside service, and reads what an app's page read
 - **The person approves something else than they saw.** The approval carries a digest of all the page
   showed. The press is held to those values as it is decided, in the transaction that marks the
   request, and throws where the row, a total, a unit, the action's definition, what it goes to or the
-  text is another one. Nothing is sent then, and the answer is the new page.
+  text is another one. Nothing is sent then, and the answer is the new page. The open page does not
+  read itself again because the person looked away. When other values do arrive, it says so and holds
+  Approve for half a second, and the second click of a double click approves nothing.
 - **The digest covers what the person was never told.** What an approval counts for is on the page in
   words: the record by its key, with what it holds, the metric, the period and what narrows it, a
   closed period that is filled, the old text under the new. Two actions with one label

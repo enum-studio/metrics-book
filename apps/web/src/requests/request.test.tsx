@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api/client";
@@ -82,6 +83,7 @@ const over = (
 let now: AssistantRequest | object;
 let answers: () => object;
 let posted: { path: string; body?: unknown }[];
+let page: QueryClient | undefined;
 beforeEach(() => {
   now = REQUEST;
   posted = [];
@@ -107,6 +109,7 @@ afterEach(() => {
 const open = async (request: AssistantRequest | object = REQUEST) => {
   now = request;
   await openAt(`/requests/${ID}`, (client) => {
+    page = client;
     client.setQueryDefaults(["requests"], { enabled: true, retry: false });
   });
   await vi.waitFor(() => {
@@ -216,6 +219,71 @@ it("shows the new state where something changed, and approves only that one", as
   answered(over("declined"));
   await press("Approve");
   expect(posted.at(-1)?.body).toEqual({ digest: "b".repeat(64) });
+});
+
+/** The request with another total, as a source may give it at any moment. */
+const other = (digest: string, value: string): AssistantRequest => ({
+  ...REQUEST,
+  shown: {
+    ...SHOWN,
+    digest: digest.repeat(64),
+    thing: SHOWN.thing && {
+      ...SHOWN.thing,
+      columns: SHOWN.thing.columns.map((column) =>
+        column.name === "orders.total" ? { ...column, value } : column,
+      ),
+    },
+  },
+});
+const reread = (request: AssistantRequest) =>
+  act(async () => {
+    now = request;
+    await page?.invalidateQueries({ queryKey: ["requests", ID] });
+  });
+
+it("holds Approve when other values come under it, and says that they changed", async () => {
+  await open();
+  await reread(other("c", "194000"));
+  expect(main()).toContain("DKK 194,000");
+  expect(button("Approve")?.disabled).toBe(true);
+  expect(button("Decline")?.disabled).toBe(false);
+  expect(document.querySelector("[data-request-changed]")?.textContent).toBe(
+    "This changed while you had it open. Check it before you answer.",
+  );
+  await act(async () => {
+    button("Approve")?.click();
+    await Promise.resolve();
+  });
+  expect(posted).toEqual([]);
+  await vi.waitFor(() => {
+    expect(button("Approve")?.disabled).toBe(false);
+  });
+  answered(over("approved"));
+  await press("Approve");
+  expect(posted.at(-1)?.body).toEqual({ digest: "c".repeat(64) });
+});
+
+it("does not swap the values when the person looks away and comes back", async () => {
+  await open();
+  now = other("c", "194000");
+  await act(async () => {
+    window.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new Event("online"));
+    await Promise.resolve();
+  });
+  expect(main()).toContain("DKK 18,000");
+});
+
+it("approves nothing with the second click of a double click", async () => {
+  await open();
+  await act(async () => {
+    button("Approve")?.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, detail: 2 }),
+    );
+    await Promise.resolve();
+  });
+  expect(posted).toEqual([]);
 });
 
 const rowsOf = (part: Element | null | undefined) =>

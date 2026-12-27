@@ -253,6 +253,15 @@ def _value(kind: str, value: object) -> object:
     raise ValueError(kind)
 
 
+def kept_name(name: str) -> str:
+    """What is kept of a column nobody declared, to count it once: a name that may
+    be shown as it is, any other as a digest, since an app may send names of
+    megabytes."""
+    if SHOWN_NAME.fullmatch(name):
+        return name
+    return "#" + hashlib.sha256(name.encode(errors="surrogatepass")).hexdigest()
+
+
 def checked_row(
     feed: Feed, row: object, extra: set[str]
 ) -> tuple[str, dict[str, object] | None]:
@@ -262,7 +271,7 @@ def checked_row(
     deleted = row.get(DELETED, False)
     if not isinstance(deleted, bool):
         raise FeedError("feeds.row_invalid", f"{DELETED} must be true or false")
-    extra.update(row.keys() - feed.columns.keys() - {DELETED})
+    extra.update(map(kept_name, row.keys() - feed.columns.keys() - {DELETED}))
     values: dict[str, object] = {}
     for column, kind in feed.columns.items():
         if deleted and column != feed.key:

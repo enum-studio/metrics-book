@@ -126,6 +126,25 @@ it.each(["prose", "aql"] as const)(
   },
 );
 
+it("reads a hidden key in italics, in bold or escaped as the key it shows", async () => {
+  const redact = await metricText(fixture.db, [[fixture.sales], []]);
+  const hidden = `${fixture.prefix}_margin`;
+  const own = `${fixture.prefix}_net_sales`;
+  const escaped = (key: string) => key.replaceAll("_", "\\_");
+  for (const [input, expected] of [
+    [`_${hidden}_`, "_another metric_"],
+    [`__${hidden}__: SECRET`, "__another metric__: SECRET"],
+    [`(_${hidden}_)`, "(_another metric_)"],
+    [escaped(hidden), "another metric"],
+    [`_${escaped(hidden)}_`, "_another metric_"],
+    [`\\_${escaped(hidden)}\\_`, "\\_another metric\\_"],
+    [`_finance.${hidden}_`, "another metric"],
+    [`_${own}_ ${escaped(own)}`, `_${own}_ ${escaped(own)}`],
+    ["_not a key_ __bold__ a\\_b", "_not a key_ __bold__ a\\_b"],
+  ] as const)
+    expect.soft(redact(input, fixture.id.netSales), input).toBe(expected);
+});
+
 it("reads each reference in short text as the name its reader may see", async () => {
   await seedMetricLinks(fixture);
   const key = (id: string) => id.slice(id.lastIndexOf(".") + 1);

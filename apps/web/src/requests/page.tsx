@@ -2,7 +2,7 @@ import { isDecimal } from "@metrics-book/charts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { ArrowRight, Check, Minus } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { ApiError } from "../api/client";
 import { exact, Said, shown } from "../pages/blocks/records/leaving-row";
 import { ALSO_SENT, inWords } from "../pages/blocks/records/leaving-words";
@@ -434,6 +434,9 @@ const DELETES = {
   hide: "This hides the record.",
 } as const;
 
+/** As long as an action's own dialogs hold their button for what is new. */
+const READY_AFTER_MS = 500;
+
 function Waits({
   request,
   asker,
@@ -443,22 +446,38 @@ function Waits({
 }: {
   request: AssistantRequest;
   asker: string;
-  /** The last answer did nothing, since this is what it is now. */
-  moved: boolean;
+  /** The digest it had after an answer that did nothing, since it had changed. */
+  moved: string | undefined;
   pending: boolean;
   onAnswer: (answer: { approve: string } | "decline") => void;
 }) {
   const { shown: now, blocked, open, key } = request;
   const thing = now?.thing ?? null;
+  const digest = now?.digest;
+  const [opened] = useState(digest);
+  const [read, setRead] = useState(digest);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setRead(digest);
+    }, READY_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [digest]);
+  // New values never come under a press that was meant for the ones before.
+  const unread = read !== digest;
+  const swapped = digest !== (moved ?? opened);
   const callout =
     blocked !== undefined
       ? `This cannot be approved now. ${blocked.message}`
       : now === undefined
         ? undefined
-        : (changedWords(now, asker) ??
-          (moved
-            ? "Something changed before your answer. Check it and answer again."
-            : undefined));
+        : swapped
+          ? `This changed while you had it open. ${changedWords(now, asker) ?? "Check it before you answer."}`
+          : (changedWords(now, asker) ??
+            (moved !== undefined
+              ? "Something changed before your answer. Check it and answer again."
+              : undefined));
   const leaving = thing?.columns.filter(({ leaves }) => leaves) ?? [];
   const about = thing?.columns.filter(({ leaves }) => !leaves) ?? [];
   const named = nameRows(thing, key);
@@ -470,8 +489,10 @@ function Waits({
             <button
               type="button"
               className={`mb-button ${now.deletes === "delete" ? "destructive" : "primary"} max-sm:flex-1`}
-              disabled={pending}
-              onClick={() => {
+              disabled={pending || unread}
+              // The second click of a double click approves nothing.
+              onClick={(event) => {
+                if (event.detail > 1) return;
                 onAnswer({ approve: now.digest });
               }}
             >
@@ -752,7 +773,11 @@ function OneRequest({ id }: { id: string }) {
         <Waits
           request={request}
           asker={asker}
-          moved={answer.data?.answered === false}
+          moved={
+            answer.data?.answered === false
+              ? answer.data.request.shown?.digest
+              : undefined
+          }
           pending={answer.isPending}
           onAnswer={(given) => {
             setBefore(request.shown);
