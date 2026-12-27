@@ -4,6 +4,8 @@ import { words } from "../formula/formula";
 import type { Metric } from "./queries";
 import { MetricLink } from "./sheet-link";
 
+import "./sections.css";
+
 /** What the metric's section writers can fill; the same list for the page and the sheet. */
 export type SectionMetric = Pick<
   Metric,
@@ -190,7 +192,7 @@ const capital = (text: string) =>
   text.replace(/^\p{Ll}/u, (letter) => letter.toUpperCase());
 
 type Named = { dataset: string; metric: string; label: string | null };
-type NameOf = (metric: Named) => string;
+export type NameOf = (metric: Named) => string;
 const fullName: NameOf = (metric) => metric.label ?? sentence(metric.metric);
 
 /** Points as rows apart by a line, as every list on the page reads. */
@@ -220,7 +222,7 @@ export function WhenItMoves({
 }: {
   metric: SectionMetric;
   markdown: (text: string) => ReactNode;
-  nameOf?: NameOf;
+  nameOf?: NameOf | undefined;
 }) {
   const first = checkFirst(metric);
   const moves = sortedMoves(metric);
@@ -269,7 +271,7 @@ export function UseInstead({
 }: {
   metric: SectionMetric;
   markdown: (text: string) => ReactNode;
-  nameOf?: NameOf;
+  nameOf?: NameOf | undefined;
   /** What the other metric reads now, where the page has read it. */
   numberOf?: (index: number) => ReactNode;
 }) {
@@ -307,15 +309,16 @@ function sheetBody(
   name: SectionName,
   metric: SectionMetric,
   markdown: (text: string) => ReactNode,
+  nameOf?: NameOf,
 ): ReactNode {
   if (name === "Use instead")
     return (metric.use_instead ?? []).length === 0 ? undefined : (
-      <UseInstead metric={metric} markdown={markdown} />
+      <UseInstead metric={metric} markdown={markdown} nameOf={nameOf} />
     );
   if (name === "When it moves")
     return checkFirst(metric) === undefined &&
       (metric.moves_with ?? []).length === 0 ? undefined : (
-      <WhenItMoves metric={metric} markdown={markdown} />
+      <WhenItMoves metric={metric} markdown={markdown} nameOf={nameOf} />
     );
   const text = sectionText(metric, name);
   if (text === undefined) return undefined;
@@ -337,9 +340,11 @@ export const SECTION_TITLES: Partial<Record<SectionName, string>> = {
 export function SheetSections({
   metric,
   markdown,
+  nameOf,
 }: {
   metric: SectionMetric;
   markdown: (text: string) => ReactNode;
+  nameOf?: NameOf | undefined;
 }) {
   return (
     <>
@@ -355,7 +360,7 @@ export function SheetSections({
           "Also called",
         ] as const
       ).map((name) => {
-        const body = sheetBody(name, metric, markdown);
+        const body = sheetBody(name, metric, markdown, nameOf);
         const title = SECTION_TITLES[name] ?? name;
         return body === undefined ? null : (
           <section

@@ -10,7 +10,7 @@ import { words } from "../formula/formula";
 import { BudgetTab } from "./budget/tab-link";
 import { isTemplateLibraryId, qualifiedMetricName } from "./identity";
 import { MetricOwnership } from "./ownership";
-import type { Metric } from "./queries";
+import { metricName, type Metric } from "./queries";
 
 export function MetricHeader({
   metric,
@@ -37,8 +37,7 @@ export function MetricHeader({
   const params = { dataset, metric: metric.name };
   const label = metric.label ?? sentence(words(metric.name));
   // What people say aloud; the full name, which says exactly what it is, below.
-  const shortName = metric.documentation?.["Short name"]?.trim();
-  const title = shortName ? shortName : label;
+  const title = metricName(metric);
   const ref = {
     kind: "metric",
     target: `${dataset}.${metric.name}`,

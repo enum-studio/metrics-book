@@ -87,3 +87,31 @@ export function linked(
 ) {
   return entry?.link && { ...entry.link, opens: entry.target };
 }
+
+/** What people call a metric: its short name, else its label. */
+export const metricName = (
+  metric: Pick<Metric, "name" | "label" | "documentation">,
+) =>
+  shownName(
+    {
+      label: metric.label,
+      ...(metric.documentation?.["Short name"]?.trim() && {
+        short_name: metric.documentation["Short name"].trim(),
+      }),
+    },
+    metric.name,
+  );
+
+/** `operands` in short names, for a formula drawn where people read. */
+export const shortly =
+  (resolve: ReturnType<typeof operands>) =>
+  (key: string): Operand | undefined => {
+    const operand = resolve(key);
+    return operand && { ...operand, label: operand.short };
+  };
+
+/** How to name another metric by what `operands` knows of it. */
+export const nameFrom =
+  (resolve: ReturnType<typeof operands>) =>
+  (other: { metric: string; label: string | null }) =>
+    resolve(other.metric)?.short ?? shownName(other, other.metric);

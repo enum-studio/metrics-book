@@ -12,7 +12,9 @@ import { MetricLink } from "../../../catalog/metric/sheet-link";
 import {
   metricQuery,
   linked,
+  nameFrom,
   operands,
+  shortly,
   type Metric,
 } from "../../../catalog/metric/queries";
 import {
@@ -72,7 +74,7 @@ export function MetricCardContent({
     <ReportMarkdown
       text={text}
       lookup={(key) => linked(resolve(key))}
-      label={(key) => resolve(key)?.label}
+      label={(key) => resolve(key)?.short}
       names
     />
   );
@@ -136,7 +138,7 @@ export function MetricCardContent({
             (expression === null ? (
               markdown(formula)
             ) : (
-              <Formula aql={expression} resolve={resolve} />
+              <Formula aql={expression} resolve={shortly(resolve)} />
             ))}
           {filled(docs["Left out"]) && (
             <p data-card-left-out className="mt-3 text-ink-secondary">
@@ -178,6 +180,7 @@ export function MetricCardContent({
           <UseInstead
             metric={{ ...metric, definition: null }}
             markdown={markdown}
+            nameOf={nameFrom(resolve)}
           />
         </section>
       )}
@@ -196,7 +199,7 @@ export function MetricCardContent({
                   title={move.metric}
                   className="link"
                 >
-                  {capitalise(move.label ?? sentence(move.metric))}
+                  {capitalise(nameFrom(resolve)(move))}
                 </MetricLink>
                 <div>
                   <span className="text-meta text-ink-secondary">

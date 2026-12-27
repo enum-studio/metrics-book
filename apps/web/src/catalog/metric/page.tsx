@@ -58,7 +58,15 @@ import {
 import { LineageBoundary } from "./lineage-boundary";
 import { useOtherNumbers, useOwnNumber } from "./numbers";
 import { OwnerFact, useHasBusinessOwner, useUnlisted } from "./owner-fact";
-import { linked, metricQuery, operands, type Metric } from "./queries";
+import {
+  linked,
+  metricName,
+  metricQuery,
+  nameFrom,
+  operands,
+  shortly,
+  type Metric,
+} from "./queries";
 import {
   checkFirst,
   Completeness,
@@ -678,7 +686,10 @@ function HowItAddsUp({
           ) : (
             metric.tree_edges !== undefined &&
             metric.tree_edges.length > 0 && (
-              <TreeFormula metric={metric} edges={metric.tree_edges} />
+              <TreeFormula
+                metric={{ name: metric.name, label: name }}
+                edges={metric.tree_edges}
+              />
             )
           )}
           {/* An equation already says a formula that is arithmetic alone. */}
@@ -687,7 +698,7 @@ function HowItAddsUp({
               {expression === null ? (
                 markdown(metric.formula)
               ) : (
-                <Formula aql={expression} resolve={resolve} />
+                <Formula aql={expression} resolve={shortly(resolve)} />
               )}
             </div>
           )}
@@ -722,14 +733,7 @@ function MetricContent({
       label={label}
     />
   );
-  const nameOf = (other: {
-    dataset: string;
-    metric: string;
-    label: string | null;
-  }) =>
-    resolve(other.metric)?.short ??
-    other.label ??
-    sentence(words(other.metric));
+  const nameOf = nameFrom(resolve);
   const qualified = qualifiedMetricName(dataset, metric.name);
   const unlisted = useUnlisted(qualified);
   const direction = tagOf(metric, "direction");
@@ -738,10 +742,7 @@ function MetricContent({
   const rollup = tagOf(metric, "rollup");
   const owner = tagOf(metric, "owner");
   const format = formatName(metric.format);
-  const name =
-    sectionText(metric, "Short name") ??
-    metric.label ??
-    sentence(words(metric.name));
+  const name = metricName(metric);
   const alsoCalled = sectionText(metric, "Also called");
   const readBy = sectionText(metric, "Read it by");
   const question = sectionText(metric, "Question");

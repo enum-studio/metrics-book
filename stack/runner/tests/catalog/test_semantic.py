@@ -436,7 +436,7 @@ def test_metric_links_build_edges_and_embed_labels(tmp_path: Path) -> None:
     assert Edge(node.id, "metric:sales.orders", "column", "built_from") in graph.edges
     assert Edge(node.id, "metric:sales.orders", "column", "mentions") in graph.edges
     text = search_text(graph, node)
-    assert "Use Orders" in text and "[[orders]]" not in text
+    assert "Orders: how many" in text and "[[orders]]" not in text
 
 
 def test_documentation_links_do_not_propagate_datasets() -> None:
