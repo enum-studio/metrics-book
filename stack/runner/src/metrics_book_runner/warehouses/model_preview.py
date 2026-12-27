@@ -17,6 +17,26 @@ COLUMNS = 12
 DEMO_PROFILE_COLUMNS = 128
 CELL = 256
 PreviewRows = list[list[str | None]]
+# The most text one sample of a cloud relation holds. It fits in a message to the
+# DuckDB child (native.MAX_BYTES) and in a request to BigQuery (10 MB).
+SAMPLE_BYTES = 3 * 1024 * 1024
+DUCKDB_TYPE = re.compile(r"[A-Z][A-Z ]*(?:\(\d{1,2}, \d{1,2}\))?")
+
+
+@dataclass(frozen=True)
+class Sample:
+    """The first rows of a relation that DuckDB does not hold, as text with the DuckDB
+    type of each column. `more` is whether the relation has other rows."""
+
+    types: tuple[str, ...]
+    rows: PreviewRows
+    more: bool
+
+    def __post_init__(self) -> None:
+        if any(DUCKDB_TYPE.fullmatch(kind) is None for kind in self.types) or any(
+            len(row) != len(self.types) for row in self.rows
+        ):
+            raise WarehouseError("model_preview_sample")
 
 
 @dataclass(frozen=True)

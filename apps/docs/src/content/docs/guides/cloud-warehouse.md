@@ -156,6 +156,19 @@ The [feeds of an app](/docs/guides/apps-with-a-backend/) load each hour, apart f
 
 Feeds load on BigQuery as they do on DuckDB. On 26 December 2026 a feed of 300 rows was loaded five times into both, with new, changed and deleted rows, and each time both tables held what the app held.
 
+### What previews and profiles cost
+
+[Row previews](/docs/guides/catalog/) and column profiles are made from a sample of at most 10,000 rows, so they cost nothing or close to it:
+
+| What is previewed | Where the rows come from | What BigQuery bills |
+|---|---|---|
+| A finished table | The copy in DuckDB | Nothing |
+| Another stored table, a raw one too | Google's free read of a table's first rows | Nothing |
+| A view of one stored table, as most staging models are | The view runs over the first rows of that table | At most 10 MiB, about $0.00006 |
+| A view that joins tables, or that groups or sums a large one | The whole view | No preview, unless you set `max_bytes_billed_per_preview` |
+
+A sample is the first rows BigQuery returns, not a random choice, and a profile says when it is of a sample. A view that keeps few of its table's rows can show few or none. These costs follow from Google's price page of 27 December 2026. We have not yet seen them on a bill.
+
 Three limits keep the bill where you want it:
 
 | Limit | Where | What it stops |

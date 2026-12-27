@@ -710,6 +710,11 @@ remains null. The preview is unavailable until the catalog publishes a fresh
 capture from the current warehouse generation. A model with unresolved data
 sources or row permissions may offer documentation and lineage only.
 
+Where the project builds in BigQuery, a stored table is sampled without a query. A
+view is sampled when it reads one stored table and neither groups nor sums more
+rows than the sample holds. For any other view, set
+`max_bytes_billed_per_preview` under `warehouse.settings`.
+
 ### Column profiles in the catalog
 
 Open **Data** to see the latest successful profile and when it was measured.

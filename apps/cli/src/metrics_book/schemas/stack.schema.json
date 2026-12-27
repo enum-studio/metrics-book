@@ -215,6 +215,12 @@
                     "default": 53687091200,
                     "description": "The most bytes of marts one run copies from BigQuery into DuckDB, from 1 GiB to 10 TiB. A run over it is refused before a row is read. Defaults to 50 GiB."
                   },
+                  "max_bytes_billed_per_preview": {
+                    "type": "integer",
+                    "minimum": 10485760,
+                    "maximum": 1099511627776,
+                    "description": "The most bytes BigQuery may bill for one row preview or column profile of a view that it has to read whole, from 10 MiB to 1 TiB. Without it such a view has neither. A stored table and a view of one stored table need no setting."
+                  },
                   "job_timeout_seconds": {
                     "type": "integer",
                     "minimum": 1,

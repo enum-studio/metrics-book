@@ -15,6 +15,7 @@ import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager, suppress
+from copy import copy
 from dataclasses import dataclass
 from datetime import datetime
 from threading import Event, Lock
@@ -59,6 +60,7 @@ from metrics_book_runner.warehouses import (
     WarehouseChildMonitor,
     WarehouseError,
     WarehouseRefusal,
+    bigquery_sample,
     cloud_sql,
     diagnostics,
     environment,
@@ -72,6 +74,7 @@ from metrics_book_runner.warehouses.cloud_source import (
     SourceColumn,
     SourceTable,
 )
+from metrics_book_runner.warehouses.model_preview import ModelPreviewRelation, Sample
 from metrics_book_runner.warehouses.pruning import (
     Catalog,
     PruneBlockerError,
@@ -120,6 +123,7 @@ SETTINGS = frozenset(
         "max_bytes_billed_per_query",
         "max_chain_runs_per_day",
         "max_copy_bytes_per_run",
+        "max_bytes_billed_per_preview",
         "job_timeout_seconds",
         "threads",
     }
@@ -156,6 +160,10 @@ class BigQueryDriver(Protocol):
     def table_names(self, dataset: str) -> frozenset[str]: ...
     def view_kinds(self, dataset: str) -> dict[str, str]: ...
     def table(self, dataset: str, name: str) -> bigquery.Table | None: ...
+    def relation(self, dataset: str, name: str) -> bigquery.Table | None: ...
+    def first_rows(
+        self, table: bigquery.Table, columns: Sequence[str], most: int
+    ) -> Iterator[tuple[Any, ...]]: ...
     def copy_table(
         self,
         name: str,
@@ -312,15 +320,33 @@ class GoogleBigQueryDriver:
 
     def table(self, dataset: str, name: str) -> bigquery.Table | None:
         """The table's metadata; None when there is none, or it is not a table."""
+        found = self.relation(dataset, name)
+        return found if found is not None and found.table_type == "TABLE" else None
+
+    def relation(self, dataset: str, name: str) -> bigquery.Table | None:
+        """The metadata of a table or a view; None when there is none."""
         try:
-            found = self.client.get_table(
+            return self.client.get_table(
                 self._reference(dataset, name),
                 timeout=self.job_timeout_seconds,
                 retry=self.retry,
             )
         except NotFound:
             return None
-        return found if found.table_type == "TABLE" else None
+
+    def first_rows(
+        self, table: bigquery.Table, columns: Sequence[str], most: int
+    ) -> Iterator[tuple[Any, ...]]:
+        """The stored table's first rows, page by page as they are taken, through
+        tabledata.list: it runs no query, so BigQuery bills nothing."""
+        for row in self.client.list_rows(
+            table,
+            selected_fields=[field for field in table.schema if field.name in columns],
+            max_results=most,
+            timeout=self.job_timeout_seconds,
+            retry=self.retry,
+        ):
+            yield tuple(row[name] for name in columns)
 
     def copy_table(
         self,
@@ -581,6 +607,13 @@ class BigQueryWarehouse(PruningWarehouse):
             config.settings.get("max_copy_bytes_per_run", DEFAULT_COPY_BYTES),
             "max_copy_bytes_per_run",
         )
+        preview = config.settings.get("max_bytes_billed_per_preview")
+        # None: a view that BigQuery would have to read whole gives no sample.
+        self.max_preview_bytes = (
+            None
+            if preview is None
+            else byte_cap(preview, "max_bytes_billed_per_preview")
+        )
         self.threads = threads(config)
 
     def _driver(self) -> BigQueryDriver:
@@ -611,6 +644,51 @@ class BigQueryWarehouse(PruningWarehouse):
     def reserve_copy(self, amount: int) -> None:
         """Takes the bytes from the project's daily limit, before they are read."""
         reserve(self.confirm_prune_locks(), self.type, amount)
+
+    def _sample_driver(self) -> BigQueryDriver:
+        """A driver whose requests end sooner than a model's build may."""
+        quick = copy(self)
+        quick.job_timeout_seconds = min(
+            bigquery_sample.REQUEST_SECONDS, self.job_timeout_seconds
+        )
+        return quick._driver()
+
+    def sample(self, relation: ModelPreviewRelation, rows: int) -> Sample | None:
+        return bigquery_sample.read_sample(
+            self._sample_driver(),
+            self.project,
+            relation,
+            rows,
+            source_rows=rows,
+            allowed_bytes=self.max_preview_bytes,
+        )
+
+    def samples(
+        self,
+        relations: Mapping[str, ModelPreviewRelation],
+        rows: int,
+        milliseconds: dict[str, int],
+    ) -> dict[str, Sample]:
+        return bigquery_sample.read_samples(
+            self._sample_driver(),
+            self.project,
+            relations,
+            rows,
+            allowed_bytes=self.max_preview_bytes,
+            milliseconds=milliseconds,
+        )
+
+    def defined_functions(self) -> frozenset[str] | None:
+        """The functions of every dataset of the Google Cloud project."""
+        driver = self._sample_driver()
+        try:
+            with ThreadPoolExecutor(bigquery_sample.AT_ONCE) as pool:
+                listed = pool.map(
+                    driver.list_routines, driver.list_datasets(include_all=True)
+                )
+                return frozenset(name.lower() for names in listed for name in names)
+        except (*self.provider_errors, WarehouseError, OSError):
+            return None
 
     def monitor_child(self, kind: str) -> WarehouseChildMonitor | None:
         from metrics_book_runner.warehouses.bigquery_pipeline import (

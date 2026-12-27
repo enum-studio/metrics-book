@@ -1091,6 +1091,40 @@ failed and the catalog went on without samples.
 This stops being right when a sample no longer runs its model's view, such as
 when the build stores it.
 
+### A BigQuery sample bills no scan
+
+Decided 27 December 2026. BigQuery bills every byte of the columns a query names,
+and `limit 50` does not lower that on a table without clustering. The queries that
+DuckDB runs for a preview and a profile would bill about $0.007 each for 12 columns
+of 10 million rows, so 200 such models a day come to about $82 a month. A profile
+looks at 10,000 rows, so almost all of that is waste.
+
+- **A mart is read from the copy DuckDB serves.** BigQuery is not asked.
+- **A stored table's first rows come from `tabledata.list`,** which is free and runs no
+  job. Raw tables are read the same way.
+- **A view of one stored table runs over that table's first rows.** They go along as one
+  query parameter, and the view's table is replaced by them, so the query reads no
+  table. Its `maximum_bytes_billed` is BigQuery's least amount, 10 MiB: were the
+  replacement wrong, BigQuery refuses the query. A temporary table was the other way; it
+  needs a dataset, an owner and a clean-up.
+- **A view that groups, sums or counts runs so only when the rows are the whole table.**
+  Over a part of it those numbers are wrong. `row_number` is allowed: the first row of
+  a key is still a row of the table, though perhaps not its newest.
+- **Any other view has no sample,** unless `max_bytes_billed_per_preview` allows an
+  amount. A free dry run says what the query reads, and that is the most it may bill.
+- **DuckDB makes the preview and the profile from the rows,** in the child process that
+  does so for a DuckDB project, with file access off. One set of queries decides what a
+  profile says, whatever built the table.
+- **What bounds it.** 3 MiB of text a sample, 10,000 rows for a profile, 1,000 rows of a
+  view's table for a preview, 30 seconds a request, and no new sample after 120 seconds.
+- **The day's allowance** is charged 10 MiB for each view, though BigQuery may bill less.
+
+A sample is not kept when a table is unchanged. It is free to read again, and an old one
+could hold a value that a new tag masks (see above).
+
+This stops being right when Google bills `tabledata.list`, or when BigQuery reads the
+first rows of a view without scanning its table.
+
 ### Policy tags decide preview, profile and test details per reader
 
 Decided 29 November 2026 (task 4A of the column policy tags spec, decision 5).

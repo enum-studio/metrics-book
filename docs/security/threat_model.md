@@ -56,6 +56,18 @@ The API checks the current publication and requires both describe and query
 for every consuming dataset, with row-scoped datasets excluded. Anonymous
 readers can see only approved synthetic ecommerce samples from the core.
 
+Where the project builds in BigQuery, `warehouses/bigquery_sample.py` reads the
+sample with the owner's credential, which the jobs lane already holds. It asks
+for the approved columns of a stored table. For a view of one stored table it
+reads the columns of that table that the view's SQL names, or all of them for a
+`select *`, tagged ones included. Those rows stay in the runner's memory and go
+back to the same Google Cloud project as a query parameter, where Google keeps
+the parameters of a job in its job history. Only the view's approved columns
+come back and are stored. The query names no table and may bill 10 MiB at most.
+DuckDB measures the rows in the native child, which gets no credential and opens
+no file. A failed read gives no sample, and its message is dropped, because it
+can quote a value.
+
 ## Who is trusted
 
 - The operator who holds the VM and the operator's age key. They can read

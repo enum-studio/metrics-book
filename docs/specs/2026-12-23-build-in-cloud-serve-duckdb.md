@@ -106,9 +106,10 @@ returns it for every type but `duckdb`. No code outside
 
 | | Methods |
 |---|---|
-| Build half | `prepare_load` (D11), `monitor_child`, `dlt_loader_file_format`, `dlt_destination`, `dlt_read_destination`, `source_tables`, `sql_dialect`, `dbt_target`, `dbt_catalog_target`, `dbt_environment`, `explain_model`, `orphaned_keys`, `plan_prune`, `apply_prune` |
-| Build half, which refuses or answers nothing as today | `dlt_lake_destination`, `refuse_unsafe_raw_lake`, `refuse_moved_raw`, `refuse_unsafe_build_file`, `refuse_build_per_save` (D10), `read_model_previews`, `defined_functions`, `profile_model`, `benchmark_environment`, `benchmark_size_bytes` |
+| Build half | `prepare_load` (D11), `monitor_child`, `dlt_loader_file_format`, `dlt_destination`, `dlt_read_destination`, `source_tables`, `sql_dialect`, `dbt_target`, `dbt_catalog_target`, `dbt_environment`, `explain_model`, `orphaned_keys`, `plan_prune`, `apply_prune`, `defined_functions` |
+| Build half, which refuses or answers nothing as today | `dlt_lake_destination`, `refuse_unsafe_raw_lake`, `refuse_moved_raw`, `refuse_unsafe_build_file`, `refuse_build_per_save` (D10), `benchmark_environment`, `benchmark_size_bytes` |
 | Serve half | `publish`, `rollback`, `rollback_target`, `current_run`, `prepare_serving`, `serving_catalog_missing`, `read_published`, `explain`, `build_disks`, `clear_stale_build`, `remove_stale_staging`, `engine_limit_mib`, `refuse_unbuilt_marts`, and the two of `ServesTables`, `tables_wanted` and `write_tables` |
+| Both | `read_model_previews` and `profile_model`: a mart from the serve half, any other relation as a sample that the build half reads and the serve half measures (`docs/decisions/catalog.md`) |
 | Its own | `type`, `bind_run` (binds both), `prepare_lake` (D3), `fill_lake` (D4), `prune_published` (D9), `storage` (both halves' parts), `dbt_catalog_environment`, `refuse_unreadable_served_generation` (the serve half's, then D3's check) |
 
 A test fails on a method of the protocol, or of `ServesTables`, that this object does

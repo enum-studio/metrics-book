@@ -261,6 +261,17 @@ def test_the_copy_limit_is_optional_and_bounded() -> None:
         parse_stack(stack_text("snowflake", SETTINGS["snowflake"] | {key: 1024**3}))
 
 
+def test_the_preview_limit_is_optional_and_bounded() -> None:
+    key = "max_bytes_billed_per_preview"
+    for value in (10 * 1024**2, 1024**4):
+        settings = SETTINGS["bigquery"] | {key: value}
+        stack = parse_stack(stack_text("bigquery", settings))
+        assert stack.warehouse.settings[key] == value
+    for refused in (10 * 1024**2 - 1, 1024**4 + 1, "1GiB"):
+        with pytest.raises(ProjectError, match=key):
+            parse_stack(stack_text("bigquery", SETTINGS["bigquery"] | {key: refused}))
+
+
 @pytest.mark.parametrize("kind", SETTINGS)
 @pytest.mark.parametrize(
     "job", ["chain", "load", "transform", "build", "catalog", "bench", "acme_refresh"]

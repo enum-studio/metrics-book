@@ -149,6 +149,7 @@ from metrics_book_runner.warehouses.model_preview import (
 from metrics_book_runner.warehouses.model_preview import (
     ModelPreviewRelation,
     PreviewRows,
+    Sample,
     preview_query,
     preview_rows,
 )
@@ -980,6 +981,27 @@ def _profile_batches(
     }
 
 
+def _sample_table(
+    connection: duckdb.DuckDBPyConnection, columns: tuple[str, ...], sample: Sample
+) -> Identifier:
+    """A table in memory with the sample's rows, each value cast from its text."""
+    casts = []
+    for index, kind in enumerate(sample.types):
+        value = (
+            f"from_base64(c{index})" if kind == "BLOB" else f"cast(c{index} as {kind})"
+        )
+        casts.append(f"{value} as {Identifier(columns[index]).as_string()}")
+    lists = ", ".join(
+        f"unnest(${index + 1}::varchar[]) as c{index}" for index in range(len(columns))
+    )
+    connection.execute(
+        f"create temp table mb_sample as select {', '.join(casts)} "
+        f"from (select {lists})",
+        [[row[index] for row in sample.rows] for index in range(len(columns))],
+    )
+    return Identifier("temp", "mb_sample")
+
+
 def _decode_profile_batches(
     value: object, relation: ModelPreviewRelation
 ) -> ModelProfile | None:
@@ -1177,16 +1199,99 @@ class DuckdbWarehouse(PruningWarehouse):
             relation.profile_identifiers,
         )
 
-    def _read_model_preview(
-        self,
-        descriptor: dict[str, Any],
-        publication_run: str,
-        profile_resources: list[int] | None = None,
-    ) -> PreviewRows | tuple[object, ...] | dict[str, object] | None:
-        full_profile = (
-            profile_resources is not None and descriptor.get("full_profile") is True
+    def preview_samples(self, samples: Mapping[str, Sample]) -> dict[str, PreviewRows]:
+        """The previews of relations that another warehouse holds, from their rows."""
+        found: dict[str, PreviewRows] = {}
+        if samples:
+            with native.session(self.native_configuration()) as child:
+                for key, sample in samples.items():
+                    width = len(sample.types)
+                    rows = preview_rows(
+                        child.call("sample_preview", sample.types, sample.rows), width
+                    )
+                    if rows is not None:
+                        found[key] = rows
+        return found
+
+    def profile_sample(
+        self, relation: ModelPreviewRelation, sample: Sample
+    ) -> ModelProfile | None:
+        """The profile of a relation that another warehouse holds, from its rows."""
+        resources = ProfileResources.read(self._run_connection)
+        with native.session(
+            self.native_configuration(), timeout=resources.timeout_seconds
+        ) as child:
+            batches = child.call(
+                "sample_profile",
+                sample.types,
+                sample.rows,
+                relation.descriptor,
+                [resources.memory_mib, resources.timeout_seconds, resources.threads],
+            )
+        profile = _decode_profile_batches(
+            {"sampled": False, "batches": batches}, relation
         )
-        relation = ModelPreviewRelation(
+        if profile is not None:
+            profile["sampled"] = sample.more
+        return profile
+
+    def _read_sample(
+        self,
+        types: list[str],
+        rows: PreviewRows,
+        descriptor: dict[str, Any] | None = None,
+        profile_resources: list[int] | None = None,
+    ) -> PreviewRows | list[tuple[object, ...] | None] | None:
+        """What sample_preview and sample_profile answer: DuckDB opens no file."""
+        sample = Sample(tuple(types), rows, False)
+        config: dict[str, str | bool | int | float | list[str]] = {
+            "threads": 1,
+            "memory_limit": DUCKDB_MEMORY_LIMIT,
+            "enable_external_access": "false",
+            "max_temp_directory_size": "0B",
+            "temp_directory": "",
+        }
+        timeout_ms = None
+        if profile_resources is not None:
+            resources = ProfileResources(*profile_resources)
+            config.update(
+                threads=resources.threads, memory_limit=f"{resources.memory_mib}MiB"
+            )
+            timeout_ms = resources.timeout_seconds * 1000
+        try:
+            with (
+                duckdb.connect(config=config) as connection,
+                diagnostics.cancellation(connection, timeout_ms=timeout_ms),
+            ):
+                if descriptor is None:
+                    columns = tuple(f"c{index}" for index in range(len(types)))
+                    table = _sample_table(connection, columns, sample)
+                    query = preview_query(table, columns)
+                    found = connection.execute(query.as_string()).fetchall()
+                    return preview_rows(found, len(columns))
+                relation = self._described(descriptor, "", True)
+                table = _sample_table(connection, relation.columns, sample)
+                return [
+                    _profile_columns(
+                        connection,
+                        table,
+                        relation,
+                        relation.columns[index : index + WIDE_PROFILE_BATCH_COLUMNS],
+                    )
+                    for index in range(
+                        0, len(relation.columns), WIDE_PROFILE_BATCH_COLUMNS
+                    )
+                ]
+        except (duckdb.Error, WarehouseError):
+            # The message can contain a source value.
+            return None
+
+    @staticmethod
+    def _described(
+        descriptor: dict[str, Any], publication_run: str, profile: bool
+    ) -> ModelPreviewRelation:
+        full_profile = profile and descriptor.get("full_profile") is True
+        return ModelPreviewRelation(
             name=descriptor["alias"],
             schema=descriptor["schema"],
             alias=descriptor["alias"],
@@ -1201,6 +1306,16 @@ class DuckdbWarehouse(PruningWarehouse):
                 for name, labels in descriptor.get("profile_categories", {}).items()
             },
             profile_identifiers=frozenset(descriptor.get("profile_identifiers", ())),
+        )
+
+    def _read_model_preview(
+        self,
+        descriptor: dict[str, Any],
+        publication_run: str,
+        profile_resources: list[int] | None = None,
+    ) -> PreviewRows | tuple[object, ...] | dict[str, object] | None:
+        relation = self._described(
+            descriptor, publication_run, profile_resources is not None
         )
         profile = (
             ProfileResources(*profile_resources)
