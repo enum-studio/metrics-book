@@ -1577,6 +1577,7 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /book/*",
       "GET /catalog/*",
       "GET /goals",
+      "GET /guides",
       "GET /nav-frame",
       "GET /pages/*",
       "GET /report-frame",
