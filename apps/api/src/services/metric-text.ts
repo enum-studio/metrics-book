@@ -456,9 +456,13 @@ function linesAboutOthers(
   id: string,
   text: string,
 ): string {
+  let shown = true;
   const kept = text.split("\n").filter((line) => {
     const link = ABOUT_ANOTHER.exec(line)?.[1];
-    return link === undefined || redact(link, id) === link;
+    // An indented line carries on the one before it, and goes with it.
+    if (link !== undefined) shown = redact(link, id) === link;
+    else if (!/^\s+[^\s*+-]/u.test(line)) shown = true;
+    return shown;
   });
   return redact(kept.join("\n"), id) ?? "";
 }

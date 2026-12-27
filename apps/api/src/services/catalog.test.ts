@@ -293,7 +293,7 @@ describe("getMetric", () => {
       id: id.netSales,
       dataset: fixture.sales,
       definition: "Net sales of the shop. Also called revenue.",
-      when_to_use:
+      question:
         "Track sales. For checkout totals, use Total order value incl VAT.",
       // orders.net names no model this reader sees, so the whole definition
       // is withheld rather than shown with one name replaced.
@@ -314,7 +314,7 @@ describe("getMetric", () => {
         "summary",
         "definition",
         "defined_in",
-        "when_to_use",
+        "question",
         "formula",
         "aql",
         "definition_hidden",
@@ -725,10 +725,11 @@ describe("getDataset", () => {
         [id, description, JSON.stringify(attrs)],
       );
     const long = `${"a".repeat(239)} bc. Then more.`;
+    const other = fixture.id.projectRevenue.split(".").at(-1) ?? "";
     await describe(fixture.id.netSales, "", {
-      not_the_same_as: "Gross sales,\n  which leave refunds in.",
+      use_instead: `- [[${other}]]: sales with\n  refunds left in`,
     });
-    await describe(fixture.id.projectRevenue, "", { not_the_same_as: "" });
+    await describe(fixture.id.projectRevenue, "", { use_instead: "" });
     await describe(fixture.id.channel, "Where it was sold. Null in a shop.", {
       summary: "Where it was sold.",
       defined_in_dataset: false,
@@ -743,7 +744,7 @@ describe("getDataset", () => {
     expect(
       answer.metrics.map((metric) => [metric.id, metric.use_instead]),
     ).toEqual([
-      [fixture.id.netSales, "Gross sales, which leave refunds in."],
+      [fixture.id.netSales, `- [[${other}]]: sales with refunds left in`],
       [fixture.id.projectRevenue, undefined],
     ]);
     expect(

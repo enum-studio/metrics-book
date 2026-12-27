@@ -73,7 +73,7 @@ const answer = datasetAnswer.parse({
       name: "net_sales",
       summary: "Sales after refunds.",
       from_template: true,
-      not_the_same_as: "Gross sales, which leave refunds in.",
+      use_instead: "- [[gross_sales]]: sales with refunds left in",
     },
   ],
   marts: [],
@@ -89,7 +89,7 @@ it("lists each metric and field once, with what tells them apart", () => {
     {
       name: "net_sales",
       summary: "Sales after refunds.",
-      not_the_same_as: "Gross sales, which leave refunds in.",
+      use_instead: "- [[gross_sales]]: sales with refunds left in",
       from_template: true,
     },
   ]);

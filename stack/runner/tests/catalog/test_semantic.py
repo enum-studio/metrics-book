@@ -57,7 +57,8 @@ def test_example_has_every_metric_and_dataset() -> None:
     metric = graph.nodes["metric:ecommerce_sales.total_net_sales_excl_vat"]
     assert metric.attrs["aql"]
     assert "definition" not in metric.attrs
-    assert metric.attrs["when_to_use"]
+    assert metric.attrs["question"]
+    assert "[[" in metric.attrs["use_instead"]
     assert not any(
         n.kind == "dimension" and n.name.startswith("total_")
         for n in graph.nodes.values()
@@ -266,17 +267,19 @@ def test_metric_description_and_aql_have_separate_catalog_fields(
     folder = tmp_path / "semantic"
     folder.mkdir()
     definition = "Net sales after refunds."
-    use = "Compare demand. For profit, use Total contribution profit excl VAT."
+    question = "How much did we sell?"
     formula = "Sum sold item amounts less refunds. VAT excluded."
-    distinction = "Gross sales, which leaves refunds in."
+    instead = "- [[total_gross_sales_excl_vat]]: sales with refunds left in"
     (folder / "sales.dataset.aml").write_text(f"""Dataset sales {{
+      metric total_gross_sales_excl_vat {{ definition: @aql sum(2) ;; }}
       metric total_net_sales_excl_vat {{
         description: '''
           **Definition:** {definition}
-          **When to use:** {use}
+          **Question:** {question}
           **Formula:** {formula}
 
-          **Not the same as:** {distinction}
+          **Use instead:**
+          {instead}
           **Also called:** Revenue, Turnover
         '''
         definition: @aql sum(1) ;;
@@ -289,9 +292,9 @@ def test_metric_description_and_aql_have_separate_catalog_fields(
         "aliases": ["Revenue", "Turnover"],
         "short_name": None,
         "definition_text": definition,
-        "when_to_use": use,
+        "question": question,
         "formula": formula,
-        "not_the_same_as": distinction,
+        "use_instead": instead,
         "aql": "sum(1)",
         "type": None,
         "format": None,
@@ -303,11 +306,11 @@ def test_metric_description_and_aql_have_separate_catalog_fields(
         "searchable": True,
     }
     text = search_text(graph, metric)
-    assert definition in text and use in text
+    assert definition in text and question in text
     assert "Revenue" in text
     assert description_attrs(
         "**Definition:** A mean. Also called AOV.\n"
-        "**When to use:** Compare.\n**Formula:** Divide.\n\n"
+        "**Question:** How big?\n**Formula:** Divide.\n\n"
         "**Also called:** Basket value, basket size",
         metric=True,
     )["aliases"] == ["Basket value", "basket size"]
@@ -418,16 +421,18 @@ def test_metric_links_build_edges_and_embed_labels(tmp_path: Path) -> None:
       metric average { label: 'Average'
         description: '''
           **Definition:** A mean.
-          **When to use:** Compare.
-          - Use [[orders]].
+          **Question:** How big?
           **Formula:** [[orders]] divided by two.
+          **Use instead:**
+          - [[orders]]: how many
         '''
         definition: @aql orders / 2 ;;
       }
     }""")
     graph = read_semantic(tmp_path)
     node = graph.nodes["metric:sales.average"]
-    assert node.attrs["when_to_use"] == "Compare.\n- Use [[orders]]."
+    assert node.attrs["question"] == "How big?"
+    assert node.attrs["use_instead"] == "- [[orders]]: how many"
     assert Edge(node.id, "metric:sales.orders", "column", "built_from") in graph.edges
     assert Edge(node.id, "metric:sales.orders", "column", "mentions") in graph.edges
     text = search_text(graph, node)
@@ -487,9 +492,9 @@ def test_project_documentation_is_not_a_display_name(tmp_path: Path) -> None:
 
 def test_search_reads_also_called_section() -> None:
     attrs = description_attrs(
-        "**Definition:** Orders.\n**When to use:** Demand.\n**Formula:** Count.\n"
+        "**Definition:** Orders.\n**Question:** How many?\n**Formula:** Count.\n"
         "**Short name:** Orders\n**Also called:** orders, Purchases, Checkouts\n"
-        "**Caveats:** Completed only.",
+        "**Watch out:** Completed only.",
         metric=True,
     )
     # The short name is one more name search finds it by, listed once.

@@ -611,9 +611,12 @@ it.each(["sales_viewer", "finance_viewer"])(
     const key = (id: string) => id.slice(id.lastIndexOf(".") + 1);
     // Linked, bare, in capitals and by id: every way a person writes it.
     const spelled = `[[${key(hidden)}]] adds VAT.\n  ${key(hidden).toUpperCase()} and ${hidden} too. [[${key(own)}]] stays.`;
+    // A metric says it line by line. A line about the hidden one goes whole,
+    // with what carries it on; any other line keeps its words, not the name.
+    const lines = `- [[${key(hidden)}]]: the same with VAT\n  and with shipping\n- [[${key(own)}]]: beside ${key(hidden).toUpperCase()} and ${hidden}`;
     await fixture.db.query(
-      "update catalog_node set search_text = 'lookalike', attrs = attrs || jsonb_build_object('not_the_same_as', $2::text) where id = $1",
-      [own, spelled],
+      "update catalog_node set search_text = 'lookalike', attrs = attrs || jsonb_build_object('use_instead', $2::text) where id = $1",
+      [own, lines],
     );
     await fixture.db.query(
       "update catalog_node set description = $2, attrs = attrs || jsonb_build_object('summary', 'A field.'::text, 'defined_in_dataset', false) where id = $1",
@@ -625,13 +628,14 @@ it.each(["sales_viewer", "finance_viewer"])(
       query: "lookalike",
       kinds: ["metric"],
     });
+    const ownLine = `- [[${key(own)}]]: beside another metric and another metric`;
     const shown = `another metric adds VAT. another metric and another metric too. [[${key(own)}]] stays.`;
     expect(
       answer.metrics.find((metric) => metric.id === own)?.use_instead,
-    ).toBe(shown);
-    expect(
-      found.anchors.find((metric) => metric.id === own)?.not_the_same_as,
-    ).toBe(shown);
+    ).toBe(ownLine);
+    expect(found.anchors.find((metric) => metric.id === own)?.use_instead).toBe(
+      ownLine,
+    );
     expect(
       answer.dimensions
         .find((dimension) => dimension.id === field)
@@ -3333,8 +3337,18 @@ it("keeps generated reading references identical when their hidden target is mis
         dataset: fixture.sales,
         who_may_see: "People with the sales_viewer role",
         documentation: {
-          "Why it matters": `Read [[${hidden}]] alongside it.`,
+          Decision: `Read [[${hidden}]] alongside it.`,
+          "Use instead": `- [[${hidden}]]: what is left of sales`,
+          "When it moves": `Check [[${hidden}]] first.\n- [[${hidden}]]: same way, it is made of sales`,
         },
+        use_instead: [
+          {
+            metric: hidden,
+            dataset: fixture.finance,
+            label: "Margin",
+            reason: "what is left of sales",
+          },
+        ],
         where_it_sits: {
           parent: hidden,
           siblings: [hidden],
@@ -3360,7 +3374,8 @@ it("keeps generated reading references identical when their hidden target is mis
   });
   expect(before.who_may_see).toBe("People with the sales_viewer role");
   expect(before.documentation).toEqual({
-    "Why it matters": "Read another metric alongside it.",
+    Decision: "Read another metric alongside it.",
+    "When it moves": "Check another metric first.",
   });
   expect(before.where_it_sits).toEqual({
     parent: null,
@@ -3369,7 +3384,10 @@ it("keeps generated reading references identical when their hidden target is mis
     incomplete: true,
   });
   expect(before.moves_with).toEqual([]);
+  // Nothing tells that a line was there: no section, no entry, no reason.
+  expect(before.use_instead).toEqual([]);
   expect(JSON.stringify(before)).not.toContain(hidden);
+  expect(JSON.stringify(before)).not.toMatch(/left of sales|made of sales/u);
   await fixture.db.query("delete from catalog_node where id = $1", [
     fixture.id.margin,
   ]);

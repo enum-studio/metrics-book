@@ -140,7 +140,7 @@ const detail = metricAnswer.parse({
   dataset: "sales",
   summary: "Sales.",
   definition: "Sales after returns.",
-  when_to_use: "Read revenue.",
+  question: "How much did we sell?",
   formula: "Gross less returns",
   aql: null,
   format: "0.00",
@@ -165,7 +165,7 @@ const detail = metricAnswer.parse({
     breakdowns: {},
     breakdown: "none",
   },
-  documentation: { "Why it matters": "Keep the business running." },
+  documentation: { Decision: "Keep the business running." },
   where_it_sits: {
     parent: null,
     siblings: [],

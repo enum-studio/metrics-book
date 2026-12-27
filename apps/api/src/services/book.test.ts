@@ -344,7 +344,7 @@ function service(
             dataset: "sales",
             summary: null,
             definition: null,
-            when_to_use: null,
+            question: null,
             formula: null,
             aql: null,
             format: null,
