@@ -465,11 +465,14 @@ function PageBlock({
                     {saysUntil(name, inputsOf(inputs)) && (
                       <ChangesUntil filters={blockFilters} />
                     )}
-                    <PlanUntil
-                      name={name}
-                      inputs={inputsOf(inputs)}
-                      filters={blockFilters}
-                    />
+                    {/* A guide without a filter bar reads its own 90 days. */}
+                    {(!guide || shared.filtered === true) && (
+                      <PlanUntil
+                        name={name}
+                        inputs={inputsOf(inputs)}
+                        filters={blockFilters}
+                      />
+                    )}
                     {/* Beside a plan the line above says it. */}
                     {blockFilters.asked === undefined &&
                       !tableWaits(name, blockFilters) &&

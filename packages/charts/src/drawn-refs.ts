@@ -126,13 +126,10 @@ export function filtersOfBlock<T extends PeriodFilters>(
   filters: T,
 ): T {
   const metrics = metricsOfBlock(kind, inputs);
-  const against = plannedMetrics(allMetrics(kind, inputs));
-  const planned =
-    inputs.period === false ||
-    (kind === "custom" && filters.soFar === true) ||
-    OWN_DAYS.has(kind)
-      ? []
-      : against;
+  const against = plannedMetrics([
+    ...new Set([...allMetrics(kind, inputs), ...metrics]),
+  ]);
+  const planned = inputs.period === false || OWN_DAYS.has(kind) ? [] : against;
   // A block with days of its own says so, or `filtersFor` would go by the names.
   const own = against.length === 0 ? filters : { ...filters, planned };
   if (kind === "kpi_tiles") {
@@ -140,7 +137,10 @@ export function filtersOfBlock<T extends PeriodFilters>(
     return withDaysOf(own, (name) => kept.has(name));
   }
   if (planned.length > 0) {
-    const cut = filtersFor(own, [...new Set([...metrics, ...planned])]);
+    const names = [...new Set([...metrics, ...planned])];
+    const cut = filtersFor(own, names);
+    if (kind === "custom" && cut.soFar === true)
+      return filtersFor({ ...filters, planned: [] }, names);
     return kind === "table" && cut.soFar === true && cut.asked !== undefined
       ? { ...cut, range: cut.asked, asked: undefined }
       : cut;

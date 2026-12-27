@@ -226,6 +226,7 @@ describe("a block that sets a metric against its plan", () => {
       ["table", { columns: refs, period: false }],
       ["trend", { metrics: refs, period: false }],
       ["bridge", { metric: refs[2] }],
+      ["drivers", { metric: refs[2] }],
     ] as const)
       expect(ends(kind, inputs), kind).toBe("2026-12-27");
   });
@@ -255,6 +256,21 @@ describe("a block that sets a metric against its plan", () => {
       start: "2026-12-01",
       end: "2026-12-01",
     });
+    // Also where only its own source is behind.
+    const late = pageFilters(
+      [{ name: "period", kind: "period", default: "month_to_date" }],
+      {},
+      {
+        today: "2026-12-02",
+        through: "2026-12-01",
+        late: { "sales.orders": "2026-11-30" },
+        weekStarts: "monday",
+        shown: ["period"],
+      },
+    );
+    const own = filtersOfBlock("custom", { metrics: refs }, late);
+    expect(own.range).toEqual({ start: "2026-12-01", end: "2026-12-02" });
+    expect(own.soFar).toBe(true);
   });
 
   it("ends a gap's tile on the day of its metric, which the block need not show", () => {

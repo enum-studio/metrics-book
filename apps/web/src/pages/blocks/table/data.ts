@@ -1223,7 +1223,10 @@ export const tableBreakdownQuery = (
       const [now] = reads;
       if (now === undefined)
         throw new TableJoinError(
-          "No column of this table has a number you may see, so it has no parts to show.",
+          withheld.length === 0 &&
+            tableWaiting(inputs, filters, dataset).length > 0
+            ? "A plan has no parts to show before a day is complete."
+            : "No column of this table has a number you may see, so it has no parts to show.",
         );
       if (!tablePartsWhole(inputs, breakdown, key, reads)) return { cut: true };
       const type = now.types[by] ?? null;
