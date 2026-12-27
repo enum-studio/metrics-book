@@ -26,9 +26,9 @@ import argparse
 import json
 import math
 import multiprocessing
-import os
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from configparser import ConfigParser
 from configparser import Error as ConfigError
 from io import StringIO
@@ -41,11 +41,12 @@ from sqlfluff.core import FluffConfig, Linter
 from sqlfluff.core.types import ConfigMappingType
 
 from metrics_book.checks.registry import check_deadline
+from metrics_book.checks.runner import usable_cpus
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.groups import default_style_paths
 from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.model import DEFAULTS, SQL_RULES, Conventions
-from metrics_book.dbt_profile import stand_in_target
+from metrics_book.dbt_profile import container_memory_limit, stand_in_target
 from metrics_book.dbt_rules.dialect import FUNCTIONS, offline_compile
 from metrics_book.dbt_rules.format import format_invocations
 from metrics_book.dbt_rules.harness import (
@@ -70,8 +71,11 @@ DEADLINE_MARGIN_SECONDS = 60
 type Settings = tuple[str, dict[str, str]]
 # With fewer models, starting a process costs more than it saves.
 MODELS_PER_PROCESS = 8
-# mb check runs other checks beside this one, and each process holds about 150 MB.
 MOST_PROCESSES = 8
+# Each process holds about 150 MB, and mb check runs other checks beside this one,
+# so a container's memory limit gives one process for each 512 MiB.
+MEMORY_PER_PROCESS = 512 * 2**20
+CGROUP = Path("/sys/fs/cgroup")
 SQL_RULE_IDS = {code: name for name, _, code, _ in SQL_RULES}
 
 
@@ -146,6 +150,14 @@ def violations_of(model: tuple[int, str, str]) -> list[tuple[int, str, str]]:
     return [(v.line_no, v.rule_code(), v.desc()) for v in found]
 
 
+def processes_for(models: int) -> int:
+    """How many processes share the models, within the limits of the container that
+    mb runs in, if any: they are lower than what its machine has."""
+    most = min(usable_cpus(CGROUP)[0], MOST_PROCESSES, models // MODELS_PER_PROCESS)
+    memory = container_memory_limit(CGROUP)
+    return most if memory is None else min(most, memory // MEMORY_PER_PROCESS)
+
+
 def lint_all(
     models: list[tuple[int, str, str]],
     settings: Sequence[Settings],
@@ -153,21 +165,25 @@ def lint_all(
     """The findings of each model, in the order of `models`. SQLFluff works on one
     processor, so many models are shared out over a process for each."""
     make_linters(settings)  # Here too, so a wrong setting is refused by its own name.
-    processors = min(os.process_cpu_count() or 1, MOST_PROCESSES)
-    processes = min(processors, len(models) // MODELS_PER_PROCESS)
+    processes = processes_for(len(models))
     if processes < 2:
         return [violations_of(model) for model in models]
-    # Started clean: a fork of a process with threads can hang.
-    with ProcessPoolExecutor(
-        processes,
-        mp_context=multiprocessing.get_context("spawn"),
-        initializer=make_linters,
-        initargs=(settings,),
-    ) as pool:
-        # The longest first, so that none is left for the end.
-        order = sorted(range(len(models)), key=lambda i: -len(models[i][1]))
-        found = pool.map(violations_of, [models[i] for i in order])
-        by_model = dict(zip(order, found, strict=True))
+    # The longest first, so that none is left for the end.
+    order = sorted(range(len(models)), key=lambda i: -len(models[i][1]))
+    try:
+        # Started clean: a fork of a process with threads can hang.
+        with ProcessPoolExecutor(
+            processes,
+            mp_context=multiprocessing.get_context("spawn"),
+            initializer=make_linters,
+            initargs=(settings,),
+        ) as pool:
+            found = list(pool.map(violations_of, [models[i] for i in order]))
+    except BrokenProcessPool:
+        # Something ended a process, such as a memory limit not seen above. This
+        # process lints every model itself, so no model goes without.
+        return [violations_of(model) for model in models]
+    by_model = dict(zip(order, found, strict=True))
     return [by_model[i] for i in range(len(models))]
 
 
