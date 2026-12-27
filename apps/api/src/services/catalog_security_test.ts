@@ -3415,7 +3415,7 @@ it("withholds a described metric's Formula section and AQL whole when either nam
       (item) => item.name === "average_order_value_excl_vat",
     );
     expect(metric?.description).toContain(
-      "**Definition:** The average net sales before refunds of one order.",
+      "**Definition:** What customers spend on items in one order, on average, before refunds.",
     );
     expect(metric?.description).not.toContain("**Formula:**");
     expect(metric?.description).not.toContain(

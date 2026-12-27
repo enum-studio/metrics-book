@@ -45,7 +45,9 @@ export function sumOf(
             {
               dataset: child.dataset,
               metric: child.metric,
-              name: shownName(child, child.metric),
+              name:
+                nameOf(child.dataset, child.metric) ??
+                shownName(child, child.metric),
               sign: edge.operator === "sum" && child.sign === -1 ? -1 : 1,
               sameRows: child.dataset === metric.dataset,
             },

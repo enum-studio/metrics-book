@@ -485,6 +485,7 @@ it("never links another dataset's metric for a hidden one of its own", () => {
   const named = { mentions: { anchors: [own], truncated: false } };
   expect(operands(tree, "shop", named)("write_offs")).toEqual({
     label: "Written off",
+    short: "Written off",
   });
   expect(operands(tree, "shop")("write_offs")?.target?.dataset).toBe("stock");
 });
@@ -1365,7 +1366,8 @@ it("leaves the guides A5 facts out when the answer lacks them", async () => {
   expect(document.body.textContent).not.toContain("Technical owner");
   expect(document.body.textContent).not.toContain("Time grain");
   expect(document.body.textContent).not.toContain("In the Values tab");
-  expect(fold("Split it by")).toBeNull();
+  // How it adds up is a tag of its own, and all that the row says here.
+  expect(splitIt()).toBe("Adds up asRatio");
   expect(document.body.textContent).not.toContain("Time column");
   expect(fold("Changes")).toBeNull();
 });

@@ -49,6 +49,15 @@ const amounts = (
 
 const net = made(tree("sum", [child("sales"), child("refunds", -1)]));
 
+it("calls a term what the rest of the page calls it, else by its label", () => {
+  const terms = (short?: string) =>
+    sumOf(tree("sum", [child("sales"), child("fees")]), () => short)?.terms.map(
+      (term) => term.name,
+    );
+  expect(terms("Sales")).toEqual(["Sales", "Sales"]);
+  expect(terms()).toEqual(["SALES", "FEES"]);
+});
+
 it("writes a sum with a minus, and proves its amounts", () => {
   expect(net.terms.map((term) => [term.name, term.sign])).toEqual([
     ["SALES", 1],

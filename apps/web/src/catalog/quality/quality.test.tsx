@@ -247,7 +247,7 @@ async function openTab(answer: ResourceQuality | "404") {
 }
 
 const NO_SCORE =
-  "No score yetThe score is computed after the next pipeline run. To score your working tree now, run mb quality --local.";
+  "No score yetThe score is computed after the next pipeline run.";
 
 it("says when the project's score will appear before the first run", async () => {
   await openPage("", EMPTY);

@@ -23,9 +23,7 @@ import {
 export function NoScore() {
   return (
     <EmptyState title="No score yet">
-      The score is computed after the next pipeline run. To score your working
-      tree now, run{" "}
-      <code className="whitespace-nowrap">mb quality --local</code>.
+      The score is computed after the next pipeline run.
     </EmptyState>
   );
 }

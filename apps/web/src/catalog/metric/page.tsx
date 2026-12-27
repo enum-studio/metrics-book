@@ -480,7 +480,7 @@ function LateNotice({ metric }: { metric: Metric }) {
   const knownLate = isKnownLate(freshness, target);
   const late =
     target !== undefined &&
-    (knownLate || (freshness !== undefined && hasUnrecordedLoad(freshness)));
+    (knownLate || (freshness ? hasUnrecordedLoad(freshness) : false));
   if (!late) return null;
   return (
     <p
