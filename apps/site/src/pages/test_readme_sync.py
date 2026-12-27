@@ -67,7 +67,6 @@ def test_readme_cost_figures() -> None:
     [
         (r"reruns the figures\.", "cost"),
         (r"binaries from Holistics' private repositories\.", "closed"),
-        (r"closed binaries from Holistics\.", "closed"),
     ],
 )
 def test_readme_claim_source(claim: str, note: str) -> None:
@@ -99,7 +98,8 @@ def test_readme_hero_describes_reverse_etl() -> None:
 
 @pytest.mark.parametrize(
     ("pattern", "paragraph", "wrapper"),
-    [(r"<h1\b[^>]*>(.*?)</h1>", 1, "**"), (r'<p class="lede"[^>]*>(.*?)</p>', 2, "")],
+    # The centred opening's <div> and the name come first.
+    [(r"<h1\b[^>]*>(.*?)</h1>", 2, "**"), (r'<p class="lede"[^>]*>(.*?)</p>', 3, "")],
 )
 def test_readme_opening(pattern: str, paragraph: int, wrapper: str) -> None:
     [content] = re.findall(pattern, HTML, re.S)

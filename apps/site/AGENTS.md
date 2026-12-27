@@ -38,6 +38,10 @@ verified-sources commit with the pin. It imports dlt's private
 - Product screenshots are AVIF and WebP files in `public/shots/`, made by
   `scripts/encode-shots.sh` from 3x PNG captures of the demo. Each has a
   width and height, and those below the fold load lazily.
+- The README's cover, cards and recording are `docs/assets/readme/cover-*`,
+  `card-*` and `ask.gif`, drawn by `scripts/readme-pictures.py` from the demo
+  in one run. Look at them in both themes, at 838 and 324 pixels wide, which
+  is what GitHub gives a README on a computer and on a phone.
 - Nothing on the page says a feature works before the release that ships it.
 - Colours, type sizes, radii and spaces come from the tokens, with the root's
   `data-corners="round"`. A picture may mix two tokens; a new value is a new
