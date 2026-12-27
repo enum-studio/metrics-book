@@ -53,19 +53,21 @@ const scopeOf = (id: string) =>
 const localName = (id: string) =>
   id.replace(/^template:[\w@.-]+\//i, "").replace(/^\/?[a-z_]+:/i, "");
 const modelOf = (name: string) => name.slice(0, name.lastIndexOf("."));
-/** What `_key_` or `__key__` may name: Markdown shows both as the key alone, and
- * a key may begin or end with an underscore of its own. */
-const withoutEmphasis = (name: string) => [
-  name.replace(/^_+|(?<!_)_+$/gu, ""),
-  ...["_", "__"]
-    .filter(
-      (mark) =>
-        name.length > 2 * mark.length &&
-        name.startsWith(mark) &&
-        name.endsWith(mark),
-    )
-    .map((mark) => name.slice(mark.length, -mark.length)),
-];
+/**
+ * What `_key_`, `__key__` or an escaped key may name. Markdown shows the marks
+ * or takes them away, and a key may begin or end with underscores of its own, so
+ * the bare name is tried with none, one and two on each side.
+ */
+const withoutEmphasis = (name: string) => {
+  const bare = name.replace(/^_+|(?<!_)_+$/gu, "");
+  if (bare === "") return [];
+  const before = name.indexOf(bare);
+  const after = name.length - before - bare.length;
+  const upTo = (most: number) => ["", "_", "__"].slice(0, most + 1);
+  return upTo(before).flatMap((start) =>
+    upTo(after).map((end) => `${start}${bare}${end}`),
+  );
+};
 type Scope = {
   keys: Set<string>;
   hidden: Set<string>;

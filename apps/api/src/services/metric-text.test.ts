@@ -164,9 +164,14 @@ it("keeps a node's own key that begins with an underscore, and hides one in bold
   expect(redact(`column _${hidden} here`, field)).toBe(
     `column _${hidden} here`,
   );
-  expect(redact("__priv__ and ___priv__", fixture.id.netSales)).toBe(
-    "__another metric__ and ___another metric__",
-  );
+  for (const [input, expected] of [
+    ["__priv__ and ___priv__", "__another metric__ and ___another metric__"],
+    ["__priv_ and _priv", "__another metric_ and another metric"],
+    ["\\_priv and \\_priv\\_", "another metric and \\_another metric\\_"],
+    ["dimension:_priv\\_", "another metric\\_"],
+    ["\\_\\_priv", "\\_\\_another metric"],
+  ] as const)
+    expect.soft(redact(input, fixture.id.netSales), input).toBe(expected);
 });
 
 it("reads a long run of underscores in one pass", async () => {
