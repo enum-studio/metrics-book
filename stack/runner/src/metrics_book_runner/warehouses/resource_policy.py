@@ -89,14 +89,26 @@ def overall_limit(connection: Connection | None, warehouse: str) -> int | None:
     return int(row[0]) if row is not None else None
 
 
-def reserve(connection: Connection, warehouse: str, units: int) -> None:
+def profile_bytes(connection: Connection, warehouse: str) -> int:
+    """What one preview or profile may bill: nothing until an administrator saves it."""
+    row = connection.execute(
+        "select profile_max_bytes from public.warehouse_resource_policy "
+        "where warehouse=%s and configured and profile_daily_limit>0",
+        (warehouse,),
+    ).fetchone()
+    return int(row[0]) if row is not None else 0
+
+
+def reserve(
+    connection: Connection, warehouse: str, units: int, *, profile: bool = False
+) -> None:
     # A warehouse job can land after a connection failure. The reservation
     # must already be durable, including when the caller would roll back.
     if (
         not connection.autocommit
         or connection.info.transaction_status != TransactionStatus.IDLE
     ):
-        if overall_limit(connection, warehouse) is None:
+        if not profile and overall_limit(connection, warehouse) is None:
             return
         raise WarehouseRefusal(
             "warehouse_budget_transaction",
@@ -106,8 +118,8 @@ def reserve(connection: Connection, warehouse: str, units: int) -> None:
             suggestion="Retry the operation outside the app database transaction.",
         )
     if connection.execute(
-        "select public.warehouse_resource_reserve(%s,false,%s,%s)",
-        (warehouse, units, uuid4()),
+        "select public.warehouse_resource_reserve(%s,%s,%s,%s)",
+        (warehouse, profile, units, uuid4()),
     ).fetchone() != (True,):
         raise WarehouseRefusal(
             "warehouse_budget_exhausted",

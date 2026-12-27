@@ -6,13 +6,16 @@ import time
 import pytest
 from bigquery_sample_support import RUN, SampledWarehouse, model
 from bigquery_support import CONFIG
+from google.cloud.bigquery import LoadJob
 
-from metrics_book.project import WarehouseConfig
 from metrics_book_runner.warehouses import WarehouseError, cloud_sql
-from metrics_book_runner.warehouses.bigquery import BigQueryWarehouse
+from metrics_book_runner.warehouses.bigquery_sample import Allowance
+from metrics_book_runner.warehouses.cloud_build import CloudBuildWarehouse
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+from metrics_book_runner.warehouses.model_preview import ModelPreviewRelation
 from metrics_book_runner.warehouses.run_schemas import run_schema
 
-ORDERS = (
+ORDERS: tuple[dict[str, object], ...] = (
     {"name": "order_id", "type": "INTEGER"},
     {"name": "email", "type": "STRING"},
     {"name": "amount", "type": "NUMERIC"},
@@ -37,6 +40,10 @@ def add_view(warehouse: SampledWarehouse, sql: str) -> None:
     warehouse.cloud.view("staging", "stg_orders", ORDER_ID, sql)
 
 
+def orders(sql: str) -> ModelPreviewRelation:
+    return model("order_id", sql=sql)
+
+
 def test_a_stored_table_is_read_without_a_query(warehouse: SampledWarehouse) -> None:
     warehouse.cloud.store("staging", "stg_orders", ORDERS, ROWS)
     sample = warehouse.sample(model("amount", "order_id"), 10)
@@ -53,10 +60,11 @@ def test_a_stored_table_is_read_without_a_query(warehouse: SampledWarehouse) -> 
 def test_a_view_of_one_table_runs_over_a_table_that_is_gone_after_it(
     warehouse: SampledWarehouse,
 ) -> None:
-    add_view(warehouse, f"select order_id from {SOURCE} where amount > 0")
+    sql = f"select order_id from {SOURCE} where amount > 0"
+    add_view(warehouse, sql)
     warehouse.cloud.columns = [("order_id", "INTEGER")]
     warehouse.cloud.rows = [("1",), ("2",)]
-    sample = warehouse.sample(model("order_id"), 10)
+    sample = warehouse.sample(orders(sql), 10)
     assert sample is not None and sample.rows == [["1"], ["2"]]
     (query,) = warehouse.cloud.queries()
     assert "raw_shop" not in query["query"]
@@ -79,20 +87,99 @@ def test_a_failed_query_leaves_no_table_behind(
     def refused(*args: object, **kwargs: object) -> None:
         raise WarehouseError("p7@example.com is no number")
 
-    add_view(warehouse, f"select order_id from {SOURCE}")
+    sql = f"select order_id from {SOURCE}"
+    add_view(warehouse, sql)
     monkeypatch.setattr(warehouse.driver, "query", refused)
-    assert warehouse.sample(model("order_id"), 10) is None
+    assert warehouse.sample(orders(sql), 10) is None
     assert len(warehouse.cloud.made) == len(warehouse.cloud.dropped) == 1
 
 
 def test_no_table_is_made_in_a_dataset_that_is_not_the_cores(
     warehouse: SampledWarehouse,
 ) -> None:
-    add_view(warehouse, f"select order_id from {SOURCE}")
+    sql = f"select order_id from {SOURCE}"
+    add_view(warehouse, sql)
     everyone = [{"role": "READER", "specialGroup": "allAuthenticatedUsers"}]
     warehouse.cloud.datasets[run_schema(RUN)]["access"] += everyone
+    assert warehouse.sample(orders(sql), 10) is None
+    assert warehouse.cloud.writes() == []
+
+
+def test_a_load_that_ends_late_makes_no_table(
+    warehouse: SampledWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A load without an end is cancelled, and may only fill the table made for it,
+    which expires. One it made itself would stay."""
+    cancelled = []
+    sql = f"select order_id from {SOURCE}"
+    add_view(warehouse, sql)
+
+    def late(*args: object, **kwargs: object) -> None:
+        raise TimeoutError
+
+    monkeypatch.setattr(LoadJob, "result", late)
+    monkeypatch.setattr(LoadJob, "cancel", lambda job, **_: cancelled.append(job))
+    assert warehouse.sample(orders(sql), 10) is None
+    (load,) = warehouse.cloud.sent("POST", "/upload")
+    assert load["configuration"]["load"]["createDisposition"] == "CREATE_NEVER"
+    assert len(cancelled) == len(warehouse.cloud.dropped) == 1
+    assert warehouse.cloud.queries() == []
+
+
+def test_a_view_that_is_not_the_one_that_was_proven_gives_nothing(
+    warehouse: SampledWarehouse,
+) -> None:
+    """A build of part of the project leaves an older view, whose column of the same
+    name can hold what the new one hashes."""
+    warehouse.allowed = 1024**4
+    add_view(warehouse, f"select email as order_id from {SOURCE}")
+    assert warehouse.sample(orders(f"select order_id from {SOURCE}"), 10) is None
     assert warehouse.sample(model("order_id"), 10) is None
     assert warehouse.cloud.writes() == []
+
+
+@pytest.mark.parametrize("mode", ["NULLABLE", "REPEATED"])
+def test_a_column_with_fields_of_its_own_is_not_shown(
+    warehouse: SampledWarehouse, mode: str
+) -> None:
+    """Its field `email` can be hidden where the column itself is not."""
+    fields = [{"name": "email", "type": "STRING"}]
+    contact = {"name": "contact", "type": "RECORD", "mode": mode, "fields": fields}
+    warehouse.cloud.add_table("staging", "stg_orders", schema={"fields": [contact]})
+    assert warehouse.sample(model("contact"), 10) is None
+    assert warehouse.cloud.listed == []
+
+
+def test_a_column_that_bigquery_guards_is_not_copied(
+    warehouse: SampledWarehouse,
+) -> None:
+    guarded = {"policyTags": {"names": ["projects/p/locations/eu/taxonomies/1"]}}
+    fields = [ORDERS[0], {**ORDERS[1], **guarded}, ORDERS[2]]
+    warehouse.cloud.store("raw_shop", "orders", fields, ROWS)
+    sql = f"with source as (select * from {SOURCE}) select order_id from source"
+    add_view(warehouse, sql)
+    warehouse.sample(orders(sql), 10)
+    (rows,) = warehouse.cloud.loaded
+    assert rows[0] == {"c0": "0", "c1": "1.5"}
+
+
+NUMBERED = f"select *, row_number() over (partition by email) as n from {SOURCE}"
+# Each is right over the whole table and wrong over a part of it.
+WRONG_ON_A_PART = [
+    f"select count(*) as order_id from {SOURCE}",
+    f"select order_id from {SOURCE} group by order_id",
+    f"select sum(order_id) over () as order_id from {SOURCE}",
+    f"select lag(order_id) over (order by amount) as order_id from {SOURCE}",
+    f"select row_number() over (order by amount) as order_id from {SOURCE}",
+    f"with s as ({NUMBERED}) select order_id from s where n <= 3",
+    f"with s as ({NUMBERED}) select order_id from s where n = 1 or amount > 2",
+    f"with s as (select * from {SOURCE}) select s.order_id from s join s o using (n)",
+    f"with s as (select * from {SOURCE}) select order_id from s "
+    "where order_id not in (select amount from s)",
+    f"with s as (select * from {SOURCE}) "
+    "select order_id from s except distinct select amount from s",
+    f"select order_id from {SOURCE} order by amount desc limit 10",
+]
 
 
 @pytest.mark.parametrize(
@@ -102,13 +189,11 @@ def test_no_table_is_made_in_a_dataset_that_is_not_the_cores(
         f"select order_id from {SOURCE} union all select order_id from {SOURCE}",
         "select order_id from `elsewhere`.`raw_shop`.`orders`",
         f"select order_id from {SOURCE} tablesample system (10 percent)",
-        # A number over a part of the table is a wrong number.
-        f"select count(*) as order_id from {SOURCE}",
-        f"select order_id from {SOURCE} group by order_id",
-        f"select sum(order_id) over () as order_id from {SOURCE}",
+        f"select length(to_json_string(o)) as order_id from {SOURCE} o",
         "select order_id from `test`.`staging`.`another_view`",
         "drop table `test`.`raw_shop`.`orders`",
         "not sql (",
+        *WRONG_ON_A_PART,
     ],
 )
 def test_no_other_view_runs_a_query_unless_an_amount_is_allowed(
@@ -116,44 +201,98 @@ def test_no_other_view_runs_a_query_unless_an_amount_is_allowed(
 ) -> None:
     add_view(warehouse, sql)
     warehouse.cloud.view("staging", "another_view", ORDER_ID, "select 1 as order_id")
-    assert warehouse.sample(model("order_id"), 10) is None
+    assert warehouse.sample(orders(sql), 10) is None
     assert warehouse.cloud.writes() == []
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        f"with s as ({NUMBERED}) select * except (n) from s where n = 1",
+        f"select order_id from {SOURCE} qualify row_number() over (order by email) = 1",
+        f"with s as (select * from {SOURCE}) select order_id from s where amount > 1",
+    ],
+)
+def test_the_first_row_of_a_key_is_right_on_a_part(
+    warehouse: SampledWarehouse, sql: str
+) -> None:
+    add_view(warehouse, sql)
+    warehouse.cloud.columns, warehouse.cloud.rows = [("order_id", "INTEGER")], [("7",)]
+    sample = warehouse.sample(orders(sql), 10)
+    assert sample is not None and (sample.rows, sample.more) == ([["7"]], True)
+
+
+def test_no_row_of_a_part_is_not_an_empty_view(warehouse: SampledWarehouse) -> None:
+    sql = f"select order_id from {SOURCE} where amount > 100"
+    add_view(warehouse, sql)
+    warehouse.cloud.columns = [("order_id", "INTEGER")]
+    assert warehouse.sample(orders(sql), 10) is None
+    whole = warehouse.sample(orders(sql), 20)
+    assert whole is not None and (whole.rows, whole.more) == ([], False)
 
 
 @pytest.mark.parametrize(
     ("allowed", "reads", "bills"),
     [
-        (50 * MIB, 40 * MIB, 40 * MIB),
-        (50 * MIB, 60 * MIB, None),
-        (20 * MIB, 1, 20 * MIB),
+        (0, 1, None),
+        (60 * MIB, 40 * MIB, 60 * MIB),
+        (59 * MIB, 40 * MIB, None),
+        (30 * MIB, 1, 30 * MIB),
     ],
 )
-def test_a_whole_view_bills_at_most_what_the_project_allows(
+def test_a_whole_view_bills_at_most_what_an_administrator_allows(
     warehouse: SampledWarehouse, allowed: int, reads: int, bills: int | None
 ) -> None:
-    add_view(warehouse, f"select count(*) as order_id from {SOURCE}")
-    warehouse.max_preview_bytes = allowed
+    sql = f"select count(*) as order_id from {SOURCE}"
+    add_view(warehouse, sql)
+    warehouse.allowed = allowed
+    # Two tables, and BigQuery bills each for at least 10 MiB.
     warehouse.cloud.reads = (reads, ("test.raw_shop.orders", "test.raw_shop.lines"))
     warehouse.cloud.columns, warehouse.cloud.rows = [("order_id", "INTEGER")], [("20",)]
-    sample = warehouse.sample(model("order_id"), 10)
+    sample = warehouse.sample(orders(sql), 10)
     assert (sample is None) == (bills is None)
+    assert warehouse.taken == ([] if bills is None else [bills])
     assert [each["maximumBytesBilled"] for each in warehouse.cloud.queries()] == (
         [] if bills is None else [str(bills)]
     )
 
 
-def test_the_project_allows_no_amount_by_default() -> None:
-    assert BigQueryWarehouse(CONFIG).max_preview_bytes is None
-    allowed = {**CONFIG.settings, "max_bytes_billed_per_preview": 10 * MIB}
-    config = WarehouseConfig("bigquery", allowed)
-    assert BigQueryWarehouse(config).max_preview_bytes == 10 * MIB
+def test_a_refused_limit_stops_the_query(
+    warehouse: SampledWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(amount: int) -> None:
+        raise WarehouseError("warehouse_budget_exhausted")
+
+    sql = f"select count(*) as order_id from {SOURCE}"
+    add_view(warehouse, sql)
+    allowance = Allowance(1024**4, refused)
+    monkeypatch.setattr(warehouse, "_allowance", lambda: allowance)
+    assert warehouse.sample(orders(sql), 10) is None
+    assert warehouse.cloud.queries() == []
+
+
+def test_a_project_without_limits_scans_nothing(
+    duckdb_warehouse: DuckdbWarehouse, warehouse: SampledWarehouse
+) -> None:
+    """What test_cloud_profilers_do_not_open_billable_sessions says of the adapters,
+    of the warehouse the jobs use."""
+    both = CloudBuildWarehouse(CONFIG)
+    both.__dict__.update(build=warehouse, serve=duckdb_warehouse)
+    warehouse.cloud.store("staging", "stg_orders", ORDERS, ROWS)
+    assert both.profile_model(model("order_id")) is not None
+    assert both.read_model_previews({"model": model("order_id")}) != {}
+    assert warehouse.cloud.writes() == []
+    sql = f"select o.order_id from {SOURCE} o join {SOURCE} p using (order_id)"
+    add_view(warehouse, sql)
+    assert both.profile_model(orders(sql)) is None
+    assert warehouse.cloud.writes() == []
 
 
 def test_a_raw_relation_is_a_stored_table_or_nothing(
     warehouse: SampledWarehouse,
 ) -> None:
     warehouse.cloud.view("raw_shop", "seen", ORDER_ID, f"select order_id from {SOURCE}")
-    warehouse.max_preview_bytes = 1024**4
+    warehouse.allowed = 1024**4
     raw = model("order_id", schema="raw_shop", name="seen", raw=True)
     assert warehouse.sample(raw, 10) is None
     assert warehouse.cloud.writes() == []

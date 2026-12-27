@@ -33,6 +33,7 @@ from metrics_book_runner.catalog.policy_tags import (
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import WarehouseError
+from metrics_book_runner.warehouses.cloud_sql import definition_digest
 from metrics_book_runner.warehouses.model_preview import (
     COLUMNS,
     NAME,
@@ -104,7 +105,13 @@ def every_model(
             continue
         name = item["name"]
         physical = catalog["nodes"].get(key, {}).get("columns", {}).values()
-        available = {column["name"] for column in physical}
+        # BigQuery lists the fields of a STRUCT as columns too, and one of them can be
+        # hidden or tagged where the column around it is not.
+        available = {
+            column["name"]
+            for column in physical
+            if "STRUCT<" not in str(column.get("type")).upper()
+        }
         fields = [
             column
             for column, declared in item["columns"].items()
@@ -117,6 +124,15 @@ def every_model(
         if fields:
             result[name] = tuple(fields[:COLUMNS])
     return result
+
+
+def view_definition(item: Artifact, dialect: str) -> str:
+    """The digest of the SQL a view was proven by, for a warehouse that can compare it
+    with the view it holds: a build of part of the project can leave an older one."""
+    compiled = item.get("compiled_code")
+    if item["config"]["materialized"] != "view" or not isinstance(compiled, str):
+        return ""
+    return definition_digest(compiled, dialect)
 
 
 def configured_models(
@@ -144,6 +160,7 @@ def model_preview_relations(
     configured: Mapping[str, tuple[str, ...]],
     publication_run: str,
     *,
+    dialect: str,
     stable_build: bool,
     synthetic: bool,
 ) -> dict[str, ModelPreviewRelation]:
@@ -198,6 +215,7 @@ def model_preview_relations(
                 publication_run,
                 mart,
                 synthetic,
+                definition="" if mart else view_definition(item, dialect),
             )
         except WarehouseError:
             continue
@@ -370,6 +388,7 @@ def demo_profile_relations(
     model_scopes: Mapping[str, tuple[str, ...]],
     publication_run: str,
     *,
+    dialect: str,
     stable_build: bool,
     stable_raw: bool,
     marts: Collection[str],
@@ -427,6 +446,7 @@ def demo_profile_relations(
                 mart,
                 True,
                 full_profile=True,
+                definition="" if mart else view_definition(item, dialect),
             )
         except WarehouseError:
             continue
@@ -524,6 +544,7 @@ def collect_demo_profile_bindings(
         graph,
         model_scopes,
         current,
+        dialect=context.warehouse.sql_dialect,
         stable_build=stable_model_build(context.connection, current),
         stable_raw=bool(
             stable_raw_packages(context.connection, current, ["sample_ecommerce"])
@@ -564,6 +585,9 @@ def collect_model_previews(
     try:
         if configured and not synthetic:
             functions = context.warehouse.defined_functions()
+            if functions is None:
+                # No model is proven then, so none has a preview.
+                detail["functions"] = "unknown"
             model_scopes = (
                 {}
                 if functions is None
@@ -597,6 +621,7 @@ def collect_model_previews(
             model_scopes,
             configured,
             current,
+            dialect=context.warehouse.sql_dialect,
             stable_build=stable_build,
             synthetic=synthetic,
         )

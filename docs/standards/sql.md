@@ -711,9 +711,10 @@ capture from the current warehouse generation. A model with unresolved data
 sources or row permissions may offer documentation and lineage only.
 
 Where the project builds in BigQuery, a stored table is sampled without a query. A
-view is sampled when it reads one stored table and neither groups nor sums more
-rows than the sample holds. For any other view, set
-`max_bytes_billed_per_preview` under `warehouse.settings`.
+view is sampled when it picks, renames, changes or filters the rows of one stored
+table, or keeps the first row of each key. Any other view has a preview only when
+an administrator saves the profiling limits under Settings, Warehouse resources.
+A `STRUCT` column is left out.
 
 ### Column profiles in the catalog
 

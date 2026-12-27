@@ -1202,15 +1202,20 @@ class DuckdbWarehouse(PruningWarehouse):
     def preview_samples(self, samples: Mapping[str, Sample]) -> dict[str, PreviewRows]:
         """The previews of relations that another warehouse holds, from their rows."""
         found: dict[str, PreviewRows] = {}
-        if samples:
-            with native.session(self.native_configuration()) as child:
-                for key, sample in samples.items():
-                    width = len(sample.types)
-                    rows = preview_rows(
-                        child.call("sample_preview", sample.types, sample.rows), width
-                    )
-                    if rows is not None:
-                        found[key] = rows
+        waiting = deque(samples.items())
+        refused = 0
+        while waiting and refused < PREVIEW_REFUSALS:
+            try:
+                with native.session(self.native_configuration()) as child:
+                    for _ in range(min(PREVIEW_BATCH, len(waiting))):
+                        # A session that is refused loses the sample it was reading.
+                        key, sample = waiting.popleft()
+                        answer = child.call("sample_preview", sample.types, sample.rows)
+                        rows = preview_rows(answer, len(sample.types))
+                        if rows is not None:
+                            found[key] = rows
+            except (native.WarehouseRefusalError, WarehouseError):
+                refused += 1
         return found
 
     def profile_sample(

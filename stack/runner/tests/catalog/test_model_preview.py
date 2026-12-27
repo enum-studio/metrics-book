@@ -27,6 +27,7 @@ from metrics_book_runner.catalog.model_preview import (
     model_preview_relations,
     raw_preview_relations,
     reviewed_preview_scope,
+    view_definition,
 )
 from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.jobs.catalog import Stretches, encoded_previews
@@ -569,6 +570,7 @@ def test_the_samples_step_records_counts_and_times_and_no_value(
             execute=lambda *_: SimpleNamespace(fetchone=lambda: ("sha",))
         ),
         warehouse=SimpleNamespace(
+            sql_dialect="duckdb",
             current_run=lambda: RUN,
             read_model_previews=read,
         ),
@@ -699,6 +701,55 @@ def test_the_versions_of_one_model_get_no_preview_scope() -> None:
     )
 
 
+def test_a_view_is_known_by_the_sql_it_was_proven_by() -> None:
+    def digest(sql: str, materialized: str = "view") -> str:
+        item = {"config": {"materialized": materialized}, "compiled_code": sql}
+        return view_definition(item, "bigquery")
+
+    known = digest("select a -- the key\nfrom `p`.`d`.`t`\n")
+    # BigQuery gives a view back without its last line break or semicolon.
+    assert known == digest("select a from `p`.`d`.`t`;") != ""
+    assert known != digest("select b as a from `p`.`d`.`t`")
+    assert digest("select a", "table") == digest("select 'a") == ""
+
+
+def test_a_struct_is_no_field_of_every_models_preview() -> None:
+    """BigQuery's catalog lists `contact.email` beside `contact`, whose value has it."""
+    columns = {
+        "status": "STRING",
+        "contact": "STRUCT<email STRING>",
+        "contact.email": "STRING",
+        "people": "ARRAY<STRUCT<email STRING>>",
+    }
+    manifest = {
+        "metadata": {"project_name": "project"},
+        "nodes": {
+            "model.project.orders": {
+                "name": "orders",
+                "resource_type": "model",
+                "package_name": "project",
+                "columns": {name: {} for name in columns},
+            }
+        },
+    }
+    physical = {
+        "nodes": {
+            "model.project.orders": {
+                "columns": {
+                    name: {"name": name, "type": kind} for name, kind in columns.items()
+                }
+            }
+        }
+    }
+    graph = Graph(
+        [
+            Node(dbt_column_id("orders", name), "dbt_column", "staging", name)
+            for name in columns
+        ]
+    )
+    assert every_model(manifest, physical, graph) == {"orders": ("status",)}
+
+
 def test_resolve_exact_columns_and_refuse_pii_unproven_and_stale_relations() -> None:
     field_id = dbt_column_id("orders", "status")
     graph = Graph(
@@ -754,6 +805,7 @@ def test_resolve_exact_columns_and_refuse_pii_unproven_and_stale_relations() -> 
         scopes,
         {"orders": ("status",)},
         RUN,
+        dialect="duckdb",
         stable_build=True,
         synthetic=True,
     ) == {
@@ -769,6 +821,7 @@ def test_resolve_exact_columns_and_refuse_pii_unproven_and_stale_relations() -> 
             scopes,
             {"orders": columns},
             RUN,
+            dialect="duckdb",
             stable_build=True,
             synthetic=True,
         )
@@ -779,6 +832,7 @@ def test_resolve_exact_columns_and_refuse_pii_unproven_and_stale_relations() -> 
         scopes,
         {"orders": ("status",)},
         RUN,
+        dialect="duckdb",
         stable_build=False,
         synthetic=True,
     )
@@ -789,6 +843,7 @@ def test_resolve_exact_columns_and_refuse_pii_unproven_and_stale_relations() -> 
         {},
         {"orders": ("status",)},
         RUN,
+        dialect="duckdb",
         stable_build=True,
         synthetic=True,
     )
@@ -854,6 +909,7 @@ def test_tagged_columns_are_captured_unless_deny_unfit_undeclared_or_bare_pii() 
                 {MODEL: ("sales",)},
                 {"orders": (column,)},
                 RUN,
+                dialect="duckdb",
                 stable_build=True,
                 synthetic=True,
             )
@@ -1112,6 +1168,7 @@ def test_demo_profile_scope_is_wider_than_preview_without_exposing_private_field
         graph,
         scopes,
         RUN,
+        dialect="duckdb",
         stable_build=True,
         stable_raw=True,
         marts=(),
@@ -1127,6 +1184,7 @@ def test_demo_profile_scope_is_wider_than_preview_without_exposing_private_field
         graph,
         scopes,
         RUN,
+        dialect="duckdb",
         stable_build=True,
         stable_raw=False,
         marts=(),
@@ -1138,6 +1196,7 @@ def test_demo_profile_scope_is_wider_than_preview_without_exposing_private_field
         graph,
         scopes,
         RUN,
+        dialect="duckdb",
         stable_build=False,
         stable_raw=False,
         marts=(),

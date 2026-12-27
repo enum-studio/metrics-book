@@ -1,3 +1,5 @@
+import hashlib
+import json
 import re
 from typing import LiteralString
 
@@ -16,6 +18,22 @@ REBUILD = (
     "first."
 )
 IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*")
+
+
+def definition_digest(sql: str, dialect: str) -> str:
+    """The same for two texts of one query, however they are spaced or commented."""
+    from sqlglot import tokenize
+    from sqlglot.errors import SqlglotError
+
+    try:
+        tokens = [
+            (token.token_type.name, token.text) for token in tokenize(sql, read=dialect)
+        ]
+    except SqlglotError:
+        return ""
+    while tokens and tokens[-1][0] == "SEMICOLON":
+        tokens.pop()
+    return hashlib.sha256(json.dumps(tokens).encode()).hexdigest()
 
 
 def billed_bytes(logical_bytes: int) -> int:

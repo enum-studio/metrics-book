@@ -85,6 +85,7 @@ from metrics_book_runner.warehouses.pruning import (
 from metrics_book_runner.warehouses.resource_policy import (
     MAX_RESOURCE_UNITS,
     overall_limit,
+    profile_bytes,
     reserve,
 )
 from metrics_book_runner.warehouses.run_schemas import (
@@ -93,6 +94,7 @@ from metrics_book_runner.warehouses.run_schemas import (
     run_schema,
 )
 
+logger = logging.getLogger(__name__)
 OWNER_VARIABLE = "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON"
 DBT_KEYS = ("private_key", "private_key_id", "client_email")
 # google-auth's service account factory has no type annotations.
@@ -125,7 +127,6 @@ SETTINGS = frozenset(
         "max_bytes_billed_per_query",
         "max_chain_runs_per_day",
         "max_copy_bytes_per_run",
-        "max_bytes_billed_per_preview",
         "job_timeout_seconds",
         "threads",
     }
@@ -150,6 +151,9 @@ class TableInfo:
 
 
 class BigQueryDriver(Protocol):
+    # Takes the most bytes a query may bill from the day's limit, or refuses.
+    admit_query: Callable[[int], int] | None
+
     def dataset_exists(self, dataset: str) -> bool: ...
     def create_dataset(
         self, dataset: str, location: str, labels: Mapping[str, str]
@@ -199,6 +203,7 @@ class BigQueryDriver(Protocol):
         ] = (),
     ) -> tuple[int, tuple[str, ...]]: ...
     def list_routines(self, dataset: str) -> tuple[str, ...]: ...
+    def function_names(self, dataset: str) -> tuple[str, ...]: ...
     def routine_body(self, dataset: str, name: str) -> str | None: ...
     def list_models(self, dataset: str) -> tuple[str, ...]: ...
 
@@ -285,14 +290,19 @@ class GoogleBigQueryDriver:
 
     def list_tables(self, dataset: str) -> tuple[TableInfo, ...]:
         cloud_sql.refuse_name(dataset)
-        tables = (
-            self.client.get_table(
-                table.reference, timeout=self.job_timeout_seconds, retry=self.retry
-            )
-            for table in self.client.list_tables(
-                dataset, timeout=self.job_timeout_seconds, retry=self.retry
-            )
-        )
+        tables = []
+        for listed in self.client.list_tables(
+            dataset, timeout=self.job_timeout_seconds, retry=self.retry
+        ):
+            # A sample's table can be dropped between the two requests.
+            with suppress(NotFound):
+                tables.append(
+                    self.client.get_table(
+                        listed.reference,
+                        timeout=self.job_timeout_seconds,
+                        retry=self.retry,
+                    )
+                )
         return tuple(
             TableInfo(
                 table.table_id,
@@ -381,13 +391,26 @@ class GoogleBigQueryDriver:
         try:
             self.client.create_table(table, **limits)
             if rows:
-                self.client.load_table_from_json(
+                job = self.client.load_table_from_json(
                     [dict(zip(columns, row, strict=True)) for row in rows],
                     table.reference,
                     location=location,
-                    job_config=bigquery.LoadJobConfig(schema=table.schema),
+                    job_config=bigquery.LoadJobConfig(
+                        schema=table.schema,
+                        # A load that ends after the drop must not make the table
+                        # again, which would then never expire.
+                        create_disposition=bigquery.CreateDisposition.CREATE_NEVER,
+                        write_disposition=bigquery.WriteDisposition.WRITE_EMPTY,
+                        job_timeout_ms=self.job_timeout_seconds * 1000,
+                    ),
                     timeout=self.job_timeout_seconds,
-                ).result(**limits)
+                )
+                try:
+                    job.result(**limits)
+                except BaseException:
+                    with suppress(Exception):
+                        job.cancel(timeout=COPY_CANCEL_SECONDS, retry=None)
+                    raise
             yield name
         finally:
             self.client.delete_table(table.reference, not_found_ok=True, **limits)
@@ -527,11 +550,15 @@ class GoogleBigQueryDriver:
         )
 
     def list_routines(self, dataset: str) -> tuple[str, ...]:
-        cloud_sql.refuse_name(dataset)
+        return self.function_names(cloud_sql.refuse_name(dataset))
+
+    def function_names(self, dataset: str) -> tuple[str, ...]:
+        """Of any dataset BigQuery lists, whose name need not be one the core makes."""
+        reference = bigquery.DatasetReference(self.client.project, dataset)
         return tuple(
             routine.routine_id
             for routine in self.client.list_routines(
-                dataset, timeout=self.job_timeout_seconds, retry=self.retry
+                reference, timeout=self.job_timeout_seconds, retry=self.retry
             )
         )
 
@@ -651,14 +678,8 @@ class BigQueryWarehouse(PruningWarehouse):
             config.settings.get("max_copy_bytes_per_run", DEFAULT_COPY_BYTES),
             "max_copy_bytes_per_run",
         )
-        preview = config.settings.get("max_bytes_billed_per_preview")
-        # None: a view that BigQuery would have to read whole gives no sample.
-        self.max_preview_bytes = (
-            None
-            if preview is None
-            else byte_cap(preview, "max_bytes_billed_per_preview")
-        )
         self.threads = threads(config)
+        self._admission = Lock()
 
     def _driver(self) -> BigQueryDriver:
         connection = self._run_connection
@@ -669,10 +690,9 @@ class BigQueryWarehouse(PruningWarehouse):
             job_timeout_seconds=self.job_timeout_seconds,
         )
         if connection is not None:
-            admission_lock = Lock()
 
             def admit_query(amount: int) -> int:
-                with admission_lock:
+                with self._admission:
                     limit = overall_limit(connection, self.type)
                     # Zero is unset at the provider. Reserve a positive amount
                     # so the policy refuses a zero-limit operation locally.
@@ -684,6 +704,19 @@ class BigQueryWarehouse(PruningWarehouse):
 
             driver.admit_query = admit_query
         return driver
+
+    def _allowance(self) -> bigquery_sample.Allowance:
+        """What an administrator allows for the profile of a view that BigQuery has to
+        read whole, and how it is taken from the day's profiling limit."""
+        connection = self._run_connection
+        if connection is None:
+            return bigquery_sample.NOTHING_ALLOWED
+
+        def take(amount: int) -> None:
+            with self._admission:
+                reserve(connection, self.type, amount, profile=True)
+
+        return bigquery_sample.Allowance(profile_bytes(connection, self.type), take)
 
     def reserve_copy(self, amount: int) -> None:
         """Takes the bytes from the project's daily limit, before they are read."""
@@ -703,8 +736,10 @@ class BigQueryWarehouse(PruningWarehouse):
         """The dataset of the served run's marts, which the owner alone can read. None
         when it is not there or not the core's: then no table is made anywhere."""
         dataset = run_schema(run_id)
-        if driver.dataset_exists(dataset) and self._owned_run(driver, dataset, run_id):
-            return bigquery_sample.Home(dataset, self.location)
+        # Without an answer only the views lose their sample.
+        with suppress(*self.provider_errors, WarehouseError):
+            if self._owned_run(driver, dataset, run_id):
+                return bigquery_sample.Home(dataset, self.location)
         return None
 
     def sample(self, relation: ModelPreviewRelation, rows: int) -> Sample | None:
@@ -715,7 +750,7 @@ class BigQueryWarehouse(PruningWarehouse):
             relation,
             rows,
             source_rows=rows,
-            allowed_bytes=self.max_preview_bytes,
+            allowance=self._allowance(),
             home=self._sample_home(driver, relation.publication_run),
         )
 
@@ -732,7 +767,7 @@ class BigQueryWarehouse(PruningWarehouse):
             self.project,
             relations,
             rows,
-            allowed_bytes=self.max_preview_bytes,
+            allowance=self._allowance(),
             home=self._sample_home(driver, run_id),
             milliseconds=milliseconds,
         )
@@ -742,11 +777,14 @@ class BigQueryWarehouse(PruningWarehouse):
         driver = self._sample_driver()
         try:
             with ThreadPoolExecutor(bigquery_sample.AT_ONCE) as pool:
-                listed = pool.map(
-                    driver.list_routines, driver.list_datasets(include_all=True)
-                )
+                listed = pool.map(driver.function_names, driver.list_datasets())
                 return frozenset(name.lower() for names in listed for name in names)
-        except (*self.provider_errors, WarehouseError, OSError):
+        except (*self.provider_errors, OSError) as error:
+            logger.warning(
+                "BigQuery did not list the project's functions, so no dbt model has a "
+                "preview: %s",
+                type(error).__name__,
+            )
             return None
 
     def monitor_child(self, kind: str) -> WarehouseChildMonitor | None:
@@ -1221,7 +1259,7 @@ class BigQueryWarehouse(PruningWarehouse):
             if not connection.execute(
                 "select 1 from run where id = %s", (run_id,)
             ).fetchone():
-                logging.getLogger(__name__).warning(
+                logger.warning(
                     "run_dataset_kept: the app database does not know the run of %s, "
                     "which may hold rows that no other has. Delete it by hand when "
                     "they are not needed",

@@ -1104,23 +1104,34 @@ looks at 10,000 rows, so almost all of that is waste.
   job. Raw tables are read the same way.
 - **A view of one stored table runs over that table's first rows.** They are loaded into
   a small table, which is free, and the view's SQL reads it in the place of its own
-  table. The table is in the served run's dataset, which the owner alone can read, is
-  dropped after the one query, and expires after an hour if the runner stops first. The
-  query's `maximum_bytes_billed` is BigQuery's least amount, 10 MiB: were the
-  replacement wrong, BigQuery refuses the query. Sending the rows as a query parameter
-  needs no table, but Google keeps a job's parameters in its job history, where people
-  without a right to the data may read them.
-- **A view that groups, sums or counts runs so only when the rows are the whole table.**
-  Over a part of it those numbers are wrong. `row_number` is allowed: the first row of
-  a key is still a row of the table, though perhaps not its newest.
-- **Any other view has no sample,** unless `max_bytes_billed_per_preview` allows an
-  amount. A free dry run says what the query reads, and that is the most it may bill.
+  table. The table is in the served run's dataset, is dropped after the one query, and
+  expires after an hour if the runner stops first. The query's `maximum_bytes_billed` is
+  BigQuery's least amount, 10 MiB: were the replacement wrong, BigQuery refuses the
+  query. Sending the rows as a query parameter needs no table, but Google keeps a job's
+  parameters in its job history, which people without a right to the data may read.
+- **Over a part of the table only a short list of queries runs** (`right_on_a_part`):
+  pick, rename, change and filter a row by its own values, and keep the first row of each
+  key. A count, a rank, a top ten or a look for another row would be wrong there. The
+  first row of a key is a row of the table, though perhaps not its newest. The list says
+  what is allowed and not what is refused, because the first draft did the other and let
+  five wrong kinds through.
+- **No row of a part is no sample.** The screen would call it an empty model.
+- **The view has to be the one that was proven.** The catalog proves a model by its
+  compiled SQL, and a build of part of the project leaves older views in place. The
+  relation carries a digest of that SQL, and another view gives no sample.
+- **A `STRUCT` is never shown.** BigQuery lists its fields as columns of their own, and
+  one of them can be hidden or tagged where the column around it is not.
+- **Any other view has no sample until an administrator allows it,** with the profiling
+  limits that Settings already had: the most one profile reads, and the most a day. They
+  are 0 until saved. A free dry run says what the query reads, and that plus 10 MiB for
+  each table is the most it may bill.
 - **DuckDB makes the preview and the profile from the rows,** in the child process that
   does so for a DuckDB project, with file access off. One set of queries decides what a
   profile says, whatever built the table.
 - **What bounds it.** 3 MiB of text a sample, 10,000 rows for a profile, 1,000 rows of a
   view's table for a preview, 30 seconds a request, and no new sample after 120 seconds.
-- **The day's allowance** is charged 10 MiB for each view, though BigQuery may bill less.
+- **The day's allowance** is charged 10 MiB for a view over a sample, and what the query
+  may bill for a view that is read whole.
 
 A sample is not kept when a table is unchanged. It is free to read again, and an old one
 could hold a value that a new tag masks (see above).

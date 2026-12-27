@@ -117,7 +117,8 @@ Loading, building, testing, publishing, rollback, pruning, syncs and every page 
 |---|---|
 | A saved target or other record that shows at once | It shows after the next chain that loads. A build for each save would be billed |
 | A materialized view that reads a mart, also through a view | Every run is refused with `project.unusable`: dbt would keep it on an older run's marts. Make it a view or a table |
-| A row preview or column profile of a view that joins tables, or that groups or sums a large one | The catalog has none, unless [`max_bytes_billed_per_preview`](/docs/reference/warehouse-settings/) allows an amount |
+| A row preview or column profile of a view that joins tables, reads another view, or groups, sums or ranks a large table | The catalog has none, unless [the profiling limits](/docs/reference/warehouse-settings/#warehouse-resources) allow it |
+| A row preview of a column of type `STRUCT` | The column is left out, since one of its fields can be private |
 | `mb ops bench` | Refused. Run it on a `duckdb` copy of the project |
 | A pipeline with `store: lake` | `mb check` refuses it |
 | A mart column of type `BIGNUMERIC`, `STRUCT`, `RANGE`, `INTERVAL` or `GEOGRAPHY` | `mb check` refuses it with `copy.type_refused` and names the cast |
@@ -127,7 +128,6 @@ Loading, building, testing, publishing, rollback, pruning, syncs and every page 
 - `max_bytes_billed_per_query` bounds each query of a build and of the copy. dlt's own queries, which load, are bounded only by the daily warehouse limit.
 - `max_chain_runs_per_day` bounds the billable runs of a day. `mb check` refuses a schedule that plans more, and the app may start what the schedules leave. A run started on the server with `mbr run chain` is not stopped.
 - `max_copy_bytes_per_run` bounds what one run copies: the changed partitions, and the whole of every other mart. Over it, the run is refused with `copy.over_limit` before a row is read. A second read of a mart counts too, and is refused before it starts.
-- `max_bytes_billed_per_preview` bounds the row preview or column profile of one view that BigQuery has to read whole. Without it such a view has neither.
 - BigQuery bills the queries that load, build and copy, and the storage of the datasets.
 - The daily warehouse limit under **Settings > System > Warehouse resources** bounds the bytes of a day, the checks after publish included. Once they are used, a load, build or copy is refused with `warehouse_budget_exhausted`. Pages, questions, publication and rollback go on.
 

@@ -9,6 +9,7 @@ the marts, and a sync has no cloud credential.
 """
 
 import json
+import logging
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -90,6 +91,7 @@ if TYPE_CHECKING:
 # Where dbt-duckdb builds what has no schema of its own: the profile names none.
 DUCKDB_TARGET_SCHEMA = "main"
 NO_RUN = str(UUID(int=0))
+logger = logging.getLogger(__name__)
 # The newest build of a commit that kept its manifest, whatever became of the run.
 SAME_COMMIT = """
 select s.run_id::text from run_step s join run r on r.id = s.run_id
@@ -882,8 +884,16 @@ class CloudBuildWarehouse:
         others = {key: each for key, each in relations.items() if not each.mart}
         found = self.serve.read_model_previews(marts, took) if marts else {}
         if others:
-            with self._asking_the_cloud():
-                samples = self.build.samples(others, PREVIEW_ROWS, took)
+            try:
+                with self._asking_the_cloud():
+                    samples = self.build.samples(others, PREVIEW_ROWS, took)
+            except WarehouseError as error:
+                # The marts keep theirs. The message could quote a value.
+                logger.warning(
+                    "BigQuery gave no samples: %s",
+                    type(error.__cause__ or error).__name__,
+                )
+                samples = {}
             found.update(self.serve.preview_samples(samples))
         return found
 

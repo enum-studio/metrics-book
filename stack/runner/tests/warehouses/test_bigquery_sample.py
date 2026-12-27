@@ -9,12 +9,14 @@ import pytest
 from bigquery_sample_support import SampledWarehouse, model
 from bigquery_support import CONFIG, EmulatedWarehouse
 from bigquery_support import emulator as emulator
+from google.api_core.exceptions import ServiceUnavailable
 from google.cloud.bigquery import Client, SchemaField
 
 from metrics_book_runner.warehouses import bigquery_sample
 from metrics_book_runner.warehouses.cloud_build import CloudBuildWarehouse
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.model_preview import Sample
+from metrics_book_runner.warehouses.native import NativeSession, WarehouseRefusalError
 
 FIELDS = (
     {"name": "order_id", "type": "INTEGER"},
@@ -76,8 +78,8 @@ def test_a_view_over_a_part_of_its_table_is_a_part(
     cloud.cloud.store("raw_shop", "orders", FIELDS, orders(20))
     cloud.cloud.view("staging", "stg_orders", FIELDS[1:2], sql)
     cloud.cloud.columns, cloud.cloud.rows = [("country", "STRING")], [("DK",)] * 3
-    whole = cloud.sample(model("country"), 20)
-    part = cloud.sample(model("country"), 19)
+    whole = cloud.sample(model("country", sql=sql), 20)
+    part = cloud.sample(model("country", sql=sql), 19)
     assert whole is not None and part is not None
     assert (whole.more, part.more) == (False, True)
 
@@ -85,8 +87,7 @@ def test_a_view_over_a_part_of_its_table_is_a_part(
 def test_a_mart_comes_from_the_copy_that_is_served(
     cloud: SampledWarehouse, both: CloudBuildWarehouse, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    mart = model("country", schema="marts", name="fct_orders")
-    mart = type(mart)(**{**mart.__dict__, "mart": True})
+    mart = model("country", schema="marts", name="fct_orders", mart=True)
     monkeypatch.setattr(
         DuckdbWarehouse, "read_model_previews", lambda *_: {"mart": [["DK"]]}
     )
@@ -126,6 +127,46 @@ def test_every_type_reaches_duckdb_as_it_is(duckdb_warehouse: DuckdbWarehouse) -
     }
 
 
+def test_a_child_that_fails_costs_only_the_sample_it_was_reading(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    call = NativeSession.call
+
+    def failing(child: NativeSession, *request: Any) -> Any:
+        if request[2] == [["bad"]]:
+            raise WarehouseRefusalError("warehouse_child_timeout", 30)
+        return call(child, *request)
+
+    monkeypatch.setattr(NativeSession, "call", failing)
+    samples = {
+        name: Sample(("VARCHAR",), [[name]], False) for name in ("a", "bad", "c")
+    }
+    assert duckdb_warehouse.preview_samples(samples) == {"a": [["a"]], "c": [["c"]]}
+
+
+def test_marts_keep_their_preview_when_bigquery_does_not_answer(
+    cloud: SampledWarehouse, both: CloudBuildWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(*args: object) -> None:
+        raise ServiceUnavailable("down")  # type: ignore[no-untyped-call]
+
+    monkeypatch.setattr(
+        DuckdbWarehouse, "read_model_previews", lambda *_: {"mart": [["DK"]]}
+    )
+    monkeypatch.setattr(cloud, "samples", down)
+    mart = model("country", schema="marts", name="fct_orders", mart=True)
+    relations = {"mart": mart, "model": model("country")}
+    assert both.read_model_previews(relations) == {"mart": [["DK"]]}
+
+
+def test_one_row_too_large_for_a_sample_is_not_an_empty_table(
+    cloud: SampledWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bigquery_sample, "SAMPLE_BYTES", 10)
+    cloud.cloud.store("staging", "stg_orders", FIELDS, orders(3))
+    assert cloud.sample(model("order_id", "country", "amount"), 10) is None
+
+
 def test_wide_rows_stop_the_sample_early(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bigquery_sample, "SAMPLE_BYTES", 1_000)
     taken = []
@@ -140,9 +181,10 @@ def test_wide_rows_stop_the_sample_early(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_the_functions_of_every_dataset_are_named(cloud: SampledWarehouse) -> None:
-    for dataset in ("staging", "tools"):
+    # A dataset another team made need not have a name the core would give.
+    for dataset in ("staging", "Tools"):
         cloud.cloud.add_dataset(dataset, {}, [])
-    cloud.cloud.routines = {"tools": ("Clean_Name",)}
+    cloud.cloud.routines = {"Tools": ("Clean_Name",)}
     assert cloud.defined_functions() == frozenset({"clean_name"})
 
 
@@ -155,24 +197,21 @@ def test_bigquery_runs_a_view_over_the_rows_of_its_table(emulator: Client) -> No
         "numeric '2.5' as amount, date '2026-01-02' as ordered_on "
         "union all select 2, 'se', numeric '3', date '2026-01-03'"
     )
-    emulator.query_and_wait(
-        "create view staging.stg_orders as with source as "
-        "(select * from `test`.`raw_shop`.`orders`) "
-        "select order_id, upper(country) as country, amount, ordered_on from source"
-    )
-    sample = bigquery_sample.read_sample(
-        EmulatedWarehouse(CONFIG, emulator)._driver(),
+    found = bigquery_sample.view_over_rows(
+        "with source as (select * from `test`.`raw_shop`.`orders`) "
+        "select order_id, upper(country) as country, amount, ordered_on from source",
         "test",
-        model("order_id", "country", "amount", "ordered_on"),
+        EmulatedWarehouse(CONFIG, emulator)._driver(),
+        "order_id, country, amount, ordered_on",
         10,
-        source_rows=10,
-        allowed_bytes=None,
-        home=bigquery_sample.Home("marts__sample", "EU"),
+        10,
+        bigquery_sample.Home("marts__sample", "EU"),
     )
-    assert sample is not None
-    assert list(emulator.list_tables("marts__sample")) == []
-    assert not sample.more
-    assert sorted(sample.rows) == [
-        ["1", "DK", "2.5", "2026-01-02"],
-        ["2", "SE", "3", "2026-01-03"],
+    assert found is not None
+    rows, more = found
+    assert sorted(rows) == [
+        (1, "DK", Decimal("2.5"), date(2026, 1, 2)),
+        (2, "SE", Decimal("3"), date(2026, 1, 3)),
     ]
+    assert not more
+    assert list(emulator.list_tables("marts__sample")) == []

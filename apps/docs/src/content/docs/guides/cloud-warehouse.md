@@ -156,6 +156,14 @@ The [feeds of an app](/docs/guides/apps-with-a-backend/) load each hour, apart f
 
 Feeds load on BigQuery as they do on DuckDB. On 26 December 2026 a feed of 300 rows was loaded five times into both, with new, changed and deleted rows, and each time both tables held what the app held.
 
+Three limits keep the bill where you want it:
+
+| Limit | Where | What it stops |
+|---|---|---|
+| `max_bytes_billed_per_query` | `stack.yml` | One query of a build or a copy that reads too much. It does not cap the queries that load |
+| `max_chain_runs_per_day` | `stack.yml` | Schedules that add up to more runs a day. The app may start what they leave. A run you start on the server with `mbr run chain` is not stopped |
+| Daily warehouse limit | **Settings > System > Warehouse resources** | Loads, builds and copies once the day's bytes are used. Pages and questions go on |
+
 ### What previews and profiles cost
 
 [Row previews](/docs/guides/catalog/) and column profiles are made from a sample of at most 10,000 rows, so they cost nothing or close to it:
@@ -164,18 +172,16 @@ Feeds load on BigQuery as they do on DuckDB. On 26 December 2026 a feed of 300 r
 |---|---|---|
 | A finished table | The copy in DuckDB | Nothing |
 | Another stored table, a raw one too | Google's free read of a table's first rows | Nothing |
-| A view of one stored table, as most staging models are | The view runs over the first rows of that table | At most 10 MiB, about $0.00006 |
-| A view that joins tables, or that groups or sums a large one | The whole view | No preview, unless you set `max_bytes_billed_per_preview` |
+| A view that picks, renames, changes or filters the rows of one stored table, as most staging models do | The view runs over the first rows of that table | 10 MiB, about $0.00006 |
+| Any other view: one that joins tables, reads another view, or groups, sums or ranks more rows than the sample holds | The whole view | No preview, until an administrator allows it |
 
-A sample is the first rows BigQuery returns, not a random choice, and a profile says when it is of a sample. A view that keeps few of its table's rows can show few or none. These costs follow from Google's price page of 27 December 2026. We have not yet seen them on a bill.
+To allow the last kind, save **Maximum data per profile** and **Daily profiling limit** under **Settings > System > Warehouse resources**. BigQuery is asked first, for free, what the view would read. A view over the limit has no preview.
 
-Three limits keep the bill where you want it:
+A sample is the first rows BigQuery returns, not a random choice, and a profile says when it is of a sample. A view that keeps the first row of each key may show an older row than the whole view would. When none of the first rows passes a view's filter, there is no preview.
 
-| Limit | Where | What it stops |
-|---|---|---|
-| `max_bytes_billed_per_query` | `stack.yml` | One query of a build or a copy that reads too much. It does not cap the queries that load |
-| `max_chain_runs_per_day` | `stack.yml` | Schedules that add up to more runs a day. The app may start what they leave. A run you start on the server with `mbr run chain` is not stopped |
-| Daily warehouse limit | **Settings > System > Warehouse resources** | Loads, builds and copies once the day's bytes are used. Pages and questions go on |
+For a view, those first rows go into a small table for the seconds the query takes, in the dataset of the run that is served. Whoever can read your raw data in Google Cloud can read it too, and BigQuery lets them bring back a dropped table for seven days.
+
+These costs follow from Google's price page of 27 December 2026. We have not yet seen them on a bill.
 
 ## When a run is refused
 

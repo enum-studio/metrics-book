@@ -15,9 +15,10 @@ import base64
 import json
 import re
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from copy import copy
 from dataclasses import dataclass
 from datetime import date, datetime
 from datetime import time as clock_time
@@ -33,6 +34,7 @@ from sqlglot.errors import SqlglotError
 from metrics_book.project.cloud_types import ALIASES, LAKE_TYPES
 from metrics_book_runner.warehouses import WarehouseError, cloud_sql
 from metrics_book_runner.warehouses.model_preview import (
+    CELL,
     SAMPLE_BYTES,
     ModelPreviewRelation,
     Sample,
@@ -58,6 +60,18 @@ FAILURES = (
     OSError,
     ValueError,
 )
+
+
+@dataclass(frozen=True)
+class Allowance:
+    """The most one preview or profile may bill, and what takes it from the day's
+    limit, or refuses."""
+
+    bytes: int
+    take: Callable[[int], None]
+
+
+NOTHING_ALLOWED = Allowance(0, lambda amount: None)
 
 
 @dataclass(frozen=True)
@@ -149,27 +163,107 @@ def only_source(query: exp.Query, project: str) -> exp.Table | None:
     return table
 
 
+def picks_first(value: exp.Expression) -> bool:
+    """Whether a row number is only asked to be 1, as a filter that has to hold."""
+    test = value.parent
+    if not isinstance(test, exp.EQ):
+        return False
+    other = test.expression if test.this is value else test.this
+    if not isinstance(other, exp.Literal) or other.is_string or other.name != "1":
+        return False
+    part = test.parent
+    while isinstance(part, (exp.And, exp.Paren)):
+        part = part.parent
+    return isinstance(part, (exp.Where, exp.Qualify))
+
+
 def right_on_a_part(query: exp.Query) -> bool:
-    """Whether the query's rows over a part of its table are rows it can have. A sum or
-    a count over a part is a wrong number; the first row of each key is still a row."""
-    return not any(
-        isinstance(part, (exp.AggFunc, exp.Group, exp.Anonymous, exp.AnonymousAggFunc))
-        or (isinstance(part, exp.Window) and not isinstance(part.this, exp.RowNumber))
-        for part in query.walk()
+    """Whether each row the query gives over a part of its table is one it could give
+    over the whole. It says yes to what staging models do, and to nothing else: pick,
+    rename and change columns, filter by a row's own values, and keep the first row of
+    each key. A sum, a rank, a top ten or a look for another row is wrong on a part."""
+    seen: set[str] = set()
+    numbers: set[str] = set()
+    for part in query.walk():
+        if isinstance(
+            part,
+            (
+                exp.AggFunc,
+                exp.Anonymous,
+                exp.AnonymousAggFunc,
+                exp.Fetch,
+                exp.Group,
+                exp.Join,
+                exp.Lateral,
+                exp.Limit,
+                exp.Offset,
+                exp.SetOperation,
+            ),
+        ):
+            return False
+        if (
+            isinstance(part, exp.Select)
+            and part is not query
+            and not isinstance(part.parent, exp.CTE)
+            and not (
+                isinstance(part.parent, exp.Subquery)
+                and isinstance(part.parent.parent, exp.From)
+            )
+        ):
+            return False
+        if isinstance(part, exp.Table):
+            # A `with` part that is read twice is joined to itself or looked up in.
+            name = part.name.casefold()
+            if name in seen:
+                return False
+            seen.add(name)
+        if isinstance(part, exp.Window):
+            if not isinstance(part.this, exp.RowNumber):
+                return False
+            if isinstance(part.parent, exp.Alias) and isinstance(
+                part.parent.parent, exp.Select
+            ):
+                numbers.add(part.parent.alias.casefold())
+            elif not picks_first(part):
+                return False
+    asked = [
+        column
+        for column in query.find_all(exp.Column)
+        # `* except (number)` drops it.
+        if column.name.casefold() in numbers and not isinstance(column.parent, exp.Star)
+    ]
+    return numbers == {column.name.casefold() for column in asked} and all(
+        map(picks_first, asked)
     )
+
+
+def names_a_whole_row(query: exp.Query) -> bool:
+    """Whether a table's name stands as a value, as in `to_json_string(orders)`: the
+    sample does not have every column of the row."""
+    names = {
+        part.alias_or_name.casefold()
+        for part in query.find_all(exp.Table, exp.CTE, exp.Subquery)
+    }
+    return any(
+        not column.table and column.name.casefold() in names
+        for column in query.find_all(exp.Column)
+    ) or (query.find(exp.TableColumn) is not None)
 
 
 def source_columns(
     query: exp.Query, fields: Sequence[bigquery.SchemaField]
 ) -> tuple[bigquery.SchemaField, ...]:
     """The columns of the source that the query can name, of the types a parameter
-    carries. A query of one it lacks is refused by BigQuery."""
+    carries. A query of one it lacks is refused by BigQuery. One with a policy tag in
+    BigQuery is left out: the tag would not go along to the sample's table."""
     every = query.find(exp.Star) is not None
     names = {part.name.casefold() for part in query.find_all(exp.Identifier)}
     return tuple(
         field
         for field in fields
-        if sql_type(field) is not None and (every or field.name.casefold() in names)
+        if sql_type(field) is not None
+        and field.policy_tags is None
+        and (every or field.name.casefold() in names)
     )
 
 
@@ -205,7 +299,7 @@ def view_over_rows(
     statements = parse(view, dialect="bigquery")
     if len(statements) != 1 or not isinstance(query := statements[0], exp.Query):
         return None
-    if (table := only_source(query, project)) is None:
+    if (table := only_source(query, project)) is None or names_a_whole_row(query):
         return None
     source = driver.relation(table.db, table.name)
     if source is None or source.table_type != "TABLE":
@@ -217,32 +311,43 @@ def view_over_rows(
     records, more = fitting(
         driver.first_rows(source, names, source_rows + 1), fields, source_rows
     )
-    if more and not right_on_a_part(query):
+    if more and not (records and right_on_a_part(query)):
         return None
     alias = exp.to_identifier(table.alias or table.name, quoted=True)
     with driver.text_table(home.dataset, home.location, len(fields), records) as name:
         rows_of = typed_rows(cloud_sql.bigquery_relation(home.dataset, name), fields)
         table.replace(exp.Subquery(this=rows_of, alias=exp.TableAlias(this=alias)))
         sql = query.sql(dialect="bigquery", comments=False)
-        return driver.query(
+        found = driver.query(
             f"select {selected} from ({sql}) limit {rows + 1}",
             # BigQuery refuses the query if it would read another table after all.
             most_bytes=cloud_sql.LEAST_BILLED_BYTES,
-        ), more
+        )
+    # None of the first rows passed its filter, which says nothing of the others.
+    return None if more and not found else (found, more)
 
 
-def whole_relation(
-    relation: str, driver: "BigQueryDriver", selected: str, rows: int, allowed: int
+def whole_view(
+    relation: str,
+    driver: "BigQueryDriver",
+    selected: str,
+    rows: int,
+    allowance: Allowance,
 ) -> list[tuple[Any, ...]] | None:
     """The rows of a view BigQuery has to read whole, if that bills what is allowed."""
     sql = f"select {selected} from {relation} limit {rows + 1}"
-    # A dry run is free.
+    # A dry run is free. BigQuery bills each table for at least its least amount.
     read, tables = driver.dry_run(sql)
-    bills = max(
-        cloud_sql.billed_bytes(read),
-        cloud_sql.LEAST_BILLED_BYTES * max(len(tables), 1),
+    bills = cloud_sql.billed_bytes(read) + cloud_sql.LEAST_BILLED_BYTES * max(
+        len(tables), 1
     )
-    return driver.query(sql, most_bytes=bills) if bills <= allowed else None
+    if bills > allowance.bytes:
+        return None
+    allowance.take(bills)
+    paid = copy(driver)
+    # Taken from the day's profiling limit above, which counts to the day's too.
+    paid.admit_query = None
+    return paid.query(sql, most_bytes=bills)
 
 
 def read_sample(
@@ -252,7 +357,7 @@ def read_sample(
     rows: int,
     *,
     source_rows: int,
-    allowed_bytes: int | None,
+    allowance: Allowance,
     home: Home | None,
 ) -> Sample | None:
     """The first rows of the relation's approved columns. None where it has no sample:
@@ -265,14 +370,24 @@ def read_sample(
         if any(name not in by_name for name in relation.columns):
             return None
         fields = [by_name[name] for name in relation.columns]
+        # Its fields can be hidden or tagged one by one, and the whole value holds them.
+        if any(field.field_type in ("RECORD", "STRUCT") for field in fields):
+            return None
         selected = ", ".join(f"`{name}`" for name in relation.columns)
         part = False
         values: Iterable[Sequence[object]] | None = None
         if found.table_type == "TABLE":
             values = driver.first_rows(found, relation.columns, rows + 1)
-        elif relation.raw or found.table_type not in ("VIEW", "MATERIALIZED_VIEW"):
+        elif (
+            relation.raw
+            or found.table_type != "VIEW"
+            or not relation.definition
+            # What was proven to read only what the model declares is not what is there.
+            or cloud_sql.definition_digest(found.view_query, "bigquery")
+            != relation.definition
+        ):
             return None
-        elif found.table_type == "VIEW" and found.view_query and home is not None:
+        elif home is not None:
             with suppress(*FAILURES):
                 over = view_over_rows(
                     found.view_query,
@@ -285,15 +400,30 @@ def read_sample(
                 )
                 if over is not None:
                     values, part = over
-        if values is None and allowed_bytes is not None:
+        if values is None and allowance.bytes:
             name = cloud_sql.bigquery_relation(relation.schema, relation.alias)
-            values = whole_relation(name, driver, selected, rows, allowed_bytes)
+            values = whole_view(name, driver, selected, rows, allowance)
         if values is None:
             return None
         records, more = fitting(values, fields, rows)
+        if more and not records:
+            # One row is larger than a sample may be. The relation is not empty.
+            return None
         return Sample(tuple(map(duckdb_type, fields)), records, more or part)
     except FAILURES:
         return None
+
+
+def shown(sample: Sample) -> Sample:
+    """The sample with no more text of a cell than a preview shows."""
+    rows = [
+        [
+            cell[:CELL] if cell is not None and kind == "VARCHAR" else cell
+            for cell, kind in zip(row, sample.types, strict=True)
+        ]
+        for row in sample.rows
+    ]
+    return Sample(sample.types, rows, sample.more)
 
 
 def read_samples(
@@ -302,7 +432,7 @@ def read_samples(
     relations: Mapping[str, ModelPreviewRelation],
     rows: int,
     *,
-    allowed_bytes: int | None,
+    allowance: Allowance,
     home: Home | None,
     milliseconds: dict[str, int],
 ) -> dict[str, Sample]:
@@ -320,11 +450,11 @@ def read_samples(
             relation,
             rows,
             source_rows=PREVIEW_SOURCE_ROWS,
-            allowed_bytes=allowed_bytes,
+            allowance=allowance,
             home=home,
         )
         milliseconds[key] = round((time.monotonic() - started) * 1000)
-        return key, sample
+        return key, None if sample is None else shown(sample)
 
     with ThreadPoolExecutor(AT_ONCE) as threads:
         return {

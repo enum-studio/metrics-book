@@ -14,6 +14,8 @@ from bigquery_support import (
 )
 from requests import PreparedRequest, Response
 
+from metrics_book_runner.warehouses.bigquery_sample import Allowance
+from metrics_book_runner.warehouses.cloud_sql import definition_digest
 from metrics_book_runner.warehouses.model_preview import ModelPreviewRelation
 from metrics_book_runner.warehouses.run_schemas import run_schema
 
@@ -35,14 +37,14 @@ class SampledBigQuery(RecordedBigQuery):
         self,
         dataset: str,
         name: str,
-        fields: Sequence[Mapping[str, str]],
+        fields: Sequence[Mapping[str, Any]],
         rows: Sequence[dict[str, Any]],
     ) -> None:
         self.add_table(dataset, name, schema={"fields": list(fields)})
         self.stored[dataset, name] = list(rows)
 
     def view(
-        self, dataset: str, name: str, fields: Sequence[Mapping[str, str]], sql: str
+        self, dataset: str, name: str, fields: Sequence[Mapping[str, Any]], sql: str
     ) -> None:
         self.add_table(
             dataset,
@@ -123,14 +125,28 @@ class SampledWarehouse(RecordedWarehouse):
         super().__init__(RUN)
         self.cloud = SampledBigQuery()
         self.driver.client._http.mount("http://", self.cloud)
+        self.driver.maximum_bytes_billed = 10**12
+        # What an administrator allows for one profile, and what was taken of it.
+        self.allowed = 0
+        self.taken: list[int] = []
         self.cloud.add_dataset(
             run_schema(RUN),
             {"mb_run": "true", "mb_run_id": RUN, "mb_installation": INSTALLATION},
             [{"role": "OWNER", "userByEmail": OWNER_EMAIL}],
         )
 
+    def _allowance(self) -> Allowance:
+        return Allowance(self.allowed, self.taken.append)
+
 
 def model(
-    *columns: str, schema: str = "staging", name: str = "stg_orders", **more: Any
+    *columns: str,
+    schema: str = "staging",
+    name: str = "stg_orders",
+    mart: bool = False,
+    sql: str = "",
+    **more: Any,
 ) -> ModelPreviewRelation:
-    return ModelPreviewRelation(name, schema, name, columns, RUN, False, False, **more)
+    if sql:
+        more["definition"] = definition_digest(sql, "bigquery")
+    return ModelPreviewRelation(name, schema, name, columns, RUN, mart, False, **more)

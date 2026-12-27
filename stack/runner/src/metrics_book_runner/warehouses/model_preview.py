@@ -52,6 +52,9 @@ class ModelPreviewRelation:
     profile_categories: CategoryDeclarations = field(default_factory=dict)
     profile_identifiers: frozenset[str] = frozenset()
     full_profile: bool = False
+    # Of the SQL that was proven to read only what the model declares
+    # (cloud_sql.definition_digest), where dbt makes the model a view.
+    definition: str = ""
 
     def __post_init__(self) -> None:
         if (
@@ -91,6 +94,7 @@ class ModelPreviewRelation:
             "mart": self.mart,
             **({"raw": True} if self.raw else {}),
             **({"full_profile": True} if self.full_profile else {}),
+            **({"definition": self.definition} if self.definition else {}),
             **(
                 {"profile_identifiers": sorted(self.profile_identifiers)}
                 if self.profile_identifiers

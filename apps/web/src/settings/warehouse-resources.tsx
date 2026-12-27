@@ -65,6 +65,7 @@ const BUDGETS: Record<
     unit: string;
     profileField: Field;
     usageDescription: (name: string) => string;
+    profilingHelp: string;
   }
 > = {
   bytes: {
@@ -78,6 +79,8 @@ const BUDGETS: Record<
     },
     usageDescription: (name) =>
       `Usage includes bytes reserved for supported on-demand queries and billed bytes reported for monitored jobs. Use ${name} project quotas to cover other clients.`,
+    profilingHelp:
+      "Row previews and column profiles read a small sample, which costs nothing or close to it. These limits are for views that have to be read whole, such as one that joins tables. At 0 such a view has neither.",
   },
   warehouse_seconds: {
     unit: "seconds",
@@ -89,6 +92,8 @@ const BUDGETS: Record<
     },
     usageDescription: (name) =>
       `Usage combines reserved statement seconds and measured seconds for monitored jobs. Use a ${name} resource monitor for credit quotas on the warehouse.`,
+    profilingHelp:
+      "Cloud profiling is unavailable. Save limits for when profiling becomes available.",
   },
 };
 
@@ -383,7 +388,7 @@ export function WarehouseResourceForm({
             </h2>
             <p className="resource-help">
               {budget
-                ? "Cloud profiling is unavailable. Save limits for when profiling becomes available."
+                ? budget.profilingHelp
                 : "Limits apply to each profiler run. The profiler uses no temporary disk space."}
             </p>
           </header>
