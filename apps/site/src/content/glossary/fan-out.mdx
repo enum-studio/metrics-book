@@ -1,0 +1,39 @@
+---
+title: "What is a fan-out in SQL? Why a join can double your sales"
+description: "A fan-out is when a join repeats rows, so sums come out too high. A small example you can follow by hand, and three ways to stop it."
+term: "Fan-out"
+shelf: "BI and data"
+answer: "A fan-out is when a join repeats rows, and a sum then counts the same money more than once."
+also: ["join duplication", "double counting"]
+mixed:
+  - term: "Duplicate rows"
+    text: "the same row loaded twice. A fan-out happens in the query, on data that is fine."
+  - term: "Wrong filter"
+    text: "makes a number too low or too high, but doesn't count anything twice."
+related: ["glossary/semantic-layer", "blog/why-a-number-is-wrong", "glossary/net-sales"]
+---
+
+## See it happen
+
+One order of €100 with two items in it:
+
+| Order | Order total | Item |
+|---|---|---|
+| 1001 | €100 | Shirt |
+| 1001 | €100 | Socks |
+
+Join the orders to their items, and the order's total stands on two rows. Sum that column, and you've sold for €200.
+
+You get no error. The total is only wrong for orders with more than one item, so a quick check on a small order won't show it.
+
+## Why agents run into it
+
+Ask an agent for sales by product, and it finds a table of orders with totals and a table of items with products. Joining them is the obvious thing to do. It takes knowledge of the tables to see that the total belongs to the order and not to the item.
+
+## Three ways to stop it
+
+1. **Sum before you join.** Bring each table to the same level first, then put them together.
+2. **Sum the right column.** For sales by product, add up the price of the items and leave the order's total alone.
+3. **Decide it once.** Put the sum and its joins in one definition that every report and agent uses. That's what a [semantic layer](/glossary/semantic-layer/) is for.
+
+A good layer also says no. Ours refuses to put some pairs of metrics in one query, because each is right alone and one of them would be wrong next to the other.

@@ -1,8 +1,19 @@
-// What the comparisons (/compare/) and the blog (/blog/) share: the topics, the
-// order, the dates and the cards that lead from one page to the next.
+// What the comparisons (/compare/), the blog (/blog/) and the glossary
+// (/glossary/) share: the topics, the dates and the cards that lead from one
+// page to the next.
 import type { CollectionEntry } from "astro:content";
 
 export const TOPICS = ["Costs", "Agents", "Internal apps"] as const;
+
+/** The glossary's groups, in the order /glossary/ shows them. */
+export const SHELVES = [
+  "Sales",
+  "Profit",
+  "Marketing",
+  "Customers",
+  "Stock",
+  "BI and data",
+] as const;
 
 /** "26 December 2026" */
 export const dayText = (date: Date): string =>
@@ -26,6 +37,7 @@ export interface NextPage {
 type Entries = {
   compare: CollectionEntry<"compare">[];
   blog: CollectionEntry<"blog">[];
+  glossary: CollectionEntry<"glossary">[];
 };
 
 /** The pages a page's `related` names. An unknown one fails the build. */
@@ -49,6 +61,16 @@ export function nextPages(related: string[], entries: Entries): NextPage[] {
         href: `/compare/${compared.id}/`,
         title: compared.data.eyebrow,
         text: compared.data.note,
+      };
+    const word = entries.glossary.find(
+      (e) => folder === "glossary" && e.id === id,
+    );
+    if (word)
+      return {
+        kind: "Glossary",
+        href: `/glossary/${word.id}/`,
+        title: word.data.term,
+        text: word.data.answer,
       };
     throw new Error(`No page ${path} to read next.`);
   });

@@ -49,6 +49,7 @@ export const LINKS = {
   compareTableau: "/compare/tableau/",
   compareDataStack: "/compare/data-stack/",
   blog: "/blog/",
+  glossary: "/glossary/",
   github: GITHUB,
   demo: "https://demo.metricsbook.io/",
   githubRepositoryApi:

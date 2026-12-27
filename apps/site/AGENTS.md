@@ -13,11 +13,12 @@ front page, the product pages (`/build/`, `/read/`, `/ask/`, `/govern/`)
 and Pricing (`/pricing/`) share one design. Every page uses
 `components/Page.astro` for its head, header and footer, and the product
 pages are built from `components/product/`.
-`/compare/` and `/blog/` are written, not drawn: each comparison is one MDX
-file in `src/content/compare/`, each post one in `src/content/blog/`, and
-`src/content.config.ts` says which parts a file has. `pages/compare/[slug].astro`
-and `pages/blog/[slug].astro` draw them, so every page of a kind has the same
-parts in the same order. "Write a comparison or a post" below has the rules.
+`/compare/`, `/blog/` and `/glossary/` are written, not drawn: each comparison is
+one MDX file in `src/content/compare/`, each post one in `src/content/blog/`,
+each term one in `src/content/glossary/`, and `src/content.config.ts` says which
+parts a file has. The `[slug].astro` page of each folder under `pages/` draws
+them, so every page of a kind has the same parts in the same order. "Write a
+comparison, a post or a glossary term" below has the rules.
 `/integrations/` renders `src/data/integrations.json` and the warehouses and
 projects in `src/lib/stack.ts`, which the front page's `#oss` shares. A person
 regenerates the JSON's dlt half by hand, with network, after every dlt
@@ -71,7 +72,7 @@ verified-sources commit with the pin. It imports dlt's private
   fails when a docs link has no page. A link with nothing real behind it is
   left out.
 
-## Write a comparison or a post
+## Write a comparison, a post or a glossary term
 
 1. Add the file. Its name is its address: `src/content/blog/cut-your-bigquery-bill.mdx`
    is `/blog/cut-your-bigquery-bill/`. A missing or misspelled part fails the build.
@@ -86,7 +87,17 @@ verified-sources commit with the pin. It imports dlt's private
 6. Say "reports" or "data apps" of our own screens, "dashboard" only of others'.
 7. Write Markdown tables: each becomes one card per row on a phone.
 8. Name the page in `PAGES` of `test_phone.py` and `test_theme.py`. A comparison
-   also needs a row in the header's Compare menu and in `src/links.ts`.
+   also needs a row in the header's Compare menu and in `src/links.ts`. A
+   glossary term needs neither: `/glossary/` lists it by its `shelf`.
+9. A post starts from something that happened: a fault, a test we ran, a
+   decision we took back. Link it, give its numbers, and say what we don't know.
+   Make up no person or scene. If the text still works with another product's
+   name in it, it isn't worth a post.
+10. A glossary term answers in its first sentence. A metric names the sample
+    shop's own `metric`, says what its definition says, and shows the sum with
+    figures from the live demo, with their period and the day they were read.
+    A made-up example says that it is one. Leave out a term when all there is to
+    say is what a dictionary says.
 
 ## Check
 

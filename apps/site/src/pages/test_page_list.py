@@ -8,6 +8,8 @@ robots.txt, sitemap.xml and llms.txt are written from the built pages
 (scripts/page-files.mjs), so search engines and assistants find each one.
 A comparison or a blog post is a file in src/content/, drawn by the [slug]
 page of its folder. The header links every comparison, and /blog/ every post.
+A glossary term is one too. All terms share one page, so the browser checks name
+a few: one with a sum, one with a table in its text and one with a command.
 """
 
 import ast
@@ -63,7 +65,9 @@ def header_links() -> set[str]:
 def test_the_site_has_pages() -> None:
     assert {"/", "/build/", "/govern/", "/plan/", "/plan/budgets/"} <= site_pages()
     assert written_pages("compare") and written_pages("blog")
-    assert written_pages("compare") | written_pages("blog") <= site_pages()
+    assert written_pages("glossary")
+    written = map(written_pages, ("compare", "blog", "glossary"))
+    assert set().union(*written) <= site_pages()
 
 
 def test_a_page_in_a_folder_has_the_folders_path() -> None:
@@ -74,20 +78,31 @@ def test_a_page_in_a_folder_has_the_folders_path() -> None:
 
 
 def test_the_phone_checks_list_every_page() -> None:
-    assert site_pages() - listed("test_phone.py") == set()
+    names = listed("test_phone.py")
+    assert site_pages() - written_pages("glossary") - names == set()
+    assert len(names & written_pages("glossary")) >= 3
 
 
 def test_the_theme_checks_list_every_page() -> None:
-    assert site_pages() - listed("test_theme.py") == set()
+    names = listed("test_theme.py")
+    assert site_pages() - written_pages("glossary") - names == set()
+    assert len(names & written_pages("glossary")) >= 3
 
 
-def test_the_header_links_every_page_but_the_posts() -> None:
-    assert site_pages() - {"/"} - written_pages("blog") - header_links() == set()
+def test_the_header_links_every_page_but_posts_and_terms() -> None:
+    listed_elsewhere = written_pages("blog") | written_pages("glossary")
+    assert site_pages() - {"/"} - listed_elsewhere - header_links() == set()
 
 
 def test_the_blog_links_every_post() -> None:
     blog = (DIST / "blog/index.html").read_text()
     assert written_pages("blog") - set(re.findall(r'href="([^"]+)"', blog)) == set()
+
+
+def test_the_glossary_links_every_term() -> None:
+    glossary = (DIST / "glossary/index.html").read_text()
+    links = set(re.findall(r'href="([^"]+)"', glossary))
+    assert written_pages("glossary") - links == set()
 
 
 def built(path: str) -> Path:

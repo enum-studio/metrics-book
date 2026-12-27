@@ -2,13 +2,15 @@ import { glob } from "astro/loaders";
 import { defineCollection } from "astro:content";
 import { z } from "astro/zod";
 import { SOURCES, type SourceKey } from "./lib/sources";
-import { TOPICS } from "./lib/articles";
+import { SHELVES, TOPICS } from "./lib/articles";
 
 const cites = z.array(
   z.enum(SOURCES.map((s) => s.key) as [SourceKey, ...SourceKey[]]),
 );
-/** Other pages to read next, such as "compare/tableau" or "blog/cut-your-bigquery-bill". */
-const related = z.array(z.string().regex(/^(compare|blog)\/[a-z0-9-]+$/));
+/** Other pages to read next, such as "compare/tableau" or "glossary/net-sales". */
+const related = z.array(
+  z.string().regex(/^(compare|blog|glossary)\/[a-z0-9-]+$/),
+);
 // What a search result shows: a longer title or description is cut off there.
 const title = z.string().max(75);
 const description = z.string().min(70).max(200);
@@ -81,6 +83,46 @@ export const collections = {
       updated: z.date().optional(),
       /** The card's picture: the post's one figure or line, and what it is. */
       cover: z.strictObject({ text: z.string().max(40), note: z.string() }),
+      related,
+    }),
+  }),
+  glossary: defineCollection({
+    loader: glob({ base: "./src/content/glossary", pattern: "*.mdx" }),
+    schema: z.strictObject({
+      title,
+      description,
+      /** The word itself, as the index lists it. */
+      term: z.string().max(40),
+      shelf: z.enum(SHELVES),
+      /** The answer in one or two sentences, which many agents read alone. */
+      answer: z.string().max(260),
+      /** Other names people search for. */
+      also: z.array(z.string()).default([]),
+      /** The sample shop's own metric, as dataset.metric. The page links its definition in the demo. */
+      metric: z
+        .string()
+        .regex(/^ecommerce_[a-z]+\.[a-z0-9_]+$/)
+        .optional(),
+      formula: z.string().optional(),
+      /** The sum with real figures from the demo, the result last. */
+      example: z
+        .strictObject({
+          title: z.string(),
+          rows: z.array(z.tuple([z.string(), z.string()])).min(2),
+          note: z.string(),
+        })
+        .optional(),
+      /** Terms people take for this one, and the difference. */
+      mixed: z
+        .array(
+          z.strictObject({
+            term: z.string(),
+            /** Its page here, when it has one. */
+            page: z.string().optional(),
+            text: z.string(),
+          }),
+        )
+        .default([]),
       related,
     }),
   }),

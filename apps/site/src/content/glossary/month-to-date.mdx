@@ -1,0 +1,39 @@
+---
+title: "What is month to date (MTD)? And why yours looks too low"
+description: "Month to date runs from the first of the month to today. Why today makes it look worse than it is, with a real case where it was off by €16,635."
+term: "Month to date"
+shelf: "BI and data"
+answer: "Month to date is everything from the first of the month up to today. It goes wrong when today is in one of the numbers you compare and not in the other."
+also: ["MTD", "this month so far"]
+example:
+  title: "Sales against plan on 27 December 2026"
+  rows:
+    - ["Behind plan, today counted", "€20,193"]
+    - ["The plan for today alone", "-€16,635"]
+    - ["Behind plan, to yesterday", "€3,558"]
+  note: "From our demo shop. Its sales are loaded each night, so today has a plan and no sales yet."
+mixed:
+  - term: "Last 30 days"
+    text: "always the same length, so it's easier to compare."
+  - term: "Month over month"
+    text: "compares two whole months. You need the current one to be over."
+related: ["blog/why-a-number-is-wrong", "glossary/net-sales", "glossary/semantic-layer"]
+---
+
+## Today is half a day
+
+At ten in the morning you've sold for ten hours. Last year's same date has all 24. Compare the two, and you're behind. The next morning most of the gap is gone.
+
+With a budget it's worse. The plan for today is there from midnight, and the sales may not come until tonight's load.
+
+## The fix: show today, compare to yesterday
+
+People want to see today's orders in the total, so keep them there. But let every comparison stop at the last full day, on both sides, and write the date next to it: "to 26 Dec".
+
+We build a BI tool, and we got this wrong twice. First we ended the number itself yesterday, and then a tile didn't match the list of today's orders beside it. Now the comparison with last year stops at the last full day. The one with the plan still doesn't, and [that's the story behind the numbers above](/blog/why-a-number-is-wrong/).
+
+## Three more places it bites
+
+- **The first of the month.** There is no full day yet, so there's nothing to compare. Say so, and don't show -100%.
+- **A source that came late.** If one system wasn't loaded last night, the last full day is the day before.
+- **Weekdays.** The first ten days of this month may hold two weekends, and last year's only one.

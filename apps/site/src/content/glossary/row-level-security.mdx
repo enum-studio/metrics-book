@@ -1,0 +1,36 @@
+---
+title: "What is row-level security (RLS)? And how to test yours"
+description: "Row-level security lets two people open the same report and each see only their own rows. How it works, where it leaks, and a five-minute test."
+term: "Row-level security"
+shelf: "BI and data"
+answer: "Row-level security means that two people can open the same report and each sees only the rows they may see, such as their own country."
+also: ["RLS", "row permissions"]
+mixed:
+  - term: "Column masking"
+    text: "hides a field, such as an email address, and still shows the row."
+  - term: "Report permissions"
+    text: "decide who can open the report at all. Inside it, everybody sees the same."
+related: ["glossary/mcp-server", "glossary/semantic-layer", "compare/power-bi"]
+---
+
+## Where the rule has to sit
+
+Say each country manager may only see their own country. You could make a copy of the report for each country. Then you have many reports to maintain, and anyone who opens the wrong copy, or removes its filter, sees too much.
+
+With row-level security, the rule belongs to the data. Whoever asks gets their rows, whether it's from a report, an export or an agent. There's one report, and no filter to remove.
+
+## Where it leaks
+
+Check the ways around the report first. In our experience of building this, the report itself is the easy part.
+
+- **Exports.** Does the CSV go through the same rule?
+- **Scheduled emails.** They're often made with the rights of whoever set them up.
+- **Totals.** "Your share of all sales" tells a manager what all sales are.
+- **Saved answers.** If the system keeps an answer to be quick, it must not hand yours to a colleague.
+- **AI agents.** Does the agent ask as you, or with one shared login that can see everything?
+
+## Test it in five minutes
+
+Make a test person who may see one country. Then, as that person, open the report, export it, ask for the total without a filter, and ask an agent for another country by name. Each time you should get only that person's country, or a clear no.
+
+Do it again when you add a report or a tool. A rule that was right in January doesn't cover the connector somebody added in March.

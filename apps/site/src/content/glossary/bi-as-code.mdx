@@ -1,0 +1,44 @@
+---
+title: "What is BI as code? Reports and metrics as files in git"
+description: "BI as code keeps reports, metrics and access rules as text files in git. What you gain, what you lose, and why agents make it matter more."
+term: "BI as code"
+shelf: "BI and data"
+answer: "BI as code means your reports, metrics and access rules are text files in git. You change them like software: a proposal, a check, a yes, and a way back."
+also: ["reports as code", "analytics as code"]
+mixed:
+  - term: "Version history in a BI tool"
+    text: "shows old versions of one report. Git shows one change across the report, the metric and the table."
+  - term: "dbt"
+    text: "does this for tables, and for metrics too. BI as code goes on to the reports and who may see them."
+related: ["blog/which-bi-tool-ai-agents-recommend", "glossary/semantic-layer", "compare/power-bi"]
+---
+
+## What a change looks like
+
+Somebody wants free shipping left out of a metric. With files, the change is a few lines you can read. Checks run on it, a person says yes, and it goes live. If it was wrong, you go back to the version before.
+
+In a tool where you click, the change is made in the live system. You may get a version history of that one report, but seldom one place that shows the report, the metric and the table changing together.
+
+This is what such a change can look like (made up, but in the form our own metrics have):
+
+```diff
+- formula: Net sales, plus shipping paid by the customer
++ formula: Net sales
++ caveat: Shipping is left out since 1 January 2027
+```
+
+## Why it suits AI agents
+
+An agent can read and edit text files. It can go through all your reports in a minute, find each place that uses a metric, and propose one change for all of them. You read the change and decide.
+
+## What you lose
+
+- **Nobody drags a chart into place.** People who like to build that way will miss it.
+- **A small fix takes longer** without an agent. You write, check and approve, where you used to click once.
+- **Somebody has to know git,** or work with an agent that does.
+
+If a team of analysts builds everything by hand and likes it, this is a step back for them.
+
+## Start with what you have
+
+Power BI can save a report and its model as [text files](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-overview) too. If you're staying there, turn that on and put them in git. You get the history, and your agent gets something to read.

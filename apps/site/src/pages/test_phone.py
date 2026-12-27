@@ -55,7 +55,12 @@ PAGES = [
     "/blog/ask-a-live-bi-demo-from-claude-code/",
     "/blog/cut-your-bigquery-bill/",
     "/blog/internal-apps-with-ai/",
+    "/blog/which-bi-tool-ai-agents-recommend/",
     "/blog/why-a-number-is-wrong/",
+    "/glossary/",
+    "/glossary/gmroi/",
+    "/glossary/mcp-server/",
+    "/glossary/net-sales/",
 ]
 PHONE = {
     "viewport": {"width": 375, "height": 812},

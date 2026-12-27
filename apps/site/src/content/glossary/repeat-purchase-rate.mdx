@@ -1,0 +1,36 @@
+---
+title: "What is repeat purchase rate? Formula and a worked example"
+description: "Repeat purchase rate is the share of new customers who buy again. Why you need a fixed window, with a worked example from a demo shop."
+term: "Repeat purchase rate"
+shelf: "Customers"
+answer: "Repeat purchase rate is the share of new customers who buy a second time within a set number of days."
+also: ["repeat rate", "second purchase rate"]
+metric: ecommerce_customers.repeat_purchase_rate_within_90_days
+formula: "New customers with a second order in time, divided by new customers whose time is up"
+example:
+  title: "First ordered in 2025, with the window over"
+  rows:
+    - ["Median days to the second order", "35"]
+    - ["Bought again within 365 days", "35.7%"]
+    - ["Bought again within 90 days", "35.1%"]
+  note: "Only customers whose window is over. From our demo shop, read on 27 December 2026."
+mixed:
+  - term: "Returning customer rate"
+    text: "the share of this month's buyers who bought before. It goes up when new customers stop coming."
+  - term: "Customer lifetime value"
+    page: customer-lifetime-value
+    text: "says what they earned you, and not only that they came back."
+related: ["glossary/customer-lifetime-value", "glossary/customer-acquisition-cost", "glossary/average-order-value"]
+---
+
+## Give everybody the same time
+
+Count all customers who ever bought twice, and your oldest ones win, because they had years to do it. Give each person the same 90 days, and you can compare March with June.
+
+For the same reason, leave out anyone whose 90 days aren't over. Last month's customers have no rate yet, so show nothing for them and not 0%.
+
+## Pick a window that fits what you sell
+
+In our demo the rate is about the same after 90 days as after a year, so 90 days is enough. (The two rows above aren't quite the same customers, since fewer have had a full year.) That's a made-up fashion shop. If you sell mattresses, 90 days tells you nothing, and if you sell coffee, 30 is plenty.
+
+To find yours, take the customers of two years ago and look at the day of their second order. Choose the point where most of them have come back.

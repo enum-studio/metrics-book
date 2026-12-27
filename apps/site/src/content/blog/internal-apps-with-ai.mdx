@@ -1,77 +1,73 @@
 ---
 title: Let your teams build internal apps with AI, safely
-description: "Your teams already build small apps with Claude, Codex or Lovable. How to keep the speed and still have one set of numbers, one sign-in, clear rules and a log."
+description: "We put an app with a Send button in a demo that anyone can open. Five questions it made us answer, which any internal app built with AI should answer too."
 headline: Let your teams build internal apps with AI, safely
 topic: Internal apps
 published: 2026-12-26
-cover: { text: "One file a person approves", note: "Which screens, which numbers, who may act" }
-related: [blog/why-a-number-is-wrong, compare/power-bi, compare/data-stack]
+updated: 2026-12-27
+cover: { text: "Who can press Send?", note: "And what if nobody answers?" }
+related: [glossary/writeback, blog/why-a-number-is-wrong, compare/data-stack]
 ---
 
-Someone in sales builds a small tool with Claude in an afternoon. It works, so the whole team uses it.
+We make Metrics Book, an open-source platform for reports and internal apps. Its demo has a small app for purchase orders: you pick a supplier, add products and press Send. Since 27 December 2026 anyone on the internet can open it, with no sign-in.
 
-But it runs on a file somebody exported in October. It has its own idea of what "revenue" means. Nobody knows who can open it.
+[Try it](https://demo.metricsbook.io/apps/app_starter/orders). The supplier is pretend, so nothing real is ordered.
 
-Ten of those, and you have a mess. Forbid them, and you lose the best idea your teams have had in years.
+Before we could do that, we had five questions to answer. They fit any app that somebody in your company has built with Claude, Codex or Lovable.
 
-## The apps are good. The copies are the problem
+## 1. How does the app know who is pressing?
 
-What goes wrong is nearly always under the app: old data, a homemade login, no rules and no log. So don't review every button. Give all the apps the same floor to stand on.
+The easy way is a login in every app. Then ten apps have ten lists of users to clean up when somebody leaves.
 
-| Every app gets | So nobody has to |
-|---|---|
-| The company's agreed numbers | Export data, or guess what "revenue" means |
-| The company sign-in | Build a login |
-| Rules for who sees which numbers | Build those rules again in every app |
-| A step where a person says yes | Trust an agent with the send button |
-| Limits, such as an amount for each order | Find out afterwards |
-| A log of who asked and who acted | Search five systems |
+Our app has no login and keeps no session. It opens inside Metrics Book, where you're already signed in. With each call, Metrics Book sends the app a short signed message that says who you are. The app can check that it's real, and it's valid for one minute.
 
-You can build that floor yourself. Below is how it works in Metrics Book, which has had it since version 0.6.0.
+## 2. Where does it say who may do what?
 
-## One file says what the app may do
-
-Each app is declared in one short file: its screens, the numbers it reads, what people can do there, and which roles may do it.
+In one short file, which a person reads and approves before the app goes live. This is part of the real one:
 
 ```yaml
-# apps/purchasing.yml
-label: Purchasing
-owner: supply@example.com
-origin: https://purchasing.example.com
-
 permissions:
   see_orders:
-    label: See purchase orders
-    roles: [viewer]
+    label: See orders
+    roles: [viewer, admin]
   edit_orders:
-    label: Create and change purchase orders
-    roles: [buyer]
-    writes: true
+    label: Make, send and receive orders
+    roles: [admin]
+    writes: true # it changes something
 ```
 
-An agent can write the app. A person reads this file and approves it before the app goes live. And when something is wrong, an administrator can pause the app for everyone at once.
+An agent may write that file. You don't have to read the app's code to see that a viewer can't send an order. The app's server checks the same permission on each call, because hiding a button stops nobody.
 
-## See the problem and fix it on the same screen
+## 3. What if the supplier never answers?
 
-A report shows that a product runs out on Thursday. In most companies the buyer now opens another system and types it all in again.
+This was the hard one. You press Send. The supplier's system takes the order, and then the connection drops before it says so. Was it sent?
 
-Put the button beside the row. The buyer presses it, sees what will happen, and sends the order. The page, the report and the app read the same numbers.
+Most quick apps show "Something went wrong, try again". You try again, and now you have two orders.
 
-## Try one in the demo
+So our app sorts what can happen into four answers, and only one of them means that you can simply press again:
 
-[Open the Orders app](https://demo.metricsbook.io/apps/app_starter/orders) in our live demo. Pick a supplier, add a product and send the order. The supplier is pretend, so nothing real is ordered, and you don't need to sign in.
+| What came back | What the app tells you |
+|---|---|
+| The supplier has it | Sent |
+| The supplier said no | Not sent, with the supplier's own words |
+| The call never got there | Not sent, and why |
+| Anything else, such as silence | Not certain. The order is locked |
 
-Its code is the [starter app](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter) in our repository, so your agent can begin from the same place.
+Each order has its own key, a code that goes along with it. A locked order can be sent again with the same key, and a supplier that still remembers the key doesn't order twice. Many forget it after a day or so, so don't wait. Or somebody calls the supplier and writes down what they said, under their own name.
 
-## Let an agent prepare it. Let a person send it
+## 4. What is the most one person can do?
 
-You decide what an assistant may do in each app. It may do nothing, it may read, or it may read and ask for changes.
+Decide the largest order one person may send, and let the system refuse the rest. In Metrics Book you write that limit in a policy for the action: an amount for each order, or a total for each day.
 
-When it asks for a change, the person gets a link that shows what will change. Nothing happens until they approve it.
+In the demo the limits are for strangers: three drafts and ten sent orders each. A visitor sees a few sample orders and their own, never another visitor's. They can't type free text, and what they made is deleted within a day.
+
+## 5. Who can see afterwards what happened?
+
+Every action that goes through Metrics Book is written down, with who pressed and what they sent. What an app does by itself, on its own server, it has to log itself.
 
 ## If you're looking at Retool
 
-Retool is a common choice here, and a good one. People build on screen, and it connects to nearly everything.
+Retool answers most of these too. People build on screen, and it connects to nearly everything.
 
 | | Metrics Book | Retool Business |
 |---|---|---|
@@ -81,16 +77,12 @@ Retool is a common choice here, and a good one. People build on screen, and it c
 | Drag and drop | No | Yes |
 | Ready-made connections | Few. Your agent writes them | Many |
 
-Choose Retool if your people like to build on screen, or if you need many connections today.
+Choose Retool if your people like to build on screen, or if you need many connections today. Choose us if an agent does the building, and the app should show the same numbers as your reports.
 
 <Sources cites={["retool"]} />
 
-## What you should know first
+## Before you start with ours
 
-- **It's new.** Apps came with version 0.6.0 in December 2026, and we have no customer story yet.
-- **You need an agent or a developer.** Nobody drags and drops an app here.
-- **An app with its own backend is yours to run.** You get a working starter, the sign-in and the rules.
-- **The log stops at the app's door.** Metrics Book logs who opened the app and every action that passes through it. What the app does inside, it has to log itself.
-- **The app package isn't on npm yet.** You make it once from our repository, and the starter shows how.
+Apps came with version 0.6.0 in December 2026, and nobody has told us yet how it went for them. You run the app's server yourself. And the package that checks the signed message isn't on npm yet, so you build it from our repository.
 
-[Apps with their own backend](/docs/guides/apps-with-a-backend/) has the first steps, with a small purchasing app that works from the start.
+The app in the demo is the [starter](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter) you begin from. [Apps with their own backend](/docs/guides/apps-with-a-backend/) has the first steps.

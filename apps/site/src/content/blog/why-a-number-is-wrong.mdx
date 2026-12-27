@@ -1,63 +1,63 @@
 ---
-title: Can your AI agent find out why a number is wrong?
-description: "An agent that sees only the report has to guess. What it needs to follow a number to its source, what open source adds, and five questions to ask any BI tool."
+title: Can an AI agent find out why a number is wrong?
+description: "Our own page and our own assistant disagreed about December sales by €16,635. We gave the question to 12 fresh agent runs. What the right answers had in common."
 headline: Can your AI agent find out why a number is wrong?
 topic: Agents
 published: 2026-12-26
-cover: { text: "Page, metric, table, load", note: "The four places a number can go wrong" }
-related: [compare/power-bi, blog/internal-apps-with-ai, blog/ask-a-live-bi-demo-from-claude-code]
+updated: 2026-12-27
+cover: { text: "€20,193 or €3,558 behind?", note: "One system, one month, two answers" }
+related: [glossary/month-to-date, blog/ask-a-live-bi-demo-from-claude-code, blog/which-bi-tool-ai-agents-recommend]
 ---
 
-Sales are down 12% this morning. You ask your agent why. It gives you three good reasons, and all of them are guesses.
+We make Metrics Book, an open-source BI platform, and we run a demo shop on it. On 26 December 2026 we took two screenshots of the demo for our own README. In one, an AI assistant answers that December sales are 1% above plan: €419,844 against €415,876. In the other, a report draws December as below plan, because its plan was €432,512.
 
-It isn't stupid. It can see the chart, and nothing behind it.
+It was the same shop, on the same day, with the same sales.
 
-## A number can go wrong in four places
+## The report had counted a day that hadn't happened yet
 
-1. **The page.** A filter leaves out a country.
-2. **The metric.** Someone changed "net sales" so it no longer counts gift cards.
-3. **The table.** A join drops the orders without a customer.
-4. **The load.** Last night's run stopped halfway.
+The sales were the same to the cent. The plan wasn't. We worked the gap out on the 27th. By then December had slipped behind plan either way, but the two still disagreed on how far:
 
-From the outside, all four look the same: a line that goes down. To tell them apart, somebody has to look in each place.
+| | Net sales | Plan | Behind plan |
+|---|---|---|---|
+| The report, 1 to 27 December | €428,953 | €449,147 | €20,193 |
+| The assistant, 1 to 26 December | €428,953 | €432,512 | €3,558 |
 
-In most companies those are four tools with four logins. The agent has a connector to one of them, so it explains the number it was given.
+The difference is €16,635. That is the plan for one day, the 27th.
 
-## What the agent needs
+A plan is there from the first minute of the day. The day's sales come in with the next night's load. So the report set 26 days of sales against 27 days of plan. The assistant had it right: December was €3,558 behind, or 0.8%, and not 4.5%. Every running month in it looked worse than it was, every day.
 
-**Every step as a file.** An agent is good at reading files. It's bad at clicking through a settings screen to find a hidden filter.
+That is our own fault, in our own product. As we write this, the report still does it. The fix is on the list for the next version.
 
-**The steps in one place.** When the page names the metric, and the metric names the table, the agent can follow the names.
+## Then we gave it to agents that knew nothing
 
-**The history.** "What changed since Friday?" is the best question when a number moves. With files in git, that's one command.
+The next day we asked fresh Claude Code sessions the question, with both numbers in it, and told them to find the cause and not a list of possible causes. All of them had our demo's connector. Half could also read our source code.
 
-**A way to check.** It has to run the metric for the day before and compare. It also has to see the SQL that ran.
+Our first try went wrong. We started six at once, and together they hit the demo's limit, so none of them got a single number. We ran six more, two at a time. One of the runs with the code and one without it hit the limit again. By accident, that gave us a better test than the one we had planned:
 
-## What open source adds
+| | Got the numbers | Got no numbers |
+|---|---|---|
+| Connector only | 2 of 2 found the cause | 4 of 4 said they couldn't tell |
+| Connector and source code | 2 of 2 found the cause | 4 of 4 named the same wrong cause |
 
-Files are half of it. The other half is the engine that turns them into a number.
+The four that found it had it right to the euro, in 12 to 22 seconds.
 
-Sometimes the files are right and the number is still wrong. With a closed tool the trail ends there. Your agent reads the manual, and then it guesses again. With open source it can read the code that ran, and the bug reports of everyone who hit the same thing.
+## Without numbers, all four guessed the same wrong cause
 
-Two honest limits:
+The four that had read our code but had no numbers all said the same thing: the report compares December so far with the plan for the whole month.
 
-- **We're not open all the way down.** Two parts of anfra, the metrics engine in Metrics Book, are closed: its compiler and its query runner. Your agent can see the SQL they produce, but not how they made it.
-- **We know of no fair test.** We looked for one that gives the same agent the same broken number in an open and a closed tool. We didn't find it. So this is our reasoning, and you should try it on your own numbers.
+It sounds right. One line in our own guide even reads that way. But the plan for the whole month is €515,687, and that would put December €86,733 behind. One query would have shown it. To be fair to them, each one said that it hadn't been able to check.
 
-<Sources cites={["closed"]} />
+We had expected the source code to help. In these runs it added nothing when the numbers were there, and without them it led to a confident guess. That is one question and twelve runs, so it's a hint and not a rule.
 
-## It's not only an open-source thing
+## What to ask for when a number looks wrong
 
-Power BI can save a report and its model as [text files](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-overview), and Microsoft has [skills for agents](https://learn.microsoft.com/en-us/power-bi/developer/agentic/power-bi-agentic-overview) that work on them. If you're staying there, turn that on. Your agent then sees the page and the metric.
+1. **Ask for the gap in money, explained to the last euro.** "The dates may differ" is a guess. "It is €16,635, the plan for the 27th" is an answer.
+2. **Ask for both numbers day by day.** Most gaps like this one sit in the first or the last day.
+3. **Ask what it couldn't check.** The wrong answers above all had that line, at the bottom, where people stop reading.
+4. **Check the last day on both sides.** Budgets, targets and forecasts have rows for today and for next week. Sales don't. This goes wrong in any tool.
 
-## Five questions to ask any BI tool
+## Try it yourself
 
-1. Can my agent read the definition of a metric, or only its name?
-2. Can it get from a chart to the table behind it without a person?
-3. Can it see what changed, and who changed it?
-4. Can it see the query that ran?
-5. When it finds the cause, can it suggest the fix as a change I approve?
+The demo is open, and you can [connect Claude Code to it](/blog/ask-a-live-bi-demo-from-claude-code/) with one command. This is the question we used, a little shortened. Its numbers are from 27 December, so take today's from the report:
 
-In Metrics Book all five are a yes. Pages, metrics, tables and loads are files in one project. A change goes through checks, and a person approves it before it's live.
-
-You can start with the first question today. [Connect Claude Code to our demo shop](/blog/ask-a-live-bi-demo-from-claude-code/) and ask what net sales leaves out.
+> On the page Management overview, the chart "Sales and orders against plan" with the period Year to date counts December 2026 net sales as 20,193 EUR behind plan. An assistant I asked this morning said 3,558 EUR behind plan. Both read the same system. Which one is right, and why do they differ? Find the cause, not a list of possible causes.
