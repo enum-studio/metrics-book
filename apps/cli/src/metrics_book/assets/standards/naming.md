@@ -204,8 +204,10 @@ dataset alone may not see it, and would lose Formula and AQL. Write arithmetic
 between metrics only in Formula: the catalog withholds a Formula that names a
 metric the reader may not see, but other sections keep the per-name
 replacement, so "[[a]] less [[b]]" in Watch out can let a reader subtract a
-hidden value. In Use instead and When it moves, an item that names a metric the
-reader may not see is left out whole, so give each metric an item of its own.
+hidden value. Use instead and When it moves are stricter: where one names a metric
+the reader may not see, only its `- [[metric_key]]: ...` lines that name no such
+metric stay. So give each metric a line of its own, by its link: a name in plain
+words, such as "net sales", counts as ordinary words.
 
 Tags go before the metric. The description is a `'''` string:
 

@@ -2191,15 +2191,16 @@ function catalogService(
                 throw unavailable(cause);
               }
             }
-            const moves = (generated?.moves_with ?? [])
-              .filter((move) => visible(moveKey(move)))
-              .map((move) => ({ ...move, reason: text(move.reason, row.id) }));
-            const instead = (generated?.use_instead ?? [])
-              .filter((other) => visible(moveKey(other)))
-              .map((other) => ({
-                ...other,
-                reason: text(other.reason, row.id),
-              }));
+            // As in the sections they are read from: an entry whose reason
+            // names a hidden metric goes, not only the name.
+            const ownWords = ({ reason }: { reason: string }) =>
+              text(reason, row.id) === reason;
+            const moves = (generated?.moves_with ?? []).filter(
+              (move) => visible(moveKey(move)) && ownWords(move),
+            );
+            const instead = (generated?.use_instead ?? []).filter(
+              (other) => visible(moveKey(other)) && ownWords(other),
+            );
             // Public demo documentation may name a seeded example person. Ordinary
             // assignments and account profile fields stay behind the owner service.
             const demoOwner =

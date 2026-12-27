@@ -523,11 +523,15 @@ every reader: one naming a model whose name is also a dataset's, one with a
 relationship path of three or more parts, such as `orders.customer.country`,
 and one naming a model the catalog does not hold. Other sections, such
 as Definition and Watch out, are prose and keep the per-name replacement. Use
-instead and When it moves keep an item only when the reader may see every metric it
-names, wherever the name stands and however it is written: a list of the ways to
-begin such a line kept missing one. An item is a list item, a table row or a line
-about a linked metric, with the lines that carry it on and what is nested under it.
-A section left empty goes.
+instead and When it moves say things about other metrics, which would tell that a
+hidden one exists. Where such a section names a metric the reader may not see, by
+its link or key, it keeps only its lines about one linked metric,
+`- [[key]]: ...`, that name nothing hidden; a section left empty goes. An entry of
+`moves_with` or `use_instead` whose reason names one goes too. An earlier version
+dropped the lines about the hidden metric and kept the rest: every review found one
+more layout, such as a table or a list under its lead-in, where what was said of it
+stayed. A name in plain words, such as "net sales", is not recognised, here or in
+other prose: metrics are named after ordinary words, as in "orders fell".
 
 Metrics, datasets and lineage can also carry `data_freshness` for the serving
 warehouse generation. `transformed_at` is the oldest confirmed build among the

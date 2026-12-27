@@ -3687,8 +3687,10 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   cross datasets. Links count only when written literally as `[[key]]`.
   Metric keys are unique in the project. Every surface that
   returns a metric's text redacts a link to a metric the caller cannot see to
-  "another metric", and leaves out whole an item of `Use instead` or `When it
-  moves` that names such a metric anywhere, with all that carries it on; the
+  "another metric". Where a metric's `Use instead` or `When it moves` names
+  one by link or key, only its `- [[key]]: ...` lines that name none stay, and
+  an entry of `moves_with` or `use_instead` whose reason names one goes. A
+  metric named only in plain words is not recognised. The
   four relation lists read through `VISIBLE` on the
   neighbour in both directions, with no count; the runner's search text and
   embeddings name only same-dataset labels. Short text the api serves names a

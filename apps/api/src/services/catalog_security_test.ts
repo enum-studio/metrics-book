@@ -613,9 +613,9 @@ it.each(["sales_viewer", "finance_viewer"])(
     const key = (id: string) => id.slice(id.lastIndexOf(".") + 1);
     // Linked, bare, in capitals and by id: every way a person writes it.
     const spelled = `[[${key(hidden)}]] adds VAT.\n  ${key(hidden).toUpperCase()} and ${hidden} too. [[${key(own)}]] stays.`;
-    // A metric says it line by line. A line about the hidden one goes whole,
-    // with what carries it on; any other line keeps its words, not the name.
-    const lines = `- [[${key(hidden)}]]: the same with VAT\n  and with shipping\n- [[${key(own)}]]: beside ${key(hidden).toUpperCase()} and ${hidden}`;
+    // A metric says it line by line. A line that names the hidden one goes
+    // whole, with what carries it on; a line about a visible one stays.
+    const lines = `- [[${key(hidden)}]]: the same with VAT\n  and with shipping\n- [[${key(own)}]]: beside ${key(hidden).toUpperCase()} and ${hidden}\n- [[${key(own)}]]: it stays`;
     await fixture.db.query(
       "update catalog_node set search_text = 'lookalike', attrs = attrs || jsonb_build_object('use_instead', $2::text) where id = $1",
       [own, lines],
@@ -630,7 +630,7 @@ it.each(["sales_viewer", "finance_viewer"])(
       query: "lookalike",
       kinds: ["metric"],
     });
-    const ownLine = `- [[${key(own)}]]: beside another metric and another metric`;
+    const ownLine = `- [[${key(own)}]]: it stays`;
     const shown = `another metric adds VAT. another metric and another metric too. [[${key(own)}]] stays.`;
     expect(
       answer.metrics.find((metric) => metric.id === own)?.use_instead,
@@ -695,8 +695,16 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
     `- [[${own}]] and [[${hidden}]]: ${reason}`,
     `- [[${hidden}]]: same way, it is\n[[${own}]] less a SECRET`,
     `- [[${hidden}]]: same way\n  - [ ] SECRET reason\n    - SECRET`,
+    `| | [[${hidden}]] | [[${own}]] |\n|---|---|---|\n| Way | SECRET same | opposite |`,
+    `| [[${hidden}]] | same way |\n| | SECRET carries on |`,
+    `Compared with [[${hidden}]]:\n- SECRET one\n- SECRET two`,
+    `Look at [[${hidden}]] when costs rise.\n\n- SECRET why`,
+    `[[${hidden}]]:\n- SECRET one`,
+    `- SECRET costs taken off:\n  - [[${hidden}]]: ${reason}`,
+    `- [[${own}]]: both follow [[${hidden}]], SECRET reason`,
   ]) {
-    const text = `Check the season first.\n${line}\n${stays}`;
+    // What stands before it may lead up to it, so that goes as well.
+    const text = `SECRET lead, before the list.\n${line}\n${stays}`;
     const { documentation } = definitionTexts(
       redact,
       fixture.id.netSales,
@@ -705,7 +713,7 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
       { "When it moves": text, "Use instead": `${line}\n${stays}` },
     );
     expect.soft(documentation, line).toEqual({
-      "When it moves": `Check the season first.\n${stays}`,
+      "When it moves": stays,
       "Use instead": stays,
     });
     // The description anfra serves holds the same sections, and one left
@@ -725,12 +733,19 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
   expect(
     definitionTexts(redact, fixture.id.netSales, null, null, {
       "Use instead": `- [[${hidden}]]: ${reason}\n  - [[${own}]]: it stays`,
-      "When it moves": `| [[${hidden}]] | ${reason} |\n| [[${own}]] | it stays |`,
+      "When it moves": `${stays}\n  and carries on\n\nSECRET words.\n- [[${hidden}]]: ${reason}`,
     }).documentation,
   ).toEqual({
     "Use instead": `  - [[${own}]]: it stays`,
-    "When it moves": `| [[${own}]] | it stays |`,
+    "When it moves": `${stays}\n  and carries on`,
   });
+  // A reader who may see every metric in it gets the section as written.
+  const whole = `Check the season first.\n\n| [[${own}]] | it stays |`;
+  expect(
+    definitionTexts(redact, fixture.id.netSales, null, null, {
+      "When it moves": whole,
+    }).documentation,
+  ).toEqual({ "When it moves": whole });
   // The label after a line left out still starts a line of its own.
   expect(
     describedMetricTexts(
@@ -740,6 +755,20 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
       null,
     ).description,
   ).toBe(`**Use instead:**\n- [[${own}]]: it stays\n**Watch out:** Late.`);
+  // The limit: a metric is known by its key or link. Metrics are named after
+  // ordinary words, so a name in plain words alone stays, as in all prose.
+  const label = "Contribution before marketing";
+  await fixture.db.query("update catalog_node set label = $2 where id = $1", [
+    fixture.id.margin,
+    label,
+  ]);
+  const named = await metricText(fixture.db, [[fixture.sales], []]);
+  expect(
+    definitionTexts(named, fixture.id.netSales, null, null, {
+      "When it moves": `- ${label} in words`,
+      "Use instead": `- [[${hidden}]], ${label}: ${reason}\n${stays}`,
+    }).documentation,
+  ).toEqual({ "When it moves": `- ${label} in words`, "Use instead": stays });
   // Prose that names it goes too, however the name is written.
   for (const prose of [
     `Check [[${hidden}]] first, SECRET reason.`,
@@ -3452,7 +3481,8 @@ it("withholds a described metric's Formula section and AQL whole when either nam
 it("keeps generated reading references identical when their hidden target is missing", async () => {
   const name = fixture.id.netSales.split(".").at(-1);
   const hidden = fixture.id.margin.split(".").at(-1);
-  if (name === undefined || hidden === undefined)
+  const visible = fixture.id.projectRevenue.split(".").at(-1);
+  if (name === undefined || hidden === undefined || visible === undefined)
     throw new Error("Missing seeded metric key");
   writeProjectCatalog(fixture.project, {
     datasets: [fixture.sales, fixture.eu, fixture.finance].map((dataset) => ({
@@ -3476,6 +3506,18 @@ it("keeps generated reading references identical when their hidden target is mis
             label: "Margin",
             reason: "what is left of sales",
           },
+          {
+            metric: visible,
+            dataset: fixture.sales,
+            label: "Project revenue",
+            reason: `made of sales, before [[${hidden}]]`,
+          },
+          {
+            metric: visible,
+            dataset: fixture.sales,
+            label: "Project revenue",
+            reason: "it stays",
+          },
         ],
         where_it_sits: {
           parent: hidden,
@@ -3491,6 +3533,15 @@ it("keeps generated reading references identical when their hidden target is mis
             direction: "same way",
             reason: `Read [[${hidden}]].`,
           },
+          // One about a visible metric whose reason names the hidden one.
+          {
+            metric: visible,
+            dataset: fixture.sales,
+            label: "Project revenue",
+            importance: "critical",
+            direction: "same way",
+            reason: `Both are made of sales, like [[${hidden}]].`,
+          },
         ],
       },
     },
@@ -3503,7 +3554,6 @@ it("keeps generated reading references identical when their hidden target is mis
   expect(before.who_may_see).toBe("People with the sales_viewer role");
   expect(before.documentation).toEqual({
     Decision: "Read another metric alongside it.",
-    "When it moves": "Check another metric first.",
   });
   expect(before.where_it_sits).toEqual({
     parent: null,
@@ -3513,7 +3563,7 @@ it("keeps generated reading references identical when their hidden target is mis
   });
   expect(before.moves_with).toEqual([]);
   // Nothing tells that a line was there: no section, no entry, no reason.
-  expect(before.use_instead).toEqual([]);
+  expect(before.use_instead?.map(({ reason }) => reason)).toEqual(["it stays"]);
   expect(JSON.stringify(before)).not.toContain(hidden);
   expect(JSON.stringify(before)).not.toMatch(/left of sales|made of sales/u);
   await fixture.db.query("delete from catalog_node where id = $1", [

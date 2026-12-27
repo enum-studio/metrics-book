@@ -442,52 +442,38 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
   return redact;
 }
 
-/** What may stand before a line's first word: a number, a tick box, any mark. */
-const MARKS = /^(?:\d+[.)]\s|\[[ x]\]\s|(?!\[\[)[^\p{L}\p{N}])*/iu;
-/** A list item or a table row. */
-const NEW_ITEM = /^\s*(?:[-*+]\s|\d+[.)]\s|\|)/u;
-/** A line about one linked metric: the link, then a colon. */
-const LINK_LINE = /^\[\[[^\]\n]+\]\][^\p{L}\p{N}\s:]*:/u;
-const LINES_ABOUT_OTHERS = new Set(["use instead", "when it moves"]);
+/** A line about one linked metric: any mark, the link, then a colon. */
+const ABOUT_ONE =
+  /^(?:\d+[.)]\s|(?!\[\[)[^\p{L}\p{N}])*\[\[[^\]\n]+\]\][^\p{L}\p{N}\s:]*:/u;
+/** Plain words that carry a line on, not a mark, a numbered item or a blank line. */
+const CARRIED_ON = /^\s*(?!\d+[.)]\s)(?:[\p{L}\p{N}]|\[\[)/u;
+const ABOUT_OTHERS = new Set(["use instead", "when it moves"]);
 
 /**
- * A section whose items are each about other metrics, for one reader: an item
- * stays only when the reader may see every metric it names, wherever the name
- * stands, since what is said of a hidden metric would tell that it exists. An
- * item is a list item, a table row or a line about a linked metric, with the
- * lines that carry it on. What is nested under an item left out goes with it,
- * except a line about a linked metric the reader may see: a list indented under
- * its label loses the indent of its first item only.
+ * A section about other metrics, for one reader. What is said of a hidden
+ * metric would tell that it exists, and no layout says safely where that ends.
+ * So a section that names one keeps only its lines about one linked metric,
+ * `- [[key]]: ...`, that name nothing hidden themselves.
  */
-function linesAboutOthers(
+function sectionAboutOthers(
   redact: Awaited<ReturnType<typeof metricText>>,
   id: string,
   text: string,
 ): string {
-  const items: { text: string; indent: number; linked: boolean }[] = [];
-  for (const line of text.split("\n")) {
-    const linked = LINK_LINE.test(line.replace(MARKS, ""));
-    const last = items.at(-1);
-    if (last && !linked && !NEW_ITEM.test(line)) last.text += `\n${line}`;
-    else {
-      const indent = /^\s*/u.exec(line)?.[0].length ?? 0;
-      items.push({ text: line, indent, linked });
-    }
+  // redact only ever replaces what this reader may not see.
+  const names = (part: string) => redact(part, id) !== part;
+  if (!names(text)) return text;
+  const kept: string[] = [];
+  let open = false;
+  for (const line of text.split(/\r\n|\r|\n/u)) {
+    if (ABOUT_ONE.test(line)) {
+      kept.push(line);
+      open = true;
+    } else if (open && CARRIED_ON.test(line))
+      kept.push(`${kept.pop() ?? ""}\n${line}`);
+    else open = false;
   }
-  // The indent of the item left out, while what follows is nested under it.
-  let hidden: number | undefined;
-  return items
-    .filter((item) => {
-      // redact only ever replaces what this reader may not see.
-      if (redact(item.text, id) !== item.text) {
-        hidden = Math.min(hidden ?? Infinity, item.indent);
-        return false;
-      }
-      if (hidden !== undefined && item.indent <= hidden) hidden = undefined;
-      return hidden === undefined || item.linked;
-    })
-    .map((item) => item.text)
-    .join("\n");
+  return kept.filter((part) => !names(part)).join("\n");
 }
 
 /**
@@ -502,7 +488,7 @@ export function distinctionOf(
 ): { use_instead?: string; not_the_same_as?: string } {
   const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
   const instead = oneLine(
-    linesAboutOthers(redact, id, attrs.use_instead ?? ""),
+    sectionAboutOthers(redact, id, attrs.use_instead ?? ""),
   );
   const other = oneLine(redact(attrs.not_the_same_as, id) ?? "");
   return {
@@ -515,7 +501,7 @@ export function distinctionOf(
 const SECTION_LABEL = /^\*\*([^*\n]+):\*\*/mu;
 const isFormula = (label: string) => label.trim().toLowerCase() === "formula";
 const isAboutOthers = (label: string) =>
-  LINES_ABOUT_OTHERS.has(label.trim().toLowerCase());
+  ABOUT_OTHERS.has(label.trim().toLowerCase());
 
 /**
  * A metric's formula and AQL for one reader, withheld together when either
@@ -526,8 +512,8 @@ const isAboutOthers = (label: string) =>
  *
  * The built documentation repeats the formula as its Formula section, so that
  * section decides with them and is left out whenever they are withheld. "Use
- * instead" and "When it moves" lose the items that name a hidden metric, and so
- * may go whole. Every other section is prose and keeps the per-name redaction.
+ * instead" and "When it moves" are cut down when they name a hidden metric, and
+ * so may go whole. Every other section is prose and keeps the per-name redaction.
  */
 export function definitionTexts(
   redact: Awaited<ReturnType<typeof metricText>>,
@@ -554,7 +540,7 @@ export function definitionTexts(
       .map(([label, text]): [string, string] => [
         label,
         isAboutOthers(label)
-          ? linesAboutOthers(redact, id, text)
+          ? sectionAboutOthers(redact, id, text)
           : (redact(text, id) ?? ""),
       ])
       .filter(([label, text]) => !(isAboutOthers(label) && text.trim() === "")),
@@ -593,13 +579,15 @@ export function describedMetricTexts(
     const body = parts[i + 1] ?? "";
     if (shown.definition_hidden && isFormula(label)) continue;
     const text = isAboutOthers(label)
-      ? linesAboutOthers(redact, id, body)
+      ? sectionAboutOthers(redact, id, body)
       : (redact(body, id) ?? "");
     if (isAboutOthers(label) && text.trim() === "" && body.trim() !== "")
       continue;
-    // A line left out at the end takes no space from the label after it.
+    // A list cut down still starts under its label, and the next label on a
+    // line of its own.
+    const lead = isAboutOthers(label) && text !== body ? "\n" : "";
     const space = body.slice(body.trimEnd().length);
-    kept += `**${redact(label, id) ?? ""}:**${text.trimEnd()}${space}`;
+    kept += `**${redact(label, id) ?? ""}:**${lead}${text.trimEnd()}${space}`;
   }
   return {
     description: description === null ? null : kept,
