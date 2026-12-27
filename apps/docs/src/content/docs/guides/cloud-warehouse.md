@@ -173,13 +173,13 @@ Three limits keep the bill where you want it:
 | A finished table | The copy in DuckDB | Nothing |
 | Another stored table, a raw one too | Google's free read of a table's first rows | Nothing |
 | A view that picks, renames, changes or filters the rows of one stored table, as most staging models do | The view runs over the first rows of that table | 10 MiB, about $0.00006 |
-| Any other view: one that joins tables, reads another view, or groups, sums or ranks more rows than the sample holds | The whole view | No preview, until an administrator allows it |
+| Any other view: one that joins tables, reads another view, groups, sums or ranks more rows than the sample holds, filters after it keeps the first row of each key, or names a `STRUCT`, `ARRAY` or `GEOGRAPHY` column or one that BigQuery guards | The whole view | No preview, until an administrator allows it |
 
 To allow the last kind, save **Maximum data per profile** and **Daily profiling limit** under **Settings > System > Warehouse resources**. BigQuery is asked first, for free, what the view would read. A view over the limit has no preview.
 
 A sample is the first rows BigQuery returns, not a random choice, and a profile says when it is of a sample. A view that keeps the first row of each key may show an older row than the whole view would. When none of the first rows passes a view's filter, there is no preview.
 
-For a view, those first rows go into a small table for the seconds the query takes, in the dataset of the run that is served. Whoever can read your raw data in Google Cloud can read it too, and BigQuery lets them bring back a dropped table for seven days.
+For a view, those first rows go into a small table for the seconds the query takes, in the dataset of the run that is served. Whoever has a role on the whole Google Cloud project that reads data can read it too, and BigQuery lets them bring back a dropped table for seven days.
 
 These costs follow from Google's price page of 27 December 2026. We have not yet seen them on a bill.
 

@@ -1112,13 +1112,17 @@ looks at 10,000 rows, so almost all of that is waste.
 - **Over a part of the table only a short list of queries runs** (`right_on_a_part`):
   pick, rename, change and filter a row by its own values, and keep the first row of each
   key. A count, a rank, a top ten or a look for another row would be wrong there. The
-  first row of a key is a row of the table, though perhaps not its newest. The list says
+  first row of a key is a row of the table, though perhaps not its newest. A filter after
+  it is refused: it can drop the newest row of a key, a deleted customer say, where the
+  part holds an older one that passes. The list says
   what is allowed and not what is refused, because the first draft did the other and let
-  five wrong kinds through.
+  several wrong kinds through.
 - **No row of a part is no sample.** The screen would call it an empty model.
 - **The view has to be the one that was proven.** The catalog proves a model by its
   compiled SQL, and a build of part of the project leaves older views in place. The
-  relation carries a digest of that SQL, and another view gives no sample.
+  relation carries a digest of that SQL and of each view it reads, since BigQuery runs
+  those too. If one differs there is no sample. A stored table that a build left out has
+  no such check, on DuckDB neither: after a change of its columns or tags, build it.
 - **A `STRUCT` is never shown.** BigQuery lists its fields as columns of their own, and
   one of them can be hidden or tagged where the column around it is not.
 - **Any other view has no sample until an administrator allows it,** with the profiling

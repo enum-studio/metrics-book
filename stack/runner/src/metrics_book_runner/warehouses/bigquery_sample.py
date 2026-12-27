@@ -163,27 +163,77 @@ def only_source(query: exp.Query, project: str) -> exp.Table | None:
     return table
 
 
-def picks_first(value: exp.Expression) -> bool:
-    """Whether a row number is only asked to be 1, as a filter that has to hold."""
-    test = value.parent
+def is_one(clause: exp.Expression | None, number: exp.Expression | str) -> bool:
+    """Whether a filter asks that a row number is 1, and nothing else."""
+    test = clause.this.unnest() if clause is not None else None
     if not isinstance(test, exp.EQ):
         return False
-    other = test.expression if test.this is value else test.this
-    if not isinstance(other, exp.Literal) or other.is_string or other.name != "1":
+    for value, other in ((test.this, test.expression), (test.expression, test.this)):
+        if isinstance(other, exp.Literal) and not other.is_string and other.name == "1":
+            if isinstance(number, str):
+                return isinstance(value, exp.Column) and (
+                    value.name.casefold() == number
+                )
+            return value is number
+    return False
+
+
+def steps(query: exp.Query) -> list[exp.Select]:
+    """The selects of a query that reads one table, the outermost first."""
+    parts = {part.alias.casefold(): part.this for part in query.find_all(exp.CTE)}
+    found: list[exp.Select] = []
+    step: object = query
+    while isinstance(step, exp.Select) and step not in found:
+        found.append(step)
+        source = step.find(exp.From)
+        inner = source.this if source is not None else None
+        if isinstance(inner, exp.Table) and not inner.db:
+            step = parts.get(inner.name.casefold())
+        else:
+            step = inner.this if isinstance(inner, exp.Subquery) else None
+    return found
+
+
+def keeps_the_first(query: exp.Query, number: exp.Window) -> bool:
+    """Whether a row number only keeps the first row of each key, and no filter comes
+    after it: a key whose newest row is a deleted one has no row in the whole view, and
+    a part of the table can hold an older row of it that passes."""
+    chain = steps(query)
+    at = next((n for n, step in enumerate(chain) if step is number.parent_select), None)
+    if at is None:
         return False
-    part = test.parent
-    while isinstance(part, (exp.And, exp.Paren)):
-        part = part.parent
-    return isinstance(part, (exp.Where, exp.Qualify))
+    filters = [
+        step.args[kind]
+        for step in chain[:at]
+        for kind in ("where", "qualify")
+        if step.args.get(kind) is not None
+    ]
+    if (own := chain[at].args.get("qualify")) is not None:
+        filters.append(own)
+    if len(filters) != 1:
+        return False
+    if is_one(filters[0], number):
+        return True
+    if (
+        not isinstance(number.parent, exp.Alias)
+        or number.parent.parent is not chain[at]
+    ):
+        return False
+    name = number.parent.alias.casefold()
+    named = [
+        part for part in query.find_all(exp.Alias) if part.alias.casefold() == name
+    ]
+    return len(named) == 1 and is_one(filters[0], name)
 
 
 def right_on_a_part(query: exp.Query) -> bool:
     """Whether each row the query gives over a part of its table is one it could give
     over the whole. It says yes to what staging models do, and to nothing else: pick,
-    rename and change columns, filter by a row's own values, and keep the first row of
-    each key. A sum, a rank, a top ten or a look for another row is wrong on a part."""
+    rename and change columns, filter by a row's own values, and as the last filter
+    keep the first row of each key, which can be an older one than the whole table has.
+    A sum, a rank, a top ten or a look for another row is wrong on a part."""
     seen: set[str] = set()
-    numbers: set[str] = set()
+    numbers: list[exp.Window] = []
     for part in query.walk():
         if isinstance(
             part,
@@ -211,8 +261,9 @@ def right_on_a_part(query: exp.Query) -> bool:
             )
         ):
             return False
-        if isinstance(part, exp.Table):
-            # A `with` part that is read twice is joined to itself or looked up in.
+        # A `with` part that is read twice is joined to itself or looked up in. One
+        # named after the stored table, which has a dataset, is no second read of it.
+        if isinstance(part, exp.Table) and not part.db:
             name = part.name.casefold()
             if name in seen:
                 return False
@@ -220,30 +271,17 @@ def right_on_a_part(query: exp.Query) -> bool:
         if isinstance(part, exp.Window):
             if not isinstance(part.this, exp.RowNumber):
                 return False
-            if isinstance(part.parent, exp.Alias) and isinstance(
-                part.parent.parent, exp.Select
-            ):
-                numbers.add(part.parent.alias.casefold())
-            elif not picks_first(part):
-                return False
-    asked = [
-        column
-        for column in query.find_all(exp.Column)
-        # `* except (number)` drops it.
-        if column.name.casefold() in numbers and not isinstance(column.parent, exp.Star)
-    ]
-    return numbers == {column.name.casefold() for column in asked} and all(
-        map(picks_first, asked)
-    )
+            numbers.append(part)
+    return not numbers or (len(numbers) == 1 and keeps_the_first(query, numbers[0]))
 
 
-def names_a_whole_row(query: exp.Query) -> bool:
+def names_a_whole_row(query: exp.Query, columns: Iterable[str]) -> bool:
     """Whether a table's name stands as a value, as in `to_json_string(orders)`: the
-    sample does not have every column of the row."""
+    sample does not have every column of the row. A column of that name goes first."""
     names = {
         part.alias_or_name.casefold()
         for part in query.find_all(exp.Table, exp.CTE, exp.Subquery)
-    }
+    } - {column.casefold() for column in columns}
     return any(
         not column.table and column.name.casefold() in names
         for column in query.find_all(exp.Column)
@@ -254,8 +292,8 @@ def source_columns(
     query: exp.Query, fields: Sequence[bigquery.SchemaField]
 ) -> tuple[bigquery.SchemaField, ...]:
     """The columns of the source that the query can name, of the types a parameter
-    carries. A query of one it lacks is refused by BigQuery. One with a policy tag in
-    BigQuery is left out: the tag would not go along to the sample's table."""
+    carries. A query of one it lacks is refused by BigQuery. One that BigQuery itself
+    guards is left out: the guard would not go along to the copy."""
     every = query.find(exp.Star) is not None
     names = {part.name.casefold() for part in query.find_all(exp.Identifier)}
     return tuple(
@@ -263,6 +301,7 @@ def source_columns(
         for field in fields
         if sql_type(field) is not None
         and field.policy_tags is None
+        and "dataPolicies" not in field.to_api_repr()
         and (every or field.name.casefold() in names)
     )
 
@@ -299,10 +338,12 @@ def view_over_rows(
     statements = parse(view, dialect="bigquery")
     if len(statements) != 1 or not isinstance(query := statements[0], exp.Query):
         return None
-    if (table := only_source(query, project)) is None or names_a_whole_row(query):
+    if (table := only_source(query, project)) is None:
         return None
     source = driver.relation(table.db, table.name)
     if source is None or source.table_type != "TABLE":
+        return None
+    if names_a_whole_row(query, [field.name for field in source.schema]):
         return None
     fields = source_columns(query, source.schema)
     if not fields:
@@ -325,6 +366,24 @@ def view_over_rows(
         )
     # None of the first rows passed its filter, which says nothing of the others.
     return None if more and not found else (found, more)
+
+
+def is_proven(found: bigquery.Table | None, digest: str | None) -> bool:
+    """Whether BigQuery holds the view whose SQL the catalog proved."""
+    return (
+        found is not None
+        and found.table_type == "VIEW"
+        and bool(digest)
+        and cloud_sql.definition_digest(found.view_query, "bigquery") == digest
+    )
+
+
+def views_are_proven(driver: "BigQueryDriver", relation: ModelPreviewRelation) -> bool:
+    """The same of every view BigQuery runs to answer for this one."""
+    return all(
+        is_proven(driver.relation(*name.split(".", 1)), digest)
+        for name, digest in relation.views.items()
+    )
 
 
 def whole_view(
@@ -378,13 +437,8 @@ def read_sample(
         values: Iterable[Sequence[object]] | None = None
         if found.table_type == "TABLE":
             values = driver.first_rows(found, relation.columns, rows + 1)
-        elif (
-            relation.raw
-            or found.table_type != "VIEW"
-            or not relation.definition
-            # What was proven to read only what the model declares is not what is there.
-            or cloud_sql.definition_digest(found.view_query, "bigquery")
-            != relation.definition
+        elif relation.raw or not is_proven(
+            found, relation.views.get(f"{relation.schema}.{relation.alias}")
         ):
             return None
         elif home is not None:
@@ -400,7 +454,7 @@ def read_sample(
                 )
                 if over is not None:
                     values, part = over
-        if values is None and allowance.bytes:
+        if values is None and allowance.bytes and views_are_proven(driver, relation):
             name = cloud_sql.bigquery_relation(relation.schema, relation.alias)
             values = whole_view(name, driver, selected, rows, allowance)
         if values is None:

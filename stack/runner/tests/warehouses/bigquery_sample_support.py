@@ -148,5 +148,6 @@ def model(
     **more: Any,
 ) -> ModelPreviewRelation:
     if sql:
-        more["definition"] = definition_digest(sql, "bigquery")
+        digest = definition_digest(sql, "bigquery")
+        more["views"] = {f"{schema}.{name}": digest, **more.get("views", {})}
     return ModelPreviewRelation(name, schema, name, columns, RUN, mart, False, **more)

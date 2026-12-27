@@ -138,6 +138,29 @@ def test_a_view_that_is_not_the_one_that_was_proven_gives_nothing(
     assert warehouse.cloud.writes() == []
 
 
+def test_a_whole_view_runs_only_over_views_that_were_proven(
+    warehouse: SampledWarehouse,
+) -> None:
+    """BigQuery runs the views below it too, and one of those can be the older one."""
+    lower, upper = f"select order_id from {SOURCE}", "select order_id from `s`.`l`"
+    warehouse.allowed = 1024**4
+    warehouse.cloud.columns, warehouse.cloud.rows = [("order_id", "INTEGER")], [("7",)]
+    warehouse.cloud.view("staging", "lower", ORDER_ID, lower)
+    add_view(warehouse, upper)
+    relation = model(
+        "order_id",
+        sql=upper,
+        views={"staging.lower": cloud_sql.definition_digest(lower, "bigquery")},
+    )
+    assert warehouse.sample(relation, 10) is not None
+    older = f"select email as order_id from {SOURCE}"
+    warehouse.cloud.view("staging", "lower", ORDER_ID, older)
+    assert warehouse.sample(relation, 10) is None
+    del warehouse.cloud.tables["staging", "lower"]
+    assert warehouse.sample(relation, 10) is None
+    assert len(warehouse.cloud.queries()) == 1
+
+
 @pytest.mark.parametrize("mode", ["NULLABLE", "REPEATED"])
 def test_a_column_with_fields_of_its_own_is_not_shown(
     warehouse: SampledWarehouse, mode: str
@@ -150,10 +173,16 @@ def test_a_column_with_fields_of_its_own_is_not_shown(
     assert warehouse.cloud.listed == []
 
 
+@pytest.mark.parametrize(
+    "guarded",
+    [
+        {"policyTags": {"names": ["projects/p/locations/eu/taxonomies/1"]}},
+        {"dataPolicies": [{"name": "projects/p/locations/eu/dataPolicies/1"}]},
+    ],
+)
 def test_a_column_that_bigquery_guards_is_not_copied(
-    warehouse: SampledWarehouse,
+    warehouse: SampledWarehouse, guarded: dict[str, object]
 ) -> None:
-    guarded = {"policyTags": {"names": ["projects/p/locations/eu/taxonomies/1"]}}
     fields = [ORDERS[0], {**ORDERS[1], **guarded}, ORDERS[2]]
     warehouse.cloud.store("raw_shop", "orders", fields, ROWS)
     sql = f"with source as (select * from {SOURCE}) select order_id from source"
@@ -173,6 +202,19 @@ WRONG_ON_A_PART = [
     f"select row_number() over (order by amount) as order_id from {SOURCE}",
     f"with s as ({NUMBERED}) select order_id from s where n <= 3",
     f"with s as ({NUMBERED}) select order_id from s where n = 1 or amount > 2",
+    # The newest row of a key can be the one that the other filter drops.
+    f"with s as ({NUMBERED}) select order_id from s where n = 1 and amount > 2",
+    f"select order_id from {SOURCE} "
+    "qualify row_number() over (partition by email order by amount) = 1 and amount > 2",
+    f"with s as ({NUMBERED}), t as (select * from s where n = 1) "
+    "select order_id from t where amount > 2",
+    # The number that is shown is not the one that is asked to be 1.
+    f"with s as ({NUMBERED}) select row_number() over (order by amount) as order_id "
+    "from s where n = 1",
+    f"select row_number() over (order by email) as order_id from {SOURCE} "
+    "where order_id = 1",
+    f"with s as ({NUMBERED}), t as (select amount as n, order_id from s) "
+    "select order_id from t where n = 1",
     f"with s as (select * from {SOURCE}) select s.order_id from s join s o using (n)",
     f"with s as (select * from {SOURCE}) select order_id from s "
     "where order_id not in (select amount from s)",
@@ -210,10 +252,18 @@ def test_no_other_view_runs_a_query_unless_an_amount_is_allowed(
     [
         f"with s as ({NUMBERED}) select * except (n) from s where n = 1",
         f"select order_id from {SOURCE} qualify row_number() over (order by email) = 1",
+        f"with s as (select * from {SOURCE} where amount > 1), t as (select *, "
+        "row_number() over (partition by email order by amount) as n from s) "
+        "select order_id from t where (1 = n)",
         f"with s as (select * from {SOURCE}) select order_id from s where amount > 1",
+        # dbt's usual style names the part after its table.
+        f"with orders as (select * from {SOURCE}), final as "
+        "(select order_id from orders) select * from final",
+        # A column goes before a part of the same name.
+        f"with email as (select * from {SOURCE}) select order_id, email from email",
     ],
 )
-def test_the_first_row_of_a_key_is_right_on_a_part(
+def test_a_view_of_single_rows_or_first_rows_is_right_on_a_part(
     warehouse: SampledWarehouse, sql: str
 ) -> None:
     add_view(warehouse, sql)

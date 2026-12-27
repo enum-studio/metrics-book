@@ -239,7 +239,7 @@ def run(context: JobContext) -> None:
             synthetic,
             raw=bool(separator),
             full_profile=full_profile,
-            definition=descriptor.get("definition", ""),
+            views=descriptor.get("views", {}),
             profile_categories=categories,
             profile_identifiers=frozenset(
                 col for col, role in roles.items() if role == "identifier"

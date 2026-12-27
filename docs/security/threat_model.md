@@ -61,8 +61,9 @@ sample with the owner's credential, which the jobs lane already holds. It asks
 for the approved columns of a stored table, and gives no sample with a `STRUCT`
 among them, whose fields can be private one by one. For a view of one stored
 table it reads the columns of that table that the view's SQL names, or all of
-them for a `select *`, tagged ones included. A column with a policy tag of
-BigQuery's own is left out, since the tag would not go along. Those rows are in
+them for a `select *`, tagged ones included. A column that BigQuery
+itself guards, with a policy tag or a data policy, is left out, since the guard
+would not go along. Those rows are in
 the runner's memory and in a table of the served run's dataset, whose own access
 list is the owner. A role on the whole Google Cloud project reads it too, as it
 reads the raw tables. The runner drops that table after one query, and BigQuery
@@ -71,7 +72,7 @@ again. A dropped table can be brought back for seven days by whoever could read
 it. A dataset that is not the core's own gets no table. No value goes into a
 query's text or parameters, which Google keeps in its job history. The error of
 a failed query is kept there too and can quote one. The view runs only when its
-SQL is what the catalog proved. Only its approved columns come back and are
+SQL, and that of each view it reads, is what the catalog proved. Only its approved columns come back and are
 stored. The query reads that table alone and may bill 10 MiB at most. Any other
 view is read whole only within the profiling limits an administrator saved.
 DuckDB measures the rows in the native child, which gets no credential and opens

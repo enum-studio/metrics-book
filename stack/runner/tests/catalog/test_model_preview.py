@@ -27,12 +27,13 @@ from metrics_book_runner.catalog.model_preview import (
     model_preview_relations,
     raw_preview_relations,
     reviewed_preview_scope,
-    view_definition,
+    views_behind,
 )
 from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.jobs.catalog import Stretches, encoded_previews
 from metrics_book_runner.warehouses import WarehouseError, native
 from metrics_book_runner.warehouses import duckdb as warehouse_module
+from metrics_book_runner.warehouses.cloud_sql import definition_digest
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.model_preview import ModelPreviewRelation
 
@@ -701,16 +702,38 @@ def test_the_versions_of_one_model_get_no_preview_scope() -> None:
     )
 
 
-def test_a_view_is_known_by_the_sql_it_was_proven_by() -> None:
-    def digest(sql: str, materialized: str = "view") -> str:
-        item = {"config": {"materialized": materialized}, "compiled_code": sql}
-        return view_definition(item, "bigquery")
+def test_a_view_is_known_by_its_sql_and_that_of_the_views_it_reads() -> None:
+    def node(name: str, made: str, sql: str, *parents: str) -> dict[str, Any]:
+        return {
+            "schema": "staging",
+            "alias": name,
+            "config": {"materialized": made},
+            "compiled_code": sql,
+            "depends_on": {"nodes": list(parents)},
+        }
 
-    known = digest("select a -- the key\nfrom `p`.`d`.`t`\n")
+    def digest(sql: str) -> str:
+        return definition_digest(sql, "bigquery")
+
     # BigQuery gives a view back without its last line break or semicolon.
-    assert known == digest("select a from `p`.`d`.`t`;") != ""
-    assert known != digest("select b as a from `p`.`d`.`t`")
-    assert digest("select a", "table") == digest("select 'a") == ""
+    assert digest("select a -- the key\nfrom `d`.`t`\n") == digest(
+        "select a from `d`.`t`;"
+    )
+    assert digest("select a from `d`.`t`") != digest("select b as a from `d`.`t`")
+    assert digest("select 'a") == ""
+    nodes = {
+        "top": node("top", "view", "select 1", "inlined", "stored"),
+        "inlined": node("inlined", "ephemeral", "select 2", "lower"),
+        "lower": node("lower", "view", "select 3", "source.raw"),
+        "stored": node("stored", "table", "select 4", "behind"),
+        # BigQuery reads the table and not what it was made from.
+        "behind": node("behind", "view", "select 5"),
+    }
+    assert views_behind({"nodes": nodes}, "top", "bigquery") == {
+        "staging.top": digest("select 1"),
+        "staging.lower": digest("select 3"),
+    }
+    assert views_behind({"nodes": nodes}, "stored", "bigquery") == {}
 
 
 def test_a_struct_is_no_field_of_every_models_preview() -> None:

@@ -126,13 +126,27 @@ def every_model(
     return result
 
 
-def view_definition(item: Artifact, dialect: str) -> str:
-    """The digest of the SQL a view was proven by, for a warehouse that can compare it
-    with the view it holds: a build of part of the project can leave an older one."""
-    compiled = item.get("compiled_code")
-    if item["config"]["materialized"] != "view" or not isinstance(compiled, str):
-        return ""
-    return definition_digest(compiled, dialect)
+def views_behind(manifest: Artifact, key: str, dialect: str) -> dict[str, str]:
+    """The digest of the SQL each view was proven by: the model's own where dbt makes
+    it a view, and of every view it reads up to a stored table. A warehouse compares
+    them with what it holds, since a build of part of the project leaves older views
+    in place."""
+    found: dict[str, str] = {}
+    waiting, seen = [key], {key}
+    while waiting:
+        item = manifest["nodes"].get(waiting.pop(), {})
+        made = (item.get("config") or {}).get("materialized")
+        if made == "view":
+            name = f"{item.get('schema')}.{item.get('alias')}"
+            found[name] = definition_digest(
+                str(item.get("compiled_code") or ""), dialect
+            )
+        elif made != "ephemeral":
+            continue
+        parents = set((item.get("depends_on") or {}).get("nodes") or ()) - seen
+        seen |= parents
+        waiting += parents
+    return found
 
 
 def configured_models(
@@ -215,7 +229,7 @@ def model_preview_relations(
                 publication_run,
                 mart,
                 synthetic,
-                definition="" if mart else view_definition(item, dialect),
+                views={} if mart else views_behind(manifest, key, dialect),
             )
         except WarehouseError:
             continue
@@ -446,7 +460,7 @@ def demo_profile_relations(
                 mart,
                 True,
                 full_profile=True,
-                definition="" if mart else view_definition(item, dialect),
+                views={} if mart else views_behind(manifest, key, dialect),
             )
         except WarehouseError:
             continue
