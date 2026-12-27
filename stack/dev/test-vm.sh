@@ -11,7 +11,9 @@
 #   stack/dev/test-vm.sh proof [--exclusive] [--minutes N] --tests SHA [--areas A] FILE...
 #                                             run the named test files, and the security
 #                                             tests of the areas A, such as apps/api
-#                                             or apps/cli/tests/dev (plan prints both)
+#                                             or apps/cli/tests/dev (plan prints both);
+#                                             --workers N after SHA runs N tests at once
+#                                             (default 2, which fits one slot)
 #   stack/dev/test-vm.sh proof [--exclusive] [--minutes N] [--stdin] SHA -- CMD...
 #                                             run CMD in a clone of SHA, stopped
 #                                             after N minutes (1 to 60, default 10)

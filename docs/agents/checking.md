@@ -180,6 +180,9 @@ fails, then runs the security tests of the areas. Each suite root gets its own
 call, because `stack/e2e` and `stack/tests` cannot share a pytest call. The log
 names every test, and a call quiet for 3 minutes says so with its last line. A
 skipped test fails the proof and is listed.
+A proof runs two Python tests at once, which fits one slot. With the server to itself
+(`--exclusive`), add `--workers 6` after the SHA: on 12 CPUs the same 476 tests took 77
+seconds instead of 122, and ten at once were no faster.
 `proof SHA -- CMD` still works: name the test files in the command, as a folder or
 a script hides what runs. The run's `receipt:` line says the files named and the
 minutes used against the limit. A branch proof is not the full

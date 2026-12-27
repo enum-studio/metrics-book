@@ -160,10 +160,11 @@ def test_a_failing_group_fails_the_proof_and_the_others_still_run(
     monkeypatch.setattr(proof_tests, "run_group", fake)
     monkeypatch.chdir(tmp_path)
 
-    status = proof_tests.main(["stack/e2e/test_demo.py", "apps/cli/tests/a_test.py"])
+    files = ["stack/e2e/test_demo.py", "apps/cli/tests/a_test.py"]
+    status = proof_tests.main(["--workers", "6", *files])
 
     assert status == 1
-    assert len(calls) == 2
+    assert [run[run.index("-n") + 1] for run in calls] == ["6", "6"]
     assert "stack/e2e: exit 1" in capsys.readouterr().out
 
 
