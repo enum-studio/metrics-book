@@ -84,11 +84,11 @@ minutes. A reader who may not read a metric sees no number for it.
 
 ## What hiding does
 
-- A line of Use instead or When it moves that starts with a metric the reader may
-  not see is left out whole, with all that carries it on, because what it says
-  would tell that the metric exists. A section left empty goes.
-- Elsewhere in those lines and in all other prose, a hidden name reads "another
-  metric".
+- An item of Use instead or When it moves that names a metric the reader may not
+  see, wherever the name stands, is left out whole, with all that carries it on,
+  because what it says would tell that the metric exists. A section left empty
+  goes.
+- In all other prose a hidden name reads "another metric".
 - A definition that names a hidden metric withholds Formula and AQL together, and
   the page draws no equation.
 

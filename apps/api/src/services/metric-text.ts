@@ -444,52 +444,50 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
 
 /** What may stand before a line's first word: a number, a tick box, any mark. */
 const MARKS = /^(?:\d+[.)]\s|\[[ x]\]\s|(?!\[\[)[^\p{L}\p{N}])*/iu;
-const NEW_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/u;
+/** A list item or a table row. */
+const NEW_ITEM = /^\s*(?:[-*+]\s|\d+[.)]\s|\|)/u;
+/** A line about one linked metric: the link, then a colon. */
 const LINK_LINE = /^\[\[[^\]\n]+\]\][^\p{L}\p{N}\s:]*:/u;
-/** How the upgrade to format 6 writes a line that gave no direction. */
-const LOOK_AT =
-  /^look at (?=(?:\[\[[^\]\n]+\]\]|another metric)(?::|.*\b(?:same|opposite|either) way\b))/iu;
-/** In plain prose a metric's name can open a sentence; before a colon it is the topic. */
-const NAMED_FIRST = /^another metric[^\p{L}\p{N}\s]*:/u;
 const LINES_ABOUT_OTHERS = new Set(["use instead", "when it moves"]);
 
 /**
- * A section whose lines are each about one other metric, for one reader: a line
- * that starts with a metric this reader may not see goes, since what is said of
- * it would tell that it exists. So does all that carries it on, down to the next
- * item beside it or line about a metric the reader may see. Any other name in
- * what stays is replaced as in all prose.
+ * A section whose items are each about other metrics, for one reader: an item
+ * stays only when the reader may see every metric it names, wherever the name
+ * stands, since what is said of a hidden metric would tell that it exists. An
+ * item is a list item, a table row or a line about a linked metric, with the
+ * lines that carry it on. What is nested under an item left out goes with it,
+ * except a line about a linked metric the reader may see: a list indented under
+ * its label loses the indent of its first item only.
  */
 function linesAboutOthers(
   redact: Awaited<ReturnType<typeof metricText>>,
   id: string,
   text: string,
 ): string {
-  const startOf = (line: string) =>
-    line.replace(MARKS, "").replace(LOOK_AT, "");
-  const indentOf = (line: string) => /^\s*/u.exec(line)?.[0].length ?? 0;
-  // The indent of the hidden metric's line, while what follows belongs to it.
-  let hidden: number | undefined;
-  const kept = text.split("\n").filter((line) => {
-    const start = startOf(line);
-    const redacted = startOf(redact(line, id) ?? "");
-    const isHidden =
-      !start.startsWith("another metric") &&
-      (start.startsWith("[[") || start !== line.trimStart()
-        ? redacted.startsWith("another metric")
-        : NAMED_FIRST.test(redacted));
-    if (isHidden) hidden = Math.min(hidden ?? Infinity, indentOf(line));
-    else if (hidden !== undefined) {
-      const beside = indentOf(line) <= hidden;
-      if (
-        LINK_LINE.test(start) ||
-        (beside && (NEW_ITEM.test(line) || start.startsWith("[[")))
-      )
-        hidden = undefined;
+  const items: { text: string; indent: number; linked: boolean }[] = [];
+  for (const line of text.split("\n")) {
+    const linked = LINK_LINE.test(line.replace(MARKS, ""));
+    const last = items.at(-1);
+    if (last && !linked && !NEW_ITEM.test(line)) last.text += `\n${line}`;
+    else {
+      const indent = /^\s*/u.exec(line)?.[0].length ?? 0;
+      items.push({ text: line, indent, linked });
     }
-    return hidden === undefined;
-  });
-  return redact(kept.join("\n"), id) ?? "";
+  }
+  // The indent of the item left out, while what follows is nested under it.
+  let hidden: number | undefined;
+  return items
+    .filter((item) => {
+      // redact only ever replaces what this reader may not see.
+      if (redact(item.text, id) !== item.text) {
+        hidden = Math.min(hidden ?? Infinity, item.indent);
+        return false;
+      }
+      if (hidden !== undefined && item.indent <= hidden) hidden = undefined;
+      return hidden === undefined || item.linked;
+    })
+    .map((item) => item.text)
+    .join("\n");
 }
 
 /**
@@ -528,8 +526,8 @@ const isAboutOthers = (label: string) =>
  *
  * The built documentation repeats the formula as its Formula section, so that
  * section decides with them and is left out whenever they are withheld. "Use
- * instead" and "When it moves" lose the lines about a hidden metric, and so may
- * go whole. Every other section is prose and keeps the per-name redaction.
+ * instead" and "When it moves" lose the items that name a hidden metric, and so
+ * may go whole. Every other section is prose and keeps the per-name redaction.
  */
 export function definitionTexts(
   redact: Awaited<ReturnType<typeof metricText>>,

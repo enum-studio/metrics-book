@@ -523,8 +523,11 @@ every reader: one naming a model whose name is also a dataset's, one with a
 relationship path of three or more parts, such as `orders.customer.country`,
 and one naming a model the catalog does not hold. Other sections, such
 as Definition and Watch out, are prose and keep the per-name replacement. Use
-instead and When it moves lose each line that starts with a metric the reader may
-not see, and a section left empty goes.
+instead and When it moves keep an item only when the reader may see every metric it
+names, wherever the name stands and however it is written: a list of the ways to
+begin such a line kept missing one. An item is a list item, a table row or a line
+about a linked metric, with the lines that carry it on and what is nested under it.
+A section left empty goes.
 
 Metrics, datasets and lineage can also carry `data_freshness` for the serving
 warehouse generation. `transformed_at` is the oldest confirmed build among the

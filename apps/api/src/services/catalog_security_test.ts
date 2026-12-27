@@ -687,6 +687,14 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
     `- Look at [[${hidden}]]: ${reason}`,
     `- Look at [[${hidden}]] often moves the ${reason}`,
     `- Look at [[${hidden}]] (EUR): ${reason}`,
+    `- Look at [[${hidden}]] - ${reason}`,
+    `- See [[${hidden}]]: ${reason}`,
+    `- <b>[[${hidden}]]</b>: ${reason}`,
+    `- SECRET reason, so check ${hidden}`,
+    `- SECRET reason that carries on to\n  [[${hidden}]]`,
+    `- [[${own}]] and [[${hidden}]]: ${reason}`,
+    `- [[${hidden}]]: same way, it is\n[[${own}]] less a SECRET`,
+    `- [[${hidden}]]: same way\n  - [ ] SECRET reason\n    - SECRET`,
   ]) {
     const text = `Check the season first.\n${line}\n${stays}`;
     const { documentation } = definitionTexts(
@@ -717,11 +725,11 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
   expect(
     definitionTexts(redact, fixture.id.netSales, null, null, {
       "Use instead": `- [[${hidden}]]: ${reason}\n  - [[${own}]]: it stays`,
-      "When it moves": `${hidden} moves in December.\n- [[${own}]]: it stays`,
+      "When it moves": `| [[${hidden}]] | ${reason} |\n| [[${own}]] | it stays |`,
     }).documentation,
   ).toEqual({
     "Use instead": `  - [[${own}]]: it stays`,
-    "When it moves": `another metric moves in December.\n- [[${own}]]: it stays`,
+    "When it moves": `| [[${own}]] | it stays |`,
   });
   // The label after a line left out still starts a line of its own.
   expect(
@@ -732,12 +740,21 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
       null,
     ).description,
   ).toBe(`**Use instead:**\n- [[${own}]]: it stays\n**Watch out:** Late.`);
-  // Inside a line about something else the name alone is replaced.
-  expect(
-    definitionTexts(redact, fixture.id.netSales, null, null, {
-      "When it moves": `Check [[${hidden}]] first.`,
-    }).documentation,
-  ).toEqual({ "When it moves": "Check another metric first." });
+  // Prose that names it goes too, however the name is written.
+  for (const prose of [
+    `Check [[${hidden}]] first, SECRET reason.`,
+    `${hidden} (EUR): ${reason}`,
+    `${hidden}, ${reason}`,
+    `SECRET reason\nthat carries on to ${hidden}.`,
+  ])
+    expect
+      .soft(
+        definitionTexts(redact, fixture.id.netSales, null, null, {
+          "When it moves": `${prose}\n${stays}`,
+        }).documentation,
+        prose,
+      )
+      .toEqual({ "When it moves": stays });
 });
 
 it("replaces a hidden metric's name in what tells a term from its look-alikes", async () => {
