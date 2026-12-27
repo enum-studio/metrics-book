@@ -5,6 +5,7 @@ and loads nothing but its still until a visitor plays it.
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import Browser
@@ -42,8 +43,9 @@ def test_every_film_has_both_cuts_and_a_page() -> None:
 def test_a_film_says_what_it_shows_in_words(film: str, path: str) -> None:
     html = (DIST / path / "index.html").read_text()
     for cut in ("wide", "tall"):
-        small = html.index(f"/films/{film}-{cut}.av1.mp4")
-        assert small < html.rindex(f"/films/{film}-{cut}.mp4"), "the small one first"
+        small = html.index(f"/films/{film}-{cut}.av1.mp4?v=")
+        assert small < html.index(f"/films/{film}-{cut}.mp4?v="), "the small one first"
+        assert f"/films/{film}-{cut}.webp?v=" in html
     shown = html.split("What the video shows", 1)[1].split("</details>", 1)[0]
     assert shown.count("<li") >= 3
     blocks = re.findall(
@@ -69,15 +71,15 @@ def test_a_film_plays_and_loads_only_when_asked(
         page.goto("/ask/")
         page.locator("#check").scroll_into_view_if_needed()
         page.wait_for_load_state("networkidle")
-        assert not [url for url in asked if url.endswith(".mp4")]
+        assert not [url for url in asked if ".mp4" in url]
         video = page.locator("#check video:visible")
         assert video.count() == 1
-        stills = {url.rsplit("/", 1)[1] for url in asked if "/films/" in url}
+        stills = {Path(urlsplit(url).path).name for url in asked if "/films/" in url}
         assert stills == {f"check-a-number-{cut}.webp"}
         play = page.locator("#check button:visible")
         assert not video.evaluate("video => video.controls")
         with page.expect_request(
-            re.compile(rf"/films/check-a-number-{cut}\.(av1\.)?mp4$")
+            re.compile(rf"/films/check-a-number-{cut}\.(av1\.)?mp4\?v=")
         ):
             play.press("Enter")
         assert video.evaluate("video => video.controls")

@@ -1,6 +1,7 @@
 // What each film in public/films/ shows, in words: for a reader who can't play
 // it, a screen reader and an agent that reads the page. The films themselves
 // are drawn by scripts/films/films.py; its shots and these steps say the same.
+// The still before play is a drawing with the film's figures (stills.py).
 export interface FilmText {
   /** What it is, in one sentence. */
   about: string;

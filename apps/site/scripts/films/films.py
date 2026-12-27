@@ -28,7 +28,6 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
 from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
@@ -193,7 +192,6 @@ def check_a_number(cut: str) -> Shot:
     title = "Claude Code, connected to Metrics Book"
     return {
         "length": 31,
-        "still": 14.6,
         "ends": 27.1,
         "end": end("Check one yourself", DEMO, OPEN),
         "captions": [
@@ -249,7 +247,6 @@ def why_it_moved(cut: str) -> Shot:
     ]
     return {
         "length": 27,
-        "still": 9.6,
         "ends": 23.3,
         "end": end("Look around yourself", DEMO, OPEN),
         "captions": [
@@ -337,7 +334,6 @@ def order_in_an_app(cut: str) -> Shot:
     line = "Open to everyone. The supplier is pretend."
     return {
         "length": 27,
-        "still": 12.9,
         "ends": 23.3,
         "end": end("Place one yourself", DEMO, line),
         "captions": [
@@ -402,7 +398,6 @@ def caught_by_a_check(cut: str) -> Shot:
     title = "Claude Code, in a Metrics Book project"
     return {
         "length": 23,
-        "still": 9.6,
         "ends": 19.6,
         "end": end(
             "See what it checks",
@@ -492,15 +487,6 @@ def join(frames: Path, name: str, cut: str) -> list[Path]:
     return written
 
 
-def poster(frame: Path, out: Path) -> None:
-    """The still before play. The page puts its play button on it."""
-    picture = Image.open(frame).convert("RGB")
-    width = 1600 if picture.width > picture.height else 1000
-    height = round(picture.height * width / picture.width)
-    small = picture.resize((width, height), Image.Resampling.LANCZOS)
-    small.save(out, "WEBP", quality=82, method=6)
-
-
 def make(name: str, cut: str, captures: Path, stills: list[float]) -> list[Path]:
     film = FILMS[name](cut)
     with tempfile.TemporaryDirectory() as scratch:
@@ -521,9 +507,7 @@ def make(name: str, cut: str, captures: Path, stills: list[float]) -> list[Path]
         ]
         with ProcessPoolExecutor(WORKERS) as pool:
             list(pool.map(draw, jobs))
-        still = OUT / f"{name}-{cut}.webp"
-        poster(folder / f"{round(film['still'] * FPS):05d}.jpg", still)
-        return [*join(folder, name, cut), still]
+        return join(folder, name, cut)
 
 
 def main() -> None:
