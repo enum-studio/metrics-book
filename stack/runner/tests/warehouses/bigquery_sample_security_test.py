@@ -196,6 +196,46 @@ def test_a_column_that_bigquery_guards_is_not_copied(
     assert rows[0] == {"c0": "0", "c1": "1.5"}
 
 
+@pytest.mark.parametrize(
+    "left_out",
+    [
+        {"type": "GEOGRAPHY"},
+        {"type": "STRING", "mode": "REPEATED"},
+        {"type": "RECORD", "fields": [{"name": "city", "type": "STRING"}]},
+        {"type": "STRING", "policyTags": {"names": ["projects/p/taxonomies/1"]}},
+        {"type": "STRING", "dataPolicies": [{"name": "projects/p/dataPolicies/1"}]},
+    ],
+)
+@pytest.mark.parametrize(
+    "sql",
+    [
+        f"with place as (select * from {SOURCE}) select order_id, place from place",
+        f"select order_id, format('%t', place) as place, email from {SOURCE} place",
+    ],
+)
+def test_a_column_that_is_left_out_does_not_become_the_row(
+    warehouse: SampledWarehouse, sql: str, left_out: dict[str, object]
+) -> None:
+    """Over the copy its name would stand for the row, with an email in it."""
+    fields = [*ORDERS, {"name": "place", **left_out}]
+    warehouse.cloud.store("raw_shop", "orders", fields, ROWS)
+    shown = [ORDERS[0], {"name": "place", "type": "GEOGRAPHY"}]
+    warehouse.cloud.view("staging", "stg_orders", shown, sql)
+    assert warehouse.sample(model("order_id", "place", sql=sql), 30) is None
+    assert warehouse.cloud.writes() == []
+
+
+def test_a_row_where_a_value_is_expected_gives_nothing(
+    warehouse: SampledWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Were a query to answer with a whole row after all, none of it is kept."""
+    sql = f"select order_id from {SOURCE}"
+    add_view(warehouse, sql)
+    for value in ({"email": "a@example.com"}, [{"email": "a@example.com"}]):
+        monkeypatch.setattr(warehouse.driver, "query", lambda *_, **__: [(value,)])  # noqa: B023
+        assert warehouse.sample(orders(sql), 30) is None
+
+
 NUMBERED = f"select *, row_number() over (partition by email) as n from {SOURCE}"
 # Each is right over the whole table and wrong over a part of it.
 WRONG_ON_A_PART = [
@@ -224,6 +264,8 @@ WRONG_ON_A_PART = [
     f"with s as ({NUMBERED}), t as (select *, struct(amount as n) as o from s), "
     "u as (select o.n, order_id from t) select order_id from u where n = 1",
     # The first row of all is a top one.
+    f"select order_id from {SOURCE} "
+    "qualify row_number() over (partition by null order by email) = 1",
     f"select order_id from {SOURCE} qualify row_number() over (order by email) = 1",
     # It drops a key whose newest value is NULL.
     f"select order_id from (select * from {SOURCE} qualify row_number() over "
@@ -247,6 +289,9 @@ WRONG_ON_A_PART = [
         f"select length(to_json_string(o)) as order_id from {SOURCE} o",
         # The part does not pass the column of its name on, so this is the row.
         f"with email as (select * except (email) from {SOURCE}) "
+        "select length(to_json_string(email)) as order_id from email",
+        f"with s as (select struct(amount as x) as p, * from {SOURCE}), email as "
+        "(select s.* except (email), p.* from s) "
         "select length(to_json_string(email)) as order_id from email",
         "select order_id from `test`.`staging`.`another_view`",
         "drop table `test`.`raw_shop`.`orders`",

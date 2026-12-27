@@ -17,6 +17,8 @@ ROWS = 50
 COLUMNS = 12
 # What catalog_model_preview_relation_check takes. A larger one fails the whole sync.
 DESCRIPTOR_BYTES = 4096
+# The same of catalog_demo_profile_binding_relation_check.
+BINDING_BYTES = 32768
 DEMO_PROFILE_COLUMNS = 128
 CELL = 256
 PreviewRows = list[list[str | None]]

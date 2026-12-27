@@ -100,7 +100,11 @@ def text(value: object) -> str | None:
 
 
 def as_text(value: object, field: bigquery.SchemaField) -> str | None:
-    """The client parses JSON, so a JSON value is written again, a string included."""
+    """The client parses JSON, so a JSON value is written again, a string included.
+    A STRUCT where the column is none is a whole row, with columns nobody approved."""
+    parts = value if isinstance(value, list) else [value]
+    if field.field_type != "JSON" and any(isinstance(part, dict) for part in parts):
+        raise ValueError("unexpected STRUCT")
     if value is not None and field.field_type == "JSON" and field.mode != "REPEATED":
         return json.dumps(value)
     return text(value)
@@ -201,7 +205,8 @@ def keeps_the_first(query: exp.Query, number: exp.Window) -> bool:
     chain = steps(query)
     at = next((n for n, step in enumerate(chain) if step is number.parent_select), None)
     # With no key it is the first row of all, a top one.
-    if at is None or not number.args.get("partition_by"):
+    keys = number.args.get("partition_by") or ()
+    if at is None or not any(key.find(exp.Column) for key in keys):
         return False
     filters = [
         step.args[kind]
@@ -306,8 +311,13 @@ def names_a_whole_row(query: exp.Query, columns: Iterable[str]) -> bool:
 def passed_on(step: exp.Select, known: set[str]) -> set[str]:
     """The names of the columns a select gives, of those it reads."""
     found: set[str] = set()
+    source = step.find(exp.From)
+    name = source.this.alias_or_name.casefold() if source is not None else ""
     for value in step.expressions:
         if value.is_star:
+            if isinstance(value, exp.Column) and value.table.casefold() != name:
+                # The fields of a STRUCT.
+                continue
             star = value.find(exp.Star)
             dropped = {each.name.casefold() for each in star.args.get("except_") or ()}
             found |= known - dropped
@@ -371,12 +381,12 @@ def view_over_rows(
     source = driver.relation(table.db, table.name)
     if source is None or source.table_type != "TABLE":
         return None
-    if names_a_whole_row(query, [field.name for field in source.schema]):
-        return None
     fields = source_columns(query, source.schema)
-    if not fields:
-        return None
     names = [field.name for field in fields]
+    # Only the columns that are copied: over the copy, the name of one that is left out
+    # stands for the row.
+    if not fields or names_a_whole_row(query, names):
+        return None
     records, more = fitting(
         driver.first_rows(source, names, source_rows + 1), fields, source_rows
     )

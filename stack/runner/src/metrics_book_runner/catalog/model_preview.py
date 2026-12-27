@@ -35,6 +35,7 @@ from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import WarehouseError
 from metrics_book_runner.warehouses.cloud_sql import definition_digest
 from metrics_book_runner.warehouses.model_preview import (
+    BINDING_BYTES,
     COLUMNS,
     DESCRIPTOR_BYTES,
     NAME,
@@ -473,7 +474,8 @@ def demo_profile_relations(
             )
         except WarehouseError:
             continue
-        result[node.id] = DemoProfileBinding(relation, datasets)
+        if len(json.dumps(relation.descriptor)) <= BINDING_BYTES:
+            result[node.id] = DemoProfileBinding(relation, datasets)
     if not stable_raw:
         return result
 
