@@ -345,6 +345,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.file_linked` | current |
 | `semantic.format_invalid` | current |
 | `semantic.importance_required` | current |
+| `semantic.left_out_form` | current |
 | `semantic.moves_with_form` | current |
 | `semantic.moves_with_repeated` | current |
 | `semantic.moves_with_twice` | current |
@@ -2170,14 +2171,15 @@ Metric reading metadata refuses these forms:
 | semantic.section_form | Write nonempty sections once, in their documented order. |
 | semantic.section_generated | Remove the section because it is generated. |
 | semantic.section_aliases | Separate plain alias names with commas. |
+| semantic.left_out_form | Write **Left out** as one comma-separated line in plain words, without metric links. |
 | semantic.section_short_name | Write one plain name of at most 30 characters, without a comma or a link. |
 | semantic.name_shared | Give each **Also called** name to one visible metric in the project, and each of the **Aliases** to one visible field. It may not be another one's label or key either. That holds for fields of the same name on two models too: keep the aliases on one of them, usually the dimension table's. Case, character width and outer spaces do not tell names apart. |
-| semantic.section_comparison | Link a metric in every comparison sentence. |
+| semantic.section_comparison | Write each **Use instead** line as `- [[metric]]: what it shows`, and name each metric once. |
 | semantic.section_link_unknown | Use an existing dimension or term. The finding suggests the nearest name. |
 | semantic.section_missing | A warning, not a refusal: write the listed sections of a critical or high importance metric. |
 | semantic.sql_not_kept | A warning, not a refusal: an AML token keeps the api from reusing compiled SQL with a date bound, so every page read compiles each query again. Compute the expression in the dbt mart, or use an allowed function. |
 | semantic.moves_with_form | Write [[metric]]: same way, opposite way or either way, followed by a comma and a reason. |
-| semantic.moves_with_repeated | Name each metric once in a Moves with section. |
+| semantic.moves_with_repeated | Name each metric once in a When it moves section. |
 | semantic.moves_with_twice | Keep the pair on one metric because the link counts both ways. |
 | semantic.raw_sql_reads_beyond_arguments | Read it in a dbt model and expose the result as a column the field reads with {{ #SOURCE.<column> }}. |
 | semantic.read_it_by_unknown | Name a dimension in the metric's dataset. The finding suggests the nearest name. |
@@ -2200,3 +2202,5 @@ Metric reading metadata refuses these forms:
   `declined`, `expired` or `gone`. Nothing was changed.
 - 2026-12-24: `assistants.try_failed` added. `mb assistants try` answers it for a tool that
   refused its call, and for a person whose assistant gets none of the tools.
+- 2026-12-27: `semantic.left_out_form` added: a metric's **Left out** section is
+  more than one line or links a metric.

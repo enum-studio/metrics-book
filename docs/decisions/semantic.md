@@ -36,13 +36,14 @@ metric average_order_value_excl_vat {
   type: 'number'
   format: '[$€]#,##0.00'
   description: '''
-    **Definition:** The average net sales of one order, before refunds. Also called AOV or basket size.
-    **When to use:** To see if customers spend more each time.
-    - For how many items they buy, use [[average_number_of_items_per_order]].
-    - For the price of one item, use [[average_sales_price_excl_vat]].
+    **Definition:** What customers spend on items in one order, on average, before refunds.
+    **Question:** Do customers spend more each time they order?
     **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
-    - One order per row; cancelled and test orders left out; VAT excluded.
-    - Refunds are not taken off, so the value does not fall as refunds arrive.
+    **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
+    **Watch out:**
+    - Refunds are not taken off. It does not fall when an order is sent back.
+    **Use instead:**
+    - [[average_number_of_items_per_order]]: how many items customers buy at a time
   '''
   definition: @aql safe_divide(total_net_sales_before_refunds_excl_vat, number_of_orders) ;;
 }
@@ -199,35 +200,28 @@ puts them in a project (`template.yml`):
   `metric_name` before it is summed, so no metric adds euros to orders.
 - A share of a whole carries `@tag('unit:rate')`, like any other rate.
 
-## Three sections describe every metric
+## One short template describes every metric
 
-Martin decided on 2026-10-29 that Definition, When to use and Formula are
-enough documentation for agents. Three sections keep the meaning, the choice
-and the calculation together, without repeating guidance across sections.
-Definition includes other names as "Also called ...". When to use includes
-nearby questions, the metric to use for them, and reasons not to trust the
-number. Formula states the calculation, row grain and exclusions in words,
-even when AQL only points at a dbt column. Every section is required, non-empty
-and appears once, in that order, with no text before Definition.
-The four metric tags keep their existing values and requirements.
+From 2026-12-27. Definition, Question and Formula are required: what the number
+is, what it answers and how it is calculated. Eight optional sections follow,
+each with one job (`docs/standards/naming.md`), so a fact has one home. Why,
+and the page built on the sections, are in
+`docs/specs/2026-12-27-metric-page-and-template.md`. The four metric tags keep
+their values and requirements.
 
-Nothing is released: the core is 0.1.0 and has no external projects. This
-change therefore needs no `mb upgrade` migration. The template rewrite
-updates the bundled metrics alongside this rule.
-
-Stops being right when an agent needs documentation that none of the three
-lines can express clearly. Add a line only after a concrete question proves
-the gap. Once external projects exist, a breaking change needs a version
-and an `mb upgrade` migration.
+Stops being right when an agent needs documentation that no section can express
+clearly, or when two sections keep getting the same fact. Add, merge or drop a
+section only after a concrete case proves it, as a new project format with an
+`mb upgrade` migration.
 
 ## Metric links and Markdown, 2026-10-29
 
 Martin chose `[[metric_key]]` links because a web of metrics helps people
 and agents navigate, understand context and search by meaning. Keys survive
-label renames. Definition, When to use and Formula are now Markdown sections,
+label renames. A metric's sections are Markdown,
 each once, in order and non-empty. Sections allow paragraphs, lists, bold,
 inline code and links; headings, raw HTML and images are refused.
-Formula links every bare metric reference in AQL. When to use links at least
+Formula links every bare metric reference in AQL. Use instead links at least
 one shared-word look-alike. Every link resolves to a project metric, with a
 nearest-key suggestion on refusal. Keys are unique across datasets; a metric
 cannot link itself. A look-alike suggestion prefers the same dataset.
@@ -294,7 +288,7 @@ metric keys, or a concrete documentation need requires more Markdown.
   it reads, because an unread file cannot say which datasets it holds.
 - **The template's own check** proves the metric tree's arithmetic edges and
   the golden queries on the dev build (`docs/design/ecommerce_template.md`).
-- **"Shares a word of its label"**, which requires `When to use` to name
+- **"Shares a word of its label"**, which requires `Use instead` to name
   at least one of the other metrics with `[[metric_key]]`,
   compares a label's words in lowercase with a final `s` dropped, leaving out
   the naming words: total, number, of, average, median, percentile, share,

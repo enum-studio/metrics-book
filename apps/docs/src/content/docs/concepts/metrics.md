@@ -3,7 +3,7 @@ title: Metrics
 description: How the semantic layer defines each number once, in files in git, with a description an agent can read.
 ---
 
-Define each metric once in your project. Pages, reports, the API and the MCP connector use the same definition. People and agents can look up what the number includes, how it is calculated and when to use it.
+Define each metric once in your project. Pages, reports, the API and the MCP connector use the same definition. People and agents can look up what the number means, how it is calculated and how it can mislead.
 
 ## The semantic layer
 
@@ -27,28 +27,28 @@ Create a new metric when a business question needs a different calculation, such
 
 A metric description starts with three non-empty sections, each once and in this order.
 
-| Section | What it answers |
+| Section | What it says |
 |---|---|
-| Definition | What the number means |
-| When to use | Which question it answers and when to use a similar metric |
-| Formula | How it is calculated, what one row represents and what is excluded |
+| Definition | What the number is, in one sentence, two at most |
+| Question | The question it answers, as a person asks it |
+| Formula | The calculation in words: what it combines, what one row is and which day it counts on |
 
-Optional sections follow in this order. Use only the sections that help the reader.
+Optional sections follow in this order. Use only the sections that help the reader, and say each fact in one section only.
 
-| Section | What it adds |
+| Section | What it says |
 |---|---|
-| Why it matters | The reason to track the metric |
-| Not for | Decisions or questions it cannot answer reliably |
-| Short name | The one name tiles, chart labels and table headings show |
+| Decision | Who decides what with it |
+| Left out | What is not in the number, as one comma-separated line without links |
+| Watch out | How it can mislead, as a list. Each item opens with the point as a short sentence |
+| Use instead | The metrics for a nearby question, one `- [[metric_key]]: what that one shows` line each |
+| When it moves | What to check first, then one `- [[metric_key]]: same way, why` line for each metric it moves with (`same way`, `opposite way` or `either way`) |
+| Short name | The one name the metric's page, tiles, chart labels and table headings show |
 | Also called | Searchable aliases, separated by commas |
-| Not the same as | Linked metrics that answer different questions |
-| Caveats | How the number can mislead |
-| Decisions | How a team uses the number |
-| When it moves | What to check first and who acts |
-| Moves with | Related metrics and how they tend to move together |
 | Read it by | Dimensions to group or filter by |
 
-Agents read the same sections. `search` and `get_dataset` show "Not the same as" beside each metric, so an agent can tell two look-alikes apart before it picks one. `get_metric` gives every section. `get_dataset` shows one line for each field, and the agent asks for the full text of the fields it picks.
+Agents read the same sections. `search` and `get_dataset` show "Use instead" beside each metric, so an agent can tell two look-alikes apart before it picks one. `get_metric` gives every section. `get_dataset` shows one line for each field, and the agent asks for the full text of the fields it picks.
+
+A metric tagged `importance:critical` or `importance:high` gets a warning from `mb check` while Decision, Watch out or When it moves is not written.
 
 For example, the net sales description in the ecommerce template includes these sections.
 
@@ -56,15 +56,17 @@ For example, the net sales description in the ecommerce template includes these 
 metric total_net_sales_excl_vat {
   label: 'Total net sales excl VAT'
   description: '''
-    **Definition:** What customers paid for items after sale prices, discounts and refunds.
-    **When to use:** To see sales.
-    - For checkout, use [[total_order_value_incl_vat]].
-    - For list prices, use [[total_gross_sales_excl_vat]].
-    **Formula:** Sum item sales after discounts less item refunds, on the order's day.
-    - One sold line per row.
-    - Gift cards, cancelled and test orders left out.
-    - Shipping and VAT excluded.
-    **Also called:** net sales, net revenue, revenue
+    **Definition:** What customers paid for items, after sale prices, discounts and refunds.
+    **Question:** How much did we sell, once refunds are taken off?
+    **Formula:** [[total_net_sales_before_refunds_excl_vat]] less [[total_refunds_excl_vat]], on the day the order was placed.
+    **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
+    **Watch out:**
+    - Recent weeks read high. A refund counts on the day of the order, so it can still arrive.
+    **Use instead:**
+    - [[total_order_value_incl_vat]]: what customers paid at checkout, with shipping and VAT
+    - [[total_gross_sales_excl_vat]]: the same items at list price
+    **Short name:** Net sales
+    **Also called:** net revenue, revenue
   '''
   definition: @aql fct_orders_base__order_lines.total_net_sales_excl_vat ;;
 }
@@ -78,7 +80,7 @@ A label says exactly what a number is, so it can be too long for a tile. Add a *
 **Short name:** Sales
 ```
 
-- Tiles, chart labels, table headings, the home's key numbers and exports show the short name. Hovering it shows the full one, and the catalog keeps showing the label.
+- The metric's page, tiles, chart labels, table headings, the home's key numbers and exports show the short name. Hovering it on a tile or chart shows the full one. The metric's page shows the label below the title, and the catalog's lists keep showing the label.
 - A metric without a short name shows its label, as before.
 - A metric marked `hidden: true` in its dataset stays out of the catalog's lists and search, but a page that draws it still shows its short name and the same freshness chip as any other metric. `hidden` is a display flag, not access: a metric the reader may not see shows neither.
 - A page's own `label:` replaces the short name on that page.
@@ -87,7 +89,7 @@ A label says exactly what a number is, so it can be too long for a tile. Add a *
 - Short names are compared without case, spaces or a last s, so "Visit" and "Visits" are one name.
 - Each metric key must be unique across the project.
 
-`mb check` checks section order, links, tags and naming. When another metric shares a word of the label, **When to use** must link at least one of those metrics with `[[metric_key]]`. **Formula** must link every metric referenced by bare key in the AQL. Keep aliases in **Also called**. A name points at one metric, so `mb check` refuses an alias that another visible metric has as its alias, label or key. The same holds between fields. `mb fmt` moves a legacy "Also called ..." sentence from **Definition** into that section.
+`mb check` checks section order, links, tags and naming. When another metric shares a word of the label, **Use instead** must link at least one of those metrics with `[[metric_key]]`. **Formula** must link every metric referenced by bare key in the AQL. Name what is not counted in **Left out**, as one line without links, and keep aliases in **Also called**. A name points at one metric, so `mb check` refuses an alias that another visible metric has as its alias, label or key. The same holds between fields. `mb fmt` moves a legacy "Also called ..." sentence from **Definition** into that section.
 
 Metric descriptions support paragraphs, lists, bold text, inline code and metric links. Self links, headings, raw HTML and images are refused. Metric links use unique project-wide keys, so renaming a label keeps links working. The Catalog shows calculation dependencies and mentions, and filters links by the viewer's access. Where a description is shown as one line, such as the hover on a tile or chart name, a search result, a catalog list or a Markdown export, each `[[metric_key]]` reads as the metric's name. A metric the reader may not see reads as "another metric". A full description, on a metric's own page and card, links each metric that has a page. One hidden in AML has none, so its label stands there as plain words, and a key the app cannot place reads as its words. The brackets are never shown. In lists, hovers and search, a metric hidden in AML reads as its key in words; the Markdown export names it, since it lists that metric's definition too. Use the complete section and tag rules pinned in your project for the version you run. [Standards](/docs/reference/standards/)
 
@@ -95,15 +97,19 @@ Average order value links both metrics used by its calculation.
 
 ```txt
 description: '''
-  **Definition:** The average net sales before refunds of one order.
-  **When to use:** To see if customers spend more each time.
-  - For how many items they buy, use [[average_number_of_items_per_order]].
-  - For the price of one item, use [[average_sales_price_excl_vat]].
+  **Definition:** What customers spend on items in one order, on average, before refunds.
+  **Question:** Do customers spend more each time they order?
   **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
-  - One order per row, on the day placed.
-  - Gift cards left out of sales but their orders count.
-  - Cancelled and test orders left out.
-  - Shipping and VAT excluded.
+  **Decision:** Whether a change to baskets or prices was worth keeping.
+  **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
+  **Watch out:**
+  - Refunds are not taken off. It does not fall when an order is sent back.
+  **Use instead:**
+  - [[average_number_of_items_per_order]]: how many items customers buy at a time
+  - [[average_sales_price_excl_vat]]: the price of one item
+  **When it moves:**
+  - [[average_number_of_items_per_order]]: same way, more items in the basket lift it
+  **Short name:** Average order value
   **Also called:** AOV, basket size
 '''
 ```

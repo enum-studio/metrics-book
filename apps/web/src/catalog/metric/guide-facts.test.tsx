@@ -86,14 +86,13 @@ async function show(data: Metric) {
     await router.load();
   });
 }
-/** The side column's text, without the completeness panel, which names what is not set. */
-const side = () => {
-  const aside = document
-    .querySelector('[aria-label="Details"]')
-    ?.cloneNode(true) as HTMLElement | undefined;
-  aside?.querySelector("[data-completeness]")?.remove();
-  return aside?.textContent ?? "";
-};
+const foldOf = (title: string) =>
+  document.querySelector(`details[data-fold="${title}"]`);
+/** The two closed rows that hold these facts. */
+const rows = () =>
+  ["Name, owner and code", "Freshness and tests"]
+    .map((title) => foldOf(title)?.textContent ?? "")
+    .join(" ");
 
 it("shows the budget owner, the tests and where the metric is explained", async () => {
   await show({
@@ -112,14 +111,14 @@ it("shows the budget owner, the tests and where the metric is explained", async 
       area: { name: "sales", label: "Sales" },
     },
   });
-  expect(side()).toContain("Budget owner");
-  expect(side()).toContain("Marketing");
-  expect(side()).toContain("7 of 9 passing");
-  expect(side()).toContain("2 failing");
-  expect(side()).toContain("Last run 27 Nov 2026");
+  expect(rows()).toContain("Budget owner");
+  expect(rows()).toContain("Marketing");
+  expect(rows()).toContain("7 of 9 passing");
+  expect(rows()).toContain("2 failing");
+  expect(rows()).toContain("Last run 27 Nov 2026");
   const links = [
     ...document.querySelectorAll(
-      '[data-side-fold="Details"] a:not([href^="/catalog"])',
+      'details[data-fold="Name, owner and code"] a:not([href^="/catalog"])',
     ),
   ].map((link) => [link.textContent, link.getAttribute("href")]);
   expect(links).toEqual([
@@ -130,10 +129,10 @@ it("shows the budget owner, the tests and where the metric is explained", async 
 
 it("words the absent budget owner, tests and guides", async () => {
   await show(base);
-  expect(side()).not.toContain("Budget owner");
-  expect(side()).not.toContain("Not set");
-  expect(side()).not.toContain("passing");
-  expect(side()).toContain("Not in a guide yet");
+  expect(rows()).not.toContain("Budget owner");
+  expect(rows()).not.toContain("Not set");
+  expect(rows()).not.toContain("passing");
+  expect(rows()).toContain("Not in a guide yet");
 });
 
 it("leaves the failing count out when every test passes", async () => {
@@ -148,9 +147,9 @@ it("leaves the failing count out when every test passes", async () => {
       },
     },
   });
-  expect(side()).toContain("3 of 3 passing");
-  expect(side()).not.toContain("failing");
-  expect(side()).toContain("Last run 27 Nov 2026");
+  expect(rows()).toContain("3 of 3 passing");
+  expect(rows()).not.toContain("failing");
+  expect(rows()).toContain("Last run 27 Nov 2026");
 });
 
 it("says there are no test results rather than 0 of 0 passing", async () => {
@@ -158,8 +157,8 @@ it("says there are no test results rather than 0 of 0 passing", async () => {
     ...base,
     trust: { tests: { passing: 0, failing: 0, total: 0, last_run_at: null } },
   });
-  expect(side()).toContain("No test results yet");
-  expect(side()).not.toContain("0 of 0");
+  expect(rows()).toContain("No test results yet");
+  expect(rows()).not.toContain("0 of 0");
 });
 
 const child = (metric: string, label: string, sign: 1 | -1 = 1) => ({
@@ -170,12 +169,11 @@ const child = (metric: string, label: string, sign: 1 | -1 = 1) => ({
   sign,
   date: null,
 });
-const formula = () =>
-  document.querySelector('section[aria-label="How it is computed"]');
-const tree = () =>
-  formula()?.querySelector('[aria-label="Formula from the tree"]');
+const section = (name: string) =>
+  document.querySelector(`section[aria-label="${name}"]`);
+const equation = () => section("How it adds up")?.querySelector("ul");
 
-it("draws the formula from the tree edges, and keeps the written explanation under it", async () => {
+it("writes the equation from the tree edges, and keeps the written explanation under it", async () => {
   await show({
     ...base,
     tree_edges: [
@@ -185,9 +183,22 @@ it("draws the formula from the tree edges, and keeps the written explanation und
       },
     ],
   });
-  expect(tree()?.textContent).toBe("Net sales = Orders - Returns");
-  expect(formula()?.textContent).toContain("Sales less refunds.");
-  expect(formula()?.querySelector("code")?.textContent).toBe("orders");
+  expect(equation()?.getAttribute("data-equation")).toBe("names");
+  expect(
+    [...(equation()?.querySelectorAll("li") ?? [])].map(
+      (term) => term.textContent,
+    ),
+  ).toEqual(["Orders", "\u2212Returns", "= is Net sales"]);
+  expect(
+    [...(equation()?.querySelectorAll("a") ?? [])].map((link) =>
+      link.getAttribute("href"),
+    ),
+  ).toEqual(["/catalog/metrics/shop/orders", "/catalog/metrics/shop/returns"]);
+  expect(section("How it adds up")?.textContent).toContain(
+    "Sales less refunds.",
+  );
+  expect(foldOf("Name, owner and code")?.querySelector("code")).not.toBeNull();
+  expect(rows()).toContain("orders");
 });
 
 it("shows the parent alone, with no sibling link, when any child is not visible", async () => {
@@ -204,11 +215,16 @@ it("shows the parent alone, with no sibling link, when any child is not visible"
       },
     ],
   });
-  expect(tree()?.textContent).toBe(
+  const tree = section("How it is counted")?.querySelector(
+    '[aria-label="Formula from the tree"]',
+  );
+  expect(tree?.textContent).toBe(
     "Net sales is a sum of metrics not all visible to you",
   );
-  expect(tree()?.querySelector("a")).toBeNull();
-  expect(tree()?.textContent).not.toContain("Orders");
+  expect(tree?.querySelector("a")).toBeNull();
+  expect(section("How it adds up")).toBeNull();
+  expect(section("How it is counted")?.textContent).not.toContain("Orders");
+  expect(section("How it is counted")?.textContent).not.toContain("Returns");
 });
 
 it("collapses the api's own collapsed shape, one hidden child, to a sentence", async () => {
@@ -216,8 +232,11 @@ it("collapses the api's own collapsed shape, one hidden child, to a sentence", a
     ...base,
     tree_edges: [{ operator: "product", children: [{ visible: false }] }],
   });
-  expect(tree()?.textContent).toBe(
+  const tree = section("How it is counted")?.querySelector(
+    '[aria-label="Formula from the tree"]',
+  );
+  expect(tree?.textContent).toBe(
     "Net sales is a product of metrics not all visible to you",
   );
-  expect(tree()?.textContent).not.toContain("=");
+  expect(tree?.textContent).not.toContain("=");
 });

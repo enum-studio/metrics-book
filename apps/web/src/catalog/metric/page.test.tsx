@@ -12,6 +12,8 @@ import { afterEach, expect, it, vi, onTestFinished } from "vitest";
 import type * as apiClient from "../../api/client";
 import { ApiError } from "../../api/client";
 import { treeQuery, type Tree } from "../../api/catalog";
+import { brandQuery, parseBrand } from "../../shell/brand";
+import { DEFAULT_LOOK } from "../../shell/brand-look.fixture";
 import { meQuery } from "../../shell/theme";
 import { ownersQuery } from "./ownership";
 import { resourceQuestionsQuery } from "../../questions/data";
@@ -28,6 +30,24 @@ vi.mock("../../api/client", async (importOriginal) => {
     }),
   };
 });
+
+// The chart is drawn by ECharts, which has its own tests; this records what the
+// page hands it.
+vi.mock("./trend", () => ({
+  default: (props: {
+    name: string;
+    fromZero: boolean;
+    arriving?: { from: string; text: string };
+    against?: { name: string };
+  }) => (
+    <div
+      data-trend={props.name}
+      data-from-zero={String(props.fromZero)}
+      data-arriving={props.arriving && JSON.stringify(props.arriving)}
+      data-against={props.against?.name}
+    />
+  ),
+}));
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const stamp = { git_sha: "abc", synced_at: "2026-10-30T10:00:00Z" };
@@ -131,6 +151,7 @@ async function show(
   data?: Metric,
   error?: ApiError,
   seed?: (client: QueryClient) => void,
+  search = "",
 ) {
   client = new QueryClient({
     defaultOptions: {
@@ -159,7 +180,7 @@ async function show(
       shell.addChildren([tree.addChildren([page])]),
     ]),
     history: createMemoryHistory({
-      initialEntries: ["/catalog/metrics/shop/net_sales"],
+      initialEntries: [`/catalog/metrics/shop/net_sales${search}`],
     }),
   });
   await act(async () => {
@@ -172,6 +193,33 @@ async function show(
     await router.load();
   });
 }
+const fold = (title: string) =>
+  document.querySelector(`details[data-fold="${title}"]`);
+const foldBody = (title: string) => fold(title)?.querySelector(".fold-body");
+const preview = (title: string) =>
+  fold(title)?.querySelector(".fold-preview")?.textContent;
+const section = (name: string) =>
+  document.querySelector(`section[aria-label="${name}"]`);
+const trust = () => foldBody("Freshness and tests");
+const about = () => foldBody("Name, owner and code");
+const splitIt = () => foldBody("Split it by")?.textContent ?? "";
+/** The sections a reader sees without opening anything, in the page's order. */
+const openSections = () =>
+  [...document.querySelectorAll("section[aria-label]")]
+    .filter((each) => each.closest("details") === null)
+    .map((each) => each.getAttribute("aria-label"));
+const facts = (within: Element | null | undefined) =>
+  Object.fromEntries(
+    [...(within?.querySelectorAll("dl > div") ?? [])].map((row) => [
+      row.querySelector("dt")?.textContent ?? "",
+      row.querySelector("dd")?.textContent ?? "",
+    ]),
+  );
+const completeness = () =>
+  document.querySelector("[data-completeness]")?.textContent;
+const showQuality = (data: Metric) =>
+  show(data, undefined, undefined, "?tab=quality");
+
 it("renders the read-only metric sheet with linked sections, formula, equations, reports and facts", async () => {
   await show(metric);
   expect(document.querySelector("h1")?.textContent).toBe("Net sales");
@@ -188,31 +236,33 @@ it("renders the read-only metric sheet with linked sections, formula, equations,
   expect(links).toContain("/reports/executive/flash.html");
   expect(document.body.textContent).not.toContain("Net sales = −Orders");
   expect(document.querySelector("[data-fraction]")).not.toBeNull();
-  const formula = document.querySelector(
-    'section[aria-label="How it is computed"]',
-  );
-  expect(formula?.querySelector("code")?.textContent).toBe(metric.aql);
+  const counted = section("How it is counted");
+  expect(counted?.textContent).toContain("Sales less refunds.");
+  const code = about();
+  expect(code?.querySelector("[data-fraction]")).not.toBeNull();
   expect(
-    formula?.querySelector('[aria-label="Copy AQL expression"]'),
+    code?.querySelector('[aria-label="Copy AQL expression"]'),
   ).not.toBeNull();
-  expect(formula?.textContent).not.toContain("AML source");
-  expect(formula?.textContent).not.toContain("reviewed pull request");
-  const details = document.querySelector('[data-side-fold="Details"]');
-  expect(details?.textContent).toContain("AML source");
-  expect(details?.textContent).toContain(
-    "Definitions change in git through a reviewed pull request.",
-  );
+  expect(
+    code?.querySelector('[aria-label="Copy name in code"]'),
+  ).not.toBeNull();
+  // No file path and no command: the page is for a reader.
+  expect(document.body.textContent).not.toContain("AML source");
+  expect(document.body.textContent).not.toContain("semantic/custom_sales.aml");
+  expect(document.body.textContent).not.toContain("mb query");
+  expect(document.querySelector('[aria-label="Copy query"]')).toBeNull();
+  expect(document.querySelector("aside")).toBeNull();
+  // A metric with no `values` block has no number to show.
+  expect(section("The number now")).toBeNull();
+  expect(
+    document.querySelector(".metric-hero")?.hasAttribute("data-number"),
+  ).toBe(false);
   expect(links).toContain(
     "/catalog/lineage/dbt_column%3Aorders.net_sales?up=3&down=0&level=columns",
   );
   expect(document.body.textContent).toContain("Higher is better");
   expect(document.body.textContent).toContain("Not published yet");
   expect(document.body.textContent).toContain("Not all are listed");
-  expect(document.body.textContent).toContain(
-    "mb query --dataset shop --aql 'explore { measures { net_sales } }'",
-  );
-  expect(document.querySelector('[aria-label="Copy query"]')).not.toBeNull();
-  expect(document.body.textContent).toContain("semantic/custom_sales.aml");
   expect(document.body.textContent).toContain("another metric");
   expect(
     [...document.querySelectorAll("dt")].some(
@@ -222,36 +272,23 @@ it("renders the read-only metric sheet with linked sections, formula, equations,
   expect(links.some((link) => link?.includes("another"))).toBe(false);
 });
 
-it("lays the definition out as a main column and a side column of facts", async () => {
+it("lays the page out in the template's order, with the facts in closed rows", async () => {
   await show({
-    ...metric,
+    ...written,
     lineage_summary: {
-      ...metric.lineage_summary,
-      marts: [
-        {
-          kind: "dbt_model",
-          id: "dbt_model:fct_orders",
-          name: "fct_orders",
-          summary: "",
-          aliases: [],
-          from_template: false,
-        },
-      ],
+      ...written.lineage_summary,
+      marts: [mart("fct_orders")],
     },
   });
-  const sections = [
-    ...document.querySelectorAll(".block-stack > section[aria-label]"),
-    ...document.querySelectorAll(".block-stack > .grid > section[aria-label]"),
-  ].map((section) => section.getAttribute("aria-label"));
-  expect(sections.sort()).toEqual(
-    [
-      "Caveats",
-      "How it is computed",
-      "Not the same as",
-      "What it measures",
-      "When to use",
-    ].sort(),
-  );
+  expect(openSections()).toEqual([
+    "What it measures",
+    "The question it answers",
+    "What it helps decide",
+    "How it is counted",
+    "Watch out",
+    "When it moves",
+    "Use instead",
+  ]);
   const chain = [
     ...document.querySelectorAll('ol[aria-label="From dataset to source"] a'),
   ].map((link) => link.getAttribute("href"));
@@ -260,27 +297,31 @@ it("lays the definition out as a main column and a side column of facts", async 
     "/catalog/lineage/dbt_model%3Afct_orders",
     "/catalog/lineage/dbt_column%3Aorders.net_sales?up=3&down=0&level=columns",
   ]);
-  const side = document.querySelector('aside[aria-label="Details"]');
-  const facts: Record<string, string> = {};
-  for (const row of side?.querySelectorAll("dl > div") ?? [])
-    facts[row.querySelector("dt")?.textContent ?? ""] =
-      row.querySelector("dd")?.textContent ?? "";
-  expect(facts).toMatchObject({
-    "Business owner": "Not assigned",
+  expect(facts(about())).toMatchObject({
+    "Full name": "Net sales",
+    "Business owner": "Ana Berg (example)",
     Format: "Number",
-    "Adds up as": "Ratio",
     "Better when": "Higher is better",
     Dataset: "Shop",
   });
-  expect(facts.Tags).toContain("tier:driver");
+  expect(facts(about()).Tags).toContain("tier:driver");
+  expect(facts(foldBody("Split it by"))["Adds up as"]).toBe("Ratio");
   expect(
-    side?.querySelector('a[href="/catalog/datasets/shop"]')?.closest("dd")
+    about()?.querySelector('a[href="/catalog/datasets/shop"]')?.closest("dd")
       ?.previousElementSibling?.textContent,
   ).toBe("Dataset");
-  const used = side?.querySelector('[data-side-fold="Used on"]');
   expect(
-    used?.querySelector('a[href="/reports/executive/flash.html"]'),
+    foldBody("Used on")?.querySelector(
+      'a[href="/reports/executive/flash.html"]',
+    ),
   ).not.toBeNull();
+});
+
+it("keeps what was left out under how the number is counted", async () => {
+  await show(written);
+  expect(section("How it is counted")?.textContent).toContain(
+    "Left out: VAT, shipping.",
+  );
 });
 
 it("names a format as a reader thinks of it, labels and status chips included", () => {
@@ -294,25 +335,24 @@ it("names a format as a reader thinks of it, labels and status chips included", 
   ).toBe("Status");
 });
 
-it("names a missing AML file and an empty Used on card", async () => {
-  await show({ ...metric, defined_in: null, reports: [] });
-  expect(
-    document.querySelector('[data-side-fold="Details"]')?.textContent,
-  ).toContain("AML sourceNot recorded");
-  expect(
-    document.querySelector('[data-side-fold="Used on"]')?.textContent,
-  ).toContain("No reports use this metric.");
+it("says so inside Used on when no report uses the metric", async () => {
+  await show({ ...metric, reports: [] });
+  expect(preview("Used on")).toBe("Not on a report yet");
+  expect(foldBody("Used on")?.textContent).toContain(
+    "Nothing shows this metric yet.",
+  );
 });
 
 it("keeps an unsupported formula and its AQL on the metric page", async () => {
   const aql = "where(orders, channel == 'web')";
   await show({ ...metric, aql });
   expect(document.querySelector("h1")?.textContent).toBe("Net sales");
-  expect(document.body.textContent).toContain("The formula cannot be typeset");
+  expect(about()?.textContent).toContain("The formula cannot be typeset");
   expect(
-    document.querySelector('section[aria-label="How it is computed"] code')
-      ?.textContent,
-  ).toBe(aql);
+    [...(about()?.querySelectorAll("code") ?? [])].map(
+      (code) => code.textContent,
+    ),
+  ).toContain(aql);
 });
 it("shows a loading state", async () => {
   await show();
@@ -320,12 +360,11 @@ it("shows a loading state", async () => {
     "the metric",
   );
 });
-it("says Not written yet when the definition is empty", async () => {
+it("says nobody has described a metric with no definition", async () => {
   await show({ ...metric, definition: null });
-  const heading = [...document.querySelectorAll("h2")].find(
-    (each) => each.textContent === "What it measures",
+  expect(section("What it measures")?.textContent).toBe(
+    "Nobody has described it yet.",
   );
-  expect(heading?.parentElement?.textContent).toContain("Not written yet");
 });
 it.each([403, 503])("shows the API's %i refusal", async (status) => {
   await show(undefined, new ApiError(status, "refused", "Metric unavailable"));
@@ -476,10 +515,10 @@ it("formats a published run as a readable UTC date", async () => {
       published_at: "2026-10-30T10:00:00Z",
     },
   });
-  const facts = document.querySelector('[aria-label="Details"]')?.textContent;
-  expect(facts).toContain("30 Oct 2026");
-  expect(facts).toContain("UTC");
-  expect(facts).not.toContain("2026-10-30T");
+  const text = trust()?.textContent;
+  expect(text).toContain("30 Oct 2026");
+  expect(text).toContain("UTC");
+  expect(text).not.toContain("2026-10-30T");
 });
 
 it("keeps the dbt rebuild, input load and source update dates distinct", async () => {
@@ -498,7 +537,7 @@ it("keeps the dbt rebuild, input load and source update dates distinct", async (
       ],
     },
   });
-  const freshness = document.querySelector('[aria-label="Trust"] details');
+  const freshness = trust()?.querySelector("details");
   expect(freshness?.textContent).toContain(
     "Oldest contributing dbt rebuild27 Nov 2026",
   );
@@ -529,7 +568,7 @@ const fresh = (source: string) => ({
   ],
 });
 
-it("puts freshness in the Trust group, folded, not above What it measures", async () => {
+it("puts freshness in a closed row, not above What it measures", async () => {
   const recent = new Date(Date.now() - 3_600_000).toISOString();
   await show({
     ...metric,
@@ -539,11 +578,11 @@ it("puts freshness in the Trust group, folded, not above What it measures", asyn
   expect(
     document.querySelector('[aria-label="Data freshness"]')?.closest("details"),
   ).not.toBeNull();
-  const trust = document.querySelector('[aria-label="Trust"]');
-  expect(trust?.textContent).toMatch(/Data through \d+ \w{3},? \d\d:\d\d/);
-  expect(trust?.textContent).toContain("within the 36 h target");
-  expect(trust?.querySelector("details")?.open).toBe(false);
-  expect(trust?.textContent).not.toContain("Freshness target");
+  const shown = trust();
+  expect(shown?.textContent).toMatch(/Data through \d+ \w{3},? \d\d:\d\d/);
+  expect(shown?.textContent).toContain("within the 36 h target");
+  expect(shown?.querySelector("details")?.open).toBe(false);
+  expect(shown?.textContent).not.toContain("Freshness target");
   expect(document.body.textContent).not.toContain("Data is late");
 });
 
@@ -560,16 +599,14 @@ it("warns at the top only when the data is late", async () => {
   expect(notice.textContent).toMatch(
     /Data is late\. It runs through 28 Nov,? 09:00 UTC, past the 36-hour freshness target\./,
   );
-  const measures = [...document.querySelectorAll("h2")].find(
-    (h) => h.textContent === "What it measures",
-  );
+  const measures = section("What it measures");
   expect(
     notice.compareDocumentPosition(measures as Node) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  const trust = document.querySelector('[aria-label="Trust"]');
-  expect(trust?.textContent).toContain("past the 36 h target");
-  expect(trust?.textContent).not.toContain("later than");
+  const shown = trust();
+  expect(shown?.textContent).toContain("past the 36 h target");
+  expect(shown?.textContent).not.toContain("later than");
 });
 
 it("never claims within the target on partial evidence, and keeps the target as its own entry", async () => {
@@ -579,10 +616,10 @@ it("never claims within the target on partial evidence, and keeps the target as 
     freshness_target_hours: 36,
     data_freshness: { ...fresh(recent), complete: false },
   });
-  const trust = document.querySelector('[aria-label="Trust"]');
-  expect(trust?.textContent).toContain("Known data through");
-  expect(trust?.textContent).not.toContain("within");
-  expect(trust?.textContent).toContain("Freshness target");
+  const shown = trust();
+  expect(shown?.textContent).toContain("Known data through");
+  expect(shown?.textContent).not.toContain("within");
+  expect(shown?.textContent).toContain("Freshness target");
   expect(document.body.textContent).not.toContain("Data is late");
 });
 
@@ -600,9 +637,9 @@ it("keeps the known-late wording when a known load is past the target too", asyn
       ],
     },
   });
-  const trust = document.querySelector('[aria-label="Trust"]');
-  expect(trust?.textContent).toContain("past the 36 h target");
-  expect(trust?.textContent).not.toContain("load time is unknown");
+  const shown = trust();
+  expect(shown?.textContent).toContain("past the 36 h target");
+  expect(shown?.textContent).not.toContain("load time is unknown");
   expect(document.body.textContent).toContain("Data is late");
   expect(document.body.textContent).not.toContain("Data may be late");
 });
@@ -623,10 +660,10 @@ it("says an unknown load time is unknown, not past the target", async () => {
       ],
     },
   });
-  const trust = document.querySelector('[aria-label="Trust"]');
-  expect(trust?.textContent).toContain("an input's load time is unknown");
-  expect(trust?.textContent).not.toContain("past the 36 h target");
-  expect(trust?.textContent).not.toContain("within");
+  const shown = trust();
+  expect(shown?.textContent).toContain("an input's load time is unknown");
+  expect(shown?.textContent).not.toContain("past the 36 h target");
+  expect(shown?.textContent).not.toContain("within");
   expect(document.body.textContent).toContain("Data may be late");
   expect(document.body.textContent).toContain(
     "An input has no recorded load time",
@@ -650,12 +687,12 @@ it("counts an input whose source had no new rows from when it was checked", asyn
     freshness_target_hours: 36,
     data_freshness: data_freshness(hours(2)),
   });
-  const trust = document.querySelector('[aria-label="Trust"]');
-  expect(trust?.textContent).toContain(
+  const shown = trust();
+  expect(shown?.textContent).toContain(
     "loaded or checked within the 36 h target",
   );
-  expect(trust?.textContent).toContain("Oldest input load or check");
-  expect(trust?.textContent).toContain("No new rows. Checked");
+  expect(shown?.textContent).toContain("Oldest input load or check");
+  expect(shown?.textContent).toContain("No new rows. Checked");
   expect(document.body.textContent).not.toMatch(/Data (is|may be) late/u);
 });
 
@@ -694,8 +731,8 @@ it("words the target clause as a load measure, not a source-update one", async (
       inputs: [{ ...input, source_updated_at: hours(72), loaded_at: hours(1) }],
     },
   });
-  const trust = document.querySelector('[aria-label="Trust"]');
-  expect(trust?.textContent).toContain("loaded within the 36 h target");
+  const shown = trust();
+  expect(shown?.textContent).toContain("loaded within the 36 h target");
   expect(document.body.textContent).not.toContain("Data is late");
 });
 
@@ -709,9 +746,7 @@ it("keeps the model on breakdowns whose field labels collide", async () => {
       "orders.country",
     ],
   });
-  expect(sideText("Reading it")).toContain(
-    "Channel (Orders), Channel (Sessions), Country",
-  );
+  expect(splitIt()).toContain("Channel (Orders), Channel (Sessions), Country");
 });
 
 it("reads unavailable with no input times and shows the target as its own fact", async () => {
@@ -731,32 +766,28 @@ it("reads unavailable with no input times and shows the target as its own fact",
       ],
     },
   });
-  const trust = document.querySelector('[aria-label="Trust"]');
-  expect(trust?.textContent).toContain("Data freshness unavailable");
-  expect(trust?.textContent).toContain("Freshness target");
+  const shown = trust();
+  expect(shown?.textContent).toContain("Data freshness unavailable");
+  expect(shown?.textContent).toContain("Freshness target");
 });
 
 it("makes no within or past claim without a target", async () => {
   const recent = new Date(Date.now() - 3_600_000).toISOString();
   await show({ ...metric, data_freshness: fresh(recent) });
-  const trust = document.querySelector('[aria-label="Trust"]');
-  expect(trust?.textContent).toContain("Data through");
-  expect(trust?.textContent).not.toMatch(/within|past the/);
+  const shown = trust();
+  expect(shown?.textContent).toContain("Data through");
+  expect(shown?.textContent).not.toMatch(/within|past the/);
 });
 
-it("shows six split names, once each, and folds the rest", async () => {
+it("names three splits on the closed row and every one once inside", async () => {
   const names = Array.from({ length: 35 }, (_, i) => `dim_${String(i)}`);
   await show({
     ...metric,
     split_by: [...names, ...names.map((n) => n.toUpperCase())],
   });
-  expect(sideText("Reading it")).toContain("and 29 more");
-  const fold = document.querySelector<HTMLDetailsElement>(
-    '[aria-label="Reading it"] details',
-  );
-  expect(fold?.open).toBe(false);
-  expect(fold?.textContent).toContain("Dim 6");
-  expect(fold?.textContent.match(/Dim 6/g)).toHaveLength(1);
+  expect(preview("Split it by")).toBe("Dim 0, Dim 1, Dim 2 and 32 more");
+  expect((fold("Split it by") as HTMLDetailsElement).open).toBe(false);
+  expect(splitIt().match(/Dim 6/g)).toHaveLength(1);
 });
 
 it("names a breakdown by the author's name in the Values block, as the picker does", async () => {
@@ -778,8 +809,8 @@ it("names a breakdown by the author's name in the Values block, as the picker do
       },
     },
   });
-  expect(sideText("Reading it")).toContain(
-    "Split byOrder channel, Traffic channel, Country",
+  expect(splitIt()).toContain(
+    "In the Values tabOrder channel, Traffic channel, Country",
   );
 });
 
@@ -791,10 +822,10 @@ it("names a model.field breakdown by its field alone", async () => {
       "fct_orders_base__orders.shipping_country_code",
     ],
   });
-  expect(sideText("Reading it")).toContain(
-    "Split byChannel, Shipping country code",
+  expect(splitIt()).toContain(
+    "In the Values tabChannel, Shipping country code",
   );
-  expect(sideText("Reading it")).not.toContain("fct_orders");
+  expect(splitIt()).not.toContain("fct_orders");
 });
 
 const written: Metric = {
@@ -802,12 +833,13 @@ const written: Metric = {
   tags: [...metric.tags, "importance:high"],
   demo_business_owner: "Ana Berg",
   documentation: {
-    "Why it matters": "The shop lives on it.",
-    "Not for": "Profit questions.",
-    "Not the same as": "[[orders]] counts orders, not money.",
-    Caveats: "Refunds land late.",
-    Decisions: "Commercial sets the plan.",
-    "When it moves": "Check refunds first.",
+    Decision: "Commercial sets the plan.",
+    "Left out": "VAT, shipping.",
+    "Watch out":
+      "- Refunds land late. They follow for weeks.\n- Gift cards count.",
+    "Use instead": "- [[orders]]: how many, not how much",
+    "When it moves":
+      "Check refunds first.\n- [[orders]]: same way, more orders bring more sales",
     "Read it by": "orders.country, orders.channel",
     "Also called": "Revenue, turnover",
   },
@@ -821,53 +853,69 @@ const written: Metric = {
       reason: "more orders bring more sales",
     },
   ],
+  use_instead: [
+    {
+      metric: "orders",
+      dataset: "shop",
+      label: "Orders",
+      reason: "how many, not how much",
+    },
+  ],
 };
-const SECTION_NAMES = [
-  "When to use",
-  "Not the same as",
-  "Why it matters",
-  "Not for",
-  "Caveats",
-  "Decisions",
-  "When it moves",
-  "Moves with",
-];
 
-it("shows Not written yet in every section the metric leaves out", async () => {
+it("leaves out every section the metric has not written", async () => {
   await show(metric);
-  for (const name of SECTION_NAMES.filter((each) => each !== "When to use")) {
-    const section = document.querySelector(`section[aria-label="${name}"]`);
-    expect(section?.textContent, name).toContain("Not written yet");
-  }
-  const line = document.querySelector("[data-completeness]");
-  expect(line?.textContent).toContain("3 of 12 sections written");
-  expect(line?.textContent).toContain("Why it matters");
+  expect(openSections()).toEqual([
+    "What it measures",
+    "The question it answers",
+    "How it is counted",
+  ]);
+  expect(document.body.textContent).not.toContain("Not written yet");
+  expect(document.querySelector("[data-completeness]")).toBeNull();
 });
 
-it("writes every section, links Moves with, and counts all twelve", async () => {
+it("writes each point of Watch out apart, the moves and the other numbers as links", async () => {
   await show(written);
-  for (const name of SECTION_NAMES) {
-    const section = document.querySelector(`section[aria-label="${name}"]`);
-    expect(section, name).not.toBeNull();
-    expect(section?.textContent, name).not.toContain("Not written yet");
-  }
   expect(
-    document
-      .querySelector('section[aria-label="Moves with"] a')
-      ?.getAttribute("href"),
-  ).toBe("/catalog/metrics/shop/orders");
-  expect(document.querySelector("[data-completeness]")?.textContent).toContain(
-    "12 of 12 sections written",
+    [...(section("Watch out")?.querySelectorAll("li") ?? [])].map((li) =>
+      li.textContent.trim(),
+    ),
+  ).toEqual(["Refunds land late. They follow for weeks.", "Gift cards count."]);
+  expect(section("Watch out")?.querySelector("li strong")?.textContent).toBe(
+    "Refunds land late.",
   );
-  const side = document.querySelector('aside[aria-label="Details"]');
-  expect(side?.textContent).toContain("Revenue, turnover");
-  expect(side?.textContent).toContain("country, channel");
+  const moves = section("When it moves");
+  expect(moves?.textContent).toContain("Check refunds first.");
+  expect(moves?.querySelectorAll("li")).toHaveLength(1);
+  expect(moves?.textContent).not.toContain("same way, more orders");
+  expect(moves?.querySelector("li a")?.getAttribute("href")).toBe(
+    "/catalog/metrics/shop/orders",
+  );
+  const instead = section("Use instead");
+  expect(instead?.querySelector("h2")?.textContent).toBe(
+    "Looking for another number?",
+  );
+  expect(instead?.querySelector("a")?.getAttribute("href")).toBe(
+    "/catalog/metrics/shop/orders",
+  );
+  expect(instead?.textContent).toContain("How many, not how much");
+  // Nothing to put beside it without a number of the metric's own.
+  expect(instead?.querySelector(".look-numbers")?.textContent).toBe("");
 });
 
-const fold = (title: string) =>
-  document.querySelector(`details[data-fold="${title}"]`);
-const preview = (title: string) =>
-  fold(title)?.querySelector(".fold-preview")?.textContent;
+it("counts the nine sections on the Quality tab", async () => {
+  await showQuality(written);
+  expect(completeness()).toContain("9 of 9 sections written");
+});
+
+it("names the unwritten sections on the Quality tab", async () => {
+  await showQuality(metric);
+  expect(completeness()).toContain("3 of 9 sections written");
+  expect(completeness()).toContain(
+    "Not written yet: Decision, Watch out, Use instead, When it moves, Also called, Read it by.",
+  );
+});
+
 const mart = (name: string) => ({
   kind: "dbt_model" as const,
   id: `dbt_model:${name}`,
@@ -876,202 +924,101 @@ const mart = (name: string) => ({
   aliases: [],
   from_template: false,
 });
-const move = (name: string, label: string, importance: "high" | "low") => ({
+const move = (name: string, importance: "high" | "low") => ({
   metric: name,
   dataset: "shop",
-  label,
+  label: name.toUpperCase(),
   importance,
   direction: "same way" as const,
   reason: "they go together",
 });
 
-it("opens the sections that stop a wrong reading and folds the rest, closed on load", async () => {
-  await show(written);
-  const folded = [...document.querySelectorAll(".folds > details")];
-  expect(folded.map((each) => each.getAttribute("data-fold"))).toEqual([
-    "Why it matters",
-    "Decisions it drives",
-    "Moves with",
-    "Built from",
-    "Related metrics",
-  ]);
-  expect(folded.every((each) => !(each as HTMLDetailsElement).open)).toBe(true);
-  for (const name of [
-    "What it measures",
-    "When to use",
-    "Not the same as",
-    "Caveats",
-    "How it is computed",
-  ]) {
-    const section = document.querySelector(`section[aria-label="${name}"]`);
-    expect(section, name).not.toBeNull();
-    expect(section?.closest("details"), name).toBeNull();
-  }
-  for (const name of [
-    "Why it matters",
-    "Not for",
-    "Decisions",
-    "When it moves",
-  ])
-    expect(
-      document
-        .querySelector(`section[aria-label="${name}"]`)
-        ?.closest("details"),
-      name,
-    ).not.toBeNull();
-});
-
-it("previews each fold in one line, written or not", async () => {
+it("keeps every row under the sections closed on load", async () => {
   await show({
     ...written,
-    documentation: {
-      ...written.documentation,
-      "Why it matters": "The **shop** lives on it. A second sentence.",
-    },
+    changes: { count: 0, latest: null },
+  });
+  const folded = [...document.querySelectorAll(".folds > details")];
+  expect(folded.map((each) => each.getAttribute("data-fold"))).toEqual([
+    "Split it by",
+    "Used on",
+    "Built from",
+    "Related metrics",
+    "Freshness and tests",
+    "Name, owner and code",
+    "Changes",
+  ]);
+  expect(folded.every((each) => !(each as HTMLDetailsElement).open)).toBe(true);
+  expect(preview("Built from")).toBe("Shop dataset");
+});
+
+it("previews the models under Built from and who owns the metric", async () => {
+  await show({
+    ...written,
+    tags: [...written.tags, "owner:commercial"],
     lineage_summary: {
       ...written.lineage_summary,
       marts: [mart("fct_orders"), mart("int_orders"), mart("stg_orders")],
     },
   });
-  expect(preview("Why it matters")).toBe("The shop lives on it.");
-  expect(preview("Decisions it drives")).toBe("Commercial sets the plan.");
-  expect(preview("Moves with")).toBe("Orders");
   expect(preview("Built from")).toBe("Shop dataset, fct_orders and 2 models");
-  expect(fold("Moves with")?.querySelector(".tab-count")?.textContent).toBe(
-    "1",
+  expect(preview("Name, owner and code")).toBe(
+    "Driver, Commercial, also called Revenue, turnover",
   );
 });
 
-it("previews an unwritten fold as Not written yet and says it inside", async () => {
-  await show(metric);
-  for (const title of ["Why it matters", "Decisions it drives", "Moves with"]) {
-    expect(preview(title), title).toBe("Not written yet");
-    expect(fold(title)?.textContent, title).toContain("Not written yet.");
-  }
-  expect(preview("Built from")).toBe("Shop dataset");
-});
-
-it("names the first two it moves with, then how many more", async () => {
+it("lists the first five it moves with, most important first, and folds the rest", async () => {
   await show({
     ...written,
     moves_with: [
-      move("a", "Orders", "high"),
-      move("b", "Average order value", "high"),
-      move("c", "Refunds", "low"),
-      move("d", "Returns", "low"),
-      move("e", "Visits", "low"),
+      move("g", "low"),
+      move("a", "high"),
+      move("b", "high"),
+      move("c", "low"),
+      move("d", "low"),
+      move("e", "low"),
+      move("f", "low"),
     ],
   });
-  expect(preview("Moves with")).toBe("Orders, Average order value and 3 more");
-});
-
-it("names both when it moves with two, and one alone", async () => {
-  await show({
-    ...written,
-    moves_with: [move("a", "Orders", "high"), move("b", "Refunds", "low")],
-  });
-  expect(preview("Moves with")).toBe("Orders and Refunds");
-});
-
-it("orders the side column and closes Used on and Details", async () => {
-  await show({
-    ...written,
-    tags: [...metric.tags, "importance:high"],
-    trust: { tests: { passing: 1, failing: 0, total: 1, last_run_at: null } },
-    budget_owner: "marketing",
-  });
-  const side = document.querySelector('aside[aria-label="Details"]');
-  const order = [
-    ...(side?.querySelectorAll(
-      "[data-completeness], section[aria-label], [data-side-fold]",
-    ) ?? []),
-  ].map(
-    (each) =>
-      each.getAttribute("aria-label") ?? each.getAttribute("data-side-fold"),
-  );
-  expect(order).toEqual([
-    "Documentation completeness",
-    "Trust",
-    "Owners",
-    "Reading it",
-    "Used on",
-    "Details",
-  ]);
-  for (const title of ["Used on", "Details"])
-    expect(
-      side?.querySelector<HTMLDetailsElement>(
-        `[data-side-fold="${title}"] details`,
-      )?.open,
-      title,
-    ).toBe(false);
-  const names = (title: string) =>
-    [
-      ...(side?.querySelectorAll(`section[aria-label="${title}"] dt`) ?? []),
-    ].map((dt) => dt.textContent);
-  expect(names("Trust")).toEqual([
-    "Catalog published",
-    "Data freshness",
-    "Tests",
-  ]);
-  expect(names("Owners")).toEqual(["Business owner", "Budget owner"]);
-  expect(names("Reading it")).toEqual([
-    "Better when",
-    "Format",
-    "Adds up as",
-    "Can also be read by",
-  ]);
+  const lists = [...(section("When it moves")?.querySelectorAll("ul") ?? [])];
   expect(
-    side?.querySelector('[data-side-fold="Used on"] summary')?.textContent,
-  ).toContain("1 report");
-  const details = [
-    ...(side?.querySelectorAll('[data-side-fold="Details"] dt') ?? []),
-  ].map((dt) => dt.textContent);
-  expect(details).toEqual([
-    "Name in code",
-    "AML source",
-    "Also called",
-    "Dataset",
-    "Tier",
-    "Importance",
-    "Tags",
-    "Explained in",
+    lists.map((list) =>
+      [...list.querySelectorAll("li a")].map((link) => link.textContent),
+    ),
+  ).toEqual([
+    ["A", "B", "C", "D", "E"],
+    ["F", "G"],
   ]);
-  const copy = side?.querySelector(
-    '[data-side-fold="Details"] [aria-label="Copy name in code"]',
-  );
-  expect(copy).not.toBeNull();
-  expect(copy?.previousElementSibling?.textContent).toBe("net_sales");
+  const rest = section("When it moves")?.querySelector("details");
+  expect(rest?.open).toBe(false);
+  expect(rest?.querySelector("summary")?.textContent).toBe("2 more");
 });
 
 it("lists Can also be read by only when it is written", async () => {
-  await show(metric);
-  expect(
-    document.querySelector('aside [aria-label="Reading it"]')?.textContent,
-  ).not.toContain("Can also be read by");
+  await show({ ...metric, split_by: ["orders.channel"] });
+  expect(splitIt()).not.toContain("Can also be read by");
 });
 
-it("tells Split by from Can also be read by when both are shown", async () => {
+it("tells the Values tab's splits from Can also be read by", async () => {
   await show({
     ...metric,
     split_by: ["orders.channel"],
     documentation: { "Read it by": "orders.country" },
   });
-  const reading = sideText("Reading it");
-  expect(reading).toContain("Split byChannel");
-  expect(reading).toContain("Can also be read bycountry");
-  expect(reading).not.toMatch(/(?<!Can also be )read it by/i);
+  expect(splitIt()).toContain("In the Values tabChannel");
+  expect(splitIt()).toContain("Can also be read bycountry");
 });
 
-it("says Not recorded yet in the Trust group when the metric has no data freshness", async () => {
+it("says Not recorded yet under Freshness when the metric has no data freshness", async () => {
   const base = { ...metric, freshness_target_hours: 36 };
   // The API may omit the field or send null.
   for (const detail of [base, { ...base, data_freshness: null } as never]) {
     document.body.replaceChildren();
     await show(detail);
-    const trust = document.querySelector('[aria-label="Trust"]');
-    expect(trust?.textContent).toContain("Data freshnessNot recorded yet");
+    const shown = trust();
+    expect(shown?.textContent).toContain("Data freshnessNot recorded yet");
     // The target keeps its own fact.
-    expect(trust?.textContent).toContain("Freshness targetWithin 36 hours");
+    expect(shown?.textContent).toContain("Freshness targetWithin 36 hours");
   }
 });
 
@@ -1090,10 +1037,10 @@ it("says Data may be late, with no past or within claim, when every load time is
       ],
     },
   });
-  const trust = document.querySelector('[aria-label="Trust"]');
-  expect(trust?.textContent).toContain("an input's load time is unknown");
-  expect(trust?.textContent).not.toContain("past");
-  expect(trust?.textContent).not.toContain("within");
+  const shown = trust();
+  expect(shown?.textContent).toContain("an input's load time is unknown");
+  expect(shown?.textContent).not.toContain("past");
+  expect(shown?.textContent).not.toContain("within");
   expect(document.body.textContent).toContain("Data may be late");
   expect(document.body.textContent).not.toContain("Data is late");
 });
@@ -1163,7 +1110,7 @@ it("says Unknown, not a dash, for an upstream input with no load or source updat
       ],
     },
   });
-  const list = document.querySelector('[aria-label="Trust"] details ul');
+  const list = trust()?.querySelector("details ul");
   expect(list?.textContent).toContain("Loaded Unknown");
   expect(list?.textContent).toContain("Source updated Unknown");
   expect(list?.textContent).not.toContain("\u2014");
@@ -1182,10 +1129,10 @@ it("says Data may be late for an incomplete trace with an unknown load", async (
       inputs: [{ ...input, loaded_at: null }],
     },
   });
-  const trust = document.querySelector('[aria-label="Trust"]');
-  expect(trust?.textContent).toContain("an input's load time is unknown");
-  expect(trust?.textContent).not.toContain("past");
-  expect(trust?.textContent).not.toContain("within");
+  const shown = trust();
+  expect(shown?.textContent).toContain("an input's load time is unknown");
+  expect(shown?.textContent).not.toContain("past");
+  expect(shown?.textContent).not.toContain("within");
   expect(document.body.textContent).toContain("Data may be late");
 });
 
@@ -1208,14 +1155,8 @@ it("leaves out usage, followers and any Not documented row", async () => {
       can_assign: false,
     });
   });
-  expect(
-    document.querySelector('aside[aria-label="Details"]')?.textContent,
-  ).toContain("Alex");
-  const aside = document
-    .querySelector('aside[aria-label="Details"]')
-    ?.cloneNode(true) as HTMLElement;
-  aside.querySelector("[data-completeness]")?.remove();
-  const text = aside.textContent;
+  expect(about()?.textContent).toContain("Alex");
+  const text = about()?.textContent;
   for (const gone of [
     "Usage",
     "last 30 days",
@@ -1228,34 +1169,31 @@ it("leaves out usage, followers and any Not documented row", async () => {
     expect(text, gone).not.toContain(gone);
 });
 
-it("names a metric without importance, owner, tier or direction in the panel", async () => {
-  await show({ ...written, tags: [], demo_business_owner: undefined });
-  const panel = document.querySelector("[data-completeness]")?.textContent;
-  expect(panel).toContain(
+it("names a metric without importance, owner, tier or direction on the Quality tab", async () => {
+  await showQuality({ ...written, tags: [], demo_business_owner: undefined });
+  expect(completeness()).toContain(
     "Not set: Business owner, Importance, Tier, Better when.",
   );
-  expect(panel).toContain("of 12 sections written");
+  expect(completeness()).toContain("of 9 sections written");
 });
 
 it("names only Importance when the other side facts are set", async () => {
-  await show({ ...written, tags: ["tier:driver", "direction:up"] });
-  const panel = document.querySelector("[data-completeness]")?.textContent;
-  expect(panel).toContain("Not set: Importance.");
-  expect(panel).not.toContain("Not written yet: Importance");
+  await showQuality({ ...written, tags: ["tier:driver", "direction:up"] });
+  expect(completeness()).toContain("Not set: Importance.");
+  expect(completeness()).not.toContain("Not written yet: Importance");
 });
 
-it("shows a masking warning in the side column, outside the closed Details", async () => {
+it("shows a masking warning in plain sight, not in a closed row", async () => {
   await show({
     ...written,
     policy_tags: [],
     policy_tags_fallback: true,
     policy_tags_unfit: ["pii"],
   });
-  const side = document.querySelector('aside[aria-label="Details"]');
   for (const note of ["fallback", "unfit"]) {
-    const found = side?.querySelector(`[data-policy-tags-note="${note}"]`);
-    expect(found, note).not.toBeNull();
-    expect(found?.closest("details")).toBeNull();
+    const shown = document.querySelector(`[data-policy-tags-note="${note}"]`);
+    expect(shown, note).not.toBeNull();
+    expect(shown?.closest("details"), note).toBeNull();
   }
 });
 
@@ -1277,34 +1215,65 @@ it("keeps the lineage out of the page until Built from opens, and keeps it mount
   expect(built.textContent).not.toContain("Open full lineage");
 });
 
-it("shows the masking warnings once when Details is open", async () => {
+it("shows the masking warnings once", async () => {
   await show({
     ...written,
     policy_tags: [{ name: "pii", description: null, masked: false }] as never,
     policy_tags_fallback: true,
     policy_tags_unfit: ["pii"],
   });
-  const aside = document.querySelector('aside[aria-label="Details"]');
-  const details = aside?.querySelector('[data-side-fold="Details"] details');
-  if (details instanceof HTMLDetailsElement) details.open = true;
   for (const note of ["fallback", "unfit"])
     expect(
-      aside?.querySelectorAll(`[data-policy-tags-note="${note}"]`),
+      document.querySelectorAll(`[data-policy-tags-note="${note}"]`),
       note,
     ).toHaveLength(1);
   expect(
-    aside
+    about()
       ?.querySelector('[data-policy-tag="pii"]')
       ?.getAttribute("data-policy-tag-unfit"),
   ).toBe("true");
 });
 
 it("reads Not visible to you for the formula and the AQL when the definition is hidden", async () => {
-  await show({ ...written, definition_hidden: true });
-  const panel = document.querySelector("[data-definition-hidden]");
-  expect(panel?.querySelectorAll("[data-not-visible]")).toHaveLength(2);
-  expect(panel?.textContent).toContain("Not visible to you");
+  await show({
+    ...written,
+    definition_hidden: true,
+    tree_edges: [
+      {
+        operator: "sum",
+        children: [
+          {
+            visible: true,
+            dataset: "shop",
+            metric: "orders",
+            label: "Orders",
+            sign: 1,
+            date: null,
+          },
+          {
+            visible: true,
+            dataset: "shop",
+            metric: "secret_margin",
+            label: "Secret margin",
+            sign: -1,
+            date: null,
+          },
+        ],
+      },
+    ],
+  });
+  const hidden = [...document.querySelectorAll("[data-definition-hidden]")];
+  // Once where the number is counted, once where the AQL would be.
+  expect(hidden).toHaveLength(2);
+  for (const each of hidden) {
+    expect(each.querySelector("[data-not-visible]")).not.toBeNull();
+    expect(each.textContent).toContain("Not visible to you");
+  }
+  expect(section("How it is counted")?.querySelector("[data-equation]")).toBe(
+    null,
+  );
   const page = document.body.textContent;
+  expect(page).not.toContain("Secret margin");
   expect(page).not.toContain("Sales less refunds.");
   expect(page).not.toContain("safe_divide(orders, 2)");
   expect(document.querySelector("[data-fraction]")).toBeNull();
@@ -1334,9 +1303,9 @@ it("previews Related metrics by the lists that have members", async () => {
   expect(fold("Related metrics")?.textContent).toContain("Mentioned in");
 });
 
-it("previews Related metrics as None when all three lists are empty", async () => {
+it("leaves Related metrics out when all three lists are empty", async () => {
   await show({ ...written, built_from: { anchors: [], truncated: false } });
-  expect(preview("Related metrics")).toBe("None");
+  expect(fold("Related metrics")).toBeNull();
 });
 
 it("gives the folds a hidden heading above their own", async () => {
@@ -1356,10 +1325,6 @@ it("marks a cut-short Related metrics count with a plus", async () => {
   expect(preview("Related metrics")).toBe("Used in 2+");
 });
 
-const sideText = (title: string) =>
-  document.querySelector(`aside section[aria-label="${title}"]`)?.textContent ??
-  "";
-
 it("shows the guides A5 facts when the answer carries them", async () => {
   await show({
     ...metric,
@@ -1374,16 +1339,12 @@ it("shows the guides A5 facts when the answer carries them", async () => {
       latest: { subject: "Exclude test orders", at: "2026-11-12T12:00:00Z" },
     },
   });
-  expect(sideText("Trust")).toContain("Freshness targetWithin 24 hours");
-  expect(sideText("Owners")).toContain("Technical ownerData platform");
-  expect(sideText("Reading it")).toContain("Time grainWeek");
-  expect(sideText("Reading it")).toContain("Split byRegion, Sales channel");
-  expect(
-    document.querySelector('[data-side-fold="Details"]')?.textContent,
-  ).toContain("Time columnorders.placed_at");
-  expect(
-    document.querySelector('[data-side-fold="Used on"] summary')?.textContent,
-  ).toContain("2 pages, 4 reports");
+  expect(trust()?.textContent).toContain("Freshness targetWithin 24 hours");
+  expect(about()?.textContent).toContain("Technical ownerData platform");
+  expect(splitIt()).toContain("Time grainWeek");
+  expect(splitIt()).toContain("In the Values tabRegion, Sales channel");
+  expect(about()?.textContent).toContain("Time columnorders.placed_at");
+  expect(preview("Used on")).toBe("2 pages, 4 reports");
   expect(fold("Changes")?.querySelector("summary")?.textContent).toContain(
     "Exclude test orders, 12 Nov",
   );
@@ -1395,7 +1356,7 @@ it("shows the guides A5 facts when the answer carries them", async () => {
     each.getAttribute("data-fold"),
   );
   expect(order.at(-1)).toBe("Changes");
-  expect(order.at(-2)).toBe("Related metrics");
+  expect(order.at(-2)).toBe("Name, owner and code");
 });
 
 it("leaves the guides A5 facts out when the answer lacks them", async () => {
@@ -1403,16 +1364,15 @@ it("leaves the guides A5 facts out when the answer lacks them", async () => {
   expect(document.body.textContent).not.toContain("Freshness target");
   expect(document.body.textContent).not.toContain("Technical owner");
   expect(document.body.textContent).not.toContain("Time grain");
-  expect(document.body.textContent).not.toContain("Split by");
+  expect(document.body.textContent).not.toContain("In the Values tab");
+  expect(fold("Split it by")).toBeNull();
   expect(document.body.textContent).not.toContain("Time column");
   expect(fold("Changes")).toBeNull();
 });
 
 it("leaves a zero part of Used on out", async () => {
   await show({ ...metric, used_on: { pages: 0, reports: 3 } });
-  const summary = document.querySelector(
-    '[data-side-fold="Used on"] summary',
-  )?.textContent;
+  const summary = preview("Used on");
   expect(summary).toContain("3 reports");
   expect(summary).not.toContain("page");
 });
@@ -1426,8 +1386,8 @@ it("names the apps that read the metric, each with a link", async () => {
       apps: [{ name: "purchasing", label: "Purchasing" }],
     },
   });
-  const used = document.querySelector('[data-side-fold="Used on"]');
-  expect(used?.querySelector("summary")?.textContent).toContain("1 app");
+  const used = fold("Used on");
+  expect(preview("Used on")).toContain("1 app");
   expect(used?.querySelector('a[href^="/apps/purchasing"]')?.textContent).toBe(
     "Purchasing",
   );
@@ -1435,9 +1395,7 @@ it("names the apps that read the metric, each with a link", async () => {
 
 it("says so when nothing uses the metric", async () => {
   await show({ ...metric, used_on: { pages: 0, reports: 0 } });
-  expect(
-    document.querySelector('[data-side-fold="Used on"] summary')?.textContent,
-  ).toContain("Not on a page yet");
+  expect(preview("Used on")).toBe("Not on a page yet");
 });
 
 it("previews one change and a history with no newest entry", async () => {
@@ -1485,9 +1443,214 @@ it("reads the metric detail without query parameters, since the route always sen
   expect(new URL(urls[0] ?? "", "http://x").search).toBe("");
 });
 
-it("names an unwritten Not for as When not to use in the completeness line", async () => {
-  await show(metric);
-  const panel = document.querySelector("[data-completeness]")?.textContent;
-  expect(panel).toContain("When not to use");
-  expect(panel).not.toMatch(/Not written yet:[^.]*Not for/);
+const BLOCK = {
+  breakdown: "none",
+  breakdowns: {},
+  compare: "previous_period" as const,
+  date: null,
+  grain: "month" as const,
+  matures_after_days: 0,
+  period: "last_12_months",
+  periods: ["last_12_months"],
+};
+const answer = (value: string | null, more: Record<string, unknown> = {}) => ({
+  through: "2026-12-26",
+  period: "last_12_months",
+  from: "2026-01-01",
+  to: "2026-12-26",
+  grain: "month",
+  compare: "last_year",
+  format: "#,##0",
+  headline: {
+    value,
+    comparison: "700",
+    change: 0.14,
+    verdict: "better",
+  },
+  series: [{ name: "current", points: [] }],
+  breakdown: null,
+  aql: "explore {}",
+  aql_exact: true,
+  csv_url: "/csv",
+  ...more,
+});
+/** Answers the values reads and records them; a number is a refusal. */
+function serve(answers: Record<string, object | number>) {
+  const reads: { name: string; view: Record<string, string> }[] = [];
+  vi.stubGlobal("fetch", (input: Request) => {
+    const url = new URL(input.url);
+    const name = /\/metrics\/shop\.(\w+)\/values$/u.exec(url.pathname)?.[1];
+    // Who is signed in and the like: not there, so nothing stays loading.
+    if (name === undefined)
+      return Promise.resolve(Response.json({}, { status: 404 }));
+    reads.push({ name, view: Object.fromEntries(url.searchParams) });
+    const found = answers[name] ?? 404;
+    return Promise.resolve(
+      typeof found === "number"
+        ? Response.json(
+            { code: "access.denied", message: "Refused." },
+            { status: found },
+          )
+        : Response.json(found),
+    );
+  });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  return reads;
+}
+const withBrand = (client: QueryClient) => {
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Metrics",
+      paths: {},
+      locale: "en-GB",
+      currency: "EUR",
+      ...DEFAULT_LOOK,
+    }),
+  );
+};
+async function showNumbers(data: Metric) {
+  await show(data, undefined, withBrand);
+}
+const settled = (check: () => void) =>
+  act(async () => {
+    await vi.waitFor(() => {
+      expect(client.isFetching()).toBe(0);
+      check();
+    });
+  });
+const numbered: Metric = {
+  ...written,
+  format: "#,##0",
+  values: BLOCK,
+  tree_edges: [
+    {
+      operator: "sum",
+      children: [
+        {
+          visible: true,
+          dataset: "shop",
+          metric: "sales",
+          label: "Sales",
+          sign: 1,
+          date: null,
+        },
+        {
+          visible: true,
+          dataset: "shop",
+          metric: "refunds",
+          label: "Refunds",
+          sign: -1,
+          date: null,
+        },
+      ],
+    },
+  ],
+};
+const equation = () => document.querySelector("[data-equation]");
+
+it("opens with the number, its change, and the amounts it adds up from", async () => {
+  const reads = serve({
+    net_sales: answer("800"),
+    sales: answer("1000"),
+    // Read to an earlier day: its own amount is not the one the metric counted.
+    refunds: answer("150", { to: "2026-12-10" }),
+    orders: answer("1500"),
+  });
+  await showNumbers(numbered);
+  await settled(() => {
+    expect(equation()?.getAttribute("data-equation")).toBe("amounts");
+    expect(section("Use instead")?.textContent).toContain("1,500");
+    expect(document.querySelector("[data-trend]")).not.toBeNull();
+  });
+  const now = section("The number now");
+  expect(now?.querySelector("[data-headline-value]")?.textContent).toBe("800");
+  expect(now?.textContent).toContain("better");
+  expect(now?.textContent).toContain("to 26 Dec, against last year");
+  expect(equation()?.textContent).toContain("1,000");
+  expect(equation()?.textContent).toContain("200");
+  expect(equation()?.textContent).toContain("800");
+  expect(equation()?.textContent).not.toContain("150");
+  expect(section("How it adds up")).not.toBeNull();
+  const trend = document.querySelector("[data-trend]");
+  expect(JSON.parse(trend?.getAttribute("data-arriving") ?? "null")).toEqual({
+    from: "2026-12-11",
+    text: "Refunds can still change",
+  });
+  const same = {
+    period: "last_12_months",
+    grain: "month",
+    breakdown: "none",
+  };
+  // The metric's own first, beside last year; the others over its period.
+  expect(reads[0]).toEqual({
+    name: "net_sales",
+    view: { ...same, compare: "last_year" },
+  });
+  expect(reads.slice(1).sort((a, b) => a.name.localeCompare(b.name))).toEqual(
+    ["orders", "refunds", "sales"].map((name) => ({
+      name,
+      view: { ...same, compare: "none" },
+    })),
+  );
+});
+
+it("names the terms alone when the reader is refused one of their numbers", async () => {
+  serve({ net_sales: answer("800"), sales: answer("1000"), refunds: 403 });
+  await showNumbers(numbered);
+  await settled(() => {
+    expect(document.querySelector("[data-trend]")).not.toBeNull();
+  });
+  expect(equation()?.getAttribute("data-equation")).toBe("names");
+  expect(equation()?.textContent).toContain("Refunds");
+  expect(equation()?.textContent).not.toContain("1,000");
+});
+
+it("asks for no term's number when one term is not visible, and never names it", async () => {
+  const reads = serve({ net_sales: answer("800"), orders: answer("1500") });
+  await showNumbers({
+    ...numbered,
+    tree_edges: [
+      {
+        operator: "sum",
+        children: [
+          {
+            visible: true,
+            dataset: "shop",
+            metric: "sales",
+            label: "Sales",
+            sign: 1,
+            date: null,
+          },
+          { visible: false },
+        ],
+      },
+    ],
+  });
+  await settled(() => {
+    expect(section("Use instead")?.textContent).toContain("1,500");
+  });
+  expect(equation()).toBeNull();
+  expect(section("How it is counted")?.textContent).toContain(
+    "Net sales is a sum of metrics not all visible to you",
+  );
+  expect(reads.map((read) => read.name).sort()).toEqual([
+    "net_sales",
+    "orders",
+  ]);
+  expect(
+    document.querySelector("[data-trend]")?.hasAttribute("data-arriving"),
+  ).toBe(false);
+});
+
+it("says why the metric's own number is missing and keeps the page", async () => {
+  serve({ net_sales: 403 });
+  await showNumbers({ ...metric, values: BLOCK });
+  await settled(() => {
+    expect(section("The number now")?.textContent).not.toContain("Loading");
+  });
+  expect(section("The number now")?.textContent).toContain("Refused.");
+  expect(section("What it measures")).not.toBeNull();
 });

@@ -153,25 +153,24 @@ metric average_order_value_excl_vat {
   type: 'number'
   format: '[$€]#,##0.00'
   description: '''
-    **Definition:** The average net sales before refunds of one order.
-
-    **When to use:** To see if customers spend more each time.
-    - For how many items they buy, use [[average_number_of_items_per_order]].
-    - For the price of one item, use [[average_sales_price_excl_vat]].
-    - For an average after refunds, use [[total_net_sales_excl_vat]] divided by [[number_of_orders]].
-    - **Before refunds** This metric uses Shopify's basis and does not fall as refunds arrive.
-
-    **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
-    - One order per row, on the day placed.
-    - Gift cards left out of sales but their orders count.
-    - Cancelled and test orders left out.
-    - Shipping and VAT excluded.
-    - Refunds are not subtracted, so this value does not fall as refunds arrive.
-
-    **Why it matters:** Basket value determines how much revenue each acquisition and fulfillment effort can support.
-    **Not for:** Measuring money retained after returns; this value is before refunds.
-    **Also called:** AOV, basket size, average basket value
-    **When it moves:** Commercial checks [[average_number_of_items_per_order]] and [[average_sales_price_excl_vat]] to separate basket size from item price.
+  **Definition:** What customers spend on items in one order, on average, before refunds.
+  **Question:** Do customers spend more each time they order?
+  **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+  **Decision:** Whether a change to baskets or prices was worth keeping.
+  **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
+  **Watch out:**
+  - Refunds are not taken off. It does not fall when an order is sent back.
+  - Gift card orders still count. Their money is left out, so they pull the average down.
+  **Use instead:**
+  - [[average_number_of_items_per_order]]: how many items customers buy at a time
+  - [[average_sales_price_excl_vat]]: the price of one item
+  - [[total_net_sales_excl_vat]]: sales with refunds taken off
+  **When it moves:**
+  - [[average_number_of_items_per_order]]: same way, more items in the basket lift it
+  - [[average_sales_price_excl_vat]]: same way, dearer items lift it
+  **Short name:** Average order value
+  **Also called:** AOV, basket size, average basket value
+  **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, customer_type
   '''
   definition: @aql safe_divide(total_net_sales_before_refunds_excl_vat, number_of_orders) ;;
 }
@@ -180,39 +179,37 @@ metric average_order_value_excl_vat {
 Ratios use `safe_divide`, because a plain `/` by zero is infinite or fails
 the whole query, depending on the warehouse.
 
-The description starts with three required labelled sections, in this order. Each
-starts at its label and runs to the next label, so it can span lines:
+The description starts with three required labelled sections, in this order:
+`Definition`, `Question`, `Formula`. Each starts at its label and runs to the
+next label, so it can span lines. Each fact has one home:
 
-- `Definition` says what the metric means in one or two sentences.
-  Abbreviations and common names go in the separate `Also called` section.
-- `When to use` starts with the question it answers. Give each look-alike
-  its own `- ` item: "For X, use [[metric_key]]." Keep outside-tool
-  comparisons in plain words. Follow with what makes the number untrustworthy,
-  starting the line or item with bold words such as "**Reads high**".
-- `Formula` starts with the calculation in words, following the AQL and
-  the SQL behind any column it reads. Link every metric the AQL references
-  by bare name with `[[metric_key]]`. Describe mart columns in plain words.
-  Follow with a `- ` list: what one row is, what is left out, VAT and
-  shipping treatment, refund timing and which splits work.
+| Section | What the template writes there |
+| --- | --- |
+| `Definition` | What the number is, in one sentence, two at most |
+| `Question` | The question it answers, as a person asks it |
+| `Formula` | The calculation in words, following the AQL and the SQL behind any column it reads: what it combines, what one row is and which day it counts on. It links every metric the AQL references by bare name with `[[metric_key]]` |
+| `Decision` | Who decides what with it |
+| `Left out` | What is not in the number, as one comma-separated line without links |
+| `Watch out` | How it can mislead, as a list. Each item opens with the point as a short sentence |
+| `Use instead` | One `- [[metric_key]]: what that one shows` line for each metric that answers a nearby question. Keep outside-tool comparisons in `Watch out`, in plain words |
+| `When it moves` | What to check first, then one `- [[metric_key]]: same way, why` line for each metric it moves with (`same way`, `opposite way` or `either way`). Each pair is written once; the reader sees it both ways |
+| `Short name` | What people say aloud, which titles the metric's page |
+| `Also called` | Abbreviations and common names, separated by commas |
+| `Read it by` | Dimensions available to the metric's dataset |
 
-Links use a metric's key, never its label, and every linked key must exist.
-Link in `Definition` only when it leans on another metric. A metric whose
-label shares a word with another metric's must link at least one such
-look-alike in `When to use`. The word comparison in
+Links use a metric's key, never its label, and every linked key must exist. A
+metric whose label shares a word with another metric's must link at least one
+such look-alike in `Use instead`. The word comparison in
 `docs/decisions/semantic.md` uses lowercase, drops a final `s` and leaves
 out naming words such as "total" and "number".
 
 Sections can use paragraphs, `- ` lists, **bold**, inline `code` and metric
 links. They cannot use headings, HTML or images. Keep one idea per sentence
-and each line under about 300 characters. After the required sections, add
-useful reading sections in this order: `Why it matters`, `Not for`, `Also called`,
-`Not the same as`, `Caveats`, `Decisions`, `When it moves`, `Moves with` and
-`Read it by`. Omit a field when there is nothing useful to say. Non-building-block
-metrics have `Why it matters` and `When it moves` filled. Write each related
-metric pair once in `Moves with`; the reader sees the relationship both ways.
-`Read it by` names dimensions available to that metric's dataset. Access words
-and the metric's place in the tree are generated, never written by hand.
-Dimensions, datasets and terms keep their own description shapes.
+and each line under about 300 characters. Omit an optional section when there
+is nothing useful to say. A critical or high metric is warned about a missing
+`Decision`, `Watch out` or `When it moves`. Access words and the metric's place
+in the tree are generated, never written by hand. Dimensions, datasets and
+terms keep their own description shapes.
 
 The `domain:` tag is the metric's domain and its group inside it,
 `domain:sales.orders`, and the catalog's tree shows each part as a level. The
@@ -237,7 +234,7 @@ asks for the month and never adds the days.
 
 Tools define the same words differently. The template picks one answer per
 word, states it in the metric's description, and names the other answer in
-`When to use`. Here are the choices, with September 2026.
+`Watch out` or links the other metric in `Use instead`. Here are the choices, with September 2026.
 
 **Net sales** is items sold at their selling price, excl VAT and shipping,
 after markdowns, promotional discounts and refunds. Gift cards, cancelled

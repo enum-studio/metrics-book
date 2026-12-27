@@ -739,12 +739,11 @@ read its own scoped service and authorization before widening Access.
 
 ## Name the questions a metric cannot answer
 
-The fixed metric card order includes Not for, separately from Use for and
-Caveats. An optional `**Not for:**` description section supplies that field.
-It follows Why it matters in the source format and uses the same checked
-links and Markdown rules as the other sections. Existing descriptions remain
-valid. This stops being right if exclusions become structured query rules
-rather than guidance for a reader.
+The fixed metric card shows what a number cannot answer under Watch out, with
+how it is misread, and the metrics that can answer it under "Looking for another
+number?". Both are description sections, with the same checked links and Markdown
+rules as the others. This stops being right if exclusions become structured query
+rules rather than guidance for a reader.
 
 
 ## Statement labels preserve entity keys

@@ -78,7 +78,7 @@ const gap = (key: string, gain: number): ProjectQuality["gaps"][number] => ({
   checks: [
     {
       dimension: "documentation",
-      check: "Caveats",
+      check: "Watch out",
       missing_points: 5,
       who: "git",
       file: "metrics/shop.yml",
@@ -709,13 +709,14 @@ it("leaves the File cell empty for a check with no file", async () => {
 });
 
 it("names every check id the score defines", () => {
-  expect(CHECK_IDS).toHaveLength(35);
+  expect(CHECK_IDS).toHaveLength(30);
   for (const id of CHECK_IDS) {
     expect(checkName(id)).not.toBe(id);
     expect(checkName(id)).toMatch(/^[A-Z][A-Za-z ]+$/);
   }
   expect(checkName("definition")).toBe("What it measures");
-  expect(checkName("not_for")).toBe("When not to use");
+  expect(checkName("watch_out")).toBe("What to watch out for");
+  expect(checkName("use_instead")).toBe("What to use instead");
   expect(checkName("inputs_fresh")).toBe("Inputs are fresh");
   expect(checkName("a_project_section")).toBe("A project section");
 });

@@ -124,7 +124,7 @@ These ids are refused as settings, off entries or exceptions with `conventions.f
 | `tags.families` | `unit`, `tier`, `direction`, `rollup`, domain and tag spelling feed catalog, pages and roles. |
 | `tags.sensitivity` | Every `sensitivity:` tag is refused and a restricted domain closes a dataset: older policies closed on the tag and current ones ignore it. |
 | `tags.template` | Template removal depends on identifying copied definitions. |
-| `descriptions.lines` | English `Definition`, `When to use`, `Formula`, `Aliases`, `Not the same as`, `Values` are parsed. |
+| `descriptions.lines` | English `Definition`, `Question`, `Formula`, `Use instead`, `When it moves`, and a term's `Aliases`, `Not the same as` and `Values`, are parsed. |
 | `descriptions.short_name` | `Short name` is the name pages show for a metric. |
 | `descriptions.aliases_phrase` | `Also called` is parsed for aliases. |
 | `semantic.serving_table` | `data_source_name: 'serve'` and `table_name: '"marts"."<mart>"'` are read by lineage and sync checks. |
@@ -221,7 +221,7 @@ audience, and a page's question, decision and action. Its schema is `documentati
 ```yaml
 documentation:
   metric:
-    off: [Not for]
+    off: [Watch out]
     sections:
       - name: Accounting treatment
         applies_to: "unit:money"

@@ -125,9 +125,10 @@ all three (`area`, `q`).
 The header names the metric, its dataset and its tier, with tabs Overview
 and Values. Overview shows:
 
-- **Definition, When to use, Formula**, the three sections of a metric's
-  description, rendered as markdown (paragraphs, lists, bold, code, links).
-  `[[key]]` links to other metrics.
+- **The description's sections** (`docs/standards/naming.md`), rendered as
+  markdown (paragraphs, lists, bold, code, links). `[[key]]` links to other
+  metrics. The page's order is in
+  `docs/specs/2026-12-27-metric-page-and-template.md`.
 - **The formula typeset from the AQL**: a stacked fraction bar for a
   division, a true minus and ×, every operand a link to its metric, mart
   columns in plain words. The AQL itself is folded under it.
@@ -149,7 +150,7 @@ The loaded data end comes from the configured date field. A metric may set
 from 0 to 730, default 0. Its `through` is the loaded data end minus that delay,
 so both comparison windows use the same days. A muted "Through 24 Oct 2026"
 line beside the headline states that end. The API, CLI and shown AQL use it.
-The metric's When to use explains any delay. No recent-period band or shading.
+The metric's Watch out explains any delay. No recent-period band or shading.
 
 What the metric's numbers are, over a range, against last year.
 
@@ -179,7 +180,7 @@ What the metric's numbers are, over a range, against last year.
 - **Ask for it**: the `mb query` AQL for the current view, a copy button and
   a CSV download.
 - No band or shading marks recent periods as still changing. A caveat about
-  recent numbers belongs in the metric's When to use.
+  recent numbers belongs in the metric's Watch out.
 
 ### A dataset's diagram
 
@@ -567,7 +568,7 @@ Reports, the Values page and Operations follow the same rules:
 
 - Start from Power BI Metrics Book's React app and improve anything short of
   world class (2026-10-29).
-- Metric descriptions have Definition, When to use and Formula, in markdown,
+- Metric descriptions have Definition, Question and Formula, in markdown,
   and metrics link to each other: built from, used to build, mentioned by.
 - `semantic/metric_values.yml` configures each metric's Values page, with
   defaults, datasets and metrics levels (2026-10-30).

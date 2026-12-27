@@ -11,20 +11,21 @@ sections:
   - prose:
       text: |
         The [Catalog](/catalog) lists the metrics by area. Open "View all" on an area to see each of its metrics, or use [Search](/search) when you know the name.
-- title: A metric's page says what it measures and when to use it
+- title: A metric's page opens with its number
   blocks:
   - prose:
       text: |
-        The Overview tab opens with the parts that stop a wrong reading:
+        The page is headed by the metric's short name, where it has one, with its full name below. The Overview tab reads from top to bottom:
 
-        - **What it measures**, in plain words;
-        - **When to use** it, and **Not the same as**, for the metrics it is easy to mix up;
-        - **Caveats**, set apart;
-        - **How it is computed**.
+        - **What it measures**, beside the number, its change and a chart against last year;
+        - **The question it answers** and **What it helps decide**;
+        - **How it adds up**, or **How it is counted**, with what is left out;
+        - **Watch out** beside **When it moves, look at**;
+        - **Looking for another number?**, with the metrics for nearby questions and each one's number.
 
-        Below them, folded, are Why it matters, Decisions it drives, Moves with, Built from, Related metrics and Changes. A section nobody has written yet says "Not written yet". The line at the top counts how many are written.
+        How it adds up draws the metric as an equation of other metrics. The amounts appear only when they add up to the number above. Each number on the page is one you are allowed to read.
 
-        The side column says whether you can trust today's number, who owns the metric, how to read it and which pages use it.
+        Below are closed rows: Split it by, Used on, Built from, Related metrics, Freshness and tests, Name, owner and code, and Changes. A part nobody has written is left off the page. The Quality tab says how many sections are written and names the rest.
 - title: See its values over any period
   blocks:
   - prose:
@@ -39,7 +40,7 @@ sections:
   blocks:
   - prose:
       text: |
-        "Data freshness" in the side column says how old the data is. On a data app, select the small clock to list each source:
+        "Data freshness", under Freshness and tests, says how old the data is. On a data app, select the small clock to list each source:
 
         - **Loaded** is when new rows last came.
         - **No new rows since 16 Dec. Checked 26 Dec, 06:35** means the source was asked on 26 December and had nothing new, so it is up to date.

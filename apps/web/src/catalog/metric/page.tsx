@@ -780,6 +780,16 @@ function MetricContent({
         active="about"
       />
       <LateNotice metric={metric} />
+      {(metric.policy_tags_fallback ||
+        (metric.policy_tags_unfit?.length ?? 0) > 0) && (
+        <p role="note" className="mt-4 flex flex-col gap-1">
+          <span className="text-meta font-medium text-ink">Masking</span>
+          <PolicyTagsNotes
+            fallback={metric.policy_tags_fallback}
+            unfit={metric.policy_tags_unfit}
+          />
+        </p>
+      )}
       <div className="metric-hero" data-number={own.offered ? "" : undefined}>
         <section aria-label="What it measures" className="metric-lead">
           {metric.definition ? (
@@ -935,12 +945,17 @@ function MetricContent({
         role="group"
       >
         <h2 className="sr-only">More about this metric</h2>
-        {(splitBy.length > 0 || readBy !== undefined) && (
+        {(splitBy.length > 0 ||
+          readBy !== undefined ||
+          rollup !== undefined ||
+          Boolean(metric.time_grain)) && (
           <Fold
             title="Split it by"
             preview={
               splitNamesShown.length === 0
-                ? "The fields it can be read by"
+                ? readBy === undefined
+                  ? "No fields yet"
+                  : "The fields it can be read by"
                 : `${splitNamesShown.slice(0, SPLIT_BY_SHOWN).join(", ")}${splitNamesShown.length > SPLIT_BY_SHOWN ? ` and ${String(splitNamesShown.length - SPLIT_BY_SHOWN)} more` : ""}`
             }
           >
@@ -1100,17 +1115,6 @@ function MetricContent({
                   />
                 </Fact>
               ) : null}
-              {(metric.policy_tags_fallback ||
-                (metric.policy_tags_unfit?.length ?? 0) > 0) && (
-                <Fact name="Masking" source="git">
-                  <span className="flex flex-col gap-1">
-                    <PolicyTagsNotes
-                      fallback={metric.policy_tags_fallback}
-                      unfit={metric.policy_tags_unfit}
-                    />
-                  </span>
-                </Fact>
-              )}
               {metric.tags.length > 0 && (
                 <Fact name="Tags" source="git">
                   <span className="def-tags">

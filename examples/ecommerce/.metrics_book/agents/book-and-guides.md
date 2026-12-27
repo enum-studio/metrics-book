@@ -29,8 +29,8 @@ areas, metric_card and naming 60 s, and 10 s for each `metrics` card shown.
 (`pages.book_too_long`) and an area page over 4 minutes (`pages.area_too_long`);
 each refusal gives the minutes of every guide or area and a suggestion.
 `mb book coverage --json` lists the metrics no guide names, by area, most
-important first. A critical or high importance metric that lacks Why it
-matters, Caveats, Decisions, When it moves or Moves with gets the warning
+important first. A critical or high importance metric that lacks
+Decision, Watch out or When it moves gets the warning
 `semantic.section_missing`, which does not fail `mb check`.
 
 ### Guides

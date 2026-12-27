@@ -412,7 +412,7 @@ Much of it exists in the project format already:
   diagnostic: what explains it), with `direction:`, `unit:` and `rollup:`;
 - the one sum and how a parent moves with its children come from
   `metric_tree.yml`;
-- the description's `**Definition:**`, `**When to use:**` and `**Formula:**`
+- the description's `**Definition:**`, `**Question:**` and `**Formula:**`
   sections, with `[[metric]]` links, are written for every template metric;
 - terms have names, aliases, related metrics and an owner.
 
@@ -423,13 +423,12 @@ The project format gains, in place before the first release:
 | tag | `importance:critical\|high\|medium\|low` | orders an area's list: the critical metrics are its headline, the rest follow behind "Show all" |
 | tag | `owner:<team>` | the owning team, such as finance; the named owner is a person assigned in the database (see Owners, alerts and the loop) |
 | tag | `role:building_block` | a metric that exists to build others: left out of area lists, kept on the full list with one line on what it is |
-| section | `**Why it matters:**` | why it has its importance |
-| section | `**Also called:**` | the names people use for it; search reads them. Moves out of the Definition's "Also called" sentence |
-| section | `**Not the same as:**` | the look-alike metrics and the difference, each a `[[metric]]` |
-| section | `**Caveats:**` | how not to misread it, and what to read beside it |
-| section | `**Decisions:**` | which team decides what with it |
-| section | `**When it moves:**` | what to check first when it rises or falls, and who acts |
-| section | `**Moves with:**` | `[[metric]]`, same way, opposite way or either way, and why. A link counts both ways, so it is written once |
+| section | `**Decision:**` | who decides what with it |
+| section | `**Left out:**` | what is not in the number, as one line |
+| section | `**Watch out:**` | how it can mislead |
+| section | `**Use instead:**` | the metrics for a nearby question, each a `[[metric]]` and what it shows |
+| section | `**When it moves:**` | what to check first, then `[[metric]]`, same way, opposite way or either way, and why. A link counts both ways, so it is written once |
+| section | `**Also called:**` | the names people use for it; search reads them |
 | section | `**Read it by:**` | the dimensions it is most often cut by, checked against its dataset |
 | term front matter | `group:` | the glossary's groups, such as name patterns |
 | `semantic/areas/<area>.yml` | label, a short line above it, its question, its order | an area card, and the area's own reading order when tags are not enough |

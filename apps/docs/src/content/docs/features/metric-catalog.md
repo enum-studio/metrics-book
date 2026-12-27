@@ -1,11 +1,11 @@
 ---
 title: Metric catalog
-description: Every metric is defined once, with what it measures, when to use it and how it is computed. People read the entry in the catalog, and agents get the same text over MCP.
+description: Every metric is defined once, with what it measures, the question it answers and how it is computed. People read the entry in the catalog, and agents get the same text over MCP.
 ---
 
 ## Read what every metric means
 
-Each metric's description is part of its definition, in sections such as Definition, When to use and Formula. The catalog shows what is written and how many of the standard sections are.
+Each metric's description is part of its definition, in sections such as Definition, Question and Formula. The metric's page opens with the number, and its Quality tab says how many of the standard sections are written.
 
 ## Write the catalog in your project
 

@@ -6,7 +6,7 @@ description: Upgrade the core pin and managed files while preserving project def
 Your project's `stack.yml` pins its core version. The core and project have separate git histories, so an upgrade changes the pin and generated files rather than merging the core into your repository.
 
 ```yaml
-format: 5
+format: 6
 core: <version>
 ```
 
@@ -32,6 +32,32 @@ The migration from format 1 to 2 makes the design kit's file checks and two pale
 The migration from format 2 to 3 gives each model one name: `mb check` refuses a model whose `alias:` is not its name (`models.one_name`). An alias let the warehouse, AML and every query use one name while the catalog, lineage and `mb check` used another. The migration renames each of your own aliased models to its alias: `<name>.sql` moves to `<alias>.sql`, the `alias:` line goes, and every whole-word mention of the old name in `transform/`, `conventions.yml` and the template lock's `fill:` edits becomes the new one, so every `ref()`, unit test and staging adapter follows. Every relation in the warehouse keeps its name. `details.migrated` lists `models_renamed`, `aliases_left` for an alias it did not apply (one set in a model's SQL or `dbt_project.yml`, one that is not a plain name, is over 51 characters or is another model's name), each with a suggestion, and `templates_to_install`. For each template listed there, run `mb templates install <id>`: it replaces every copy you have not edited with the template's renamed model.
 
 The migration from format 3 to 4 moves your marts into DuckLake. It rewrites a mart's materialization, which format 3 wrote as `external` on `duckdb` and `table` elsewhere, to `materialized: table`, deletes the zstd `options` line, renames `partition_by` to `partitioned_by`, and replaces `transform/macros/generate_schema_name.sql` when it is still the format 3 text. A template copy you had not edited stays unedited in `templates.lock.yml`. `details.migrated` lists `materializations_left` for a mart whose materialization it does not know and `schema_macro` when you edited the macro, each with a suggestion. The first run after the upgrade rebuilds every mart, and no rollback reaches a run published before it.
+
+## Upgrading to format 6
+
+Format 6 gives a metric's description eleven sections, each with one job. [Metrics](/docs/concepts/metrics/) lists them. `mb upgrade` moves your text into them by rule, for every metric under `semantic/`.
+
+| What you wrote | Where it goes |
+|---|---|
+| **When to use** | The question to **Question**, each sentence that links a metric to **Use instead**, any other list item to **Watch out** |
+| **Decisions** and **Why it matters** | **Decision** |
+| **Caveats** and **Not for** | **Watch out** |
+| **Not the same as** | **Use instead**, on the metric's own line. A sentence that links no metric goes to **Watch out** |
+| **When it moves** and **Moves with** | **When it moves** |
+
+No written text is lost. Other sections, your own among them, keep their text. One of yours that has the name of a new section joins it. A project that sets `documentation.metric` in `conventions.yml` gets the new names there. A template copy you had not edited still counts as unedited.
+
+After the upgrade, read the moved texts. `details.migrated` names each file and metric under `descriptions_moved`, and its `notice` says what to do: write **Question** as one question, cut what **Use instead** or **Watch out** now says twice, and name what is not counted in **Left out**.
+
+Terms, reports and dataset fields keep their own sections.
+
+If you read the API or MCP yourself, change these field names:
+
+| Where | Before | Now |
+|---|---|---|
+| A metric | `when_to_use` | `question`, and `use_instead`, a list of `metric`, `dataset`, `label` and `reason` |
+| A metric in `search` and `get_dataset` | `not_the_same_as` | `use_instead`, one line of text. Terms keep `not_the_same_as` |
+| `mb metric mine` and its API answer, in `documentation` | `caveats` | `watch_out` |
 
 ## Upgrading to format 5
 
