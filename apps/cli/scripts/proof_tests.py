@@ -2,7 +2,7 @@
 """Run the test files a proof names, in the calls each needs, and say what ran.
 
     uv run --frozen python apps/cli/scripts/proof_tests.py \\
-        [--areas apps/cli,stack/e2e | all] FILE...
+        [--areas apps/cli,stack/e2e | all] [--workers N] FILE...
 
 stack/dev/test-vm.sh proof --tests starts this in the clone. It adds the security
 test files of the areas it is given by release.py's own rule, and never leaves one
@@ -13,8 +13,9 @@ files, which can take most of an hour. Each part runs in groups, one call each,
 because some groups cannot share one pytest call: stack/e2e's conftest stops a
 call that also collects stack/tests.
 
-Python files run with pytest -v -n 2, the form the release uses for the security
-files, so a proof is no slower than the gate it prepares for. The log names every
+Python files run with pytest -v, two tests at once. That fits one slot of a test
+server; a run that has the whole server (test-vm.sh proof --exclusive) takes more
+with --workers. The log names every
 test, and when a group is quiet for 180 seconds it says so, with the last line,
 long before the proof's time limit.
 
@@ -41,6 +42,8 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 QUIET_SECONDS = 180
+WORKERS = 2
+MOST_WORKERS = 16
 CLI_TESTS = "apps/cli/tests/"
 TS_TEST = (".test.ts", ".test.tsx", "_security_test.ts", "_security_test.tsx")
 # A skip as pytest prints it alone, under xdist (the outcome comes first, after
@@ -170,7 +173,9 @@ def groups(files: Sequence[str]) -> dict[tuple[str, str], list[str]]:
     return dict(sorted(found.items(), key=lambda item: (item[0][1], item[0][0])))
 
 
-def command_of(kind: str, root: str, files: list[str]) -> list[str]:
+def command_of(
+    kind: str, root: str, files: list[str], workers: int = WORKERS
+) -> list[str]:
     if kind == "pytest":
         run = [
             "uv",
@@ -179,7 +184,7 @@ def command_of(kind: str, root: str, files: list[str]) -> list[str]:
             "pytest",
             "-v",
             "-n",
-            "2",
+            str(workers),
             # The end-to-end tests that go on from one another share a stack, and so
             # one worker (stack/e2e/conftest.py).
             "--dist",
@@ -235,6 +240,14 @@ def run_group(
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--areas", default="")
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=WORKERS,
+        choices=range(1, MOST_WORKERS + 1),
+        metavar="N",
+        help=f"tests pytest runs at once, 1 to {MOST_WORKERS} (default {WORKERS})",
+    )
     parser.add_argument("files", nargs="*")
     options = parser.parse_args(argv)
     root = Path.cwd()
@@ -275,7 +288,8 @@ def main(argv: list[str]) -> int:
             say(f"== {kind} {where}: {len(files)} files")
             before = len(skipped)
             started = time.monotonic()
-            status = run_group(command_of(kind, where, files), say, skipped=skipped)
+            command = command_of(kind, where, files, options.workers)
+            status = run_group(command, say, skipped=skipped)
             seconds = int(time.monotonic() - started)
             report.append(
                 f"{kind} {where}: exit {status}, {len(files)} files, "
