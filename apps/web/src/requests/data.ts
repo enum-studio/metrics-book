@@ -61,6 +61,9 @@ export const requestQuery = (id: string) =>
     // What was shown before is never shown for what is so now.
     staleTime: 0,
     gcTime: 0,
+    // What a person is to answer does not move because they looked away.
+    refetchOnWindowFocus: ({ state: { data } }) => data?.state !== "waiting",
+    refetchOnReconnect: ({ state: { data } }) => data?.state !== "waiting",
     refetchInterval: ({ state: { data } }) =>
       data !== undefined && underWay(data) ? UNDER_WAY_MS : false,
   });
