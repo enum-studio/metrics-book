@@ -1954,7 +1954,7 @@ describe("a table of several datasets", () => {
       expect(aql).toContain("@2026-12-01");
       expect(aql).not.toContain("plan_net_sales");
     }
-    expect(text).toMatch(/\| d1 \| 10 \| +\|/u);
+    expect(text).toMatch(/\| D1 \| 10 \| +\|/u);
     expect(text).toMatch(/\| 27 \| +\|/u);
     expect(text).toContain("No complete day to compare with the plan yet.");
   });

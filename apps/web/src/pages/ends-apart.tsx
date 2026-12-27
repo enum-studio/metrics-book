@@ -113,29 +113,33 @@ export function PlanUntil({
   inputs: Readonly<Record<string, unknown>>;
   filters: PageFilters;
 }) {
-  const { data: brand } = useQuery(brandQuery);
   // A table keeps the day so far, with its plan's cells empty.
-  if (tableWaits(name, filters))
-    return (
-      <p data-plan-until="" className="text-meta text-ink-muted">
-        {NOTHING_COMPLETE}
-      </p>
-    );
+  if (tableWaits(name, filters)) return <PlanLine />;
   const own =
     name === "kpi_tiles"
       ? inputs.draw === undefined
         ? undefined
         : filtersFor(filters, filters.planned ?? [])
       : filters;
-  if (own?.asked === undefined || brand === undefined) return null;
+  if (own?.asked === undefined) return null;
   // A trend with a window has steps before the period's own days.
   const { start, end } =
     name === "trend" ? trendRanges(inputs, own).range : own.range;
-  const nothing = end < start;
-  if (name === "trend" && inputs.draw === undefined && !nothing) return null;
+  if (end < start) return <PlanLine />;
+  if (name === "trend" && inputs.draw === undefined) return null;
+  return <PlanLine end={end} />;
+}
+
+/** The line itself, which alone reads how the project writes a date. */
+function PlanLine({ end }: { end?: string }) {
+  const { data: brand } = useQuery({
+    ...brandQuery,
+    enabled: end !== undefined,
+  });
+  if (end !== undefined && brand === undefined) return null;
   return (
-    <p data-plan-until={end} className="text-meta text-ink-muted">
-      {nothing
+    <p data-plan-until={end ?? ""} className="text-meta text-ink-muted">
+      {end === undefined || brand === undefined
         ? NOTHING_COMPLETE
         : `Actual and plan ${toDay(end, brand.locale)}`}
     </p>
