@@ -2,7 +2,9 @@
 // A short film of the product, from public/films/ (scripts/films/films.py).
 // It has no sound, so its captions say everything. Nothing but the still loads
 // before a visitor presses play, and the wide and the phone cut are separate
-// files, because a wide screen can't be read at 375 pixels. Under it stands
+// files, because a wide screen can't be read at 375 pixels. The still is a lazy
+// picture under the video, not its poster: a browser loads every poster at once,
+// also the hidden cut's. Under it stands
 // what it shows in words (src/lib/films.ts), and search engines get the same.
 // Until a film plays, the still and one button stand in for the browser's
 // controls, which would lie over it; without JavaScript the controls stay.
@@ -21,6 +23,9 @@ const cuts = [
   { name: "wide", width: 1280, height: 800 },
   { name: "tall", width: 720, height: 900 },
 ] as const;
+// AV1 with 10 bits at level 4.0, as films.py writes it. A browser that can't
+// play it takes the H.264 file below it.
+const AV1 = 'video/mp4; codecs="av01.0.08M.10"';
 const address = (file: string) => new URL(`/films/${file}`, Astro.site).href;
 const data = jsonLd({
   "@type": "VideoObject",
@@ -43,6 +48,14 @@ const data = jsonLd({
     {
       cuts.map((cut) => (
         <div class:list={["film", cut.name]} data-film>
+          <img
+            src={`/films/${film}-${cut.name}.webp`}
+            width={cut.width}
+            height={cut.height}
+            alt=""
+            loading="lazy"
+            decoding="async"
+          />
           <video
             controls
             muted
@@ -50,10 +63,11 @@ const data = jsonLd({
             preload="none"
             width={cut.width}
             height={cut.height}
-            poster={`/films/${film}-${cut.name}.webp`}
-            src={`/films/${film}-${cut.name}.mp4`}
             aria-label={`${about} A video of ${seconds} seconds, without sound.`}
-          />
+          >
+            <source src={`/films/${film}-${cut.name}.av1.mp4`} type={AV1} />
+            <source src={`/films/${film}-${cut.name}.mp4`} type="video/mp4" />
+          </video>
           <button type="button" hidden aria-label={`Play the video: ${title}`}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></svg>
           </button>
@@ -118,11 +132,19 @@ const data = jsonLd({
   .tall svg {
     margin-top: 46%;
   }
+  img,
   video {
     display: block;
     width: 100%;
     height: auto;
     border-radius: 20px;
+  }
+  video {
+    position: relative;
+  }
+  img {
+    position: absolute;
+    inset: 0;
     background: var(--surface-2);
   }
   .tall {

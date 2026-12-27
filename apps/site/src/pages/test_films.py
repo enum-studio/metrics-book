@@ -28,17 +28,22 @@ def test_every_film_has_both_cuts_and_a_page() -> None:
         f"{film}-{cut}.{kind}"
         for film in PAGES
         for cut in ("wide", "tall")
-        for kind in ("mp4", "webp")
+        for kind in ("av1.mp4", "mp4", "webp")
     }
     for file in FILMS.iterdir():
         assert file.stat().st_size <= LARGEST, file.name
+    for film in FILMS.glob("*.mp4"):
+        # The index stands before the picture, so it plays while it loads.
+        head = film.read_bytes()
+        assert head.index(b"moov") < head.index(b"mdat"), film.name
 
 
 @pytest.mark.parametrize(("film", "path"), PAGES.items())
 def test_a_film_says_what_it_shows_in_words(film: str, path: str) -> None:
     html = (DIST / path / "index.html").read_text()
-    assert f"/films/{film}-wide.mp4" in html
-    assert f"/films/{film}-tall.mp4" in html
+    for cut in ("wide", "tall"):
+        small = html.index(f"/films/{film}-{cut}.av1.mp4")
+        assert small < html.rindex(f"/films/{film}-{cut}.mp4"), "the small one first"
     shown = html.split("What the video shows", 1)[1].split("</details>", 1)[0]
     assert shown.count("<li") >= 3
     blocks = re.findall(
@@ -67,10 +72,13 @@ def test_a_film_plays_and_loads_only_when_asked(
         assert not [url for url in asked if url.endswith(".mp4")]
         video = page.locator("#check video:visible")
         assert video.count() == 1
-        assert f"-{cut}.mp4" in (video.get_attribute("src") or "")
+        stills = {url.rsplit("/", 1)[1] for url in asked if "/films/" in url}
+        assert stills == {f"check-a-number-{cut}.webp"}
         play = page.locator("#check button:visible")
         assert not video.evaluate("video => video.controls")
-        with page.expect_request(re.compile(rf"/films/check-a-number-{cut}\.mp4$")):
+        with page.expect_request(
+            re.compile(rf"/films/check-a-number-{cut}\.(av1\.)?mp4$")
+        ):
             play.press("Enter")
         assert video.evaluate("video => video.controls")
         assert play.count() == 0
