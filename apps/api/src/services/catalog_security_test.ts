@@ -679,6 +679,12 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
     `- [x] [[${hidden}]]: ${reason}`,
     `- \u201c[[${hidden}]]\u201d: ${reason}`,
     `| [[${hidden}]] | ${reason} |`,
+    `| ${hidden} | ${reason} |`,
+    `- ${hidden} - ${reason}`,
+    `- ${hidden}, ${reason}`,
+    `- **${hidden}** ${reason}`,
+    `- ${hidden} (EUR): ${reason}`,
+    `- Look at [[${hidden}]]: ${reason}`,
   ]) {
     const text = `Check the season first.\n${line}\n${stays}`;
     const { documentation } = definitionTexts(
@@ -709,8 +715,12 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
   expect(
     definitionTexts(redact, fixture.id.netSales, null, null, {
       "Use instead": `- [[${hidden}]]: ${reason}\n  - [[${own}]]: it stays`,
+      "When it moves": `${hidden} moves in December.\n- [[${own}]]: it stays`,
     }).documentation,
-  ).toEqual({ "Use instead": `  - [[${own}]]: it stays` });
+  ).toEqual({
+    "Use instead": `  - [[${own}]]: it stays`,
+    "When it moves": `another metric moves in December.\n- [[${own}]]: it stays`,
+  });
   // The label after a line left out still starts a line of its own.
   expect(
     describedMetricTexts(

@@ -1217,7 +1217,7 @@ def reading_problems(
                 continue
             carries_on = after_metric and (
                 line[0].isspace()
-                or (right_after and not line.startswith(("- ", "* ", "+ ")))
+                or (right_after and not re.match(r"(?:[-*+]|\d+[.)]) ", line))
             )
             if not match:
                 if MOVES_MEANT.match(line):

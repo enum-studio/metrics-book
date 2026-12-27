@@ -445,8 +445,10 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
 /** What may stand before a line's first word: a number, a tick box, any mark. */
 const MARKS = /^(?:\d+[.)]\s|\[[ x]\]\s|(?!\[\[)[^\p{L}\p{N}])*/iu;
 const NEW_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/u;
-const LINK_LINE = /^\[\[[^\]\n]+\]\]:/u;
-/** A hidden metric named without a link: only before a colon is the line about it. */
+const LINK_LINE = /^\[\[[^\]\n]+\]\][^\p{L}\p{N}\s:]*:/u;
+/** How the upgrade to format 6 writes a line that gave no direction. */
+const LOOK_AT = /^look at (?=(?:\[\[[^\]\n]+\]\]|another metric):)/iu;
+/** In plain prose a metric's name can open a sentence; before a colon it is the topic. */
 const NAMED_FIRST = /^another metric[^\p{L}\p{N}\s]*:/u;
 const LINES_ABOUT_OTHERS = new Set(["use instead", "when it moves"]);
 
@@ -462,7 +464,8 @@ function linesAboutOthers(
   id: string,
   text: string,
 ): string {
-  const startOf = (line: string) => line.replace(MARKS, "");
+  const startOf = (line: string) =>
+    line.replace(MARKS, "").replace(LOOK_AT, "");
   const indentOf = (line: string) => /^\s*/u.exec(line)?.[0].length ?? 0;
   // The indent of the hidden metric's line, while what follows belongs to it.
   let hidden: number | undefined;
@@ -471,7 +474,7 @@ function linesAboutOthers(
     const redacted = startOf(redact(line, id) ?? "");
     const isHidden =
       !start.startsWith("another metric") &&
-      (start.startsWith("[[")
+      (start.startsWith("[[") || start !== line.trimStart()
         ? redacted.startsWith("another metric")
         : NAMED_FIRST.test(redacted));
     if (isHidden) hidden = Math.min(hidden ?? Infinity, indentOf(line));

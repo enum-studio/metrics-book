@@ -59,6 +59,7 @@ KNOWN = {name.casefold(): name for name in (*SECTIONS, *MOVED)}
 # of a numbered item or of e.g. does not.
 SENTENCE = re.compile(r"(?<=[.!?])(?<!\b\d\.)(?<!e\.g\.)(?<!i\.e\.)\s+(?=[A-Z\[*`])")
 ITEM = re.compile(r"[-*+] +")
+NEW_ITEM = re.compile(r"(?:[-*+]|\d+[.)]) ")
 LEADING_LINK = re.compile(r"^(\s*(?:[-*+] )?)(?=\[\[)")
 FOR_USE = re.compile(r"For (.+), use \[\[([^]\n]+)\]\]\.?")
 STARTS_WITH_LINK = re.compile(r"\[\[([^]\n]+)\]\] (\w.*)", re.DOTALL)
@@ -293,6 +294,7 @@ def _moves(prose: str, moves: str) -> str:
     """What to check first, then one line for each metric it moves with."""
     said: list[str] = []
     found: dict[str, list[str]] = {}
+    ways: dict[str, str] = {}
     seen: set[tuple[str, ...]] = set()
     checked = _carried_on(prose)
     listed = [
@@ -308,12 +310,12 @@ def _moves(prose: str, moves: str) -> str:
             continue
         key, way, reason = match.groups()
         held = found.setdefault(key, [])
-        # The line has one direction; a second one stands with its own reason.
-        same = not held or held[0].startswith(f"{way}, ")
-        each = f"{way}, {reason}" if not held or not same else reason
-        if match.groups() not in seen:
-            held.append(each)
+        if match.groups() in seen:
+            continue
         seen.add(match.groups())
+        # A reason under another direction than the one before it says which.
+        held.append(reason if ways.get(key) == way else f"{way}, {reason}")
+        ways[key] = way
     lines = [
         f"- [[{key}]]: "
         + "; ".join([*(each.removesuffix(".") for each in held[:-1]), held[-1]])
@@ -330,7 +332,7 @@ def _carried_on(text: str) -> list[str]:
     about: int | None = None
     for line in text.split("\n"):
         meant = MOVES_MEANT.match(line) is not None
-        follows = about == len(lines) - 1 and not ITEM.match(line)
+        follows = about == len(lines) - 1 and not NEW_ITEM.match(line)
         if (
             about is not None
             and line.strip()
