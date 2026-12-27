@@ -244,7 +244,9 @@ const reread = (request: AssistantRequest) =>
 it("holds Approve when other values come under it, and says that they changed", async () => {
   await open();
   await reread(other("c", "194000"));
-  expect(main()).toContain("DKK 194,000");
+  await vi.waitFor(() => {
+    expect(main()).toContain("DKK 194,000");
+  });
   expect(button("Approve")?.disabled).toBe(true);
   expect(button("Decline")?.disabled).toBe(false);
   expect(document.querySelector("[data-request-changed]")?.textContent).toBe(

@@ -456,16 +456,17 @@ function Waits({
   const digest = now?.digest;
   const [opened] = useState(digest);
   const [read, setRead] = useState(digest);
+  // New values never come under a press that was meant for the ones before.
+  const unread = read !== digest;
   useEffect(() => {
+    if (!unread) return;
     const timer = setTimeout(() => {
       setRead(digest);
     }, READY_AFTER_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [digest]);
-  // New values never come under a press that was meant for the ones before.
-  const unread = read !== digest;
+  }, [digest, unread]);
   const swapped = digest !== (moved ?? opened);
   const callout =
     blocked !== undefined
