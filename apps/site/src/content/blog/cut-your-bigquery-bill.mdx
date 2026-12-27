@@ -25,7 +25,7 @@ So two things decide your bill: how much the big queries read, and how many smal
 
 ## Find out which of the two you have
 
-BigQuery keeps a list of every query and what it billed. This gives you the last 30 days by user. Put in your own region and price:
+BigQuery keeps a list of every query and what it billed. This query should give you the last 30 days by user. We wrote it from Google's docs and haven't run it on a real account yet, so check its total against your bill. Put in your own region and price:
 
 ```sql
 select
