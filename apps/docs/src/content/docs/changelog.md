@@ -14,7 +14,7 @@ Project format 6. To upgrade: install the version that has it and run `mb upgrad
 - **The API's field names change.** A metric answers `question` where it answered `when_to_use`, and has a new `use_instead` list. In `search` and `get_dataset` a metric has `use_instead` where it had `not_the_same_as`. In the answer of your own metrics, `caveats` is now `watch_out`.
 - **Upgrade notes.** `mb upgrade` moves your text: When to use goes to Question, Use instead and Watch out. Decisions and Why it matters go to Decision. Caveats and Not for go to Watch out. Not the same as goes to Use instead. Moves with joins When it moves. No written text is lost. It moves by rule, so read the moved texts afterwards. [Upgrading to format 6](/docs/guides/upgrading/#upgrading-to-format-6) has the rest.
 - **Two sections are never asked for.** The quality score leaves out Left out and Short name, since many metrics have nothing to say there. A Left out of more than one line, or with a metric link, is refused as `semantic.left_out_form`.
-- **`mb check` lints a project's models on several processors.** SQLFluff took one model after the other. Now up to eight processes share them. The findings and their order stay the same.
+- **`mb check` lints a project's models on several processors.** SQLFluff took one model after the other. Now up to eight processes share them, fewer where mb runs in a container with a limit on processors or memory. The findings and their order stay the same.
 
 ## 0.6.2 (2026-12-27)
 

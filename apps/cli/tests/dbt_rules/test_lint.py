@@ -1,9 +1,10 @@
 """sqlfluff over dbt models, rendered by dbt so its macros are not undefined."""
 
 import io
-import os
 import tomllib
+from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
@@ -484,7 +485,8 @@ def test_many_processes_find_what_one_finds(monkeypatch: pytest.MonkeyPatch) -> 
             super().__init__(processes, **kwargs)
 
     monkeypatch.setattr(lint_module, "ProcessPoolExecutor", Pool)
-    monkeypatch.setattr(os, "process_cpu_count", lambda: 3)
+    monkeypatch.setattr(lint_module, "usable_cpus", lambda _: (3, "affinity"))
+    monkeypatch.setattr(lint_module, "container_memory_limit", lambda _: None)
     one = lint_module.lint_all(models, settings)
     assert started == []
     monkeypatch.setattr(lint_module, "MODELS_PER_PROCESS", 1)
@@ -500,3 +502,38 @@ def test_many_processes_find_what_one_finds(monkeypatch: pytest.MonkeyPatch) -> 
         ["AL02"],
         ["PRS"],
     ]
+
+    class BrokenPool(Pool):
+        def map(self, fn: Callable[..., Any], *_: Iterable[Any], **__: Any) -> Any:
+            raise BrokenProcessPool("a process was ended")
+
+    monkeypatch.setattr(lint_module, "ProcessPoolExecutor", BrokenPool)
+    assert lint_module.lint_all(models, settings) == one
+    assert started == [3, 3]
+
+
+@pytest.mark.parametrize(
+    ("cpus", "memory_mib", "models", "expected"),
+    [
+        (12, None, 400, 8),
+        (12, None, 20, 2),
+        (3, None, 400, 3),
+        (1, 3072, 400, 1),
+        (12, 3072, 400, 6),
+        (12, 512, 400, 1),
+        (12, 256, 400, 0),
+    ],
+)
+def test_processes_stay_within_the_containers_limits(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    cpus: int,
+    memory_mib: int | None,
+    models: int,
+    expected: int,
+) -> None:
+    limit = "max" if memory_mib is None else str(memory_mib * 2**20)
+    (tmp_path / "memory.max").write_text(limit)
+    monkeypatch.setattr(lint_module, "CGROUP", tmp_path)
+    monkeypatch.setattr(lint_module, "usable_cpus", lambda _: (cpus, "cgroup"))
+    assert lint_module.processes_for(models) == expected
