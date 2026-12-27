@@ -57,7 +57,7 @@ Open the folder in Claude Code, Codex or Cursor and ask for your first change. T
 
 - **[Build](https://metricsbook.io/build/).** Pipelines, models, metrics and pages are files in git. Naming and SQL standards, templates and skills come with the project. `mb check` tests each change, and nothing goes live until a person merges it.
 - **[Read](https://metricsbook.io/read/).** Reports, small tools, goals, a metric catalog and guides. Alerts tell a metric's owner when it moves. Pages export to PDF, PowerPoint, Markdown and CSV.
-- **[Act](https://metricsbook.io/docs/guides/apps-with-a-backend/).** Your own internal apps open next to the reports. They get sign-in, roles and the agreed numbers, and every action sent through Metrics Book is on record.
+- **[Act](https://metricsbook.io/docs/guides/apps-with-a-backend/).** Your own internal apps open next to the reports. They get sign-in, roles and the agreed numbers, and every action sent through Metrics Book is on record. [Try one in the demo](https://demo.metricsbook.io/apps/app_starter/orders): make an order and send it to a pretend supplier.
 - **[Ask](https://metricsbook.io/ask/).** The MCP connector, the `mb` CLI, the REST API and your own screens all go through one query service, so they get the same number.
 - **[Plan](https://metricsbook.io/plan/).** Budgets by month, quarter or year, and notes on the chart that say why a number moved. Agents read both.
 - **[Govern](https://metricsbook.io/govern/).** An agent asks as the person using it. Rules decide each request, personal columns come back hashed, and every request is on record.
