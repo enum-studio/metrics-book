@@ -111,17 +111,21 @@ verified-sources commit with the pin. It imports dlt's private
    words from a run you made. Shorten, never invent, and say in the film's
    `note` in `src/lib/films.ts` what was cut or drawn.
 3. Add its pictures to `scripts/films/captures.py` and its shots to
-   `scripts/films/films.py`. Look at both cuts with `--stills 2,8,14` before
-   you render, then at one frame a second of the finished film.
+   `scripts/films/shots.py`. Look at both cuts with `films.py --stills 2,8,14`
+   before you render, then at one frame a second of the finished film.
 4. Draw its still in `scripts/films/stills.py`: one idea from the film, large
    enough to read on a phone, no headline, and the bottom left corner free for
    the play button. The headline above it on the page says what the visitor gets
    to see.
 5. Write its steps in `src/lib/films.ts`, put `<Film />` on the page and name
-   it in `src/pages/test_films.py`.
-6. Each cut is written twice: AV1, which most browsers play, and H.264 for the
+   it in `src/pages/test_films.py`. The steps are for screen readers and search
+   engines and never on screen. What a visitor must know, such as "sample data"
+   or "shortened", goes on the film's last card.
+6. A film can stand on more than one page, under a headline that fits that page.
+   Its `page` in `films.ts` is the one search engines get its data from.
+7. Each cut is written twice: AV1, which most browsers play, and H.264 for the
    rest. A page loads one still and no film until someone presses play.
-7. Git keeps every version for good, and a film is 1 to 5 MB. Commit it when it
+8. Git keeps every version for good, and a film is 1 to 5 MB. Commit it when it
    is finished, and make it again when its screen has changed so much that a
    visitor would not know it, not for each release.
 

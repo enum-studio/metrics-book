@@ -14,6 +14,7 @@
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import Faq from "../../components/product/Faq.astro";
+import Film from "../../components/product/Film.astro";
 import ItemRows from "../../components/product/ItemRows.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
@@ -109,6 +110,10 @@ const faq = [
       alt="The Customers dataset's Access tab in the live demo: you can read it, its domain is customers, and Customer email, tagged pii, is hashed for you."
     />
   </ProductHero>
+
+  <Film id="try" title="See what a masked email looks like" film="emails-stay-masked">
+    An agent is asked for customers' email addresses. Your access rules answer, not the agent.
+  </Film>
 
   <Lead id="why" title="Give an agent a person's access, not a warehouse key">
     The quick way to let an agent answer questions is a key to the warehouse. Then it reads everything the key can, and nobody can say for whom.
