@@ -115,7 +115,9 @@ verified-sources commit with the pin. It imports dlt's private
    you render, then at one frame a second of the finished film.
 4. Write its steps in `src/lib/films.ts`, put `<Film />` on the page and name
    it in `src/pages/test_films.py`.
-5. Git keeps every version for good, and a film is 1 to 3 MB. Commit it when it
+5. Each cut is written twice: AV1, which most browsers play, and H.264 for the
+   rest. A page loads one still and no film until someone presses play.
+6. Git keeps every version for good, and a film is 1 to 5 MB. Commit it when it
    is finished, and make it again when its screen has changed so much that a
    visitor would not know it, not for each release.
 
