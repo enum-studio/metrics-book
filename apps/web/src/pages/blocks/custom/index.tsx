@@ -1,3 +1,4 @@
+import { filtersFor } from "../../filters";
 import {
   formatSpec,
   formatterSource,
@@ -310,7 +311,8 @@ export function CustomFrame({
             label: figure.short_name ?? figure.name,
             filters: now.filters,
             parameter: now.parameter,
-            range: days ?? now.filters.range,
+            // A tile set against a plan ends before the page's period does.
+            range: days ?? filtersFor(now.filters, [key]).range,
             groups: filters.filter((one) => one !== null),
           },
         ),

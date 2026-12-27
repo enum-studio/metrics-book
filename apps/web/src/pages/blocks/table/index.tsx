@@ -45,6 +45,7 @@ import {
   tableSortName,
   tableText as text,
   tableTotalLabel,
+  tableWaiting,
   tableWithout,
   pivotHeading as label,
   type PartRefusal,
@@ -1607,10 +1608,14 @@ function SplitTable({
           ]
         : []),
       ...tablePartsNotes(
-        // A column withheld from this reader has no parts to speak of.
+        // A column withheld from this reader has no parts to speak of, nor
+        // has a plan that waits for a complete day.
         tableWithout(
           inputs,
-          answer.data.withheld ?? [],
+          [
+            ...(answer.data.withheld ?? []),
+            ...tableWaiting(inputs, filters, answer.data.behind?.dataset ?? ""),
+          ],
           answer.data.behind?.dataset ?? "",
         ),
         breakdown,

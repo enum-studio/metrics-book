@@ -947,8 +947,32 @@ describe("numbers set against a plan", () => {
       late: { [SALES]: "2026-12-20", [GAP]: "2026-12-20" },
     });
     expect(filtersFor(behind, BLOCK).range.end).toBe("2026-12-20");
-    // Alone, the gap has only its own sources to go by.
+    // Also where the block shows the gap alone, or beside its plan.
     expect(filtersFor(behind, [GAP]).range.end).toBe("2026-12-20");
+    expect(filtersFor(page, [GAP]).range.end).toBe("2026-12-26");
+    expect(filtersFor(page, [GAP, PLAN]).range.end).toBe("2026-12-26");
+  });
+
+  it("keeps a month that is over whole where only the plan was loaded long ago", () => {
+    const page = on("2026-12-27", "last_month", {
+      through: "2026-12-26",
+      late: { [PLAN]: "2026-11-01", [GAP]: "2026-11-01" },
+    });
+    for (const block of [[GAP], [GAP, PLAN], BLOCK]) {
+      const own = filtersFor(page, block);
+      expect(own.range).toEqual({ start: "2026-11-01", end: "2026-11-30" });
+      expect(own.asked).toBeUndefined();
+    }
+  });
+
+  it("takes the plan of a metric from its own dataset where that has one", () => {
+    expect(
+      plannedMetrics(["stores.orders", "web.orders", "web.plan_orders"]),
+    ).toEqual(["web.orders", "web.plan_orders"]);
+    expect(plannedMetrics(["web.orders", "budget.plan_orders"])).toEqual([
+      "web.orders",
+      "budget.plan_orders",
+    ]);
   });
 
   it.each([

@@ -75,6 +75,11 @@ case: `total_net_sales_excl_vat` is "Total net sales excl VAT".
 | the plan for a metric | `plan_<metric>` | `plan_total_net_sales_excl_vat` |
 | how far the actual is from plan, over plan | `plan_variance_of_<metric>` | `plan_variance_of_number_of_orders` |
 
+Keep these two forms for plans. A Page reads them by name: beside the metric a
+`plan_<metric>` is for, and wherever a `plan_variance_of_<metric>` stands, its
+numbers end on the last complete day (`docs/decisions/pages.md`). Name anything
+else another way, such as `number_of_plan_upgrades` and not `plan_upgrades`.
+
 ### Qualifiers, in this order
 
 1. **Deduction stage**: `_after_returns`, `_before_discounts`.

@@ -133,7 +133,10 @@ export type PageFilters = {
    * it starts, so it reads nothing.
    */
   asked?: Range | undefined;
-  /** The metrics of a block that it sets against a plan, by `dataset.metric`. */
+  /**
+   * The metrics of a block that it sets against a plan, by `dataset.metric`.
+   * Empty where the block has such metrics and keeps its own days.
+   */
   planned?: readonly string[] | undefined;
   /** The last complete day behind these numbers. */
   through?: string | undefined;
@@ -319,6 +322,7 @@ export type PeriodFilters = Pick<
 const PLAN = "plan_";
 const VARIANCE = "plan_variance_of_";
 const nameOf = (metric: string) => metric.slice(metric.indexOf(".") + 1);
+const datasetOf = (metric: string) => metric.slice(0, metric.indexOf("."));
 /**
  * The metric a plan is for, by the names the standard gives them
  * (docs/standards/naming.md): `plan_orders` and `plan_variance_of_orders` are
@@ -331,38 +335,50 @@ const actualOf = (name: string) =>
       ? name.slice(PLAN.length)
       : name;
 
+/** The metrics among these that a plan or a gap is of: those of its own dataset, else of any. */
+function actualsOf(metric: string, among: readonly string[]): string[] {
+  const actual = actualOf(nameOf(metric));
+  const named = among.filter((each) => nameOf(each) === actual);
+  const own = named.filter((each) => datasetOf(each) === datasetOf(metric));
+  return own.length > 0 ? own : named;
+}
+
 /**
  * The metrics among these (`dataset.metric`) that are set against a plan: a
  * plan's variance always, and a metric and its plan where both are there. A
  * plan alone is compared with nothing.
  */
 export function plannedMetrics(metrics: readonly string[]): string[] {
-  const names = new Set(metrics.map(nameOf));
-  return metrics.filter((metric) => {
-    const actual = actualOf(nameOf(metric));
-    return (
-      names.has(VARIANCE + actual) ||
-      (names.has(PLAN + actual) && names.has(actual))
-    );
-  });
+  const planned = new Set<string>();
+  for (const metric of metrics) {
+    const name = nameOf(metric);
+    const actual = actualOf(name);
+    if (actual === name) continue;
+    const actuals = actualsOf(metric, metrics);
+    if (
+      actuals.length > 0 ||
+      metrics.some((each) => nameOf(each) === VARIANCE + actual)
+    )
+      for (const each of [metric, ...actuals]) planned.add(each);
+  }
+  return metrics.filter((metric) => planned.has(metric));
 }
 
 /**
  * The metrics whose sources say how far these are complete. A plan is written
  * ahead, so when it was last loaded says nothing about the days it is for: the
- * metric it is for decides, where the block has it.
+ * metric it is for decides, also where the block does not draw it.
  */
-function decidingDays(
+export function decidingDays(
   metrics: readonly string[],
   planned: readonly string[],
 ): string[] {
   const all = [...new Set([...metrics, ...planned])];
   return metrics.flatMap((metric) => {
-    const name = nameOf(metric);
-    const actual = actualOf(name);
-    if (actual === name || !planned.includes(metric)) return [metric];
-    const own = all.filter((each) => nameOf(each) === actual);
-    return own.length > 0 ? own : [metric];
+    const actual = actualOf(nameOf(metric));
+    if (actual === nameOf(metric) || !planned.includes(metric)) return [metric];
+    const drawn = actualsOf(metric, all);
+    return drawn.length > 0 ? drawn : [`${datasetOf(metric)}.${actual}`];
   });
 }
 
@@ -370,20 +386,34 @@ function decidingDays(
  * A page's filters for one number or one block, by the metrics it draws
  * (`dataset.metric`): the page's own, or with a change over fewer days when a
  * source of one of them is behind. Numbers set against a plan hold complete
- * days only, so the actual, the plan and the gap cover the same ones.
+ * days only, so the actual, the plan and the gap cover the same ones. Which
+ * they are says the block (`planned`, none for one with days of its own), and
+ * where it says nothing, their names.
  */
 export function filtersFor<T extends PeriodFilters>(
   filters: T,
   metrics: readonly string[],
 ): T {
-  const planned = [
-    ...new Set([...(filters.planned ?? []), ...plannedMetrics(metrics)]),
-  ];
+  const planned = filters.planned ?? plannedMetrics(metrics);
   const own = daysFor(filters, decidingDays(metrics, planned));
   return metrics.some((metric) => planned.includes(metric))
     ? completeDays(own, metrics)
     : own;
 }
+
+/**
+ * Whether a metric is a plan, or the gap to one, in a table whose period has no
+ * complete day yet. The table then shows the day so far and leaves these cells
+ * empty: a plan already holds all of that day.
+ */
+export const plansWait = (
+  { asked, planned, soFar }: Pick<PageFilters, "asked" | "planned" | "soFar">,
+  metric: string,
+): boolean =>
+  soFar === true &&
+  asked === undefined &&
+  planned?.includes(metric) === true &&
+  actualOf(nameOf(metric)) !== nameOf(metric);
 
 /** The filters with the day of the slowest source of these metrics. */
 function daysFor<T extends PeriodFilters>(

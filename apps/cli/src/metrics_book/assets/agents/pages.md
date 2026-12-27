@@ -143,8 +143,9 @@ behind the number was read after, in `brand.time_zone`. `today`, and a period on
 first day, compare nothing. A block with `plan_variance_of_<metric>`, or with a metric
 and its `plan_<metric>`, holds complete days only, since a plan already counts all of
 today: the actual, the plan and the gap end on that day, `filters.range` too, and the
-block says which. Of `kpi_tiles` only those tiles do. With no complete day yet the plan
-and the gap are empty. A query you write yourself has the dates you give it: end a plan
+block says which. Of `kpi_tiles` only those tiles do, `filters.range` stays the period
+and `filters.planned` lists them. With no complete day yet the plan
+and the gap are empty; a table keeps its rows and the actuals so far. A query you write yourself has the dates you give it: end a plan
 and its actual on the same complete day. A `draw` script never reads the clock: `filters.range`
 holds the number's days, `filters.whole` the complete ones where those are fewer,
 `filters.comparison` the days before, and `filters.days.today` the project's date.

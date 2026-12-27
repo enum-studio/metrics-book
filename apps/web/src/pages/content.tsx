@@ -60,6 +60,7 @@ import {
   missesChange,
   NOTHING_COMPLETE,
   PlanUntil,
+  tableWaits,
 } from "./ends-apart";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
@@ -471,6 +472,7 @@ function PageBlock({
                     />
                     {/* Beside a plan the line above says it. */}
                     {blockFilters.asked === undefined &&
+                      !tableWaits(name, blockFilters) &&
                       missesChange(
                         name,
                         inputsOf(inputs),

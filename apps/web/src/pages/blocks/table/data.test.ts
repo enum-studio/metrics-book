@@ -9,6 +9,7 @@ import {
   tableQuery,
   type TableAnswer,
 } from "./data";
+import { filtersOfBlock } from "@metrics-book/charts/drawn-refs";
 import { pageFilters } from "../../filters";
 import {
   pageReadQuery,
@@ -97,6 +98,93 @@ it.each([undefined, "orders.channel"])(
     ]);
   },
 );
+
+it("keeps a table's rows on a period's first day, with its plan's cells empty", async () => {
+  const metrics = ["orders", "plan_orders", "plan_variance_of_orders"];
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(
+      new Response(
+        [
+          // As the read plans it that day: the plan is in no query of the table.
+          JSON.stringify({
+            block: "0.0",
+            part: "table",
+            answer: {
+              result_id: "table-result",
+              columns: [
+                { name: "row", semantic_type: "text" },
+                { name: "orders", semantic_type: "number" },
+              ],
+              result: { fields: ["row", "orders"], records: [["web", 7]] },
+              next_cursor: null,
+              table_layout: {
+                dataset: "sales",
+                key: "orders.channel",
+                fields: [
+                  { name: "orders.channel", alias: "row" },
+                  { name: "orders", alias: "orders" },
+                ],
+              },
+            },
+          }),
+          JSON.stringify({ done: true, queries: 1 }),
+        ].join("\n"),
+        { headers: { "content-type": "application/x-ndjson" } },
+      ),
+    ),
+  );
+  const client = new QueryClient();
+  const viewer = "person:p-1";
+  const inputs = {
+    rows: "orders.channel",
+    dataset: "sales",
+    columns: metrics.map((metric) => ({ metric, dataset: "sales" })),
+  };
+  const options = pageReadQuery("sales/overview", {}, null, viewer);
+  const { generation } = await client.query({ ...options, staleTime: 0 });
+  const table = await client.query(
+    tableQuery(
+      inputs,
+      filtersOfBlock(
+        "table",
+        inputs,
+        pageFilters(
+          [{ name: "period", kind: "period", default: "month_to_date" }],
+          {},
+          { today: "2026-12-01", through: "2026-11-30", weekStarts: "monday" },
+        ),
+      ),
+      null,
+      undefined,
+      viewer,
+      Object.fromEntries(
+        metrics.map((metric) => [
+          `sales.${metric}`,
+          {
+            format: "#,##0",
+            tags: [],
+            values: { date: "orders.date" },
+            label: metric,
+          },
+        ]),
+      ),
+      partSource(
+        { read: { key: options.queryKey, generation }, block: "0.0" },
+        "table",
+      ),
+    ),
+  );
+  expect(table.rows).toEqual([
+    {
+      "orders.channel": "web",
+      orders: 7,
+      plan_orders: null,
+      plan_variance_of_orders: null,
+    },
+  ]);
+  // Nothing is hidden from this reader, so no cell says so.
+  expect(table.withheld).toBeUndefined();
+});
 
 it("reads its own query when the read leaves a keyed table out", async () => {
   const paths: string[] = [];

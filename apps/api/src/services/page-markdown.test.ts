@@ -1930,6 +1930,35 @@ describe("a table of several datasets", () => {
     expect(whole.join()).not.toContain("filters");
   });
 
+  it("keeps the rows and their actuals on a period's first day, with the plan's cells empty", async () => {
+    const { markdown, reads } = joinedReader(answers);
+    const text = await markdown(
+      principal,
+      {
+        ...joinedPage({
+          columns: ["net_sales", "plan_net_sales"].map((metric) => ({
+            metric,
+            dataset: "sales",
+          })),
+        }),
+        days: { today: "2026-12-01", through: "2026-11-30" },
+      },
+      { period: "month_to_date" },
+    );
+    const sent = reads.flatMap(({ input }) =>
+      input.aql === "" ? [] : input.aql,
+    );
+    // The rows and the total, both of the day so far and neither with the plan.
+    expect(sent).toHaveLength(2);
+    for (const aql of sent) {
+      expect(aql).toContain("@2026-12-01");
+      expect(aql).not.toContain("plan_net_sales");
+    }
+    expect(text).toMatch(/\| d1 \| 10 \| +\|/u);
+    expect(text).toMatch(/\| 27 \| +\|/u);
+    expect(text).toContain("No complete day to compare with the plan yet.");
+  });
+
   it.each([true, "rows"] as const)(
     "reads both periods' totals of a changing column on their own days, over %s",
     async (totals) => {

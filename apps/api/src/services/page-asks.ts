@@ -49,6 +49,7 @@ import {
   tableQuery,
   tableRecordKey,
   tableTotalQuery,
+  tableWaiting,
   tableWithout,
   tilesUndated,
   trendTabPlanned,
@@ -885,10 +886,18 @@ export async function pageAsks(
         });
       const measured = header.facts.flatMap((fact) => refOf(fact) ?? []);
       await lookAhead(measured);
+      const facts = filtersOfBlock(
+        "kpi_tiles",
+        { metrics: header.facts },
+        context.filters,
+      );
       for (const ref of measured) {
         const part = partNames.period(partNames.figure(ref), "current");
         const date = await shownDate(part, ref);
-        if (date !== null) asks.push(scalar(part, ref, date, range));
+        // Each fact has its own days, as a tile: one set against a plan ends
+        // on the last complete day.
+        const own = filtersFor(facts, [metricKey(ref)]).range;
+        if (date !== null) asks.push(scalar(part, ref, date, own));
       }
     } else if (kind === "statement") {
       const { label, dataset } = inputs;
@@ -1094,7 +1103,11 @@ export async function pageAsks(
           ),
         )
       ).flat();
-      const open = tableWithout(inputs, left, dataset);
+      const open = tableWithout(
+        inputs,
+        [...left, ...tableWaiting(inputs, filters, dataset)],
+        dataset,
+      );
       const parts = tableParts(open, dataset);
       // A dataset's period is its first metric's date, withheld or not, so
       // every reader's rows and columns cover the same days.

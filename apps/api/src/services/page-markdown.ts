@@ -26,6 +26,7 @@ import {
   lastCompleteDay,
   metricKey,
   pageFilters,
+  plansWait,
   rangeFilter,
   tableSplitKeys,
   tableSplitsOf,
@@ -94,6 +95,8 @@ import {
   tableRowUnion,
   tableParts,
   tableQuery,
+  tableWaiting,
+  tableWithout,
   tableRecordKey,
   tableRowsFilter,
   tableRowsRefused,
@@ -1787,8 +1790,8 @@ export function createPageMarkdown(deps: Deps) {
         rows: readonly Record<string, unknown>[];
       },
       linked: boolean,
+      { comparison, range, whole }: ReturnType<typeof blockPeriods>,
     ) {
-      const { comparison, range, whole } = blockPeriods("table", inputs);
       const columns = columnsOf(inputs, comparison !== null);
       try {
         checkTableRowKeys(rows, key);
@@ -1887,8 +1890,8 @@ export function createPageMarkdown(deps: Deps) {
       schema: DatasetAnswer,
       parts: ReturnType<typeof tableParts>,
       linked: boolean,
+      applied: ReturnType<typeof blockPeriods>,
     ) {
-      const applied = blockPeriods("table", inputs);
       const dates = await mapReads(parts, tableDate);
       const options = {
         entity: entity !== null,
@@ -2314,7 +2317,29 @@ export function createPageMarkdown(deps: Deps) {
             !schema.dimensions.some((field) => field.name === inputs.rows)
           )
             continue;
-          const parts = tableParts(inputs, dataset);
+          // A plan with no complete day to be compared over is in no query, and
+          // its cells stay empty. Each dataset keeps the date it is read by.
+          const waiting = tableWaiting(inputs, applied, dataset);
+          const readable = tableWithout(
+            inputs,
+            waiting,
+            dataset,
+          ) as typeof inputs;
+          const dated = new Map(
+            tableParts(inputs, dataset).map((part) => [
+              part.dataset,
+              part.dated,
+            ]),
+          );
+          const [main, ...joining] = tableParts(readable, dataset);
+          const dateOwn = (part: typeof main) => ({
+            ...part,
+            dated: dated.get(part.dataset),
+          });
+          const parts: ReturnType<typeof tableParts> = [
+            dateOwn(main),
+            ...joining.map(dateOwn),
+          ];
           const over = totalsOver(inputs);
           // A Total of the shown rows needs every row's key, so such a table
           // reads its rows whole, as a table of several datasets does.
@@ -2339,6 +2364,7 @@ export function createPageMarkdown(deps: Deps) {
           // mask can allow a metric and let no query sort by it.
           const joins =
             grouped ||
+            waiting.length > 0 ||
             parts.length > 1 ||
             over === "rows" ||
             opens ||
@@ -2522,7 +2548,7 @@ export function createPageMarkdown(deps: Deps) {
           let joined: Awaited<ReturnType<typeof joinedRows>> | null = null;
           try {
             joined = joins
-              ? await joinedRows(inputs, schema, parts, linked)
+              ? await joinedRows(readable, schema, parts, linked, applied)
               : null;
           } catch (error) {
             if (!(error instanceof TableJoinError)) throw error;
@@ -2685,10 +2711,11 @@ export function createPageMarkdown(deps: Deps) {
           const found =
             anyOpen && breakdown !== undefined && joined !== null
               ? await openParts(
-                  inputs,
+                  readable,
                   breakdown,
                   { dataset, key: joined.key, rows: joined.rows },
                   linked,
+                  applied,
                 )
               : undefined;
           // An open row is followed by its parts, named in a column of their own.
@@ -2745,7 +2772,7 @@ export function createPageMarkdown(deps: Deps) {
               headings[columns.findIndex((column) => column.name === name)] ??
               name;
             for (const { kind, columns: about } of tablePartsNotes(
-              inputs,
+              readable,
               breakdown,
               row,
               own,
@@ -3327,13 +3354,25 @@ export function createPageMarkdown(deps: Deps) {
           renderBlock(kind, inputs, named),
         );
         if (drawn === null) return null;
-        const { range, asked, soFar } = blockPeriods(kind, inputs);
+        const own = blockPeriods(kind, inputs);
+        const { asked, soFar } = own;
+        // A trend with a window has steps before the period's own days.
+        const { range } =
+          kind === "trend" && asked !== undefined
+            ? trendRanges(inputs, own)
+            : own;
+        const waits =
+          kind === "table" &&
+          (own.planned ?? []).some((metric) => plansWait(own, metric));
         const text =
           drawn === "" ||
           inputs.period === false ||
-          range.end === pagePeriods.range.end
+          (range.end === pagePeriods.range.end && !waits)
             ? drawn
-            : asked !== undefined && soFar === true
+            : waits ||
+                (asked !== undefined &&
+                  soFar === true &&
+                  range.start > range.end)
               ? `${drawn}\n\nNo complete day to compare with the plan yet.`
               : `${drawn}\n\nThese numbers end on ${range.end}, the last complete day of their sources.`;
         const rendered = { ...(await defined(text, named)), names };
@@ -3576,9 +3615,17 @@ export function createPageMarkdown(deps: Deps) {
           records.length === 0
             ? ""
             : `${words}: ${shown(`value_${String(dimensions.indexOf(dimension))}`)}.`;
+        const within = blockPeriods("kpi_tiles", {
+          metrics: header.facts.flatMap((fact) =>
+            "metric" in fact
+              ? [{ metric: fact.metric, dataset: fact.dataset }]
+              : [],
+          ),
+        });
         const measured = async (fact: { metric: string; dataset: string }) => {
           try {
-            return cell(await value(fact, figurePeriods(fact).range));
+            const own = figurePeriods(fact, within);
+            return `${cell(await value(fact, own.range))}${ended(own)}`;
           } catch (error) {
             if (refusedBlock(error)) return "not visible to you";
             if (notShown(error)) return "not available right now";

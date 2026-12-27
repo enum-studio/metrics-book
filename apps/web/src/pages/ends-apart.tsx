@@ -2,7 +2,12 @@ import { dateTimeFormat } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { brandQuery } from "../shell/brand";
 import { inputsOf } from "./blocks/types";
-import { filtersFor, trendRanges, type PageFilters } from "./filters";
+import {
+  filtersFor,
+  plansWait,
+  trendRanges,
+  type PageFilters,
+} from "./filters";
 
 /** Said where a period has no complete day yet, so nothing is compared. */
 export const NOTHING_COMPLETE = "No complete day to compare yet";
@@ -87,6 +92,14 @@ export const planUntil = (
       ? NOTHING_COMPLETE
       : toDay(range.end, locale);
 
+/** Whether a table's plan stands empty, for want of a complete day. */
+export const tableWaits = (
+  name: string,
+  filters: Pick<PageFilters, "asked" | "planned" | "soFar">,
+): boolean =>
+  name === "table" &&
+  (filters.planned ?? []).some((metric) => plansWait(filters, metric));
+
 /**
  * The same under a block that sets a metric against its plan. The app's own
  * tiles say it on each tile, and its own trend names the days it draws.
@@ -101,22 +114,30 @@ export function PlanUntil({
   filters: PageFilters;
 }) {
   const { data: brand } = useQuery(brandQuery);
+  // A table keeps the day so far, with its plan's cells empty.
+  if (tableWaits(name, filters))
+    return (
+      <p data-plan-until="" className="text-meta text-ink-muted">
+        {NOTHING_COMPLETE}
+      </p>
+    );
   const own =
     name === "kpi_tiles"
       ? inputs.draw === undefined
         ? undefined
         : filtersFor(filters, filters.planned ?? [])
       : filters;
-  if (own === undefined || brand === undefined) return null;
-  const until = planUntil(own, brand.locale);
-  if (
-    until === undefined ||
-    (name === "trend" && inputs.draw === undefined && own.soFar !== true)
-  )
-    return null;
+  if (own?.asked === undefined || brand === undefined) return null;
+  // A trend with a window has steps before the period's own days.
+  const { start, end } =
+    name === "trend" ? trendRanges(inputs, own).range : own.range;
+  const nothing = end < start;
+  if (name === "trend" && inputs.draw === undefined && !nothing) return null;
   return (
-    <p data-plan-until={own.range.end} className="text-meta text-ink-muted">
-      {own.soFar === true ? until : `Actual and plan ${until}`}
+    <p data-plan-until={end} className="text-meta text-ink-muted">
+      {nothing
+        ? NOTHING_COMPLETE
+        : `Actual and plan ${toDay(end, brand.locale)}`}
     </p>
   );
 }

@@ -1067,6 +1067,28 @@ describe("a page's blocks as asks", () => {
       range,
       input: scoped,
     });
+    // A gap to a plan ends on the last complete day here as in a tile.
+    const gap = { dataset: "sales", metric: "plan_variance_of_net_sales" };
+    const planned = await pageAsks(
+      context(blocks, {
+        parameter,
+        header: { dataset: "sales", facts: [SALES, gap] },
+        filters: pageFilters(
+          [{ name: "period", kind: "period", default: "month_to_date" }],
+          {},
+          { today: "2026-12-27", through: "2026-12-26", weekStarts: "monday" },
+        ),
+      }),
+      lookups,
+    );
+    expect(
+      planned.asks.flatMap((ask) =>
+        ask.block === "header" && ask.kind === "scalar" ? [ask.range] : [],
+      ),
+    ).toEqual([
+      { start: "2026-12-01", end: "2026-12-26" },
+      { start: "2026-12-01", end: "2026-12-26" },
+    ]);
     // Its picture is the page's last read, by the entity alone.
     const pictured = await pageAsks(
       context(blocks, {
@@ -1761,6 +1783,19 @@ describe("a block set against its plan", () => {
       filtersOn("last_month", "2026-12-27", "2026-12-26"),
     );
     expect(daysOf(closed)).toEqual(new Set(["2026-11-01 2026-11-30"]));
+  });
+
+  it("asks a table's actuals of the day so far where no day is complete, and its plan not at all", async () => {
+    const asks = await asked(
+      filtersOn("month_to_date", "2026-12-01", "2026-11-30"),
+    );
+    const table = asks.filter(({ part }) => part.startsWith("table"));
+    expect(table.length).toBeGreaterThan(1);
+    expect(daysOf(table)).toEqual(new Set(["2026-12-01 2026-12-01"]));
+    for (const ask of table)
+      expect(JSON.stringify(ask)).not.toContain("plan_net_sales");
+    expect(JSON.stringify(table)).not.toContain("plan_variance");
+    expect(JSON.stringify(table)).toContain("net_sales");
   });
 
   it("asks a day alone that is the last of its month only once it is loaded", async () => {

@@ -1646,12 +1646,14 @@ today beside a gap without it would show three numbers that do not add up.
   the block keeps today. A tile says "to 26 Dec" under its name, a block says it below
   itself, and the app's own trend names the days it draws.
 - **The actual's sources decide the day.** A plan is written ahead, so when it was last
-  loaded says nothing about the days it is for. A late plan holds nothing back.
+  loaded says nothing about the days it is for. A late plan holds nothing back, also
+  where the block shows the gap without its actual.
 - **No complete day yet.** On a period's first day, and in `today`, the plan and the gap
   are empty and the block says there is no complete day to compare. A tile of the metric
-  itself shows the day so far. A table, map, pivot or statement with a plan in it reads one
-  query for all its columns, so it is empty that day: an empty table for a day was better
-  than a gap of a day that has only begun. A trend with a `window` ends on the day before.
+  itself shows the day so far. A table keeps its rows and their actuals so far, leaves the
+  plan and the gap out of its queries and draws their cells empty: a table with no rows on
+  the first of every month reads as broken. A map, pivot or statement with a plan in it is
+  empty that day. A trend with a `window` ends on the day before.
 - **A period that is over does not change** once all its days are loaded. It asks the same
   queries as before.
 - **What keeps its own days.** A block with `period: false`, a waterfall and an explained

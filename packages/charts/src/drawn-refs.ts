@@ -1,6 +1,7 @@
 import {
   filtersFor,
   metricKey,
+  decidingDays,
   plannedMetrics,
   type PeriodFilters,
   withDaysOf,
@@ -116,6 +117,8 @@ const OWN_DAYS: ReadonlySet<string> = new Set([
  * page's day alone. A block that sets a metric against its plan holds complete
  * days only; of tiles, those that are part of it (`planned`). A custom block
  * runs its own queries, so before any day is complete it keeps the day so far.
+ * An entity page's header reads its facts as tiles.
+ * So does a table, whose plan and gap stand empty that day (`tableWaiting`).
  */
 export function filtersOfBlock<T extends PeriodFilters>(
   kind: string,
@@ -123,22 +126,29 @@ export function filtersOfBlock<T extends PeriodFilters>(
   filters: T,
 ): T {
   const metrics = metricsOfBlock(kind, inputs);
+  const against = plannedMetrics(allMetrics(kind, inputs));
   const planned =
     inputs.period === false ||
     (kind === "custom" && filters.soFar === true) ||
     OWN_DAYS.has(kind)
       ? []
-      : plannedMetrics(allMetrics(kind, inputs));
+      : against;
+  // A block with days of its own says so, or `filtersFor` would go by the names.
+  const own = against.length === 0 ? filters : { ...filters, planned };
   if (kind === "kpi_tiles") {
-    const own = withDaysOf(filters, (name) => metrics.includes(name));
-    return planned.length === 0 ? own : { ...own, planned };
+    const kept = new Set([...metrics, ...decidingDays(metrics, planned)]);
+    return withDaysOf(own, (name) => kept.has(name));
   }
-  if (planned.length > 0)
-    return filtersFor(filters, [...new Set([...metrics, ...planned])]);
+  if (planned.length > 0) {
+    const cut = filtersFor(own, [...new Set([...metrics, ...planned])]);
+    return kind === "table" && cut.soFar === true && cut.asked !== undefined
+      ? { ...cut, range: cut.asked, asked: undefined }
+      : cut;
+  }
   const scripted = kind === "custom" || inputs.draw !== undefined;
   return metrics.length === 0 && scripted
-    ? withDaysOf(filters, () => false)
-    : filtersFor(filters, metrics);
+    ? withDaysOf(own, () => false)
+    : filtersFor(own, metrics);
 }
 
 /**

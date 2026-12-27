@@ -11,6 +11,7 @@ import {
   guideRanges,
   metricKey,
   pageFilters,
+  plansWait,
   rangeFilter,
   tableSplitsOf,
   type DataDays,
@@ -1189,6 +1190,24 @@ export function tableWithout(
     }),
   };
 }
+
+/**
+ * The plan columns a table leaves empty while its period has no complete day
+ * (`plansWait`): they are in none of its queries (`tableWithout`), and its
+ * other columns show the day so far.
+ */
+export const tableWaiting = (
+  inputs: Readonly<Record<string, unknown>>,
+  filters: Pick<PageFilters, "asked" | "planned" | "soFar">,
+  dataset: string,
+): { dataset: string; name: string }[] =>
+  columnsOf(inputs).flatMap((column) => {
+    if (column.kind !== "metric") return [];
+    const own = column.dataset ?? dataset;
+    return plansWait(filters, `${own}.${figureMetric(column.name)}`)
+      ? [{ dataset: own, name: column.name }]
+      : [];
+  });
 
 /**
  * The dataset a table names: its own `dataset`, else the dataset the build
