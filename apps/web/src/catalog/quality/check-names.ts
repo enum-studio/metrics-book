@@ -10,15 +10,10 @@ import { words } from "../formula/formula";
 const NAMES: Readonly<Record<string, string>> = {
   // The metric's documentation sections.
   definition: "What it measures",
-  when_to_use: "When to use",
   formula: "Formula",
-  why_it_matters: "Why it matters",
-  not_for: "When not to use",
-  not_the_same_as: "Not the same as",
-  caveats: "Caveats",
-  decisions: "Decisions",
+  watch_out: "What to watch out for",
+  use_instead: "What to use instead",
   when_it_moves: "When it moves",
-  moves_with: "Moves with",
   read_it_by: "Read it by",
   also_called: "Also called",
   // Models, sources and datasets.
@@ -33,7 +28,7 @@ const NAMES: Readonly<Record<string, string>> = {
   loader_and_schedule: "Loader and schedule named",
   dimensions_described: "Dimensions described",
   audience: "Who it is for",
-  // What a report is for.
+  // What a metric or a report is for.
   question: "The question it answers",
   decision: "The decision it helps with",
   action: "What to do next",

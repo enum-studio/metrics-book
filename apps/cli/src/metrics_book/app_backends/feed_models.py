@@ -439,15 +439,14 @@ def _dataset_aml(
 ) -> str:
     name = f"{feed.mart}.{feed.key.name}"
     things = in_words(feed.feed)
-    use = f"To count {things} in {feed.app_label}."
-    if look_alike is not None:
-        use += f" It is not [[{look_alike}]]."
     text = [
         f"**Definition:** The {things} {feed.app_label} holds.",
-        f"**When to use:** {use}",
+        f"**Question:** How many {things} does {feed.app_label} hold?",
         f"**Formula:** Count the rows, one for each {in_words(feed.key.name)}. "
         "Rows the app has deleted are left out.",
     ]
+    if look_alike is not None:
+        text.append(f"**Use instead:**\n- [[{look_alike}]]: the count from elsewhere")
     described = "\n\n".join(re.sub(r"([\\$])", r"\\\1", each) for each in text)
     described = "\n".join(
         f"      {line}" if line else "" for line in described.split("\n")

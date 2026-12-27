@@ -22,7 +22,7 @@ const base: Metric = {
   dataset: "shop",
   defined_in: null,
   definition: "A sale.",
-  when_to_use: null,
+  question: null,
   formula: "Sales less refunds.",
   aql: "orders",
   summary: null,

@@ -1,22 +1,26 @@
-import { parseFormat } from "@metrics-book/charts";
-import { KindLink } from "../../shell/ui";
+import { formatValue, parseFormat } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Fragment, lazy, Suspense, useState } from "react";
+import { TriangleAlert } from "lucide-react";
+import { Fragment, lazy, Suspense, useState, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
-import {
-  Breadcrumbs,
-  catalogCrumb,
-  CopyValue,
-  DetailColumns,
-  Section,
-  TechnicalName,
-} from "../../shell/page";
+import { treeQuery, type Tree } from "../../api/catalog";
+import { FailedFigure } from "../../home/figures";
+import { useRecordVisit } from "../../home/record-visit";
+import { toDay } from "../../pages/ends-apart";
+import { ageOf, allFrozen } from "../../pages/freshness";
+import { NotVisible } from "../../pages/blocks/guide/value";
+import { QuestionsSection } from "../../questions/questions-section";
+import { brandQuery } from "../../shell/brand";
+import { utcDateTime } from "../../shell/dates";
 import { Explained } from "../../shell/explained";
-import { breakdownMeaning } from "../breakdown-meaning";
+import { Fact } from "../../shell/facts";
+import { Breadcrumbs, catalogCrumb, CopyValue } from "../../shell/page";
+import { PolicyTags, PolicyTagsNotes } from "../../shell/policy-tags";
 import { ErrorState, Loading } from "../../shell/states";
 import { readable, sentence } from "../../shell/text";
-import { treeQuery, type Tree } from "../../api/catalog";
+import { KindLink } from "../../shell/ui";
+import { breakdownMeaning } from "../breakdown-meaning";
 import {
   DataFreshnessDetails,
   dataThrough,
@@ -25,41 +29,53 @@ import {
   isPartial,
   Timestamp,
 } from "../data-freshness";
-import { Formula, arithmetic, words } from "../formula/formula";
+import { arithmetic, Formula, words } from "../formula/formula";
 import { Markdown } from "../markdown/markdown";
+import { QualityTab } from "../quality";
+import { periodLabel } from "../values/breakdown";
+import { Headline } from "../values/headline";
+import {
+  amountsOf,
+  gapText,
+  joinOf,
+  stillArriving,
+  sumOf,
+  type Amounts,
+  type Sum,
+} from "./adds-up";
+import {
+  builtFromPreview,
+  changesPreview,
+  Fold,
+  relatedPreview,
+} from "./folds";
+import { MetricHeader } from "./header";
 import {
   isTemplateLibraryId,
   metricParams,
   qualifiedMetricName,
 } from "./identity";
-import { QualityTab } from "../quality";
-import { QuestionsSection } from "../../questions/questions-section";
-import { MetricHeader } from "./header";
 import { LineageBoundary } from "./lineage-boundary";
+import { useOtherNumbers, useOwnNumber } from "./numbers";
 import { OwnerFact, useHasBusinessOwner, useUnlisted } from "./owner-fact";
-import { Completeness, MetricSection, MovesWith, ReadItBy } from "./sections";
 import { linked, metricQuery, operands, type Metric } from "./queries";
-import { utcDateTime } from "../../shell/dates";
-import { Fact, SideGroup } from "../../shell/facts";
-import { ageOf, allFrozen } from "../../pages/freshness";
-import { NotVisible } from "../../pages/blocks/guide/value";
-import { PolicyTags, PolicyTagsNotes } from "../../shell/policy-tags";
-import { BudgetOwner, ExplainedIn, TestsFact } from "./side-facts";
 import {
-  builtFromPreview,
-  changesPreview,
-  decisionsPreview,
-  Fold,
-  movesPreview,
-  relatedPreview,
-  SideFold,
-  whyPreview,
-} from "./folds";
+  checkFirst,
+  Completeness,
+  Points,
+  ReadItBy,
+  SECTION_TITLES,
+  sectionText,
+  UseInstead,
+  WhenItMoves,
+} from "./sections";
+import { MetricLink } from "./sheet-link";
+import { BudgetOwner, ExplainedIn, TestsFact } from "./side-facts";
 import { TreeFormula } from "./tree-formula";
-import { useRecordVisit } from "../../home/record-visit";
 
 import "./definition.css";
 
+const Trend = lazy(() => import("./trend"));
 const LineageEmbed = lazy(() => import("../lineage/embed"));
 
 /**
@@ -209,32 +225,31 @@ function RelatedFold({ metric }: { metric: Metric }) {
       )}
     >
       <div className="grid gap-5 sm:grid-cols-3">
-        {lists.map(([title, list]) => (
-          <div key={title} className="min-w-0">
-            <h3 className="mb-1 text-meta text-ink-muted">{title}</h3>
-            <ul className="space-y-1">
-              {list.anchors.map((anchor) => (
-                <li key={anchor.id}>
-                  <Link
-                    to="/catalog/metrics/$dataset/$metric"
-                    params={metricParams(anchor.id)}
-                    className="link"
-                  >
-                    {anchor.label ?? sentence(words(anchor.name))}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            {list.anchors.length === 0 && (
-              <p className="text-ink-muted">None</p>
-            )}
-            {list.truncated && (
-              <p className="mt-1 text-ink-muted">
-                Not all are listed. Use search to find the rest.
-              </p>
-            )}
-          </div>
-        ))}
+        {lists.map(([title, list]) =>
+          list.anchors.length === 0 ? null : (
+            <div key={title} className="min-w-0">
+              <h3 className="mb-1 text-meta text-ink-muted">{title}</h3>
+              <ul className="space-y-1">
+                {list.anchors.map((anchor) => (
+                  <li key={anchor.id}>
+                    <Link
+                      to="/catalog/metrics/$dataset/$metric"
+                      params={metricParams(anchor.id)}
+                      className="link"
+                    >
+                      {anchor.label ?? sentence(words(anchor.name))}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {list.truncated && (
+                <p className="mt-1 text-ink-muted">
+                  Not all are listed. Use search to find the rest.
+                </p>
+              )}
+            </div>
+          ),
+        )}
       </div>
     </Fold>
   );
@@ -266,7 +281,7 @@ function ChangesFold({ changes }: { changes: NonNullable<Metric["changes"]> }) {
   );
 }
 
-const SPLIT_BY_SHOWN = 6;
+const SPLIT_BY_SHOWN = 3;
 
 /**
  * Readable split names. The API names a breakdown `model.field`, and the
@@ -396,6 +411,7 @@ export default function MetricAbout() {
           datasetLabel={datasetLabel ?? dataset}
           active="quality"
         />
+        <Written metric={detail.data} dataset={dataset} />
         <QualityTab
           kind="metric"
           resourceKey={qualifiedMetricName(dataset, detail.data.name)}
@@ -419,6 +435,274 @@ export default function MetricAbout() {
   );
 }
 
+const tagOf = (metric: Metric, name: string) =>
+  metric.tags
+    .find((entry) => entry.startsWith(`${name}:`))
+    ?.slice(name.length + 1);
+
+/** On the Quality tab: which sections are written, for whoever keeps the metric. */
+function Written({ metric, dataset }: { metric: Metric; dataset: string }) {
+  const name = qualifiedMetricName(dataset, metric.name);
+  const hasBusinessOwner = useHasBusinessOwner(
+    name,
+    metric.demo_business_owner,
+  );
+  const unlisted = useUnlisted(name);
+  return (
+    <Completeness
+      metric={metric}
+      facts={{
+        // No owner is asked for where none can be assigned.
+        businessOwner: unlisted || hasBusinessOwner,
+        importance: tagOf(metric, "importance") !== undefined,
+        tier: tagOf(metric, "tier") !== undefined,
+        betterWhen: tagOf(metric, "direction") !== undefined,
+      }}
+    />
+  );
+}
+
+/** What late or unknown data the reader must know of before the number. */
+function LateNotice({ metric }: { metric: Metric }) {
+  const freshness = metric.data_freshness;
+  const target = metric.freshness_target_hours;
+  const through = dataThrough(freshness);
+  // The known-late wording wins over the unknown-load one.
+  const knownLate = isKnownLate(freshness, target);
+  const late =
+    target !== undefined &&
+    (knownLate || (freshness !== undefined && hasUnrecordedLoad(freshness)));
+  if (!late) return null;
+  return (
+    <p
+      role="status"
+      className="mt-6 rounded-card border border-warning bg-warning-soft px-4 py-2 text-ink"
+    >
+      {!through ? (
+        "Data may be late. No input has a recorded load time."
+      ) : knownLate ? (
+        <>
+          Data is late.{" "}
+          {freshness && isPartial(freshness) ? "Known data runs" : "It runs"}{" "}
+          through <Timestamp value={through} short /> UTC, past the{" "}
+          {String(target)}-hour freshness target.
+        </>
+      ) : (
+        <>
+          Data may be late. An input has no recorded load time; known data runs
+          through <Timestamp value={through} short /> UTC.
+        </>
+      )}
+    </p>
+  );
+}
+
+/** One line on how fresh the data is, for the closed fold. */
+function freshnessPreview(metric: Metric) {
+  const freshness = metric.data_freshness;
+  const through = dataThrough(freshness);
+  if (!freshness) return "Not recorded yet";
+  if (!through) return "Data freshness unavailable";
+  return (
+    <>
+      {isPartial(freshness) ? "Known data through" : "Data through"}{" "}
+      <Timestamp value={through} short /> UTC
+    </>
+  );
+}
+
+function FreshnessFacts({ metric }: { metric: Metric }) {
+  const freshness = metric.data_freshness;
+  const target = metric.freshness_target_hours;
+  const through = dataThrough(freshness);
+  const knownLate = isKnownLate(freshness, target);
+  const unrecorded = freshness ? hasUnrecordedLoad(freshness) : false;
+  const late = target !== undefined && (unrecorded || knownLate);
+  const partial = freshness ? isPartial(freshness) : false;
+  const dated =
+    freshness && ageOf(freshness.inputs) !== "load"
+      ? "loaded or checked"
+      : "loaded";
+  // The line names the target only on whole evidence, or when it is late.
+  const targetOnLine = target !== undefined && (!partial || late);
+  return (
+    <dl className="facts metric-facts">
+      <Fact name="Data freshness" source="measured">
+        {freshness ? (
+          <>
+            <p>
+              {freshnessPreview(metric)}
+              {through &&
+                targetOnLine &&
+                (knownLate
+                  ? ` \u00b7 ${dated} past the ${String(target)} h target`
+                  : unrecorded
+                    ? " \u00b7 an input's load time is unknown"
+                    : allFrozen(freshness.inputs)
+                      ? " \u00b7 every input is frozen"
+                      : ` \u00b7 ${dated} within the ${String(target)} h target`)}
+            </p>
+            <details className="mt-1">
+              <summary className="cursor-pointer text-meta text-ink-secondary">
+                Details
+              </summary>
+              <DataFreshnessDetails freshness={freshness} compact />
+            </details>
+          </>
+        ) : (
+          <span className="text-ink-muted">Not recorded yet</span>
+        )}
+      </Fact>
+      {/* Its own entry whenever the Data freshness line leaves the target out. */}
+      {target !== undefined && !(through && targetOnLine) && (
+        <Fact name="Freshness target" source="git">
+          {freshnessTarget(target)}
+        </Fact>
+      )}
+      {metric.trust && (
+        <Fact name="Tests" source="measured">
+          <TestsFact trust={metric.trust} />
+        </Fact>
+      )}
+      <Fact name="Catalog published" source="measured">
+        {metric.freshness
+          ? utcDateTime(metric.freshness.published_at)
+          : "Not published yet"}
+      </Fact>
+    </dl>
+  );
+}
+
+/** The metric's equation, with its amounts once they prove it. */
+function Equation({
+  sum,
+  amounts,
+  name,
+  own,
+}: {
+  sum: Sum;
+  amounts: Amounts | null;
+  name: string;
+  own: { value: string | null; format: string | null } | undefined;
+}) {
+  const brand = useQuery(brandQuery).data;
+  const drawn = brand === undefined ? null : amounts;
+  const result = (text: ReactNode, label: string) => (
+    <li className="metric-term">
+      <span aria-hidden="true">=</span>
+      <span className="sr-only"> is </span>
+      <span className="min-w-0">
+        {text !== null && <strong className="look-numbers">{text}</strong>}
+        <span className="block">{label}</span>
+      </span>
+    </li>
+  );
+  const share =
+    brand && own ? formatValue(own.value, own.format, brand) : undefined;
+  return (
+    <ul
+      aria-label="How it adds up"
+      className="metric-equation"
+      data-equation={drawn === null ? "names" : "amounts"}
+    >
+      {sum.terms.map((term, index) => {
+        const amount = drawn?.terms[index];
+        const join = joinOf(sum, index);
+        return (
+          <li
+            key={`${term.dataset}.${term.metric}`}
+            className="metric-term"
+            data-first={join === "" ? "" : undefined}
+          >
+            <span>{join}</span>
+            <span className="min-w-0">
+              {amount && brand && (
+                <strong className="look-numbers">
+                  {formatValue(amount.value, amount.format, brand)}
+                </strong>
+              )}
+              <MetricLink
+                dataset={term.dataset}
+                metric={term.metric}
+                className="link block"
+              >
+                {term.name}
+              </MetricLink>
+            </span>
+          </li>
+        );
+      })}
+      {drawn !== null && drawn.gap !== undefined && brand
+        ? result(
+            gapText(drawn.gap, drawn.terms[0]?.format ?? null, brand),
+            `${share ?? ""} of the plan`,
+          )
+        : result(drawn === null ? null : (share ?? null), name)}
+    </ul>
+  );
+}
+
+/** How the number is worked out and what it leaves out, on a quiet ground. */
+function HowItAddsUp({
+  metric,
+  sum,
+  amounts,
+  own,
+  name,
+  resolve,
+  markdown,
+}: {
+  metric: Metric;
+  sum: Sum | undefined;
+  amounts: Amounts | null;
+  own: { value: string | null; format: string | null } | undefined;
+  name: string;
+  resolve: ReturnType<typeof operands>;
+  markdown: (text: string) => ReactNode;
+}) {
+  const hidden = metric.definition_hidden === true;
+  const leftOut = sectionText(metric, "Left out");
+  const expression = metric.formula ? arithmetic(metric.formula) : null;
+  const title = sum === undefined ? "How it is counted" : "How it adds up";
+  return (
+    <section aria-label={title} className="metric-sum">
+      <h2 className="section-title mb-3">{title}</h2>
+      {hidden ? (
+        <div data-definition-hidden>
+          <NotVisible size="line" />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {sum !== undefined ? (
+            <Equation sum={sum} amounts={amounts} name={name} own={own} />
+          ) : (
+            metric.tree_edges !== undefined &&
+            metric.tree_edges.length > 0 && (
+              <TreeFormula metric={metric} edges={metric.tree_edges} />
+            )
+          )}
+          {/* An equation already says a formula that is arithmetic alone. */}
+          {metric.formula && !(sum !== undefined && expression !== null) && (
+            <div className="max-w-(--measure)">
+              {expression === null ? (
+                markdown(metric.formula)
+              ) : (
+                <Formula aql={expression} resolve={resolve} />
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {leftOut !== undefined && (
+        <p className="metric-left-out">
+          <span className="font-medium text-ink">Left out:</span>{" "}
+          {leftOut.replace(/\.$/u, "")}.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function MetricContent({
   metric,
   tree,
@@ -428,8 +712,9 @@ function MetricContent({
   tree: Tree;
   dataset: string;
 }) {
+  const brand = useQuery(brandQuery).data;
   const resolve = operands(tree, dataset, metric);
-  const label = (key: string) => resolve(key)?.label;
+  const label = (key: string) => resolve(key)?.short;
   const markdown = (text: string) => (
     <Markdown
       text={text}
@@ -437,60 +722,54 @@ function MetricContent({
       label={label}
     />
   );
-  const hasBusinessOwner = useHasBusinessOwner(
-    qualifiedMetricName(dataset, metric.name),
-    metric.demo_business_owner,
-  );
-  const unlisted = useUnlisted(qualifiedMetricName(dataset, metric.name));
-  const tag = (name: string) =>
-    metric.tags
-      .find((tag) => tag.startsWith(`${name}:`))
-      ?.slice(name.length + 1);
-  const query = `mb query --dataset ${dataset} --aql 'explore { measures { ${metric.name} } }'`;
-  const direction = tag("direction");
-  const tier = tag("tier");
-  const importance = tag("importance");
+  const nameOf = (other: {
+    dataset: string;
+    metric: string;
+    label: string | null;
+  }) =>
+    resolve(other.metric)?.short ??
+    other.label ??
+    sentence(words(other.metric));
+  const qualified = qualifiedMetricName(dataset, metric.name);
+  const unlisted = useUnlisted(qualified);
+  const direction = tagOf(metric, "direction");
+  const tier = tagOf(metric, "tier");
+  const importance = tagOf(metric, "importance");
+  const rollup = tagOf(metric, "rollup");
+  const owner = tagOf(metric, "owner");
   const format = formatName(metric.format);
-  const readBy = metric.documentation?.["Read it by"]?.trim();
-  const shortName = metric.documentation?.["Short name"]?.trim();
-  const alsoCalled = metric.documentation?.["Also called"]?.trim();
-  const rollup = tag("rollup");
-  const owner = tag("owner");
+  const name =
+    sectionText(metric, "Short name") ??
+    metric.label ??
+    sentence(words(metric.name));
+  const alsoCalled = sectionText(metric, "Also called");
+  const readBy = sectionText(metric, "Read it by");
+  const question = sectionText(metric, "Question");
+  const decision = sectionText(metric, "Decision");
+  const watchOut = sectionText(metric, "Watch out");
   const datasetLabel =
     tree.datasets.find((entry) => entry.name === dataset)?.label ?? dataset;
+
+  const own = useOwnNumber(metric, dataset);
+  const sum = sumOf(metric, (_, key) => resolve(key)?.short);
+  const parts = useOtherNumbers(sum?.terms ?? [], own.data, 1);
+  const instead = metric.use_instead ?? [];
+  const others = useOtherNumbers(instead, own.data, 2);
+  const amounts = sum ? amountsOf(sum, own.data, parts) : null;
+  const arriving = stillArriving(sum, own.data, parts);
+  const [actual, plan] = parts;
+  const [actualTerm] = sum?.terms ?? [];
+  const against =
+    sum?.share === true && actual && plan && actualTerm
+      ? { actual, plan, name: actualTerm.name }
+      : undefined;
+  const adds = (against ? actual?.format : metric.format) ?? null;
+
   const splitBy = splitNames(metric.split_by ?? [], metric.values?.breakdowns);
-  const splits = (from: number, to?: number) =>
-    splitBy.slice(from, to).map(({ text, name }, index) => (
-      <Fragment key={name}>
-        {index > 0 && ", "}
-        <Explained alone meaning={breakdownMeaning(metric, name, text)}>
-          {text}
-        </Explained>
-      </Fragment>
-    ));
-  const through = dataThrough(metric.data_freshness);
-  const unrecorded = metric.data_freshness
-    ? hasUnrecordedLoad(metric.data_freshness)
-    : false;
-  // The known-late wording wins over the unknown-load one.
-  const knownLate = isKnownLate(
-    metric.data_freshness,
-    metric.freshness_target_hours,
-  );
-  // Late as the API measures it: known late, or an input with neither a load nor
-  // a check on record.
-  const stale =
-    metric.freshness_target_hours !== undefined && (unrecorded || knownLate);
-  const partial = metric.data_freshness
-    ? isPartial(metric.data_freshness)
-    : false;
-  const dated =
-    metric.data_freshness && ageOf(metric.data_freshness.inputs) !== "load"
-      ? "loaded or checked"
-      : "loaded";
-  // The line names the target only on whole evidence, or when it is late.
-  const targetOnLine =
-    metric.freshness_target_hours !== undefined && (!partial || stale);
+  const splitNamesShown = splitBy.map(({ text }) => text);
+  const lists = relatedLists(metric);
+  const moves =
+    checkFirst(metric) !== undefined || (metric.moves_with ?? []).length > 0;
   return (
     <>
       <MetricHeader
@@ -499,247 +778,253 @@ function MetricContent({
         datasetLabel={datasetLabel}
         active="about"
       />
-      <DetailColumns
-        sideLabel="Details"
-        main={
-          <>
-            {stale && (
-              <p
-                role="status"
-                className="mb-4 rounded-card border border-warning bg-warning-soft px-4 py-2 text-ink"
-              >
-                {!through ? (
-                  "Data may be late. No input has a recorded load time."
-                ) : knownLate ? (
-                  <>
-                    Data is late. {partial ? "Known data runs" : "It runs"}{" "}
-                    through <Timestamp value={through} short /> UTC, past the{" "}
-                    {String(metric.freshness_target_hours)}-hour freshness
-                    target.
-                  </>
-                ) : (
-                  <>
-                    Data may be late. An input has no recorded load time; known
-                    data runs through <Timestamp value={through} short /> UTC.
-                  </>
-                )}
-              </p>
+      <LateNotice metric={metric} />
+      <div className="metric-hero" data-number={own.offered ? "" : undefined}>
+        <section aria-label="What it measures" className="metric-lead">
+          {metric.definition ? (
+            markdown(metric.definition)
+          ) : (
+            <p className="text-ink-muted">Nobody has described it yet.</p>
+          )}
+        </section>
+        {own.offered && (
+          <section aria-label="The number now" className="metric-now">
+            {own.data === undefined || brand === undefined ? (
+              own.error ? (
+                <FailedFigure
+                  failure={{
+                    error: own.error,
+                    asking: own.fetchStatus !== "idle",
+                    again: () => void own.refetch(),
+                  }}
+                  label={name}
+                  onAgain={() => undefined}
+                />
+              ) : (
+                <Loading what="the number" />
+              )
+            ) : (
+              <>
+                <Headline
+                  headline={own.data.headline}
+                  format={metric.format}
+                  brand={brand}
+                  // A plan gap is measured against the plan: its change on last
+                  // year would be a percent of a percent.
+                  compare={sum?.share === true ? "none" : own.data.compare}
+                />
+                <p className="mt-2 mb-4 text-meta text-ink-muted">
+                  {periodLabel(own.data.period)}{" "}
+                  {toDay(own.data.to, brand.locale)}
+                  {sum?.share === true
+                    ? ", against plan"
+                    : own.data.compare !== "none" && ", against last year"}
+                </p>
+                <Suspense fallback={<div className="h-56" />}>
+                  <Trend
+                    name={name}
+                    answer={own.data}
+                    against={against}
+                    arriving={
+                      arriving && {
+                        from: arriving.from,
+                        text: `${arriving.term.name} can still change`,
+                      }
+                    }
+                    fromZero={rollup === "sum" || against !== undefined}
+                    format={adds}
+                    brand={brand}
+                  />
+                </Suspense>
+              </>
             )}
-            <Section title="What it measures">
-              <div className="max-w-(--measure)">
-                {metric.definition ? (
-                  markdown(metric.definition)
-                ) : (
-                  <p className="text-ink-muted">Not written yet.</p>
-                )}
-              </div>
-            </Section>
-            <div className="grid min-w-0 gap-6 md:grid-cols-2">
-              <MetricSection
-                name="When to use"
-                metric={metric}
-                markdown={markdown}
-                heading="h2"
-              />
-              <MetricSection
-                name="Not the same as"
-                metric={metric}
-                markdown={markdown}
-                heading="h2"
-              />
-            </div>
-            <MetricSection
-              name="Caveats"
-              metric={metric}
-              markdown={markdown}
-              heading="h2"
-              tone="caveat"
-            />
-            <Section title="How it is computed">
-              <div className="space-y-3">
-                {metric.definition_hidden === true ? (
-                  <dl className="facts" data-definition-hidden>
-                    <Fact name="Formula" source="git">
-                      <NotVisible size="line" />
-                    </Fact>
-                    <Fact name="AQL" source="git">
-                      <NotVisible size="line" />
-                    </Fact>
-                  </dl>
-                ) : metric.tree_edges?.length ? (
-                  <>
-                    <TreeFormula metric={metric} edges={metric.tree_edges} />
-                    {metric.formula && arithmetic(metric.formula) === null && (
-                      <div className="max-w-(--measure)">
-                        {markdown(metric.formula)}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  metric.formula && (
-                    <div className="max-w-(--measure)">
-                      {markdown(metric.formula)}
-                    </div>
-                  )
-                )}
-                {metric.definition_hidden === true ? null : metric.aql ? (
-                  <>
-                    {/[^\w.\s]/u.test(metric.aql) && (
-                      <Formula aql={metric.aql} resolve={resolve} />
-                    )}
-                    <CopyValue label="AQL expression" value={metric.aql} />
-                  </>
-                ) : (
-                  <p className="text-ink-muted">
-                    No AQL expression is available.
-                  </p>
-                )}
-              </div>
-            </Section>
-            <div
-              className="folds"
-              aria-label="More about this metric"
-              role="group"
-            >
-              <h2 className="sr-only">More about this metric</h2>
-              <Fold title="Why it matters" preview={whyPreview(metric, label)}>
-                <div className="grid min-w-0 gap-6 md:grid-cols-2">
-                  <MetricSection
-                    name="Why it matters"
-                    metric={metric}
-                    markdown={markdown}
-                  />
-                  <MetricSection
-                    name="Not for"
-                    metric={metric}
-                    markdown={markdown}
-                  />
-                </div>
-              </Fold>
-              <Fold
-                title="Decisions it drives"
-                preview={decisionsPreview(metric, label)}
-              >
-                <div className="grid min-w-0 gap-6 md:grid-cols-2">
-                  <MetricSection
-                    name="Decisions"
-                    metric={metric}
-                    markdown={markdown}
-                  />
-                  <MetricSection
-                    name="When it moves"
-                    metric={metric}
-                    markdown={markdown}
-                  />
-                </div>
-              </Fold>
-              <Fold
-                title="Moves with"
-                count={metric.moves_with?.length}
-                preview={movesPreview(metric)}
-              >
-                <MovesWith metric={metric} markdown={markdown} untitled />
-              </Fold>
-              <BuiltFromFold
-                metric={metric}
-                dataset={dataset}
-                datasetLabel={datasetLabel}
-                graph={!unlisted}
-              />
-              <RelatedFold metric={metric} />
-              {metric.changes && <ChangesFold changes={metric.changes} />}
-            </div>
-            <QuestionsSection
-              kind="metric"
-              target={qualifiedMetricName(dataset, metric.name)}
-              label={metric.label ?? sentence(words(metric.name))}
-            />
-          </>
+          </section>
+        )}
+        {(question !== undefined || decision !== undefined) && (
+          <div className="metric-asks">
+            {(
+              [
+                ["Question", question],
+                ["Decision", decision],
+              ] as const
+            ).map(([section, text]) =>
+              text === undefined ? null : (
+                <section key={section} aria-label={SECTION_TITLES[section]}>
+                  <h2 className="text-meta font-medium text-ink-muted">
+                    {SECTION_TITLES[section]}
+                  </h2>
+                  {markdown(text)}
+                </section>
+              ),
+            )}
+          </div>
+        )}
+      </div>
+      <HowItAddsUp
+        metric={metric}
+        sum={sum}
+        amounts={amounts}
+        own={
+          own.data && {
+            value: own.data.headline.value,
+            format: metric.format,
+          }
         }
-        side={
-          <>
-            <Completeness
-              metric={metric}
-              facts={{
-                // No owner is asked for where none can be assigned.
-                businessOwner: unlisted || hasBusinessOwner,
-                importance: importance !== undefined,
-                tier: tier !== undefined,
-                betterWhen: direction !== undefined,
-              }}
-            />
-            <SideGroup title="Trust">
-              <Fact name="Catalog published" source="measured">
-                {metric.freshness
-                  ? utcDateTime(metric.freshness.published_at)
-                  : "Not published yet"}
+        name={name}
+        resolve={resolve}
+        markdown={markdown}
+      />
+      {(watchOut !== undefined || moves) && (
+        <div className="metric-pair">
+          {watchOut !== undefined && (
+            <section aria-label="Watch out" className="min-w-0">
+              <h2 className="section-title mb-3 flex items-center gap-2">
+                <TriangleAlert
+                  size={16}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                  className="shrink-0 text-warning"
+                />
+                Watch out
+              </h2>
+              <Points text={watchOut} markdown={markdown} />
+            </section>
+          )}
+          {moves && (
+            <section aria-label="When it moves" className="min-w-0">
+              <h2 className="section-title mb-3">
+                {SECTION_TITLES["When it moves"]}
+              </h2>
+              <WhenItMoves
+                metric={metric}
+                markdown={markdown}
+                nameOf={nameOf}
+              />
+            </section>
+          )}
+        </div>
+      )}
+      {instead.length > 0 && (
+        <section aria-label="Use instead" className="mt-10">
+          <h2 className="section-title mb-3">
+            {SECTION_TITLES["Use instead"]}
+          </h2>
+          <UseInstead
+            metric={metric}
+            markdown={markdown}
+            nameOf={nameOf}
+            numberOf={(index) => {
+              const answer = others[index];
+              return answer === undefined ||
+                answer.headline.value === null ||
+                brand === undefined
+                ? null
+                : formatValue(
+                    answer.headline.value,
+                    answer.format ?? null,
+                    brand,
+                  );
+            }}
+          />
+        </section>
+      )}
+      <div
+        className="folds mt-10"
+        aria-label="More about this metric"
+        role="group"
+      >
+        <h2 className="sr-only">More about this metric</h2>
+        {(splitBy.length > 0 || readBy !== undefined) && (
+          <Fold
+            title="Split it by"
+            preview={
+              splitNamesShown.length === 0
+                ? "The fields it can be read by"
+                : `${splitNamesShown.slice(0, SPLIT_BY_SHOWN).join(", ")}${splitNamesShown.length > SPLIT_BY_SHOWN ? ` and ${String(splitNamesShown.length - SPLIT_BY_SHOWN)} more` : ""}`
+            }
+          >
+            <dl className="facts metric-facts">
+              {splitBy.length > 0 && (
+                <Fact name="In the Values tab" source="git">
+                  {splitBy.map(({ text, name: key }, index) => (
+                    <Fragment key={key}>
+                      {index > 0 && ", "}
+                      <Explained
+                        alone
+                        meaning={breakdownMeaning(metric, key, text)}
+                      >
+                        {text}
+                      </Explained>
+                    </Fragment>
+                  ))}
+                </Fact>
+              )}
+              {readBy !== undefined && (
+                <Fact name="Can also be read by" source="git">
+                  <ReadItBy text={readBy} />
+                </Fact>
+              )}
+              {metric.time_grain && (
+                <Fact name="Time grain" source="git">
+                  {sentence(metric.time_grain)}
+                </Fact>
+              )}
+              {rollup && (
+                <Fact name="Adds up as" source="git">
+                  {sentence(rollup)}
+                </Fact>
+              )}
+            </dl>
+          </Fold>
+        )}
+        <Fold
+          title="Used on"
+          preview={
+            metric.used_on
+              ? usedOnHint(metric.used_on)
+              : metric.reports.length === 0
+                ? "Not on a report yet"
+                : `${String(metric.reports.length)} ${metric.reports.length === 1 ? "report" : "reports"}`
+          }
+        >
+          <UsedOn metric={metric} />
+        </Fold>
+        <BuiltFromFold
+          metric={metric}
+          dataset={dataset}
+          datasetLabel={datasetLabel}
+          graph={!unlisted}
+        />
+        {lists.some(([, list]) => list.anchors.length > 0) && (
+          <RelatedFold metric={metric} />
+        )}
+        <Fold title="Freshness and tests" preview={freshnessPreview(metric)}>
+          <FreshnessFacts metric={metric} />
+        </Fold>
+        <Fold
+          title="Name, owner and code"
+          preview={[
+            tier && sentence(tier),
+            owner && sentence(owner),
+            alsoCalled && `also called ${alsoCalled}`,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+        >
+          <div className="fact-marks space-y-4">
+            <dl className="facts metric-facts">
+              <Fact name="Full name" source="git">
+                {metric.label ?? sentence(words(metric.name))}
               </Fact>
-              {!metric.data_freshness && (
-                <Fact name="Data freshness" source="measured">
-                  <span className="text-ink-muted">Not recorded yet</span>
+              {alsoCalled !== undefined && (
+                <Fact name="Also called" source="git">
+                  {alsoCalled}
                 </Fact>
               )}
-              {metric.data_freshness && (
-                <Fact name="Data freshness" source="measured">
-                  <p>
-                    {through ? (
-                      <>
-                        {partial ? "Known data through" : "Data through"}{" "}
-                        <Timestamp value={through} short /> UTC
-                      </>
-                    ) : (
-                      "Data freshness unavailable"
-                    )}
-                    {through &&
-                      targetOnLine &&
-                      (knownLate
-                        ? ` \u00b7 ${dated} past the ${String(metric.freshness_target_hours)} h target`
-                        : unrecorded
-                          ? " \u00b7 an input's load time is unknown"
-                          : allFrozen(metric.data_freshness.inputs)
-                            ? " \u00b7 every input is frozen"
-                            : ` \u00b7 ${dated} within the ${String(metric.freshness_target_hours)} h target`)}
-                  </p>
-                  <details className="mt-1">
-                    <summary className="cursor-pointer text-meta text-ink-secondary">
-                      Details
-                    </summary>
-                    <DataFreshnessDetails
-                      freshness={metric.data_freshness}
-                      compact
-                    />
-                  </details>
-                </Fact>
-              )}
-              {metric.trust && (
-                <Fact name="Tests" source="measured">
-                  <TestsFact trust={metric.trust} />
-                </Fact>
-              )}
-              {/* Its own entry whenever the Data freshness line leaves the target out. */}
-              {metric.freshness_target_hours !== undefined &&
-                !(through && targetOnLine) && (
-                  <Fact name="Freshness target" source="git">
-                    {freshnessTarget(metric.freshness_target_hours)}
-                  </Fact>
-                )}
-              {(metric.policy_tags_fallback ||
-                (metric.policy_tags_unfit?.length ?? 0) > 0) && (
-                <Fact name="Masking" source="git">
-                  <span className="flex flex-col gap-1">
-                    <PolicyTagsNotes
-                      fallback={metric.policy_tags_fallback}
-                      unfit={metric.policy_tags_unfit}
-                    />
-                  </span>
-                </Fact>
-              )}
-            </SideGroup>
-            <SideGroup title="Owners">
               {!unlisted && (
                 <Fact name="Business owner" source="app">
                   <OwnerFact
-                    name={qualifiedMetricName(dataset, metric.name)}
+                    name={qualified}
                     sampleOwner={metric.demo_business_owner}
                   />
                 </Fact>
@@ -759,213 +1044,168 @@ function MetricContent({
                   <BudgetOwner value={metric.budget_owner} />
                 </Fact>
               )}
-            </SideGroup>
-            {(direction ||
-              format ||
-              rollup ||
-              readBy ||
-              metric.time_grain ||
-              metric.split_by?.length) && (
-              <SideGroup title="Reading it">
-                {direction && (
-                  <Fact name="Better when" source="git">
-                    {sentence(words(direction))}
-                  </Fact>
-                )}
-                {format && (
-                  <Fact name="Format" source="git">
-                    {format}
-                  </Fact>
-                )}
-                {rollup && (
-                  <Fact name="Adds up as" source="git">
-                    {sentence(rollup)}
-                  </Fact>
-                )}
-                {metric.time_grain && (
-                  <Fact name="Time grain" source="git">
-                    {sentence(metric.time_grain)}
-                  </Fact>
-                )}
-                {splitBy.length > 0 && (
-                  <Fact name="Split by" source="git">
-                    {splits(0, SPLIT_BY_SHOWN)}
-                    {splitBy.length > SPLIT_BY_SHOWN && (
-                      <details className="mt-1">
-                        <summary className="cursor-pointer text-meta text-ink-secondary">
-                          and {String(splitBy.length - SPLIT_BY_SHOWN)} more
-                        </summary>
-                        {splits(SPLIT_BY_SHOWN)}
-                      </details>
-                    )}
-                  </Fact>
-                )}
-                {readBy && (
-                  <Fact name="Can also be read by" source="git">
-                    <ReadItBy text={readBy} />
-                  </Fact>
-                )}
-              </SideGroup>
-            )}
-            {/* The list names reports only; the API counts pages in `used_on` but does not name them. */}
-            <SideFold
-              title="Used on"
-              hint={
-                metric.used_on
-                  ? usedOnHint(metric.used_on)
-                  : metric.reports.length === 0
-                    ? "Not on a report yet"
-                    : `${String(metric.reports.length)} ${metric.reports.length === 1 ? "report" : "reports"}`
-              }
-            >
-              {metric.used_on?.apps && (
-                <ul className="mb-1 space-y-1">
-                  {metric.used_on.apps.map((app) => (
-                    <li key={app.name}>
-                      <Link
-                        to="/apps/$app/$"
-                        params={{ app: app.name, _splat: "" }}
-                        className="link break-words"
-                      >
-                        {app.label}
-                      </Link>
-                      <span className="ml-2 text-meta text-ink-muted">App</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {metric.reports.length === 0 ? (
-                <p className="text-ink-muted">No reports use this metric.</p>
-              ) : (
-                <ul className="space-y-1">
-                  {metric.reports.map((report) => (
-                    <li key={report.id}>
-                      <KindLink
-                        kind="report"
-                        values={{ path: report.name }}
-                        className="link break-words"
-                        render={(content) => (
-                          <Link
-                            to="/reports/$"
-                            params={{ _splat: report.name }}
-                            className="link break-words"
-                          >
-                            {content}
-                          </Link>
-                        )}
-                      >
-                        {report.label ?? report.name}
-                      </KindLink>
-                      <span className="ml-2 text-meta text-ink-muted">
-                        Report
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </SideFold>
-            <SideFold title="Details" hint="Name in code, tags, guides">
-              <dl className="facts">
-                <Fact name="Name in code" source="git">
-                  <CopyValue
-                    label="Name in code"
-                    name="Copy name in code"
-                    value={metric.name}
-                    showLabel={false}
-                  />
+              {direction && (
+                <Fact name="Better when" source="git">
+                  {sentence(words(direction))}
                 </Fact>
-                <Fact name="AML source" source="git">
-                  <span className="flex flex-col gap-1">
-                    {metric.defined_in ? (
-                      <TechnicalName value={metric.defined_in} />
-                    ) : (
-                      "Not recorded"
-                    )}
-                    <span className="text-meta text-ink-secondary">
-                      Definitions change in git through a reviewed pull request.
-                    </span>
+              )}
+              {tier && (
+                <Fact name="Tier" source="git">
+                  {sentence(tier)}
+                </Fact>
+              )}
+              {importance && (
+                <Fact name="Importance" source="git">
+                  {sentence(importance)}
+                </Fact>
+              )}
+              {format && (
+                <Fact name="Format" source="git">
+                  {format}
+                </Fact>
+              )}
+              <Fact name="Dataset" source="git">
+                <Link
+                  to="/catalog/datasets/$name"
+                  params={{ name: dataset }}
+                  className="link"
+                >
+                  {datasetLabel}
+                </Link>
+              </Fact>
+              {metric.time_column && (
+                <Fact name="Time column" source="git">
+                  <code className="break-words">{metric.time_column}</code>
+                </Fact>
+              )}
+              <Fact name="Explained in" source="git">
+                <ExplainedIn explained={metric.explained_in} />
+              </Fact>
+              {metric.labels?.length ? (
+                <Fact name="Labels" source="git">
+                  <span className="def-tags">
+                    {metric.labels.map((entry) => (
+                      <code key={entry}>{entry}</code>
+                    ))}
                   </span>
                 </Fact>
-                {shortName && (
-                  <Fact name="Short name" source="git">
-                    {shortName}
-                  </Fact>
-                )}
-                {alsoCalled && (
-                  <Fact name="Also called" source="git">
-                    {alsoCalled}
-                  </Fact>
-                )}
-                <Fact name="Dataset" source="git">
-                  <Link
-                    to="/catalog/datasets/$name"
-                    params={{ name: dataset }}
-                    className="link"
-                  >
-                    {datasetLabel}
-                  </Link>
+              ) : null}
+              {metric.policy_tags?.length ? (
+                <Fact name="Policy tags" source="git">
+                  <PolicyTags
+                    tags={metric.policy_tags}
+                    unfit={metric.policy_tags_unfit}
+                    notes={false}
+                  />
                 </Fact>
-                {metric.time_column && (
-                  <Fact name="Time column" source="git">
-                    <code>{metric.time_column}</code>
-                  </Fact>
-                )}
-                {tier && (
-                  <Fact name="Tier" source="git">
-                    {sentence(tier)}
-                  </Fact>
-                )}
-                {importance && (
-                  <Fact name="Importance" source="git">
-                    {sentence(importance)}
-                  </Fact>
-                )}
-                {metric.tags.length > 0 && (
-                  <Fact name="Tags" source="git">
-                    <span className="def-tags">
-                      {metric.tags.map((entry) => (
-                        <code key={entry}>{entry}</code>
-                      ))}
-                    </span>
-                  </Fact>
-                )}
-                {metric.policy_tags?.length ? (
-                  <Fact name="Policy tags" source="git">
-                    <PolicyTags
-                      tags={metric.policy_tags}
+              ) : null}
+              {(metric.policy_tags_fallback ||
+                (metric.policy_tags_unfit?.length ?? 0) > 0) && (
+                <Fact name="Masking" source="git">
+                  <span className="flex flex-col gap-1">
+                    <PolicyTagsNotes
+                      fallback={metric.policy_tags_fallback}
                       unfit={metric.policy_tags_unfit}
-                      notes={false}
                     />
-                  </Fact>
-                ) : null}
-                <Fact name="Explained in" source="git">
-                  <ExplainedIn explained={metric.explained_in} />
+                  </span>
                 </Fact>
-                {metric.labels?.length ? (
-                  <Fact name="Labels" source="git">
-                    <span className="def-tags">
-                      {metric.labels.map((entry) => (
-                        <code key={entry}>{entry}</code>
-                      ))}
-                    </span>
-                  </Fact>
-                ) : null}
-              </dl>
-              <CopyValue
-                label="Query from the command line"
-                name="Copy query"
-                value={query}
-              />
-              <p className="fact-legend text-meta text-ink-muted">
-                <span className="fact-src" data-src="git" /> reviewed in a pull
-                request · <span className="fact-src" data-src="app" /> set by a
-                person, audited ·{" "}
-                <span className="fact-src" data-src="measured" /> measured
-              </p>
-            </SideFold>
-          </>
-        }
-      />
+              )}
+              {metric.tags.length > 0 && (
+                <Fact name="Tags" source="git">
+                  <span className="def-tags">
+                    {metric.tags.map((entry) => (
+                      <code key={entry}>{entry}</code>
+                    ))}
+                  </span>
+                </Fact>
+              )}
+            </dl>
+            <CopyValue
+              label="Name in code"
+              name="Copy name in code"
+              value={metric.name}
+            />
+            {metric.definition_hidden === true ? (
+              <div data-definition-hidden>
+                <NotVisible size="line" />
+              </div>
+            ) : metric.aql ? (
+              <>
+                {/[^\w.\s]/u.test(metric.aql) && (
+                  <Formula aql={metric.aql} resolve={resolve} />
+                )}
+                <CopyValue label="AQL expression" value={metric.aql} />
+              </>
+            ) : (
+              <p className="text-ink-muted">No AQL expression is available.</p>
+            )}
+            <p className="fact-legend text-meta text-ink-muted">
+              <span className="fact-src" data-src="git" /> reviewed in a pull
+              request · <span className="fact-src" data-src="app" /> set by a
+              person, audited ·{" "}
+              <span className="fact-src" data-src="measured" /> measured
+            </p>
+          </div>
+        </Fold>
+        {metric.changes && <ChangesFold changes={metric.changes} />}
+      </div>
+      <div className="mt-10">
+        <QuestionsSection
+          kind="metric"
+          target={qualified}
+          label={metric.label ?? sentence(words(metric.name))}
+        />
+      </div>
     </>
+  );
+}
+
+/** The apps and reports that show the metric; the API counts pages but does not name them. */
+function UsedOn({ metric }: { metric: Metric }) {
+  const apps = metric.used_on?.apps ?? [];
+  if (apps.length === 0 && metric.reports.length === 0)
+    return (
+      <p className="text-ink-muted">
+        {(metric.used_on?.pages ?? 0) > 0
+          ? "Shown on pages of the book, and on no app or report."
+          : "Nothing shows this metric yet."}
+      </p>
+    );
+  return (
+    <ul className="space-y-1">
+      {apps.map((app) => (
+        <li key={app.name}>
+          <Link
+            to="/apps/$app/$"
+            params={{ app: app.name, _splat: "" }}
+            className="link break-words"
+          >
+            {app.label}
+          </Link>
+          <span className="ml-2 text-meta text-ink-muted">App</span>
+        </li>
+      ))}
+      {metric.reports.map((report) => (
+        <li key={report.id}>
+          <KindLink
+            kind="report"
+            values={{ path: report.name }}
+            className="link break-words"
+            render={(content) => (
+              <Link
+                to="/reports/$"
+                params={{ _splat: report.name }}
+                className="link break-words"
+              >
+                {content}
+              </Link>
+            )}
+          >
+            {report.label ?? report.name}
+          </KindLink>
+          <span className="ml-2 text-meta text-ink-muted">Report</span>
+        </li>
+      ))}
+    </ul>
   );
 }

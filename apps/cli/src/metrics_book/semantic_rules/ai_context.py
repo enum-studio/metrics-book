@@ -25,8 +25,8 @@ RULE = (
 # the first sentence alone of a model's description.
 SUGGESTIONS = {
     "metric": "Remove it and write the note in the metric's description: "
-    "**Not the same as:** for which metric to use instead, **Not for:** for what it "
-    "cannot answer, **Caveats:** for how not to misread it",
+    "**Use instead:** for which metric to read instead, **Watch out:** for what it "
+    "cannot answer and how not to misread it",
     "measure": "Remove it and write the note in the description of the metric that "
     "uses the measure: agents never see a measure",
     "model": "Remove it and write the note in the description of the dataset or the "

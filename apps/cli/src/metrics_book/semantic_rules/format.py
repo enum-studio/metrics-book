@@ -2,7 +2,7 @@
 
 import argparse
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from metrics_book.semantic_rules.aml import TOKEN
@@ -56,6 +56,12 @@ def _description(text: str) -> str:
 
 
 def format_descriptions(text: str) -> str:
+    return edit_descriptions(text, _description)
+
+
+def edit_descriptions(text: str, edit: Callable[[str], str]) -> str:
+    """An AML file's text with edit applied to each metric's description. The rest
+    of the file, and the spelling of every escape, stays as it was."""
     tokens = [m for m in TOKEN.finditer(text) if m.lastgroup != "skip"]
     stack: list[str] = []
     pending = ""
@@ -92,7 +98,7 @@ def format_descriptions(text: str) -> str:
             if escaped:
                 body = body.replace(r"\n", "\n")
             crlf = "\r\n" in body
-            formatted = _description(body.replace("\r\n", "\n"))
+            formatted = edit(body.replace("\r\n", "\n"))
             if crlf:
                 formatted = formatted.replace("\n", "\r\n")
             if escaped:

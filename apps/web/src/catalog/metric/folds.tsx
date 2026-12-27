@@ -1,9 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { namedReferences } from "@metrics-book/charts";
-import { sentence } from "../../shell/text";
 import type { Metric } from "./queries";
-import { sectionText, sortedMoves, type SectionMetric } from "./sections";
 
 type Label = (key: string) => string | undefined;
 
@@ -30,20 +28,6 @@ export function firstSentence(text: string, label?: Label) {
   return line.length > 110 ? `${line.slice(0, 107).trimEnd()}...` : line;
 }
 
-/** Why it matters: the first sentence of it, else of Not for; undefined while both are unwritten. */
-export function whyPreview(metric: SectionMetric, label?: Label) {
-  const text =
-    sectionText(metric, "Why it matters") ?? sectionText(metric, "Not for");
-  return text === undefined ? undefined : firstSentence(text, label);
-}
-
-/** Decisions it drives: the first sentence of Decisions, else of When it moves. */
-export function decisionsPreview(metric: SectionMetric, label?: Label) {
-  const text =
-    sectionText(metric, "Decisions") ?? sectionText(metric, "When it moves");
-  return text === undefined ? undefined : firstSentence(text, label);
-}
-
 /** "Used in 3, mentioned in 12": the lists that have members, "20+" when a list is cut short; "None" when all are empty. */
 export function relatedPreview(
   counts: readonly (readonly [string, number, boolean?])[],
@@ -55,16 +39,6 @@ export function relatedPreview(
       return `${name} ${String(count)}${truncated === true ? "+" : ""}`;
     });
   return parts.length === 0 ? "None" : parts.join(", ");
-}
-
-/** "Orders, Average order value and 3 more": the first two names, then how many are left. */
-export function movesPreview(metric: SectionMetric) {
-  const names = sortedMoves(metric).map(
-    (move) => move.label ?? sentence(move.metric),
-  );
-  if (names.length === 0) return undefined;
-  if (names.length <= 2) return names.join(" and ");
-  return `${names.slice(0, 2).join(", ")} and ${String(names.length - 2)} more`;
 }
 
 /** "Sales dataset, fct_orders and 4 models": the dataset, the first model, the others counted. */
@@ -113,7 +87,7 @@ export function Fold({
   title: string;
   count?: number;
   /** Undefined while the fold's content is unwritten. */
-  preview: string | undefined;
+  preview: ReactNode;
   /** Called with whether the fold is open, each time the native details toggles. */
   onOpenChange?: (open: boolean) => void;
   children: ReactNode;

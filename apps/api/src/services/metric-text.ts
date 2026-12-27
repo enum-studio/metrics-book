@@ -442,24 +442,53 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
   return redact;
 }
 
+/** A line of a metric's text about one other metric, which it starts with. */
+const ABOUT_ANOTHER = /^\s*(?:[-*+] )?(\[\[[^\]\n]*\]\])/u;
+const LINES_ABOUT_OTHERS = new Set(["use instead", "when it moves"]);
+
 /**
- * A node's "Not the same as" on one line for one reader, or nothing. It is
- * made of other metrics' names, so it is never served without redact.
+ * A section whose lines are each about one other metric, for one reader: a line
+ * about a metric this reader may not see goes, since what is said of it would
+ * tell that it exists. Any other name in what stays is replaced as in all prose.
+ */
+function linesAboutOthers(
+  redact: Awaited<ReturnType<typeof metricText>>,
+  id: string,
+  text: string,
+): string {
+  const kept = text.split("\n").filter((line) => {
+    const link = ABOUT_ANOTHER.exec(line)?.[1];
+    return link === undefined || redact(link, id) === link;
+  });
+  return redact(kept.join("\n"), id) ?? "";
+}
+
+/**
+ * What tells a node from its look-alikes, on one line for one reader: a
+ * metric's "Use instead" or a term's "Not the same as". It is made of other
+ * metrics' names, so it is never served without redact.
  */
 export function distinctionOf(
-  attrs: { not_the_same_as: string | null },
+  attrs: { use_instead: string | null; not_the_same_as: string | null },
   id: string,
   redact: Awaited<ReturnType<typeof metricText>>,
-): { not_the_same_as?: string } {
-  const shown = (redact(attrs.not_the_same_as, id) ?? "")
-    .replace(/\s+/gu, " ")
-    .trim();
-  return shown === "" ? {} : { not_the_same_as: shown };
+): { use_instead?: string; not_the_same_as?: string } {
+  const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
+  const instead = oneLine(
+    linesAboutOthers(redact, id, attrs.use_instead ?? ""),
+  );
+  const other = oneLine(redact(attrs.not_the_same_as, id) ?? "");
+  return {
+    ...(instead !== "" && { use_instead: instead }),
+    ...(other !== "" && { not_the_same_as: other }),
+  };
 }
 
 /** A description's `**Label:**` sections, split as the build splits them. */
 const SECTION_LABEL = /^\*\*([^*\n]+):\*\*/mu;
 const isFormula = (label: string) => label.trim().toLowerCase() === "formula";
+const isAboutOthers = (label: string) =>
+  LINES_ABOUT_OTHERS.has(label.trim().toLowerCase());
 
 /**
  * A metric's formula and AQL for one reader, withheld together when either
@@ -469,8 +498,9 @@ const isFormula = (label: string) => label.trim().toLowerCase() === "formula";
  * reader of the parent and siblings could subtract the hidden value.
  *
  * The built documentation repeats the formula as its Formula section, so that
- * section decides with them and is left out whenever they are withheld. Every
- * other section is prose and keeps the per-name redaction.
+ * section decides with them and is left out whenever they are withheld. "Use
+ * instead" and "When it moves" lose the lines about a hidden metric, and so may
+ * go whole. Every other section is prose and keeps the per-name redaction.
  */
 export function definitionTexts(
   redact: Awaited<ReturnType<typeof metricText>>,
@@ -494,7 +524,13 @@ export function definitionTexts(
   const sections = Object.fromEntries(
     Object.entries(documentation)
       .filter(([label]) => !(hidden && isFormula(label)))
-      .map(([label, text]) => [label, redact(text, id) ?? ""]),
+      .map(([label, text]): [string, string] => [
+        label,
+        isAboutOthers(label)
+          ? linesAboutOthers(redact, id, text)
+          : (redact(text, id) ?? ""),
+      ])
+      .filter(([label, text]) => !(isAboutOthers(label) && text.trim() === "")),
   );
   return hidden
     ? {
@@ -524,12 +560,20 @@ export function describedMetricTexts(
     if (isFormula(parts[i] ?? "")) formulas.push(parts[i + 1] ?? "");
   // A token never spans a line, so the joined sections change only where one does.
   const shown = definitionTexts(redact, id, formulas.join("\n"), aql);
-  let kept = parts[0] ?? "";
-  for (let i = 1; i < parts.length; i += 2)
-    if (!(shown.definition_hidden && isFormula(parts[i] ?? "")))
-      kept += `**${parts[i] ?? ""}:**${parts[i + 1] ?? ""}`;
+  let kept = redact(parts[0] ?? "", id) ?? "";
+  for (let i = 1; i < parts.length; i += 2) {
+    const label = parts[i] ?? "";
+    const body = parts[i + 1] ?? "";
+    if (shown.definition_hidden && isFormula(label)) continue;
+    const text = isAboutOthers(label)
+      ? linesAboutOthers(redact, id, body)
+      : (redact(body, id) ?? "");
+    if (isAboutOthers(label) && text.trim() === "" && body.trim() !== "")
+      continue;
+    kept += `**${redact(label, id) ?? ""}:**${text}`;
+  }
   return {
-    description: description === null ? null : redact(kept, id),
+    description: description === null ? null : kept,
     aql: shown.aql,
   };
 }

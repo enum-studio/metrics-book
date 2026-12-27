@@ -25,7 +25,7 @@ export function datasetOutline(answer: DatasetAnswer) {
       filled({
         name: metric.name,
         summary: metric.summary,
-        not_the_same_as: metric.not_the_same_as,
+        use_instead: metric.use_instead,
         aliases: metric.aliases,
         ...origin(metric, answer),
       }),

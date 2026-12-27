@@ -39,6 +39,7 @@ from metrics_book.project.codeowners import (
 from metrics_book.project.policy_reads import decides_by_default
 from metrics_book.secrets.stored import PLACEHOLDER_OWNERS
 from metrics_book.templates.lock import sha256
+from metrics_book.upgrade import format_6
 from metrics_book.upgrade.changelog import (
     ChangelogEntry,
     entries_between,
@@ -513,10 +514,12 @@ def apply_upgrade(
     root: Path, plan: UpgradePlan, *, migrations: tuple[Migration, ...] = MIGRATIONS
 ) -> UpgradeOutcome:
     refuse_macro_conflicts(root)
-    conventions = load_conventions(root)
+    # The core reads conventions.yml in its own format, before any write and after
+    # the migrations that move it there.
+    with format_6.readable_conventions(root):
+        load_conventions(root)
     generated_conventions = root / ".metrics_book/conventions.md"
-    if conventions is not None:
-        ensure_inside(root, generated_conventions)
+    ensure_inside(root, generated_conventions)
     for relative in (
         "stack.yml",
         "AGENTS.md",
@@ -645,7 +648,7 @@ def apply_upgrade(
         contents = ignore.read_bytes() if ignore.exists() else b""
         separator = b"" if not contents or contents.endswith(b"\n") else b"\n"
         ignore.write_bytes(contents + separator + monitoring.encode() + b"\n")
-    if conventions is not None:
+    if (conventions := load_conventions(root)) is not None:
         write_file(generated_conventions, render(conventions))
     # A new .github/CODEOWNERS would hide one in the root or docs/ from GitHub.
     owner_files = codeowners_files(root)

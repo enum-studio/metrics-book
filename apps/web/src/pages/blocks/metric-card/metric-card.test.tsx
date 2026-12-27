@@ -72,7 +72,7 @@ const metric: CardMetric = {
   label: "Sales",
   summary: "What customers paid for items.",
   tags: ["owner:commercial"],
-  when_to_use: "Compare demand.",
+  question: "Compare demand.",
   formula: "[[sales]] / [[orders]]",
   documentation: {
     "Why it matters": "Pays for the shop.",
@@ -150,7 +150,7 @@ it("omits empty fields and leaves a rule in words as written", async () => {
         ...metric,
         documentation: {},
         tags: [],
-        when_to_use: null,
+        question: null,
         who_may_see: null,
         moves_with: [],
         formula: "Count [[orders]] where the order is paid.",

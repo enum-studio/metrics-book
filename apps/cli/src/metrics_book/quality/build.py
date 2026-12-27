@@ -117,9 +117,11 @@ def _documentation(
     file: str | None,
     evaluate: Any,
 ) -> list[Check]:
-    """One check per section that applies; `evaluate(section)` gives the share
-    earned, 0 to 1, and a detail."""
-    applying = [s for s in template.sections if applies(s, tags)]
+    """One check per section that applies and is asked for; `evaluate(section)`
+    gives the share earned, 0 to 1, and a detail."""
+    applying = [
+        s for s in template.sections if (s.asked or s.required) and applies(s, tags)
+    ]
     checks = []
     for section, points in zip(
         applying,

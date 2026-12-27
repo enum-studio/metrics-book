@@ -133,3 +133,103 @@ aside:focus-within .facts > [data-source] > dt::after {
   display: inline;
   @apply opacity-100;
 }
+.fact-marks .facts > [data-source] > dt::after {
+  display: inline;
+  @apply opacity-100;
+}
+
+/* The metric page: what it is and its number first, then what it is made of. */
+.metric-hero {
+  @apply mt-6 grid min-w-0 gap-6;
+}
+.metric-lead {
+  @apply max-w-(--measure) min-w-0 text-heading leading-snug text-pretty text-ink;
+}
+.metric-asks {
+  @apply max-w-(--measure) min-w-0 space-y-4 self-start;
+}
+.metric-now {
+  @apply min-w-0;
+}
+@media (width >= 1024px) {
+  .metric-hero[data-number] {
+    grid-template: auto 1fr / minmax(0, 5fr) minmax(0, 7fr);
+    @apply gap-x-14;
+  }
+  .metric-hero[data-number] > .metric-now {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+}
+.metric-sum {
+  @apply mt-8 min-w-0 rounded-card bg-sunken p-4 break-words sm:p-6;
+}
+.metric-left-out {
+  @apply mt-5 border-t border-border pt-4 text-ink-secondary;
+}
+/* One term a row on a phone, its sign before it; side by side where they fit. */
+.metric-equation {
+  @apply mt-0 mb-5 grid list-none gap-3 p-0;
+}
+.metric-term {
+  @apply grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)] items-baseline gap-x-2;
+}
+.metric-term > :first-child {
+  @apply text-heading text-ink-muted;
+}
+.metric-term strong {
+  @apply block text-heading font-semibold tracking-tight text-ink tabular-nums;
+}
+.metric-pair {
+  @apply mt-10 grid min-w-0 gap-10;
+}
+@media (width >= 768px) {
+  .metric-equation {
+    @apply flex flex-wrap items-baseline gap-x-6 gap-y-4;
+  }
+  .metric-term {
+    @apply flex gap-x-6;
+  }
+  .metric-term[data-first] > :first-child {
+    display: none;
+  }
+  .metric-pair {
+    @apply grid-cols-2 gap-12;
+  }
+  .metric-pair > :only-child {
+    @apply col-span-2;
+  }
+  .metric-rows > .metric-instead {
+    @apply grid-cols-[minmax(0,4fr)_minmax(0,6fr)_8rem] items-baseline;
+  }
+  .metric-instead > span {
+    grid-area: auto;
+    @apply text-right;
+  }
+  .metric-instead > div {
+    grid-column: auto;
+  }
+  .metric-facts {
+    @apply grid grid-cols-2 gap-x-8 gap-y-4 xl:grid-cols-3;
+  }
+}
+/* Rows apart by a line: what to watch, what moves it, what to read instead. */
+.metric-rows {
+  @apply m-0 list-none p-0;
+}
+.metric-rows > li {
+  @apply min-w-0 border-t border-border py-3 break-words first:border-t-0 first:pt-0 last:pb-0;
+}
+.metric-instead {
+  @apply grid gap-x-4 gap-y-0.5;
+}
+@media (width < 768px) {
+  .metric-instead {
+    @apply grid-cols-[minmax(0,1fr)_auto];
+  }
+  .metric-instead > div {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+  .metric-instead > span {
+    grid-area: 1 / 2;
+  }
+}

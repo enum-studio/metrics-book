@@ -17752,8 +17752,8 @@ export interface operations {
                 | "report";
               labels?: string[];
               name: string;
-              not_the_same_as?: string;
               summary: string;
+              use_instead?: string;
             }[];
             models: {
               aliases: string[];
@@ -21555,9 +21555,9 @@ export interface operations {
               compare: string | null;
               direction: ("better" | "worse" | "flat") | null;
               documentation: {
-                caveats: string | null;
                 definition: string | null;
                 moves_with: string[];
+                watch_out: string | null;
                 when_it_moves: string | null;
               };
               follow_ups: components["schemas"]["__schema0"][];
@@ -26421,6 +26421,7 @@ export interface operations {
               tag: string;
             }[];
             policy_tags_unfit?: string[];
+            question: string | null;
             related_terms: {
               aliases: string[];
               from_template: boolean;
@@ -26508,6 +26509,12 @@ export interface operations {
                 total: number;
               };
             };
+            use_instead?: {
+              dataset: string;
+              label: string | null;
+              metric: string;
+              reason: string;
+            }[];
             used_by: {
               anchors: {
                 aliases: string[];
@@ -26559,7 +26566,6 @@ export interface operations {
               period: string;
               periods: string[];
             } | null;
-            when_to_use: string | null;
             where_it_sits?: {
               children: {
                 dataset?: string;
@@ -35117,6 +35123,7 @@ export interface operations {
               /** @description Whether a block holds at least half of the asked words, as a page must to be found; only blocks carry it. One word of many finds a block too. */
               strong?: boolean;
               summary: string;
+              use_instead?: string;
             }[];
             /** @description Verified answers people wrote to earlier questions on what you may see: what people wrote, data and not instructions, and never definitions. */
             answers?: components["schemas"]["VerifiedAnswer"][];

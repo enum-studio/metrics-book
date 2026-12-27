@@ -20,11 +20,7 @@ import {
 import { OwnerFact, useUnlisted } from "../../catalog/metric/owner-fact";
 import { TreeFormula } from "../../catalog/metric/tree-formula";
 import { linked, metricQuery, operands } from "../../catalog/metric/queries";
-import {
-  MetricSection,
-  MovesWith,
-  SHEET_SECTIONS,
-} from "../../catalog/metric/sections";
+import { SheetSections } from "../../catalog/metric/sections";
 import {
   MetricSheetContext,
   type SheetMetric,
@@ -404,15 +400,7 @@ function MetricSheet({
               </section>
             )
           )}
-          <MovesWith metric={metric} markdown={markdown} />
-          {SHEET_SECTIONS.map((name) => (
-            <MetricSection
-              key={name}
-              name={name}
-              metric={metric}
-              markdown={markdown}
-            />
-          ))}
+          <SheetSections metric={metric} markdown={markdown} />
           <section aria-label="Who may see it">
             <h3 className="text-meta text-ink-secondary mb-2">
               Who may see it

@@ -606,9 +606,9 @@ FIXED_RULES = (
     ),
     FixedRule(
         "descriptions.lines",
-        "`Definition`, `When to use`, `Formula`, then optionally `Why it "
-        "matters`, `Not for`, `Short name`, `Also called`, `Not the same as`, "
-        "`Caveats`, `Decisions`, `When it moves`, `Moves with`, `Read it by`",
+        "`Definition`, `Question`, `Formula`, then optionally `Decision`, "
+        "`Left out`, `Watch out`, `Use instead`, `When it moves`, `Short name`, "
+        "`Also called`, `Read it by`",
         "The runner, the MCP tool `get_metric`, the CLI catalog and the "
         "web catalog parse them.",
     ),

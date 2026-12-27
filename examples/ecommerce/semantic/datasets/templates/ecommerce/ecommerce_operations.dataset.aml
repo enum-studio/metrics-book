@@ -31,26 +31,23 @@ Dataset ecommerce_operations {
     type: 'number'
     format: '#,##0.0'
     description: '''
-      **Definition:** The middle number of hours from placing an order to the carrier taking its first parcel.
-
-      **When to use:** To see warehouse speed.
-      - For the whole wait, use [[median_time_to_deliver_in_days]].
-      - For arrival against the promise, use [[on_time_delivery_rate]].
-
-      **Formula:** Median of seconds from order placement to the first parcel's shipping time, divided by 3,600.
-      - One shipped order per row, on the day placed.
-      - Cancelled and test orders and orders not yet shipped left out.
-      - Clock hours include nights and weekends.
-      - A few very slow orders have little effect on a median.
-
-      **Why it matters:** Dispatch delays are an early operational warning before customers experience late delivery.
+      **Definition:** The typical number of hours from an order being placed to its first parcel leaving.
+      **Question:** How fast do we get orders out the door?
+      **Formula:** The middle value of the hours until the carrier takes the first parcel.
+      - Nights and weekends count.
+      - Counted on the day the order was placed.
+      **Decision:** Where the operations team should speed up dispatch, by sales channel or country.
+      **Left out:** orders not yet shipped, cancelled orders, test orders
+      **Watch out:**
+      - Waiting orders are not in it. It can look good while slow orders still sit.
+      - Complaint filters do not change it.
+      **Use instead:**
+      - [[median_time_to_deliver_in_days]]: the whole wait until arrival
+      - [[on_time_delivery_rate]]: arrival against the promised day
+      **When it moves:** Check which orders have shipped, then channel and country.
+      - [[median_time_to_deliver_in_days]]: same way, later dispatch lengthens the whole wait
       **Short name:** Hours to ship
       **Also called:** time to ship, fulfillment time, handling time, dispatch time
-      **Not the same as:** [[median_time_to_deliver_in_days]] includes the wait until the last parcel arrives, while this stops at first shipment.
-      **Caveats:** Unshipped orders are absent, so the median can look better while slow orders wait. Complaint filters do not narrow this population.
-      **Decisions:** Operations uses sales channel and shipping country to review dispatch delays.
-      **When it moves:** Operations checks order created date and the shipped population first, then compares sales channel and shipping country.
-      **Moves with:** [[median_time_to_deliver_in_days]]: same way, later dispatch can lengthen the total wait if the rest of delivery holds.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
     '''
     definition: @aql fct_orders_base__orders.median_time_to_ship_in_hours ;;
@@ -70,27 +67,23 @@ Dataset ecommerce_operations {
     type: 'number'
     format: '#,##0.0'
     description: '''
-      **Definition:** The middle number of days from placing an order to its last parcel arriving.
-
-      **When to use:** To see customers' total wait.
-      - For warehouse speed, use [[median_time_to_ship_in_hours]].
-      - For arrival against the promise, use [[on_time_delivery_rate]].
-      - **Recent days** read low while slower orders are still travelling.
-
-      **Formula:** Median of seconds from order placement to the last parcel's delivery, divided by 86,400.
-      - One fully delivered order per row, on the day placed.
-      - Cancelled and test orders, failed deliveries and orders still travelling left out.
-      - Clock days include nights and weekends.
-      - A few slow orders have little effect on a median.
-
-      **Why it matters:** Delivery speed affects the customer experience across warehouse and carrier handoffs.
+      **Definition:** The typical number of days from an order being placed to its last parcel arriving.
+      **Question:** How long do customers wait for their order?
+      **Formula:** The middle value of the days until the last parcel is delivered.
+      - Nights and weekends count.
+      - Counted on the day the order was placed.
+      **Decision:** Which countries the operations team should check for longer delivery waits.
+      **Left out:** orders still travelling, failed deliveries, cancelled orders, test orders
+      **Watch out:**
+      - Recent days read low. Slower orders are still on their way.
+      - Complaint filters do not change it.
+      **Use instead:**
+      - [[median_time_to_ship_in_hours]]: the warehouse part of the wait
+      - [[on_time_delivery_rate]]: arrival against the promised day
+      **When it moves:** Check how many orders have arrived, then time to ship.
+      - [[on_time_delivery_rate]]: either way, a longer wait can still meet a longer promise
       **Short name:** Days to deliver
       **Also called:** time to deliver, delivery time, order to delivery time, lead time
-      **Not the same as:** [[on_time_delivery_rate]] compares arrival with the promise, while this measures elapsed days.
-      **Caveats:** Orders still travelling or with failed parcels are excluded. Compare order dates with enough time for slower deliveries to finish.
-      **Decisions:** Operations uses shipping country to review where total delivery waits changed.
-      **When it moves:** Operations checks fully delivered order coverage first, then compares [[median_time_to_ship_in_hours]] to separate dispatch from the remaining wait.
-      **Moves with:** [[on_time_delivery_rate]]: either way, longer delivery can still meet a longer promise.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
     '''
     definition: @aql fct_orders_base__orders.median_time_to_deliver_in_days ;;
@@ -110,27 +103,22 @@ Dataset ecommerce_operations {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** The share of delivered orders whose every parcel arrived by its promised day.
-
-      **When to use:** To see if the shop keeps its delivery promise.
-      - For warehouse speed, use [[median_time_to_ship_in_hours]].
-      - For service cases, use [[complaint_rate]].
-      - For parcels that never arrive, use [[failed_delivery_rate]].
-
-      **Formula:** Count orders with every parcel delivered by its promised date divided by fully delivered orders.
-      - A missing on-time count is 0.
-      - One order per row, on the day placed.
-      - Incomplete and failed deliveries and test orders left out.
-      - Cancellation is not separately filtered.
-
-      **Why it matters:** Meeting the promised date protects trust more directly than speed alone.
-      **Not for:** Judging orders still in transit or lost parcels. Its denominator includes only fully delivered orders; read [[failed_delivery_rate]] alongside it.
+      **Definition:** The share of delivered orders where every parcel arrived by its promised day.
+      **Question:** Do we keep our delivery promise?
+      **Formula:** Orders delivered on time divided by all fully delivered orders.
+      - Counted on the day the order was placed.
+      **Decision:** Which countries the operations team should follow up on for missed promises.
+      **Left out:** orders still travelling, failed deliveries, test orders
+      **Watch out:**
+      - A good rate can hide lost parcels. Read failed deliveries beside it.
+      - Complaint filters do not change it.
+      **Use instead:**
+      - [[failed_delivery_rate]]: parcels that could not be delivered
+      - [[median_time_to_ship_in_hours]]: warehouse speed
+      - [[complaint_rate]]: service cases per order
+      **When it moves:** Check how many orders have arrived, then country and dispatch time.
+      - [[complaint_rate]]: either way, late parcels are only one cause of complaints
       **Also called:** OTD, on-time delivery, delivery reliability
-      **Not the same as:** [[failed_delivery_rate]] includes shipped orders with a failed parcel, while this includes only fully delivered orders.
-      **Caveats:** A good rate does not account for orders still travelling or failed deliveries. Complaint-category filters do not cut the order population.
-      **Decisions:** Operations uses shipping country to review where delivery promises are being missed.
-      **When it moves:** Operations checks delivered-order coverage first, then shipping country and dispatch time for the affected order dates.
-      **Moves with:** [[complaint_rate]]: either way, late delivery can prompt cases but complaint counts also include other causes.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
     '''
     definition: @aql safe_divide(coalesce(fct_orders_base__orders.number_of_orders_delivered_on_time, 0), fct_orders_base__orders.number_of_delivered_orders) ;;
@@ -151,23 +139,20 @@ Dataset ecommerce_operations {
     format: '0.0%'
     description: '''
       **Definition:** The share of delivered orders with a parcel that arrived after its promised day.
-
-      **When to use:** To find where the delivery promise is broken most, such as the cities with the most late orders for their size.
-      - To report how often the shop keeps its promise, use [[on_time_delivery_rate]].
-      - For parcels that never arrive, use [[failed_delivery_rate]].
-
-      **Formula:** Fully delivered orders less those with every parcel on time, divided by fully delivered orders.
-      - One order per row, on the day placed.
-      - Incomplete and failed deliveries and test orders left out.
-      - Cancellation is not separately filtered.
-
-      **Why it matters:** A late order breaks a promise the customer planned around.
+      **Question:** Where do we break our delivery promise most?
+      **Formula:** Fully delivered orders that were not on time, divided by all fully delivered orders.
+      - Counted on the day the order was placed.
+      **Decision:** Which cities the operations team should raise with the carrier, or promise a later day.
+      **Left out:** orders still travelling, failed deliveries, test orders
+      **Watch out:**
+      - Recent days read low. Slower parcels have not arrived yet.
+      - Small cities jump. One late parcel moves a city with few orders a lot.
+      **Use instead:**
+      - [[on_time_delivery_rate]]: orders that kept the promise
+      - [[failed_delivery_rate]]: parcels that could not be delivered
+      **When it moves:** Check how many orders have arrived, then city and dispatch time.
+      - [[median_time_to_deliver_in_days]]: same way, slower delivery misses more promised days
       **Also called:** late rate, late orders, delayed deliveries
-      **Not the same as:** [[on_time_delivery_rate]] is the rest of the same delivered orders, so the two add up to 100%.
-      **Caveats:** Orders still travelling are left out, so recent days read low until slower parcels arrive. A city with few orders moves a lot on one late parcel.
-      **Decisions:** Operations uses shipping city to choose which deliveries to raise with the carrier, or where to promise a later day.
-      **When it moves:** Operations checks delivered-order coverage first, then shipping city and dispatch time for the affected order dates.
-      **Moves with:** [[median_time_to_deliver_in_days]]: same way, slower delivery misses more promised days unless the promise is longer too.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_orders_base__shipping_cities.shipping_city, fct_orders_base__orders.shipping_country_code
     '''
     definition: @aql safe_divide(fct_orders_base__orders.number_of_delivered_orders - coalesce(fct_orders_base__orders.number_of_orders_delivered_on_time, 0), fct_orders_base__orders.number_of_delivered_orders) ;;
@@ -188,24 +173,19 @@ Dataset ecommerce_operations {
     format: '0.0%'
     description: '''
       **Definition:** The share of shipped orders with a parcel the carrier could not deliver.
-
-      **When to use:** To see delivery failures by Shipping country code.
-      - For parcels arriving against the promise, use [[on_time_delivery_rate]].
-      - For service cases whatever the cause, use [[complaint_rate]].
-
-      **Formula:** Count orders with any failed parcel divided by orders with a first shipping time.
-      - A missing failure count is 0.
-      - One order per row, on the day placed.
-      - Unshipped and test orders left out.
-      - Cancellation is not separately filtered.
-
-      **Why it matters:** Failed deliveries create avoidable cost and put the completed sale at risk.
+      **Question:** How often does an order not reach the customer?
+      **Formula:** Orders with a failed parcel divided by orders that have shipped.
+      - Counted on the day the order was placed.
+      **Decision:** Which countries the operations team should investigate for delivery problems.
+      **Left out:** orders not yet shipped, test orders
+      **Watch out:**
+      - One failed parcel fails the whole order, even if the others arrive.
+      **Use instead:**
+      - [[on_time_delivery_rate]]: delivered orders against the promised day
+      - [[complaint_rate]]: service cases, whatever the cause
+      **When it moves:** Check failed and shipped order counts, then country.
+      - [[complaint_rate]]: either way, customers complain about other things too
       **Also called:** delivery failure rate, failed delivery attempts, undelivered rate
-      **Not the same as:** [[on_time_delivery_rate]] measures the promise on completed deliveries, while this measures failures among shipped orders.
-      **Caveats:** One failed parcel makes an order a failure even if other parcels arrive. Unshipped orders are outside the base.
-      **Decisions:** Operations reviews shipping country failures to decide which delivery problems to investigate.
-      **When it moves:** Operations checks failed and shipped order counts first, then shipping country on the same order dates.
-      **Moves with:** [[complaint_rate]]: either way, delivery failures can produce cases but customers can complain about other issues.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
     '''
     definition: @aql safe_divide(coalesce(fct_orders_base__orders.number_of_failed_deliveries, 0), fct_orders_base__orders.number_of_shipments) ;;
@@ -225,27 +205,24 @@ Dataset ecommerce_operations {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** Customer service cases about the period's orders per order.
-
-      **When to use:** To see complaints by Complaint category or Contact channel.
-      - For late parcels, use [[on_time_delivery_rate]].
-      - For items sent back, use [[return_rate_items]].
-      - For how long cases take to settle, use [[median_time_to_resolve_complaint_in_hours]].
-      - **Recent orders** read low while cases are still to come.
-
-      **Formula:** Case count, or 0 if none, divided by [[number_of_orders]] in the selected order population.
-      - One complaint per row, on the order's day.
-      - Two cases count twice.
-      - Cancelled orders excluded from the denominator, but their cases count.
-      - Test orders absent from the orders mart.
-
-      **Why it matters:** Complaint demand helps size service capacity and identify problems in the buying experience.
+      **Definition:** Customer service cases per order.
+      **Question:** How often does an order lead to a complaint?
+      **Formula:** Cases about the period's orders divided by [[number_of_orders]].
+      - A case counts on the day of its order.
+      - Cases on cancelled orders count, but those orders do not.
+      **Decision:** Which complaint categories and contact channels the customer team should work on.
+      **Left out:** test orders
+      **Watch out:**
+      - It is not the share of orders with a complaint. One order can have several cases.
+      - Recent orders read low. Their cases are still to come.
+      - Category and contact filters narrow the cases only. The orders stay the same.
+      **Use instead:**
+      - [[on_time_delivery_rate]]: whether parcels arrive as promised
+      - [[return_rate_items]]: items sent back
+      - [[median_time_to_resolve_complaint_in_hours]]: how long cases take to settle
+      **When it moves:** Check complaint category first, then contact channel and delivery problems.
+      - [[median_time_to_resolve_complaint_in_hours]]: either way, the number of cases does not set how long they take
       **Also called:** complaints per order, case rate, contact rate
-      **Not the same as:** [[return_rate_items]] counts returned units, while this counts service cases per order.
-      **Caveats:** Several cases can belong to one order, so this is not a share of orders with a complaint. Category and contact filters narrow cases, not the order denominator. Recent orders have had less time to generate cases.
-      **Decisions:** Customer uses complaint category and contact channel to decide which sources of service demand to investigate.
-      **When it moves:** Customer checks order dates and complaint category first, then compares contact channel and delivery outcomes for possible causes.
-      **Moves with:** [[median_time_to_resolve_complaint_in_hours]]: either way, more cases can change the mix of resolved cases without changing typical resolution time.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code, complaint_category, contact_channel
     '''
     definition: @aql
@@ -270,25 +247,22 @@ Dataset ecommerce_operations {
     type: 'number'
     format: '#,##0.0'
     description: '''
-      **Definition:** The middle number of hours from a customer opening a case to the shop's first reply.
-
-      **When to use:** To see reply speed by Contact channel or Complaint category.
-      - For time to settle a case, use [[median_time_to_resolve_complaint_in_hours]].
-
-      **Formula:** Median of seconds from case opening to first reply, divided by 3,600.
-      - One answered complaint per row, on the order's day.
-      - Unanswered cases left out.
-      - Clock hours include nights and weekends.
-      - A few very slow cases have little effect on a median.
-
-      **Why it matters:** A slow first response prolongs uncertainty even when the final resolution is quick.
+      **Definition:** The typical number of hours a customer waits for the first reply to a case.
+      **Question:** How fast do we reply to customers?
+      **Formula:** The middle value of the hours from a case being opened to the first reply.
+      - Nights and weekends count.
+      - A case counts on the day of its order.
+      **Decision:** Where the customer team should reply faster, by contact channel or complaint category.
+      **Left out:** unanswered cases, test orders
+      **Watch out:**
+      - Unanswered cases are missing. The figure can look good while customers still wait.
+      - A quick reply is not a quick fix.
+      **Use instead:**
+      - [[median_time_to_resolve_complaint_in_hours]]: the wait until the case is settled
+      **When it moves:** Check how many cases have been answered, then channel and category.
+      - [[median_time_to_resolve_complaint_in_hours]]: either way, a faster reply need not settle cases sooner
       **Short name:** Hours to first reply
       **Also called:** first response time, FRT, time to first reply
-      **Not the same as:** [[median_time_to_resolve_complaint_in_hours]] measures the wait until settlement, while this stops at the first reply.
-      **Caveats:** Unanswered cases do not enter the median. A quick first response does not establish that a case was resolved quickly.
-      **Decisions:** Customer uses contact channel and complaint category to review where initial replies take longer.
-      **When it moves:** Customer checks answered-case coverage first, then compares contact channel and complaint category for the selected order dates.
-      **Moves with:** [[median_time_to_resolve_complaint_in_hours]]: either way, a faster first reply need not shorten the wait for settlement.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code, contact_channel, complaint_category
     '''
     definition: @aql fct_service_base__complaints.median_time_to_first_response_in_hours ;;
@@ -308,25 +282,20 @@ Dataset ecommerce_operations {
     type: 'number'
     format: '#,##0.0'
     description: '''
-      **Definition:** The middle number of hours from a customer opening a case to the shop settling it.
-
-      **When to use:** To see how long cases stay open by Complaint category or Contact channel.
-      - For reply speed, use [[median_time_to_first_response_in_hours]].
-      - **Watch out** Open cases are missing, so recent periods count only quick cases and read low.
-
-      **Formula:** Median of seconds from case opening to resolution, divided by 3,600.
-      - One resolved complaint per row, on the order's day.
-      - Open cases left out.
-      - Clock hours include nights and weekends.
-      - A few very slow cases have little effect on a median.
-
-      **Why it matters:** Unresolved cases consume service capacity and leave customers waiting for a remedy.
+      **Definition:** The typical number of hours from a customer opening a case to the shop settling it.
+      **Question:** How long do customers wait for their problem to be solved?
+      **Formula:** The middle value of the hours from a case being opened to being resolved.
+      - Nights and weekends count.
+      - A case counts on the day of its order.
+      **Decision:** Which kinds of case the customer team should settle faster.
+      **Left out:** open cases, test orders
+      **Watch out:**
+      - Recent periods read short. Only their quickest cases have been settled.
+      **Use instead:**
+      - [[median_time_to_first_response_in_hours]]: how fast the first reply comes
+      **When it moves:** Check how many cases are settled, then category and channel on older orders.
       **Short name:** Hours to resolve
       **Also called:** resolution time, time to resolve, case resolution time
-      **Not the same as:** [[median_time_to_first_response_in_hours]] measures initial acknowledgement, while this measures settlement.
-      **Caveats:** Open cases are excluded. Recent order periods can look fast because only their quickest cases have closed.
-      **Decisions:** Customer uses complaint category and contact channel to review which kinds of case take longer to settle.
-      **When it moves:** Customer checks resolved-case coverage first, then compares complaint category and contact channel on older order dates.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code, complaint_category, contact_channel
     '''
     definition: @aql fct_service_base__complaints.median_time_to_resolve_complaint_in_hours ;;

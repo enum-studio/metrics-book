@@ -69,6 +69,7 @@ const theme: ChartTheme = {
     ink: "var(--mb-ink)",
     border: "var(--mb-border)",
   },
+  band: { ground: "var(--mb-warning-soft)" },
   lines: { current: 2, previous: 1 },
   font: "sans-serif",
   echarts: {},

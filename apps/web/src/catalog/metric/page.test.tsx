@@ -38,7 +38,7 @@ const metric: Metric = {
   dataset: "shop",
   defined_in: "semantic/custom_sales.aml",
   definition: "A **sale**. See [[orders]] and another metric.",
-  when_to_use: "- Each day",
+  question: "- Each day",
   formula: "Sales less refunds.",
   aql: "safe_divide(orders, 2)",
   summary: null,

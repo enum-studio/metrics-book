@@ -2100,6 +2100,7 @@ function catalogService(
                       ...(position.parent === null ? [] : [position.parent]),
                     ]),
                 ...(generated?.moves_with ?? []).map(moveKey),
+                ...(generated?.use_instead ?? []).map(moveKey),
               ],
               "metric",
             );
@@ -2193,6 +2194,12 @@ function catalogService(
             const moves = (generated?.moves_with ?? [])
               .filter((move) => visible(moveKey(move)))
               .map((move) => ({ ...move, reason: text(move.reason, row.id) }));
+            const instead = (generated?.use_instead ?? [])
+              .filter((other) => visible(moveKey(other)))
+              .map((other) => ({
+                ...other,
+                reason: text(other.reason, row.id),
+              }));
             // Public demo documentation may name a seeded example person. Ordinary
             // assignments and account profile fields stay behind the owner service.
             const demoOwner =
@@ -2285,6 +2292,7 @@ function catalogService(
               who_may_see: generated?.who_may_see ?? null,
               where_it_sits: position,
               moves_with: moves,
+              use_instead: instead,
               built_from: metricAnchors(builtFrom),
               used_by: metricAnchors(usedBy),
               mentions: metricAnchors(mentions),
@@ -2294,7 +2302,7 @@ function catalogService(
               label: row.label,
               summary: text(attrs.summary, row.id),
               definition: text(attrs.definition_text, row.id),
-              when_to_use: text(attrs.when_to_use, row.id),
+              question: text(attrs.question, row.id),
               // documentation's Formula section is withheld with them.
               ...definitionTexts(
                 text,

@@ -627,7 +627,7 @@ it.each(["sales_viewer", "finance_viewer"])(
     });
     const shown = `another metric adds VAT. another metric and another metric too. [[${key(own)}]] stays.`;
     expect(
-      answer.metrics.find((metric) => metric.id === own)?.not_the_same_as,
+      answer.metrics.find((metric) => metric.id === own)?.use_instead,
     ).toBe(shown);
     expect(
       found.anchors.find((metric) => metric.id === own)?.not_the_same_as,

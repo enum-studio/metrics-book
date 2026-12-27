@@ -741,7 +741,7 @@ describe("getDataset", () => {
     });
     const answer = await read();
     expect(
-      answer.metrics.map((metric) => [metric.id, metric.not_the_same_as]),
+      answer.metrics.map((metric) => [metric.id, metric.use_instead]),
     ).toEqual([
       [fixture.id.netSales, "Gross sales, which leave refunds in."],
       [fixture.id.projectRevenue, undefined],

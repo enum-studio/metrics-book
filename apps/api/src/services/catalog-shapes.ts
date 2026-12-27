@@ -135,8 +135,11 @@ export const nodeAttrs = z.object({
   tags: z.array(z.string()).default([]),
   /** Labels organize and never decide access (docs/decisions/labels.md). */
   labels: z.array(z.string()).default([]),
-  when_to_use: z.string().nullable().default(null),
-  /** The look-alikes a metric or term is told apart from. */
+  /** On a metric: the question it answers. */
+  question: z.string().nullable().default(null),
+  /** On a metric: the metrics to read instead, each with what it shows. */
+  use_instead: z.string().nullable().default(null),
+  /** The look-alikes a term is told apart from. */
   not_the_same_as: z.string().nullable().default(null),
   /** A dimension that is also a glossary term. */
   term: z.boolean().default(false),
@@ -304,9 +307,11 @@ export const anchor = z.object({
 export type Anchor = z.infer<typeof anchor>;
 
 /**
- * How a metric or term differs from its look-alikes, where an agent chooses
- * between them: its "Not the same as" section, left out when it has none.
+ * What tells a metric or a term from its look-alikes, where an agent chooses
+ * between them: a metric's "Use instead" section and a term's "Not the same as",
+ * each left out when it has none.
  */
+export const useInstead = z.string().optional();
 export const notTheSameAs = z.string().optional();
 
 const metricAnchor = anchor.extend({ label: z.string().nullable() });
@@ -353,6 +358,20 @@ export const metricDocumentation = z.object({
     }),
   ),
   /**
+   * The metrics its "Use instead" names, in the order written, each with what
+   * that one shows. A catalog built before it leaves it out.
+   */
+  use_instead: z
+    .array(
+      z.object({
+        metric: z.string(),
+        dataset: z.string(),
+        label: z.string().nullable(),
+        reason: z.string(),
+      }),
+    )
+    .optional(),
+  /**
    * The owner access/domains.yml gives the dataset's domain, by the quality
    * score's rule for dataset ownership. A catalog built before it leaves it out.
    */
@@ -370,6 +389,7 @@ export const metricAnswer = z.object({
   where_it_sits: metricPosition.nullable().optional(),
   documentation: metricDocumentation.shape.documentation.optional(),
   moves_with: metricDocumentation.shape.moves_with.optional(),
+  use_instead: metricDocumentation.shape.use_instead,
   built_from: metricList,
   used_by: metricList,
   mentions: metricList,
@@ -379,7 +399,8 @@ export const metricAnswer = z.object({
   label: z.string().nullable(),
   summary: z.string().nullable(),
   definition: z.string().nullable(),
-  when_to_use: z.string().nullable(),
+  /** The question it answers. */
+  question: z.string().nullable(),
   formula: z.string().nullable(),
   /** The AML file recorded on the containing dataset. */
   defined_in: z.string().nullable().optional(),
@@ -602,7 +623,7 @@ export const datasetAnswer = z.object({
       details: z.string().optional(),
     }),
   ),
-  metrics: z.array(anchor.extend({ not_the_same_as: notTheSameAs })),
+  metrics: z.array(anchor.extend({ use_instead: useInstead })),
   /** Distinct dates from the complete visible metric list. Omitted when a detail read is needed. */
   period_dimensions: z.array(valuesField).optional(),
   marts: z.array(z.object({ id: z.string(), name: z.string(), freshness })),

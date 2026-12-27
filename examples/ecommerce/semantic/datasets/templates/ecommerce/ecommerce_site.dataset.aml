@@ -36,27 +36,22 @@ Dataset ecommerce_site {
     format: '#,##0'
     description: '''
       **Definition:** How many visits the web shop and app had.
-
-      **When to use:** To see traffic by day, channel or device.
-      - For buying share, use [[conversion_rate]].
-      - For people at store doors, use [[number_of_store_visits]].
-      - For transactions, use [[number_of_orders]].
-      - For sales per visit, use [[average_net_sales_per_session_excl_vat]].
-
-      **Formula:** Sum the source session counts.
-      - One day, channel and device per row.
-      - A tracked visit is one session.
-      - Store and marketplace orders have no session.
-      - Split by date, channel or device.
-
-      **Why it matters:** Traffic provides the volume context needed to explain changes in online orders.
+      **Question:** How much traffic do we get?
+      **Formula:** Tracked visits added up over days, channels and devices.
+      **Decision:** Commercial reviews where the web shop is gaining or losing visits.
+      **Left out:** store visits, marketplace orders
+      **Watch out:**
+      - A session is not a person. One visitor can make several.
+      - Tracking changes move it. Traffic can shift with no real change in visits.
+      **Use instead:**
+      - [[number_of_store_visits]]: people counted at store doors
+      - [[number_of_orders]]: orders from every sales channel
+      - [[conversion_rate]]: the share of visits that ended in a purchase
+      - [[average_net_sales_per_session_excl_vat]]: sales earned per visit
+      **When it moves:** Check channel and device first.
+      - [[number_of_orders]]: either way, orders also come from stores and marketplaces
       **Short name:** Sessions
       **Also called:** sessions, visits, traffic
-      **Not the same as:** [[number_of_store_visits]] counts people at store doors, while this counts tracked web and app visits.
-      **Caveats:** A session is not a unique person or an order. Changes in tracking can move traffic without changing actual visits.
-      **Decisions:** Commercial uses channel and device traffic with conversion to review where the web shop is gaining or losing visits.
-      **When it moves:** Commercial checks channel and device first, then compares [[conversion_rate]] to see whether traffic is buying.
-      **Moves with:** [[number_of_orders]]: either way, more sessions can produce orders but order totals also include stores and marketplaces.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
     definition: @aql fct_web_analytics_base__daily_sessions.number_of_sessions ;;
@@ -76,29 +71,22 @@ Dataset ecommerce_site {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** The share of sessions that ended in a purchase.
-
-      **When to use:** To see if the shop turns more visitors into buyers.
-      - For visitors putting something in the cart, use [[add_to_cart_rate]].
-      - For purchases relative to checkout starts, use [[checkout_completion_rate]].
-      - For orders per session, use [[number_of_orders]] divided by [[number_of_sessions]].
-      - For buying in stores, use [[store_conversion_rate]].
-      - **Watch out** Orders per session also counts store and marketplace orders that had no session.
-
-      **Formula:** Sum sessions with a purchase divided by [[number_of_sessions]].
-      - One day, channel and device per row.
-      - Each session with several orders counts once.
-      - Store and marketplace orders have no session.
-      - Split by date, channel or device.
-
-      **Why it matters:** Conversion distinguishes weaker buying performance from a simple change in traffic volume.
-      **Not for:** Inferring all-channel orders or measuring checkout completion. It counts purchase sessions, not orders; use [[checkout_completion_rate]] for the final checkout step.
+      **Definition:** The share of web and app visits that ended in a purchase.
+      **Question:** Are we turning visitors into buyers?
+      **Formula:** Sessions with a purchase divided by [[number_of_sessions]].
+      - A session with several orders counts once.
+      **Decision:** Commercial decides where in the shopping journey to look, by channel and device.
+      **Left out:** store orders, marketplace orders
+      **Watch out:**
+      - It is not orders divided by visits. Orders also include stores and marketplaces, which have no session.
+      **Use instead:**
+      - [[add_to_cart_rate]]: the share of visits with something put in the cart
+      - [[checkout_completion_rate]]: purchases against checkouts started
+      - [[store_conversion_rate]]: buying in stores
+      - [[number_of_orders]]: orders from every sales channel
+      **When it moves:** Check the mix of channels and devices first, then the cart and checkout steps.
+      - [[average_net_sales_per_session_excl_vat]]: either way, more buyers can be offset by smaller orders
       **Also called:** CVR, session conversion rate, ecommerce conversion rate
-      **Not the same as:** [[checkout_completion_rate]] uses checkout starts as its base, while this uses all sessions.
-      **Caveats:** A session with several orders counts once. This rate cannot be used to infer all-channel orders from session counts.
-      **Decisions:** Commercial uses channel and device conversion to decide where to inspect the shopping journey.
-      **When it moves:** Commercial checks channel and device mix first, then reads [[add_to_cart_rate]] and [[reached_checkout_rate]] to locate the changed step.
-      **Moves with:** [[average_net_sales_per_session_excl_vat]]: either way, more purchase sessions can be offset by smaller orders.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
     definition: @aql safe_divide(fct_web_analytics_base__daily_sessions.number_of_sessions_with_purchase, number_of_sessions) ;;
@@ -118,25 +106,19 @@ Dataset ecommerce_site {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** The share of sessions in which something went into the cart.
-
-      **When to use:** To see if visitors find something they want.
-      - For the next step, use [[reached_checkout_rate]].
-      - For purchases, use [[conversion_rate]].
-      - For carts left without a purchase, use [[cart_abandonment_rate]].
-
-      **Formula:** Sum sessions with an add to cart divided by [[number_of_sessions]].
-      - One day, channel and device per row.
-      - Repeated cart additions in one session count once.
-      - Split by date, channel or device.
-
-      **Why it matters:** Failure to start a basket points to product discovery, availability or price before checkout.
+      **Definition:** The share of visits in which something went into the cart.
+      **Question:** Do visitors find something they want?
+      **Formula:** Sessions with an add to cart divided by [[number_of_sessions]].
+      **Decision:** Commercial decides where to look into product browsing, by channel and device.
+      **Watch out:**
+      - It counts visits, not items. Several additions in one session count once, whatever their value.
+      **Use instead:**
+      - [[reached_checkout_rate]]: the share of visits that started checkout
+      - [[conversion_rate]]: the share of visits that ended in a purchase
+      - [[cart_abandonment_rate]]: carts left without a purchase
+      **When it moves:** Check channel and device first.
+      - [[reached_checkout_rate]]: either way, carts can rise while fewer visits start checkout
       **Also called:** ATC rate, cart rate
-      **Not the same as:** [[reached_checkout_rate]] measures checkout starts, while this measures cart additions.
-      **Caveats:** Repeated additions count once per session; the rate says nothing about the number or value of items added.
-      **Decisions:** Commercial compares channel and device cart activity when deciding where to inspect product browsing.
-      **When it moves:** Commercial checks channel and device cart-addition counts first, then compares checkout starts and purchases.
-      **Moves with:** [[reached_checkout_rate]]: either way, cart interest can rise while fewer sessions start checkout.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
     definition: @aql safe_divide(fct_web_analytics_base__daily_sessions.number_of_sessions_with_add_to_cart, number_of_sessions) ;;
@@ -156,23 +138,18 @@ Dataset ecommerce_site {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** The share of sessions that started checkout.
-
-      **When to use:** To see visitors moving from browsing to paying.
-      - For purchases over checkout starts, use [[checkout_completion_rate]].
-
-      **Formula:** Sum sessions with checkout started divided by [[number_of_sessions]].
-      - One day, channel and device per row.
-      - Repeated checkout starts in one session count once.
-      - Split by date, channel or device.
-
-      **Why it matters:** Progress to checkout helps locate where purchase intent is lost.
+      **Definition:** The share of visits that started checkout.
+      **Question:** How many visitors get from browsing to paying?
+      **Formula:** Sessions with a started checkout divided by [[number_of_sessions]].
+      - Several starts in one session count once.
+      **Decision:** Commercial decides where to look into the move from browsing to payment.
+      **Watch out:**
+      - It does not follow each cart. It compares totals of visits.
+      **Use instead:**
+      - [[checkout_completion_rate]]: purchases against checkouts started
+      **When it moves:** Check the cart rate for the same channel and device first.
+      - [[conversion_rate]]: either way, more checkouts can be offset by fewer finishing
       **Also called:** checkout start rate, initiate checkout rate
-      **Not the same as:** [[checkout_completion_rate]] measures purchases relative to checkout starts, while this measures starts relative to all sessions.
-      **Caveats:** This compares aggregate session counts; it does not track each cart through checkout.
-      **Decisions:** Commercial uses channel and device checkout starts to decide where to inspect the move from browsing to payment.
-      **When it moves:** Commercial checks checkout starts and total sessions first, then compares [[add_to_cart_rate]] for the same channel and device.
-      **Moves with:** [[conversion_rate]]: either way, more checkout starts can be offset by fewer completed purchases.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
     definition: @aql safe_divide(fct_web_analytics_base__daily_sessions.number_of_sessions_with_checkout_started, number_of_sessions) ;;
@@ -192,25 +169,19 @@ Dataset ecommerce_site {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** Sessions with a purchase relative to sessions that started checkout.
-
-      **When to use:** To see if checkout loses buyers, such as after a payment change.
-      - For the step before it, use [[reached_checkout_rate]].
-      - For purchases over every session, use [[conversion_rate]].
-      - **Different base** Purchase sessions are not filtered to those with a recorded checkout start.
-
-      **Formula:** Sum sessions with a purchase divided by summed sessions with checkout started.
-      - One day, channel and device per row.
-      - Store and marketplace orders have no session.
-      - Split by date, channel or device.
-
-      **Why it matters:** It helps locate changes between starting checkout and recording a purchase.
+      **Definition:** Visits with a purchase set against visits that started checkout.
+      **Question:** Does checkout lose buyers?
+      **Formula:** Sessions with a purchase divided by sessions with a started checkout.
+      **Decision:** Commercial decides where to look into checkout or payment changes, by channel and device.
+      **Left out:** store orders, marketplace orders
+      **Watch out:**
+      - It is not a true success rate. A purchase counts even if its checkout start was not recorded.
+      **Use instead:**
+      - [[reached_checkout_rate]]: the share of visits that started checkout
+      - [[conversion_rate]]: purchases against all visits
+      **When it moves:** Check whether tracking of purchases or checkout starts changed.
+      - [[conversion_rate]]: same way, more purchase visits raise both
       **Also called:** checkout conversion rate, checkout success rate
-      **Not the same as:** [[conversion_rate]] includes every session in the base, while this uses sessions with a checkout start.
-      **Caveats:** Purchase sessions are not restricted to recorded checkout starters, so this is a comparison of counts rather than a matched checkout success rate.
-      **Decisions:** Commercial uses device and channel comparisons to decide where to inspect checkout or payment changes.
-      **When it moves:** Commercial checks purchase and checkout-start counts first, then checks whether either event's tracking changed.
-      **Moves with:** [[conversion_rate]]: same way, more purchase sessions raise both rates if their denominators hold.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
     definition: @aql safe_divide(fct_web_analytics_base__daily_sessions.number_of_sessions_with_purchase, fct_web_analytics_base__daily_sessions.number_of_sessions_with_checkout_started) ;;
@@ -230,27 +201,21 @@ Dataset ecommerce_site {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** The share of carts left without a purchase, estimated from session counts.
-
-      **When to use:** To see how many carts are left behind.
-      - For visitors reaching checkout, use [[reached_checkout_rate]].
-      - For purchases relative to checkout starts, use [[checkout_completion_rate]].
-      - For sessions with a cart addition, use [[add_to_cart_rate]].
-      - **Reads low** Purchases without recorded cart additions still count in purchases.
-
-      **Formula:** Summed sessions with an add to cart minus summed sessions with a purchase, divided by summed sessions with an add to cart.
-      - One day, channel and device per row.
-      - This compares totals rather than matching individual sessions.
-      - No rate when no sessions added to cart.
-      - Split by date, channel or device.
-
-      **Why it matters:** It highlights the gap between cart interest and recorded purchase activity.
+      **Definition:** The share of visits with a cart that did not end in a purchase, estimated from totals.
+      **Question:** How many carts are left behind?
+      **Formula:** Sessions with an add to cart less sessions with a purchase, divided by sessions with an add to cart.
+      - It is blank when nothing was added to a cart.
+      **Decision:** Commercial decides which shopping steps to look into, by channel and device.
+      **Left out:** store orders, marketplace orders
+      **Watch out:**
+      - It does not count single carts. It compares totals, so purchases with no recorded cart addition make it read low.
+      **Use instead:**
+      - [[add_to_cart_rate]]: the share of visits with something put in the cart
+      - [[reached_checkout_rate]]: the share of visits that started checkout
+      - [[checkout_completion_rate]]: purchases against checkouts started
+      **When it moves:** Check tracking of cart additions and purchases first.
+      - [[conversion_rate]]: opposite way, more purchases lower it when cart additions and visits hold
       **Also called:** abandoned cart rate, shopping cart abandonment
-      **Not the same as:** [[checkout_completion_rate]] uses checkout starts, while this compares cart additions with purchases.
-      **Caveats:** Purchases without a recorded cart addition still reduce this estimate; it is not a count of individually abandoned carts.
-      **Decisions:** Commercial uses device and channel gaps to decide which shopping steps need investigation.
-      **When it moves:** Commercial checks cart-addition and purchase tracking first, then compares device and channel changes.
-      **Moves with:** [[conversion_rate]]: opposite way, more purchase sessions lower abandonment if cart additions and total sessions hold.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
     definition: @aql safe_divide(
@@ -273,30 +238,21 @@ Dataset ecommerce_site {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** What one session earns before refunds, from web and app orders.
-
-      **When to use:** To see if traffic buys more often or spends more.
-      - For buying share, use [[conversion_rate]].
-      - For money per order across every sales channel, use [[average_order_value_excl_vat]].
-      - For the count of visits alone, use [[number_of_sessions]].
-      - **Before refunds** This never subtracts refunds, so it overstates kept sales.
-
-      **Formula:** Web and app item sales before refunds divided by [[number_of_sessions]] on the same days.
-      - Sales use sold lines.
-      - Sessions use day, channel and device rows.
-      - Store and marketplace sales, gift cards, cancelled and test orders left out of sales.
-      - Shipping and VAT excluded.
-      - Split by date only.
-      - Device rows repeat all sales.
-      - Refunds are not subtracted, so this value does not fall as refunds arrive.
-
-      **Why it matters:** It combines the buying rate and order value into the sales earned from each tracked visit.
+      **Definition:** What one web or app visit earns on average, before refunds.
+      **Question:** Is our traffic worth more or less than before?
+      **Formula:** [[total_net_sales_before_refunds_excl_vat]] from web and app orders, divided by [[number_of_sessions]].
+      **Decision:** Commercial chooses whether to look into traffic, buying rate or order value.
+      **Left out:** store sales, marketplace sales, shipping, VAT, gift cards, cancelled orders, test orders
+      **Watch out:**
+      - Refunds are not taken off. It reads higher than what customers keep.
+      - Split it by date only. A device row repeats all the sales.
+      **Use instead:**
+      - [[conversion_rate]]: the share of visits that ended in a purchase
+      - [[average_order_value_excl_vat]]: sales per order across all sales channels
+      - [[number_of_sessions]]: the visits alone
+      **When it moves:** Check sales and visits on the same dates first, then the buying rate.
       **Short name:** Sales per session
       **Also called:** revenue per session, revenue per visit
-      **Not the same as:** [[average_order_value_excl_vat]] divides sales by orders across sales channels, while this divides web and app sales by sessions.
-      **Caveats:** Only date breakdowns reach both sales and sessions. Refunds are not subtracted, so this overstates sales customers keep.
-      **Decisions:** Commercial reviews sales earned per visit before choosing whether to inspect traffic, conversion or order value.
-      **When it moves:** Commercial checks web and app sales and session totals on the same dates first, then reviews [[conversion_rate]].
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
     definition: @aql safe_divide(fct_orders_base__order_lines.total_net_sales_before_refunds_excl_vat | where(fct_orders_base__order_lines.sales_channel == 'web' or fct_orders_base__order_lines.sales_channel == 'app'), number_of_sessions) ;;
@@ -316,22 +272,18 @@ Dataset ecommerce_site {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** The share of sessions where the visitor stayed, viewed two pages or bought.
-
-      **When to use:** To see if traffic finds the shop worth a look before it buys.
-      - For purchases alone, use [[conversion_rate]].
-
-      **Formula:** Sum source engaged-session counts divided by [[number_of_sessions]].
-      - One day, channel and device per row.
-      - Split by date, channel or device.
-
-      **Why it matters:** Engagement adds context to traffic quality, but cannot establish commercial success without purchases.
+      **Definition:** The share of visits where the visitor stayed, viewed two pages or bought.
+      **Question:** Does our traffic find the shop worth a look?
+      **Formula:** Engaged sessions divided by [[number_of_sessions]].
+      **Decision:** Commercial judges traffic quality by channel and device, beside purchases.
+      **Watch out:**
+      - Engaged is not bought. A high rate can come with few sales.
+      - The tracking tool decides what is engaged. A change there moves the rate.
+      **Use instead:**
+      - [[conversion_rate]]: the share of visits that ended in a purchase
+      **When it moves:** Check channel and device first, then whether engagement tracking changed.
+      - [[conversion_rate]]: either way, more engaged visits need not mean more purchases
       **Also called:** engaged session rate, inverse bounce rate
-      **Not the same as:** [[conversion_rate]] requires a purchase, while this also includes engaged sessions without a purchase.
-      **Caveats:** The measure uses source engaged-session counts; a change in source classification can move it.
-      **Decisions:** Commercial uses channel and device engagement alongside purchases when reviewing traffic quality.
-      **When it moves:** Commercial checks engaged and total sessions by channel and device first, then checks whether source engagement tracking changed.
-      **Moves with:** [[conversion_rate]]: either way, more engaged visits need not become more purchases.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
     definition: @aql safe_divide(fct_web_analytics_base__daily_sessions.number_of_engaged_sessions, number_of_sessions) ;;
@@ -351,25 +303,20 @@ Dataset ecommerce_site {
     type: 'number'
     format: '#,##0'
     description: '''
-      **Definition:** How many people came through store doors.
-
-      **When to use:** To see how busy stores are.
-      - For buying share, use [[store_conversion_rate]].
-      - For web and app visits, use [[number_of_sessions]].
-
-      **Formula:** Sum the source store-visit counts.
-      - One store and day per row.
-      - Each person counted at the door is one visit.
-      - Split by date or store.
-
-      **Why it matters:** Footfall distinguishes a quiet location from a store that converts visitors poorly.
+      **Definition:** How many people came through the store doors.
+      **Question:** How busy are our stores?
+      **Formula:** Door counts added up over stores and days.
+      **Decision:** Commercial reviews changes in store traffic by store and date.
+      **Left out:** web visits, app visits
+      **Watch out:**
+      - Visitors are not buyers. Several people can share one order.
+      **Use instead:**
+      - [[store_conversion_rate]]: store orders against door visits
+      - [[number_of_sessions]]: web and app visits
+      **When it moves:** Check the counts for each store first.
+      - [[store_conversion_rate]]: opposite way, more visits lower it if store orders hold
       **Short name:** Store visits
       **Also called:** store footfall, store traffic, door count
-      **Not the same as:** [[number_of_sessions]] counts tracked web and app visits, while this counts people at store doors.
-      **Caveats:** Door counts do not identify buyers; several visitors can share one order.
-      **Decisions:** Commercial uses store and dates to review changes in store traffic.
-      **When it moves:** Commercial checks store visit counts first, then compares [[store_conversion_rate]] over the same dates.
-      **Moves with:** [[store_conversion_rate]]: opposite way, more door visits lower orders per visit if store orders hold.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_stores_base__daily_store_visits.location_id
     '''
     definition: @aql fct_stores_base__daily_store_visits.number_of_store_visits ;;
@@ -389,26 +336,19 @@ Dataset ecommerce_site {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** Store orders relative to people counted at store doors.
-
-      **When to use:** To see stores turning visitors into buyers.
-      - For web and app buying, use [[conversion_rate]].
-      - **Estimate only** Several people can share an order.
-
-      **Formula:** Count store orders that went ahead divided by summed store visits on the same days.
-      - Orders have one row per order.
-      - Visits have one row per store and day.
-      - Cancelled and test orders left out.
-      - Gift-card-only orders count.
-      - Split by date only.
-      - Store rows repeat all stores' orders or visits.
-
-      **Why it matters:** Conversion helps decide whether to address store execution or the volume of visitors.
+      **Definition:** Store orders set against the people counted at the store doors.
+      **Question:** Do our stores turn visitors into buyers?
+      **Formula:** Store orders divided by [[number_of_store_visits]] on the same days.
+      - An order with only a gift card still counts.
+      **Decision:** Commercial decides whether to look into selling in stores or the number of visitors.
+      **Left out:** web orders, app orders, marketplace orders, cancelled orders, test orders
+      **Watch out:**
+      - It is an estimate. Several people can share one order.
+      - Split it by date only. It cannot compare one store with another.
+      **Use instead:**
+      - [[conversion_rate]]: buying on web and app
+      **When it moves:** Check orders and visits on the same dates first, then whether door counting changed.
       **Also called:** store conversion, footfall conversion
-      **Not the same as:** [[conversion_rate]] measures purchase sessions online, while this compares store orders with door visits.
-      **Caveats:** Orders and visits join only by date, so the store cannot give a valid store-level conversion rate here.
-      **Decisions:** Commercial reviews store orders and footfall together when deciding whether to inspect store selling activity.
-      **When it moves:** Commercial checks store order and visit totals on the same dates first, then checks for changes in door counting.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
     definition: @aql safe_divide(fct_orders_base__orders.number_of_orders | where(fct_orders_base__orders.sales_channel == 'store'), fct_stores_base__daily_store_visits.number_of_store_visits) ;;

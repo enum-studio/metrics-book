@@ -86,8 +86,8 @@ def description_attrs(
             ],
             "short_name": short,
             "definition_text": sections.get("definition", ""),
-            "when_to_use": sections.get("when_to_use", ""),
-            "not_the_same_as": sections.get("not_the_same_as", ""),
+            "question": sections.get("question", ""),
+            "use_instead": sections.get("use_instead", ""),
             "formula": sections.get("formula", ""),
             "summary": sections.get("definition", ""),
         }

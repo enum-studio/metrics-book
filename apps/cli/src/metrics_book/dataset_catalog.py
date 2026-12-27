@@ -38,7 +38,11 @@ from metrics_book.semantic_rules.row_permissions import (
     physical_field,
     validate_row_policy_sources,
 )
-from metrics_book.semantic_rules.rules import metric_sections
+from metrics_book.semantic_rules.rules import (
+    INSTEAD_LINE,
+    MOVES_LINE,
+    metric_sections,
+)
 from metrics_book.semantic_source import semantic_source_catalog
 
 TEMPLATE_TAG_PREFIX = "template:"
@@ -484,6 +488,17 @@ def metric_documentation(
             else None,
             "documentation": sections[name],
             "moves_with": moves[name],
+            "use_instead": [
+                {
+                    "metric": match[1],
+                    "dataset": metrics[match[1]][0].name,
+                    "label": metrics[match[1]][1].label,
+                    "reason": match[2],
+                }
+                for line in sections[name].get("Use instead", "").splitlines()
+                if (match := INSTEAD_LINE.fullmatch(line.strip()))
+                and match[1] in metrics
+            ],
             "technical_owner": technical_owner(domains, block.tags),
             **(
                 {"changes": commits.get(_relative(root, field.path), NO_CHANGES)}
@@ -493,10 +508,8 @@ def metric_documentation(
         }
     pairs: set[frozenset[str]] = set()
     for name in metrics:
-        for line in sections[name].get("Moves with", "").splitlines():
-            match = re.fullmatch(
-                r"\[\[([^]\n]+)\]\]: (same way|opposite way|either way), (\S.*)", line
-            )
+        for line in sections[name].get("When it moves", "").splitlines():
+            match = MOVES_LINE.fullmatch(line.strip())
             if match and match[1] in metrics:
                 pair = frozenset((name, match[1]))
                 if pair in pairs:

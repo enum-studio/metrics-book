@@ -32,6 +32,8 @@ export type ChartTheme = {
   tooltip: TooltipLook;
   /** The current and comparison lines' widths in px, from the brand's charts.line. */
   lines: { current: number; previous: number };
+  /** The last steps of a line whose values can still change. */
+  band: { ground: string };
   /** The text font, for a chart that measures its own words. */
   font: string;
   /** The ECharts theme object for echarts.init, built from the roles above. */
@@ -113,6 +115,9 @@ export function readChartTheme(
     categorical,
     tones,
     tooltip,
+    band: {
+      ground: optional("mb-warning-soft", roles.border),
+    },
     lines: LINE_WIDTHS[bold ? "bold" : "regular"],
     font: read("font-text"),
     echarts: {

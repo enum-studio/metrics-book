@@ -50,7 +50,7 @@ export const myMetricsAnswer = z.object({
         definition: z.string().nullable(),
         when_it_moves: z.string().nullable(),
         moves_with: z.array(z.string()),
-        caveats: z.string().nullable(),
+        watch_out: z.string().nullable(),
       }),
       pages: z.array(z.string()),
     }),
@@ -323,7 +323,7 @@ export function createMyMetrics(deps: {
               moves_with: (metric.moves_with ?? []).map(
                 (move) => `${move.dataset}.${move.metric}`,
               ),
-              caveats: metric.documentation?.Caveats ?? null,
+              watch_out: metric.documentation?.["Watch out"] ?? null,
             },
             pages: pageAnswers
               .filter((page) =>
