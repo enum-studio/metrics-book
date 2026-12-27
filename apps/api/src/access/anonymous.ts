@@ -45,6 +45,8 @@ const READ_PATHS = [
   /^\/reports(?:\/.*)?$/u,
   /^\/pages(?:\/.*)?$/u,
   /^\/book(?:\/.*)?$/u,
+  // The Guides overview alone: a guide itself is a page, under /pages/.
+  /^\/guides$/u,
   /^\/goals$/u,
   /^\/assets\/[^/]+$/u,
   /^\/report-frame$/u,

@@ -955,6 +955,10 @@ file and grants no read or write operation.
   anyone else it is null and no curation read runs. The answer is one `view`
   row on `book` in `audit_event`. `/book/*` serves the SPA shell like
   `/pages/*`, and the public demo may reach it; the shell holds no data.
+  The demo may reach `/guides`, the Guides overview, too: that address exactly,
+  for GET and HEAD, and the same shell. `anonymous_security_test.ts` opens
+  every address of the web app's route table as a visitor and names those that
+  need a sign-in.
   `GET /api/v1/book/areas/{area}` checks its own credential and answers the
   same area content as `get_page("book/areas/<area>")`, one `view` row on
   `book:areas/<area>`; an area the caller may not see answers
