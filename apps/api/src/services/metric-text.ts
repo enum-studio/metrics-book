@@ -447,7 +447,8 @@ const MARKS = /^(?:\d+[.)]\s|\[[ x]\]\s|(?!\[\[)[^\p{L}\p{N}])*/iu;
 const NEW_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/u;
 const LINK_LINE = /^\[\[[^\]\n]+\]\][^\p{L}\p{N}\s:]*:/u;
 /** How the upgrade to format 6 writes a line that gave no direction. */
-const LOOK_AT = /^look at (?=(?:\[\[[^\]\n]+\]\]|another metric):)/iu;
+const LOOK_AT =
+  /^look at (?=(?:\[\[[^\]\n]+\]\]|another metric)(?::|.*\b(?:same|opposite|either) way\b))/iu;
 /** In plain prose a metric's name can open a sentence; before a colon it is the topic. */
 const NAMED_FIRST = /^another metric[^\p{L}\p{N}\s]*:/u;
 const LINES_ABOUT_OTHERS = new Set(["use instead", "when it moves"]);

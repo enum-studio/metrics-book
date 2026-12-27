@@ -685,6 +685,8 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
     `- **${hidden}** ${reason}`,
     `- ${hidden} (EUR): ${reason}`,
     `- Look at [[${hidden}]]: ${reason}`,
+    `- Look at [[${hidden}]] often moves the ${reason}`,
+    `- Look at [[${hidden}]] (EUR): ${reason}`,
   ]) {
     const text = `Check the season first.\n${line}\n${stays}`;
     const { documentation } = definitionTexts(
