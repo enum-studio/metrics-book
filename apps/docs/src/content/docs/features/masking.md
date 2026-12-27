@@ -10,7 +10,7 @@ A project declares its own tags in `access/policy_tags.yml`, each with a mask an
 ## Set it up in your project
 
 - No tag is built in. The e-commerce template brings one, `pii`, as an example.
-- `mb tags apply` tags a column. `mb check` refuses a column built from a tagged one unless it carries the tag or declassifies it with a reason.
+- `mb tags apply` tags a column. `mb check` traces tagged columns through your models and refuses a copy it finds without the tag or a reason. Review every model that reads personal data as well.
 - A hash is keyed with a secret from your server, so hashing a list of guesses does not match it. For a column with few values, use `null`, `constant` or `deny`.
 
 ## See what is masked
