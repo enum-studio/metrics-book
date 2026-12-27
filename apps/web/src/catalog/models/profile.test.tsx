@@ -232,7 +232,8 @@ it("says why a view can lack a preview and a profile", async () => {
         status: "never",
       });
     });
-    await vi.waitFor(() => {
+    await vi.waitFor(async () => {
+      await act(async () => {});
       expect(document.body.textContent).toContain("Preview unavailable");
     });
     const said = document.body.textContent.split("This model is a view.");
