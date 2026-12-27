@@ -10,7 +10,7 @@ from bigquery_sample_support import SampledWarehouse, model
 from bigquery_support import CONFIG, EmulatedWarehouse
 from bigquery_support import emulator as emulator
 from google.api_core.exceptions import ServiceUnavailable
-from google.cloud.bigquery import Client, SchemaField
+from google.cloud.bigquery import Client, LoadJob, SchemaField
 
 from metrics_book_runner.warehouses import bigquery_sample
 from metrics_book_runner.warehouses.cloud_build import CloudBuildWarehouse
@@ -188,8 +188,18 @@ def test_the_functions_of_every_dataset_are_named(cloud: SampledWarehouse) -> No
     assert cloud.defined_functions() == frozenset({"clean_name"})
 
 
-def test_bigquery_runs_a_view_over_the_rows_of_its_table(emulator: Client) -> None:
+def test_bigquery_runs_a_view_over_the_rows_of_its_table(
+    emulator: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The rewritten SQL, by an engine that knows BigQuery's functions."""
+
+    def loaded(job: LoadJob, **_: object) -> None:
+        # The emulator answers an upload with no state, for which the client would
+        # send the load again, as a request the emulator does not know.
+        job.reload()
+        assert (job.state, job.error_result) == ("DONE", None)
+
+    monkeypatch.setattr(LoadJob, "result", loaded)
     for dataset in ("raw_shop", "staging", "marts__sample"):
         emulator.create_dataset(dataset, timeout=10)
     emulator.query_and_wait(

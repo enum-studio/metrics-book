@@ -118,8 +118,10 @@ def reserve(
             suggestion="Retry the operation outside the app database transaction.",
         )
     if connection.execute(
-        "select public.warehouse_resource_reserve(%s,%s,%s,%s)",
-        (warehouse, profile, units, uuid4()),
+        "select public.warehouse_resource_reserve(%s,true,%s,%s)"
+        if profile
+        else "select public.warehouse_resource_reserve(%s,false,%s,%s)",
+        (warehouse, units, uuid4()),
     ).fetchone() != (True,):
         raise WarehouseRefusal(
             "warehouse_budget_exhausted",
