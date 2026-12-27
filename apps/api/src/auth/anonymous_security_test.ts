@@ -937,7 +937,10 @@ const SIGN_IN_SCREENS = [
 ];
 it("opens every page address of the app to a visitor, or sends them to sign-in from a screen named here", async () => {
   // The addresses come from the web app's own route table, so a new screen
-  // fails here until somebody decides whether a visitor may open it.
+  // that would send a visitor to sign-in fails here until it is opened or
+  // named above. One under an address that is open with all below it, such as
+  // /catalog/, opens as they do: the shell holds no data, and each API route
+  // decides on its own.
   const routes = readFileSync(resolve("../web/src/router.tsx"), "utf8");
   const addresses = [...routes.matchAll(/^\s+path: "([^"]+)",$/gmu)].map(
     ([, path = ""]) =>
@@ -966,6 +969,7 @@ it("opens every page address of the app to a visitor, or sends them to sign-in f
     );
   }
   expect(signIn.sort()).toEqual(SIGN_IN_SCREENS);
+  expect((await app.request("/guides", { method: "HEAD" })).status).toBe(200);
   // The overview opened, and nothing beside it.
   for (const path of ["/guides/", "/guides/sample", "/guidesx"])
     expect((await app.request(path)).status, path).toBe(401);
