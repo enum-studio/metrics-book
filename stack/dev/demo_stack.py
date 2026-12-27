@@ -608,7 +608,10 @@ def press(app_origin: str) -> None:
     status("pressed", order=order["id"], send_id=send)
     deadline = time.monotonic() + PRESS_SECONDS
     while True:
-        code, _, body = request(url, f"/api/v1/actions/sends/{send}", headers=guest)
+        # As the app's page asks: a guest is told of a send only for its app.
+        code, _, body = request(
+            url, f"/api/v1/actions/sends/{send}?app={APP}", headers=guest
+        )
         seen = as_json(body)
         state, reason = seen.get("status"), seen.get("reason")
         if state == "done":

@@ -442,10 +442,11 @@ class Visitor:
             }
             answer = self.changed.get("draft", (201, {}, {"order": order}))
         elif path.startswith("/api/v1/actions/sends/"):
+            # The api tells a guest of a send only for the page of its app.
             answer = (
-                200,
-                {},
-                self.sends.pop(0) if len(self.sends) > 1 else self.sends[0],
+                (200, {}, self.sends.pop(0) if len(self.sends) > 1 else self.sends[0])
+                if path.endswith("?app=app_starter")
+                else (404, {}, {"error": "action_not_found"})
             )
         elif path.startswith("/api/v1/actions/"):
             if headers.get("Origin", "").endswith("elsewhere.example"):
