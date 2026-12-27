@@ -1121,8 +1121,11 @@ looks at 10,000 rows, so almost all of that is waste.
 - **The view has to be the one that was proven.** The catalog proves a model by its
   compiled SQL, and a build of part of the project leaves older views in place. The
   relation carries a digest of that SQL and of each view it reads, since BigQuery runs
-  those too. If one differs there is no sample. A stored table that a build left out has
-  no such check, on DuckDB neither: after a change of its columns or tags, build it.
+  those too. A model that is a table now must be one in BigQuery as well. If one differs
+  there is no sample. A model with some thirty views behind it has none either, since
+  the catalog's row cannot hold the list. The content of a stored table that a build left
+  out has no such check, on DuckDB neither: after a change of its columns or tags,
+  build it.
 - **A `STRUCT` is never shown.** BigQuery lists its fields as columns of their own, and
   one of them can be hidden or tagged where the column around it is not.
 - **Any other view has no sample until an administrator allows it,** with the profiling

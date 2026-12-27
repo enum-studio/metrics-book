@@ -15,6 +15,8 @@ from metrics_book_runner.warehouses.model_profile import (
 NAME = re.compile(r"[a-z_][a-z0-9_]{0,127}")
 ROWS = 50
 COLUMNS = 12
+# What catalog_model_preview_relation_check takes. A larger one fails the whole sync.
+DESCRIPTOR_BYTES = 4096
 DEMO_PROFILE_COLUMNS = 128
 CELL = 256
 PreviewRows = list[list[str | None]]
@@ -53,8 +55,9 @@ class ModelPreviewRelation:
     profile_categories: CategoryDeclarations = field(default_factory=dict)
     profile_identifiers: frozenset[str] = frozenset()
     full_profile: bool = False
-    # The digest (cloud_sql.definition_digest) of the SQL that was proven, of the
-    # model where dbt makes it a view and of each view it reads, by schema.name.
+    # What BigQuery must hold for the proof to say something of it, by schema.name: the
+    # digest (cloud_sql.definition_digest) of the SQL of the model where dbt makes it a
+    # view and of each view it reads, and nothing for a table that the views read.
     views: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

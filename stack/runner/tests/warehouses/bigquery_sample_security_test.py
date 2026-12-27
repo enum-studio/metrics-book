@@ -158,6 +158,10 @@ def test_a_whole_view_runs_only_over_views_that_were_proven(
     assert warehouse.sample(relation, 10) is None
     del warehouse.cloud.tables["staging", "lower"]
     assert warehouse.sample(relation, 10) is None
+    # The project makes it a table now, and BigQuery still has the older view.
+    now_stored = model("order_id", sql=upper, views={"staging.lower": ""})
+    warehouse.cloud.view("staging", "lower", ORDER_ID, older)
+    assert warehouse.sample(now_stored, 10) is None
     assert len(warehouse.cloud.queries()) == 1
 
 
@@ -215,6 +219,15 @@ WRONG_ON_A_PART = [
     "where order_id = 1",
     f"with s as ({NUMBERED}), t as (select amount as n, order_id from s) "
     "select order_id from t where n = 1",
+    "select row_number() over (partition by email order by amount) as order_id "
+    f"from {SOURCE} o qualify o.order_id = 1",
+    f"with s as ({NUMBERED}), t as (select *, struct(amount as n) as o from s), "
+    "u as (select o.n, order_id from t) select order_id from u where n = 1",
+    # The first row of all is a top one.
+    f"select order_id from {SOURCE} qualify row_number() over (order by email) = 1",
+    # It drops a key whose newest value is NULL.
+    f"select order_id from (select * from {SOURCE} qualify row_number() over "
+    "(partition by email order by amount) = 1) unpivot (v for k in (order_id, amount))",
     f"with s as (select * from {SOURCE}) select s.order_id from s join s o using (n)",
     f"with s as (select * from {SOURCE}) select order_id from s "
     "where order_id not in (select amount from s)",
@@ -232,6 +245,9 @@ WRONG_ON_A_PART = [
         "select order_id from `elsewhere`.`raw_shop`.`orders`",
         f"select order_id from {SOURCE} tablesample system (10 percent)",
         f"select length(to_json_string(o)) as order_id from {SOURCE} o",
+        # The part does not pass the column of its name on, so this is the row.
+        f"with email as (select * except (email) from {SOURCE}) "
+        "select length(to_json_string(email)) as order_id from email",
         "select order_id from `test`.`staging`.`another_view`",
         "drop table `test`.`raw_shop`.`orders`",
         "not sql (",
@@ -251,7 +267,8 @@ def test_no_other_view_runs_a_query_unless_an_amount_is_allowed(
     "sql",
     [
         f"with s as ({NUMBERED}) select * except (n) from s where n = 1",
-        f"select order_id from {SOURCE} qualify row_number() over (order by email) = 1",
+        f"select order_id from {SOURCE} "
+        "qualify row_number() over (partition by email order by amount) = 1",
         f"with s as (select * from {SOURCE} where amount > 1), t as (select *, "
         "row_number() over (partition by email order by amount) as n from s) "
         "select order_id from t where (1 = n)",

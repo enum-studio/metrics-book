@@ -36,6 +36,7 @@ from metrics_book_runner.warehouses import WarehouseError
 from metrics_book_runner.warehouses.cloud_sql import definition_digest
 from metrics_book_runner.warehouses.model_preview import (
     COLUMNS,
+    DESCRIPTOR_BYTES,
     NAME,
     ModelPreviewRelation,
     PreviewRows,
@@ -127,21 +128,26 @@ def every_model(
 
 
 def views_behind(manifest: Artifact, key: str, dialect: str) -> dict[str, str]:
-    """The digest of the SQL each view was proven by: the model's own where dbt makes
-    it a view, and of every view it reads up to a stored table. A warehouse compares
-    them with what it holds, since a build of part of the project leaves older views
-    in place."""
+    """What BigQuery has to hold for this model's proof to say something of it: the
+    digest of the SQL each view was proven by, the model's own and every one it reads,
+    and nothing for each table where that ends. A build of part of the project leaves
+    older views in place. DuckDB reads the models of one build, so it needs none."""
     found: dict[str, str] = {}
+    if dialect != "bigquery":
+        return found
     waiting, seen = [key], {key}
     while waiting:
-        item = manifest["nodes"].get(waiting.pop(), {})
+        item = manifest["nodes"].get(waiting.pop())
+        if item is None:
+            continue
         made = (item.get("config") or {}).get("materialized")
+        name = f"{item.get('schema')}.{item.get('alias')}"
         if made == "view":
-            name = f"{item.get('schema')}.{item.get('alias')}"
             found[name] = definition_digest(
                 str(item.get("compiled_code") or ""), dialect
             )
         elif made != "ephemeral":
+            found[name] = ""
             continue
         parents = set((item.get("depends_on") or {}).get("nodes") or ()) - seen
         seen |= parents
@@ -221,7 +227,7 @@ def model_preview_relations(
         if not mart and not stable_build:
             continue
         try:
-            result[node_id] = ModelPreviewRelation(
+            relation = ModelPreviewRelation(
                 name,
                 "marts" if mart else schema,
                 alias,
@@ -233,6 +239,9 @@ def model_preview_relations(
             )
         except WarehouseError:
             continue
+        # A model with some thirty views behind it has no preview.
+        if len(json.dumps(relation.descriptor)) <= DESCRIPTOR_BYTES:
+            result[node_id] = relation
     return result
 
 

@@ -732,8 +732,9 @@ def test_a_view_is_known_by_its_sql_and_that_of_the_views_it_reads() -> None:
     assert views_behind({"nodes": nodes}, "top", "bigquery") == {
         "staging.top": digest("select 1"),
         "staging.lower": digest("select 3"),
+        "staging.stored": "",
     }
-    assert views_behind({"nodes": nodes}, "stored", "bigquery") == {}
+    assert views_behind({"nodes": nodes}, "top", "duckdb") == {}
 
 
 def test_a_struct_is_no_field_of_every_models_preview() -> None:
@@ -870,6 +871,34 @@ def test_resolve_exact_columns_and_refuse_pii_unproven_and_stale_relations() -> 
         stable_build=True,
         synthetic=True,
     )
+    # On BigQuery it carries each view it reads. One with too many has no preview,
+    # rather than a row that the database refuses together with the whole catalog.
+    nodes: dict[str, Any] = manifest["nodes"]  # type: ignore[assignment]
+    for number, fits in ((20, True), (60, False)):
+        behind = {
+            f"model.project.stg_{n}": {
+                "name": f"stg_{n}",
+                "resource_type": "seed",
+                "schema": "staging",
+                "alias": f"stg_{n}",
+                "config": {"materialized": "view"},
+                "compiled_code": f"select {n}",
+            }
+            for n in range(number)
+        }
+        orders = nodes["model.project.orders"] | {"depends_on": {"nodes": [*behind]}}
+        found = model_preview_relations(
+            manifest | {"nodes": {"model.project.orders": orders, **behind}},
+            physical,
+            graph,
+            scopes,
+            {"orders": ("status",)},
+            RUN,
+            dialect="bigquery",
+            stable_build=True,
+            synthetic=True,
+        )
+        assert [len(each.views) for each in found.values()] == [number + 1] * fits
 
 
 def test_tagged_columns_are_captured_unless_deny_unfit_undeclared_or_bare_pii() -> None:

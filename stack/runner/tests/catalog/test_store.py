@@ -5,6 +5,7 @@ every reader is api_rw's.
 """
 
 import hashlib
+import json
 import time
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -29,12 +30,17 @@ from metrics_book_runner.catalog.graph import (
     downstream_datasets,
 )
 from metrics_book_runner.catalog.model_authority import TEST_SCOPE_RULE, TrustedTest
+from metrics_book_runner.catalog.model_preview import ModelPreview
 from metrics_book_runner.catalog.store import (
     Embedding,
     NodeSearch,
     StoreError,
     existing_embeddings,
     replace_graph,
+)
+from metrics_book_runner.warehouses.model_preview import (
+    DESCRIPTOR_BYTES,
+    ModelPreviewRelation,
 )
 
 OTHER_SHA = "f" * 40
@@ -197,6 +203,50 @@ def test_a_sync_stores_the_graph_and_records_it(
     assert reader.execute(
         "select counts from catalog_sync where id = %s", (skipped.sync_id,)
     ).fetchone() == (skipped.counts,)
+
+
+def test_the_largest_descriptor_of_a_preview_is_stored(
+    connection: psycopg.Connection[Any], run_id: str
+) -> None:
+    """A row the database refuses would take the whole sync with it."""
+
+    def relation(views: int, name: str = "") -> ModelPreviewRelation:
+        behind = {f"staging.stg_{n:03d}": "0" * 64 for n in range(views)}
+        behind[f"staging.{name}"] = ""
+        return ModelPreviewRelation(
+            "fct_orders",
+            "marts",
+            "fct_orders",
+            ("id",),
+            run_id,
+            True,
+            True,
+            views=behind,
+        )
+
+    def size(each: ModelPreviewRelation) -> int:
+        return len(json.dumps(each.descriptor))
+
+    largest = relation(40, "x" * (DESCRIPTOR_BYTES - size(relation(40))))
+    assert size(largest) == DESCRIPTOR_BYTES
+    replace_graph(
+        connection,
+        graph_of(),
+        run_id=run_id,
+        git_sha=GIT_SHA,
+        input_hash="a" * 64,
+        embeddings={},
+        unresolved_columns={},
+        warnings={},
+        redact=lambda text: text,
+        model_previews={
+            "dbt_model:fct_orders": ModelPreview(largest, ("sales",), [["1"]])
+        },
+    )
+    stored = connection.execute(
+        "select octet_length(relation::text) from catalog_model_preview"
+    ).fetchone()
+    assert stored == (DESCRIPTOR_BYTES,)
 
 
 def test_the_database_sets_synced_at(

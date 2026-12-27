@@ -172,7 +172,7 @@ def is_one(clause: exp.Expression | None, number: exp.Expression | str) -> bool:
         if isinstance(other, exp.Literal) and not other.is_string and other.name == "1":
             if isinstance(number, str):
                 return isinstance(value, exp.Column) and (
-                    value.name.casefold() == number
+                    value.name.casefold() == number and not value.table
                 )
             return value is number
     return False
@@ -200,7 +200,8 @@ def keeps_the_first(query: exp.Query, number: exp.Window) -> bool:
     a part of the table can hold an older row of it that passes."""
     chain = steps(query)
     at = next((n for n, step in enumerate(chain) if step is number.parent_select), None)
-    if at is None:
+    # With no key it is the first row of all, a top one.
+    if at is None or not number.args.get("partition_by"):
         return False
     filters = [
         step.args[kind]
@@ -220,10 +221,14 @@ def keeps_the_first(query: exp.Query, number: exp.Window) -> bool:
     ):
         return False
     name = number.parent.alias.casefold()
-    named = [
-        part for part in query.find_all(exp.Alias) if part.alias.casefold() == name
-    ]
-    return len(named) == 1 and is_one(filters[0], name)
+    # Nothing else in the query may have the number's name: a column of the table or a
+    # field of a STRUCT would be the one that is asked to be 1.
+    return is_one(filters[0], name) and all(
+        part.parent is number.parent
+        or (isinstance(part.parent, exp.Column) and not part.parent.table)
+        for part in query.find_all(exp.Identifier)
+        if part.name.casefold() == name
+    )
 
 
 def right_on_a_part(query: exp.Query) -> bool:
@@ -247,6 +252,8 @@ def right_on_a_part(query: exp.Query) -> bool:
                 exp.Lateral,
                 exp.Limit,
                 exp.Offset,
+                # It drops the rows that are NULL, as a filter does.
+                exp.Pivot,
                 exp.SetOperation,
             ),
         ):
@@ -277,15 +284,36 @@ def right_on_a_part(query: exp.Query) -> bool:
 
 def names_a_whole_row(query: exp.Query, columns: Iterable[str]) -> bool:
     """Whether a table's name stands as a value, as in `to_json_string(orders)`: the
-    sample does not have every column of the row. A column of that name goes first."""
+    sample does not have every column of the row. A column of that name goes first,
+    where the select reads one."""
     names = {
         part.alias_or_name.casefold()
         for part in query.find_all(exp.Table, exp.CTE, exp.Subquery)
-    } - {column.casefold() for column in columns}
-    return any(
-        not column.table and column.name.casefold() in names
+    }
+    reads: dict[int, set[str]] = {}
+    known = {column.casefold() for column in columns}
+    for step in reversed(steps(query)):
+        reads[id(step)] = known
+        known = passed_on(step, known)
+    return query.find(exp.TableColumn) is not None or any(
+        not column.table
+        and (name := column.name.casefold()) in names
+        and name not in reads.get(id(column.parent_select), ())
         for column in query.find_all(exp.Column)
-    ) or (query.find(exp.TableColumn) is not None)
+    )
+
+
+def passed_on(step: exp.Select, known: set[str]) -> set[str]:
+    """The names of the columns a select gives, of those it reads."""
+    found: set[str] = set()
+    for value in step.expressions:
+        if value.is_star:
+            star = value.find(exp.Star)
+            dropped = {each.name.casefold() for each in star.args.get("except_") or ()}
+            found |= known - dropped
+        else:
+            found.add(value.alias_or_name.casefold())
+    return found
 
 
 def source_columns(
@@ -379,11 +407,14 @@ def is_proven(found: bigquery.Table | None, digest: str | None) -> bool:
 
 
 def views_are_proven(driver: "BigQueryDriver", relation: ModelPreviewRelation) -> bool:
-    """The same of every view BigQuery runs to answer for this one."""
-    return all(
-        is_proven(driver.relation(*name.split(".", 1)), digest)
-        for name, digest in relation.views.items()
-    )
+    """The same of every view BigQuery runs to answer for this one. What the project
+    now makes a table must be one, and not the view it was before."""
+    for name, digest in relation.views.items():
+        found = driver.relation(*name.split(".", 1))
+        stored = found is not None and found.table_type == "TABLE"
+        if not (is_proven(found, digest) if digest else stored):
+            return False
+    return True
 
 
 def whole_view(

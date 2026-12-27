@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+from functools import lru_cache
 from typing import LiteralString
 
 from metrics_book_runner.warehouses import WarehouseRefusal
@@ -20,6 +21,7 @@ REBUILD = (
 IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*")
 
 
+@lru_cache(maxsize=2048)
 def definition_digest(sql: str, dialect: str) -> str:
     """The same for two texts of one query, however they are spaced or commented."""
     from sqlglot import tokenize
