@@ -66,8 +66,8 @@ const outcomes = [
 const apply = `<span class="p">$</span> mb tags apply --downstream \\
   --dry-run --json pii \\
   sample_ecommerce.customers.email
-<span class="p"># tags the column and each one
-# built from it, shown as a diff</span>`;
+<span class="p"># tags the column and the copies
+# it finds, shown as a diff</span>`;
 
 const masks = [
   ["sha256", "a keyed hash, stable, so you can still count and join"],
@@ -111,7 +111,7 @@ const faq = [
   },
   {
     q: "What if an agent forgets to tag a new column?",
-    a: "<code>mb check</code> refuses a column built from a tagged one unless it carries the tag or declassifies it with a reason. The refusal names the command that fixes it.",
+    a: "<code>mb check</code> traces tagged columns through your models and refuses a copy it finds without the tag or a reason. The refusal names the command that fixes it. Review every model that reads personal data as well.",
   },
   {
     q: "Is a hash enough for a column like gender?",
@@ -169,10 +169,10 @@ const faq = [
         <p class="cap">The e-commerce template's one tag, an example to copy. No tag is built in.</p>
       </Fragment>
     </FeatureRow>
-    <FeatureRow title="Tag a column once, and what is built from it follows" id="lineage">
-      One command tags a column and every column built from it, and shows the change first. <code>mb check</code> refuses a column built from a tagged one that carries neither the tag nor a reason it is no longer personal.
+    <FeatureRow title="Tag a column and find its copies with one command" id="lineage">
+      One command tags a column and the columns it finds were built from it, and shows the change first. <code>mb check</code> looks for copies that lost the tag. Have a person review every model that reads personal data.
       <div class="term" slot="show">
-        <pre tabindex="0" aria-label="Tagging a column and everything built from it" set:html={apply} />
+        <pre tabindex="0" aria-label="Tagging a column and the copies found of it" set:html={apply} />
       </div>
     </FeatureRow>
     <FeatureRow title="Pick a mask that keeps the data useful" id="masks">
