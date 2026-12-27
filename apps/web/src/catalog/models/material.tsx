@@ -85,7 +85,7 @@ const ROWS_SHOWN = 10;
 
 /** Why a model that is a view can lack a preview and a profile. */
 export const VIEW_UNSAMPLED =
-  "This model is a view. A project that builds in BigQuery has previews and profiles of stored tables only.";
+  "This model is a view. Where a cloud warehouse builds the project, only stored tables have a preview and a profile.";
 
 export function ModelPreview({
   name,

@@ -104,8 +104,8 @@ def every_model(
             continue
         name = item["name"]
         physical = catalog["nodes"].get(key, {}).get("columns", {}).values()
-        # BigQuery lists the fields of a STRUCT as columns too, and one of them can be
-        # hidden or tagged where the column around it is not.
+        # A cloud build lists the fields of a STRUCT as columns too, and one of them
+        # can be hidden or tagged where the column around it is not.
         available = {
             column["name"]
             for column in physical
