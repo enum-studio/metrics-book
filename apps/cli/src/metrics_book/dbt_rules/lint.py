@@ -25,7 +25,10 @@ Prints findings with source paths and line numbers, or one JSON document with
 import argparse
 import json
 import math
+import multiprocessing
+import os
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
 from configparser import ConfigParser
 from configparser import Error as ConfigError
 from io import StringIO
@@ -63,6 +66,10 @@ VENDOR_TIMEOUT_SECONDS = 60
 # The head start the run's end has over the check runner's deadline, which that
 # runner started before this module did. At most half the deadline.
 DEADLINE_MARGIN_SECONDS = 60
+# With fewer models, starting a process costs more than it saves.
+MODELS_PER_PROCESS = 8
+# mb check runs other checks beside this one, and each process holds about 150 MB.
+MOST_PROCESSES = 8
 SQL_RULE_IDS = {code: name for name, _, code, _ in SQL_RULES}
 
 
@@ -104,6 +111,51 @@ def configured_linter(
     if excluded:
         overrides["exclude_rules"] = ",".join(excluded)
     return Linter(config=FluffConfig.from_string(text, overrides=overrides))
+
+
+# A linter's config file, its dialect, its conventions, and whether SQL is a vendor's.
+type Settings = tuple[str, str, Conventions | None, bool]
+# What a process that lints holds: one linter for each set of settings.
+LINTERS: list[Linter] = []
+
+
+def make_linters(settings: Sequence[Settings]) -> None:
+    LINTERS[:] = [
+        configured_linter(text, dialect, conventions, vendor=vendor)
+        for text, dialect, conventions, vendor in settings
+    ]
+
+
+def violations_of(model: tuple[int, str, str]) -> list[tuple[int, str, str]]:
+    """The line, the rule's code and what is wrong, of each finding in one model."""
+    linter, sql, name = model
+    found = LINTERS[linter].lint_string(sql, fname=name).get_violations()
+    return [(v.line_no, v.rule_code(), v.desc()) for v in found]
+
+
+def lint_all(
+    models: list[tuple[int, str, str]],
+    settings: Sequence[Settings],
+) -> list[list[tuple[int, str, str]]]:
+    """The findings of each model, in the order of `models`. SQLFluff works on one
+    processor, so many models are shared out over a process for each."""
+    make_linters(settings)  # Here too, so a wrong setting is refused by its own name.
+    processors = min(os.process_cpu_count() or 1, MOST_PROCESSES)
+    processes = min(processors, len(models) // MODELS_PER_PROCESS)
+    if processes < 2:
+        return [violations_of(model) for model in models]
+    # Started clean: a fork of a process with threads can hang.
+    with ProcessPoolExecutor(
+        processes,
+        mp_context=multiprocessing.get_context("spawn"),
+        initializer=make_linters,
+        initargs=(settings,),
+    ) as pool:
+        # The longest first, so that none is left for the end.
+        order = sorted(range(len(models)), key=lambda i: -len(models[i][1]))
+        found = pool.map(violations_of, [models[i] for i in order])
+        by_model = dict(zip(order, found, strict=True))
+    return [by_model[i] for i in range(len(models))]
 
 
 def refuse_directive(path: Path, text: str) -> None:
@@ -261,66 +313,54 @@ def main(
                     for uid, n in captured_nodes.items()
                 }
                 config_text = arguments.config.read_text()
-                linter = configured_linter(
-                    config_text,
-                    arguments.dialect,
-                    loaded.conventions if loaded else None,
-                    vendor=target is not None,
-                )
-                default_linter = (
-                    configured_linter(
-                        config_text,
-                        arguments.dialect,
-                        DEFAULTS,
-                        vendor=target is not None,
-                    )
-                    if loaded
-                    else linter
-                )
+                conventions = loaded.conventions if loaded else None
+                vendor = target is not None
+                # With conventions, the core's own files keep the core's defaults.
+                settings = [(config_text, arguments.dialect, conventions, vendor)]
+                if loaded:
+                    settings.append((config_text, arguments.dialect, DEFAULTS, vendor))
                 linted: set[Path] = set()
                 findings: list[str] = []
+                models: list[tuple[Path, bool, str]] = []
                 for uid, node in captured_nodes.items():
                     path = Path(abspath(project / node["original_file_path"]))
                     if path in paths and path not in macros | disabled and sql[uid]:
                         refuse_directive(path, sql[uid])
                         linted.add(path)
                         default = path.relative_to(root).as_posix() in defaults
-                        selected = default_linter if default else linter
-                        for violation in selected.lint_string(
-                            sql[uid], fname=str(path)
-                        ).get_violations():
-                            code = violation.rule_code()
-                            if not default and exceptions.waives(
-                                SQL_RULE_IDS.get(code),
-                                path.relative_to(root).as_posix(),
-                                path=True,
-                            ):
-                                continue
-                            could_not_run |= code in {"PRS", "TMP", "LXR"}
-                            findings.append(
-                                f"{path}:{violation.line_no}: "
-                                f"{code}: {violation.desc()}"
+                        models.append((path, default, sql[uid]))
+                found = lint_all(
+                    [(int(default), text, str(path)) for path, default, text in models],
+                    settings,
+                )
+                for (path, default, _), violations in zip(models, found, strict=True):
+                    for line_no, code, what in violations:
+                        if not default and exceptions.waives(
+                            SQL_RULE_IDS.get(code),
+                            path.relative_to(root).as_posix(),
+                            path=True,
+                        ):
+                            continue
+                        could_not_run |= code in {"PRS", "TMP", "LXR"}
+                        findings.append(f"{path}:{line_no}: {code}: {what}")
+                        if house_style:
+                            json_findings.append(
+                                {
+                                    "path": path.relative_to(root).as_posix(),
+                                    "file": str(path),
+                                    "line": line_no,
+                                    "what": what,
+                                    "code": codes.DBT_LINT,
+                                    "field": code,
+                                    "value": what,
+                                    "rule": "SQLFluff must pass",
+                                    "suggestion": f"Fix SQLFluff {code}: {what}",
+                                    "rule_id": SQL_RULE_IDS.get(code),
+                                    "check": "sqlfluff_lint templates"
+                                    if default
+                                    else "sqlfluff_lint",
+                                }
                             )
-                            if house_style:
-                                json_findings.append(
-                                    {
-                                        "path": path.relative_to(root).as_posix(),
-                                        "file": str(path),
-                                        "line": violation.line_no,
-                                        "what": violation.desc(),
-                                        "code": codes.DBT_LINT,
-                                        "field": code,
-                                        "value": violation.desc(),
-                                        "rule": "SQLFluff must pass",
-                                        "suggestion": (
-                                            f"Fix SQLFluff {code}: {violation.desc()}"
-                                        ),
-                                        "rule_id": SQL_RULE_IDS.get(code),
-                                        "check": "sqlfluff_lint templates"
-                                        if default
-                                        else "sqlfluff_lint",
-                                    }
-                                )
                 matches.extend(exceptions.lines())
                 if findings:
                     refuse(
