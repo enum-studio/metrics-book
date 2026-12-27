@@ -497,8 +497,8 @@ an anchor, a lineage or page hover sentence and report answers, goes through
 the metric this reader's visibility shows and AML does not hide, else as its
 key in words (`namedReferences` in `@metrics-book/charts`, which the SPA uses
 too). Full descriptions keep their links for a renderer that draws them, and
-`not_the_same_as` keeps its keys for agents. The SPA's renderer links a key that has a
-page. A metric AML hides has none: on a metric's own page, card and sheet its label comes
+`use_instead` and `not_the_same_as` keep their keys for agents. The SPA's renderer
+links a key that has a page. A metric AML hides has none: on a metric's own page, card and sheet its label comes
 from the `built_from` and `mentions` anchors of the same answer, which the reader's
 visibility decided, and stands as plain words. Any other key reads as its words, so an
 unknown metric and one the reader may not see look the same, and no brackets are shown. AQL preserves string literals, functions, named
