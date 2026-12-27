@@ -115,16 +115,16 @@ details[open] > summary .fold-chevron {
 .facts > [data-source] > dt::after {
   @apply opacity-0;
 }
-/* Hovering or tabbing anywhere in the side column shows every mark at once. */
-aside:hover .facts > [data-source] > dt::after,
-aside:focus-within .facts > [data-source] > dt::after {
+/* Hovering or tabbing in a row's facts shows every mark there at once. */
+.facts:hover > [data-source] > dt::after,
+.facts:focus-within > [data-source] > dt::after {
   @apply opacity-100;
 }
 @media (hover: none) {
   .facts > [data-source] > dt::after {
     display: none;
   }
-  aside:focus-within .facts > [data-source] > dt::after {
+  .facts:focus-within > [data-source] > dt::after {
     display: inline;
   }
 }

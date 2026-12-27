@@ -67,8 +67,8 @@ terms. The browser checks the amounts in `apps/web/src/catalog/metric/adds-up.ts
   leave. That is worked out only where the term is in the metric's own dataset,
   so the same row rules narrow both, and has a value of its own. A negative rest
   is not accepted.
-- The equation of the amounts is within 0.5% of the metric's number. A sum is
-  measured against its largest amount, since each amount is rounded on its own.
+- The equation of the amounts gives the metric's number. Values are not rounded
+  when they are read, so only floating point may miss, by one part in a million.
 
 Where the check fails, the equation shows the names alone. An amount that looks
 like arithmetic and does not add up is worse than none.

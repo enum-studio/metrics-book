@@ -87,6 +87,11 @@ def test_reading_tags_appear_at_most_once(tmp_path: Path, tag: str) -> None:
         ("\n**Use instead:** Something else.", "semantic.section_comparison"),
         ("\n**Use instead:** [[missing]]", "semantic.section_comparison"),
         ("\n**When it moves:** [[missing]]: upwards, a", "semantic.moves_with_form"),
+        # A second line would be cut off from the metric it is about.
+        (
+            "\n**When it moves:**\n- [[missing]]: same way, more of them\n  are made",
+            "semantic.moves_with_form",
+        ),
         ("\n**Read it by:** chanel", "semantic.read_it_by_unknown"),
         (
             "\n**Watch out:** [Channel](/catalog/terms/dimension:orders.chanel)",

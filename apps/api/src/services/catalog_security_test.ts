@@ -2863,7 +2863,7 @@ it.each([
     if (!item) throw new Error("Missing token case");
     const hidden = `metric:${fixture.finance}.${item.key}`;
     await fixture.db.query(
-      "update catalog_node set description = $2, search_text = 'tokenmarker', attrs = attrs || jsonb_build_object('aql', $3::text, 'summary', $2::text, 'definition_text', $2::text, 'when_to_use', $2::text, 'formula', $2::text, 'aliases', jsonb_build_array($2::text)) where id = any($1::text[])",
+      "update catalog_node set description = $2, search_text = 'tokenmarker', attrs = attrs || jsonb_build_object('aql', $3::text, 'summary', $2::text, 'definition_text', $2::text, 'question', $2::text, 'use_instead', $2::text, 'formula', $2::text, 'aliases', jsonb_build_array($2::text)) where id = any($1::text[])",
       [Object.values(fixture.id), item.prose, item.aql],
     );
     await fixture.db.query(
@@ -2897,6 +2897,7 @@ it.each([
         ? item.prose
         : item.expected,
     );
+    expect(present.metric.question).toBe(present.metric.definition);
     await fixture.db.query("delete from catalog_node where id = $1", [hidden]);
     expect(JSON.stringify(await textSurfaces(principal))).toBe(
       JSON.stringify(present),

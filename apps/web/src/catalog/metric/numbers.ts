@@ -30,7 +30,11 @@ const read = (name: string, view: View, place: number) => ({
 
 /** The metric's own number over its default period, beside last year's. */
 export function useOwnNumber(metric: Metric, dataset: string) {
-  const block = isTemplateLibraryId(dataset) ? null : (metric.values ?? null);
+  // Without a date there is no period to read it over.
+  const block =
+    isTemplateLibraryId(dataset) || metric.values?.date == null
+      ? null
+      : metric.values;
   const view: View =
     block === null
       ? {}

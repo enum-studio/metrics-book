@@ -260,6 +260,49 @@ def test_a_carried_on_line_stays_with_the_metric_it_is_about() -> None:
     )
 
 
+def test_one_metric_named_twice_gets_one_line_with_both_reasons() -> None:
+    moved = move_description(
+        "**Definition:** A.\n**When to use:** B?\n**Formula:** C.\n"
+        "**When it moves:** Check the season.\n"
+        "- [[orders]]: same way, more orders.\n  Every week.\n"
+        "- [[refunds]]: opposite way, they take from it\n"
+        "**Moves with:**\n- [[orders]]: same way, larger baskets\n"
+        "- [[refunds]]: same way, both follow orders"
+    )
+    assert moved.endswith(
+        "**When it moves:** Check the season.\n"
+        "- Look at [[refunds]]: same way, both follow orders\n"
+        "- [[orders]]: same way, more orders. Every week; larger baskets\n"
+        "- [[refunds]]: opposite way, they take from it"
+    )
+
+
+def test_a_merged_section_is_required_of_no_more_metrics_than_before() -> None:
+    before = """\
+documentation:
+  metric:
+    sections:
+    - name: Decisions
+      required: true
+      applies_to: importance:critical
+    - name: Why it matters
+"""
+    after = parse_yaml("conventions.yml", current_conventions(before))
+    assert after == {
+        "documentation": {
+            "metric": {
+                "sections": [
+                    {
+                        "name": "Decision",
+                        "required": True,
+                        "applies_to": ["importance:critical"],
+                    }
+                ]
+            }
+        }
+    }
+
+
 def test_conventions_that_cannot_be_rewritten_stay_as_they_are() -> None:
     shared = "x: &m\n  off: [Caveats, Not for]\ndocumentation:\n  metric: *m\n"
     assert current_conventions(shared) == shared

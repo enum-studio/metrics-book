@@ -8,6 +8,7 @@ import { treeQuery, type Tree } from "../../api/catalog";
 import { FailedFigure } from "../../home/figures";
 import { useRecordVisit } from "../../home/record-visit";
 import { toDay } from "../../pages/ends-apart";
+import type { Values } from "../values/queries";
 import { ageOf, allFrozen } from "../../pages/freshness";
 import { NotVisible } from "../../pages/blocks/guide/value";
 import { QuestionsSection } from "../../questions/questions-section";
@@ -672,6 +673,14 @@ function HowItAddsUp({
   const leftOut = sectionText(metric, "Left out");
   const expression = metric.formula ? arithmetic(metric.formula) : null;
   const title = sum === undefined ? "How it is counted" : "How it adds up";
+  if (
+    !hidden &&
+    sum === undefined &&
+    !metric.formula &&
+    !metric.tree_edges?.length &&
+    leftOut === undefined
+  )
+    return null;
   return (
     <section aria-label={title} className="metric-sum">
       <h2 className="section-title mb-3">{title}</h2>
@@ -760,8 +769,18 @@ function MetricContent({
   const arriving = stillArriving(sum, own.data, parts);
   const [actual, plan] = parts;
   const [actualTerm] = sum?.terms ?? [];
+  // Two lines share one axis only when both are read for the same days.
+  const sameDays = (answer: Pick<Values, "from" | "to"> | undefined) =>
+    answer !== undefined &&
+    answer.from === own.data?.from &&
+    answer.to === own.data.to;
   const against =
-    sum?.share === true && actual && plan && actualTerm
+    sum?.share === true &&
+    actual &&
+    plan &&
+    actualTerm &&
+    sameDays(actual) &&
+    sameDays(plan)
       ? { actual, plan, name: actualTerm.name }
       : undefined;
   const adds = (against ? actual?.format : metric.format) ?? null;
@@ -926,15 +945,27 @@ function MetricContent({
             nameOf={nameOf}
             numberOf={(index) => {
               const answer = others[index];
-              return answer === undefined ||
+              if (
+                answer === undefined ||
                 answer.headline.value === null ||
                 brand === undefined
-                ? null
-                : formatValue(
-                    answer.headline.value,
-                    answer.format ?? null,
-                    brand,
-                  );
+              )
+                return null;
+              const value = formatValue(
+                answer.headline.value,
+                answer.format ?? null,
+                brand,
+              );
+              return sameDays(answer) ? (
+                value
+              ) : (
+                <>
+                  {value}
+                  <span className="block text-meta text-ink-muted">
+                    to {toDay(answer.to, brand.locale)}
+                  </span>
+                </>
+              );
             }}
           />
         </section>

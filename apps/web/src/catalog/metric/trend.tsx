@@ -13,6 +13,20 @@ const numbers = (points: ReturnType<typeof pointsOf>) =>
   );
 
 /**
+ * Where the days that can still change begin: at the step that holds the first
+ * of them, or at the chart's start where all of them do. The last step has no
+ * width of its own, so a band there takes in the line that leads up to it.
+ */
+export function bandOf(
+  starts: readonly string[],
+  day: string,
+): Band | undefined {
+  const holds = starts.findLastIndex((start) => start.slice(0, 10) <= day);
+  const from = starts[Math.max(0, Math.min(holds, starts.length - 2))];
+  return from === undefined ? undefined : { from };
+}
+
+/**
  * The metric over its period beside last year, or for a plan variance the
  * metric beside its plan: the gap is what stands between the two lines.
  */
@@ -61,13 +75,10 @@ export default function Trend({
     ];
   }, [answer, against]);
   const toDate = useMemo(() => valuesPartSteps(shown), [shown]);
-  const band = useMemo((): Band | undefined => {
-    // The step that holds that day: the last one to start by then.
-    const from =
-      arriving &&
-      categories.findLast((start) => start.slice(0, 10) <= arriving.from);
-    return from === undefined ? undefined : { from };
-  }, [categories, arriving]);
+  const band = useMemo(
+    () => arriving && bandOf(categories, arriving.from),
+    [categories, arriving],
+  );
   if ((lines[0]?.values.filter((value) => value !== null).length ?? 0) < 2)
     return null;
   return (

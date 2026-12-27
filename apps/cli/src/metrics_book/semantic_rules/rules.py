@@ -1209,10 +1209,12 @@ def reading_problems(
                 continue
             instead.add(match[1])
         linked: set[str] = set()
+        after_metric = False
         for line in sections.get("When it moves", "").splitlines():
             match = MOVES_LINE.fullmatch(line.strip())
             if not match:
                 if MOVES_MEANT.match(line):
+                    after_metric = True
                     yield problem(
                         codes.SEMANTIC_MOVES_WITH_FORM,
                         "description.When it moves",
@@ -1221,7 +1223,19 @@ def reading_problems(
                         "direction and a reason",
                         "- [[metric_key]]: same way, explain why",
                     )
+                elif after_metric and line.strip() and line[0].isspace():
+                    yield problem(
+                        codes.SEMANTIC_MOVES_WITH_FORM,
+                        "description.When it moves",
+                        line,
+                        "All that a When it moves line says of a metric stands on "
+                        "that one line",
+                        "Join this line to the one above it",
+                    )
+                elif line.strip():
+                    after_metric = False
                 continue
+            after_metric = True
             pair = frozenset((metric.name, match[1]))
             if match[1] in linked:
                 yield problem(

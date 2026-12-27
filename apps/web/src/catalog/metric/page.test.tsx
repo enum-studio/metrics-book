@@ -1447,7 +1447,7 @@ const BLOCK = {
   breakdown: "none",
   breakdowns: {},
   compare: "previous_period" as const,
-  date: null,
+  date: "orders.ordered_at",
   grain: "month" as const,
   matures_after_days: 0,
   period: "last_12_months",
@@ -1643,6 +1643,80 @@ it("asks for no term's number when one term is not visible, and never names it",
   expect(
     document.querySelector("[data-trend]")?.hasAttribute("data-arriving"),
   ).toBe(false);
+});
+
+it("asks for no number where the metric has no date to read it by", async () => {
+  const reads = serve({});
+  await showNumbers({ ...numbered, values: { ...BLOCK, date: null } });
+  expect(section("The number now")).toBeNull();
+  expect(equation()?.getAttribute("data-equation")).toBe("names");
+  expect(reads).toEqual([]);
+});
+
+it("says to which day a nearby metric reads when it is not the metric's own", async () => {
+  serve({
+    net_sales: answer("800"),
+    sales: answer("1000"),
+    refunds: answer("200"),
+    orders: answer("1500", { to: "2026-12-12" }),
+  });
+  await showNumbers(numbered);
+  await settled(() => {
+    expect(section("Use instead")?.textContent).toContain("1,500to 12 Dec");
+  });
+});
+
+it.each([
+  ["the same days", "2026-12-26", "Orders"],
+  ["fewer days", "2026-12-12", null],
+])(
+  "draws a plan gap's two lines when the plan's metric is read for %s: %s",
+  async (_, to, against) => {
+    const anchor = (name: string) => ({
+      id: `metric:shop.${name}`,
+      name,
+      label: name,
+      kind: "metric" as const,
+      summary: "",
+      aliases: [],
+      from_template: false,
+    });
+    catalog.domains[0]?.metrics.push({
+      dataset: "shop",
+      name: "plan_orders",
+      label: "Planned orders",
+      tier: null,
+    });
+    onTestFinished(() => {
+      catalog.domains[0]?.metrics.pop();
+    });
+    serve({
+      plan_variance_of_orders: answer("-0.1"),
+      orders: answer("900", { to }),
+      plan_orders: answer("1000"),
+    });
+    await showNumbers({
+      ...metric,
+      name: "plan_variance_of_orders",
+      values: BLOCK,
+      built_from: {
+        anchors: [anchor("orders"), anchor("plan_orders")],
+        truncated: false,
+      },
+    });
+    await settled(() => {
+      expect(document.querySelector("[data-trend]")).not.toBeNull();
+    });
+    expect(
+      document.querySelector("[data-trend]")?.getAttribute("data-against"),
+    ).toBe(against);
+  },
+);
+
+it("draws no empty box where nothing says how the metric is counted", async () => {
+  await show({ ...metric, formula: null });
+  expect(section("How it is counted")).toBeNull();
+  expect(section("What it measures")).not.toBeNull();
 });
 
 it("says why the metric's own number is missing and keeps the page", async () => {

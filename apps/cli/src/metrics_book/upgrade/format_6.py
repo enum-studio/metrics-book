@@ -24,6 +24,7 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
+from itertools import chain
 from pathlib import Path
 
 import yaml
@@ -58,6 +59,7 @@ KNOWN = {name.casefold(): name for name in (*SECTIONS, *MOVED)}
 # of a numbered item or of e.g. does not.
 SENTENCE = re.compile(r"(?<=[.!?])(?<!\b\d\.)(?<!e\.g\.)(?<!i\.e\.)\s+(?=[A-Z\[*`])")
 ITEM = re.compile(r"[-*+] +")
+LEADING_LINK = re.compile(r"^(\s*(?:[-*+] )?)(?=\[\[)")
 FOR_USE = re.compile(r"For (.+), use \[\[([^]\n]+)\]\]\.?")
 STARTS_WITH_LINK = re.compile(r"\[\[([^]\n]+)\]\] (\w.*)", re.DOTALL)
 READ_AGAIN = (
@@ -289,20 +291,46 @@ def _instead(statements: Sequence[str]) -> Iterator[str]:
 
 def _moves(prose: str, moves: str) -> str:
     """What to check first, then one line for each metric it moves with."""
-    said = [
-        re.sub(r"^(\s*(?:[-*+] )?)(?=\[\[)", r"\1Look at ", line)
-        if MOVES_MEANT.match(line) and not MOVES_LINE.fullmatch(line.strip())
-        else line
-        for line in prose.split("\n")
+    said: list[str] = []
+    reasons: dict[tuple[str, str], list[str]] = {}
+    listed = [
+        line if ITEM.match(line) else f"- {line}" for line in _carried_on(moves) if line
     ]
-    lines: list[str] = []
-    for line in filter(str.strip, moves.split("\n")):
-        if lines and line[0].isspace() and not ITEM.match(line.lstrip()):
-            # It carries on the line before, and stays part of what that says.
-            lines[-1] = f"{lines[-1].rstrip()} {line.strip()}"
+    prosaic = len(checked := _carried_on(prose))
+    for index, line in enumerate([*checked, *listed]):
+        match = MOVES_LINE.fullmatch(line.strip())
+        if match is None:
+            meant = index < prosaic and MOVES_MEANT.match(line)
+            said.append(LEADING_LINK.sub(r"\1Look at ", line) if meant else line)
+        elif any(key == match[1] and way != match[2] for key, way in reasons):
+            # Two directions for one metric: a person says which one holds.
+            said.append(f"- Look at {line.strip().removeprefix('- ')}")
         else:
-            lines.append(line if ITEM.match(line) else f"- {line}")
+            held = reasons.setdefault((match[1], match[2]), [])
+            if match[3] not in held:
+                held.append(match[3])
+    lines = [
+        f"- [[{key}]]: {way}, "
+        + "; ".join([*(each.removesuffix(".") for each in held[:-1]), held[-1]])
+        for (key, way), held in reasons.items()
+    ]
     return "\n".join(filter(None, ["\n".join(said).strip(), *lines]))
+
+
+def _carried_on(text: str) -> list[str]:
+    """The text's lines. One about a metric takes in the indented lines after it,
+    so that what is said of a metric stays with it."""
+    lines: list[str] = []
+    about: int | None = None
+    for line in text.split("\n"):
+        meant = MOVES_MEANT.match(line) is not None
+        if about is not None and line.strip() and line[0].isspace() and not meant:
+            lines[about] += f" {ITEM.sub('', line.strip(), count=1)}"
+            continue
+        if line.strip():
+            about = len(lines) if meant else None
+        lines.append(line.rstrip())
+    return lines
 
 
 def _write_conventions(root: Path) -> bool:
@@ -401,11 +429,13 @@ def _metric_template(metric: Mapping[str, object]) -> dict[str, object]:
                 by_name[new] = item
                 sections.append(item)
                 continue
-            if item.get("required") is True:
+            # Where only one of the two is required, it is for that one's metrics.
+            asking = [each for each in (first, item) if each.get("required") is True]
+            groups = [_tags(each) for each in asking or (first, item)]
+            if asking:
                 first["required"] = True
-            tags = [*_tags(first), *_tags(item)]
-            if _tags(first) and _tags(item):
-                first["applies_to"] = list(dict.fromkeys(tags))
+            if all(groups):
+                first["applies_to"] = list(dict.fromkeys(chain(*groups)))
             else:
                 first.pop("applies_to", None)
         wanted["sections"] = sections

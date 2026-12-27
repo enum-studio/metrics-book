@@ -175,7 +175,7 @@ least one of those metrics with `[[metric_key]]`. The word comparison is in
 | `**Left out:**` | What is not in the number, as one comma-separated line without links: `shipping, VAT, test orders`. |
 | `**Watch out:**` | How it can mislead, as a list. Each item opens with the point as a short sentence, then says why. |
 | `**Use instead:**` | The metrics for a nearby question, one line each: `- [[metric_key]]: what that one shows`. Each metric stands once. |
-| `**When it moves:**` | What to check first, in words, then one line for each metric it moves with: `- [[metric_key]]: same way`, `opposite way` or `either way`, then a comma and why. Write each pair once in the project; it counts both ways. |
+| `**When it moves:**` | What to check first, in words, then one line for each metric it moves with: `- [[metric_key]]: same way`, `opposite way` or `either way`, then a comma and why, all on that one line. Write each pair once in the project; it counts both ways. |
 | `**Short name:**` | One plain name of at most 30 characters that the metric's page, tiles, chart labels and table headings show in place of the label. No other metric has it as a short name, label, key or alias. A metric without one shows its label. |
 | `**Also called:**` | A comma-separated list of plain names. Search reads these aliases. Each points at one visible metric in the project: no other metric has it as an alias, label or key. The same holds for a field's `**Aliases:**`. Where a field stands on several models, its aliases stand on one of them, usually the dimension table's. |
 | `**Read it by:**` | Comma-separated dimension names from this metric's dataset. A model-qualified name is also allowed. Ask AI splits the metric only by these and its breakdowns. |

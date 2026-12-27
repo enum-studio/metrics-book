@@ -90,7 +90,12 @@ export type Amounts = {
   gap?: number;
 };
 
-/** Whether a term is read to an earlier day only because it is not final yet. */
+const daysBetween = (from: string, to: string) =>
+  Date.parse(to.slice(0, 10)) - Date.parse(from.slice(0, 10));
+/**
+ * Whether a term is read to an earlier day only because it is not final yet: a
+ * period in months keeps its first day, one in days is moved back whole.
+ */
 const isEarly = (
   term: Term | undefined,
   own: Pick<Answer, "from" | "to">,
@@ -99,11 +104,12 @@ const isEarly = (
   term?.sameRows === true &&
   answer !== undefined &&
   answer.headline.value !== null &&
-  answer.from === own.from &&
-  answer.to < own.to;
+  answer.to < own.to &&
+  (answer.from === own.from ||
+    daysBetween(answer.from, own.from) === daysBetween(answer.to, own.to));
 
-/** Each amount is rounded on its own, so the equation may miss by this share. */
-const CLOSE = 0.005;
+/** Values are not rounded when they are read, so only floating point may miss. */
+const CLOSE = 1e-6;
 const numberOf = (answer: Answer | undefined) =>
   answer?.headline.value == null ? null : Number(answer.headline.value);
 

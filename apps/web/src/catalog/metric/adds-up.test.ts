@@ -163,6 +163,12 @@ it("gives no equation for a hidden definition, one term or too many", () => {
 it("gives a term read to an earlier day what the others leave", () => {
   const early = read(150, "2026-12-10");
   expect(amounts(net, read(800), read(1000), early)).toEqual([1000, 200]);
+  // A period in days is moved back whole, so its first day is earlier too.
+  const days = read(800, "2026-12-26", "2026-09-28");
+  const sales = read(1000, "2026-12-26", "2026-09-28");
+  const refunds = read(150, "2026-12-12", "2026-09-14");
+  expect(amounts(net, days, sales, refunds)).toEqual([1000, 200]);
+  expect(stillArriving(net, days, [sales, refunds])?.from).toBe("2026-12-13");
   // More would have to be taken off than there is: the amounts prove nothing.
   expect(amounts(net, read(1200), read(1000), early)).toBeNull();
   // Not for a term that was not read at all, nor for two of them.
@@ -198,8 +204,10 @@ it("never works out an amount the reader's own read may have been narrowed to", 
 
 it("shows no amounts that do not add up, or that are missing a value", () => {
   expect(amounts(net, read(800), read(1000), read(300))).toBeNull();
-  // Each amount is rounded on its own, so a small miss is allowed.
-  expect(amounts(net, read(800), read(1001), read(200))).toEqual([1001, 200]);
+  // Floating point may miss by a hair, and nothing else may.
+  expect(amounts(net, read(0.1), read(0.3), read(0.2))).toEqual([0.3, 0.2]);
+  expect(amounts(net, read(800), read(1001), read(200))).toBeNull();
+  expect(amounts(net, read(8000), read(1000000), read(987100))).toBeNull();
   expect(amounts(net, read(null), read(1000), read(200))).toBeNull();
   expect(amounts(net, undefined, read(1000), read(200))).toBeNull();
   expect(amounts(net, read(800), read(null), read(null))).toBeNull();
