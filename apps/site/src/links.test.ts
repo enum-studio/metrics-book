@@ -63,6 +63,7 @@ describe("links", () => {
       "/compare/tableau/",
       "/compare/data-stack/",
       "/blog/",
+      "/glossary/",
     ]);
     // A page is x.astro, x/index.astro or a file in src/content.
     for (const link of site) {
