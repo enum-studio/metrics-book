@@ -153,7 +153,8 @@ class Demo:
         if port is not None:
             env["DEMO_PORT"] = port
         return subprocess.run(
-            ["bash", str(self.scripts / "demo.sh"), *args],
+            # Straight, as the runbook writes it, so the file must be executable.
+            [str(self.scripts / "demo.sh"), *args],
             env=env,
             capture_output=True,
             text=True,
