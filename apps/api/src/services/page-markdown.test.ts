@@ -3358,6 +3358,52 @@ it("writes a statement's section band, its bold bottom line and a rate in points
   expect(reads).toHaveLength(3);
 });
 
+it("says no total of a statement before a day is complete, where a count of no days would read 0", async () => {
+  const { markdown, dependencies } = reader();
+  const { queryDataset } = dependencies.queries;
+  dependencies.queries.queryDataset = async (as, input) => {
+    const columns = input.aql.includes("bucket");
+    return {
+      ...(await queryDataset(as, input)),
+      result: {
+        fields: [...(columns ? ["bucket"] : []), "value_0", "value_1"],
+        records: columns ? [] : [["0", null]],
+      },
+    };
+  };
+  const read = (today: string, through: string) =>
+    markdown(
+      principal,
+      {
+        ...page,
+        days: { today, through },
+        sections: [
+          {
+            blocks: [
+              {
+                profit_and_loss: {
+                  compare: false,
+                  lines: ["orders", "plan_orders"].map((metric) => ({
+                    metric: { dataset: "sales", metric },
+                    label: metric,
+                  })),
+                },
+              },
+            ],
+          },
+        ],
+      },
+      { period: "month_to_date" },
+    );
+  const row = (text: string) =>
+    text.split("\n").find((line) => line.startsWith("| orders |"));
+  const first = await read("2026-12-01", "2026-11-30");
+  expect(row(first)).toMatch(/^\| orders \|[ |]*$/u);
+  expect(first).toContain("No complete day to compare with the plan yet.");
+  // With a complete day, no orders is a number like any other.
+  expect(row(await read("2026-12-05", "2026-12-04"))).toMatch(/\| 0/u);
+});
+
 /** A page read that plans `asks` and answers each as `answerOf` says. */
 function sharedPageRead(
   asks: PageAsk[],

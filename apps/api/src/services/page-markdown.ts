@@ -1424,6 +1424,8 @@ export function createPageMarkdown(deps: Deps) {
           (index) => lines[index]?.ref?.metric ?? "",
         );
         const totals = async (into: (number | null)[], range: Range) => {
+          // Beside a plan no day may be complete yet: a count of no days reads 0.
+          if (range.end < range.start) return;
           const answer = await query({
             dataset: group.dataset,
             aql: scalarsAql(metrics, group.date, range),
