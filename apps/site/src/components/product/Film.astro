@@ -4,10 +4,13 @@
 // before a visitor presses play, and the wide and the phone cut are separate
 // files, because a wide screen can't be read at 375 pixels. The still is a lazy
 // picture under the video, not its poster: a browser loads every poster at once,
-// also the hidden cut's. Under it stands
-// what it shows in words (src/lib/films.ts), and search engines get the same.
+// also the hidden cut's. It is a drawing with the bottom left corner free for the
+// play button (scripts/films/stills.py). Under it stands what the film shows in
+// words (src/lib/films.ts), and search engines get the same.
 // Until a film plays, the still and one button stand in for the browser's
 // controls, which would lie over it; without JavaScript the controls stay.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { jsonLd } from "../../lib/articles";
 import { FILMS, type FilmName } from "../../lib/films";
 
@@ -26,6 +29,13 @@ const cuts = [
 // AV1 with 10 bits at level 4.0, as films.py writes it. A browser that can't
 // play it takes the H.264 file below it.
 const AV1 = 'video/mp4; codecs="av01.0.08M.10"';
+// A browser keeps a film's files for a week, so a file made again needs a new
+// address.
+const file = (name: string) => {
+  const bytes = readFileSync(`public/films/${name}`);
+  const version = createHash("sha256").update(bytes).digest("hex").slice(0, 8);
+  return `/films/${name}?v=${version}`;
+};
 const address = (file: string) => new URL(`/films/${file}`, Astro.site).href;
 const data = jsonLd({
   "@type": "VideoObject",
@@ -49,7 +59,7 @@ const data = jsonLd({
       cuts.map((cut) => (
         <div class:list={["film", cut.name]} data-film>
           <img
-            src={`/films/${film}-${cut.name}.webp`}
+            src={file(`${film}-${cut.name}.webp`)}
             width={cut.width}
             height={cut.height}
             alt=""
@@ -65,11 +75,12 @@ const data = jsonLd({
             height={cut.height}
             aria-label={`${about} A video of ${seconds} seconds, without sound.`}
           >
-            <source src={`/films/${film}-${cut.name}.av1.mp4`} type={AV1} />
-            <source src={`/films/${film}-${cut.name}.mp4`} type="video/mp4" />
+            <source src={file(`${film}-${cut.name}.av1.mp4`)} type={AV1} />
+            <source src={file(`${film}-${cut.name}.mp4`)} type="video/mp4" />
           </video>
           <button type="button" hidden aria-label={`Play the video: ${title}`}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></svg>
+            <span>{seconds} seconds</span>
           </button>
         </div>
       ))
@@ -105,32 +116,45 @@ const data = jsonLd({
   .film {
     position: relative;
   }
+  /* All of the still plays the film; what shows of the button is in the corner
+     that the still leaves free. */
   button {
     position: absolute;
     inset: 0;
-    display: grid;
+    display: flex;
+    align-items: center;
+    align-content: end;
+    flex-wrap: wrap;
+    gap: 14px;
     width: 100%;
-    padding: 0;
+    padding: 0 5.6% 4%;
     border: 0;
     border-radius: 20px;
     background: none;
+    color: #171b1e;
+    font: inherit;
+    font-weight: 600;
     cursor: pointer;
-    place-items: center;
   }
   button[hidden] {
     display: none;
   }
   svg {
-    width: clamp(60px, 8vw, 88px);
+    width: clamp(56px, 7vw, 84px);
     height: auto;
-    margin-top: 28%;
-    padding: 0.9em;
+    padding: 0.55em;
     border-radius: var(--radius-pill);
     background: var(--accent);
     color: var(--on-accent);
+    transition: transform 160ms ease;
   }
-  .tall svg {
-    margin-top: 46%;
+  button:hover svg {
+    transform: scale(1.06);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    svg {
+      transition: none;
+    }
   }
   img,
   video {
