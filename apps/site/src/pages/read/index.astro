@@ -13,6 +13,7 @@ import Page from "../../components/Page.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureCard from "../../components/product/FeatureCard.astro";
+import Film from "../../components/product/Film.astro";
 import ItemRows from "../../components/product/ItemRows.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
 import SecurityGrid from "../../components/product/SecurityGrid.astro";
@@ -99,6 +100,10 @@ const faq = [
       alt="The Management overview page in the live demo: four headline numbers, period and comparison filters, and monthly net sales against the prior year."
     />
   </ProductHero>
+
+  <Film id="why" title="See why sales jumped 56% in a month" film="why-it-moved">
+    More orders did most of it. One page shows the rest, by channel and country.
+  </Film>
 
   <ItemRows id="items" title="Read what you need, from one set of definitions" items={items}>
     Four ways to read the same numbers, each with a page of its own.

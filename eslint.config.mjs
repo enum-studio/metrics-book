@@ -31,6 +31,11 @@ export default defineConfig([
     },
   },
   {
+    // Draws the site's films in a browser page that films.py opens.
+    files: ["apps/site/scripts/films/film.js"],
+    languageOptions: { globals: { ...globals.browser, FILM: "readonly" } },
+  },
+  {
     files: ["apps/**/*.ts", "apps/**/*.tsx"],
     extends: [tseslint.configs.strictTypeChecked],
     languageOptions: {

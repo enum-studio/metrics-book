@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { drawnRefsOf, filtersOfBlock, metricsOfBlock } from "./drawn-refs.js";
 import { filtersFor, pageFilters } from "./page-filters.js";
+import { tableWaiting } from "./page-queries.js";
 
 const sales = (metric: string) => ({ dataset: "sales", metric });
 
@@ -150,5 +151,158 @@ describe("a block's days where one source is days behind", () => {
         today: "2026-12-23",
         through: "2026-12-22",
       });
+  });
+});
+
+describe("a block that sets a metric against its plan", () => {
+  const page = pageFilters(
+    [
+      { name: "period", kind: "period", default: "month_to_date" },
+      { name: "compare", kind: "compare", default: "prior_year" },
+    ],
+    {},
+    {
+      today: "2026-12-27",
+      through: "2026-12-26",
+      weekStarts: "monday",
+      shown: ["period", "compare"],
+    },
+  );
+  const refs = [
+    sales("orders"),
+    sales("plan_orders"),
+    sales("plan_variance_of_orders"),
+  ];
+  const ends = (kind: string, inputs: Record<string, unknown>) =>
+    filtersOfBlock(kind, inputs, page).range.end;
+
+  it("ends all its numbers on the last complete day, whatever draws it", () => {
+    for (const [kind, inputs] of [
+      ["trend", { metrics: refs }],
+      ["trend", { metrics: refs, draw: "bullet" }],
+      ["custom", { metrics: refs }],
+      ["pivot", { metrics: refs }],
+      ["map", { metrics: refs }],
+      // The plan's column shows no change, and still belongs to the table.
+      [
+        "table",
+        { columns: [{ ...sales("orders"), change: "percent" }, refs[1]] },
+      ],
+      ["profit_and_loss", { lines: refs.map((metric) => ({ metric })) }],
+    ] as const)
+      expect(ends(kind, inputs), kind).toBe("2026-12-26");
+  });
+
+  it("keeps a table's day so far where no day is complete, and leaves its plan out", () => {
+    const first = pageFilters(
+      [{ name: "period", kind: "period", default: "month_to_date" }],
+      {},
+      {
+        today: "2026-12-01",
+        through: "2026-11-30",
+        weekStarts: "monday",
+        shown: ["period"],
+      },
+    );
+    const columns = [...refs, { ...refs[1], dataset: "other" }];
+    const table = filtersOfBlock("table", { columns }, first);
+    expect(table.range).toEqual({ start: "2026-12-01", end: "2026-12-01" });
+    expect(table.asked).toBeUndefined();
+    expect(
+      tableWaiting({ columns }, table, "sales").map(({ name }) => name),
+    ).toEqual(["plan_orders", "plan_variance_of_orders", "plan_orders"]);
+    // A chart holds nothing that day, and with a complete day nothing waits.
+    const chart = filtersOfBlock("trend", { metrics: refs }, first);
+    expect(chart.range.end).toBe("2026-11-30");
+    const later = filtersOfBlock("table", { columns }, page);
+    expect(tableWaiting({ columns }, later, "sales")).toEqual([]);
+  });
+
+  it("leaves a block without a plan, one with its own days and a balance as they were", () => {
+    for (const [kind, inputs] of [
+      ["trend", { metrics: [sales("orders")] }],
+      ["trend", { metrics: [sales("plan_orders")] }],
+      ["custom", { metrics: refs, period: false }],
+      ["table", { columns: refs, period: false }],
+      ["trend", { metrics: refs, period: false }],
+      ["bridge", { metric: refs[2] }],
+      ["drivers", { metric: refs[2] }],
+    ] as const)
+      expect(ends(kind, inputs), kind).toBe("2026-12-27");
+  });
+
+  it("leaves each tile of a block without a period its own days", () => {
+    const tiles = filtersOfBlock(
+      "kpi_tiles",
+      { metrics: refs, period: false },
+      page,
+    );
+    for (const { metric } of refs)
+      expect(filtersFor(tiles, [`sales.${metric}`]).asked).toBeUndefined();
+  });
+
+  it("gives a custom block the day so far where no day is complete", () => {
+    const first = pageFilters(
+      [{ name: "period", kind: "period", default: "month_to_date" }],
+      {},
+      {
+        today: "2026-12-01",
+        through: "2026-11-30",
+        weekStarts: "monday",
+        shown: ["period"],
+      },
+    );
+    expect(filtersOfBlock("custom", { metrics: refs }, first).range).toEqual({
+      start: "2026-12-01",
+      end: "2026-12-01",
+    });
+    // Also where only its own source is behind.
+    const late = pageFilters(
+      [{ name: "period", kind: "period", default: "month_to_date" }],
+      {},
+      {
+        today: "2026-12-02",
+        through: "2026-12-01",
+        late: { "sales.orders": "2026-11-30" },
+        weekStarts: "monday",
+        shown: ["period"],
+      },
+    );
+    const own = filtersOfBlock("custom", { metrics: refs }, late);
+    expect(own.range).toEqual({ start: "2026-12-01", end: "2026-12-02" });
+    expect(own.soFar).toBe(true);
+  });
+
+  it("ends a gap's tile on the day of its metric, which the block need not show", () => {
+    const tiles = (late: string) =>
+      filtersFor(
+        filtersOfBlock(
+          "kpi_tiles",
+          { metrics: [refs[2]] },
+          {
+            ...page,
+            days: {
+              today: "2026-12-27",
+              through: "2026-12-26",
+              late: { [late]: "2026-12-20" },
+            },
+          },
+        ),
+        ["sales.plan_variance_of_orders"],
+      ).range.end;
+    expect(tiles("sales.orders")).toBe("2026-12-20");
+    expect(tiles("sales.plan_variance_of_orders")).toBe("2026-12-26");
+  });
+
+  it("holds back only the tiles of the comparison", () => {
+    const tiles = filtersOfBlock(
+      "kpi_tiles",
+      { metrics: [...refs, sales("net_sales")] },
+      page,
+    );
+    const end = (metric: string) =>
+      filtersFor(tiles, [`sales.${metric}`]).range.end;
+    for (const { metric } of refs) expect(end(metric)).toBe("2026-12-26");
+    expect(end("net_sales")).toBe("2026-12-27");
   });
 });

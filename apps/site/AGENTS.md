@@ -43,6 +43,9 @@ verified-sources commit with the pin. It imports dlt's private
   `card-*` and `ask.gif`, drawn by `scripts/readme-pictures.py` from the demo
   in one run. Look at them in both themes, at 838 and 324 pixels wide, which
   is what GitHub gives a README on a computer and on a phone.
+- The films in `public/films/` are drawn by `scripts/films/films.py` from
+  pictures that `scripts/films/captures.py` takes of the demo. "Make a film"
+  below says how.
 - Nothing on the page says a feature works before the release that ships it.
 - Colours, type sizes, radii and spaces come from the tokens, with the root's
   `data-corners="round"`. A picture may mix two tokens; a new value is a new
@@ -98,6 +101,29 @@ verified-sources commit with the pin. It imports dlt's private
     figures from the live demo, with their period and the day they were read.
     A made-up example says that it is one. Leave out a term when all there is to
     say is what a dictionary says.
+
+## Make a film
+
+1. Pick one question a visitor has, and a page it belongs on. Tell it in four
+   or five captions and under 35 seconds. The first shot is the action, never a
+   logo.
+2. Show only what is real: the demo's own screens, and an agent's or `mb`'s own
+   words from a run you made. Shorten, never invent, and say in the film's
+   `note` in `src/lib/films.ts` what was cut or drawn.
+3. Add its pictures to `scripts/films/captures.py` and its shots to
+   `scripts/films/films.py`. Look at both cuts with `--stills 2,8,14` before
+   you render, then at one frame a second of the finished film.
+4. Draw its still in `scripts/films/stills.py`: one idea from the film, large
+   enough to read on a phone, no headline, and the bottom left corner free for
+   the play button. The headline above it on the page says what the visitor gets
+   to see.
+5. Write its steps in `src/lib/films.ts`, put `<Film />` on the page and name
+   it in `src/pages/test_films.py`.
+6. Each cut is written twice: AV1, which most browsers play, and H.264 for the
+   rest. A page loads one still and no film until someone presses play.
+7. Git keeps every version for good, and a film is 1 to 5 MB. Commit it when it
+   is finished, and make it again when its screen has changed so much that a
+   visitor would not know it, not for each release.
 
 ## Check
 

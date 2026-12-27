@@ -48,6 +48,8 @@ export const breakdownRead = (
       dataset,
       by,
       filters.range,
+      // Tiles set against a plan hold complete days only.
+      filters.planned === undefined ? null : [filters.planned, filters.days],
       filters.input,
       parameter,
       viewer,
@@ -64,14 +66,17 @@ export const breakdownRead = (
           (await metricDefinition(client, ref, viewer ?? undefined));
         dates.set(ref.metric, definition.values?.date ?? null);
       }
-      const groups = breakdownGroups(inputs, (ref) =>
-        ref.dataset === dataset ? (dates.get(ref.metric) ?? null) : null,
+      const groups = breakdownGroups(
+        inputs,
+        (ref) =>
+          ref.dataset === dataset ? (dates.get(ref.metric) ?? null) : null,
+        filters,
       ).filter((group) => group.by === by);
       const parts = new Map<number, TileParts>();
       await Promise.all(
         groups.map(async (group) => {
           const answer = await askedApart(
-            breakdownAql(group, filters.range),
+            breakdownAql(group, group.range ?? filters.range),
             group.tiles.map((tile) => ({
               alias: `value_${String(tile.index)}`,
               name: figureAql(tile),

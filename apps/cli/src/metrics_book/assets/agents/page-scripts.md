@@ -132,7 +132,9 @@ Work a change out from `whole ?? value`: `whole` is there while `value` holds to
 which is not over, and covers the days `comparison` is of. A statement's data has
 `whole` beside `current`, and a map's a third answer after the comparison. A
 trend's last point can hold today while its comparison stops a day earlier: show
-no change for a step with a day after `filters.through`.
+no change for a step with a day after `filters.through`. Beside a plan all lines of a
+trend end on the last complete day: `Anfra.block.data[i].range` holds the days, so name
+the last step by them ("December to 26 Dec").
 A record from `mb.records` or `mb.recordList` names its writer in `author_name`,
 which is null where there is no name to give and is never an address; draw it
 with `textContent`.

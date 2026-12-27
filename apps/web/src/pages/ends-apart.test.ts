@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { missesChange } from "./ends-apart";
+import {
+  missesChange,
+  NOTHING_COMPLETE,
+  planUntil,
+  tableWaits,
+} from "./ends-apart";
+import { filtersOfBlock } from "@metrics-book/charts/drawn-refs";
 import { filtersFor, pageFilters, type ShellFilter } from "./filters";
 
 const SHELL: ShellFilter[] = [
@@ -71,4 +77,39 @@ describe("a block whose own source leaves it no complete day", () => {
     expect(said("trend", trend, page({ compare: "none" }))).toBe(false);
     expect(said("trend", trend, page(), "shop.net_sales")).toBe(false);
   });
+});
+
+it("says to which day a number set against a plan runs, and that none is complete yet", () => {
+  const plan = ["shop.net_sales", "shop.plan_net_sales"];
+  const on = (today: string, through: string) =>
+    planUntil(
+      filtersFor(
+        pageFilters(SHELL, {}, { today, through, weekStarts: "monday" }),
+        plan,
+      ),
+      "en-GB",
+    );
+  expect(on("2026-12-05", "2026-12-04")).toBe("to 4 Dec");
+  expect(on("2026-12-01", "2026-11-30")).toBe(NOTHING_COMPLETE);
+  // Every other number keeps its period and says nothing.
+  expect(planUntil(page(), "en-GB")).toBeUndefined();
+});
+
+it("says under a table with a plan that no day is complete yet, and only then", () => {
+  const columns = ["net_sales", "plan_net_sales"].map((metric) => ({
+    dataset: "shop",
+    metric,
+  }));
+  const on = (today: string, through: string, shown = columns) =>
+    tableWaits(
+      "table",
+      filtersOfBlock(
+        "table",
+        { columns: shown },
+        pageFilters(SHELL, {}, { today, through, weekStarts: "monday" }),
+      ),
+    );
+  expect(on("2026-12-01", "2026-11-30")).toBe(true);
+  expect(on("2026-12-05", "2026-12-04")).toBe(false);
+  expect(on("2026-12-01", "2026-11-30", columns.slice(0, 1))).toBe(false);
 });

@@ -1,3 +1,4 @@
+import { NOTHING_COMPLETE } from "../../ends-apart";
 import {
   formatValue,
   relativeChange,
@@ -142,7 +143,9 @@ export function PeriodCaption({
   const days = useContext(PageDefinition)?.days;
   return (
     <p data-guide-period className="text-meta text-ink-muted">
-      {[periodWords(range, comparison, days), ...also].join(" · ")}
+      {range.end < range.start
+        ? NOTHING_COMPLETE
+        : [periodWords(range, comparison, days), ...also].join(" · ")}
     </p>
   );
 }

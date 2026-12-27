@@ -29,6 +29,8 @@ import { figureSource, isHidden } from "./blocks/guide/value";
 import { scopedInput } from "./blocks/types";
 import { pageRead, type Page } from "./data";
 import { entityHead, type EntityParameter, useEntityName } from "./entity";
+import { filtersOfBlock } from "@metrics-book/charts/drawn-refs";
+import { planUntil } from "./ends-apart";
 import { filtersFor, metricKey, type PageFilters } from "./filters";
 import {
   BlockIdContext,
@@ -224,6 +226,10 @@ function MetricFact({
       ? { ...query, enabled: false }
       : query,
   );
+  // Set against a plan, the number ends on the last complete day and says so.
+  const until =
+    brand.data &&
+    planUntil(filtersFor(filters, [metricKey(ref)]), brand.data.locale);
   const label = fact.label ?? data?.label ?? sentence(fact.metric);
   const reach = useReach();
   return (
@@ -238,6 +244,9 @@ function MetricFact({
             {data.value === null
               ? "No value"
               : formatValue(data.value, data.format, brand.data)}
+            {until !== undefined && (
+              <span className="text-ink-muted"> {until}</span>
+            )}
           </span>
           <ReachMark
             name={label}
@@ -443,6 +452,11 @@ function HeadWithFacts({
   const { data, error } = useEntityFacts(header, page, filters, exported);
   const status =
     header.status === undefined ? undefined : data?.cells.get(header.status);
+  const factFilters = filtersOfBlock(
+    "kpi_tiles",
+    { metrics: header.facts },
+    filters,
+  );
   const facts = header.facts.filter(
     (fact) => "metric" in fact || data?.found !== false,
   );
@@ -515,7 +529,7 @@ function HeadWithFacts({
                 <MetricFact
                   key={index}
                   fact={fact}
-                  filters={filters}
+                  filters={factFilters}
                   parameter={page.parameter}
                 />
               ),

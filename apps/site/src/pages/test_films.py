@@ -1,0 +1,96 @@
+"""Check the films: each is on a page with both cuts and its text, stays small,
+and loads nothing but its still until a visitor plays it.
+"""
+
+import json
+import re
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+from playwright.sync_api import Browser
+
+SITE = Path(__file__).parents[2]
+FILMS = SITE / "public/films"
+DIST = SITE / "dist"
+PAGES = {
+    "check-a-number": "ask/",
+    "why-it-moved": "read/",
+    "order-in-an-app": "read/data-apps/",
+    "caught-by-a-check": "build/checks/",
+}
+# The repository keeps every version of a film for good.
+LARGEST = 4 * 1024 * 1024
+
+
+def test_every_film_has_both_cuts_and_a_page() -> None:
+    names = {file.name for file in FILMS.iterdir()}
+    assert names == {
+        f"{film}-{cut}.{kind}"
+        for film in PAGES
+        for cut in ("wide", "tall")
+        for kind in ("av1.mp4", "mp4", "webp")
+    }
+    for file in FILMS.iterdir():
+        assert file.stat().st_size <= LARGEST, file.name
+    for film in FILMS.glob("*.mp4"):
+        # The index stands before the picture, so it plays while it loads.
+        head = film.read_bytes()
+        assert head.index(b"moov") < head.index(b"mdat"), film.name
+
+
+@pytest.mark.parametrize(("film", "path"), PAGES.items())
+def test_a_film_says_what_it_shows_in_words(film: str, path: str) -> None:
+    html = (DIST / path / "index.html").read_text()
+    for cut in ("wide", "tall"):
+        small = html.index(f"/films/{film}-{cut}.av1.mp4?v=")
+        assert small < html.index(f"/films/{film}-{cut}.mp4?v="), "the small one first"
+        assert f"/films/{film}-{cut}.webp?v=" in html
+    shown = html.split("What the video shows", 1)[1].split("</details>", 1)[0]
+    assert shown.count("<li") >= 3
+    blocks = re.findall(
+        r'<script type="application/ld\+json"[^>]*>(.*?)</script>', html, re.S
+    )
+    video = next(
+        data for data in map(json.loads, blocks) if data.get("@type") == "VideoObject"
+    )
+    assert video["contentUrl"].endswith(f"/films/{film}-wide.mp4")
+    assert video["contentUrl"].startswith("https://metricsbook.io/")
+
+
+@pytest.mark.parametrize(("width", "cut"), [(1280, "wide"), (375, "tall")])
+def test_a_film_plays_and_loads_only_when_asked(
+    browser: Browser, site: str, width: int, cut: str
+) -> None:
+    asked: list[str] = []
+    with browser.new_context(
+        base_url=site, viewport={"width": width, "height": 900}
+    ) as context:
+        page = context.new_page()
+        page.on("request", lambda request: asked.append(request.url))
+        page.goto("/ask/")
+        page.locator("#check").scroll_into_view_if_needed()
+        page.wait_for_load_state("networkidle")
+        assert not [url for url in asked if ".mp4" in url]
+        video = page.locator("#check video:visible")
+        assert video.count() == 1
+        stills = {Path(urlsplit(url).path).name for url in asked if "/films/" in url}
+        assert stills == {f"check-a-number-{cut}.webp"}
+        play = page.locator("#check button:visible")
+        assert not video.evaluate("video => video.controls")
+        with page.expect_request(
+            re.compile(rf"/films/check-a-number-{cut}\.(av1\.)?mp4\?v=")
+        ):
+            play.press("Enter")
+        assert video.evaluate("video => video.controls")
+        assert play.count() == 0
+
+
+def test_without_javascript_the_browser_controls_show(
+    browser: Browser, site: str
+) -> None:
+    with browser.new_context(base_url=site, java_script_enabled=False) as context:
+        page = context.new_page()
+        page.goto("/ask/")
+        assert page.locator("#check video[controls]:visible").count() == 1
+        assert page.locator("#check button:visible").count() == 0

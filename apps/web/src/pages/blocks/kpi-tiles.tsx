@@ -71,7 +71,12 @@ import {
   sparkRanges,
   type PageFilters,
 } from "../filters";
-import { changeUntil, nothingOfItsOwn, NOTHING_COMPLETE } from "../ends-apart";
+import {
+  changeUntil,
+  nothingOfItsOwn,
+  NOTHING_COMPLETE,
+  planUntil,
+} from "../ends-apart";
 import { HintsDrawn } from "../hint";
 import { useMeanings } from "../meanings";
 import { useBlockViews, usePicturedViews } from "../block-choices";
@@ -565,8 +570,11 @@ function TileView({
   const changed = value !== null && comparison !== null;
   const reading = { format, direction, compare: filters.compare, brand };
   const until = changeUntil(filters, brand.locale);
+  // Set against a plan, the number itself ends on that day.
+  const ends = planUntil(filters, brand.locale);
   // The latest figure compares with nothing, whatever its source.
-  const nothing = !latest && nothingOfItsOwn(filters, page);
+  const nothing =
+    !latest && ends === undefined && nothingOfItsOwn(filters, page);
   // A limited figure says so behind its (?), and on the tile where nobody can
   // open one: its label alone could read as the whole metric. A renamed one
   // names its metric with the change's sentence.
@@ -656,6 +664,14 @@ function TileView({
   );
   const aboutLine = (
     <>
+      {ends !== undefined && (
+        <span
+          data-kpi-ends={filters.range.end}
+          className="text-meta text-ink-secondary"
+        >
+          {ends}
+        </span>
+      )}
       {latest && (
         <span data-kpi-latest className="text-meta text-ink-secondary">
           Latest

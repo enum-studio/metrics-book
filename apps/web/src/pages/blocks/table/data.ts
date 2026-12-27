@@ -36,6 +36,7 @@ import {
   tableParts,
   tableQuery as tableAql,
   tableText,
+  tableWaiting,
   tableWithout,
   tableRowsFilter,
   tableRowsRefused,
@@ -60,7 +61,7 @@ import {
   type TableBreakdown,
   partsText,
 } from "@metrics-book/charts/table-breakdown";
-import type { PageFilters } from "../../filters";
+import { plansWait, type PageFilters } from "../../filters";
 import { inputsOf, scopedInput, type Parameter } from "../types";
 import type { PageViewer } from "../../viewer";
 import { isLocked, LOCKED_TEXT } from "../../../shell/states";
@@ -490,6 +491,10 @@ export const tableQuery = (
         ...(changesOf(inputs, filters).length > 0
           ? [filters.comparison, filters.whole]
           : []),
+        // A day that is over can have the same range before and after it is loaded.
+        ...(filters.planned?.some((metric) => plansWait(filters, metric))
+          ? ["waiting"]
+          : []),
       ],
       source,
     ),
@@ -546,10 +551,15 @@ export const tableQuery = (
         // The read left a withheld column out of every query of the table, so
         // its parts here leave it out too. The column stays, with empty cells.
         const withheld = layout.withheld ?? [];
-        const readable = tableWithout(inputs, withheld, layout.dataset);
+        // So does a plan with no complete day to be compared over.
+        const left = [
+          ...withheld,
+          ...tableWaiting(inputs, filters, layout.dataset),
+        ];
+        const readable = tableWithout(inputs, left, layout.dataset);
         const parts = tableParts(readable, layout.dataset);
         const empty = Object.fromEntries(
-          withheld
+          left
             .filter(
               ({ name }) =>
                 !parts.some(({ metrics }) => metrics.includes(name)),
@@ -557,10 +567,10 @@ export const tableQuery = (
             .map(({ name }) => [name, null]),
         );
         const filled = (row: TableRow): TableRow =>
-          withheld.length === 0 ? row : { ...row, ...empty };
+          left.length === 0 ? row : { ...row, ...empty };
         /** The columns by name, in the order a reader of every one has them. */
         const ordered = (types: Record<string, string | null>) => {
-          if (withheld.length === 0) return types;
+          if (left.length === 0) return types;
           const declared = tableParts(inputs, layout.dataset).flatMap(
             ({ metrics }) => metrics,
           );
@@ -929,7 +939,7 @@ export const tableQuery = (
             types: typed(main.types),
             csv:
               over !== null ||
-              withheld.length > 0 ||
+              left.length > 0 ||
               changes.length > 0 ||
               main.answer.joined
                 ? null
@@ -1039,7 +1049,12 @@ export const tableQuery = (
           continue;
         const definitions = await definitionsFor(dataset);
         const date = dateOf(definitions, tableParts(inputs, dataset)[0].dated);
-        const built = tableAql(inputs, detail, { ...options, date });
+        const readable = tableWithout(
+          inputs,
+          tableWaiting(inputs, filters, dataset),
+          dataset,
+        );
+        const built = tableAql(readable, detail, { ...options, date });
         if (built === null) continue;
         const { aql, key, aliases, measures, limit, page_size } = built;
         // The page read plans the table's query without a record key: a
@@ -1047,7 +1062,7 @@ export const tableQuery = (
         // deciding by the same rule, plans nothing for it.
         const planned =
           source !== undefined &&
-          readPlansTable(inputs, detail, { ...options, date });
+          readPlansTable(readable, detail, { ...options, date });
         const layout = { dataset, key, fields: [...aliases, ...measures] };
         return collect(
           planned,
@@ -1180,7 +1195,11 @@ export const tableBreakdownQuery = (
       const { dataset } = behind;
       // A column withheld from this reader is in no query, and keeps its
       // empty cells, as in the rows.
-      const readable = tableWithout(inputs, withheld, dataset);
+      const readable = tableWithout(
+        inputs,
+        [...withheld, ...tableWaiting(inputs, filters, dataset)],
+        dataset,
+      );
       const date = behind.dates[dataset] ?? null;
       const anonymous = viewer === "anonymous";
       const { range, comparison, whole } = filters;
@@ -1204,7 +1223,10 @@ export const tableBreakdownQuery = (
       const [now] = reads;
       if (now === undefined)
         throw new TableJoinError(
-          "No column of this table has a number you may see, so it has no parts to show.",
+          withheld.length === 0 &&
+            tableWaiting(inputs, filters, dataset).length > 0
+            ? "A plan has no parts to show before a day is complete."
+            : "No column of this table has a number you may see, so it has no parts to show.",
         );
       if (!tablePartsWhole(inputs, breakdown, key, reads)) return { cut: true };
       const type = now.types[by] ?? null;
