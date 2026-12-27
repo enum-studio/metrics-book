@@ -1,0 +1,156 @@
+---
+// A short film of the product, from public/films/ (scripts/films/films.py).
+// It has no sound, so its captions say everything. Nothing but the still loads
+// before a visitor presses play, and the wide and the phone cut are separate
+// files, because a wide screen can't be read at 375 pixels. Under it stands
+// what it shows in words (src/lib/films.ts), and search engines get the same.
+// Until a film plays, the still and one button stand in for the browser's
+// controls, which would lie over it; without JavaScript the controls stay.
+import { jsonLd } from "../../lib/articles";
+import { FILMS, type FilmName } from "../../lib/films";
+
+interface Props {
+  id: string;
+  title: string;
+  film: FilmName;
+}
+
+const { id, title, film } = Astro.props;
+const { about, steps, note, made, seconds } = FILMS[film];
+const cuts = [
+  { name: "wide", width: 1280, height: 800 },
+  { name: "tall", width: 720, height: 900 },
+] as const;
+const address = (file: string) => new URL(`/films/${file}`, Astro.site).href;
+const data = jsonLd({
+  "@type": "VideoObject",
+  name: title,
+  description: about,
+  thumbnailUrl: address(`${film}-wide.webp`),
+  contentUrl: address(`${film}-wide.mp4`),
+  uploadDate: `${made}T00:00:00Z`,
+  duration: `PT${seconds}S`,
+  transcript: steps.join(" "),
+});
+---
+
+<section class="sec" id={id} aria-labelledby={`${id}-h`}>
+  <div class="wrap">
+    <div class="head">
+      <h2 id={`${id}-h`} class="h2">{title}</h2>
+      <p><slot /></p>
+    </div>
+    {
+      cuts.map((cut) => (
+        <div class:list={["film", cut.name]} data-film>
+          <video
+            controls
+            muted
+            playsinline
+            preload="none"
+            width={cut.width}
+            height={cut.height}
+            poster={`/films/${film}-${cut.name}.webp`}
+            src={`/films/${film}-${cut.name}.mp4`}
+            aria-label={`${about} A video of ${seconds} seconds, without sound.`}
+          />
+          <button type="button" hidden aria-label={`Play the video: ${title}`}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></svg>
+          </button>
+        </div>
+      ))
+    }
+    <details>
+      <summary>What the video shows</summary>
+      <ol>
+        {steps.map((step) => <li>{step}</li>)}
+      </ol>
+      <p>{note}</p>
+    </details>
+  </div>
+  <script type="application/ld+json" is:inline set:html={data} />
+</section>
+
+<script>
+  for (const film of document.querySelectorAll("[data-film]")) {
+    const video = film.querySelector("video");
+    const button = film.querySelector("button");
+    if (!video || !button) continue;
+    video.controls = false;
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      button.hidden = true;
+      video.controls = true;
+      video.focus();
+      void video.play();
+    });
+  }
+</script>
+
+<style>
+  .film {
+    position: relative;
+  }
+  button {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 20px;
+    background: none;
+    cursor: pointer;
+    place-items: center;
+  }
+  button[hidden] {
+    display: none;
+  }
+  svg {
+    width: clamp(60px, 8vw, 88px);
+    height: auto;
+    margin-top: 28%;
+    padding: 0.9em;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .tall svg {
+    margin-top: 46%;
+  }
+  video {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 20px;
+    background: var(--surface-2);
+  }
+  .tall {
+    display: none;
+  }
+  details {
+    max-width: 46rem;
+    margin-top: var(--space-2);
+    color: var(--ink-2);
+  }
+  summary {
+    min-height: 44px;
+    padding-block: 10px;
+    cursor: pointer;
+  }
+  ol {
+    margin: var(--space-3) 0;
+    padding-left: 1.4em;
+  }
+  li + li {
+    margin-top: var(--space-2);
+  }
+  @media (max-width: 639px) {
+    .wide {
+      display: none;
+    }
+    .tall {
+      display: block;
+    }
+  }
+</style>

@@ -1,0 +1,350 @@
+/* The films' own look: a caption, a window with a capture or a terminal in it,
+   and a closing card, on the site's green panel. `wide` is 1280 by 800, `tall`
+   720 by 900 for phones. */
+html,
+body {
+  width: auto;
+}
+.film {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0 !important;
+  color: var(--ink);
+  font-family: var(--font-text);
+}
+.cap {
+  position: absolute;
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  line-height: 1.12;
+  white-space: nowrap;
+}
+.win {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    0 18px 50px rgba(23, 27, 30, 0.16);
+}
+.win img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.spot {
+  position: absolute;
+  border-radius: 26px;
+  box-shadow:
+    0 0 0 4px #8fc1a6,
+    0 0 0 3000px rgba(23, 27, 30, 0.5);
+}
+.hl {
+  position: absolute;
+  border-radius: 5px;
+  background: #bfe3cd;
+  mix-blend-mode: multiply;
+  transform-origin: 0 50%;
+}
+.pill {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 14px;
+  background: #171b1e;
+  color: #edf0f2;
+  white-space: nowrap;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.28);
+}
+.pill i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #8fc1a6;
+}
+.pill b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cursor {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.35));
+}
+.ripple {
+  position: absolute;
+  border: 4px solid var(--accent);
+  border-radius: 50%;
+}
+
+.term {
+  background: #171b1e;
+  color: #edf0f2;
+  box-shadow:
+    0 0 0 1px #3d484f,
+    0 24px 60px rgba(0, 0, 0, 0.3);
+}
+.term .bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #2d353b;
+  color: #99a4ac;
+  font-size: 15px;
+}
+.term .bar span {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #3d484f;
+}
+.term .bar em {
+  margin-left: 8px;
+  font-style: normal;
+}
+.term .ask {
+  border-radius: 10px;
+  background: #21332b;
+}
+.term .call {
+  color: #b0bac1;
+  font-family: var(--font-mono);
+}
+.term .call::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: #8fc1a6;
+  vertical-align: 0.08em;
+}
+.term .call b {
+  color: #edf0f2;
+}
+.term .ask::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1.05em;
+  margin-left: 3px;
+  background: #8fc1a6;
+  vertical-align: -0.18em;
+}
+.term .ask.sent::after {
+  display: none;
+}
+.term .call q {
+  color: #99a4ac;
+  quotes: none;
+}
+.term .ask + .call {
+  margin-top: 16px;
+}
+.term b {
+  font-weight: 600;
+}
+.term b.mark {
+  padding: 1px 7px;
+  margin: 0 2px;
+  border-radius: 6px;
+  color: #fff;
+  background: #3f7d5e;
+}
+.term b.mark.tight {
+  padding: 1px 0;
+  margin: 0;
+}
+.term .bad {
+  color: #e39a90;
+}
+.term .good {
+  color: #8fc1a6;
+}
+.term .dim {
+  color: #99a4ac;
+}
+.term .mono {
+  font-family: var(--font-mono);
+}
+.term table {
+  width: 100%;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.term td {
+  border-top: 1px solid #2d353b;
+  text-align: right;
+}
+.term td:first-child {
+  text-align: left;
+}
+.term tr:first-child td {
+  border: 0;
+  color: #99a4ac;
+}
+
+.end {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.end h2 {
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+}
+.end div {
+  border-radius: 14px;
+  color: var(--on-accent);
+  background: var(--accent);
+  font-weight: 600;
+}
+.end p {
+  color: var(--ink-2);
+}
+
+.wide {
+  width: 1280px;
+  height: 800px;
+}
+.wide .cap {
+  left: 64px;
+  top: 44px;
+  font-size: 44px;
+}
+.wide .win {
+  left: 64px;
+  top: 124px;
+  width: 1152px;
+  height: 636px;
+}
+.wide .body {
+  padding: 24px 30px;
+  font-size: 21px;
+  line-height: 1.45;
+}
+.wide .ask {
+  padding: 11px 18px;
+}
+.wide .call {
+  margin-top: 9px;
+  font-size: 18px;
+}
+.wide .body p {
+  margin-top: 14px;
+}
+.wide .mono {
+  font-size: 18px;
+}
+.wide .large {
+  font-size: 25px;
+}
+.wide .large .call {
+  margin-top: 26px;
+}
+.wide .large .call,
+.wide .large .mono {
+  font-size: 22px;
+}
+.wide table {
+  margin-top: 8px;
+}
+.wide td {
+  padding: 3.5px 0;
+  font-size: 18.5px;
+}
+.wide .pill {
+  padding: 16px 24px;
+  font-size: 26px;
+}
+.wide .end h2 {
+  font-size: 72px;
+}
+.wide .end div {
+  margin: 34px 0 26px;
+  padding: 18px 34px;
+  font-size: 38px;
+}
+.wide .end p {
+  font-size: 27px;
+}
+
+.tall {
+  width: 720px;
+  height: 900px;
+}
+.tall .cap {
+  left: 36px;
+  top: 40px;
+  font-size: 43px;
+}
+.tall .win {
+  left: 36px;
+  top: 166px;
+  width: 648px;
+  height: 698px;
+}
+.tall .body {
+  padding: 22px 24px;
+  font-size: 24px;
+  line-height: 1.38;
+}
+.tall .ask {
+  padding: 11px 16px;
+}
+.tall .call {
+  margin-top: 9px;
+  font-size: 20px;
+}
+.tall .call q {
+  display: none;
+}
+.tall .body p {
+  margin-top: 16px;
+}
+.tall .mono {
+  font-size: 20px;
+}
+.tall .large {
+  font-size: 27px;
+}
+.tall .large .call {
+  margin-top: 24px;
+}
+.tall .large .call,
+.tall .large .mono {
+  font-size: 23px;
+}
+.tall table {
+  margin-top: 6px;
+}
+.tall td {
+  padding: 4px 0;
+  font-size: 21.5px;
+}
+.tall .pill {
+  padding: 16px 22px;
+  font-size: 28px;
+}
+.tall .end h2 {
+  font-size: 66px;
+}
+.tall .end div {
+  margin: 34px 0 26px;
+  padding: 18px 28px;
+  font-size: 38px;
+}
+.tall .end p {
+  font-size: 28px;
+}
