@@ -9,7 +9,7 @@ cover: { text: "$5,797 to $529 a month", note: "Build, storage and server. 1 TB,
 related: [compare/data-stack, glossary/semantic-layer, blog/which-bi-tool-ai-agents-recommend]
 ---
 
-Our BI platform, Metrics Book, can build its tables in BigQuery. On 24 December 2026 we ran our sample shop that way, on a real account. It was a tiny shop, loaded at a tenth of its full size. One run, from loading the data to finished tables, billed 6.5 GB. That's about 4 cents.
+Our BI platform, Metrics Book, can build its tables in BigQuery. On 24 December 2026 we ran our sample shop that way, on a real account. It was a tiny shop, loaded at a tenth of its full size. One run, from loading the data to finished tables, billed 6.5 GB. That's about 4 cents at Google's list price.
 
 Then we asked it 120 questions. Those billed nothing, because they never reached Google. The finished tables had been copied to our own machine, and the answers came from there.
 
@@ -25,7 +25,7 @@ So two things decide your bill: how much the big queries read, and how many smal
 
 ## Find out which of the two you have
 
-BigQuery keeps a list of every query and what it billed. This query should give you the last 30 days by user. We wrote it from Google's docs and haven't run it on a real account yet, so check its total against your bill. Put in your own region and price:
+BigQuery keeps a list of every query and what it billed. This query gives you the last 30 days by user. Put in your own region and price:
 
 ```sql
 select
@@ -39,6 +39,12 @@ where creation_time > timestamp_sub(current_timestamp(), interval 30 day)
 group by user_email
 order by usd desc
 ```
+
+To see everyone's queries you need two roles on the project: BigQuery User and [BigQuery Resource Viewer](https://docs.cloud.google.com/bigquery/docs/information-schema-jobs#required_roles). Without the second one Google refuses the query. Write `JOBS_BY_USER` instead of `JOBS` and the first role is enough, but then you see only your own queries.
+
+We ran it that way on our test account on 27 December 2026. It counted 27,985 queries and $1.10, and Google's own list of jobs added up to the same. That account has one user, so we haven't seen the split between several.
+
+The total is at list price. Google gives you the first 1 TiB of queries each month for free, and takes that off before it bills you. So a small account can show a few dollars here and pay nothing. Ours should be one of them, but we couldn't see the invoice.
 
 Service accounts tell you the most: one is your BI tool, one is dbt, and one may be somebody's agent. If a few queries make up most of the money, fix those. If it's thousands of tiny ones, making each cheaper won't help much, since they're already at the minimum.
 
