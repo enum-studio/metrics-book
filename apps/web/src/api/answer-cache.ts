@@ -58,8 +58,19 @@ export const cacheQuery = queryOptions({
   retry: false,
 });
 
-/** Queries that are about the session, not answers: a new version keeps them. */
-const SESSION = new Set(["me", "answer-cache", "brand", "viewing-as"]);
+/**
+ * Queries that are about the session, not answers: a new version keeps them. So
+ * does what an assistant asks a person for: the page they approve on never
+ * changes because something was published, and the api refuses values that are
+ * no longer so.
+ */
+const SESSION = new Set([
+  "me",
+  "answer-cache",
+  "brand",
+  "requests",
+  "viewing-as",
+]);
 
 const isAnswer = (query: Query) => {
   const head = query.queryKey[0];

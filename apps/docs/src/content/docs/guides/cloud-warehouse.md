@@ -178,7 +178,7 @@ BigQuery would have to run a view to show its rows. To have a preview and a prof
 
 A sample is the first rows BigQuery returns, not a random choice, and a profile says when it is of a sample. A table read from BigQuery has no preview when one of its approved columns is a `STRUCT`, or is guarded in BigQuery itself by a policy tag or a data policy. In a finished table only [Metrics Book's own tags](/docs/features/masking/) decide, since the copy in DuckDB has no BigQuery guard.
 
-That the read is free follows from Google's price page of 27 December 2026. We have not yet seen it on a bill.
+That the read is free follows from Google's price page of 27 December 2026. On a real account that day, reading 10,000 rows of a stored table left no job, and BigQuery bills queries by their jobs. We have not seen the bill itself.
 
 ## When a run is refused
 

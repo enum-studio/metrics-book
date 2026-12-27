@@ -25,9 +25,10 @@ export const VISIBLE_MODELS = `select id from catalog_node
   and not (kind = 'report' and id <> all($2::text[])) and kind in ('model', 'dbt_model', 'raw_table')`;
 
 // AQL strings and comments are whole tokens, so apostrophes in comments cannot
-// start a string. Prose has neither strings nor escapes. Keys stay lookup data.
+// start a string. Prose has no strings, and one escape: Markdown's `\_`, which
+// shows as an underscore. Keys stay lookup data.
 const TOKENS =
-  /\{\{|\}\}|\[\[[^\[\]\n]*\]\]|(?<![\w])(?:template:[\w@.-]+\/)?(?:\/?(?:metric|dataset|model|dimension|dbt_model|dbt_column|raw_table|raw_column):)?[a-z_]\w*(?:\.[a-z_]\w*)*/gi;
+  /\{\{|\}\}|\[\[[^\[\]\n]*\]\]|(?<![\w])(?:template:[\w@.-]+\/)?(?:\/?(?:metric|dataset|model|dimension|dbt_model|dbt_column|raw_table|raw_column):)?(?:[a-z_]|\\_)(?:\w|\\_)*(?:\.(?:[a-z_]|\\_)(?:\w|\\_)*)*/gi;
 const AQL_TOKENS =
   /'(?:\\[\s\S]|[^'\\])*'?|"(?:\\[\s\S]|[^"\\])*"?|\/\/[^\n]*|\{\{|\}\}|\[\[[^\[\]\n]*\]\]|(?<![\w])(?:template:[\w@.-]+\/)?(?:\/?(?:metric|dataset|model|dimension|dbt_model|dbt_column|raw_table|raw_column):)?[a-z_]\w*(?:\.[a-z_]\w*)*/gi;
 const AQL_WORDS = new Set([
@@ -52,6 +53,21 @@ const scopeOf = (id: string) =>
 const localName = (id: string) =>
   id.replace(/^template:[\w@.-]+\//i, "").replace(/^\/?[a-z_]+:/i, "");
 const modelOf = (name: string) => name.slice(0, name.lastIndexOf("."));
+/**
+ * What `_key_`, `__key__` or an escaped key may name. Markdown shows the marks
+ * or takes them away, and a key may begin or end with underscores of its own, so
+ * the bare name is tried with none, one and two on each side.
+ */
+const withoutEmphasis = (name: string) => {
+  const bare = name.replace(/^_+|(?<!_)_+$/gu, "");
+  if (bare === "") return [];
+  const before = name.indexOf(bare);
+  const after = name.length - before - bare.length;
+  const upTo = (most: number) => ["", "_", "__"].slice(0, most + 1);
+  return upTo(before).flatMap((start) =>
+    upTo(after).map((end) => `${start}${bare}${end}`),
+  );
+};
 type Scope = {
   keys: Set<string>;
   hidden: Set<string>;
@@ -372,7 +388,10 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
           if (reference.startsWith("'") || reference.startsWith('"'))
             return reference;
           if (reference.startsWith("//")) return redact(reference, id) ?? "";
-          const token = reference.toLowerCase();
+          const token =
+            mode === "prose"
+              ? reference.toLowerCase().replaceAll("\\_", "_")
+              : reference.toLowerCase();
           if (token.startsWith("[[")) {
             const key = token.slice(2, -2);
             return current.keys.has(key) || visibleReference(key)
@@ -426,15 +445,26 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
               ownsField(id, token))
           )
             return reference;
-          const prefixed =
-            token !== name &&
-            (target.hidden.has(name) || current.hidden.has(name)) &&
-            !target.models.has(name) &&
-            !target.datasets.has(name);
-          return (current.hidden.has(token) || prefixed) &&
-            ownKeys.get(id) !== token
-            ? "another metric"
-            : reference;
+          const prefixed = token !== name;
+          const hides = (key: string) =>
+            prefixed
+              ? (target.hidden.has(key) || current.hidden.has(key)) &&
+                !target.models.has(key) &&
+                !target.datasets.has(key)
+              : current.hidden.has(key) && ownKeys.get(id) !== key;
+          if (hides(name)) return "another metric";
+          if (
+            mode === "aql" ||
+            ownKeys.get(id) === token ||
+            (prefixed
+              ? target.models.has(name) || target.datasets.has(name)
+              : current.keys.has(token)) ||
+            !withoutEmphasis(name).some(hides)
+          )
+            return reference;
+          const [before = ""] = /^[_\\]*/u.exec(reference) ?? [];
+          const [after = ""] = /(?<![_\\])[_\\]+$/u.exec(reference) ?? [];
+          return `${before}another metric${after}`;
         },
       ) ?? null
     );

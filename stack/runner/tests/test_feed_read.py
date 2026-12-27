@@ -18,6 +18,7 @@ from metrics_book_runner.feed_read import (
     FeedError,
     Fetched,
     State,
+    checked_row,
     fetch,
     goes_on,
     kept_rows,
@@ -302,3 +303,12 @@ def test_the_file_is_the_workers_to_write(read: Read, tmp_path: Path) -> None:
     with sqlite3.connect(path) as kept:
         ((text,),) = kept.execute("select row from rows").fetchall()
     assert json.loads(text)["total"] == "12.50"
+
+
+def test_a_column_name_of_any_length_is_counted_once_and_not_kept() -> None:
+    extra: set[str] = set()
+    long = "x" * 100_000
+    for name in (long, long, long + "y", "later", "\ud800"):
+        checked_row(FEED, order("1", **{name: 1}), extra)
+    assert max(map(len, extra)) < 100
+    assert shown_names(extra) == (("later",), 3)

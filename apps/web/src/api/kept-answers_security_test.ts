@@ -219,10 +219,13 @@ it("never keeps the admin screens or a query read as static", async () => {
     "people",
     "access",
     "ai-spending",
+    "own-work",
+    "requests",
     "sent",
     "service-accounts",
   ])
     client.setQueryData([head], { rows: [] });
+  client.setQueryData(["requests", "r-1"], { shown: { digest: "a" } });
   client.setQueryData(accessRolesQuery.queryKey, {
     datasets: 0,
     restricted_datasets: 0,
