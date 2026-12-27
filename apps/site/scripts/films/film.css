@@ -211,7 +211,9 @@ body {
   font-weight: 600;
 }
 .end p {
+  max-width: 86%;
   color: var(--ink-2);
+  text-wrap: balance;
 }
 
 .wide {
@@ -347,4 +349,24 @@ body {
 }
 .tall .end p {
   font-size: 28px;
+}
+.term p.gap:not(:first-child) {
+  margin-top: 34px;
+}
+.term .took {
+  margin-left: 0.6em;
+  color: #8fc1a6;
+}
+.wide .huge,
+.wide .huge .mono {
+  font-size: 29px;
+}
+.wide .huge p + p {
+  margin-top: 14px;
+}
+.wide .huge p.gap:not(:first-child) {
+  margin-top: 40px;
+}
+.wide .huge table {
+  width: 560px;
 }

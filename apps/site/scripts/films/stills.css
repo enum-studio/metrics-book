@@ -280,3 +280,181 @@
 .tall .names p {
   font-size: 41px;
 }
+
+/* From the goal that is behind to where the miss starts. */
+.slip {
+  padding: 48px 56px 44px;
+}
+.slip section {
+  display: grid;
+  grid-template-columns: 210px 1fr 110px;
+  align-items: center;
+  gap: 24px;
+  height: 92px;
+  padding-left: calc(var(--step) * 44px);
+  font-size: 38px;
+}
+.slip div {
+  height: 26px;
+  border-radius: 13px;
+  background: var(--line);
+}
+.slip i {
+  display: block;
+  height: 100%;
+  border-radius: 13px;
+  background: #c9857b;
+}
+.slip b {
+  font-weight: 600;
+  text-align: right;
+}
+.slip .last {
+  color: #a5463c;
+  font-weight: 600;
+}
+.slip .last i {
+  background: #a5463c;
+}
+.slip p {
+  margin: 6px 0 0 132px;
+  color: #a5463c;
+  font-size: 34px;
+}
+.tall .slip {
+  padding: 40px 40px 44px;
+}
+.tall .slip section {
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  height: auto;
+  margin-top: 18px;
+  padding-left: calc(var(--step) * 30px);
+}
+.tall .slip section div {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.tall .slip p {
+  margin-left: 90px;
+}
+
+/* Codes where the emails would be. */
+.codes small {
+  margin-bottom: 26px;
+}
+.codes p {
+  margin-top: 14px;
+  color: #8fc1a6;
+  font-size: 62px;
+}
+.tall .codes p {
+  font-size: 50px;
+}
+
+/* A smaller order for less stock. */
+.plan {
+  width: 760px;
+}
+.plan small {
+  font-size: 34px;
+}
+.plan footer {
+  margin: 16px 0 34px;
+}
+.plan h2 {
+  display: inline-block;
+  margin: 10px 26px 0 0;
+  font-size: 118px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+.plan s {
+  color: var(--ink-2);
+  font-size: 48px;
+  text-decoration-thickness: 3px;
+  white-space: nowrap;
+}
+
+/* A terminal: commands and what they print. */
+.lines em {
+  color: #8fc1a6;
+  font-style: normal;
+}
+.lines u {
+  display: inline-block;
+  width: 1.2em;
+}
+.wide .lines p br,
+.wide .lines u {
+  display: none;
+}
+.wide .lines p {
+  margin-top: 12px;
+  font-size: 40px;
+  white-space: nowrap;
+}
+.tall .lines p {
+  margin-top: 14px;
+}
+.lines div {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #2d353b;
+  color: #b0bac1;
+  font-family: var(--font-text);
+  font-size: 42px;
+}
+.lines div b {
+  color: #edf0f2;
+  font-weight: 600;
+}
+.lines .done {
+  margin-top: 34px;
+  padding-top: 28px;
+}
+.lines .done b {
+  color: #8fc1a6;
+}
+
+/* Ask, see why, act. */
+.tour {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr;
+  gap: 24px;
+}
+.tour .card {
+  display: grid;
+  align-content: center;
+  gap: 20px;
+  height: 330px;
+  padding: 0 40px;
+}
+.tour b {
+  font-size: 78px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+.tour .press {
+  justify-self: start;
+  padding: 16px 30px;
+  border-radius: 16px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 40px;
+  letter-spacing: -0.01em;
+}
+.tall .tour {
+  grid-template-columns: 1fr;
+  gap: 22px;
+}
+.tall .tour .card {
+  grid-template-columns: 170px 1fr;
+  align-items: center;
+  height: 204px;
+  padding: 0 40px;
+}

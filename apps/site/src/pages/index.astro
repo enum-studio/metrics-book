@@ -15,6 +15,7 @@ import Page from "../components/Page.astro";
 import Safe from "../components/Safe.astro";
 import Tour from "../components/Tour.astro";
 import Trust from "../components/Trust.astro";
+import Film from "../components/product/Film.astro";
 
 const title = "Metrics Book: the open-source BI platform built for agents";
 const description =
@@ -23,6 +24,9 @@ const description =
 
 <Page title={title} description={description} path="/">
   <Hero />
+  <Film id="film" title="See it work in 36 seconds" film="the-tour">
+    Ask a question, find the number, act on it. All on the live demo's sample shop.
+  </Film>
   <DataApps />
   <Agents />
   <Safe />

@@ -14,6 +14,7 @@ import CompareTable from "../../components/compare/CompareTable.astro";
 import Fit from "../../components/compare/Fit.astro";
 import PriceCard from "../../components/compare/PriceCard.astro";
 import Faq from "../../components/product/Faq.astro";
+import Film from "../../components/product/Film.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
 import { dayText, isoDay, jsonLd } from "../../lib/articles";
 import { LINKS, repositoryLink } from "../../links";
@@ -61,6 +62,10 @@ const plain = (html: string) => html.replace(/<[^>]+>/g, "");
       >.{repository && <> Something wrong or out of date? <a href={`${repository}/issues`}>Tell us on GitHub</a>.</>}
     </p>
   </CompareTable>
+
+  <Film id="tour" title="See it work in 36 seconds" film="the-tour">
+    Ask a question, find the number, act on it. All on the live demo's sample shop.
+  </Film>
 
   <section class="sec">
     <div class="wrap prose text">

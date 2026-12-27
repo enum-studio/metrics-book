@@ -16,6 +16,7 @@ import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
+import Film from "../../components/product/Film.astro";
 import Follow from "../../components/product/Follow.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
@@ -134,6 +135,10 @@ const faq = [
       alt="The Customers dataset's Access tab in the live demo: Customer email, tagged pii, is hashed for you."
     />
   </ProductHero>
+
+  <Film id="try" title="Try to get a customer's email address" film="emails-stay-masked">
+    An agent asks for ten. It gets codes, because the person it works for may not read them.
+  </Film>
 
   <Lead id="example" title="Count your customers without reading their addresses">
     In the live demo the email column is marked as personal, so a visitor can count customers but never reads an address.
