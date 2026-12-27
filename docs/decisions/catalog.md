@@ -525,7 +525,7 @@ and one naming a model the catalog does not hold. Other sections, such
 as Definition and Watch out, are prose and keep the per-name replacement. Use
 instead and When it moves say things about other metrics, which would tell that a
 hidden one exists. Where such a section names a metric the reader may not see, by
-its link or key, it keeps only its lines about one linked metric,
+its link or key, it keeps only its one-line items about one linked metric,
 `- [[key]]: ...`, that name nothing hidden; a section left empty goes. An entry of
 `moves_with` or `use_instead` whose reason names one goes too. An earlier version
 dropped the lines about the hidden metric and kept the rest: every review found one

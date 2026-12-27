@@ -702,6 +702,8 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
     `[[${hidden}]]:\n- SECRET one`,
     `- SECRET costs taken off:\n  - [[${hidden}]]: ${reason}`,
     `- [[${own}]]: both follow [[${hidden}]], SECRET reason`,
+    `- [[${own}]]: SECRET reason that carries on to\n  [[${hidden}]]`,
+    `- [[${own}]]: same way\nWhat is SECRET after costs:\n- [[${hidden}]]: ${reason}`,
   ]) {
     // What stands before it may lead up to it, so that goes as well.
     const text = `SECRET lead, before the list.\n${line}\n${stays}`;
@@ -733,11 +735,11 @@ it("leaves no word of what is said of a hidden metric, however its line is writt
   expect(
     definitionTexts(redact, fixture.id.netSales, null, null, {
       "Use instead": `- [[${hidden}]]: ${reason}\n  - [[${own}]]: it stays`,
-      "When it moves": `${stays}\n  and carries on\n\nSECRET words.\n- [[${hidden}]]: ${reason}`,
+      "When it moves": `${stays}\n\nSECRET words.\n- [[${hidden}]]: ${reason}`,
     }).documentation,
   ).toEqual({
     "Use instead": `  - [[${own}]]: it stays`,
-    "When it moves": `${stays}\n  and carries on`,
+    "When it moves": stays,
   });
   // A reader who may see every metric in it gets the section as written.
   const whole = `Check the season first.\n\n| [[${own}]] | it stays |`;

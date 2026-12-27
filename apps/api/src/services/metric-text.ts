@@ -445,7 +445,7 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
 /** A line about one linked metric: any mark, the link, then a colon. */
 const ABOUT_ONE =
   /^(?:\d+[.)]\s|(?!\[\[)[^\p{L}\p{N}])*\[\[[^\]\n]+\]\][^\p{L}\p{N}\s:]*:/u;
-/** Plain words that carry a line on, not a mark, a numbered item or a blank line. */
+/** Plain words, which carry the line before them on: no mark, number or blank. */
 const CARRIED_ON = /^\s*(?!\d+[.)]\s)(?:[\p{L}\p{N}]|\[\[)/u;
 const ABOUT_OTHERS = new Set(["use instead", "when it moves"]);
 
@@ -453,7 +453,7 @@ const ABOUT_OTHERS = new Set(["use instead", "when it moves"]);
  * A section about other metrics, for one reader. What is said of a hidden
  * metric would tell that it exists, and no layout says safely where that ends.
  * So a section that names one keeps only its lines about one linked metric,
- * `- [[key]]: ...`, that name nothing hidden themselves.
+ * `- [[key]]: ...`, that stand alone and name nothing hidden themselves.
  */
 function sectionAboutOthers(
   redact: Awaited<ReturnType<typeof metricText>>,
@@ -461,19 +461,15 @@ function sectionAboutOthers(
   text: string,
 ): string {
   // redact only ever replaces what this reader may not see.
-  const names = (part: string) => redact(part, id) !== part;
-  if (!names(text)) return text;
-  const kept: string[] = [];
-  let open = false;
-  for (const line of text.split(/\r\n|\r|\n/u)) {
-    if (ABOUT_ONE.test(line)) {
-      kept.push(line);
-      open = true;
-    } else if (open && CARRIED_ON.test(line))
-      kept.push(`${kept.pop() ?? ""}\n${line}`);
-    else open = false;
-  }
-  return kept.filter((part) => !names(part)).join("\n");
+  if (redact(text, id) === text) return text;
+  return text
+    .split(/\r\n|\r|\n/u)
+    .filter((line, at, lines) => {
+      const next = lines[at + 1] ?? "";
+      const alone = ABOUT_ONE.test(next) || !CARRIED_ON.test(next);
+      return ABOUT_ONE.test(line) && alone && redact(line, id) === line;
+    })
+    .join("\n");
 }
 
 /**
