@@ -1347,6 +1347,32 @@ describe("tile breakdowns", () => {
     );
   });
 
+  it("breaks down tiles set against a plan over the days those tiles hold, in a query of their own", () => {
+    const plan = { metric: "plan_orders", dataset: "sales", breakdown };
+    const filters = {
+      ...pageFilters(
+        [{ name: "period", kind: "period" }],
+        {},
+        { today: "2026-12-27", weekStarts: "monday" },
+      ),
+      planned: ["sales.orders", "sales.plan_orders"],
+    };
+    const groups = breakdownGroups(
+      { metrics: [{ ...plan, metric: "orders" }, plan, inputs.metrics[2]] },
+      () => DATE,
+      filters,
+    );
+    expect(
+      groups.map(({ tiles, range }) => [
+        tiles.map(({ metric }) => metric),
+        range?.end,
+      ]),
+    ).toEqual([
+      [["orders", "plan_orders"], "2026-12-26"],
+      [["net_sales"], "2026-12-27"],
+    ]);
+  });
+
   it("breaks down tiles with period: false over every date, a metric without a date too (#917)", () => {
     const groups = breakdownGroups(
       { ...inputs, period: false },

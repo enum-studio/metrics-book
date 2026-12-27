@@ -388,6 +388,7 @@ export const tileGroupQuery = (
       refs,
       scope(page, parameter).key,
       page.days?.late,
+      page.planned,
       sparkline,
       viewer,
       ...(descriptors === undefined ? [] : [descriptors]),
@@ -446,11 +447,8 @@ export const tileGroupQuery = (
         const display = tileDefinition(definition.value, ref);
         const date = definition.value.values?.date;
         if (date) {
-          const key = JSON.stringify([
-            ref.dataset,
-            date,
-            filtersFor(page, [metricKey(ref)]).through,
-          ]);
+          const { through, range } = filtersFor(page, [metricKey(ref)]);
+          const key = JSON.stringify([ref.dataset, date, through, range.end]);
           const group = groups.get(key) ?? [];
           group.push({ index, ref, display, date });
           groups.set(key, group);
@@ -468,7 +466,7 @@ export const tileGroupQuery = (
       });
       await Promise.all(
         [...groups.values()].map(async (tiles) => {
-          // Tiles of one group end on one day: that is what groups them.
+          // Tiles of one group end on the same days: that is what groups them.
           const filters = filtersFor(
             page,
             tiles.slice(0, 1).map(({ ref }) => metricKey(ref)),

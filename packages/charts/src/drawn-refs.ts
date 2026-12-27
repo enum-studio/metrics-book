@@ -1,6 +1,8 @@
 import {
   filtersFor,
   metricKey,
+  decidingDays,
+  plannedMetrics,
   type PeriodFilters,
   withDaysOf,
 } from "@metrics-book/charts/page-filters";
@@ -96,13 +98,27 @@ export function drawnRefsOf(
 }
 
 /**
+ * Blocks that take no day from a plan: a balance has days of its own
+ * (`completed_days`), and the api works out those of an explained figure.
+ */
+const OWN_DAYS: ReadonlySet<string> = new Set([
+  "waterfall",
+  "bridge",
+  "drivers",
+]);
+
+/**
  * A page's filters as one block reads them. A block has one day for all its
  * changes, so its rows and lines can be compared: that of the metric whose
  * sources are furthest behind. Tiles are numbers of their own, each with its
  * own day (`filtersFor`); a script that draws them is told only the days of
  * its own metrics. A list of figures (`metrics`, `areas`) keeps every day too, for
  * each figure to take its own. A script that names no metrics is told the
- * page's day alone.
+ * page's day alone. A block that sets a metric against its plan holds complete
+ * days only; of tiles, those that are part of it (`planned`). A custom block
+ * runs its own queries, so before any day is complete it keeps the day so far.
+ * An entity page's header reads its facts as tiles.
+ * So does a table, whose plan and gap stand empty that day (`tableWaiting`).
  */
 export function filtersOfBlock<T extends PeriodFilters>(
   kind: string,
@@ -110,12 +126,29 @@ export function filtersOfBlock<T extends PeriodFilters>(
   filters: T,
 ): T {
   const metrics = metricsOfBlock(kind, inputs);
-  if (kind === "kpi_tiles")
-    return withDaysOf(filters, (name) => metrics.includes(name));
+  const against = plannedMetrics([
+    ...new Set([...allMetrics(kind, inputs), ...metrics]),
+  ]);
+  const planned = inputs.period === false || OWN_DAYS.has(kind) ? [] : against;
+  // A block with days of its own says so, or `filtersFor` would go by the names.
+  const own = against.length === 0 ? filters : { ...filters, planned };
+  if (kind === "kpi_tiles") {
+    const kept = new Set([...metrics, ...decidingDays(metrics, planned)]);
+    return withDaysOf(own, (name) => kept.has(name));
+  }
+  if (planned.length > 0) {
+    const names = [...new Set([...metrics, ...planned])];
+    const cut = filtersFor(own, names);
+    if (kind === "custom" && cut.soFar === true)
+      return filtersFor({ ...filters, planned: [] }, names);
+    return kind === "table" && cut.soFar === true && cut.asked !== undefined
+      ? { ...cut, range: cut.asked, asked: undefined }
+      : cut;
+  }
   const scripted = kind === "custom" || inputs.draw !== undefined;
   return metrics.length === 0 && scripted
-    ? withDaysOf(filters, () => false)
-    : filtersFor(filters, metrics);
+    ? withDaysOf(own, () => false)
+    : filtersFor(own, metrics);
 }
 
 /**
@@ -127,8 +160,6 @@ export function metricsOfBlock(
   kind: string,
   inputs: Readonly<Record<string, unknown>>,
 ): string[] {
-  const waterfall = kind === "waterfall" ? waterfallOf(inputs) : null;
-  const heat = kind === "map" ? mapHeatOf(inputs) : null;
   if (kind === "table" && inputs.draw === undefined) {
     const changing = listOf(
       (Array.isArray(inputs.columns) ? inputs.columns : []).filter(
@@ -140,6 +171,16 @@ export function metricsOfBlock(
   // A figure explained, whose days the api takes from the same metric.
   if (kind === "bridge" || kind === "drivers")
     return refOf(inputs.metric).map((ref) => metricKey(ref));
+  return allMetrics(kind, inputs);
+}
+
+/** Every metric a block draws, as `dataset.metric`. */
+function allMetrics(
+  kind: string,
+  inputs: Readonly<Record<string, unknown>>,
+): string[] {
+  const waterfall = kind === "waterfall" ? waterfallOf(inputs) : null;
+  const heat = kind === "map" ? mapHeatOf(inputs) : null;
   return [
     ...(waterfall ? waterfallRefs(waterfall) : drawnRefsOf(kind, inputs)),
     ...(heat ? [heat.metric] : []),

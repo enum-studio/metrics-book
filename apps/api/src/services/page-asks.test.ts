@@ -1067,6 +1067,28 @@ describe("a page's blocks as asks", () => {
       range,
       input: scoped,
     });
+    // A gap to a plan ends on the last complete day here as in a tile.
+    const gap = { dataset: "sales", metric: "plan_variance_of_net_sales" };
+    const planned = await pageAsks(
+      context(blocks, {
+        parameter,
+        header: { dataset: "sales", facts: [SALES, gap] },
+        filters: pageFilters(
+          [{ name: "period", kind: "period", default: "month_to_date" }],
+          {},
+          { today: "2026-12-27", through: "2026-12-26", weekStarts: "monday" },
+        ),
+      }),
+      lookups,
+    );
+    expect(
+      planned.asks.flatMap((ask) =>
+        ask.block === "header" && ask.kind === "scalar" ? [ask.range] : [],
+      ),
+    ).toEqual([
+      { start: "2026-12-01", end: "2026-12-26" },
+      { start: "2026-12-01", end: "2026-12-26" },
+    ]);
     // Its picture is the page's last read, by the entity alone.
     const pictured = await pageAsks(
       context(blocks, {
@@ -1691,6 +1713,100 @@ describe("a windowed trend", () => {
         seriesAql("net_sales", DATE, trend.comparison, "month"),
       ],
     ]);
+  });
+});
+
+describe("a block set against its plan", () => {
+  const [ACTUAL, PLAN, GAP] = [
+    "net_sales",
+    "plan_net_sales",
+    "plan_variance_of_net_sales",
+  ].map((metric) => ({ dataset: "sales", metric })) as [
+    typeof SALES,
+    typeof SALES,
+    typeof SALES,
+  ];
+  const filtersOn = (period: string, today: string, through: string) =>
+    pageFilters(
+      [
+        { name: "period", kind: "period", default: period },
+        { name: "compare", kind: "compare", default: "none" },
+      ],
+      {},
+      { today, through, weekStarts: "monday" },
+    );
+  const asked = async (
+    filters: ReturnType<typeof pageFilters>,
+    metrics = [ACTUAL, PLAN, GAP],
+  ) => {
+    const { asks } = await pageAsks(
+      context(
+        [
+          { trend: { metrics, grain: "month", draw: "bullet" } },
+          { kpi_tiles: { metrics } },
+          {
+            table: {
+              rows: "orders.channel",
+              dataset: "sales",
+              columns: metrics,
+              totals: true,
+            },
+          },
+        ],
+        { filters },
+      ),
+      lookups,
+    );
+    return asks;
+  };
+  /** The dates each query is limited to. */
+  const daysOf = (asks: Awaited<ReturnType<typeof asked>>) =>
+    new Set(
+      asks.map((ask) =>
+        ask.kind === "scalar"
+          ? `${ask.range.start} ${ask.range.end}`
+          : (ask.aql.match(/@\d{4}-\d{2}-\d{2}/gu) ?? [])
+              .join(" ")
+              .replaceAll("@", ""),
+      ),
+    );
+
+  it("asks the actual, the plan and the gap for the same complete days of a running month", async () => {
+    const running = await asked(
+      filtersOn("month_to_date", "2026-12-27", "2026-12-26"),
+    );
+    expect(daysOf(running)).toEqual(new Set(["2026-12-01 2026-12-26"]));
+  });
+
+  it("asks a closed month exactly what it asked before", async () => {
+    const closed = await asked(
+      filtersOn("last_month", "2026-12-27", "2026-12-26"),
+    );
+    expect(daysOf(closed)).toEqual(new Set(["2026-11-01 2026-11-30"]));
+  });
+
+  it("asks a table's actuals of the day so far where no day is complete, and its plan not at all", async () => {
+    const asks = await asked(
+      filtersOn("month_to_date", "2026-12-01", "2026-11-30"),
+    );
+    const table = asks.filter(({ part }) => part.startsWith("table"));
+    expect(table.length).toBeGreaterThan(1);
+    expect(daysOf(table)).toEqual(new Set(["2026-12-01 2026-12-01"]));
+    for (const ask of table)
+      expect(JSON.stringify(ask)).not.toContain("plan_net_sales");
+    expect(JSON.stringify(table)).not.toContain("plan_variance");
+    expect(JSON.stringify(table)).toContain("net_sales");
+  });
+
+  it("asks a day alone that is the last of its month only once it is loaded", async () => {
+    const last = (today: string, period: string, through: string) =>
+      asked(filtersOn(period, today, through)).then(daysOf);
+    expect(await last("2026-12-31", "month_to_date", "2026-12-30")).toEqual(
+      new Set(["2026-12-01 2026-12-30"]),
+    );
+    expect(await last("2027-01-01", "last_month", "2026-12-31")).toEqual(
+      new Set(["2026-12-01 2026-12-31"]),
+    );
   });
 });
 

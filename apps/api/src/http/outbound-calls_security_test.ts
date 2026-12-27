@@ -88,6 +88,10 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "metricKey"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/drawn-refs.ts", "filtersFor"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/drawn-refs.ts", "metricKey"],
+    // Which metrics of a block stand beside their plan, by name alone; no I/O.
+    ["@metrics-book/charts/page-filters", "packages/charts/src/drawn-refs.ts", "plannedMetrics"],
+    ["@metrics-book/charts/page-filters", "packages/charts/src/drawn-refs.ts", "decidingDays"],
+    ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "plansWait"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "filtersFor"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "metricKey"],
     ["@metrics-book/charts/page-filters", "services/page-exports.ts", "daysOf"],
@@ -96,6 +100,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/page-exports.ts", "trendRanges"],
     ["@metrics-book/charts/page-filters", "services/page-exports.ts", "noteDays"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "pageFilters"],
+    ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "plansWait"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "rangeFilter"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "trendRanges"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "coveredDays"],
@@ -304,6 +309,10 @@ const FILE_IMPORTS = new Set(
     // the api's own warnings. None of them awaits or fetches.
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownAql"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownGroups"],
+    // The plan columns a table leaves out before any day is complete, by name; no I/O.
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableWaiting"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableWaiting"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableWithout"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownLabel"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownUnsplit"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tilesBreakDown"],
