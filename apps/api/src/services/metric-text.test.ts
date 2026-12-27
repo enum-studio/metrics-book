@@ -141,8 +141,42 @@ it("reads a hidden key in italics, in bold or escaped as the key it shows", asyn
     [`_finance.${hidden}_`, "another metric"],
     [`_${own}_ ${escaped(own)}`, `_${own}_ ${escaped(own)}`],
     ["_not a key_ __bold__ a\\_b", "_not a key_ __bold__ a\\_b"],
+    [`_see dimension:${hidden}_`, "_see another metric_"],
   ] as const)
     expect.soft(redact(input, fixture.id.netSales), input).toBe(expected);
+});
+
+it("keeps a node's own key that begins with an underscore, and hides one in bold", async () => {
+  const hidden = `${fixture.prefix}_margin`;
+  const field = `dbt_column:${fixture.id.salesModel.slice("model:".length)}._${hidden}`;
+  await fixture.db.query(
+    "insert into catalog_node (id, kind, layer, name, datasets, dataset) values ($1, 'dbt_column', 'staging', $2, $3, null), ($4, 'metric', 'semantic', '_priv', $5, $6)",
+    [
+      field,
+      `_${hidden}`,
+      [fixture.sales],
+      `metric:${fixture.finance}._priv`,
+      [fixture.finance],
+      fixture.finance,
+    ],
+  );
+  const redact = await metricText(fixture.db, [[fixture.sales], []]);
+  expect(redact(`column _${hidden} here`, field)).toBe(
+    `column _${hidden} here`,
+  );
+  expect(redact("__priv__ and ___priv__", fixture.id.netSales)).toBe(
+    "__another metric__ and ___another metric__",
+  );
+});
+
+it("reads a long run of underscores in one pass", async () => {
+  const redact = await metricText(fixture.db, [[fixture.sales], []]);
+  for (const run of ["_", "\\_"]) {
+    const text = `a${run.repeat(100_000)}b`;
+    const started = performance.now();
+    expect(redact(text, fixture.id.netSales) === text).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1000);
+  }
 });
 
 it("reads each reference in short text as the name its reader may see", async () => {

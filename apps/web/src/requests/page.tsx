@@ -488,6 +488,9 @@ function Waits({
         <>
           {now !== undefined && (
             <button
+              // Another button for other values: a press begun on the ones
+              // before ends on nothing.
+              key={now.digest}
               type="button"
               className={`mb-button ${now.deletes === "delete" ? "destructive" : "primary"} max-sm:flex-1`}
               disabled={pending || unread}

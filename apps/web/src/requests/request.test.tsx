@@ -1,6 +1,11 @@
-import type { QueryClient } from "@tanstack/react-query";
+import {
+  focusManager,
+  onlineManager,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { invalidateAnswers } from "../api/answer-cache";
 import { api } from "../api/client";
 import { close, openAt } from "../pages/test-open";
 import type { AssistantRequest } from "./data";
@@ -84,15 +89,20 @@ let now: AssistantRequest | object;
 let answers: () => object;
 let posted: { path: string; body?: unknown }[];
 let page: QueryClient | undefined;
+/** How often the request itself was read. */
+let reads: number;
 beforeEach(() => {
   now = REQUEST;
   posted = [];
-  vi.spyOn(api, "GET").mockImplementation(((path: string) =>
-    Promise.resolve(
+  reads = 0;
+  vi.spyOn(api, "GET").mockImplementation(((path: string) => {
+    if (path === "/api/v1/requests/{id}") reads += 1;
+    return Promise.resolve(
       path === "/api/v1/requests/{id}"
         ? { data: now, response: new Response() }
         : { data: { requests: [] }, response: new Response() },
-    )) as never);
+    );
+  }) as never);
   vi.spyOn(api, "POST").mockImplementation(((
     path: string,
     { body }: { body?: unknown },
@@ -243,10 +253,12 @@ const reread = (request: AssistantRequest) =>
 
 it("holds Approve when other values come under it, and says that they changed", async () => {
   await open();
+  const pressed = button("Approve");
   await reread(other("c", "194000"));
   await vi.waitFor(() => {
     expect(main()).toContain("DKK 194,000");
   });
+  expect(button("Approve")).not.toBe(pressed);
   expect(button("Approve")?.disabled).toBe(true);
   expect(button("Decline")?.disabled).toBe(false);
   expect(document.querySelector("[data-request-changed]")?.textContent).toBe(
@@ -265,15 +277,20 @@ it("holds Approve when other values come under it, and says that they changed", 
   expect(posted.at(-1)?.body).toEqual({ digest: "c".repeat(64) });
 });
 
-it("does not swap the values when the person looks away and comes back", async () => {
+it("does not swap the values when the person comes back or something is published", async () => {
   await open();
+  const before = reads;
   now = other("c", "194000");
   await act(async () => {
-    window.dispatchEvent(new Event("visibilitychange"));
-    window.dispatchEvent(new Event("focus"));
-    window.dispatchEvent(new Event("online"));
-    await Promise.resolve();
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+    if (page) await invalidateAnswers(page);
+    await new Promise((done) => setTimeout(done, 50));
   });
+  focusManager.setFocused(undefined);
+  expect(reads).toBe(before);
   expect(main()).toContain("DKK 18,000");
 });
 

@@ -53,6 +53,19 @@ const scopeOf = (id: string) =>
 const localName = (id: string) =>
   id.replace(/^template:[\w@.-]+\//i, "").replace(/^\/?[a-z_]+:/i, "");
 const modelOf = (name: string) => name.slice(0, name.lastIndexOf("."));
+/** What `_key_` or `__key__` may name: Markdown shows both as the key alone, and
+ * a key may begin or end with an underscore of its own. */
+const withoutEmphasis = (name: string) => [
+  name.replace(/^_+|(?<!_)_+$/gu, ""),
+  ...["_", "__"]
+    .filter(
+      (mark) =>
+        name.length > 2 * mark.length &&
+        name.startsWith(mark) &&
+        name.endsWith(mark),
+    )
+    .map((mark) => name.slice(mark.length, -mark.length)),
+];
 type Scope = {
   keys: Set<string>;
   hidden: Set<string>;
@@ -430,25 +443,26 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
               ownsField(id, token))
           )
             return reference;
-          const prefixed =
-            token !== name &&
-            (target.hidden.has(name) || current.hidden.has(name)) &&
-            !target.models.has(name) &&
-            !target.datasets.has(name);
+          const prefixed = token !== name;
+          const hides = (key: string) =>
+            prefixed
+              ? (target.hidden.has(key) || current.hidden.has(key)) &&
+                !target.models.has(key) &&
+                !target.datasets.has(key)
+              : current.hidden.has(key) && ownKeys.get(id) !== key;
+          if (hides(name)) return "another metric";
           if (
-            (current.hidden.has(token) || prefixed) &&
-            ownKeys.get(id) !== token
+            mode === "aql" ||
+            ownKeys.get(id) === token ||
+            (prefixed
+              ? target.models.has(name) || target.datasets.has(name)
+              : current.keys.has(token)) ||
+            !withoutEmphasis(name).some(hides)
           )
-            return "another metric";
-          // `_key_` and `__key__` are a key in italics or bold, not a longer name.
-          const bare =
-            mode === "prose" ? token.replace(/^_+|_+$/gu, "") : token;
-          return bare !== token &&
-            current.hidden.has(bare) &&
-            !current.keys.has(token) &&
-            ownKeys.get(id) !== bare
-            ? reference.replace(/[^_\\].*[^_\\]|[^_\\]/u, "another metric")
-            : reference;
+            return reference;
+          const [before = ""] = /^[_\\]*/u.exec(reference) ?? [];
+          const [after = ""] = /(?<![_\\])[_\\]+$/u.exec(reference) ?? [];
+          return `${before}another metric${after}`;
         },
       ) ?? null
     );
