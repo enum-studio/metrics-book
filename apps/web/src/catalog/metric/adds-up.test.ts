@@ -3,9 +3,9 @@ import { amountsOf, joinOf, stillArriving, sumOf, type Sum } from "./adds-up";
 
 type Of = Parameters<typeof sumOf>[0];
 const none: Of["built_from"] = { anchors: [], truncated: false };
-const child = (metric: string, sign: 1 | -1 = 1) => ({
+const child = (metric: string, sign: 1 | -1 = 1, dataset = "shop") => ({
   visible: true as const,
-  dataset: "shop",
+  dataset,
   metric,
   label: metric.toUpperCase(),
   sign,
@@ -16,6 +16,7 @@ const tree = (
   children: NonNullable<Of["tree_edges"]>[number]["children"],
 ): Of => ({
   name: "total",
+  dataset: "shop",
   built_from: none,
   tree_edges: [{ operator, children }],
 });
@@ -82,6 +83,7 @@ const anchor = (name: string) => ({
 });
 const variance: Of = {
   name: "plan_variance_of_sales",
+  dataset: "shop",
   built_from: {
     anchors: [anchor("sales"), anchor("plan_sales")],
     truncated: false,
@@ -153,7 +155,9 @@ it("gives no equation for a hidden definition, one term or too many", () => {
       nameOf,
     ),
   ).toBeUndefined();
-  expect(sumOf({ name: "sales", built_from: none }, nameOf)).toBeUndefined();
+  expect(
+    sumOf({ name: "sales", dataset: "shop", built_from: none }, nameOf),
+  ).toBeUndefined();
 });
 
 it("gives a term read to an earlier day what the others leave", () => {
@@ -168,6 +172,28 @@ it("gives a term read to an earlier day what the others leave", () => {
   expect(
     amounts(product, read(5000), read(100), read(50, "2026-12-10")),
   ).toBeNull();
+});
+
+it("never works out an amount the reader's own read may have been narrowed to", () => {
+  // Another dataset has row rules of its own: this reader's refunds may be
+  // fewer than the metric counts, so what is left is not theirs to see.
+  const apart = made(
+    tree("sum", [child("sales"), child("refunds", -1, "service")]),
+  );
+  const early = read(150, "2026-12-10");
+  expect(amounts(apart, read(800), read(1000), early)).toBeNull();
+  expect(stillArriving(apart, read(800), [read(1000), early])).toBeUndefined();
+  // Read for the same days it is the reader's own number, and shows.
+  expect(amounts(apart, read(800), read(1000), read(200))).toEqual([1000, 200]);
+  // No value, fewer days at the start, or a value of its own that does not
+  // add up: nothing is filled in.
+  for (const own of [
+    read(null),
+    read(null, "2026-12-10"),
+    read(150, "2026-12-10", "2026-02-01"),
+    read(150),
+  ])
+    expect(amounts(net, read(800), read(1000), own)).toBeNull();
 });
 
 it("shows no amounts that do not add up, or that are missing a value", () => {

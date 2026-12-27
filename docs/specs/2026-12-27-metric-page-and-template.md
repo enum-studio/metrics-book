@@ -62,9 +62,11 @@ The equation comes from the metric tree's first edge, or for a
 `plan_variance_of_` metric from the metric and its plan. It has two to five
 terms. The browser checks the amounts in `apps/web/src/catalog/metric/adds-up.ts`:
 
-- Every term answers for the same days as the metric. In a sum, one term that
-  does not, such as refunds that still arrive, is what the others leave. A
-  negative rest is not accepted.
+- Every term answers for the same days as the metric. In a sum, one term that is
+  read to an earlier day, such as refunds that still arrive, is what the others
+  leave. That is worked out only where the term is in the metric's own dataset,
+  so the same row rules narrow both, and has a value of its own. A negative rest
+  is not accepted.
 - The equation of the amounts is within 0.5% of the metric's number. A sum is
   measured against its largest amount, since each amount is rounded on its own.
 
@@ -74,7 +76,8 @@ like arithmetic and does not add up is worse than none.
 ## Every number is a governed read
 
 The metric's number, each term and each metric under "Looking for another
-number?" is an ordinary values read. Cerbos decides it, row rules and masks
+number?" is an ordinary values read; the one amount the browser works out itself is
+named above. Cerbos decides it, row rules and masks
 apply, it is audited and it counts against the reader's quota. The page adds no
 route. It reads two at a time, its own number first, and keeps an answer for five
 minutes. A reader who may not read a metric sees no number for it.
@@ -82,8 +85,8 @@ minutes. A reader who may not read a metric sees no number for it.
 ## What hiding does
 
 - A line of Use instead or When it moves that starts with a metric the reader may
-  not see is left out whole, because what it says would tell that the metric
-  exists. A section left empty goes.
+  not see is left out whole, with all that carries it on, because what it says
+  would tell that the metric exists. A section left empty goes.
 - Elsewhere in those lines and in all other prose, a hidden name reads "another
   metric".
 - A definition that names a hidden metric withholds Formula and AQL together, and

@@ -66,7 +66,7 @@ def test_house_style_published_catalog_reaches_consumers(
     metric = get(client, "/api/v1/metrics/salg.antal_ordrer")
     assert metric["label"] == "Antal ordrer"
     assert "owner:data" in metric["tags"]
-    assert metric["definition"] and metric["when_to_use"] and metric["formula"]
+    assert metric["definition"] and metric["question"] and metric["formula"]
     response = client.post(
         "/api/v1/query",
         timeout=120,

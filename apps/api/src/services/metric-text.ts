@@ -442,27 +442,39 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
   return redact;
 }
 
-/** A line of a metric's text about one other metric, which it starts with. */
-const ABOUT_ANOTHER = /^\s*(?:[-*+] )?(\[\[[^\]\n]*\]\])/u;
+/** What may stand before a line's first word: spaces, a list, quote or emphasis mark. */
+const MARKS = /^(?:\s|[-+>*_~`"'(]|\d+[.)])*/u;
+const NEW_ITEM = /^(\s*)(?:[-*+>]|\d+[.)])\s/u;
 const LINES_ABOUT_OTHERS = new Set(["use instead", "when it moves"]);
 
 /**
  * A section whose lines are each about one other metric, for one reader: a line
- * about a metric this reader may not see goes, since what is said of it would
- * tell that it exists. Any other name in what stays is replaced as in all prose.
+ * that starts with a metric this reader may not see goes, since what is said of
+ * it would tell that it exists. So does all that carries it on, down to the next
+ * item beside it or line about a metric the reader may see. Any other name in
+ * what stays is replaced as in all prose.
  */
 function linesAboutOthers(
   redact: Awaited<ReturnType<typeof metricText>>,
   id: string,
   text: string,
 ): string {
-  let shown = true;
+  const startOf = (line: string) => line.replace(MARKS, "");
+  const indentOf = (line: string) => /^\s*/u.exec(line)?.[0].length ?? 0;
+  // The indent of the hidden metric's line, while what follows belongs to it.
+  let hidden: number | undefined;
   const kept = text.split("\n").filter((line) => {
-    const link = ABOUT_ANOTHER.exec(line)?.[1];
-    // An indented line carries on the one before it, and goes with it.
-    if (link !== undefined) shown = redact(link, id) === link;
-    else if (!/^\s+[^\s*+-]/u.test(line)) shown = true;
-    return shown;
+    const start = startOf(line);
+    const isHidden =
+      startOf(redact(line, id) ?? "").startsWith("another metric") &&
+      !start.startsWith("another metric");
+    if (isHidden) hidden = Math.min(hidden ?? Infinity, indentOf(line));
+    else if (hidden !== undefined) {
+      const beside = indentOf(line) <= hidden;
+      if (beside && (NEW_ITEM.test(line) || start.startsWith("[[")))
+        hidden = undefined;
+    }
+    return hidden === undefined;
   });
   return redact(kept.join("\n"), id) ?? "";
 }

@@ -56,6 +56,8 @@ import { LINEAGE_STATEMENTS, VISIBLE } from "./lineage.js";
 import { ServiceError } from "./query.js";
 import { catalogGraph } from "./catalog-graph.js";
 import {
+  definitionTexts,
+  describedMetricTexts,
   metricText,
   metricTextParts,
   VISIBLE_METRICS,
@@ -647,6 +649,80 @@ it.each(["sales_viewer", "finance_viewer"])(
       );
   },
 );
+
+it("leaves no word of what is said of a hidden metric, however its line is written", async () => {
+  const redact = await metricText(fixture.db, [[fixture.sales], []]);
+  const key = (id: string) => id.slice(id.lastIndexOf(".") + 1);
+  const hidden = key(fixture.id.margin);
+  const own = key(fixture.id.projectRevenue);
+  const reason = "same way, SECRET reason";
+  const stays = `- [[${own}]]: either way, it stays`;
+  for (const line of [
+    `- [[${hidden}]]: ${reason}`,
+    `[[${hidden}]]: ${reason}`,
+    `-   [[${hidden}]]: ${reason}`,
+    `* [[${hidden.toUpperCase()}]]: ${reason}`,
+    `1. [[${hidden}]]: ${reason}`,
+    `> [[${hidden}]]: ${reason}`,
+    `- **[[${hidden}]]**: ${reason}`,
+    `- *${hidden}*: ${reason}`,
+    `- [[${fixture.id.margin.slice("metric:".length)}]]: ${reason}`,
+    `- ${fixture.id.margin}: ${reason}`,
+    `- [[${hidden}]]: same way, it is\r\n  SECRET reason`,
+    `- [[${hidden}]]: same way, it is\nSECRET reason`,
+    `- [[${hidden}]]: same way\n  - SECRET reason\n  - [[${own}]] less a SECRET`,
+    `- [[${hidden}]]: same way\n\n  SECRET reason`,
+    `- [[${hidden}]]: same way\n  *SECRET* reason`,
+  ]) {
+    const text = `Check the season first.\n${line}\n${stays}`;
+    const { documentation } = definitionTexts(
+      redact,
+      fixture.id.netSales,
+      null,
+      null,
+      { "When it moves": text, "Use instead": `${line}\n${stays}` },
+    );
+    expect.soft(documentation, line).toEqual({
+      "When it moves": `Check the season first.\n${stays}`,
+      "Use instead": stays,
+    });
+    // The description anfra serves holds the same sections, and one left
+    // empty goes with its label.
+    const { description } = describedMetricTexts(
+      redact,
+      fixture.id.netSales,
+      `**Definition:** Sales.\n**Use instead:**\n${line}\n**When it moves:** ${text}`,
+      null,
+    );
+    expect.soft(description, line).not.toMatch(/SECRET|another metric/u);
+    expect.soft(description, line).not.toContain("Use instead");
+    expect.soft(description, line).toContain(stays);
+  }
+  // Inside a line about something else the name alone is replaced.
+  expect(
+    definitionTexts(redact, fixture.id.netSales, null, null, {
+      "When it moves": `Check [[${hidden}]] first.`,
+    }).documentation,
+  ).toEqual({ "When it moves": "Check another metric first." });
+});
+
+it("replaces a hidden metric's name in what tells a term from its look-alikes", async () => {
+  const hidden = fixture.id.margin.slice(
+    fixture.id.margin.lastIndexOf(".") + 1,
+  );
+  await fixture.db.query(
+    "update catalog_node set search_text = 'lookalike', attrs = attrs || jsonb_build_object('not_the_same_as', $2::text) where id = $1",
+    [fixture.id.term, `[[${hidden}]], which takes costs off.`],
+  );
+  const found = await wordSearch().search(caller(["sales_viewer"]), {
+    query: "lookalike",
+    kinds: ["term"],
+  });
+  expect(
+    found.anchors.find(({ id }) => id === fixture.id.term)?.not_the_same_as,
+  ).toBe("another metric, which takes costs off.");
+  expect(JSON.stringify(found)).not.toContain(hidden);
+});
 
 it.each([true, null, "false"])(
   "keeps a dimension's own text from its model's other readers when defined_in_dataset is %j",

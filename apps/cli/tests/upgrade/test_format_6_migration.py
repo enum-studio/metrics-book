@@ -18,7 +18,13 @@ from metrics_book.conventions.load import load_conventions
 from metrics_book.project import parse_yaml
 from metrics_book.semantic_rules.rules import metric_sections
 from metrics_book.templates.lock import Installed, file_digest, read_lock, write_lock
-from metrics_book.upgrade.format_6 import READ_AGAIN, describe, migrate
+from metrics_book.upgrade.format_6 import (
+    READ_AGAIN,
+    current_conventions,
+    describe,
+    migrate,
+    move_description,
+)
 
 SALES = "semantic/datasets/sales.dataset.aml"
 OLD = """\
@@ -238,3 +244,22 @@ def test_mb_upgrade_runs_the_step_from_format_5(root: Path) -> None:
     assert [each["from_format"] for each in migrated] == [5]
     assert parse_yaml("stack.yml", stack.read_text())["format"] == 6
     assert sections(path) == NEW
+
+
+def test_a_carried_on_line_stays_with_the_metric_it_is_about() -> None:
+    """What is said of a metric hides with it, so its second line is no item."""
+    moved = move_description(
+        "**Definition:** A.\n**When to use:** B?\n**Formula:** C.\n"
+        "**Moves with:** [[orders]]: same way, more orders\n  bring more sales\n"
+        "[[refunds]]: opposite way, they take from it"
+    )
+    assert moved.endswith(
+        "**When it moves:**\n"
+        "- [[orders]]: same way, more orders bring more sales\n"
+        "- [[refunds]]: opposite way, they take from it"
+    )
+
+
+def test_conventions_that_cannot_be_rewritten_stay_as_they_are() -> None:
+    shared = "x: &m\n  off: [Caveats, Not for]\ndocumentation:\n  metric: *m\n"
+    assert current_conventions(shared) == shared

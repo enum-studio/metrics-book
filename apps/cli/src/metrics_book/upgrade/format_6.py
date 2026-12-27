@@ -158,9 +158,7 @@ def move_description(text: str) -> str:
     if not any(KNOWN.get(m[2].casefold()) in MOVED for m in labels):
         return text
     indent = labels[0][1]
-    stacked = not any(
-        re.search(r"\n[ \t]*\n[ \t]*\Z", text[: m.start()]) for m in labels[1:]
-    )
+    stacked = not any(_space_before(text[: m.start()]) for m in labels[1:])
     old: dict[str, str] = {}
     for index, match in enumerate(labels):
         end = labels[index + 1].start() if index + 1 < len(labels) else len(text)
@@ -201,12 +199,16 @@ def move_description(text: str) -> str:
         if new.get(name)
     ]
     body = ("\n" if stacked else "\n\n").join(written)
-    tail = re.search(r"\s*\Z", text)
     return (
         text[: labels[0].start()]
         + "\n".join(indent + line if line else "" for line in body.split("\n"))
-        + (tail[0] if tail else "")
+        + text[len(text.rstrip()) :]
     )
+
+
+def _space_before(text: str) -> bool:
+    """Whether an empty line ends the text."""
+    return text[len(text.rstrip()) :].count("\n") > 1
 
 
 def _dedent(body: str, indent: str) -> str:
@@ -293,11 +295,13 @@ def _moves(prose: str, moves: str) -> str:
         else line
         for line in prose.split("\n")
     ]
-    lines = [
-        line if ITEM.match(line) else f"- {line}"
-        for line in moves.split("\n")
-        if line.strip()
-    ]
+    lines: list[str] = []
+    for line in filter(str.strip, moves.split("\n")):
+        if lines and line[0].isspace() and not ITEM.match(line.lstrip()):
+            # It carries on the line before, and stays part of what that says.
+            lines[-1] = f"{lines[-1].rstrip()} {line.strip()}"
+        else:
+            lines.append(line if ITEM.match(line) else f"- {line}")
     return "\n".join(filter(None, ["\n".join(said).strip(), *lines]))
 
 
@@ -334,7 +338,8 @@ def readable_conventions(root: Path) -> Iterator[None]:
 def current_conventions(text: str) -> str:
     """conventions.yml's text with `documentation.metric` in format 6's sections.
     The rest of the file stays as it was; a comment inside that entry moves to its
-    top. A file that cannot be read stays, for the check that names its fault."""
+    top. A file that cannot be read, or written so that it says just this, stays
+    for the check that names its fault."""
     try:
         document = project.parse_yaml(CONVENTIONS, text)
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
@@ -344,7 +349,7 @@ def current_conventions(text: str) -> str:
         document.get("documentation") if isinstance(document, dict) else None
     )
     metric = documentation.get("metric") if isinstance(documentation, dict) else None
-    if not isinstance(metric, dict):
+    if not isinstance(documentation, dict) or not isinstance(metric, dict):
         return text
     wanted = _metric_template(metric)
     if wanted == metric:
@@ -364,11 +369,16 @@ def current_conventions(text: str) -> str:
     written = written.replace("'off':", "off:")
     if flow:
         tail = text[end:].rstrip("\r\n")
-        return text[:start] + written + newline.join([tail, *comments, ""])
-    lines = [*comments, *written.split("\n")]
-    return (
-        text[:start] + (newline + " " * node.start_mark.column).join(lines) + text[end:]
-    )
+        changed = text[:start] + written + newline.join([tail, *comments, ""])
+    else:
+        lines = [*comments, *written.split("\n")]
+        joined = (newline + " " * node.start_mark.column).join(lines)
+        changed = text[:start] + joined + text[end:]
+    expected = {**document, "documentation": {**documentation, "metric": wanted}}
+    try:
+        return changed if project.parse_yaml(CONVENTIONS, changed) == expected else text
+    except (project.ProjectError, yaml.YAMLError):
+        return text
 
 
 def _metric_template(metric: Mapping[str, object]) -> dict[str, object]:

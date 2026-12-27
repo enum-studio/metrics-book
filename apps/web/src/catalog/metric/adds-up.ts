@@ -9,6 +9,8 @@ export type Term = {
   metric: string;
   name: string;
   sign: 1 | -1;
+  /** In the metric's own dataset, so the same row rules narrow both. */
+  sameRows: boolean;
 };
 /** How a metric is worked out from others: its equation, as the page draws it. */
 export type Sum = {
@@ -30,7 +32,7 @@ const PLAN_GAP = "plan_variance_of_";
 export function sumOf(
   metric: Pick<
     Metric,
-    "name" | "tree_edges" | "built_from" | "definition_hidden"
+    "name" | "dataset" | "tree_edges" | "built_from" | "definition_hidden"
   >,
   nameOf: (dataset: string, metric: string) => string | undefined,
 ): Sum | undefined {
@@ -45,6 +47,7 @@ export function sumOf(
               metric: child.metric,
               name: shownName(child, child.metric),
               sign: edge.operator === "sum" && child.sign === -1 ? -1 : 1,
+              sameRows: child.dataset === metric.dataset,
             },
           ]
         : [],
@@ -65,7 +68,15 @@ export function sumOf(
     const named = dataset === undefined ? undefined : nameOf(dataset, name);
     return dataset === undefined || named === undefined
       ? []
-      : [{ dataset, metric: name, name: named, sign: index === 0 ? 1 : -1 }];
+      : [
+          {
+            dataset,
+            metric: name,
+            name: named,
+            sign: index === 0 ? 1 : -1,
+            sameRows: dataset === metric.dataset,
+          },
+        ];
   });
   return terms.length === 2
     ? { operator: "sum", terms, share: true }
@@ -79,6 +90,18 @@ export type Amounts = {
   gap?: number;
 };
 
+/** Whether a term is read to an earlier day only because it is not final yet. */
+const isEarly = (
+  term: Term | undefined,
+  own: Pick<Answer, "from" | "to">,
+  answer: Answer | undefined,
+) =>
+  term?.sameRows === true &&
+  answer !== undefined &&
+  answer.headline.value !== null &&
+  answer.from === own.from &&
+  answer.to < own.to;
+
 /** Each amount is rounded on its own, so the equation may miss by this share. */
 const CLOSE = 0.005;
 const numberOf = (answer: Answer | undefined) =>
@@ -89,7 +112,9 @@ const numberOf = (answer: Answer | undefined) =>
  * prove it: the page then shows the names alone. A term that is not final yet,
  * such as refunds that still arrive, answers fewer days. Where it is the only
  * one of a sum, its amount is what the others leave, which is what the metric
- * counted for it.
+ * counted for it. That is worked out only within the metric's own dataset: a
+ * row rule on another one may show this reader fewer of the term's rows than
+ * the metric counts.
  */
 export function amountsOf(
   sum: Sum,
@@ -115,7 +140,7 @@ export function amountsOf(
     !sum.share &&
     missing.length === 1 &&
     left !== undefined &&
-    answers[left] !== undefined
+    isEarly(sum.terms[left], own, answers[left])
   ) {
     const rest = (result - signed(values)) * (sum.terms[left]?.sign ?? 1);
     if (rest < 0) return null;
@@ -186,7 +211,10 @@ export function stillArriving(
   return sum.terms
     .flatMap((term, index) => {
       const to = answers[index]?.to;
-      return term.sign === -1 && to !== undefined && to < own.to
+      return term.sign === -1 &&
+        term.sameRows &&
+        to !== undefined &&
+        to < own.to
         ? [{ from: dayAfter(to), term }]
         : [];
     })
