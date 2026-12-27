@@ -1,13 +1,21 @@
-"""BigQuery's API as bigquery_support records it, with rows to list, routines and an
-answer for a query that carries its rows."""
+"""BigQuery's API as bigquery_support records it, with rows to list, routines and the
+short-lived table of a sample."""
 
+import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 from uuid import UUID
 
-from bigquery_support import RecordedBigQuery, RecordedWarehouse
+from bigquery_support import (
+    INSTALLATION,
+    OWNER_EMAIL,
+    RecordedBigQuery,
+    RecordedWarehouse,
+)
+from requests import PreparedRequest, Response
 
 from metrics_book_runner.warehouses.model_preview import ModelPreviewRelation
+from metrics_book_runner.warehouses.run_schemas import run_schema
 
 RUN = str(UUID(int=71))
 
@@ -18,6 +26,10 @@ class SampledBigQuery(RecordedBigQuery):
         self.stored: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self.routines: dict[str, tuple[str, ...]] = {}
         self.listed: list[Mapping[str, list[str]]] = []
+        # The rows of each load, and the state of the table each was made for.
+        self.loaded: list[list[dict[str, Any]]] = []
+        self.made: list[Any] = []
+        self.dropped: list[str] = []
 
     def store(
         self,
@@ -40,6 +52,26 @@ class SampledBigQuery(RecordedBigQuery):
             view={"query": sql, "useLegacySql": False},
         )
 
+    def send(self, request: PreparedRequest, *args: Any, **kwargs: Any) -> Response:
+        if "/upload/" not in str(request.url):
+            return super().send(request, *args, **kwargs)
+        sent = request.body if isinstance(request.body, bytes) else b""
+        # Two parts, each after its own headers: the job, and the rows by line.
+        parts = [part.split(b"\r\n\r\n", 1)[-1] for part in sent.split(b"--")]
+        lines = [
+            line for part in parts for line in part.splitlines() if line[:1] == b"{"
+        ]
+        job, *rows = [json.loads(line) for line in lines]
+        self.loaded.append(rows)
+        job["status"] = {"state": "DONE"}
+        self.requests.append(("POST", "/upload", job))
+        response = Response()
+        response.status_code, response.request = 200, request
+        response.url = str(request.url)
+        response.headers["Content-Type"] = "application/json"
+        response._content = json.dumps(job).encode()
+        return response
+
     def answer(
         self, method: str, path: str, body: Any, query: Mapping[str, list[str]]
     ) -> tuple[int, Any]:
@@ -58,6 +90,12 @@ class SampledBigQuery(RecordedBigQuery):
                     "totalRows": str(len(self.stored[dataset, name])),
                     "rows": [{"f": [{"v": row[key]} for key in order]} for row in rows],
                 }
+            case "POST", ["datasets", dataset, "tables"]:
+                self.made.append(body)
+                return 200, body
+            case "DELETE", ["datasets", dataset, "tables", name]:
+                self.dropped.append(name)
+                return 200, {}
             case "GET", ["datasets", dataset, "routines"]:
                 return 200, {
                     "routines": [
@@ -85,6 +123,11 @@ class SampledWarehouse(RecordedWarehouse):
         super().__init__(RUN)
         self.cloud = SampledBigQuery()
         self.driver.client._http.mount("http://", self.cloud)
+        self.cloud.add_dataset(
+            run_schema(RUN),
+            {"mb_run": "true", "mb_run_id": RUN, "mb_installation": INSTALLATION},
+            [{"role": "OWNER", "userByEmail": OWNER_EMAIL}],
+        )
 
 
 def model(

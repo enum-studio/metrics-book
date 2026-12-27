@@ -60,10 +60,13 @@ Where the project builds in BigQuery, `warehouses/bigquery_sample.py` reads the
 sample with the owner's credential, which the jobs lane already holds. It asks
 for the approved columns of a stored table. For a view of one stored table it
 reads the columns of that table that the view's SQL names, or all of them for a
-`select *`, tagged ones included. Those rows stay in the runner's memory and go
-back to the same Google Cloud project as a query parameter, where Google keeps
-the parameters of a job in its job history. Only the view's approved columns
-come back and are stored. The query names no table and may bill 10 MiB at most.
+`select *`, tagged ones included. Those rows stay in the runner's memory and in
+a table of the served run's dataset, whose whole access list is the owner. The
+runner drops that table after one query, and BigQuery drops it after an hour if
+the runner stops first. A dataset that is not the core's own gets no table. No
+value goes into a query's text or parameters, which Google keeps in its job
+history. Only the view's approved columns come back and are stored. The query
+reads that table alone and may bill 10 MiB at most.
 DuckDB measures the rows in the native child, which gets no credential and opens
 no file. A failed read gives no sample, and its message is dropped, because it
 can quote a value.

@@ -1102,11 +1102,14 @@ looks at 10,000 rows, so almost all of that is waste.
 - **A mart is read from the copy DuckDB serves.** BigQuery is not asked.
 - **A stored table's first rows come from `tabledata.list`,** which is free and runs no
   job. Raw tables are read the same way.
-- **A view of one stored table runs over that table's first rows.** They go along as one
-  query parameter, and the view's table is replaced by them, so the query reads no
-  table. Its `maximum_bytes_billed` is BigQuery's least amount, 10 MiB: were the
-  replacement wrong, BigQuery refuses the query. A temporary table was the other way; it
-  needs a dataset, an owner and a clean-up.
+- **A view of one stored table runs over that table's first rows.** They are loaded into
+  a small table, which is free, and the view's SQL reads it in the place of its own
+  table. The table is in the served run's dataset, which the owner alone can read, is
+  dropped after the one query, and expires after an hour if the runner stops first. The
+  query's `maximum_bytes_billed` is BigQuery's least amount, 10 MiB: were the
+  replacement wrong, BigQuery refuses the query. Sending the rows as a query parameter
+  needs no table, but Google keeps a job's parameters in its job history, where people
+  without a right to the data may read them.
 - **A view that groups, sums or counts runs so only when the rows are the whole table.**
   Over a part of it those numbers are wrong. `row_number` is allowed: the first row of
   a key is still a row of the table, though perhaps not its newest.

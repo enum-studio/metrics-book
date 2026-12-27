@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager, suppress
 from copy import copy
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from threading import Event, Lock
 from time import monotonic, sleep
 from types import MappingProxyType
@@ -104,6 +104,8 @@ MAX_QUERY_BYTES = 2**63 - 1
 DEFAULT_JOB_TIMEOUT_SECONDS = 600
 DEFAULT_COPY_BYTES = 50 * 1024**3
 COPY_POLL_SECONDS = 1.0
+# A sample's table is dropped after its one query, which takes seconds.
+SAMPLE_TABLE_LIFE = timedelta(hours=1)
 COPY_CANCEL_SECONDS = 5.0
 # What one reading of the marts' partitions may bill, and reserves of the day's
 # allowance. BigQuery billed 10 MiB for 29 marts together.
@@ -164,6 +166,13 @@ class BigQueryDriver(Protocol):
     def first_rows(
         self, table: bigquery.Table, columns: Sequence[str], most: int
     ) -> Iterator[tuple[Any, ...]]: ...
+    def text_table(
+        self,
+        dataset: str,
+        location: str,
+        width: int,
+        rows: Sequence[Sequence[str | None]],
+    ) -> AbstractContextManager[str]: ...
     def copy_table(
         self,
         name: str,
@@ -347,6 +356,41 @@ class GoogleBigQueryDriver:
             retry=self.retry,
         ):
             yield tuple(row[name] for name in columns)
+
+    @contextmanager
+    def text_table(
+        self,
+        dataset: str,
+        location: str,
+        width: int,
+        rows: Sequence[Sequence[str | None]],
+    ) -> Iterator[str]:
+        """The name of a table of text columns c0, c1 and on that holds the rows until
+        the block ends. BigQuery drops it itself when this process ends first."""
+        name = f"mb_sample_{uuid4().hex}"
+        columns = [f"c{index}" for index in range(width)]
+        table = bigquery.Table(
+            self._reference(dataset, name),
+            schema=[bigquery.SchemaField(column, "STRING") for column in columns],
+        )
+        table.expires = datetime.now(UTC) + SAMPLE_TABLE_LIFE
+        limits: dict[str, Any] = {
+            "timeout": self.job_timeout_seconds,
+            "retry": self.retry,
+        }
+        try:
+            self.client.create_table(table, **limits)
+            if rows:
+                self.client.load_table_from_json(
+                    [dict(zip(columns, row, strict=True)) for row in rows],
+                    table.reference,
+                    location=location,
+                    job_config=bigquery.LoadJobConfig(schema=table.schema),
+                    timeout=self.job_timeout_seconds,
+                ).result(**limits)
+            yield name
+        finally:
+            self.client.delete_table(table.reference, not_found_ok=True, **limits)
 
     def copy_table(
         self,
@@ -653,14 +697,26 @@ class BigQueryWarehouse(PruningWarehouse):
         )
         return quick._driver()
 
+    def _sample_home(
+        self, driver: BigQueryDriver, run_id: str
+    ) -> bigquery_sample.Home | None:
+        """The dataset of the served run's marts, which the owner alone can read. None
+        when it is not there or not the core's: then no table is made anywhere."""
+        dataset = run_schema(run_id)
+        if driver.dataset_exists(dataset) and self._owned_run(driver, dataset, run_id):
+            return bigquery_sample.Home(dataset, self.location)
+        return None
+
     def sample(self, relation: ModelPreviewRelation, rows: int) -> Sample | None:
+        driver = self._sample_driver()
         return bigquery_sample.read_sample(
-            self._sample_driver(),
+            driver,
             self.project,
             relation,
             rows,
             source_rows=rows,
             allowed_bytes=self.max_preview_bytes,
+            home=self._sample_home(driver, relation.publication_run),
         )
 
     def samples(
@@ -669,12 +725,15 @@ class BigQueryWarehouse(PruningWarehouse):
         rows: int,
         milliseconds: dict[str, int],
     ) -> dict[str, Sample]:
+        driver = self._sample_driver()
+        (run_id,) = {relation.publication_run for relation in relations.values()}
         return bigquery_sample.read_samples(
-            self._sample_driver(),
+            driver,
             self.project,
             relations,
             rows,
             allowed_bytes=self.max_preview_bytes,
+            home=self._sample_home(driver, run_id),
             milliseconds=milliseconds,
         )
 

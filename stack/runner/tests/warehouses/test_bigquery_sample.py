@@ -146,9 +146,9 @@ def test_the_functions_of_every_dataset_are_named(cloud: SampledWarehouse) -> No
     assert cloud.defined_functions() == frozenset({"clean_name"})
 
 
-def test_bigquery_runs_a_view_over_the_rows_it_is_sent(emulator: Client) -> None:
+def test_bigquery_runs_a_view_over_the_rows_of_its_table(emulator: Client) -> None:
     """The rewritten SQL, by an engine that knows BigQuery's functions."""
-    for dataset in ("raw_shop", "staging"):
+    for dataset in ("raw_shop", "staging", "marts__sample"):
         emulator.create_dataset(dataset, timeout=10)
     emulator.query_and_wait(
         "create table raw_shop.orders as select 1 as order_id, 'dk' as country, "
@@ -160,10 +160,17 @@ def test_bigquery_runs_a_view_over_the_rows_it_is_sent(emulator: Client) -> None
         "(select * from `test`.`raw_shop`.`orders`) "
         "select order_id, upper(country) as country, amount, ordered_on from source"
     )
-    sample = EmulatedWarehouse(CONFIG, emulator).sample(
-        model("order_id", "country", "amount", "ordered_on"), 10
+    sample = bigquery_sample.read_sample(
+        EmulatedWarehouse(CONFIG, emulator)._driver(),
+        "test",
+        model("order_id", "country", "amount", "ordered_on"),
+        10,
+        source_rows=10,
+        allowed_bytes=None,
+        home=bigquery_sample.Home("marts__sample", "EU"),
     )
     assert sample is not None
+    assert list(emulator.list_tables("marts__sample")) == []
     assert not sample.more
     assert sorted(sample.rows) == [
         ["1", "DK", "2.5", "2026-01-02"],

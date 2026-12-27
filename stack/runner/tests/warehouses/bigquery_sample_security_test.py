@@ -1,15 +1,16 @@
 """A preview or a profile of a BigQuery project bills no scan nobody allowed, asks only
 for approved columns, and says nothing of a value in an error."""
 
-import json
+import time
 
 import pytest
-from bigquery_sample_support import SampledWarehouse, model
+from bigquery_sample_support import RUN, SampledWarehouse, model
 from bigquery_support import CONFIG
 
 from metrics_book.project import WarehouseConfig
-from metrics_book_runner.warehouses import cloud_sql
+from metrics_book_runner.warehouses import WarehouseError, cloud_sql
 from metrics_book_runner.warehouses.bigquery import BigQueryWarehouse
+from metrics_book_runner.warehouses.run_schemas import run_schema
 
 ORDERS = (
     {"name": "order_id", "type": "INTEGER"},
@@ -49,7 +50,7 @@ def test_a_stored_table_is_read_without_a_query(warehouse: SampledWarehouse) -> 
     assert set(listed["selectedFields"][0].split(",")) == {"order_id", "amount"}
 
 
-def test_a_view_of_one_table_carries_its_rows_and_reads_no_table(
+def test_a_view_of_one_table_runs_over_a_table_that_is_gone_after_it(
     warehouse: SampledWarehouse,
 ) -> None:
     add_view(warehouse, f"select order_id from {SOURCE} where amount > 0")
@@ -61,9 +62,37 @@ def test_a_view_of_one_table_carries_its_rows_and_reads_no_table(
     assert "raw_shop" not in query["query"]
     # BigQuery itself refuses the query if it reads more than its least amount.
     assert query["maximumBytesBilled"] == str(cloud_sql.LEAST_BILLED_BYTES)
-    (sent,) = query["queryParameters"]
-    assert json.loads(sent["parameterValue"]["value"])[0] == ["0", "1.5"]
-    assert "example.com" not in json.dumps(query)
+    # Google keeps a query's parameters in its job history, so no value is in one.
+    assert not query.get("queryParameters")
+    (made,), (rows,) = warehouse.cloud.made, warehouse.cloud.loaded
+    assert rows[0] == {"c0": "0", "c1": "1.5"}
+    # Only the owner reads the run's dataset, and BigQuery drops a table left behind.
+    assert made["tableReference"]["datasetId"] == run_schema(RUN)
+    left = int(made["expirationTime"]) / 1000 - time.time()
+    assert 0 < left <= 3600
+    assert warehouse.cloud.dropped == [made["tableReference"]["tableId"]]
+
+
+def test_a_failed_query_leaves_no_table_behind(
+    warehouse: SampledWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(*args: object, **kwargs: object) -> None:
+        raise WarehouseError("p7@example.com is no number")
+
+    add_view(warehouse, f"select order_id from {SOURCE}")
+    monkeypatch.setattr(warehouse.driver, "query", refused)
+    assert warehouse.sample(model("order_id"), 10) is None
+    assert len(warehouse.cloud.made) == len(warehouse.cloud.dropped) == 1
+
+
+def test_no_table_is_made_in_a_dataset_that_is_not_the_cores(
+    warehouse: SampledWarehouse,
+) -> None:
+    add_view(warehouse, f"select order_id from {SOURCE}")
+    everyone = [{"role": "READER", "specialGroup": "allAuthenticatedUsers"}]
+    warehouse.cloud.datasets[run_schema(RUN)]["access"] += everyone
+    assert warehouse.sample(model("order_id"), 10) is None
+    assert warehouse.cloud.writes() == []
 
 
 @pytest.mark.parametrize(

@@ -3,9 +3,10 @@ a scan that BigQuery bills.
 
 A stored table gives its first rows through `tabledata.list`, which is free. A view
 has no rows of its own. One that reads a single stored table runs over that table's
-first rows, sent along as a parameter, so the query reads no table, and the most it
-may bill is BigQuery's least amount for a query. Any other view is read whole, and only
-where the project allows an amount for it.
+first rows, in a small table that is gone after it: loading is free, and the query bills
+BigQuery's least amount. The rows never go into a query's text or parameters, which
+Google keeps in its job history. Any other view is read whole, and only where the
+project allows an amount for it.
 
 DuckDB makes the preview and the profile from these rows (`DuckdbWarehouse`).
 """
@@ -17,6 +18,7 @@ import time
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import date, datetime
 from datetime import time as clock_time
 from decimal import Decimal
@@ -56,6 +58,14 @@ FAILURES = (
     OSError,
     ValueError,
 )
+
+
+@dataclass(frozen=True)
+class Home:
+    """The dataset of the core's own that a sample's short-lived table is made in."""
+
+    dataset: str
+    location: str
 
 
 def text(value: object) -> str | None:
@@ -163,11 +173,11 @@ def source_columns(
     )
 
 
-def parameter_rows(fields: Sequence[bigquery.SchemaField]) -> exp.Query:
-    """The rows of @sample, a JSON array of arrays of text, with the table's columns."""
+def typed_rows(relation: str, fields: Sequence[bigquery.SchemaField]) -> exp.Query:
+    """The rows of a table of text columns c0, c1 and on, as the columns they were."""
     columns = []
     for index, field in enumerate(fields):
-        value = f"json_value(record, '$[{index}]')"
+        value = f"c{index}"
         kind = sql_type(field)
         if kind == "JSON":
             value = f"parse_json({value})"
@@ -176,10 +186,7 @@ def parameter_rows(fields: Sequence[bigquery.SchemaField]) -> exp.Query:
         elif kind != "STRING":
             value = f"cast({value} as {kind})"
         columns.append(f"{value} as `{field.name}`")
-    (query,) = parse(
-        f"select {', '.join(columns)} from unnest(json_query_array(@sample)) as record",
-        dialect="bigquery",
-    )
+    (query,) = parse(f"select {', '.join(columns)} from {relation}", dialect="bigquery")
     assert isinstance(query, exp.Query)
     return query
 
@@ -191,6 +198,7 @@ def view_over_rows(
     selected: str,
     rows: int,
     source_rows: int,
+    home: Home,
 ) -> tuple[list[tuple[Any, ...]], bool] | None:
     """The view's rows over the first rows of the one table it reads, and whether the
     table has more. None where that cannot answer for the view."""
@@ -212,16 +220,15 @@ def view_over_rows(
     if more and not right_on_a_part(query):
         return None
     alias = exp.to_identifier(table.alias or table.name, quoted=True)
-    table.replace(
-        exp.Subquery(this=parameter_rows(fields), alias=exp.TableAlias(this=alias))
-    )
-    sql = query.sql(dialect="bigquery", comments=False)
-    return driver.query(
-        f"select {selected} from ({sql}) limit {rows + 1}",
-        [bigquery.ScalarQueryParameter("sample", "STRING", json.dumps(records))],
-        # BigQuery refuses the query if it would read a table after all.
-        most_bytes=cloud_sql.LEAST_BILLED_BYTES,
-    ), more
+    with driver.text_table(home.dataset, home.location, len(fields), records) as name:
+        rows_of = typed_rows(cloud_sql.bigquery_relation(home.dataset, name), fields)
+        table.replace(exp.Subquery(this=rows_of, alias=exp.TableAlias(this=alias)))
+        sql = query.sql(dialect="bigquery", comments=False)
+        return driver.query(
+            f"select {selected} from ({sql}) limit {rows + 1}",
+            # BigQuery refuses the query if it would read another table after all.
+            most_bytes=cloud_sql.LEAST_BILLED_BYTES,
+        ), more
 
 
 def whole_relation(
@@ -246,6 +253,7 @@ def read_sample(
     *,
     source_rows: int,
     allowed_bytes: int | None,
+    home: Home | None,
 ) -> Sample | None:
     """The first rows of the relation's approved columns. None where it has no sample:
     an error's message can quote a value, so none is passed on."""
@@ -264,10 +272,16 @@ def read_sample(
             values = driver.first_rows(found, relation.columns, rows + 1)
         elif relation.raw or found.table_type not in ("VIEW", "MATERIALIZED_VIEW"):
             return None
-        elif found.table_type == "VIEW" and found.view_query:
+        elif found.table_type == "VIEW" and found.view_query and home is not None:
             with suppress(*FAILURES):
                 over = view_over_rows(
-                    found.view_query, project, driver, selected, rows, source_rows
+                    found.view_query,
+                    project,
+                    driver,
+                    selected,
+                    rows,
+                    source_rows,
+                    home,
                 )
                 if over is not None:
                     values, part = over
@@ -289,6 +303,7 @@ def read_samples(
     rows: int,
     *,
     allowed_bytes: int | None,
+    home: Home | None,
     milliseconds: dict[str, int],
 ) -> dict[str, Sample]:
     """The samples of the relations that gave one within SAMPLES_SECONDS."""
@@ -306,6 +321,7 @@ def read_samples(
             rows,
             source_rows=PREVIEW_SOURCE_ROWS,
             allowed_bytes=allowed_bytes,
+            home=home,
         )
         milliseconds[key] = round((time.monotonic() - started) * 1000)
         return key, sample
