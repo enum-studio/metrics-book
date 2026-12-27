@@ -1,0 +1,38 @@
+---
+title: "What is an MCP server for BI? With one you can try now"
+description: "An MCP server lets an AI agent ask your BI system for numbers. What it gives the agent, what to check before you connect one, and an open one to try."
+term: "MCP server for BI"
+shelf: "BI and data"
+answer: "An MCP server is a door that lets an AI agent, such as Claude Code or Codex, use another system. For BI it means the agent can look up metrics and ask for numbers."
+also: ["Model Context Protocol server", "BI connector for AI"]
+mixed:
+  - term: "API"
+    text: "made for programs that know what they want. MCP also tells an agent what it can ask for."
+  - term: "Text to SQL"
+    text: "the agent writes the query itself. Over MCP it can ask for a metric by name."
+related: ["blog/ask-a-live-bi-demo-from-claude-code", "glossary/semantic-layer", "glossary/row-level-security"]
+---
+
+## Try one
+
+Our demo shop has one, with no sign-in. In Claude Code:
+
+```bash
+claude mcp add --transport http metrics-book-demo https://demo.metricsbook.io/api/mcp
+```
+
+Then ask what net sales were last month, and what they leave out. The agent looks for the metric, reads its definition and asks for the number. You can watch each step.
+
+## Not all of them give the same thing
+
+Some hand the agent your tables and let it write SQL. That's quick to set up, and the agent has to guess what "revenue" means each time. Others let it ask for a metric that somebody has defined. Then the sum is always the same, and the agent only picks which one.
+
+Many do both. Find out which one your agent really uses.
+
+## Five things to check before you connect one
+
+1. **Whose rights does the agent have?** It should see what you may see and no more.
+2. **Can it change anything?** Reading is one thing. If it can also send or save, a person should confirm.
+3. **Is each question written down,** with who asked?
+4. **What stops a loop?** An agent can ask a hundred times in a minute. Look for limits, and at who pays for each query.
+5. **What does it say when it can't answer?** Ask it for something that isn't there and see.

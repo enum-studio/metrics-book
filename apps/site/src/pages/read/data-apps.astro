@@ -162,6 +162,10 @@ const faq = [
     a: "Not for the same period and filters. No app holds SQL of its own. Each names its metrics, and every metric is defined once in your project.",
   },
   {
+    q: "Can I try an app that sends something?",
+    a: 'Yes. In the live demo, <a href="https://demo.metricsbook.io/apps/app_starter/orders">the Orders app under Purchasing</a> lets you make an order and send it to a pretend supplier. It has a backend of its own and opens inside Metrics Book.',
+  },
+  {
     q: "Does the sample project include an HTML app?",
     a: "Not yet. Its apps are all pages. The HTML sample on this page is the Executive flash report from Metrics Book's own test reports.",
   },
@@ -209,7 +213,7 @@ const faq = [
   <CardGrid id="features" title="Finish the job on the same screen" columns={2}>
     <Fragment slot="intro">Each part is a few lines in a page's file. Your agent writes them, and you review the change.</Fragment>
     <FeatureCard id="rows" title="Act on the row in front of you">
-      Open an order, read the last note and add your own. People see the actions their role allows, and the public demo is read only.
+      Open an order, read the last note and add your own. People see the actions their role allows. On this page of the public demo you can only read.
       <Code slot="show" name="pages/operations/orders.yml, shortened" html={orders} />
     </FeatureCard>
     <FeatureCard id="draw" title="Draw the screen the job needs">

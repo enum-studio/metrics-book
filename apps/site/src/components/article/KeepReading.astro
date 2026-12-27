@@ -9,6 +9,7 @@ interface Props {
 const pages = nextPages(Astro.props.related, {
   compare: await getCollection("compare"),
   blog: await getCollection("blog"),
+  glossary: await getCollection("glossary"),
 });
 ---
 

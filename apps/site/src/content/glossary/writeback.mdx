@@ -1,0 +1,35 @@
+---
+title: "What is writeback in BI? Type a number next to the actuals"
+description: "Writeback lets people save something from a report: a budget, a forecast, a note. Why most teams use Excel for it, and what to check before you allow it."
+term: "Writeback"
+shelf: "BI and data"
+answer: "Writeback is when people can save something from a report, such as a budget, a forecast or a note, and not only read it."
+also: ["write-back", "data entry in BI"]
+mixed:
+  - term: "Reverse ETL"
+    text: "sends finished data to another tool by itself, with nobody typing."
+  - term: "Data entry in the source"
+    text: "changes the order or the customer itself. Writeback adds something next to it."
+related: ["blog/internal-apps-with-ai", "glossary/month-to-date", "glossary/weeks-of-stock-cover"]
+---
+
+## Why the forecast lives in Excel
+
+Somebody has to type the plan in, and many BI tools are mostly for reading. So the plan goes into a spreadsheet, with a copy of the actuals next to it. When the actuals change later, the copy doesn't.
+
+With writeback the plan is typed in beside the actuals. There's one place for both.
+
+## A note, a plan or an order
+
+1. **A note or a label.** "Sales dropped because the site was down." If it's wrong, somebody reads a wrong note.
+2. **A number you plan with.** A budget, a target. If it's wrong, every report that compares with it is wrong too.
+3. **Something sent to another system.** An order, a price, a refund. If it's wrong, it costs money before anyone has looked.
+
+Decide for each who may do it, and how much. The third kind also needs a limit and a person who confirms. We wrote down [what we had to solve for one Send button](/blog/internal-apps-with-ai/).
+
+## What to ask before you turn it on
+
+- Who changed this number, and what was it before?
+- Can two people type in the same cell? Who wins?
+- If I change last year's budget, do last year's reports change?
+- Does the number show up at once, or after tonight's load?

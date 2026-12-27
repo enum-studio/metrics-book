@@ -1,59 +1,76 @@
 ---
 title: How to cut a BigQuery bill that grows with every question
-description: "Agents and dashboards made the BigQuery bill climb? Try these five fixes first. Then let BigQuery build the tables and answer the questions on your own server."
+description: "One nightly build of a tiny shop billed 6.5 GB on BigQuery. The 120 questions after it billed nothing. Why that is, five fixes to try first, and when to move."
 headline: How to cut a BigQuery bill that grows with every question
 topic: Costs
 published: 2026-12-26
-featured: true
+updated: 2026-12-27
 cover: { text: "$5,797 to $529 a month", note: "Build, storage and server. 1 TB, 30,000 queries a day" }
-related: [compare/data-stack, compare/power-bi, blog/why-a-number-is-wrong]
+related: [compare/data-stack, glossary/semantic-layer, blog/which-bi-tool-ai-agents-recommend]
 ---
 
-BigQuery's normal price bills each question by how much data it reads. That was fine when ten people opened a dashboard on Monday morning. Then the agents came.
+Our BI platform, Metrics Book, can build its tables in BigQuery. On 24 December 2026 we ran our sample shop that way, on a real account. It was a tiny shop, loaded at a tenth of its full size. One run, from loading the data to finished tables, billed 6.5 GB. That's about 4 cents.
 
-One question to an agent can become dozens of queries. It looks around, tries, checks and tries again. MotherDuck looked at its own users and found that agents ran 29 times more queries than people did.
+Then we asked it 120 questions. Those billed nothing, because they never reached Google. The finished tables had been copied to our own machine, and the answers came from there.
 
-You can fix this in two steps. First make each question cheaper. Then stop paying for questions at all.
+## BigQuery bills at least 10 MB for each table
 
-<Sources cites={["motherduck", "google"]} />
+The shop's tables are far smaller than 6.5 GB. BigQuery bills at least 10 MB for each table a query touches, however little it reads. A build is many small queries, so the minimums add up. 6.5 GB is the same as about 620 of them. We didn't split the bill by query, but we think that's most of it.
 
-## First, five fixes inside BigQuery
+A report tile or an agent's question works the same way. Each one is nearly free. What grows is how many there are. MotherDuck compared agents and people on its own service, and the agents ran 29 times more queries.
 
-Do these before you move anything. They need no new tool, and Google [describes most of them](https://docs.cloud.google.com/bigquery/docs/best-practices-costs) itself.
+So two things decide your bill: how much the big queries read, and how many small ones you run.
 
-1. **Find the few queries that cost the most.** `INFORMATION_SCHEMA.JOBS` lists every query with the bytes it was billed for. Sort by that, and start at the top.
-2. **Split big tables by date.** A question about last week then reads last week, and not five years.
-3. **Ask for columns by name.** `SELECT *` reads all of them, and you pay for all of them.
-4. **Point dashboards and agents at small, finished tables.** Raw events are for building. Few people need them to answer a question.
-5. **Set a ceiling.** Give each user or project a daily limit, and each query a maximum. An agent in a loop then stops at your limit, and not at Google's.
+<Sources cites={["google", "motherduck"]} />
 
-BigQuery also remembers the exact same question for about 24 hours and [doesn't bill it again](https://docs.cloud.google.com/bigquery/docs/cached-results). That helps dashboards. It helps agents less, since they seldom ask the same way twice.
+## Find out which of the two you have
 
-## Then see what is left
+BigQuery keeps a list of every query and what it billed. This query should give you the last 30 days by user. We wrote it from Google's docs and haven't run it on a real account yet, so check its total against your bill. Put in your own region and price:
 
-After the fixes, look at what each part costs: the nightly build, the storage, and the questions. If the questions are small, stop here. You're done.
+```sql
+select
+  user_email,
+  count(*) as queries,
+  round(sum(total_bytes_billed) / pow(1024, 4) * 6.25, 2) as usd
+from `region-eu`.INFORMATION_SCHEMA.JOBS
+where creation_time > timestamp_sub(current_timestamp(), interval 30 day)
+  and job_type = 'QUERY'
+  and statement_type != 'SCRIPT' -- or its parts count twice
+group by user_email
+order by usd desc
+```
 
-If they're the biggest part and still growing, making each one cheaper only buys you time. Next month there are more agents.
+Service accounts tell you the most: one is your BI tool, one is dbt, and one may be somebody's agent. If a few queries make up most of the money, fix those. If it's thousands of tiny ones, making each cheaper won't help much, since they're already at the minimum.
 
-## Let BigQuery build, and answer somewhere else
+## Fix the big ones inside BigQuery
 
-Building the tables is heavy work, done once a night. Answering is light work, done all day. They don't have to happen in the same place.
+You need no new tool for this, and Google [describes most of it](https://docs.cloud.google.com/bigquery/docs/best-practices-costs).
 
-So let BigQuery load and build, as it does now. Then copy the finished tables to a server of your own, and answer every question there. You still pay BigQuery for the build and the storage. A server costs the same at ten questions as at ten thousand, until it's too small.
+- **Split big tables by date**, so a question about last week reads last week.
+- **Name the columns.** `SELECT *` reads all of them, and you pay for all of them.
+- **Point reports and agents at small, finished tables**, and keep raw events for building.
+- **Set a maximum for each query and each day.** Then an agent in a loop stops at your limit.
+- **Repeat questions word for word.** When the same user sends an identical query within about 24 hours, and the tables haven't changed, BigQuery [doesn't bill it again](https://docs.cloud.google.com/bigquery/docs/cached-results). A query with today's date in it doesn't count. Reports gain from this. Agents seldom ask the same way twice.
+
+## Move the small ones off it
+
+The heavy work is building the tables, once a night. Answering is light work, all day long. BigQuery can do the first, and a server of your own can do the second, on a copy of the finished tables. That's what we did with the shop.
+
+Here is the same split worked out for 1 TB of data. A "question" is one query, and an agent may run 30 of them for one answer:
 
 <WarehouseBill />
 
-A question here is one query, and an agent may run 30 for one answer. Look at the first row. With 300 questions a day, the split costs *more* than BigQuery alone. It pays off when the questions grow.
+Look at the first row. At 300 questions a day the split costs *more* than leaving everything in BigQuery. It starts to pay when the questions grow.
 
-## When you shouldn't do this
+## When we wouldn't do it
 
-- **You have 50 GB of data.** At that size BigQuery is cheap too, and your licences probably cost more than your questions.
-- **The finished tables won't fit on one server's disk.** Then a warehouse is the right tool.
-- **Nobody wants a server.** Someone has to own the backups and the updates, even when an agent does the work.
-- **You pay BigQuery for reserved capacity.** Then you don't pay per question, so this math isn't yours.
+- **You have around 50 GB.** BigQuery is cheap at that size too, and your BI licences probably cost more than your questions.
+- **The finished tables won't fit on one server's disk.**
+- **You pay BigQuery for reserved capacity.** Then you don't pay per question, and none of this math is yours.
+- **Nobody wants to own a server.** An agent can do much of the work, but a person has to answer for the backups.
 
-## How it works in Metrics Book
+## What we haven't seen yet
 
-Metrics Book is an open-source BI platform that runs on one server. It can build in BigQuery and answer from DuckDB on your server. Every page, report and agent reads that copy, so a question costs nothing at BigQuery. The build still does.
+Our run was a small shop on a laptop. We haven't copied finished tables of many gigabytes, and we haven't seen a bill from Google for sending them out. Google's price page doesn't settle that for a server outside its cloud, so the table's note has the most it could be.
 
-It isn't a switch you flip. Your loading and your dbt models move into the Metrics Book project. [Build in BigQuery](/docs/guides/cloud-warehouse/) has the steps, and [What it costs](/docs/cost/) has every price and how we got there. Building in Snowflake is planned, and not ready.
+In Metrics Book you choose this in the project's settings: BigQuery loads and builds, and DuckDB on your server answers. It isn't a switch for what you have today, since your loading and your dbt models move into the project. [Build in BigQuery](/docs/guides/cloud-warehouse/) has the steps and the limits, and [What it costs](/docs/cost/) has every price behind the table.

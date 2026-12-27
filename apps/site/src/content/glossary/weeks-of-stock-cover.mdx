@@ -1,0 +1,36 @@
+---
+title: "What is weeks of stock cover? Formula and a worked example"
+description: "Weeks of cover is how long your stock lasts if you keep selling at today's pace. A worked example from a demo shop, and when not to trust it."
+term: "Weeks of stock cover"
+shelf: "Stock"
+answer: "Weeks of stock cover is how many weeks your stock lasts if it keeps selling as fast as it did lately."
+also: ["weeks of supply", "weeks of cover"]
+metric: ecommerce_inventory.latest_weeks_of_stock_cover
+formula: "Items in stock, divided by items sold per week"
+example:
+  title: "On 31 October 2026"
+  rows:
+    - ["Items in stock", "32,813"]
+    - ["Sold per week, last 28 days", "1,345"]
+    - ["Weeks of stock cover", "24.4"]
+  note: "From our demo shop, read on 27 December 2026."
+mixed:
+  - term: "Stock turnover"
+    page: stock-turnover
+    text: "looks back over a period, in money. Cover looks forward from today, in items."
+  - term: "Lead time"
+    text: "how long a new delivery takes. You need more cover than that."
+related: ["glossary/sell-through-rate", "glossary/stock-turnover", "glossary/writeback"]
+---
+
+## It assumes next month is like the last one
+
+The shop above had 24 weeks of cover at the end of October. Then came November, with a lot more sales, and that pace no longer held. At the end of December 2025 the same sum gave 13.5 weeks, after a strong December.
+
+Both sums are right. The guess inside them, that you keep selling at the pace of the last four weeks, is wrong right before and right after a peak. For those weeks, use last year's pace for the same dates.
+
+## Read it by product, never as a total
+
+A total of 24 weeks can hide a bestseller with one week left and a shelf of things nobody wants. Sort by cover and look at both ends: what runs out before the next delivery, and what will still be here next year.
+
+A product with no sales in the last four weeks has no cover at all, since you can't divide by zero. Those are the ones to look at first.

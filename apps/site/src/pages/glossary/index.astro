@@ -1,0 +1,158 @@
+---
+// The glossary: every word in src/content/glossary/, by shelf.
+import { getCollection } from "astro:content";
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import { jsonLd, SHELVES } from "../../lib/articles";
+import { LINKS } from "../../links";
+
+const title = "Glossary: shop metrics and BI terms, with worked examples | Metrics Book";
+const description =
+  "What each metric means, how it is worked out and what it gets mixed up with. Every sum uses figures from our open demo shop, so you can check them.";
+const words = (await getCollection("glossary")).sort((a, b) => a.data.term.localeCompare(b.data.term));
+const shelves = SHELVES.map((name) => ({
+  name,
+  id: name.toLowerCase().replaceAll(" ", "-"),
+  words: words.filter((word) => word.data.shelf === name),
+}));
+const terms = jsonLd({
+  "@type": "DefinedTermSet",
+  name: "Metrics Book glossary",
+  description,
+  url: new URL(LINKS.glossary, Astro.site),
+});
+---
+
+<Page title={title} description={description} path={LINKS.glossary}>
+  <script
+    slot="head"
+    type="application/ld+json"
+    is:inline
+    set:html={terms}
+  />
+  <section class="intro" aria-labelledby="page-h">
+    <div class="wrap">
+      <h1 id="page-h">What the numbers mean</h1>
+      <p>Shop metrics and BI terms in plain words. The sums use our open demo shop, so you can check each one.</p>
+      <nav aria-label="Groups">
+        {shelves.map((shelf) => <a href={`#${shelf.id}`}>{shelf.name}</a>)}
+      </nav>
+    </div>
+  </section>
+  <div class="wrap">
+    {
+      shelves.map((shelf) => (
+        <section class="shelf" aria-labelledby={shelf.id}>
+          <h2 id={shelf.id}>{shelf.name}</h2>
+          <ul>
+            {shelf.words.map((word) => (
+              <li>
+                <a href={`/glossary/${word.id}/`}>
+                  <b>{word.data.term}</b>
+                  <span>{word.data.answer}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+  </div>
+  <Closing />
+</Page>
+
+<style>
+  .intro {
+    padding-top: clamp(3rem, 6vw, 5rem);
+    text-align: center;
+  }
+  h1 {
+    font-size: var(--type-section);
+    line-height: 1.06;
+    letter-spacing: -0.022em;
+  }
+  .intro p {
+    max-width: 34rem;
+    margin: var(--space-4) auto 0;
+    font-size: var(--type-lede);
+    line-height: 1.4;
+    text-wrap: pretty;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2);
+    margin-top: var(--space-6);
+  }
+  nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    padding-inline: var(--space-5);
+    border-radius: 999px;
+    background: var(--raised);
+    font-size: var(--type-ui);
+    color: var(--ink);
+    text-decoration: none;
+  }
+  nav a:hover {
+    background: var(--accent-soft);
+  }
+  .shelf {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: var(--space-6);
+    margin-top: clamp(3rem, 6vw, 4.5rem);
+    padding-top: var(--space-6);
+    border-top: 1px solid var(--line);
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--type-title);
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+    scroll-margin-top: var(--space-6);
+  }
+  ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-6) var(--space-7);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li a {
+    display: block;
+    min-height: var(--tap);
+    color: inherit;
+    text-decoration: none;
+  }
+  li b {
+    display: block;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  li a:hover b {
+    text-decoration: underline;
+  }
+  li span {
+    display: block;
+    margin-top: var(--space-1);
+    font-size: var(--type-ui);
+    line-height: 1.5;
+    color: var(--ink-2);
+    text-wrap: pretty;
+  }
+  @media (max-width: 959px) {
+    .shelf {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-5);
+    }
+  }
+  @media (max-width: 639px) {
+    ul {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

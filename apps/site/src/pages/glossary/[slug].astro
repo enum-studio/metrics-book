@@ -1,0 +1,182 @@
+---
+// One word, from its file in src/content/glossary/: the answer first, then the
+// sum with the demo's own figures, the text, and what people mix it up with.
+import { getCollection, render } from "astro:content";
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import SourceFold from "../../components/SourceFold.astro";
+import KeepReading from "../../components/article/KeepReading.astro";
+import Table from "../../components/article/Table.astro";
+import { jsonLd } from "../../lib/articles";
+import { LINKS } from "../../links";
+import "../../styles/article.css";
+
+export const getStaticPaths = async () =>
+  (await getCollection("glossary")).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+
+const { entry } = Astro.props;
+const word = entry.data;
+const { Content } = await render(entry);
+const path = `/glossary/${entry.id}/`;
+const definition = word.metric && `${LINKS.demo}catalog/metrics/${word.metric.replace(".", "/")}`;
+---
+
+<Page title={`${word.title} | Metrics Book`} description={word.description} path={path}>
+  <script
+    slot="head"
+    type="application/ld+json"
+    is:inline
+    set:html={jsonLd({
+      "@type": "DefinedTerm",
+      name: word.term,
+      alternateName: word.also,
+      description: word.answer,
+      url: new URL(path, Astro.site),
+      inDefinedTermSet: new URL(LINKS.glossary, Astro.site),
+    })}
+  />
+  <article class="wrap">
+    <header>
+      <p class="crumb"><a href={LINKS.glossary}>Glossary</a> <span aria-hidden="true">/</span> {word.shelf}</p>
+      <h1>{word.term}</h1>
+      <p class="answer">{word.answer}</p>
+      {word.also.length > 0 && <p class="also">Also called {word.also.join(", ")}.</p>}
+    </header>
+    {
+      (word.formula || word.example) && (
+        <section class="panel sum" aria-label="How it is worked out">
+          {word.formula && <p class="formula">{word.formula}</p>}
+          {word.example && (
+            <>
+              <h2>{word.example.title}</h2>
+              <dl>
+                {word.example.rows.map(([name, value]) => (
+                  <div>
+                    <dt>{name}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p class="note">
+                {word.example.note}{" "}
+                {definition && <a href={definition}>See its definition in the demo</a>}
+              </p>
+            </>
+          )}
+        </section>
+      )
+    }
+    <div class="prose">
+      <Content components={{ table: Table, Sources: SourceFold }} />
+      {
+        word.mixed.length > 0 && (
+          <>
+            <h2 id="mixed-up-with">Often mixed up with</h2>
+            <ul>
+              {word.mixed.map((other) => (
+                <li>
+                  {other.page ? <a href={`/glossary/${other.page}/`}>{other.term}</a> : <strong>{other.term}</strong>}: {other.text}
+                </li>
+              ))}
+            </ul>
+          </>
+        )
+      }
+    </div>
+  </article>
+  <KeepReading related={word.related} />
+  <Closing />
+</Page>
+
+<style>
+  article {
+    max-width: 44rem;
+    padding-top: clamp(2.5rem, 5vw, 4rem);
+  }
+  article > header {
+    margin-bottom: var(--space-8);
+  }
+  .crumb,
+  .also,
+  .note {
+    margin: 0;
+    font-size: var(--type-ui);
+  }
+  .crumb a {
+    color: inherit;
+  }
+  h1 {
+    margin: var(--space-5) 0 var(--space-4);
+    font-size: var(--type-section);
+    line-height: 1.08;
+    letter-spacing: -0.022em;
+  }
+  .answer {
+    margin: 0;
+    font-size: var(--type-lede);
+    line-height: 1.45;
+    color: var(--ink);
+    text-wrap: pretty;
+  }
+  .also {
+    margin-top: var(--space-4);
+    color: var(--ink-3);
+  }
+  .sum {
+    margin-bottom: var(--space-8);
+    padding: var(--space-6);
+  }
+  .formula {
+    margin: 0;
+    font-weight: 600;
+    color: var(--ink);
+    text-wrap: pretty;
+  }
+  .formula + h2 {
+    margin-top: var(--space-6);
+  }
+  .sum h2 {
+    margin-bottom: 0;
+    font-size: var(--type-ui);
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--ink-3);
+  }
+  dl {
+    margin: var(--space-3) 0 var(--space-4);
+  }
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-5);
+    padding-block: var(--space-3);
+    border-bottom: 1px solid var(--line);
+  }
+  dd {
+    margin: 0;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  dl div:last-child {
+    border-bottom: 0;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .note {
+    line-height: 1.55;
+    color: var(--ink-3);
+  }
+  .note a {
+    display: inline-block;
+  }
+  @media (pointer: coarse) {
+    .crumb a,
+    .note a {
+      display: inline-flex;
+      align-items: center;
+      min-width: var(--tap);
+      min-height: var(--tap);
+    }
+  }
+</style>
