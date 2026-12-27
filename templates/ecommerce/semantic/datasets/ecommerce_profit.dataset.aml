@@ -254,7 +254,7 @@ Dataset ecommerce_profit {
     description: '''
       **Definition:** What it costs on average to ship, pack and take payment for one order.
       **Question:** Is each order getting dearer to send?
-      **Formula:** [[total_order_costs_excl_vat]] divided by [[number_of_orders]].
+      **Formula:** [[total_order_costs_excl_vat]] divided by the number of orders.
       **Decision:** Finance checks whether shipping, packaging or payment fees grow per order.
       **Left out:** goods cost, return costs, cancelled orders, test orders, VAT
       **Use instead:**
@@ -496,7 +496,7 @@ Dataset ecommerce_profit {
     description: '''
       **Definition:** The share of net sales left after all selling costs and marketing.
       **Question:** How much of each euro sold do we keep in the end?
-      **Formula:** [[total_expected_contribution_profit_excl_vat]] divided by [[total_net_sales_excl_vat]].
+      **Formula:** [[total_expected_contribution_profit_excl_vat]] divided by net sales.
       **Decision:** Finance compares the share kept from month to month.
       **Left out:** rent, salaries, VAT, gift card sales, cancelled orders, test orders
       **Watch out:**
@@ -529,7 +529,7 @@ Dataset ecommerce_profit {
     description: '''
       **Definition:** What one order leaves on average after all selling costs and marketing.
       **Question:** Does each order pay for itself?
-      **Formula:** [[total_expected_contribution_profit_excl_vat]] divided by [[number_of_orders]].
+      **Formula:** [[total_expected_contribution_profit_excl_vat]] divided by the number of orders.
       - All marketing spend of the period is spread over its orders.
       **Decision:** Finance sees whether growth in orders is profitable.
       **Left out:** rent, salaries, VAT, gift card sales, cancelled orders, test orders

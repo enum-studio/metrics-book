@@ -240,7 +240,7 @@ Dataset ecommerce_site {
     description: '''
       **Definition:** What one web or app visit earns on average, before refunds.
       **Question:** Is our traffic worth more or less than before?
-      **Formula:** [[total_net_sales_before_refunds_excl_vat]] from web and app orders, divided by [[number_of_sessions]].
+      **Formula:** Net sales before refunds from web and app orders, divided by [[number_of_sessions]].
       **Decision:** Commercial chooses whether to look into traffic, buying rate or order value.
       **Left out:** store sales, marketplace sales, shipping, VAT, gift cards, cancelled orders, test orders
       **Watch out:**

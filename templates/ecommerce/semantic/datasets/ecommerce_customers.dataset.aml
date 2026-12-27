@@ -632,7 +632,7 @@ Dataset ecommerce_customers {
     description: '''
       **Definition:** The share of orders where the shop knows who bought.
       **Question:** How much of our business do the customer numbers cover?
-      **Formula:** Orders with a known customer divided by [[number_of_orders]].
+      **Formula:** Orders with a known customer divided by all orders.
       - Orders of only gift cards count.
       **Decision:** Where the customer team must treat customer numbers with caution.
       **Left out:** cancelled orders, test orders

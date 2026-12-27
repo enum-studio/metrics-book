@@ -207,7 +207,7 @@ Dataset ecommerce_operations {
     description: '''
       **Definition:** Customer service cases per order.
       **Question:** How often does an order lead to a complaint?
-      **Formula:** Cases about the period's orders divided by [[number_of_orders]].
+      **Formula:** Cases about the period's orders divided by the number of orders.
       - A case counts on the day of its order.
       - Cases on cancelled orders count, but those orders do not.
       **Decision:** Which complaint categories and contact channels the customer team should work on.

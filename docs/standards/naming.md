@@ -198,7 +198,9 @@ Metric keys are unique across the project. Self links are refused.
 Link keys name metrics in the project, never labels, so a label
 rename leaves links intact. An unknown key suggests the nearest existing
 key. Formula must link every metric referenced by bare name in its AQL;
-`model.column` references do not require a metric link. Write arithmetic
+`model.column` references do not require a metric link. Where the AQL needs no
+link, name a metric of another dataset in plain words there: a reader of this
+dataset alone may not see it, and would lose Formula and AQL. Write arithmetic
 between metrics only in Formula: the catalog withholds a Formula that names a
 metric the reader may not see, but other sections keep the per-name
 replacement, so "[[a]] less [[b]]" in Watch out can let a reader subtract a

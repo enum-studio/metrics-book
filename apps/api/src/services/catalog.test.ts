@@ -315,6 +315,7 @@ describe("getMetric", () => {
         "definition",
         "defined_in",
         "question",
+        "use_instead",
         "formula",
         "aql",
         "definition_hidden",
