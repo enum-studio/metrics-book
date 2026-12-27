@@ -683,7 +683,7 @@ export async function pageAsks(
         }
         const date = await shownDate(part("current"), ref);
         if (date === null) continue;
-        const tile = filtersFor(context.filters, [metricKey(ref)]);
+        const tile = filtersFor(filters, [metricKey(ref)]);
         asks.push(scalar(part("current"), ref, date, tile.range));
         if (tile.comparison !== null)
           asks.push(scalar(part("comparison"), ref, date, tile.comparison));

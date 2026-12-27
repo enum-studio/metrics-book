@@ -58,16 +58,15 @@ export function sparkPeriods(
   filters: PeriodFilters,
 ): TrendPeriods[] {
   return sections.flatMap(({ blocks }) =>
-    blocks.flatMap(({ kpi_tiles }) =>
-      kpi_tiles?.sparkline === true && kpi_tiles.period !== false
-        ? (kpi_tiles.metrics ?? []).map((ref) => ({
-            metrics: [ref],
-            ranges: rangesOf(
-              sparkRanges(filtersFor(filters, [metricKey(ref)])),
-            ),
-          }))
-        : [],
-    ),
+    blocks.flatMap(({ kpi_tiles }) => {
+      if (kpi_tiles?.sparkline !== true || kpi_tiles.period === false)
+        return [];
+      const block = filtersOfBlock("kpi_tiles", kpi_tiles, filters);
+      return (kpi_tiles.metrics ?? []).map((ref) => ({
+        metrics: [ref],
+        ranges: rangesOf(sparkRanges(filtersFor(block, [metricKey(ref)]))),
+      }));
+    }),
   );
 }
 

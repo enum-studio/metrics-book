@@ -2,7 +2,7 @@ import { dateTimeFormat } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { brandQuery } from "../shell/brand";
 import { inputsOf } from "./blocks/types";
-import { trendRanges, type PageFilters } from "./filters";
+import { filtersFor, trendRanges, type PageFilters } from "./filters";
 
 /** Said where a period has no complete day yet, so nothing is compared. */
 export const NOTHING_COMPLETE = "No complete day to compare yet";
@@ -70,6 +70,55 @@ export function missesChange(
     default:
       return false;
   }
+}
+
+/**
+ * What a number or a block set against a plan says of its days: the last one
+ * it holds, "to 22 Dec", where the period runs further, or that no day is
+ * complete yet, so there is nothing to compare (`PageFilters.asked`).
+ */
+export const planUntil = (
+  { asked, range, soFar }: Pick<PageFilters, "asked" | "range" | "soFar">,
+  locale: string,
+): string | undefined =>
+  asked === undefined
+    ? undefined
+    : soFar === true
+      ? NOTHING_COMPLETE
+      : toDay(range.end, locale);
+
+/**
+ * The same under a block that sets a metric against its plan. The app's own
+ * tiles say it on each tile, and its own trend names the days it draws.
+ */
+export function PlanUntil({
+  name,
+  inputs,
+  filters,
+}: {
+  name: string;
+  inputs: Readonly<Record<string, unknown>>;
+  filters: PageFilters;
+}) {
+  const { data: brand } = useQuery(brandQuery);
+  const own =
+    name === "kpi_tiles"
+      ? inputs.draw === undefined
+        ? undefined
+        : filtersFor(filters, filters.planned ?? [])
+      : filters;
+  if (own === undefined || brand === undefined) return null;
+  const until = planUntil(own, brand.locale);
+  if (
+    until === undefined ||
+    (name === "trend" && inputs.draw === undefined && own.soFar !== true)
+  )
+    return null;
+  return (
+    <p data-plan-until={own.range.end} className="text-meta text-ink-muted">
+      {own.soFar === true ? until : `Actual and plan ${until}`}
+    </p>
+  );
 }
 
 /** The same for a block whose changes stand in many places, such as a table's column. */

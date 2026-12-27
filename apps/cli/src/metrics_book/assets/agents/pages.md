@@ -140,7 +140,12 @@ trend offers no other step.
 A running period's number includes today so far; its change compares complete days
 only and says to which day. The last complete day is the last one that every source
 behind the number was read after, in `brand.time_zone`. `today`, and a period on its
-first day, compare nothing. A `draw` script never reads the clock: `filters.range`
+first day, compare nothing. A block with `plan_variance_of_<metric>`, or with a metric
+and its `plan_<metric>`, holds complete days only, since a plan already counts all of
+today: the actual, the plan and the gap end on that day, `filters.range` too, and the
+block says which. Of `kpi_tiles` only those tiles do. With no complete day yet the plan
+and the gap are empty. A query you write yourself has the dates you give it: end a plan
+and its actual on the same complete day. A `draw` script never reads the clock: `filters.range`
 holds the number's days, `filters.whole` the complete ones where those are fewer,
 `filters.comparison` the days before, and `filters.days.today` the project's date.
 `filters.soFar` is true where no day is complete yet, so the script can say that.

@@ -6,6 +6,7 @@ import {
   guideRanges,
   offeredTrendGrains,
   openFilters,
+  plannedMetrics,
   pageFilters,
   pointDays,
   segmentKey,
@@ -839,5 +840,143 @@ describe("unfinishedWords", () => {
     expect(said("yesterday", through)).toBe("(1 of 7 days)");
     // A source that is behind: not even the day it holds is complete.
     expect(said("yesterday", "2026-11-22")).toBe("to date");
+  });
+});
+
+describe("numbers set against a plan", () => {
+  const SALES = "shop.net_sales";
+  const PLAN = "shop.plan_net_sales";
+  const GAP = "shop.plan_variance_of_net_sales";
+  const BLOCK = [SALES, PLAN, GAP];
+  const on = (
+    today: string,
+    period: string,
+    days: { through?: string; late?: Record<string, string> } = {},
+  ) =>
+    pageFilters(
+      SHELL,
+      { period, compare: "prior_year" },
+      { today, ...days, weekStarts: "monday" },
+    );
+  const month = { metrics: BLOCK, grain: "month", draw: "bullet" };
+
+  it("knows a plan by the names the standard gives it, and only beside its metric", () => {
+    expect(plannedMetrics([...BLOCK, "shop.orders"])).toEqual(BLOCK);
+    expect(plannedMetrics([SALES, PLAN])).toEqual([SALES, PLAN]);
+    expect(plannedMetrics([GAP])).toEqual([GAP]);
+    // Nothing is compared with a plan that stands alone, and a name that only
+    // starts like one is a metric of its own.
+    expect(plannedMetrics([PLAN, "shop.plan_upgrades"])).toEqual([]);
+    expect(plannedMetrics([SALES, "shop.plan_orders"])).toEqual([]);
+  });
+
+  it("holds the actual, its plan and the gap to the same complete days of a running month", () => {
+    // 27 December: its plan is there since midnight, its sales are not loaded.
+    const page = on("2026-12-27", "month_to_date", { through: "2026-12-26" });
+    const block = filtersFor(page, BLOCK);
+    expect(block).toMatchObject({
+      range: { start: "2026-12-01", end: "2026-12-26" },
+      asked: { start: "2026-12-01", end: "2026-12-27" },
+      comparison: { start: "2025-12-01", end: "2025-12-26" },
+    });
+    // The number is that of the complete days, so its change needs no other.
+    expect(block.whole).toBeUndefined();
+    for (const metric of BLOCK)
+      expect(filtersFor(block, [metric]).range).toEqual(block.range);
+    // Each step of a chart is cut the same way, and only the last one is.
+    const year = on("2026-12-27", "year_to_date", { through: "2026-12-26" });
+    const chart = filtersFor(year, BLOCK);
+    const ranges = trendRanges(month, chart);
+    expect(ranges.range).toEqual({ start: "2026-01-01", end: "2026-12-26" });
+    expect(coveredDays(month, chart, ranges)).toEqual(ranges.range);
+    expect(unfinishedWords("2026-12-01", "month", chart)).toBe("to date");
+    // A block without a plan keeps today, as before.
+    expect(filtersFor(year, [SALES])).toBe(year);
+  });
+
+  it("reads a two-day gap in the loads as two days, not one", () => {
+    const page = on("2026-12-27", "month_to_date", { through: "2026-12-25" });
+    expect(filtersFor(page, BLOCK).range.end).toBe("2026-12-25");
+  });
+
+  it.each(["last_month", "last_quarter", "last_year"])(
+    "changes nothing of %s once all of it is loaded",
+    (period) => {
+      const page = on("2027-01-01", period, { through: "2026-12-31" });
+      expect(filtersFor(page, BLOCK)).toEqual(page);
+      expect(trendRanges(month, filtersFor(page, BLOCK))).toEqual(
+        trendRanges(month, page),
+      );
+    },
+  );
+
+  it("counts the last day of a month once it is over and loaded", () => {
+    // On 31 December the month still runs: its last complete day is the 30th.
+    expect(
+      filtersFor(
+        on("2026-12-31", "month_to_date", { through: "2026-12-30" }),
+        BLOCK,
+      ).range,
+    ).toEqual({ start: "2026-12-01", end: "2026-12-30" });
+    // The day after, the month is over. Until the 31st is loaded it is left out.
+    const early = on("2027-01-01", "last_month", { through: "2026-12-30" });
+    expect(filtersFor(early, BLOCK).range.end).toBe("2026-12-30");
+    const loaded = on("2027-01-01", "last_month", { through: "2026-12-31" });
+    expect(filtersFor(loaded, BLOCK).range).toEqual({
+      start: "2026-12-01",
+      end: "2026-12-31",
+    });
+  });
+
+  it("keeps the last month of a quarter that is over, to the day it is loaded to", () => {
+    const page = on("2027-01-01", "last_quarter", { through: "2026-12-30" });
+    expect(trendRanges(month, filtersFor(page, BLOCK)).range).toEqual({
+      start: "2026-10-01",
+      end: "2026-12-30",
+    });
+  });
+
+  it("goes by the sources of the actual: a plan is written ahead", () => {
+    const page = on("2026-12-27", "month_to_date", {
+      through: "2026-12-26",
+      late: { [PLAN]: "2026-01-02", [GAP]: "2026-01-02" },
+    });
+    expect(filtersFor(page, BLOCK).range.end).toBe("2026-12-26");
+    const behind = on("2026-12-27", "month_to_date", {
+      through: "2026-12-26",
+      late: { [SALES]: "2026-12-20", [GAP]: "2026-12-20" },
+    });
+    expect(filtersFor(behind, BLOCK).range.end).toBe("2026-12-20");
+    // Alone, the gap has only its own sources to go by.
+    expect(filtersFor(behind, [GAP]).range.end).toBe("2026-12-20");
+  });
+
+  it.each([
+    ["month_to_date", "2026-12-01"],
+    ["year_to_date", "2027-01-01"],
+    ["today", "2026-12-27"],
+  ])("compares nothing in %s on %s, with no complete day", (period, today) => {
+    const block = filtersFor(on(today, period), BLOCK);
+    // An empty range: neither the plan nor the gap can count the day.
+    expect(block.range.end < block.range.start).toBe(true);
+    expect(block.soFar).toBe(true);
+    const ranges = trendRanges(month, block);
+    expect(ranges.range.end < ranges.range.start).toBe(true);
+    expect(coveredDays(month, block, ranges)).toBeNull();
+    // The metric's own tile still shows the day so far.
+    const tiles = { ...on(today, period), planned: BLOCK };
+    expect(filtersFor(tiles, [SALES]).range).toEqual({
+      start: today,
+      end: today,
+    });
+    expect(filtersFor(tiles, [GAP]).range).toEqual(block.range);
+  });
+
+  it("ends a chart of the last months on the last complete one where the period has just begun", () => {
+    const block = filtersFor(on("2027-01-01", "year_to_date"), BLOCK);
+    expect(trendRanges({ ...month, window: 12 }, block).range).toEqual({
+      start: "2026-02-01",
+      end: "2026-12-31",
+    });
   });
 });

@@ -1599,7 +1599,8 @@ today's orders beside it.
   metrics share and `days.late` names those behind it. A tile and a listed figure have
   their own day. A table, a trend, a waterfall, a map, an equation, a bridge and a
   drivers block have one day for all their changes, the slowest one's, so their parts
-  add up. Only the change stops there: the numbers of every block cover the same period.
+  add up. Only the change stops there: the numbers of every block cover the same period,
+  except beside a plan (the next decision).
 - **The reader's rights play no part.** The day follows every source, also one the
   reader may not see, so two readers never get different numbers. Only the date
   leaves, and only for metrics of datasets they may see (`threat_model.md`).
@@ -1620,6 +1621,46 @@ a copy that lags behind its own source still looks complete.
 
 This stops being right if a source reports how far its own data reaches. That date
 would then take the place of the time of the read.
+
+## A plan ends on the last complete day too
+
+Decided 27 December 2026. A plan is there from the first minute of a day, and the day's
+sales come with the next load. So a running month set 26 days of sales against 27 days of
+plan: the sample shop read 4.5% behind its plan where it was 0.8% behind, and every
+running month looked worse than it was.
+
+A block that sets a metric against its plan now holds complete days only: the actual, the
+plan and the gap all end on the last complete day. The number does not keep today there,
+as it does in every other block. The gap is a metric of its own that anfra works out, so it
+can only be right where all three are asked for the same days. Reading the actual with
+today beside a gap without it would show three numbers that do not add up.
+
+- **How a block says it.** By the names the standard gives a plan
+  (`docs/standards/naming.md`): a block with `plan_variance_of_<metric>`, or with a metric
+  and its `plan_<metric>`. A plan that stands alone is compared with nothing and keeps the
+  period. No page setting says it, so none can be forgotten.
+- **One place.** `filtersOfBlock` in `packages/charts/src/drawn-refs.ts` cuts the block's
+  `range`, and every reader takes a block's days from it: the screen, the page read,
+  exports, previews, Markdown and `get_page`. `asked` then holds the period's own days.
+- **Tiles are cut one by one.** Only those of the comparison end early; another tile of
+  the block keeps today. A tile says "to 26 Dec" under its name, a block says it below
+  itself, and the app's own trend names the days it draws.
+- **The actual's sources decide the day.** A plan is written ahead, so when it was last
+  loaded says nothing about the days it is for. A late plan holds nothing back.
+- **No complete day yet.** On a period's first day, and in `today`, the plan and the gap
+  are empty and the block says there is no complete day to compare. A tile of the metric
+  itself shows the day so far. A table, map, pivot or statement with a plan in it reads one
+  query for all its columns, so it is empty that day: an empty table for a day was better
+  than a gap of a day that has only begun. A trend with a `window` ends on the day before.
+- **A period that is over does not change** once all its days are loaded. It asks the same
+  queries as before.
+- **What keeps its own days.** A block with `period: false`, a waterfall and an explained
+  figure (`bridge`, `drivers`). A `custom` block that names its metrics gets the shorter
+  `filters.range`, except before the first complete day, when it gets the day so far.
+- **A direct query is not cut.** It names its own dates, over REST, MCP and the CLI alike.
+
+This stops being right if a plan can be given by the hour, or if a project names its plans
+another way. The block would then have to say which metric is the plan.
 
 ## A period that is over draws whole steps only
 

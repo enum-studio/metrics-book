@@ -1053,9 +1053,28 @@ export function createPageMarkdown(deps: Deps) {
     const pagePeriods = periodsFor([]);
     /** A block's periods: tiles and listed figures have their own (`figurePeriods`). */
     const blockPeriods = (kind: string, inputs: CatalogBlock[string]) =>
-      periodsFor(kind === "kpi_tiles" ? [] : metricsOfBlock(kind, inputs));
-    const figurePeriods = (ref: { dataset: string; metric: string }) =>
-      periodsFor([metricKey(ref)]);
+      page.kind === "guide"
+        ? periodsFor(kind === "kpi_tiles" ? [] : metricsOfBlock(kind, inputs))
+        : filtersOfBlock(kind, inputs, barred);
+    /** A figure's own periods, in its block's (`within`) or on the page. */
+    const figurePeriods = (
+      ref: { dataset: string; metric: string },
+      within?: PageFilters,
+    ) =>
+      within === undefined || page.kind === "guide"
+        ? periodsFor([metricKey(ref)])
+        : filtersFor(within, [metricKey(ref)]);
+    /** Said beside a number that ends before the period does, being set against a plan. */
+    const ended = ({
+      asked,
+      range,
+      soFar,
+    }: Pick<PageFilters, "asked" | "range" | "soFar">) =>
+      asked === undefined
+        ? ""
+        : soFar === true
+          ? " (no complete day yet)"
+          : ` (to ${range.end})`;
     /** Said beside a change that leaves out an unfinished day its number holds. */
     const until = ({ whole }: Pick<PageFilters, "whole">) =>
       whole === undefined ? "" : ` to ${whole.end}`;
@@ -1634,6 +1653,7 @@ export function createPageMarkdown(deps: Deps) {
       const groups = breakdownGroups(
         inputs,
         (ref) => detailOf(ref)?.values?.date ?? null,
+        blockPeriods("kpi_tiles", inputs),
       );
       const nameOf = ({ index, metric }: { index: number; metric: string }) =>
         refs(inputs.metrics?.[index]).map((ref) => figureName(ref))[0] ??
@@ -1644,7 +1664,7 @@ export function createPageMarkdown(deps: Deps) {
         try {
           answer = await query({
             dataset: group.dataset,
-            aql: breakdownAql(group, pagePeriods.range),
+            aql: breakdownAql(group, group.range ?? pagePeriods.range),
             input,
             limit: 1000,
             page_size: 1000,
@@ -2132,7 +2152,7 @@ export function createPageMarkdown(deps: Deps) {
       } else if (kind === "kpi_tiles") {
         const tiles = await mapReads(named, async (ref): Promise<TileText> => {
           const read = { notMissing: false };
-          const own = figurePeriods(ref);
+          const own = figurePeriods(ref, applied);
           const [current, prior, whole] = await mapReads(
             [own.range, own.comparison, own.whole],
             (range) =>
@@ -2153,7 +2173,7 @@ export function createPageMarkdown(deps: Deps) {
             base !== null && prior !== null && Number(prior) !== 0
               ? `${String(((Number(base) - Number(prior)) / Math.abs(Number(prior))) * 100)}%${until(own)}`
               : "";
-          const row = [figureName(ref), current, change];
+          const row = [`${figureName(ref)}${ended(own)}`, current, change];
           checkPending(markdownRow(row));
           return { row };
         });
@@ -3307,13 +3327,15 @@ export function createPageMarkdown(deps: Deps) {
           renderBlock(kind, inputs, named),
         );
         if (drawn === null) return null;
-        const { range } = blockPeriods(kind, inputs);
+        const { range, asked, soFar } = blockPeriods(kind, inputs);
         const text =
           drawn === "" ||
           inputs.period === false ||
           range.end === pagePeriods.range.end
             ? drawn
-            : `${drawn}\n\nThese numbers end on ${range.end}, the last complete day of their sources.`;
+            : asked !== undefined && soFar === true
+              ? `${drawn}\n\nNo complete day to compare with the plan yet.`
+              : `${drawn}\n\nThese numbers end on ${range.end}, the last complete day of their sources.`;
         const rendered = { ...(await defined(text, named)), names };
         // A block that shows nothing now has nothing to explain. A refused
         // hint leaves the block's numbers standing.

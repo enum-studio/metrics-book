@@ -152,3 +152,65 @@ describe("a block's days where one source is days behind", () => {
       });
   });
 });
+
+describe("a block that sets a metric against its plan", () => {
+  const page = pageFilters(
+    [
+      { name: "period", kind: "period", default: "month_to_date" },
+      { name: "compare", kind: "compare", default: "prior_year" },
+    ],
+    {},
+    {
+      today: "2026-12-27",
+      through: "2026-12-26",
+      weekStarts: "monday",
+      shown: ["period", "compare"],
+    },
+  );
+  const refs = [
+    sales("orders"),
+    sales("plan_orders"),
+    sales("plan_variance_of_orders"),
+  ];
+  const ends = (kind: string, inputs: Record<string, unknown>) =>
+    filtersOfBlock(kind, inputs, page).range.end;
+
+  it("ends all its numbers on the last complete day, whatever draws it", () => {
+    for (const [kind, inputs] of [
+      ["trend", { metrics: refs }],
+      ["trend", { metrics: refs, draw: "bullet" }],
+      ["custom", { metrics: refs }],
+      ["pivot", { metrics: refs }],
+      ["map", { metrics: refs }],
+      // The plan's column shows no change, and still belongs to the table.
+      [
+        "table",
+        { columns: [{ ...sales("orders"), change: "percent" }, refs[1]] },
+      ],
+      ["profit_and_loss", { lines: refs.map((metric) => ({ metric })) }],
+    ] as const)
+      expect(ends(kind, inputs), kind).toBe("2026-12-26");
+  });
+
+  it("leaves a block without a plan, one with its own days and a balance as they were", () => {
+    for (const [kind, inputs] of [
+      ["trend", { metrics: [sales("orders")] }],
+      ["trend", { metrics: [sales("plan_orders")] }],
+      ["custom", { metrics: refs, period: false }],
+      ["bridge", { metric: refs[2] }],
+    ] as const)
+      expect(ends(kind, inputs), kind).toBe("2026-12-27");
+  });
+
+  it("holds back only the tiles of the comparison", () => {
+    const tiles = filtersOfBlock(
+      "kpi_tiles",
+      { metrics: [...refs, sales("net_sales")] },
+      page,
+    );
+    const end = (metric: string) =>
+      filtersFor(tiles, [`sales.${metric}`]).range.end;
+    for (const { metric } of refs) expect(end(metric)).toBe("2026-12-26");
+    expect(end("net_sales")).toBe("2026-12-27");
+  });
+});

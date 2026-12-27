@@ -1694,6 +1694,87 @@ describe("a windowed trend", () => {
   });
 });
 
+describe("a block set against its plan", () => {
+  const [ACTUAL, PLAN, GAP] = [
+    "net_sales",
+    "plan_net_sales",
+    "plan_variance_of_net_sales",
+  ].map((metric) => ({ dataset: "sales", metric })) as [
+    typeof SALES,
+    typeof SALES,
+    typeof SALES,
+  ];
+  const filtersOn = (period: string, today: string, through: string) =>
+    pageFilters(
+      [
+        { name: "period", kind: "period", default: period },
+        { name: "compare", kind: "compare", default: "none" },
+      ],
+      {},
+      { today, through, weekStarts: "monday" },
+    );
+  const asked = async (
+    filters: ReturnType<typeof pageFilters>,
+    metrics = [ACTUAL, PLAN, GAP],
+  ) => {
+    const { asks } = await pageAsks(
+      context(
+        [
+          { trend: { metrics, grain: "month", draw: "bullet" } },
+          { kpi_tiles: { metrics } },
+          {
+            table: {
+              rows: "orders.channel",
+              dataset: "sales",
+              columns: metrics,
+              totals: true,
+            },
+          },
+        ],
+        { filters },
+      ),
+      lookups,
+    );
+    return asks;
+  };
+  /** The dates each query is limited to. */
+  const daysOf = (asks: Awaited<ReturnType<typeof asked>>) =>
+    new Set(
+      asks.map((ask) =>
+        ask.kind === "scalar"
+          ? `${ask.range.start} ${ask.range.end}`
+          : (ask.aql.match(/@\d{4}-\d{2}-\d{2}/gu) ?? [])
+              .join(" ")
+              .replaceAll("@", ""),
+      ),
+    );
+
+  it("asks the actual, the plan and the gap for the same complete days of a running month", async () => {
+    const running = await asked(
+      filtersOn("month_to_date", "2026-12-27", "2026-12-26"),
+    );
+    expect(daysOf(running)).toEqual(new Set(["2026-12-01 2026-12-26"]));
+  });
+
+  it("asks a closed month exactly what it asked before", async () => {
+    const closed = await asked(
+      filtersOn("last_month", "2026-12-27", "2026-12-26"),
+    );
+    expect(daysOf(closed)).toEqual(new Set(["2026-11-01 2026-11-30"]));
+  });
+
+  it("asks a day alone that is the last of its month only once it is loaded", async () => {
+    const last = (today: string, period: string, through: string) =>
+      asked(filtersOn(period, today, through)).then(daysOf);
+    expect(await last("2026-12-31", "month_to_date", "2026-12-30")).toEqual(
+      new Set(["2026-12-01 2026-12-30"]),
+    );
+    expect(await last("2027-01-01", "last_month", "2026-12-31")).toEqual(
+      new Set(["2026-12-01 2026-12-31"]),
+    );
+  });
+});
+
 describe("the part names the browser asks for", () => {
   // The browser builds every part name it waits for with `partNames`. This
   // pins what the planner sends for a page of every block kind against those

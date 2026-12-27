@@ -88,6 +88,8 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "metricKey"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/drawn-refs.ts", "filtersFor"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/drawn-refs.ts", "metricKey"],
+    // Which metrics of a block stand beside their plan, by name alone; no I/O.
+    ["@metrics-book/charts/page-filters", "packages/charts/src/drawn-refs.ts", "plannedMetrics"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "filtersFor"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "metricKey"],
     ["@metrics-book/charts/page-filters", "services/page-exports.ts", "daysOf"],

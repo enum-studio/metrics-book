@@ -655,6 +655,8 @@ export type BreakdownGroup = {
   date: string | null;
   by: string;
   tiles: ({ index: number } & Figure)[];
+  /** The days its tiles hold, where the caller says them. */
+  range?: Range;
 };
 
 /**
@@ -663,11 +665,13 @@ export type BreakdownGroup = {
  * the reader unfolds it, as a trend's other tabs do. A metric without a values
  * date has no value to break down. Limited tiles have a query of their own: the
  * api checks no query that holds a `where`, so the whole tiles keep theirs
- * checked (`breakdownUnsplit`).
+ * checked (`breakdownUnsplit`). With the block's `filters`, so have tiles that
+ * hold other days than the rest, being set against a plan.
  */
 export function breakdownGroups(
   inputs: Readonly<Record<string, unknown>>,
   dateOf: (ref: { dataset: string; metric: string }) => string | null,
+  filters?: PeriodFilters,
 ): BreakdownGroup[] {
   const metrics: unknown[] = Array.isArray(inputs.metrics)
     ? inputs.metrics
@@ -683,17 +687,21 @@ export function breakdownGroups(
     // A block without the period reads every date, so its date does not matter.
     const date = tilesUndated(inputs) ? null : dateOf({ dataset, metric });
     if (date === null && !tilesUndated(inputs)) continue;
+    const range =
+      filters && filtersFor(filters, [metricKey({ dataset, metric })]).range;
     const key = JSON.stringify([
       dataset,
       date,
       breakdown.by,
       where !== undefined,
+      range,
     ]);
     const group = groups.get(key) ?? {
       dataset,
       date,
       by: breakdown.by,
       tiles: [],
+      ...(range && { range }),
     };
     group.tiles.push({ index, metric, ...(where && { where }) });
     groups.set(key, group);
