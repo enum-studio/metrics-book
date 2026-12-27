@@ -38,7 +38,7 @@ def test_template_explains_how_to_read_every_metric(
         sections = metric_sections(metric.description or "")
         assert sections["Read it by"], metric.name
         if "role:building_block" not in metric.tags:
-            for section in ("Why it matters", "Decisions", "When it moves"):
+            for section in ("Decision", "When it moves"):
                 assert sections[section], metric.name
     for area in areas:
         assert (

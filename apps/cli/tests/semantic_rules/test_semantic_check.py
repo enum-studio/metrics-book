@@ -20,7 +20,7 @@ STRAY = Path("notes/stray.aml")
 DATASET_TEXT = "Dataset sales {\n  label: 'Sales'\n%s}\n"
 MISSING = (
     "the description needs a line **Definition:** with text; "
-    "start with Definition, When to use, Formula in that order"
+    "start with Definition, Question, Formula in that order"
 )
 TAGS = (
     "domain:sales",

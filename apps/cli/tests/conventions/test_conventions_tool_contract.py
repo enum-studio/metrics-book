@@ -157,7 +157,7 @@ def test_entry_loads_locked_defaults_outside_cwd(
             "@tag('tier:diagnostic') @tag('direction:neutral') "
             "@tag('rollup:sum') metric number_of_orders { "
             "label: 'Number of orders' description: '**Definition:** Orders.\\n"
-            "**When to use:** For orders.\\n**Formula:** Count rows.' } }"
+            "**Question:** For orders.\\n**Formula:** Count rows.' } }"
         )
         setting = "metrics: {count_prefix: count_, required_tags: [owner]}"
         external = tmp_path / "outside.md"

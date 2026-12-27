@@ -917,6 +917,7 @@ semantic.breakdown_metric
 semantic.file_linked
 semantic.format_invalid
 semantic.importance_required
+semantic.left_out_form
 semantic.moves_with_form
 semantic.moves_with_repeated
 semantic.moves_with_twice

@@ -413,7 +413,9 @@ def _metric_template(metric: Mapping[str, object]) -> dict[str, object]:
             sources = {old for old, target in MOVED.items() if target == new}
             if new == "When it moves":
                 sources.add("When it moves")
-            if (not sources or sources <= listed) and new not in [*kept, *asked]:
+            # A name that is no old section, a new one included, stays as written.
+            moved = core is None or not sources or sources <= listed
+            if moved and new not in [*kept, *asked]:
                 kept.append(new)
         wanted["off"] = kept
     return wanted

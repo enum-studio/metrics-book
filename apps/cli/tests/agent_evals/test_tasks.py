@@ -78,7 +78,7 @@ Dataset ordrer {
     format: '#,##0'
     description: '''
       **Definition:** Ordrer uden annullerede ordrer.
-      **When to use:** Til at se antallet af ordrer.
+      **Question:** Til at se antallet af ordrer.
       **Formula:** Antal ordrer der gik igennem. En ordre pr raekke.
     '''
     definition: @aql fact_orders_base__ordrer.antal_ordrer ;;

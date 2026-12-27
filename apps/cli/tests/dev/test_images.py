@@ -364,7 +364,7 @@ def test_the_api_image_gets_the_datasets_tags_and_the_jobs_image_does_not(
     (folder / "sales.dataset.aml").write_text(
         "@tag('domain:sales')\nDataset sales {\n  models: []\n"
         "metric sales { definition: @aql 1;; description: '''"
-        + "**Why it matters:** "
+        + "**Decision:** "
         + "detail " * 25_000
         + "''' }\n}\n"
     )

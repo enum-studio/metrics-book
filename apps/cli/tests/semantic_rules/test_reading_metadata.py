@@ -11,7 +11,7 @@ from metrics_book.semantic_rules.rules import Problem, check_aml, section_warnin
 from .semantic_rules_support import project_root
 
 SHAPE = (
-    "**Definition:** Orders placed.\n**When to use:** To see demand.\n"
+    "**Definition:** Orders placed.\n**Question:** To see demand.\n"
     "**Formula:** Count orders."
 )
 
@@ -66,10 +66,12 @@ def test_reading_tags_appear_at_most_once(tmp_path: Path, tag: str) -> None:
     [
         ("\n**Who may see it:** Everyone.", "semantic.section_generated"),
         ("\n**Where it sits:** Sales.", "semantic.section_generated"),
-        ("\n**Caveats:**", "semantic.section_form"),
-        ("\n**Not for:**", "semantic.section_form"),
-        ("\n**Caveats:** A.\n**Also called:** Orders", "semantic.section_form"),
-        ("\n**Caveats:** A.\n**Caveats:** B.", "semantic.section_form"),
+        ("\n**Watch out:**", "semantic.section_form"),
+        ("\n**Left out:**", "semantic.section_form"),
+        ("\n**Also called:** Orders\n**Watch out:** A.", "semantic.section_form"),
+        ("\n**Watch out:** A.\n**Watch out:** B.", "semantic.section_form"),
+        ("\n**Left out:** [[number_of_orders]]", "semantic.left_out_form"),
+        ("\n**Left out:** shipping,\nVAT", "semantic.left_out_form"),
         ("\n**Also called:** Orders,, Purchases", "semantic.section_aliases"),
         ("\n**Also called:** [[number_of_orders]]", "semantic.section_aliases"),
         ("\n**Short name:** ~~Sales~~", "semantic.section_short_name"),
@@ -82,15 +84,16 @@ def test_reading_tags_appear_at_most_once(tmp_path: Path, tag: str) -> None:
         # The api refuses a label with a character nobody sees.
         ("\n**Short name:** Or\u00adders", "semantic.section_short_name"),
         ("\n**Also called:** Buys\n**Short name:** Orders", "semantic.section_form"),
-        ("\n**Not the same as:** Something else.", "semantic.section_comparison"),
-        ("\n**Moves with:** [[missing]]: upwards, demand", "semantic.moves_with_form"),
+        ("\n**Use instead:** Something else.", "semantic.section_comparison"),
+        ("\n**Use instead:** [[missing]]", "semantic.section_comparison"),
+        ("\n**When it moves:** [[missing]]: upwards, a", "semantic.moves_with_form"),
         ("\n**Read it by:** chanel", "semantic.read_it_by_unknown"),
         (
-            "\n**Caveats:** [Channel](/catalog/terms/dimension:orders.chanel)",
+            "\n**Watch out:** [Channel](/catalog/terms/dimension:orders.chanel)",
             "semantic.section_link_unknown",
         ),
         (
-            "\n**Caveats:** [Cohort](/catalog/terms/term:cohrt)",
+            "\n**Watch out:** [Cohort](/catalog/terms/term:cohrt)",
             "semantic.section_link_unknown",
         ),
     ],
@@ -105,10 +108,11 @@ def test_optional_section_refusals(tmp_path: Path, extra: str, code: str) -> Non
 def test_reading_sections_and_dataset_dimensions_pass(tmp_path: Path) -> None:
     assert not findings(
         tmp_path,
-        "\n**Why it matters:** Demand.\n**Not for:** Measuring revenue."
+        "\n**Decision:** Demand.\n**Left out:** returns, test orders"
+        "\n**Watch out:** Counts only."
         f"\n**Short name:** {'O' * 30}"
         "\n**Also called:** Orders, Purchases"
-        "\n**Caveats:** Counts only.\n**Read it by:** channel",
+        "\n**Read it by:** channel",
         "@tag('importance:high') @tag('owner:finance') ",
     )
 
@@ -133,24 +137,54 @@ def test_short_name_keeps_plain_punctuation_and_internal_underscores(
     )
 
 
-def test_moves_with_pair_is_written_once(tmp_path: Path) -> None:
-    findings(
-        tmp_path,
-        "\n**Moves with:** [[number_of_returns]]: same way, volume",
-        "@tag('importance:high') ",
-    )
+def two_metrics(tmp_path: Path, extra: str, other: str = "") -> list[Problem]:
+    """number_of_orders described with extra, beside number_of_returns, which
+    other describes."""
+    findings(tmp_path, extra, "@tag('importance:high') ")
     path = tmp_path / "semantic/sales.aml"
     original = path.read_text()
-    second = (
-        original[original.index("@tag('domain:") :]
-        .rsplit("}", 1)[0]
-        .replace("number_of_orders", "number_of_returns")
-        .replace("Number of orders", "Number of returns")
-        .replace("[[number_of_returns]]", "[[number_of_orders]]")
+    second = original[original.index("@tag('domain:") :].rsplit("}", 1)[0]
+    second = second.replace(
+        json.dumps(SHAPE + extra, ensure_ascii=False),
+        json.dumps(SHAPE + other, ensure_ascii=False),
     )
+    second = second.replace("number_of_orders {", "number_of_returns {")
+    second = second.replace("Number of orders", "Number of returns")
     path.write_text(original[:-1] + second + "}")
-    found = check_aml(path.parent, read_repo(path.parent))
-    assert [p.code for p in found].count("semantic.moves_with_twice") == 1
+    return check_aml(path.parent, read_repo(path.parent))
+
+
+USE_RETURNS = "\n**Use instead:** [[number_of_returns]]: what came back"
+USE_ORDERS = "\n**Use instead:** [[number_of_orders]]: what was bought"
+
+
+def test_when_it_moves_takes_what_to_check_before_its_lines(tmp_path: Path) -> None:
+    moves = (
+        "\n**When it moves:** Check the channel first."
+        "\n- [[number_of_returns]]: opposite way, fewer are kept."
+    )
+    assert not two_metrics(tmp_path, USE_RETURNS + moves, USE_ORDERS)
+
+
+def test_use_instead_names_each_metric_once(tmp_path: Path) -> None:
+    lines = (
+        "\n**Use instead:**"
+        "\n- [[number_of_returns]]: what came back"
+        "\n- [[number_of_returns]]: the same again"
+    )
+    (found,) = two_metrics(tmp_path, lines, USE_ORDERS)
+
+    assert found.code == "semantic.section_comparison"
+    assert found.suggestion == "Keep one line for [[number_of_returns]]"
+
+
+def test_moves_with_pair_is_written_once(tmp_path: Path) -> None:
+    found = two_metrics(
+        tmp_path,
+        USE_RETURNS + "\n**When it moves:** [[number_of_returns]]: same way, volume",
+        USE_ORDERS + "\n**When it moves:** [[number_of_orders]]: same way, volume",
+    )
+    assert [p.code for p in found] == ["semantic.moves_with_twice"]
 
 
 def test_section_form_puts_the_fix_in_the_suggestion(tmp_path: Path) -> None:
@@ -161,12 +195,12 @@ def test_section_form_puts_the_fix_in_the_suggestion(tmp_path: Path) -> None:
     assert "Aliases" not in problem.rule
     found = findings(
         tmp_path,
-        "\n**Caveats:** A.\n**Why it matters:** B.",
+        "\n**Watch out:** A.\n**Decision:** B.",
         "@tag('importance:high') ",
     )
     problem = next(p for p in found if p.code == "semantic.section_form")
     assert "Formula must be last" not in problem.suggestion
-    assert "Why it matters" in problem.suggestion
+    assert "Decision" in problem.suggestion
     assert problem.rule == (
         "A description holds the three required sections, then the optional "
         "ones once each, in order, with text"
@@ -176,7 +210,7 @@ def test_section_form_puts_the_fix_in_the_suggestion(tmp_path: Path) -> None:
 def test_moves_with_names_each_metric_once(tmp_path: Path) -> None:
     found = findings(
         tmp_path,
-        "\n**Moves with:** [[number_of_orders]]: same way, volume"
+        "\n**When it moves:** [[number_of_orders]]: same way, volume"
         "\n[[number_of_orders]]: either way, again",
         "@tag('importance:high') ",
     )
@@ -199,9 +233,9 @@ def test_metric_in_a_model_block_does_not_crash_read_it_by(tmp_path: Path) -> No
 
 
 WRITTEN = (
-    "\n**Why it matters:** It shows demand.\n**Caveats:** Late orders arrive later."
-    "\n**Decisions:** Staffing.\n**When it moves:** After a sale."
-    "\n**Moves with:** [[number_of_orders]]: same way, itself."
+    "\n**Decision:** Staffing.\n**Watch out:** Late orders arrive later."
+    "\n**When it moves:** After a sale."
+    "\n- [[number_of_orders]]: same way, itself."
 )
 
 
@@ -220,23 +254,17 @@ def test_section_missing_warns_for_a_critical_or_high_metric(
     assert [p.code for p in found] == ["semantic.section_missing"]
     assert found[0].severity == "warning"
     assert found[0].field == "description"
-    assert found[0].value == [
-        "Why it matters",
-        "Caveats",
-        "Decisions",
-        "When it moves",
-        "Moves with",
-    ]
+    assert found[0].value == ["Decision", "Watch out", "When it moves"]
     assert found[0].rule and found[0].suggestion
     assert found[0].name == "sales.number_of_orders"
 
 
 def test_section_missing_names_only_the_sections_not_written(tmp_path: Path) -> None:
-    extra = "\n**Why it matters:** It shows demand.\n**Decisions:** Staffing."
+    extra = "\n**Decision:** Staffing."
     found = section_findings(tmp_path, extra, "@tag('importance:high') ")
 
-    assert found[0].value == ["Caveats", "When it moves", "Moves with"]
-    assert found[0].suggestion == "Write **Caveats:** in the description"
+    assert found[0].value == ["Watch out", "When it moves"]
+    assert found[0].suggestion == "Write **Watch out:** in the description"
 
 
 def test_section_missing_is_quiet_when_written_or_not_important(

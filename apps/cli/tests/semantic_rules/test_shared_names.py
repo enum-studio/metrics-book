@@ -16,7 +16,7 @@ def metric(
 ) -> str:
     called = f"\n**Short name:** {short}" if short else ""
     called += f"\n**Also called:** {also}" if also else ""
-    text = f"**Definition:** A.\n**When to use:** B.\n**Formula:** C.{called}"
+    text = f"**Definition:** A.\n**Question:** B.\n**Formula:** C.{called}"
     text = text.replace("\n", "\\n")  # One line a metric, so its line is known.
     label = label or key.replace("_", " ").capitalize()
     return (

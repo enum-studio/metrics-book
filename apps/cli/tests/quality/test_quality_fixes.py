@@ -405,7 +405,7 @@ def test_the_three_refusals_that_had_no_suggestion_now_have_one() -> None:
     parse_documentation(
         {
             "metric": {
-                "off": "Not for",
+                "off": "Watch out",
                 "sections": [{"name": "Accounting", "required": "yes"}],
             },
             "model": {"sections": "Grain"},
@@ -428,7 +428,7 @@ def test_off_and_sections_compare_names_without_case() -> None:
         return value
 
     documentation = parse_documentation(
-        {"metric": {"off": ["Not for"], "sections": [{"name": "not FOR"}]}},
+        {"metric": {"off": ["Watch out"], "sections": [{"name": "watch OUT"}]}},
         problem,
         mapping,
     )

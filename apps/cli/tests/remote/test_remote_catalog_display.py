@@ -38,7 +38,7 @@ METRIC: JsonObject = {
     "name": "revenue",
     "label": "Revenue",
     "summary": "Net sales.",
-    "when_to_use": "Track sales",
+    "question": "Track sales",
     "definition": "Net sales. Also called turnover.",
     "formula": "Sum net amounts. One order per row.",
     "aql": "sum(orders.net) * 1.000",
@@ -175,14 +175,14 @@ def test_a_dataset_shows_what_tells_its_fields_apart() -> None:
         for kind in ("metric", "dimension")
     )
     dataset.update(
-        metrics=[metric | {"not_the_same_as": "[[two]] adds VAT."}, metric],
+        metrics=[metric | {"use_instead": "[[two]] adds VAT."}, metric],
         dimensions=[dimension | {"details": "Null in a shop."}],
     )
 
     lines = dataset_text(dataset).splitlines()
 
     plain = "  metric | metric:sales.one | one | One. | false"
-    assert f"{plain} | not_the_same_as=[[two]] adds VAT." in lines
+    assert f"{plain} | use_instead=[[two]] adds VAT." in lines
     assert plain in lines
     assert (
         "  dimension | dimension:sales.one | one | One. | false | "
@@ -239,7 +239,7 @@ def test_null_fields_and_empty_sections_are_explicit() -> None:
             METRIC,
             [
                 "Owner: unknown",
-                "When to use: Track sales",
+                "Question: Track sales",
                 "Definition: Net sales. Also called turnover.",
                 "Formula: Sum net amounts. One order per row.",
                 "AQL: sum(orders.net)",
@@ -340,7 +340,7 @@ def test_metric_documents_precede_aql_in_order() -> None:
     text = metric_text(METRIC)
     positions = [
         text.index(label + ":")
-        for label in ("Definition", "When to use", "Formula", "AQL")
+        for label in ("Definition", "Question", "Formula", "AQL")
     ]
     assert positions == sorted(positions)
 

@@ -55,16 +55,16 @@ Model orders { dimension channel { description: 'Also called source.' } }
 Dataset sales {
  metric number_of_orders { description: '''
   **Definition:** Orders. Also called Purchases or Checkouts. More detail.
-  **When to use:** Demand.
+  **Question:** Demand.
   **Formula:** Count.
-  **Why it matters:** Demand matters.
-  **Caveats:** Completed only.
+  **Watch out:** Completed only.
+  **Read it by:** channel
  ''' }
 }
 """
     expected = text.replace(" Also called Purchases or Checkouts.", "").replace(
-        "  **Caveats:**",
-        "  **Also called:** Purchases, Checkouts\n  **Caveats:**",
+        "  **Read it by:**",
+        "  **Also called:** Purchases, Checkouts\n  **Read it by:**",
     )
     assert format_descriptions(text) == expected
 
@@ -73,7 +73,7 @@ def test_formatter_keeps_line_endings_and_merges_an_existing_alias_section() -> 
     text = (
         "Dataset sales { metric orders { description: '''\r\n"
         "  **Definition:** Orders. Also called Purchases.\r\n"
-        "  **When to use:** Demand.\r\n"
+        "  **Question:** Demand.\r\n"
         "  **Formula:** Count.\r\n"
         "  **Also called:** Checkouts\r\n''' } }"
     )
@@ -87,7 +87,7 @@ def test_formatter_keeps_single_quoted_escaped_descriptions() -> None:
     text = (
         r"Dataset sales { metric orders { description: "
         r"'**Definition:** Orders. Also called Purchases.\n"
-        r"**When to use:** Demand.\n"
+        r"**Question:** Demand.\n"
         r"**Formula:** Count.' } }"
     )
     expected = text.replace(" Also called Purchases.", "").replace(
@@ -100,7 +100,7 @@ def test_formatter_keeps_crlf_when_inserting_a_section() -> None:
     text = (
         "Dataset sales { metric orders { description: '''\r\n"
         "  **Definition:** Orders. Also called Purchases.\r\n"
-        "  **When to use:** Demand.\r\n"
+        "  **Question:** Demand.\r\n"
         "  **Formula:** Count.\r\n''' } }"
     )
     expected = text.replace(" Also called Purchases.", "").replace(
@@ -114,10 +114,10 @@ def test_formatter_keeps_separated_sections_separated() -> None:
     text = (
         "metric a { description: '''\n"
         "  **Definition:** Orders. Also called Purchases.\n\n"
-        "  **Why it matters:** Demand.\n\n"
-        "  **Caveats:** Completed only.\n"
+        "  **Decision:** Demand.\n\n"
+        "  **Read it by:** channel\n"
         " ''' }\n"
     )
     assert format_descriptions(text) == text.replace(
         " Also called Purchases.", ""
-    ).replace("  **Caveats:**", "  **Also called:** Purchases\n\n  **Caveats:**")
+    ).replace("  **Read it by:**", "  **Also called:** Purchases\n\n  **Read it by:**")

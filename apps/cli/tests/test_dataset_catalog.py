@@ -424,9 +424,10 @@ def test_generated_moves_count_both_ways_and_keep_documentation(tmp_path: Path) 
       metric sales {
         definition: @aql 1 ;;
         description: '''
-          **Why it matters:** Pays for the shop.
-          **Not for:** Measuring cash receipts.
-          **Moves with:** [[orders]]: same way, more purchases bring more sales.
+          **Decision:** Pays for the shop.
+          **Watch out:** Measuring cash receipts.
+          **Use instead:** [[orders]]: how many purchases there were.
+          **When it moves:** [[orders]]: same way, more purchases bring more sales.
         '''
       }
       @tag('importance:critical')
@@ -435,8 +436,16 @@ def test_generated_moves_count_both_ways_and_keep_documentation(tmp_path: Path) 
         },
     )
     metrics = json.loads(catalog_json(project))["metrics"]
-    assert metrics["sales"]["documentation"]["Why it matters"] == "Pays for the shop."
-    assert metrics["sales"]["documentation"]["Not for"] == "Measuring cash receipts."
+    assert metrics["sales"]["documentation"]["Decision"] == "Pays for the shop."
+    assert metrics["sales"]["documentation"]["Watch out"] == "Measuring cash receipts."
+    assert metrics["sales"]["use_instead"] == [
+        {
+            "metric": "orders",
+            "dataset": "shop",
+            "label": "Orders",
+            "reason": "how many purchases there were.",
+        }
+    ]
     assert metrics["sales"]["moves_with"] == [
         {
             "metric": "orders",
@@ -600,10 +609,10 @@ def test_reciprocal_moves_are_listed_once(tmp_path: Path) -> None:
         {
             "shop.dataset.aml": """Dataset shop {
       metric sales { definition: @aql 1;; description: '''
-**Moves with:** [[orders]]: same way, more purchases bring more sales.
+**When it moves:** [[orders]]: same way, more purchases bring more sales.
 ''' }
       metric orders { definition: @aql 2;; description: '''
-**Moves with:** [[sales]]: same way, more sales follow more purchases.
+**When it moves:** [[sales]]: same way, more sales follow more purchases.
 ''' }
     }"""
         },

@@ -24,7 +24,7 @@ TAGS = ("domain:sales", "unit:count", "tier:diagnostic", "direction:neutral")
 TAGS += ("rollup:sum", "importance:high")
 SHAPE = (
     "**Definition:** The orders customers placed.\n"
-    "**When to use:** To see demand.\n**Formula:** Count orders. One order per row."
+    "**Question:** To see demand.\n**Formula:** Count orders. One order per row."
 )
 
 
@@ -127,5 +127,5 @@ def test_the_naming_standard_names_every_value_a_tag_takes() -> None:
 
     assert {*TIERS, *DIRECTIONS, *ROLLUPS} <= documented
     assert all(
-        f"**{line}:**" in standard for line in ("Definition", "When to use", "Formula")
+        f"**{line}:**" in standard for line in ("Definition", "Question", "Formula")
     )

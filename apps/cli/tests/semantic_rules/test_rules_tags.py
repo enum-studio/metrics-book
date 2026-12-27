@@ -17,7 +17,7 @@ RESTRICTED = "sensitivity:restricted"
 AT_DATASET = "semantic/datasets/sales.dataset.aml:1: dataset sales: "
 AT_METRIC = "semantic/datasets/sales.dataset.aml:2: metric total_net_sales_excl_vat: "
 SHAPE = (
-    "**Definition:** The money customers paid.\\n**When to use:** To see "
+    "**Definition:** The money customers paid.\\n**Question:** To see "
     "sales.\\n**Formula:** Sum item amounts. One item per row."
 )
 METRIC_TAGS = (
