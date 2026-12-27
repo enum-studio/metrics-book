@@ -5,8 +5,8 @@
 // files, because a wide screen can't be read at 375 pixels. The still is a lazy
 // picture under the video, not its poster: a browser loads every poster at once,
 // also the hidden cut's. It is a drawing with the bottom left corner free for the
-// play button (scripts/films/stills.py). Under it stands what the film shows in
-// words (src/lib/films.ts), and search engines get the same.
+// play button (scripts/films/stills.py). What the film shows in words
+// (src/lib/films.ts) is not on screen: a screen reader and search engines get it.
 // Until a film plays, the still and one button stand in for the browser's
 // controls, which would lie over it; without JavaScript the controls stay.
 import { createHash } from "node:crypto";
@@ -21,7 +21,7 @@ interface Props {
 }
 
 const { id, title, film } = Astro.props;
-const { about, steps, note, made, seconds } = FILMS[film];
+const { about, steps, note, page, made, seconds } = FILMS[film];
 const cuts = [
   { name: "wide", width: 1280, height: 800 },
   { name: "tall", width: 720, height: 900 },
@@ -74,6 +74,7 @@ const data = jsonLd({
             width={cut.width}
             height={cut.height}
             aria-label={`${about} A video of ${seconds} seconds, without sound.`}
+            aria-describedby={`${id}-words`}
           >
             <source src={file(`${film}-${cut.name}.av1.mp4`)} type={AV1} />
             <source src={file(`${film}-${cut.name}.mp4`)} type="video/mp4" />
@@ -85,15 +86,14 @@ const data = jsonLd({
         </div>
       ))
     }
-    <details>
-      <summary>What the video shows</summary>
+    <div id={`${id}-words`} hidden>
       <ol>
         {steps.map((step) => <li>{step}</li>)}
       </ol>
       <p>{note}</p>
-    </details>
+    </div>
   </div>
-  <script type="application/ld+json" is:inline set:html={data} />
+  {Astro.url.pathname === page && <script type="application/ld+json" is:inline set:html={data} />}
 </section>
 
 <script>
@@ -173,23 +173,6 @@ const data = jsonLd({
   }
   .tall {
     display: none;
-  }
-  details {
-    max-width: 46rem;
-    margin-top: var(--space-2);
-    color: var(--ink-2);
-  }
-  summary {
-    min-height: 44px;
-    padding-block: 10px;
-    cursor: pointer;
-  }
-  ol {
-    margin: var(--space-3) 0;
-    padding-left: 1.4em;
-  }
-  li + li {
-    margin-top: var(--space-2);
   }
   @media (max-width: 639px) {
     .wide {

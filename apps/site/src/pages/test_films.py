@@ -13,12 +13,20 @@ from playwright.sync_api import Browser
 SITE = Path(__file__).parents[2]
 FILMS = SITE / "public/films"
 DIST = SITE / "dist"
+# Each film's own page first, then the others that show it.
 PAGES = {
-    "check-a-number": "ask/",
-    "why-it-moved": "read/",
-    "order-in-an-app": "read/data-apps/",
-    "caught-by-a-check": "build/checks/",
+    "check-a-number": ["ask/", "ask/mcp/"],
+    "why-it-moved": ["read/"],
+    "order-in-an-app": ["read/data-apps/"],
+    "caught-by-a-check": ["build/checks/", "build/"],
+    "where-a-miss-starts": ["read/goals/", "plan/"],
+    "emails-stay-masked": ["govern/masking/", "govern/"],
+    "what-to-reorder": ["read/data-apps/"],
+    "a-number-in-the-terminal": ["ask/cli/"],
+    "a-project-in-three-commands": ["build/templates/"],
+    "the-tour": ["", "compare/power-bi/", "compare/tableau/", "compare/data-stack/"],
 }
+SHOWN = [(film, path) for film, paths in PAGES.items() for path in paths]
 # The repository keeps every version of a film for good.
 LARGEST = 4 * 1024 * 1024
 
@@ -39,21 +47,26 @@ def test_every_film_has_both_cuts_and_a_page() -> None:
         assert head.index(b"moov") < head.index(b"mdat"), film.name
 
 
-@pytest.mark.parametrize(("film", "path"), PAGES.items())
+@pytest.mark.parametrize(("film", "path"), SHOWN)
 def test_a_film_says_what_it_shows_in_words(film: str, path: str) -> None:
     html = (DIST / path / "index.html").read_text()
     for cut in ("wide", "tall"):
         small = html.index(f"/films/{film}-{cut}.av1.mp4?v=")
         assert small < html.index(f"/films/{film}-{cut}.mp4?v="), "the small one first"
         assert f"/films/{film}-{cut}.webp?v=" in html
-    shown = html.split("What the video shows", 1)[1].split("</details>", 1)[0]
-    assert shown.count("<li") >= 3
+    words = re.search(r'<div id="[\w-]+-words" hidden[^>]*>(.*?)</div>', html, re.S)
+    assert words and words[1].count("<li") >= 3, "read aloud, not on screen"
     blocks = re.findall(
         r'<script type="application/ld\+json"[^>]*>(.*?)</script>', html, re.S
     )
-    video = next(
+    videos = [
         data for data in map(json.loads, blocks) if data.get("@type") == "VideoObject"
-    )
+    ]
+    mine = [each for each in videos if f"/films/{film}-" in each["contentUrl"]]
+    if path != PAGES[film][0]:
+        assert not mine, "search engines get a film's data on its own page only"
+        return
+    [video] = mine
     assert video["contentUrl"].endswith(f"/films/{film}-wide.mp4")
     assert video["contentUrl"].startswith("https://metricsbook.io/")
 

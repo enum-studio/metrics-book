@@ -135,10 +135,67 @@ def order_in_an_app(browser: Browser, cut: str, folder: Path) -> None:
     tell(name, row=app.locator("a", has_text="Nordic Knit").last)
 
 
+def where_a_miss_starts(browser: Browser, cut: str, folder: Path) -> None:
+    wide = cut == "wide"
+    page = tab(browser, *((1500, 1150, 3) if wide else (430, 2600, 3)))
+    page.goto(f"{DEMO}/goals?view={'map' if wide else 'list'}")
+    settle(page)
+    page.screenshot(path=folder / f"goals-{cut}.png")
+    goals = {
+        "profit": "Total expected contribution profit excl VAT",
+        "sales": "Total net sales excl VAT",
+        "orders": "Number of orders",
+        "sessions": "Number of sessions",
+        "conversion": "Conversion rate",
+    }
+    main = page.locator("main")
+    tell(
+        f"goals {cut}",
+        **{key: main.get_by_text(name, exact=True) for key, name in goals.items()},
+    )
+
+
+def emails_stay_masked(browser: Browser, cut: str, folder: Path) -> None:
+    page = tab(browser, *((1200, 700, 3) if cut == "wide" else (430, 932, 3)))
+    page.goto(f"{DEMO}/catalog/policy-tags")
+    settle(page)
+    page.screenshot(path=folder / f"tags-{cut}.png")
+    tell(f"tags {cut}", hash=page.get_by_text("A hash", exact=True))
+
+
+def what_to_reorder(browser: Browser, cut: str, folder: Path) -> None:
+    page = tab(browser, *((1440, 900, 3) if cut == "wide" else (430, 932, 3)))
+    page.goto(f"{DEMO}/pages/products/reorder")
+    settle(page)
+    app = page.frames[-1]
+    page.screenshot(path=folder / f"reorder-{cut}-1.png")
+    name = f"reorder {cut}"
+    weeks = app.get_by_text("4 weeks", exact=True)
+    tell(
+        name,
+        eight=app.get_by_text("8 weeks", exact=True),
+        weeks=weeks,
+        category=app.locator("select"),
+        total=app.get_by_text("Order ").first,
+        first=app.locator("tbody tr").first,
+    )
+    weeks.first.click()
+    page.wait_for_timeout(1500)
+    page.mouse.move(2, 2)
+    page.screenshot(path=folder / f"reorder-{cut}-2.png")
+    app.locator("select").first.select_option("footwear")
+    page.wait_for_timeout(1500)
+    page.screenshot(path=folder / f"reorder-{cut}-3.png")
+    tell(name, total=app.get_by_text("Order ").first)
+
+
 FILMS: dict[str, Callable[[Browser, str, Path], None]] = {
     "check-a-number": check_a_number,
     "why-it-moved": why_it_moved,
     "order-in-an-app": order_in_an_app,
+    "where-a-miss-starts": where_a_miss_starts,
+    "emails-stay-masked": emails_stay_masked,
+    "what-to-reorder": what_to_reorder,
 }
 
 

@@ -20,6 +20,7 @@ import KeyRows from "../../components/ask/KeyRows.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
+import Film from "../../components/product/Film.astro";
 import Follow from "../../components/product/Follow.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
@@ -163,6 +164,10 @@ const faq = [
       <KeyRows name="mb query, its options" rows={flags} />
     </div>
   </Lead>
+
+  <Film id="same" title="Check the terminal against the report" film="a-number-in-the-terminal">
+    Two commands ask for last month's sales by country. The report shows the same.
+  </Film>
 
   <FeatureRows id="features" title="Script it once and trust what it prints">
     <Fragment slot="intro">mb goes through the same access check and audit log as the connector and the app, and never stops to ask a question.</Fragment>

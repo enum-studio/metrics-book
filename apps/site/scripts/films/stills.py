@@ -12,9 +12,10 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from films import FILMS, HERE, OUT, SIZES, style
+from films import HERE, OUT, SIZES, style
 from PIL import Image
 from playwright.sync_api import sync_playwright
+from shots import FILMS
 
 EQUALS = (
     '<svg viewBox="0 0 24 24" stroke="#fff" stroke-width="3.4"'
@@ -45,8 +46,59 @@ def moves(cut: str) -> str:
     return rows
 
 
+# The way from the goal that is behind to where the miss starts, as the Goals page
+# paces them, in percent of the budget or target to date.
+BEHIND = [("Profit", 77), ("Net sales", 91), ("Orders", 93), ("Visits", 92)]
+
+
+def slipping() -> str:
+    rows = ""
+    for step, (name, pace) in enumerate(BEHIND):
+        last = step == len(BEHIND) - 1
+        rows += (
+            f'<section class="{"last" if last else ""}" style="--step:{step}">'
+            f"<span>{name}</span><div><i style='width:{pace}%'></i></div>"
+            f"<b>{pace}%</b></section>"
+        )
+    return rows
+
+
 def picture(film: str, cut: str) -> str:
     return {
+        "where-a-miss-starts": (
+            f'<div class="card slip">{slipping()}<p>It starts here</p></div>'
+        ),
+        "emails-stay-masked": (
+            '<div class="card dark names codes"><small><i></i>Give me their email'
+            " addresses</small><p>h_6955e8982a961f67</p><p>h_50516225a8e64b5d</p>"
+            "<p>h_aef2d5beb0a9cad0</p></div>"
+        ),
+        "what-to-reorder": (
+            '<div class="card order plan"><small>Stock to hold</small>'
+            "<footer><b>4 weeks</b><b>8 weeks</b></footer>"
+            "<small>What to buy</small><h2>\u20ac17,468</h2>"
+            "<s>\u20ac100,487</s></div>"
+        ),
+        "a-number-in-the-terminal": (
+            '<div class="card dark names lines"><p><em>$</em> mb query</p>'
+            "<div><span>Denmark</span><b>\u20ac201k</b></div>"
+            "<div><span>Sweden</span><b>\u20ac114k</b></div>"
+            "<div><span>Germany</span><b>\u20ac76.7k</b></div>"
+            "<div><span>Netherlands</span><b>\u20ac51.6k</b></div></div>"
+        ),
+        "a-project-in-three-commands": (
+            '<div class="card dark names lines"><p><em>$</em> mb init shop</p>'
+            "<p><em>$</em> mb templates install <br><u></u>ecommerce</p>"
+            "<p><em>$</em> mb check</p>"
+            '<div class="done"><span>20 checks</span><b>20 passed</b></div></div>'
+        ),
+        "the-tour": (
+            '<div class="tour"><div class="card dark"><small><i></i>Ask</small>'
+            "<b>\u20ac442,643</b></div>"
+            '<div class="card"><small>See why</small><b class="good">+56%</b></div>'
+            '<div class="card"><small>Act</small><b class="press">Confirm</b></div>'
+            "</div>"
+        ),
         "check-a-number": (
             '<div class="same">'
             '<div class="card dark"><small><i></i>Claude Code says</small>'

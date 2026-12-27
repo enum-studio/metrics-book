@@ -16,6 +16,7 @@ import Page from "../../components/Page.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureCard from "../../components/product/FeatureCard.astro";
+import Film from "../../components/product/Film.astro";
 import ItemRows from "../../components/product/ItemRows.astro";
 import type { IconName } from "../../components/product/icons";
 import Follow from "../../components/product/Follow.astro";
@@ -142,6 +143,10 @@ const faq = [
       alt="The order lines model in the live demo: six tests passing in the latest build, each with its severity, result and when it last ran."
     />
   </ProductHero>
+
+  <Film id="fix" title="Watch your agent fix its own mistake" film="caught-by-a-check">
+    A metric's name hid whether VAT is in it. The check refused it, and the agent put it right.
+  </Film>
 
   <Lead id="why" title="Stop cleaning up after your agent">
     A coding agent writes SQL and pipelines fast. On a blank repository it also decides names, layers and tests again in
