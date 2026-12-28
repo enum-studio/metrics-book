@@ -108,3 +108,24 @@ it("counts nine sections and never asks for Left out or Short name", () => {
     }).sections.find((section) => section.name === "When it moves")?.written,
   ).toBe(true);
 });
+
+it("leaves out the lines about one metric in either form of link", () => {
+  const link = (words: string) => `[${words}](/catalog/metrics/shop/orders)`;
+  expect(
+    checkFirst(
+      moving(
+        `Check ${link("how many")} first: then the price.\n- ${link("orders")}: same way, more of them\n${link("orders")}: same way\n- [[price]]: same way, dearer`,
+      ),
+    ),
+  ).toBe(`Check ${link("how many")} first: then the price.`);
+  // A term's link starts a line of its own words.
+  const term = "- [churn](/catalog/terms/term:churn): read it first";
+  expect(checkFirst(moving(term))).toBe(term);
+});
+
+it("marks no sentence that would end inside a link's words", () => {
+  const link = "[sales excl. VAT](/catalog/metrics/shop/orders)";
+  expect(
+    pointsOf(`- Compare ${link} by day.\n- Read ${link}. Then stop.`),
+  ).toEqual([`Compare ${link} by day.`, `Read ${link}. Then stop.`]);
+});

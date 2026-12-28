@@ -7,7 +7,8 @@ type Label = (key: string) => string | undefined;
 
 /**
  * The first sentence of a section as plain words, for a fold's one-line
- * preview. A `[[key]]` reads as the metric's label, else its key as words.
+ * preview. A link reads as its words, and a `[[key]]` as the
+ * metric's label, else its key as words.
  * Only paired emphasis and backticks go; a lone `_`, `>` or `#` stays.
  */
 export function firstSentence(text: string, label?: Label) {

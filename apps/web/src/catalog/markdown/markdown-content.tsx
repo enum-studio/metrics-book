@@ -1,4 +1,4 @@
-import { namedReferences } from "@metrics-book/charts";
+import { metricOfAddress, namedReferences } from "@metrics-book/charts";
 import type { ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import { ExternalLink } from "lucide-react";
@@ -58,7 +58,7 @@ export function MarkdownContent<T extends { to?: string }>({
     children: ReactNode,
   ) => ReactNode;
   text: string;
-  /** What a key reads as; one that `lookup` has no page for is not a link. */
+  /** What a key reads as; one that `lookup` has no page for is not a link, nor is a metric's address. */
   label?: (key: string) => string | undefined;
   lookup: (key: string) => T | undefined;
 }) {
@@ -162,6 +162,10 @@ export function MarkdownContent<T extends { to?: string }>({
           a: ({ href, children }) => {
             if (!href) return <>{children}</>;
             const reference = lookup(href);
+            // A metric that AML hides, or that this reader's list lacks, has
+            // no page: its words stand as text.
+            if (reference === undefined && metricOfAddress(href) !== undefined)
+              return <>{children}</>;
             const address = URL.canParse(href, window.location.href)
               ? new URL(href, window.location.href)
               : undefined;

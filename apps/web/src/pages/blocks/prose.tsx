@@ -13,8 +13,8 @@ export function needsCatalogLinks(text: unknown) {
 }
 
 /**
- * Markdown from the page file; `[[name]]` opens the catalog's screen for that
- * metric or term. On a guide it reads in the shared prose look.
+ * Markdown from the page file; a link to a metric or a term opens the
+ * catalog's screen for it, as `[[name]]` does in an older build. On a guide it reads in the shared prose look.
  */
 export default function Prose({ inputs }: BlockProps) {
   const text = typeof inputs.text === "string" ? inputs.text : "";
