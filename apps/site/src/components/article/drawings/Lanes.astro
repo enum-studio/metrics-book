@@ -1,0 +1,74 @@
+---
+// Threads as lanes, and the pieces of work each one gets. An idle lane says so.
+interface Props {
+  caption: string;
+  groups: { name: string; lanes: number[] }[];
+}
+const { caption, groups } = Astro.props;
+---
+
+<figure class="draw">
+  <div class="groups">
+    {
+      groups.map((group) => (
+        <div class="group">
+          <b>{group.name}</b>
+          <ol>
+            {group.lanes.map((pieces, i) => (
+              <li>
+                <span class="who">Thread {i + 1}</span>
+                <span class="lane">
+                  {pieces ? Array.from({ length: pieces }, () => <i />) : <small>idle</small>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))
+    }
+  </div>
+  <figcaption>{caption}</figcaption>
+</figure>
+
+<style>
+  .groups {
+    display: grid;
+    gap: var(--space-6);
+  }
+  b {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  ol {
+    display: grid;
+    gap: 6px;
+    margin: var(--space-3) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: grid;
+    grid-template-columns: 4.6rem minmax(0, 1fr);
+    align-items: center;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .lane {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 4px;
+    min-height: 20px;
+  }
+  i {
+    height: 20px;
+    border-radius: 4px;
+    background: var(--accent);
+  }
+  small {
+    grid-column: 1 / -1;
+    font-size: 13px;
+    color: var(--ink-3);
+  }
+</style>

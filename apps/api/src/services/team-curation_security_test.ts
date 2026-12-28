@@ -24,6 +24,7 @@ import { Hono } from "hono";
 import { createPageService } from "./pages.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
+import { grantTimes } from "../../test/grant-times.js";
 
 let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
 let owner: pg.Pool;
@@ -673,8 +674,7 @@ it("refuses stale roles, all non-person doors and read/ops grants before target 
         kind: "oauth",
         id: "mb-cli",
         sessionId: "admin-session",
-        issuedAt: Date.now(),
-        expiresAt: Date.now() + 3600000,
+        ...grantTimes(3600000),
       },
     };
     await expect(apply(edit("denied"), principal)).rejects.toMatchObject({

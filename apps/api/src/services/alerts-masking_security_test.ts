@@ -24,6 +24,7 @@ import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { roleUrl } from "../../test/database.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import { logger } from "../../test/log-sink.js";
+import { grantTimes } from "../../test/grant-times.js";
 import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import type { CatalogAlertRule } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
@@ -1309,8 +1310,7 @@ describe("an assistant under a ceiling that withholds a tag", () => {
       kind: "oauth",
       id: "mb-cli",
       sessionId: "s-1",
-      issuedAt: Date.now(),
-      expiresAt: Date.now() + 3_600_000,
+      ...grantTimes(3_600_000),
     },
   });
   const testers =
