@@ -27,6 +27,7 @@ import {
   signIn as mcpSignIn,
 } from "../../test/mcp-harness.js";
 import { logger } from "../../test/log-sink.js";
+import { grantTimes } from "../../test/grant-times.js";
 import { createApp } from "../app.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { CatalogAlertRule } from "../access/page-catalog.js";
@@ -214,8 +215,7 @@ it("reads and changes only the authenticated person's settings", async () => {
       kind: "oauth" as const,
       id: "mb-cli",
       sessionId: session.session.id,
-      issuedAt: Date.now(),
-      expiresAt: Date.now() + 3_600_000,
+      ...grantTimes(3_600_000),
     },
   };
   expect(

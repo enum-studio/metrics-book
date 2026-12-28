@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
+import { grantTimes } from "../../test/grant-times.js";
 import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import {
@@ -209,8 +210,7 @@ it("is changed by nobody but the person in their own browser", async () => {
       kind: "oauth",
       id,
       sessionId: null,
-      issuedAt: Date.now(),
-      expiresAt: Date.now() + 60_000,
+      ...grantTimes(60_000),
     },
   });
   const others: Record<string, Principal> = {

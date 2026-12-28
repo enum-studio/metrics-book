@@ -198,6 +198,45 @@ it("closes the port when the frame loads a page that says nothing", async () => 
   expect(app.heard).toHaveLength(1);
 });
 
+it("closes the port when a page left before its load is followed by one that says nothing", async () => {
+  const { frame, port, onClose, opened } = start({ can: () => true });
+  say(frame);
+  const app = talk(port(0));
+  // Somebody clicks on before the page has loaded: only the next one loads.
+  app.ask({ event: "leaving" });
+  app.ask({ id: 1, call: "can", args: "a" });
+  await vi.waitFor(() => {
+    expect(app.heard).toHaveLength(1);
+  });
+  // The next page may yet say hello, so nothing has closed so far.
+  expect(onClose).not.toHaveBeenCalled();
+  opened.loaded();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  app.ask({ id: 2, call: "can", args: "a" });
+  await settle();
+  expect(app.heard).toHaveLength(1);
+});
+
+it("keeps the port of the next page when the one before it said that it leaves", async () => {
+  const { frame, port, onOpen, onClose, opened } = start({ can: () => true });
+  say(frame);
+  const before = talk(port(0));
+  before.ask({ event: "leaving" });
+  await settle();
+  say(frame);
+  // A last word that comes after the next hello is about the old page alone.
+  before.ask({ event: "leaving" });
+  await settle();
+  opened.loaded();
+  expect(onOpen).toHaveBeenCalledTimes(2);
+  expect(onClose).not.toHaveBeenCalled();
+  const app = talk(port(1));
+  app.ask({ id: 1, call: "can", args: "a" });
+  await vi.waitFor(() => {
+    expect(app.heard).toEqual([{ id: 1, ok: true, value: true }]);
+  });
+});
+
 it("hears nothing once the shell has let go", async () => {
   const { frame, port, opened } = start({ can: () => true });
   say(frame);
@@ -271,6 +310,18 @@ it("refuses a flood of calls, a new hello does not start it over, and a flood th
   expect(second.heard.length).toBeLessThan(3000);
   expect(second.heard.length).toBeGreaterThanOrEqual(heard);
   expect(second.heard.map(({ id }) => id)).not.toContain("after");
+});
+
+it("stops listening to a page that only ever says that it leaves", async () => {
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  const { frame, port, onClose } = start();
+  say(frame);
+  const app = talk(port(0));
+  for (let at = 0; at < 1400; at += 1) app.ask({ event: "leaving" });
+  await vi.waitFor(() => {
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  expect(app.heard).toEqual([]);
 });
 
 it("opens a handful of ports for a flood of hellos", () => {
