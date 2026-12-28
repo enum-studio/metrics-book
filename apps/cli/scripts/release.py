@@ -670,10 +670,9 @@ def same_files(root: Path, sha: object, commit: str, run: Runner) -> bool:
     if not isinstance(sha, str) or not FULL_SHA.fullmatch(sha):
         return False
     try:
-        trees = [
-            run(["git", "rev-parse", "--verify", "--quiet", f"{each}^{{tree}}"], root)
-            for each in (sha, commit)
-        ]
+        # A local replace ref would answer with another commit's files.
+        ask = ["git", "--no-replace-objects", "rev-parse", "--verify", "--quiet"]
+        trees = [run([*ask, f"{each}^{{tree}}"], root) for each in (sha, commit)]
     except subprocess.CalledProcessError:
         return False
     return bool(trees[0].strip()) and trees[0].strip() == trees[1].strip()

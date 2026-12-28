@@ -40,7 +40,7 @@ class Git:
                 if path.endswith(".py")
             )
         command = argv[1]
-        if command == "rev-parse" and argv[-1].endswith("^{tree}"):
+        if argv[1:3] == ["--no-replace-objects", "rev-parse"]:
             commit = argv[-1].removesuffix("^{tree}")
             if commit not in self.trees:
                 raise subprocess.CalledProcessError(1, argv)
@@ -188,6 +188,43 @@ def test_a_run_of_another_commit_with_the_same_files_counts(tmp_path):
     with pytest.raises(release.RefusedError) as error:
         release.security_runs(Path("."), "1.2.3", [folder, broken], run=git)
     assert error.value.result["value"]["failed"] == [RUNNER]
+
+
+def test_one_changed_byte_or_file_mode_makes_it_another_version(tmp_path):
+    def git(*arguments: str) -> str:
+        return release.execute(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *arguments],
+            tmp_path,
+        ).strip()
+
+    def commit() -> str:
+        git("add", "--all")
+        git("commit", "--quiet", "--allow-empty", "--no-verify", "--message", "x")
+        return git("rev-parse", "HEAD")
+
+    git("init", "--quiet")
+    script = tmp_path / "run.sh"
+    script.write_text("exit 0\n")
+    script.chmod(0o644)
+    first = commit()
+    same = commit()
+    assert first != same
+    assert release.same_files(tmp_path, first, same, release.execute)
+
+    script.write_text("exit 1\n")
+    byte = commit()
+    script.write_text("exit 0\n")
+    script.chmod(0o755)
+    mode = commit()
+    (tmp_path / "notes.md").write_text("")
+    script.chmod(0o644)
+    added = commit()
+    # Git can be told to read one commit as another; the check does not follow.
+    git("replace", byte, same)
+    assert git("rev-parse", f"{byte}^{{tree}}") == git("rev-parse", f"{same}^{{tree}}")
+    for other in (byte, mode, added, "b" * 40):
+        assert not release.same_files(tmp_path, other, same, release.execute), other
+        assert not release.same_files(tmp_path, same, other, release.execute), other
 
 
 @pytest.mark.parametrize("sha", ["b" * 40, "HEAD", "main", "a" * 12, "", None, 7])
