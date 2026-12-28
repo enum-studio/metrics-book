@@ -22,9 +22,9 @@ from metrics_book.semantic_rules.rules import (
 USE_IT_TO = re.compile(
     r"(?:[-*+] )?use (?:it|this(?: metric)?) (?:to|for|when)\b", re.I
 )
-NOT_FOR = re.compile(r"not for\b", re.I)
+NOT_FOR = re.compile(r"(?:\*\*)?not for\b", re.I)
 # With the colon: "Not for VAT returns. They need ..." is a sentence and stays.
-NOT_FOR_ITEM = re.compile(r"\s*(?:[-*+] )?not for:", re.I)
+NOT_FOR_ITEM = re.compile(r"\s*(?:[-*+] )?(?:\*\*)?not for(?:\*\*)?:", re.I)
 
 
 def text_habit_warnings(

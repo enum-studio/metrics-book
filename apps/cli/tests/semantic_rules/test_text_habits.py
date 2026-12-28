@@ -65,6 +65,12 @@ def warnings(
         ),
         ("Watch out", "\n- Late orders.\n- Not for: cash.", "- Not for: cash."),
         ("Watch out", "Not for: cash.", "Not for: cash."),
+        ("Watch out", "\n- **Not for:** cash.", "- **Not for:** cash."),
+        (
+            "Use instead",
+            "[[units_in_stock]]: **Not for** sales",
+            "[[units_in_stock]]: **Not for** sales",
+        ),
     ],
 )
 def test_a_text_that_repeats_what_its_section_says_is_a_warning(
