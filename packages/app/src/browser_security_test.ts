@@ -399,6 +399,28 @@ it("has no call that Metrics Book does not answer yet", () => {
   );
 });
 
+it("says over the port that the page leaves, and nothing where it may come back", async () => {
+  const mb = connect({ stack: STACK });
+  const leave = (persisted: boolean) => {
+    page.dispatchEvent(Object.assign(new Event("pagehide"), { persisted }));
+  };
+  // Before it has a port there is nobody to tell.
+  leave(false);
+  const heard: unknown[] = [];
+  deliver(PORT).onmessage = ({ data }: MessageEvent<unknown>) => {
+    heard.push(data);
+  };
+  await mb.ready;
+  leave(true);
+  await settle();
+  expect(heard).toEqual([]);
+  leave(false);
+  await settle();
+  expect(heard).toEqual([{ event: "leaving" }]);
+  // The window heard the hello and nothing else.
+  expect(posted).toHaveLength(1);
+});
+
 it("answers a closed dialog with its own code", async () => {
   const mb = connect({ stack: STACK });
   answering(deliver(PORT), {
