@@ -188,8 +188,8 @@ pull request when anfra 0.31.0 is final, as anfra then reads with DuckDB 2 too.
 This replaces the decision of 22 December to skip 2.0.1 and test the move on 2.0.2.
 Two things changed:
 
-- **anfra 0.31.0 brings DuckDB 2.** Its release candidates have it, and the runner
-  and anfra have to read each other's files.
+- **anfra 0.31.0 brings DuckDB 2.** Its second release candidate runs 2.0.1, and opens
+  the files both 1.5.6 and 2.0.1 write (`stack/probe/join_statistics_probe.py`).
 - **2.0.2 would not have helped.** 2.0.1 has a wrong result that 1.5.6 does not, and
   the preview of 24 December still had it.
 
@@ -204,7 +204,9 @@ without an `order by` is dropped. The fix for 2.0,
 
 `disabled_optimizers=statistics_propagation` gives the right answer. We ran 504
 queries of the risky kind on made-up tables: 36 were wrong on 2.0.1, none with the
-step off.
+step off. That anfra release candidate takes the option in a file's path. Without it, a
+join like this returned no rows for 300, and with it all 300. The five questions we had
+anfra compile itself were right either way.
 
 - `apps/cli/src/metrics_book/duckdb_open.py` holds the option. `mb`, the runner, dbt,
   dlt and the path anfra opens all take it from there. So a project's own models and
