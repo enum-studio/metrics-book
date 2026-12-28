@@ -63,6 +63,15 @@ it("finds a metric named by a block or by a prose link", () => {
   expect(pageNames({ sections: prose }, "sales", "orders_count")).toBe(true);
   expect(pageNames({ sections: prose }, "sales", "orders")).toBe(false);
   expect(pageNames({ sections: prose }, "eu", "orders_count")).toBe(false);
+  const linked = "See [how many](/catalog/metrics/sales/orders_count).";
+  for (const page of [
+    { sections: [{ blocks: [{ prose: { text: linked } }] }] },
+    { sections: [], hint: linked },
+  ]) {
+    expect(pageNames(page, "sales", "orders_count")).toBe(true);
+    expect(pageNames(page, "eu", "orders_count")).toBe(false);
+    expect(pageNames(page, "sales", "orders")).toBe(false);
+  }
 });
 
 it("lists a page by its header's metrics, as far as the reader sees the header", async () => {

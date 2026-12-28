@@ -23,6 +23,9 @@ const cases: [CatalogBlock, string[]][] = [
   [{ metric_list: {} }, described],
   [{ glossary: {} }, described],
   [{ prose: { text: "Ordinary text" } }, ["customers"]],
+  [{ prose: { text: "See [[count]]." } }, described],
+  [{ prose: { text: "See [it](/catalog/metrics/orders/count)." } }, described],
+  [{ prose: { text: "See [it](/pages/orders)." } }, ["customers"]],
 ];
 it.each(cases)("limits catalog datasets for %o", async (block, expected) => {
   expect(

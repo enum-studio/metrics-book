@@ -892,6 +892,38 @@ it("writes a hint as a quote under the title or above the block it explains, its
   expect(text.match(/- net_sales \(`/g)).toHaveLength(1);
 });
 
+it("writes a link to a metric as its words, with the definition it stands for", async () => {
+  const { markdown, dependencies } = reader();
+  const stored = dependencies.catalog.getMetric;
+  const address = `/catalog/metrics/${ref.dataset}/${ref.metric}`;
+  dependencies.catalog.getMetric = async (as, input) =>
+    input.name.endsWith("secret_margin")
+      ? Promise.reject(notFound("metric_not_found"))
+      : {
+          ...(await stored(as, input)),
+          definition: `Sales, like [the net](${address}).`,
+        };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        title: "Sales",
+        hint: `First [the\nnet](${address}).`,
+        blocks: [{ prose: { text: `Read [our net](${address}).` } }],
+      },
+      {
+        title: "Closed",
+        hint: "Not [SECRET](/catalog/metrics/finance/secret_margin).",
+        blocks: [{ prose: { text: "Kept." } }],
+      },
+    ],
+  });
+  expect(text).toContain("## Sales\n\n> First the net.\n\nRead our net.\n");
+  expect(text).toContain("## Closed\n\nKept.");
+  expect(text).toMatch(/- net_sales \(`[^`]+`\): Sales, like the net\./u);
+  expect(text).not.toMatch(/SECRET|secret_margin|\/catalog\//u);
+});
+
 it("leaves out a hint that links a metric the caller may not see, and keeps what it explains", async () => {
   const { markdown, dependencies } = reader();
   const stored = dependencies.catalog.getMetric;

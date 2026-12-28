@@ -184,6 +184,31 @@ it("reads a long run of underscores in one pass", async () => {
   }
 });
 
+it("reads a link in short text as its words, and cuts none in its address", async () => {
+  const key = (id: string) => id.slice(id.lastIndexOf(".") + 1);
+  const link = (words: string, dataset: string, id: string) =>
+    `[${words}](/catalog/metrics/${dataset}/${key(id)})`;
+  const net = link("sales excl. VAT", fixture.sales, fixture.id.netSales);
+  const margin = link("what is left", fixture.finance, fixture.id.margin);
+  const sales = await shortTextFor(fixture.db, [[fixture.sales], []]);
+  const both = await shortTextFor(fixture.db, [
+    [fixture.sales, fixture.finance],
+    [],
+  ]);
+  const text = `See ${margin}, then ${net}. More after it.`;
+  expect(sales(text, fixture.id.netSales, "whole")).toBe(
+    "See another metric, then sales excl. VAT. More after it.",
+  );
+  expect(both(text, fixture.id.netSales, "whole")).toBe(
+    "See what is left, then sales excl. VAT. More after it.",
+  );
+  // The address takes none of a summary's 240 characters.
+  const near = `${"y ".repeat(110)}${net}`;
+  expect(sales(near, fixture.id.netSales, "anchor")).toBe(
+    `${"y ".repeat(110)}sales excl. VAT`,
+  );
+});
+
 it("reads each reference in short text as the name its reader may see", async () => {
   await seedMetricLinks(fixture);
   const key = (id: string) => id.slice(id.lastIndexOf(".") + 1);

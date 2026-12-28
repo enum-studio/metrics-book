@@ -327,9 +327,10 @@ one tokeniser and per-snapshot Set lookups. A report's `answers` is its
 description's first sentence, redacted as the description is, for both REST
 and MCP reads. Short text (`shortTextFor`: summaries, anchors, page hover
 sentences, lineage, sources, models, label resources and `answers`) redacts
-the stored text once, then cuts it, then names each `[[key]]` left with the
-label of a metric the same visibility shows and AML does not hide, in the
-text's own scope, else with the key in words. It never redacts text twice:
+the stored text once, then reads each link to a metric left as its words, then
+cuts it, then names each `[[key]]` left with the label of a metric the same
+visibility shows and AML does not hide, in the text's own scope, else with the
+key in words. It never redacts text twice:
 redacting "another metric" again could tell whether a hidden metric with
 that name exists.
 Catalog keys never become regex source, and
@@ -337,6 +338,45 @@ replacement text is not scanned again. Structured metric references (`[[...]]`,
 full `metric:` and template ids, and known-dataset-qualified keys) are removed
 when unreadable or missing. Public template namespaces stay separate from the
 project; a visible metric key does not authorize an unreadable qualified id.
+
+A link to a metric is `[words](/catalog/metrics/<dataset>/<metric>)`
+(`docs/specs/2026-12-28-markdown-metric-links.md`). Its words are the writer's
+and can name a metric the reader may not see, so the api takes words and address
+together as one token. `packages/charts/src/references.ts` holds the one
+spelling, and every reader of the link takes it from there. In the text's own
+scope, a link whose dataset and key are not, letter for letter, those of a
+metric this visibility shows becomes "another metric". The words of a link that
+stays are redacted as prose, because they can still name another metric. Any
+other way to write the address is decided by the shape of the text alone, never
+by what is hidden, so a hidden and a missing metric answer alike
+(`apps/api/src/services/metric-links.ts`):
+
+- A block of text, up to the next blank line, that holds a metric's address in
+  any other spelling is replaced whole. That covers a title, angle brackets, a
+  bracket in the words, an image, another letter case, a site before the path,
+  anything after the key, and backslash, percent and character escapes. Only a
+  Markdown parser could say where such words end, and none runs here.
+- A name given to such an address, `[name]: address`, withholds the whole text,
+  since the words it links can stand anywhere. On a metric it withholds every
+  documentation section, the formula and the AQL.
+- Words in a bracket that nothing closes, and a link a cut left in its address,
+  are withheld to the end of their block. A half-open range such as `[0, 30)`
+  stays.
+
+`[[key]]` keeps every rule it had: a build made before a project moved to format
+7 still holds it. An open `[[key` at the end of a text is now withheld too when
+a hidden metric's key starts so. Accepted residuals:
+
+- Words in brackets that a cut parts from their address right at the closing
+  bracket read as plain words, unless the text has the 240 characters the build
+  cuts at. So do words whose address was cut before it looked like a metric's.
+- A relative address such as `../finance/margin` is not read as a metric's. Its
+  key is redacted as any key in prose is, and its words are not.
+- A name that one stored text gives an address is not looked for in another
+  stored text.
+
+Tests: `metric-links_security_test.ts`, `metric-text.test.ts` and
+`catalog_security_test.ts`.
 
 Definition AQL tokenises string literals and `//` comments whole. Literals stay
 as written; a comment's body uses prose redaction. Function names, named
@@ -1010,7 +1050,7 @@ file and grants no read or write operation.
   the formula as its Formula section, so that section decides with them and is
   left out whenever they are withheld; its other sections are prose and keep
   the per-name replacement. Accepted residual: prose in those sections that
-  states an exact equation between metrics, such as "[[a]] less [[b]]" across
+  states an exact equation between metrics, such as one link less another across
   a visibility boundary, still shows its arrangement with one name replaced.
   `docs/standards/naming.md` tells authors to keep arithmetic in Formula; no
   word heuristic is used, because it would miss other phrasings and languages.
@@ -3686,20 +3726,27 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   reaches one and `trace_lineage` on a relationship id answers as for a
   missing node.
 - Metric links: `built_from` joins two metrics of one dataset; `mentions` may
-  cross datasets. Links count only when written literally as `[[key]]`.
-  Metric keys are unique in the project. Every surface that
-  returns a metric's text redacts a link to a metric the caller cannot see to
-  "another metric". Where a metric's `Use instead` or `When it moves` names
-  one by link or key, only its `- [[key]]: ...` lines that name none stay, and
-  an entry of `moves_with` or `use_instead` whose reason names one goes. A
-  metric named only in plain words is not recognised. The
-  four relation lists read through `VISIBLE` on the
-  neighbour in both directions, with no count; the runner's search text and
-  embeddings name only same-dataset labels. Short text the api serves names a
-  link left after redaction by a visible metric's label (above), and full
-  descriptions keep their keys. Lineage walks, summaries, search provenance
-  and dataset propagation skip both kinds. Tests: `catalog_security_test.ts`
-  and `metric_links_security_test.py`.
+  cross datasets. Links count only when written literally as
+  `[words](/catalog/metrics/<dataset>/<metric>)`, or as `[[key]]` in a build made
+  before project format 7. Metric keys are unique in the project. Every surface
+  that returns a metric's text redacts a link to a metric the caller cannot see
+  to "another metric". Where a metric's `Use instead` or `When it moves` names
+  one by link or key, only its lines about one linked metric (a link, then a
+  colon) that name none stay, and an entry of `moves_with` or `use_instead` whose
+  reason names one goes. Such a section goes whole when it holds a metric's
+  address in another spelling. A metric named only in plain words is not
+  recognised. The four relation lists read through `VISIBLE` on the neighbour in
+  both directions, with no count; the runner's search text and embeddings name
+  only same-dataset labels. Short text the api serves names a `[[key]]` left
+  after redaction by a visible metric's label, and a link by its words (above);
+  full descriptions keep both. Lineage walks, summaries, search provenance and
+  dataset propagation skip both kinds of edge. Tests: `catalog_security_test.ts`,
+  `metric-links_security_test.ts` and `metric_links_security_test.py`.
+- A hint, a page's text and what a stored value means are not redacted. A hint
+  or a text goes whole when it links a metric of a dataset the reader may not
+  see. The build lists those datasets, and the api also reads them from the
+  addresses in the text (`linksOnly`), as it does for a stored value's meaning.
+  An address in another spelling withholds the text from every reader.
 - Metric descriptions are Markdown from the repository, which a template or
   third-party skill may write. `mb check` refuses raw HTML, images and links
   whose scheme is not http, https or mailto, or a relative `#` anchor, using

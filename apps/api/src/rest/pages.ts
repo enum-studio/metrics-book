@@ -495,7 +495,7 @@ const pageAnswer = z.object({
     })
     .nullable(),
   subtitle: z.string(),
-  /** What the page's (?) says, as Markdown with `[[metric]]` links; left out when it links a metric you may not see. */
+  /** What the page's (?) says, as Markdown with links to metrics; left out when it links a metric you may not see. */
   hint: z.string().optional(),
   /** What the report is for, one row per question: each answer under its section of the page documentation template. */
   about: z

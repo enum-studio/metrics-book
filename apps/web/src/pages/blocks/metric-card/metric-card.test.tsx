@@ -27,8 +27,15 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 async function show(content: ReactNode) {
+  // A test's own client, inside `content`, is the nearer one.
+  const client = new QueryClient();
+  client.setQueryData(treeQuery.queryKey, tree);
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => content }),
+    routeTree: createRootRoute({
+      component: () => (
+        <QueryClientProvider client={client}>{content}</QueryClientProvider>
+      ),
+    }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   await act(async () => {

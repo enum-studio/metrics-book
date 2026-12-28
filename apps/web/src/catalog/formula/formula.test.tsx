@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import { operands } from "../metric/queries";
 import type { Tree } from "../../api/catalog";
-import { Formula, parse, UnsupportedAql } from "./formula";
+import { arithmetic, Formula, parse, UnsupportedAql } from "./formula";
 
 const folder = resolve(
   process.cwd(),
@@ -239,4 +239,13 @@ it.each([
     "The formula cannot be typeset. Read its AQL below.",
   );
   expect(container.querySelector('[data-formula="typeset"]')).toBeNull();
+});
+
+it("reads arithmetic over metric links by the metrics they open, not their words", () => {
+  const net = "[sales less returns](/catalog/metrics/shop/net_sales)";
+  const orders = "[how many\n  orders](/catalog/metrics/shop/orders)";
+  expect(arithmetic(`${net} divided by ${orders}.`)).toBe("net_sales / orders");
+  expect(arithmetic(`${net} / [[orders]]`)).toBe("net_sales / orders");
+  expect(arithmetic(`${net} by day`)).toBeNull();
+  expect(arithmetic(`[x](/catalog/terms/term:x) / ${orders}`)).toBeNull();
 });

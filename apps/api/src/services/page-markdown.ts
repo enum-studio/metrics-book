@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import {
+  metricLinks,
+  metricLinkWords,
   namedReferences,
   percentFormat,
   valueDescription,
@@ -3216,7 +3218,7 @@ export function createPageMarkdown(deps: Deps) {
               continue;
             }
             add(
-              `- ${influence.short_name ?? influence.label ?? influence.metric}${influence.direction ? `: ${influence.direction}` : ""}.${influence.reason ? ` ${influence.reason}` : ""}${influence.current !== null ? ` Now ${cell(influence.current)}${influence.prior !== null ? `, change ${changeText(influence.current, influence.prior)}` : ""}.` : ""}`,
+              `- ${influence.short_name ?? influence.label ?? influence.metric}${influence.direction ? `: ${influence.direction}` : ""}.${influence.reason ? ` ${metricLinkWords(influence.reason)}` : ""}${influence.current !== null ? ` Now ${cell(influence.current)}${influence.prior !== null ? `, change ${changeText(influence.current, influence.prior)}` : ""}.` : ""}`,
             );
             named.push({
               dataset: influence.dataset,
@@ -3247,6 +3249,7 @@ export function createPageMarkdown(deps: Deps) {
               .filter(Boolean)
               .join("\n\n"),
           )
+          .map(metricLinkWords)
           .join("\n\n");
         named.push(
           ...docs.flatMap((detail) =>
@@ -3273,7 +3276,7 @@ export function createPageMarkdown(deps: Deps) {
           terms
             .map(
               (term) =>
-                `- ${term.label ?? term.name}: ${term.definition ?? ""}`,
+                `- ${term.label ?? term.name}: ${metricLinkWords(term.definition ?? "")}`,
             )
             .join("\n");
       } else if (["areas", "metrics", "metric_list"].includes(kind)) {
@@ -3301,7 +3304,8 @@ export function createPageMarkdown(deps: Deps) {
         );
         text = selected
           .map(
-            (entry) => `- ${entry.label ?? entry.name}: ${entry.summary ?? ""}`,
+            (entry) =>
+              `- ${entry.label ?? entry.name}: ${metricLinkWords(entry.summary ?? "")}`,
           )
           .join("\n");
         if (kind === "areas")
@@ -3409,16 +3413,23 @@ export function createPageMarkdown(deps: Deps) {
     }
     /**
      * The text with the definition of every metric it names or links, each
-     * link read as the metric's name: the definitions below give its key.
+     * link read as its words, or a `[[key]]` as the metric's name: the
+     * definitions below give its key.
      */
     async function defined(
       text: string,
       named: { dataset: string; metric: string }[],
     ): Promise<NonNullable<Rendered>> {
       const labels = new Map<string, string>();
-      for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
-        const name = match[1];
-        if (!name) continue;
+      const linked = new Set([
+        ...[...text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)].map(
+          ([, key = ""]) => key,
+        ),
+        ...metricLinks(text).map(
+          ({ dataset, metric }) => `${dataset}.${metric}`,
+        ),
+      ]);
+      for (const name of linked) {
         const detail = await read(() =>
           deps.catalog.getMetric(principal, { name }),
         );
@@ -3442,7 +3453,8 @@ export function createPageMarkdown(deps: Deps) {
     async function readHint(hint: string | undefined): Promise<Rendered> {
       if (hint === undefined) return null;
       try {
-        return await defined(hintText(hint), []);
+        const read = await defined(hint, []);
+        return { ...read, text: hintText(read.text) };
       } catch (error) {
         if (refusedBlock(error)) return null;
         throw error;
@@ -3504,14 +3516,10 @@ export function createPageMarkdown(deps: Deps) {
       try {
         for (const { ref, detail } of rendered.definitions) {
           const key = `${ref.dataset}.${ref.metric}`;
+          const definition = metricLinkWords(detail.definition ?? "");
           if (!metrics.has(key))
-            countBytes(
-              `- ${detail.name} (\`${key}\`): ${detail.definition ?? ""}\n`,
-            );
-          metrics.set(key, {
-            key: detail.name,
-            definition: detail.definition,
-          });
+            countBytes(`- ${detail.name} (\`${key}\`): ${definition}\n`);
+          metrics.set(key, { key: detail.name, definition });
         }
         if (rendered.text) {
           countBytes(rendered.text);

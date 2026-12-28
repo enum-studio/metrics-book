@@ -249,6 +249,24 @@ it("names no linked page at all when what the reader may have cannot be decided"
   ]);
 });
 
+it("leaves out a text that links a metric of a dataset the reader may not see, whatever the build lists", async () => {
+  const text = (href: string) => ({
+    prose: { text: `See [SECRET](${href}).` },
+  });
+  const open = {
+    prose: { text: "See [net](/catalog/metrics/sales/net_sales)." },
+  };
+  const pages = service([
+    text("/catalog/metrics/finance/margin"),
+    text("/catalog/metrics/finance/margin/values"),
+    text("https://example.com/catalog/metrics/finance/margin"),
+    open,
+  ]);
+  const read = await pages.getPage(reader("viewer"), "overview");
+  expect(unnamed(read.sections)).toEqual([{ blocks: [open] }]);
+  expect(JSON.stringify(read)).not.toMatch(/SECRET|margin/u);
+});
+
 // Two readers of one page see the same numbers: a link also says what the rows of
 // its table are, so a table that loses one is still grouped as with it.
 const TABLES: [string, object][] = [

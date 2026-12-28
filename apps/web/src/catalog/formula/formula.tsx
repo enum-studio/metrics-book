@@ -1,4 +1,5 @@
 import { Link, type LinkOptions } from "@tanstack/react-router";
+import { METRIC_LINK, metricLinks } from "@metrics-book/charts";
 import type { ReactNode } from "react";
 import { spelled } from "../../shell/text";
 
@@ -402,6 +403,11 @@ export function Formula({
 /** The AQL of a formula written as arithmetic over metric links, or null when it is not. */
 export function arithmetic(formula: string) {
   const written = formula
+    // A link is the metric it opens, whatever its words are.
+    .replace(new RegExp(METRIC_LINK, "gu"), (link) => {
+      const [metric] = metricLinks(link);
+      return `[[${metric?.metric ?? ""}]]`;
+    })
     .trim()
     .replace(/\.$/, "")
     .replace(/\s+divided by\s+/gi, " / ")

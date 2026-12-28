@@ -7,6 +7,10 @@ import {
   shortName,
 } from "./catalog-shapes.js";
 import type { NodeRow } from "./lineage.js";
+import { cutToSummary } from "./metric-links.js";
+
+const summaryOf = (text: string | null) =>
+  text === null ? null : cutToSummary(text);
 
 /** Most catalog nodes one tree lists; past it the answer says it cut the list. */
 export const TREE_LIMIT = 5000;
@@ -252,7 +256,7 @@ export function catalogTreeAnswer(
             aliases: attrs.aliases
               .slice(0, 16)
               .map((alias) => text(alias, row.id)?.slice(0, 120)),
-            summary: text(attrs.summary, row.id)?.slice(0, 240) ?? null,
+            summary: summaryOf(text(attrs.summary, row.id)),
             format: attrs.format?.slice(0, 200) ?? null,
           };
         }),
@@ -277,7 +281,7 @@ export function catalogTreeAnswer(
             .slice(0, 16)
             .map((alias) => text(alias, row.id)?.slice(0, 120)),
           type: attrs.type,
-          summary: text(attrs.summary, row.id)?.slice(0, 240) ?? null,
+          summary: summaryOf(text(attrs.summary, row.id)),
           defined_in:
             row.kind === "term"
               ? attrs.path

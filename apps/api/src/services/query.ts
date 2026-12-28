@@ -183,6 +183,7 @@ import {
   readRunsInForceOnce,
   type RunsInForce,
 } from "./lineage-flags.js";
+import { cutToSummary } from "./metric-links.js";
 import { describedMetricTexts, metricText } from "./metric-text.js";
 import { namesFor } from "./catalog-names.js";
 import { nameRefusal } from "./lineage-untagged.js";
@@ -4496,9 +4497,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
             const fieldText = (id: string, description: string | undefined) => {
               const attrs = dimensions.get(id);
               if (attrs === undefined) return undefined;
-              return isOneDatasetsDimension({ kind: "dimension" }, attrs)
-                ? text(attrs.summary, id)?.slice(0, 240)
-                : (text(description ?? null, id) ?? undefined);
+              if (!isOneDatasetsDimension({ kind: "dimension" }, attrs))
+                return text(description ?? null, id) ?? undefined;
+              const summary = text(attrs.summary, id);
+              return summary === null ? undefined : cutToSummary(summary);
             };
             return {
               ...object,

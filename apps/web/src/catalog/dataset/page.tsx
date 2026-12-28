@@ -227,7 +227,7 @@ function Content({ dataset }: { dataset: Dataset }) {
   };
   const terms = new Set(tree.data.terms.map((term) => term.id));
   // The description reads as the metric card's documentation does: the same
-  // safe markdown, with [[metric]] naming a metric of this dataset.
+  // safe markdown, with its links to metrics.
   const resolve = operands(tree.data, dataset.name);
   const labels = new Map(
     tree.data.domains

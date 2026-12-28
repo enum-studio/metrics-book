@@ -114,4 +114,7 @@ it("says Markdown as plain words", () => {
     ),
   ).toBe("Uses Net sales and the term. Two days late snake_case stays");
   expect(plainHint("[[net_sales]]")).toBe("Net sales");
+  expect(
+    plainHint("Less [what *we* sold](/catalog/metrics/shop/net_sales)."),
+  ).toBe("Less what we sold.");
 });
