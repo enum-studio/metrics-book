@@ -9,9 +9,9 @@ import PostCard from "../../components/article/PostCard.astro";
 export const getStaticPaths = async () =>
   (await getCollection("blog")).length > 0 ? [{ params: { front: undefined } }] : [];
 
-const title = "Blog: BI, data costs and AI agents | Metrics Book";
+const title = "Blog: DuckDB, metrics and AI agents | Metrics Book";
 const description =
-  "Working notes on running BI with AI agents on your own server: what it costs, what goes wrong, and how to build apps on numbers people agree on.";
+  "Hard problems in data and BI, taken apart: DuckDB memory and speed, totals that go missing, sign-ins that end. With code you can run and what we measured.";
 // Of two posts from one day the featured one comes first, then by name.
 const posts = (await getCollection("blog")).sort(
   (a, b) => b.data.published.getTime() - a.data.published.getTime() ||
@@ -25,7 +25,7 @@ const [newest, ...rest] = posts;
   <section class="intro" aria-labelledby="page-h">
     <div class="wrap">
       <h1 id="page-h">Metrics Book blog</h1>
-      <p>Running BI with AI agents: what it costs, what goes wrong and what works.</p>
+      <p>Problems we ran into while building a BI platform, taken apart. With code you can run and what we measured.</p>
     </div>
   </section>
   <section class="posts" aria-label="Posts">

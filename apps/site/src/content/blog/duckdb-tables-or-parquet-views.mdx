@@ -1,0 +1,75 @@
+---
+title: "DuckDB tables vs Parquet for dashboards: 70 million rows measured"
+description: "On 70 million rows, DuckDB tables answered 13 dashboard queries in 71 ms and plain Parquet in 195. What a table costs in disk and time, and why two of our own tests misled us."
+headline: "DuckDB tables or Parquet files for dashboards? Tables, by about three times"
+topic: DuckDB
+published: 2026-12-28
+cover: { text: "195 ms or 71 ms", note: "13 dashboard queries over 70 million rows" }
+related: [blog/duckdb-one-parquet-file-one-thread, blog/duckdb-memory-limit-oom-killed, compare/data-stack]
+---
+
+import Bars from "../../components/article/drawings/Bars.astro";
+
+DuckDB can query Parquet files where they lie. You can also copy them into a DuckDB file first. If people will open dashboards on the data all day, the copy is worth it: our 13 test queries ran about three times faster.
+
+<Bars
+  caption="13 dashboard-like queries, one after another, warm, best of four. 70 million made-up rows in three files, DuckDB 1.5.6 with 4 threads on a Mac, 28 December 2026."
+  unit="ms"
+  bars={[
+    { name: "Plain Parquet files", value: 195, loud: true },
+    { name: "DuckDB tables", value: 71 },
+  ]}
+/>
+
+DuckDB 2.0.1 gave almost the same: 192 and 62 ms. So did Parquet files packed tighter with zstd, 212 against 72.
+
+Both are fast. The difference shows when twenty people open a page with nine charts on it.
+
+## What gets faster, and what hardly does
+
+| Query | Parquet | Table |
+|---|---|---|
+| Sales by month, one year | 41 ms | 9 ms |
+| Sum of all 30 million order lines | 38 ms | 7 ms |
+| Margin by brand, with a join | 16 ms | 4 ms |
+| One order line by its id | 8 ms | under 1 ms |
+| Different customers in two months | 15 ms | 11 ms |
+| Top 50 customers in half a year | 49 ms | 34 ms |
+
+A Parquet file is made for storage and for many tools. DuckDB has to read its footer, find the pages it needs, unpack them and turn them into its own form. A DuckDB table is in that form already.
+
+That's why reading and adding up gain the most. In the last two rows, most of the time goes into keeping track of customers, and no file format helps with that.
+
+## The price of a copy
+
+- **Disk.** You keep both. Our 4.0 GB of Parquet became 2.2 GB of tables. With zstd the files were 1.7 GB, so then the tables were the larger half. A narrow test table shrank, and one with 80 columns grew from 50 MB to 233.
+- **Memory.** On our server, in a test with 2.9 GB of Parquet, tables used 646 MB and files 319.
+- **Time before new numbers show.** Somebody has to write the tables. For 81 tables from 5.8 GB of Parquet, new data waited 170 seconds.
+
+The last one hurt most. So a large build now goes live from its Parquet files at once, in 32 to 37 seconds, and the tables are [written behind it](https://github.com/enum-studio/metrics-book/blob/v0.7.0/docs/decisions/serve_storage.md). For about two minutes dashboards are slower, and then the tables take over. Nine queries at once took 626 to 688 ms in that time, and 305 to 407 on tables.
+
+## Things that don't close the gap
+
+We tried to make Parquet fast enough to skip the copy. DuckDB's cache for Parquet footers, other row group sizes and lighter compression each changed the CPU time by about 10% or less.
+
+Loading everything into memory was no answer either. In the server test it took 2,894 ms where tables on disk took 1,187. It also needed 14 GB of memory and over 30 seconds to start.
+
+## Two tests that misled us
+
+**The first said four times.** On 14 December we ran 13 queries on a server and got 4,931 ms for Parquet and 1,187 for tables. The numbers were right, but we weren't testing plain Parquet. Our views pass a column list to `read_parquet`, and in DuckDB 1.5 that makes a single file [run on one thread](/blog/duckdb-one-parquet-file-one-thread/). In today's test such a view took 536 ms, almost three times as long as the plain one.
+
+That was only part of it, though. The tables also used about a third of the CPU time, 4,137 ms against 12,112, and that is close to what we see today.
+
+**The second said a fifth.** For this post we started small: 4 million rows and eight queries. Parquet took 101 ms and tables 80. If we had stopped there, we'd be telling you not to bother.
+
+On little data, both are done before the difference adds up. So test with as many rows as you expect to have, and with a plain `read_parquet` beside whatever your tool builds.
+
+Our rows are made up, and very regular ones pack well. Yours will give another number than three.
+
+## Which one to pick
+
+**Stay on Parquet** if you have a few million rows, if other tools read the same files, or if the data changes every few minutes.
+
+**Copy into tables** if many people ask narrow questions of tens of millions of rows, and the data changes a few times a day.
+
+**Do both** if writing the tables takes longer than people want to wait: files first, tables when they're ready.

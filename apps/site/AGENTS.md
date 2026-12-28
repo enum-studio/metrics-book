@@ -104,9 +104,14 @@ verified-sources commit with the pin. It imports dlt's private
     figures from the live demo, with their period and the day they were read.
     A made-up example says that it is one. Leave out a term when all there is to
     say is what a dictionary says.
-11. There is no post right now, so `/blog/` isn't built and no menu links it. The
-    first post also adds `LINKS.blog` to the header's Resources menu and the
-    footer; `test_page_list.py` fails until it does.
+11. Run every code sample of a post before it goes in, on the newest version of
+    the tool too, and write down both versions. Say so when a newer one has
+    fixed the problem.
+12. A drawing in a post is a component in `components/article/drawings/`: bars,
+    days, lanes or two programs talking. It shows one idea and reads without
+    colour. Use one of these before you draw a new kind.
+13. Without a post `/blog/` isn't built and no menu may link it;
+    `test_page_list.py` holds both.
 
 ## Make a film
 

@@ -1,0 +1,130 @@
+---
+title: "Timeout on a POST: did it go through, and is it safe to retry?"
+description: "After a timeout, \"failed, try again\" can order twice. Four outcomes to tell apart instead of two, when each one is true, and how to stop a script from sending again."
+headline: "\"Request failed\" is the wrong answer to a timeout"
+topic: Agents
+published: 2026-12-28
+cover: { text: "none, all, part, unknown", note: "What a request may have done at the other end" }
+related: [glossary/writeback, blog/mcp-server-asks-to-sign-in-again, glossary/mcp-server]
+---
+
+import Talk from "../../components/article/drawings/Talk.astro";
+
+Our internal apps can change things in other systems: send an order to a supplier, refund a payment. When such a call times out, most software reports that it failed. That's a guess. The other system may have done the work and been slow to say so.
+
+<Talk
+  caption="The app sees a timeout. The supplier sees an order."
+  left="Your app"
+  right="Supplier"
+  lines={[
+    { from: "left", text: "Order 200, please." },
+    { from: "right", text: "Saved. Now writing the answer…" },
+    { from: "left", text: "I've waited long enough. Failed!", loud: true },
+    { from: "left", text: "Order 200, please." },
+    { from: "right", text: "Saved. That's 400." },
+  ]}
+/>
+
+So we stopped reporting two outcomes. There are four:
+
+| Outcome | When it's true | What the person reads |
+|---|---|---|
+| None | Nothing left us, or it was clearly refused | It failed, and nothing was done |
+| All | The work was answered with a yes | Done |
+| Part | Some calls went through and some didn't | What was done, and what wasn't |
+| Unknown | We sent it and can't tell | Look in the other system first |
+
+## When you may say "nothing was done"
+
+This is where the work is. "Nothing was done" invites a second try, so it has to be proven.
+
+| What came back | Was anything done? |
+|---|---|
+| Nothing was sent | No |
+| 400, 404 or 422 | No, by convention. The service refused |
+| 409 | Read the answer. It can mean "already done" |
+| 408, or any 5xx | Unknown. It may have saved first and failed later |
+| A timeout or a lost connection | Unknown |
+| An answer we can't read | Unknown |
+| Our own process was killed on the way | Unknown |
+
+The last one is easy to get wrong. A killed process leaves no record, and no record looks like "nothing was done". So a missing record has to count as unknown.
+
+Some services refuse inside a 200, with an error in the body. Then the integration has to say where to look, or a refusal counts as a yes.
+
+## The `except` that orders twice
+
+Our integrations are small Python scripts, and many are written by agents. This looks reasonable in a review:
+
+```python
+try:
+    supplier.order(200)
+except Exception:
+    supplier.order(200)  # Try once more.
+```
+
+We don't rely on anyone spotting it. When a call gets no answer, [the run ends there](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/cli/src/metrics_book/handlers/host.py), outside the script, where no `except` can catch it. One of our tests is a script that catches everything and calls again. One call is made, and the outcome is unknown.
+
+A refusal is different. If the supplier says the item doesn't exist, the script gets that answer and can do something sensible with it.
+
+There's a gap. A 500 is an answer too, so the script does get it, and it could call again. We can't tell a careless second call from a wanted one there. What we can do is report the run as unknown.
+
+## One click, one key
+
+The other half is well known: send a key with the request, so the receiver can see that it's the same one again. Here is a toy that shows the effect. The shop takes an order at once and answers a second later. The client gives up after 0.3 seconds and tries three times:
+
+```python
+import threading, time, urllib.request, uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+orders, seen = [], set()
+
+class Shop(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers["content-length"]))
+        key = self.headers.get("Idempotency-Key")
+        if key is None or key not in seen:
+            seen.add(key)
+            orders.append(200)
+            time.sleep(1)  # The order is in. The answer is late.
+        try:
+            self.send_response(201)
+            self.end_headers()
+        except BrokenPipeError:
+            pass
+
+    def log_message(self, *args):
+        pass
+
+shop = ThreadingHTTPServer(("127.0.0.1", 0), Shop)
+threading.Thread(target=shop.serve_forever, daemon=True).start()
+
+def order(headers):
+    for attempt in range(3):
+        try:
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{shop.server_port}", b"{}", headers)
+            return urllib.request.urlopen(request, timeout=0.3).status
+        except OSError:
+            continue  # "Failed", so try again.
+
+order({})
+print("without a key:", len(orders), "orders")
+orders.clear()
+order({"Idempotency-Key": str(uuid.uuid4())})
+print("with a key:", len(orders), "order")
+```
+
+It prints 3 orders without a key and 1 with it. A real shop needs more than this toy has:
+
+- **Make the key when the person clicks,** not when the request is sent. A key made inside the retry loop is new every time.
+- **Save the key and the order in one transaction,** with a unique index on the key. Our toy checks first and adds afterwards, so two requests in the same moment could both get through.
+- **Answer a repeat with the first result,** or say that it's still running.
+- **Keep the values with the key.** The same key with 300 in place of 200 is a mistake somewhere, so refuse it.
+- **Let an agent pass its key on.** An agent whose command gave no answer may run it again, and a new command makes a new key. Ours can take the first one along, as `--press-id`.
+
+## Not "exactly once"
+
+We avoid that phrase, because a key can't promise it. Ours live as long as the record of the send. A restored backup has forgotten every click made since it was taken. And if the supplier takes no key, you can only make sure that you ask once. You still can't know what that one request did.
+
+That's why "unknown" is worth building. It tells the person to look before they click again, and it tells an agent to stop.

@@ -85,6 +85,21 @@
   color: var(--ink-3);
 }
 
+/* A drawing in a post (components/article/drawings/): one idea on a quiet panel. */
+.prose .draw {
+  margin-inline: 0;
+  margin-block: var(--space-8);
+  padding: var(--space-6);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+}
+.prose .draw figcaption {
+  margin-top: var(--space-5);
+  font-size: var(--type-ui);
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
 /* ---- Tables --------------------------------------------------------------- */
 
 .cells {

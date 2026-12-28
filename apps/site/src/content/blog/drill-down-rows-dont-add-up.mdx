@@ -1,0 +1,96 @@
+---
+title: "Why drill-down rows don't add up to the number you clicked"
+description: "Drill down from a number and the rows often sum to something else. Five reasons, with figures from our own test, and which rows to show for each kind of metric."
+headline: "Why the rows behind a number don't add up to it"
+topic: Metrics
+published: 2026-12-28
+cover: { text: "72 rows, 61 orders", note: "What one more column does to a list" }
+related: [glossary/fan-out, glossary/average-order-value, blog/full-join-loses-total]
+---
+
+The usual way to build a drill-down is to take the query behind a number and show its rows without adding them up. For sales that works. For customers, averages and stock it gives a list that adds up to something else.
+
+Before we built ours, we tried it on numbers from our sample shop:
+
+| What we clicked | Rows in the list | Sum of the rows | The number |
+|---|---|---|---|
+| Net sales | 586 order lines | 34,680.04 | 34,680.04 |
+| Orders | 250 orders | 250 | 250 |
+| Orders in one category | 61 orders | 61 | 61 |
+| The same, with the brand shown | 72 rows | 72 | 61 |
+| Customers, listed by customer | 205 customers | 205 | 205 |
+| Customers, listed by order | 250 orders | 208 | 205 |
+| Average order value | 249 orders | 37,203.31 | 148.81 |
+| Units in stock, first 10,000 rows | 10,000 rows | 16,201 | 3,606 |
+| Units in stock, last day only | 2,182 variants | 3,606 | 3,606 |
+
+Sums and plain counts work. The rest break, each in its own way. (This is August 2026 with made-up orders, from the design we wrote in December. The sample shop has other figures today.)
+
+## 1. One more column, eleven more rows
+
+There were 61 orders in the category. We added the product's brand, because a reader would want to see it, and got 72 rows.
+
+An order can hold two brands. It then comes back twice:
+
+```sql
+create table orders as from (values
+  (1, 'Ann', 120), (2, 'Ann', 80), (3, 'Bo', 100)) t(id, customer, amount);
+create table lines as from (values
+  (1, 'Red'), (1, 'Blue'), (2, 'Red'), (3, 'Red')) t(order_id, brand);
+
+select id, brand, amount
+from orders join lines on order_id = id
+order by id;
+```
+
+Three orders, four rows, and order 1's 120 is there twice. This is called a [fan-out](/glossary/fan-out/). It's easy to miss in a list, because no single row is wrong.
+
+**What to do:** only offer columns that have one value per row. If somebody adds one that doesn't, count the rows and the different ids, and say it: "72 rows, 61 orders".
+
+## 2. A customer is not an order
+
+In the small tables above there are three orders and two customers. List the orders behind "2 customers" and you get three rows, because Ann bought twice.
+
+In our test the list by order had 250 rows that added up to 208. Some customers were counted more than once, and some orders counted nobody. Neither figure is 205.
+
+**What to do:** the row has to be the thing you count. Customers get one row per customer.
+
+## 3. An average has no rows that add up
+
+The average order value was 148.81, and its rows add up to 37,203.31. No list of orders will ever sum to an average. Even the row count misled us: the average was over 250 orders, and the list had 249 rows.
+
+**What to do:** show the two parts, sales and orders, each with a list of its own. Each list then adds up to its part, and the reader can divide.
+
+## 4. Stock is not a flow
+
+Sales on Monday and sales on Tuesday are different sales. The stock on Tuesday is mostly Monday's stock, counted again.
+
+"Units in stock" meant the last day: 3,606. The rows held every day of the month. The first 10,000 alone came to 16,201, more than four times the number.
+
+**What to do:** hold the list to the same day as the number, and name the day. Then 2,182 rows gave exactly 3,606.
+
+## 5. Some numbers have no list
+
+What are the rows behind "34% of total sales"? Or behind a running total? You could make up a list. It would only raise more questions.
+
+**What to do:** say there is none, and link to the number it's built from.
+
+## The rule for each kind
+
+| The metric is | One row is | How to check it |
+|---|---|---|
+| A sum | one row of the table it sums | the rows add up to it |
+| A count of things | one of those things | as many rows as the number |
+| A ratio or an average of totals | a list for each part | each list adds up to its part |
+| A level, such as stock | one item on the last day | the rows add up, on that day |
+| A share or a running total | no list | say so |
+
+## Check every list before you show it
+
+The rules above come from reading how a metric is defined, and a definition can always do something you didn't think of. So we don't trust them alone.
+
+When a list opens, the same request asks for the number again and compares the two. If they match, the reader sees the count and the number. If they don't, the reason stands above the rows with both totals.
+
+It has two blind spots. We stop at 50,000 rows, and past that nothing can be compared, so the list says it was cut. And two errors that cancel each other out would pass.
+
+That check is the part to copy, whatever tool you use. It also catches cases these rules miss. How we decided the rest is in [the design we wrote first](https://github.com/enum-studio/metrics-book/blob/v0.7.0/docs/specs/2026-12-16-rows-behind-a-number.md).
