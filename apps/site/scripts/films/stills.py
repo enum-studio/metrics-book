@@ -21,6 +21,7 @@ EQUALS = (
     '<svg viewBox="0 0 24 24" stroke="#fff" stroke-width="3.4"'
     ' stroke-linecap="round"><path d="M4 8.5h16M4 15.5h16"/></svg>'
 )
+DIFFERS = EQUALS.replace("M4 15.5h16", "M4 15.5h16M17.5 4L6.5 20")
 # October to November: start and end of each bar, in thousands of euros.
 MOVES = [
     ("October", "", 0, 283.1, "€283,072"),
@@ -61,6 +62,16 @@ def slipping() -> str:
             f"<b>{pace}%</b></section>"
         )
     return rows
+
+
+def bars(heading: str, rows: list[tuple[str, str, float, str]]) -> str:
+    """Two or three amounts beside each other. A kind colours the bar."""
+    lines = "".join(
+        f'<section class="{kind}"><span>{name}</span>'
+        f"<div><i style='width:{width}%'></i></div><b>{amount}</b></section>"
+        for name, kind, width, amount in rows
+    )
+    return f'<div class="card bars"><small>{heading}</small>{lines}</div>'
 
 
 def picture(film: str, cut: str) -> str:
@@ -123,6 +134,42 @@ def picture(film: str, cut: str) -> str:
             "<p><s>net_sales_per_customer</s></p>"
             '<small class="ok"><b>Passed</b></small>'
             "<p>average_net_sales_<br>per_customer<mark>_excl_vat</mark></p></div>"
+        ),
+        "connect-your-agent": (
+            '<div class="card dark names lines"><p><em>$</em> claude mcp add</p>'
+            "<div><span>Copenhagen</span><b>98,941</b></div>"
+            "<div><span>Stockholm</span><b>58,371</b></div>"
+            "<div><span>Aarhus</span><b>49,866</b></div></div>"
+        ),
+        "where-shoppers-leave": bars(
+            "Checkouts that end in a purchase",
+            [("Phone", "", 72.6, "72.6%"), ("Computer", "low", 44.8, "44.8%")],
+        ),
+        "two-return-rates": (
+            '<div class="same">'
+            '<div class="card"><small>Items sent back</small><b>7.4%</b></div>'
+            '<div class="card"><small>Money paid back</small><b>6.3%</b></div>'
+            f'<div class="equals">{DIFFERS}</div></div>'
+        ),
+        "ask-for-a-change": (
+            '<div class="card dark names chat"><small><i></i>Change our net sales'
+            " metric</small><p>I haven't changed anything.</p>"
+            "<div><span>Pages that use it</span><b>10</b></div></div>"
+        ),
+        "where-each-euro-goes": bars(
+            "Out of each euro of sales",
+            [
+                ("Goods", "low", 40, "40 cents"),
+                ("Marketing", "low", 27, "27 cents"),
+                ("Left", "", 23, "23 cents"),
+            ],
+        ),
+        "what-ads-really-return": bars(
+            "Sales from ads in November",
+            [
+                ("Ads claim", "low", 100, "\u20ac174k"),
+                ("Orders show", "", 62.1, "\u20ac108k"),
+            ],
         ),
     }[film]
 

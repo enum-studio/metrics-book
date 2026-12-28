@@ -184,6 +184,15 @@ A metric with `importance:critical` or `importance:high` is warned about while
 Decision, Watch out or When it moves is not written. Left out and Short name are
 never asked for: many metrics have nothing to say there.
 
+Two more warnings cover texts that pass every rule and still read badly. Neither
+fails `mb check`:
+
+- `semantic.section_wording`: a Question that opens with "Use it to", a Use
+  instead line that opens with "Not for" or links its metric twice, and a Watch
+  out item that opens with "Not for:". The section already says that.
+- `semantic.formula_other_dataset`: a Formula that links a metric of another
+  dataset which its AQL does not name.
+
 `Who may see it` and `Where it sits` are generated and must not be written.
 Dimension and term links use `/catalog/terms/dimension:model.dimension` and
 `/catalog/terms/term:term_key`. Every target must exist in the project.

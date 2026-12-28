@@ -15,16 +15,51 @@ FILMS = SITE / "public/films"
 DIST = SITE / "dist"
 # Each film's own page first, then the others that show it.
 PAGES = {
-    "check-a-number": ["ask/", "ask/mcp/"],
-    "why-it-moved": ["read/"],
-    "order-in-an-app": ["read/data-apps/"],
-    "caught-by-a-check": ["build/checks/", "build/"],
+    "check-a-number": [
+        "ask/",
+        "glossary/net-sales/",
+        "glossary/semantic-layer/",
+        "blog/why-a-number-is-wrong/",
+    ],
+    "why-it-moved": ["read/", "glossary/average-order-value/"],
+    "order-in-an-app": [
+        "read/data-apps/",
+        "glossary/writeback/",
+        "blog/internal-apps-with-ai/",
+    ],
+    "caught-by-a-check": ["build/checks/", "build/", "glossary/bi-as-code/"],
     "where-a-miss-starts": ["read/goals/", "plan/"],
     "emails-stay-masked": ["govern/masking/", "govern/"],
-    "what-to-reorder": ["read/data-apps/"],
-    "a-number-in-the-terminal": ["ask/cli/"],
+    "what-to-reorder": ["read/data-apps/", "glossary/weeks-of-stock-cover/"],
+    "a-number-in-the-terminal": ["ask/cli/", "glossary/headless-bi/"],
     "a-project-in-three-commands": ["build/templates/"],
-    "the-tour": ["", "compare/power-bi/", "compare/tableau/", "compare/data-stack/"],
+    "the-tour": [
+        "",
+        "compare/power-bi/",
+        "compare/tableau/",
+        "compare/data-stack/",
+        "blog/which-bi-tool-ai-agents-recommend/",
+    ],
+    "connect-your-agent": [
+        "ask/mcp/",
+        "glossary/mcp-server/",
+        "blog/ask-a-live-bi-demo-from-claude-code/",
+    ],
+    "where-shoppers-leave": [
+        "glossary/conversion-rate/",
+        "glossary/cart-abandonment-rate/",
+    ],
+    "two-return-rates": ["read/catalog/", "glossary/return-rate/"],
+    "ask-for-a-change": ["build/review/"],
+    "where-each-euro-goes": [
+        "read/guides/",
+        "glossary/contribution-margin/",
+        "glossary/gross-margin/",
+    ],
+    "what-ads-really-return": [
+        "glossary/roas/",
+        "glossary/marketing-efficiency-ratio/",
+    ],
 }
 SHOWN = [(film, path) for film, paths in PAGES.items() for path in paths]
 # The repository keeps every version of a film for good.

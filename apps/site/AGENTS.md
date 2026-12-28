@@ -118,9 +118,11 @@ verified-sources commit with the pin. It imports dlt's private
    the play button. The headline above it on the page says what the visitor gets
    to see.
 5. Write its steps in `src/lib/films.ts`, put `<Film />` on the page and name
-   it in `src/pages/test_films.py`. The steps are for screen readers and search
-   engines and never on screen. What a visitor must know, such as "sample data"
-   or "shortened", goes on the film's last card.
+   it in `src/pages/test_films.py`. In a post or a glossary word it is
+   `<Film film="..." title="..." />` on a line of its own, under a sentence that
+   says what to look for. The steps are for screen readers and search engines
+   and never on screen. What a visitor must know, such as "sample data" or
+   "shortened", goes on the film's last card.
 6. A film can stand on more than one page, under a headline that fits that page.
    Its `page` in `films.ts` is the one search engines get its data from.
 7. Each cut is written twice: AV1, which most browsers play, and H.264 for the

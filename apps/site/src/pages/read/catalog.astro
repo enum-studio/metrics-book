@@ -11,6 +11,7 @@ import Page from "../../components/Page.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureCard from "../../components/product/FeatureCard.astro";
+import Film from "../../components/product/Film.astro";
 import Follow from "../../components/product/Follow.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
@@ -115,6 +116,10 @@ const faq = [
     </div>
     <p class="cap" slot="show">The catalog entry's words, where they are written. A change to them is reviewed like a change to the formula.</p>
   </Lead>
+
+  <Film id="two" title="Find out why two teams have two return rates" film="two-return-rates">
+    One counts items and the other counts money. Each has its own page that says so.
+  </Film>
 
   <CardGrid id="features" title="Everything you check before you trust a number" columns={2}>
     <Fragment slot="intro">Who owns it, what its words mean and whether its data passed its tests sit beside each definition.</Fragment>

@@ -47,7 +47,7 @@ Format 6 gives a metric's description eleven sections, each with one job. [Metri
 
 No written text is lost. Other sections, your own among them, keep their text. One of yours that has the name of a new section joins it. A project that sets `documentation.metric` in `conventions.yml` gets the new names there. A template copy you had not edited still counts as unedited.
 
-After the upgrade, read the moved texts. `details.migrated` names each file and metric under `descriptions_moved`, and its `notice` says what to do: write **Question** as one question, cut what **Use instead** or **Watch out** now says twice, and name what is not counted in **Left out**.
+After the upgrade, read the moved texts. `details.migrated` names each file and metric under `descriptions_moved`, and its `notice` says what to do: write **Question** as one question, cut what **Use instead** or **Watch out** now says twice, and name what is not counted in **Left out**. `mb check` warns of the moved words that read worst: a **Question** that opens with "Use it to", "Not for" in **Use instead** or **Watch out**, and a **Formula** that links a metric of another dataset its AQL does not name.
 
 Terms, reports and dataset fields keep their own sections.
 

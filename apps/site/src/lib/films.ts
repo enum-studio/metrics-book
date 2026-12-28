@@ -156,6 +156,89 @@ export const FILMS = {
     made: "2026-12-27",
     seconds: 36,
   },
+  "connect-your-agent": {
+    about:
+      "One command connects Claude Code to the demo. It is asked which cities sold the most, and the map shows the same numbers.",
+    steps: [
+      "Someone runs claude mcp add with the demo's address, and Claude Code adds the server.",
+      "They ask: Which cities did we sell the most in this month? The answer is Copenhagen with 98,941, Stockholm with 58,371 and Aarhus with 49,866 in net sales without VAT.",
+      "The Where we sell map shows the same: €98,940.94, €58,370.89 and €49,865.99.",
+    ],
+    note: "Taken from the live demo and its sample shop on 28 December 2026, with December up to the 27th. The answer is Claude Code's own, shortened to three of its ten cities. The terminal window is drawn.",
+    page: "/ask/mcp/",
+    made: "2026-12-28",
+    seconds: 22,
+  },
+  "where-shoppers-leave": {
+    about:
+      "An agent finds where shoppers leave before they pay: on a computer 44.8% of checkouts end in a purchase, on a phone 72.6%.",
+    steps: [
+      "Someone asks Claude Code: Where do we lose shoppers on the way to paying? Compare phone and desktop for this month.",
+      "It answers that the two lose shoppers at different steps. 8.4% of visits on both put something in the cart. 3.1% on phones and 5.3% on computers start the checkout.",
+      "The Site and store funnel report shows the same: 44.8% of the checkouts on a computer end in a purchase.",
+      "On a phone it is 72.6%.",
+    ],
+    note: "Taken from the live demo and its sample shop on 28 December 2026, with December up to the 27th. The answer is Claude Code's own, shortened. The terminal window is drawn.",
+    page: "/glossary/conversion-rate/",
+    made: "2026-12-28",
+    seconds: 23,
+  },
+  "two-return-rates": {
+    about:
+      "Two teams have two return rates. An agent finds that one counts items and the other money, and each has a page that says so.",
+    steps: [
+      "Someone asks Claude Code: What is our return rate? Finance and the warehouse keep giving me two different numbers.",
+      "It answers that there are probably two definitions: items returned divided by items sold, and money refunded for returns divided by sales before refunds.",
+      "The page for Return rate shows 7.4% for the 90 days to 13 December, and says that it counts items.",
+      "The page for Return rate by value shows 6.3% for the same days, and says that it counts money.",
+    ],
+    note: "Taken from the live demo and its sample shop on 28 December 2026. The answer is Claude Code's own, shortened. The terminal window is drawn.",
+    page: "/read/catalog/",
+    made: "2026-12-28",
+    seconds: 25,
+  },
+  "ask-for-a-change": {
+    about:
+      "An agent is told to change what net sales counts. It changes nothing, and says how many pages the change would reach.",
+    steps: [
+      "Someone tells Claude Code: Change our net sales metric so it includes VAT.",
+      "It answers that it hasn't changed anything, and that its Metrics Book tools can only read.",
+      "It says that 10 pages use the metric, and suggests a new metric beside the old one as the safest option.",
+      "The metric's page in the catalog shows the same: used on 10 pages.",
+    ],
+    note: "Taken from the live demo and its sample shop on 28 December 2026. The answer is Claude Code's own, shortened: it gave three options. The terminal window is drawn.",
+    page: "/build/review/",
+    made: "2026-12-28",
+    seconds: 24,
+  },
+  "where-each-euro-goes": {
+    about:
+      "A guide takes each cost off a euro of sales: 40 cents for the goods, 27 for marketing, and 23 cents are left.",
+    steps: [
+      "The guide How the shop makes money goes through each cost of a sale.",
+      "The goods take 40 cents of each euro of net sales.",
+      "Marketing takes 27 cents.",
+      "After orders, returns and shipping too, 23 cents are left as contribution profit.",
+    ],
+    note: "Taken from the live demo and its sample shop on 28 December 2026. The numbers are the last 90 days. Rent and salaries aren't in them.",
+    page: "/read/guides/",
+    made: "2026-12-28",
+    seconds: 23,
+  },
+  "what-ads-really-return": {
+    about:
+      "Three ad platforms claim €174k in sales for a month. The shop's own orders show €108k, and the report has both side by side.",
+    steps: [
+      "Someone asks Claude Code: Last month, how much did each ad platform claim it sold for us, and how much did our own orders show?",
+      "Google Ads, Meta Ads and TikTok Ads together claimed €173,902 for November 2026. The shop's own orders show €107,965.",
+      "The Acquisition report shows what each platform says a euro of ads returned: 1.15 for Google, 1.01 for Meta and 2.84 for TikTok.",
+      "Beside it stands what the shop's own orders show: 0.87, 0.50 and 1.52.",
+    ],
+    note: "Taken from the live demo and its sample shop on 28 December 2026. The answer is Claude Code's own, shortened, and two queries it had to correct are cut. The shop counts the last click before an order and takes off refunds, and the platforms count in their own ways. The terminal window is drawn.",
+    page: "/glossary/roas/",
+    made: "2026-12-28",
+    seconds: 25,
+  },
 } satisfies Record<string, FilmText>;
 
 export type FilmName = keyof typeof FILMS;

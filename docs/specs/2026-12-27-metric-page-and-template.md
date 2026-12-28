@@ -35,7 +35,8 @@ are optional.
 
 `mb check` warns a critical or high metric about a missing Decision, Watch out or
 When it moves. Neither it nor the quality score asks for Left out or Short name,
-because many metrics have nothing to say there. Terms, reports and dataset fields
+because many metrics have nothing to say there. It also warns of four habits of
+moved or hurried texts, which `docs/standards/naming.md` lists. Terms, reports and dataset fields
 keep their own sections.
 
 ## The page
