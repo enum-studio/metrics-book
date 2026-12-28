@@ -40,6 +40,7 @@ from e2e_selection import (
     chain_scale,
     split_case_group,
     warehouses,
+    without_previews,
 )
 from testkit.names import checkout_id, label
 from testkit.projects import IDENTITY
@@ -1886,9 +1887,11 @@ class Group:
     prepare: str | None = None
     with_monitoring: bool = False
     record_notes: bool = False
+    # Off where no test of the group reads a stored preview (without_previews).
+    previews: bool = True
 
     def prepare_copy(self) -> Callable[[Path], None] | None:
-        if self.prepare is None and not self.record_notes:
+        if self.prepare is None and not self.record_notes and self.previews:
             return None
 
         def prepare(root: Path) -> None:
@@ -1900,6 +1903,9 @@ class Group:
                     self.prepare
                 ).prepare
                 prepare_module(root)
+            if not self.previews:
+                # Last, because main's prepare turns them on.
+                without_previews(root)
 
         return prepare
 
@@ -1912,6 +1918,7 @@ GROUPS = {
             "template_previews_security_test",
             with_monitoring=True,
             record_notes=True,
+            previews=name == "main",
         )
         for name, modules in MAIN_GROUPS.items()
     },
@@ -1920,11 +1927,13 @@ GROUPS = {
         "template_previews_security_test",
         with_monitoring=True,
         record_notes=True,
+        previews=False,
     ),
     # A copy that starts at format 3 and is upgraded by mb upgrade (prepare).
     "format_upgrade": Group(
         ("test_format_4_upgrade",),
         "test_format_4_upgrade",
+        previews=False,
     ),
     "scale_1": Group(
         (
@@ -2177,8 +2186,21 @@ def timed(request: pytest.FixtureRequest, stack: E2eStack, job: str) -> JobRun:
     run = stack.run_job(job)
     request.config.stash[SUMMARY].append(
         f"{stack.warehouse:<8} {run.job:<8} {run.status:<7} {run.wall_seconds:7.1f} s"
+        f"  {stack.group}: {time_by_kind(stack.steps(run.id))}"
     )
     return run
+
+
+def time_by_kind(steps: list[dict[str, Any]], shown: int = 6) -> str:
+    """Where a run's time went, the longest kinds of step first. Steps run side by
+    side, so the kinds may add up to more than the run."""
+    spent: dict[str, float] = {}
+    for step in steps:
+        spent[step["kind"]] = (
+            spent.get(step["kind"], 0.0) + (step["wall_ms"] or 0) / 1000
+        )
+    longest = sorted(spent.items(), key=lambda kind: -kind[1])[:shown]
+    return ", ".join(f"{kind} {seconds:.0f} s" for kind, seconds in longest)
 
 
 def shared_chain(request: pytest.FixtureRequest, stack: E2eStack) -> JobRun:
