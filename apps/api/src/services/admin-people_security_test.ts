@@ -18,6 +18,7 @@ import {
   noAssistantRights,
 } from "../../test/no-access-roles.js";
 import { noActionRights } from "../../test/no-action-rights.js";
+import { grantTimes } from "../../test/grant-times.js";
 
 let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
 let owner: pg.Pool;
@@ -48,8 +49,7 @@ const token = (id: string) => ({
   kind: "oauth" as const,
   id,
   sessionId: "session",
-  issuedAt: Date.now(),
-  expiresAt: Date.now() + 600_000,
+  ...grantTimes(600_000),
 });
 
 beforeAll(async () => {
@@ -290,8 +290,7 @@ const through = (client_id: string): Principal => ({
     kind: "oauth",
     id: client_id,
     sessionId: null,
-    issuedAt: Date.now(),
-    expiresAt: Date.now() + 3_600_000,
+    ...grantTimes(3_600_000),
   },
 });
 

@@ -14,6 +14,7 @@ import {
   RECORD_TYPES,
   type RecordWriter,
 } from "../../test/records.js";
+import { grantTimes } from "../../test/grant-times.js";
 import { deployRecordTypes } from "../db/migrate.js";
 import { createRecordStore } from "./record-store.js";
 
@@ -76,8 +77,7 @@ function over(clientId: string, sessionId: string | null): Principal {
       kind: "oauth",
       id: clientId,
       sessionId,
-      issuedAt: Date.now(),
-      expiresAt: Date.now() + 3_600_000,
+      ...grantTimes(3_600_000),
     },
   };
 }

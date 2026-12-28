@@ -18,6 +18,7 @@ import {
 import { roleUrl } from "../../test/database.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import { logger } from "../../test/log-sink.js";
+import { grantTimes } from "../../test/grant-times.js";
 import { createApp } from "../app.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createCatalogService } from "./catalog.js";
@@ -965,8 +966,7 @@ it("lets an editor's MCP connector change and mute once the session that approve
       kind: "oauth",
       id: client,
       sessionId: null,
-      issuedAt: Date.now(),
-      expiresAt: Date.now() + 3_600_000,
+      ...grantTimes(3_600_000),
     },
   };
   const created = await service.change(
@@ -1043,8 +1043,7 @@ it("rejects unsupported credentials and MCP without consent before a write", asy
       kind: "oauth",
       id: "mb-cli",
       sessionId: admin.connection.id,
-      issuedAt: Date.now(),
-      expiresAt: Date.now() + 3500000,
+      ...grantTimes(3500000),
     },
   };
   expect(
@@ -1092,8 +1091,7 @@ it("rejects unsupported credentials and MCP without consent before a write", asy
       kind: "oauth",
       id: "mb-cli",
       sessionId: admin.connection.id,
-      issuedAt: Date.now(),
-      expiresAt: Date.now() + 3600000,
+      ...grantTimes(3600000),
     },
   };
   await expect(
@@ -1666,8 +1664,7 @@ const throughMb = (person: Principal): Principal => ({
     id: "mb-cli",
     sessionId:
       person.connection?.kind === "session" ? person.connection.id : "s-1",
-    issuedAt: Date.now(),
-    expiresAt: Date.now() + 3_600_000,
+    ...grantTimes(3_600_000),
   },
 });
 
