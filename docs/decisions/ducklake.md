@@ -137,8 +137,7 @@ quarter's query took 2.7 times as long.
    `PGPASSWORD` and never sits in a path: dlt prints the path in its run log,
    and DuckDB names the catalog after it. dlt's own `ducklake` destination is
    not needed. So dlt#4595 (that destination fails on DuckDB 2.0, still open on
-   9 December 2026) does not touch this route, and it does not apply at the
-   DuckDB 1.5.6 pin anyway.
+   9 December 2026) does not touch this route.
 3. **Publish rewrites partial deletes and writes the views file. Rollback and
    retention follow from it.**
    - Publish flushes inlined rows, rewrites files with deletes, records the

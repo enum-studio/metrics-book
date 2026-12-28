@@ -244,6 +244,10 @@ How far each one reaches:
 
 1. `uv run --with "duckdb==2.0.2" python apps/cli/scripts/raise_duckdb.py 2.0.2`, then
    `uv lock` and `python apps/cli/scripts/sync_assets.py`.
+   To take the option out, search for `disabled_optimizers`: the standalone children,
+   both explain statements, `jobs.Dockerfile` and anfra's label in `stack/compose.yml`
+   name it too. Leave it in `OPENINGS` in `anfra_limits.py`, or a stack that still has
+   it in its manifest refuses to start.
 2. Change the version `ducklake_extension_security_test.py` expects.
 3. Run `test_duckdb_openings.py`, the tests in `stack/runner/tests/warehouses`, the
    masking proofs (`row-plan-masking_security_test.ts`, `query-masking_security_test.ts`)
@@ -260,6 +264,12 @@ How far each one reaches:
 3. Measure the refresh, a page's load and the peak memory against 1.5.6 on the
    same machine, and what the step that is off costs. We have not measured any gain
    yet.
+4. Say in the upgrade notes:
+   - A backup from before the upgrade is the only way back after the first load or
+     build. 1.5.6 cannot open a lake catalog that 2.0.1 has written to. The serving
+     files stay in the 1.5 format, so those it can open.
+   - What changes in a project's own SQL: `//`, `%`, `divide` and `mod` by zero stop
+     the query, and `~` matches a part of the text.
 
 ## Architecture
 

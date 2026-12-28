@@ -28,6 +28,8 @@ def main() -> None:
 
     credentials = DuckDbCredentials(str(arguments.duckdb_path))
     credentials.global_config = dict(duckdb_open.OPTIONS)
+    # Resolved, so dlt fills nothing in from the environment.
+    credentials.resolve()
     pipeline = dlt.pipeline(
         pipeline_name="sample_ecommerce",
         destination=dlt.destinations.duckdb(credentials),

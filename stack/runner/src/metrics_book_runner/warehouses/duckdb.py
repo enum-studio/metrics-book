@@ -56,6 +56,7 @@ from metrics_book.dbt_profile import (
     container_memory_limit,
     duckdb_memory_limit,
 )
+from metrics_book.lake import CLOSED
 from metrics_book.output.codes import (
     BUILD_DUCKDB_HEADROOM,
     COPY_RAW_OUTDATED,
@@ -179,6 +180,7 @@ from metrics_book_runner.warehouses.pruning import (
     PruningWarehouse,
 )
 from metrics_book_runner.warehouses.resource_policy import ProfileResources
+from metrics_book_runner.warehouses.serve_tables_child import STORAGE_VERSION
 
 # The jobs container's own build volume (docs/build/README.md, compose volumes).
 DEFAULT_BUILD_PATH = Path("/data/build/build.duckdb")
@@ -912,7 +914,7 @@ def resolved_credentials(
     credentials = DuckDbCredentials.from_init_value(
         {"database": database, "read_only": read_only}
     )
-    credentials.global_config = dict(duckdb_open.OPTIONS)
+    credentials.global_config = {**CLOSED, **duckdb_open.OPTIONS}
     if build_threads is not None:
         # A load gives DuckDB the dbt build's budget: the two never run at once,
         # and without it DuckDB takes 80% of the container beside dlt's own
@@ -927,6 +929,11 @@ def resolved_credentials(
     return credentials
 
 
+# `set` replaces the whole list, so this names what every connection opens with too
+# (metrics_book/duckdb_open.py). The plan shown is then the plan that runs.
+PLAN_OPTIMIZERS = (
+    "set disabled_optimizers = 'statistics_propagation,compressed_materialization'"
+)
 WIDE_PROFILE_BATCH_COLUMNS = 4
 
 
@@ -1613,6 +1620,25 @@ class DuckdbWarehouse(PruningWarehouse):
                 refuse_unless_plain_files(spill)
             except WarehouseError as error:
                 raise build_file_unsafe(spill) from error
+        # A trigger that project SQL left on a raw table would run in the next load,
+        # beside its credentials and without dbt's lock.
+        if self.build_path.exists():
+            with native.session(
+                self.native_configuration(), timeout=PRUNE_TIMEOUT_SECONDS
+            ) as child:
+                child.call("drop_triggers")
+
+    def _drop_triggers(self) -> None:
+        self._refuse_unsafe_build_paths()
+        with duckdb_open.connect(
+            str(self.build_path),
+            config={
+                "autoinstall_known_extensions": False,
+                "autoload_known_extensions": False,
+                "enable_external_access": False,
+            },
+        ) as connection:
+            ddl.drop_triggers(connection)
 
     def _refuse_unsafe_build_paths(self) -> None:
         for suffix in ("", ".wal", ".wal.checkpoint", ".wal.recovery"):
@@ -1653,6 +1679,8 @@ class DuckdbWarehouse(PruningWarehouse):
         ) as connection:
             connection.execute("begin transaction")
             try:
+                if write:
+                    ddl.drop_triggers(connection)
                 yield connection
                 connection.execute("commit")
             except BaseException:
@@ -2492,6 +2520,7 @@ class DuckdbWarehouse(PruningWarehouse):
                 config={
                     "autoinstall_known_extensions": False,
                     "autoload_known_extensions": False,
+                    "storage_compatibility_version": STORAGE_VERSION,
                 },
             ) as connection:
                 ddl.create_schema(connection, SERVED_SCHEMA)
@@ -3943,7 +3972,7 @@ class DuckdbWarehouse(PruningWarehouse):
             ddl.attach_read_only(connection, serve, "serve")
             connection.execute("use serve")
             connection.execute("set enable_profiling = 'no_output'")
-            connection.execute("set disabled_optimizers = 'compressed_materialization'")
+            connection.execute(PLAN_OPTIMIZERS)
             ddl.allow_only_directory(
                 connection,
                 allowed,
@@ -3994,9 +4023,7 @@ class DuckdbWarehouse(PruningWarehouse):
                     raise WarehouseError("diagnostics_sql")
                 connection.execute("use build")
                 connection.execute("set enable_profiling = 'no_output'")
-                connection.execute(
-                    "set disabled_optimizers = 'compressed_materialization'"
-                )
+                connection.execute(PLAN_OPTIMIZERS)
                 ddl.allow_only_directory(connection, self.marts.resolve(), *folders)
                 with diagnostics.cancellation(connection):
                     plan = connection.sql(query).explain(type="standard")

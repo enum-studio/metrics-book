@@ -2,11 +2,12 @@
 
     uv run --with "duckdb==VERSION" python apps/cli/scripts/raise_duckdb.py VERSION
 
-Reads each platform's extension from extensions.duckdb.org, has the DuckDB of this
-process load the one for this machine, which checks DuckDB's own signature, and
-writes the digests and the version into the pins. Then run `uv lock` and
-sync_assets.py, and change the version ducklake_extension_security_test.py expects:
-that one is a reviewer's to agree to, so this script leaves it.
+Reads each platform's extension from extensions.duckdb.org and writes the digests and
+the version into the pins. The DuckDB of this process loads the one for this machine,
+which checks DuckDB's own signature; the image checks Linux's when it loads it. Then
+run `uv lock` and sync_assets.py, and change the version
+ducklake_extension_security_test.py expects: that one is a reviewer's to agree to, so
+this script leaves it.
 """
 
 import argparse
@@ -26,6 +27,11 @@ DOCKERFILES = ("stack/runner/Dockerfile", "stack/agent_evals/Dockerfile")
 PROJECTS = ("apps/cli/pyproject.toml", "stack/runner/pyproject.toml")
 SOURCE = "https://extensions.duckdb.org/v{}/{}/ducklake.duckdb_extension.gz"
 
+# Signed by DuckDB itself, as the stack asks.
+SIGNED: dict[str, str | bool | int | float | list[str]] = {
+    "allow_community_extensions": False
+}
+
 
 def replace(path: Path, old: str, new: str) -> None:
     text = path.read_text()
@@ -36,7 +42,7 @@ def replace(path: Path, old: str, new: str) -> None:
 
 def load(extension: bytes) -> None:
     """Loads the extension as the stack does: DuckDB refuses one it did not sign."""
-    with TemporaryDirectory() as folder, duckdb.connect() as connection:
+    with TemporaryDirectory() as folder, duckdb.connect(config=SIGNED) as connection:
         path = Path(folder) / "ducklake.duckdb_extension"
         path.write_bytes(extension)
         connection.load_extension(str(path))

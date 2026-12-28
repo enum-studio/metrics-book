@@ -176,7 +176,7 @@ in the suggestion). To bring a mart under the limits:
 ### What DuckDB's own performance guide adds
 
 From the [DuckDB performance guide](https://duckdb.org/docs/1.5/guides/performance/overview)
-for 1.5, the version the core pins (1.5.6), checked 1 December 2026.
+for 1.5, checked 1 December 2026. The core now pins DuckDB 2.0.1.
 
 - **Order by what you filter on.** Zonemaps skip a row group only when its
   minimum and maximum miss the filter, so pre-order data by the columns you
@@ -211,8 +211,7 @@ for 1.5, the version the core pins (1.5.6), checked 1 December 2026.
 - **Newer DuckDB prunes pages too.** From 2.0 DuckDB writes and reads the
   Parquet page index, so a filter can skip pages inside a row group
   ([2.0 docs, Parquet, Partial reading](https://duckdb.org/docs/2.0/data/parquet/overview#partial-reading)).
-  That arrives with an upgrade of the pinned DuckDB and anfra, not by a
-  setting.
+  The files a build writes have it. anfra uses it once its own DuckDB is 2.0.
 
 ## Builds: how a run gets fast
 

@@ -37,7 +37,11 @@ import duckdb
 # raw_lake_step_sql_security_test.py guards both.
 # How every connection opens (metrics_book/duckdb_open.py, OPTIONS; this file
 # imports nothing of the project, and a test holds the two equal).
-OPTIONS = {"disabled_optimizers": "statistics_propagation"}
+OPTIONS: dict[str, str | bool] = {
+    "disabled_optimizers": "statistics_propagation",
+    "allow_extension_repositories": "forbidden",
+    "allow_persistent_secrets": False,
+}
 ALIAS = "raw_lake"
 FRESH = "fresh"
 CATALOG = "raw_lake.ducklake"

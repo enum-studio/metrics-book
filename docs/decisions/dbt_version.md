@@ -21,7 +21,7 @@ The licence no longer blocks a move, but four things do:
    Postgres is the second warehouse that every warehouse test passes on (AGENTS.md, rule 11).
 3. **v2 downloads its DuckDB driver on first run.**
    That breaks the rule that every dependency is pinned, and it breaks offline image builds.
-   The driver is also an older DuckDB (1.5.4) than the one the stack pins (1.5.6).
+   The driver is also an older DuckDB (1.5.4) than the one the stack pins (2.0.1).
    Issue [dbt-labs/dbt#16897](https://github.com/dbt-labs/dbt/issues/16897) asks for a choice of version.
 4. **Compatibility with the core is unproven.**
    The lineage guard, the catalog and policy tags read `manifest.json`, `compiled_code` and `depends_on` closely.

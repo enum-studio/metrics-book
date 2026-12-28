@@ -73,6 +73,17 @@ def create_schema(connection: duckdb.DuckDBPyConnection, schema: str) -> None:
     connection.execute(f"create schema {identifier(schema)}")
 
 
+def drop_triggers(connection: duckdb.DuckDBPyConnection) -> None:
+    """Drops every trigger of the file that is open: SQL in it that would run in
+    whichever connection writes to the table next."""
+    for schema, table, trigger in connection.execute(
+        "select schema_name, table_name, trigger_name from duckdb_triggers() "
+        "where database_name = current_database()"
+    ).fetchall():
+        target = f"{identifier(schema)}.{identifier(table)}"
+        connection.execute(f"drop trigger {identifier(trigger)} on {target}")
+
+
 def create_view_over_parquet(
     connection: duckdb.DuckDBPyConnection, schema: str, view: str, parquet: Path
 ) -> None:

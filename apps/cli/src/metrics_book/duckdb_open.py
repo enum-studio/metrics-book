@@ -7,7 +7,7 @@ dropped (duckdb/duckdb#29456). Without the optimizer step that carries those
 statistics through a join, the answers are right.
 
 `stack/runner/tests/test_duckdb_openings.py` fails when an opening lacks the options,
-and when DuckDB answers right without them: then take the option out.
+and when DuckDB answers right without them: then take RIGHT_ANSWERS out.
 """
 
 from collections.abc import Mapping
@@ -16,7 +16,17 @@ from typing import Final
 import duckdb
 
 Setting = str | bool | int | float | list[str]
-OPTIONS: Final[Mapping[str, str]] = {"disabled_optimizers": "statistics_propagation"}
+RIGHT_ANSWERS: Final[Mapping[str, str]] = {
+    "disabled_optimizers": "statistics_propagation"
+}
+# anfra opens files with RIGHT_ANSWERS and closes the other two itself. DuckDB 2
+# trusts extension repositories by host unless told not to, and reads the secrets in
+# the home folder when it first attaches a lake, which a sealed connection may not.
+OPTIONS: Final[Mapping[str, str | bool]] = {
+    **RIGHT_ANSWERS,
+    "allow_extension_repositories": "forbidden",
+    "allow_persistent_secrets": False,
+}
 
 
 def connect(

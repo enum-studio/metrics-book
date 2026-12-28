@@ -696,6 +696,8 @@ def test_the_dbt_target_matches_the_dev_profile_but_for_its_path(
     options.pop("extension_directory", None)
     runtime_limit = options.pop("memory_limit")
     assert options.pop("disabled_optimizers") == "statistics_propagation"
+    assert options.pop("allow_extension_repositories") == "forbidden"
+    assert options.pop("allow_persistent_secrets") is False
     assert options == dbt_profile.DUCKDB_LOCK
     # The rest is the dev profile's. Its own lake beside the dev build file is the
     # CLI's (task B), so only what both sides share is compared here.

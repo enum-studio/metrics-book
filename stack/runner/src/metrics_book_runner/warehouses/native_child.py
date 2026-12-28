@@ -158,6 +158,9 @@ def main(configuration: list[str]) -> None:
                         result = warehouse._source_tables(args[0])
                     elif operation == "dlt_columns":
                         result = raw_copies.made_by_dlt(args[0])
+                    elif operation == "drop_triggers":
+                        warehouse._drop_triggers()
+                        result = None
                     elif operation == "raw_held":
                         result = warehouse._raw_held(args[0])
                     elif operation == "raw_lake_schemas":

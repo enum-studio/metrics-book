@@ -5,11 +5,12 @@ them can publish or show a wrong number with no error.
 """
 
 import ast
-from collections.abc import Iterator
+import re
 from pathlib import Path
 
 import duckdb
 import pytest
+import yaml
 
 from metrics_book import duckdb_open
 from metrics_book.dbt_profile import duckdb_target, stand_in_target
@@ -38,27 +39,53 @@ def spreads_options(call: ast.Call) -> bool:
     return key is None and ast.unparse(value) == "OPTIONS"
 
 
-def bare_openings(source: str) -> Iterator[int]:
-    """The lines of source that open DuckDB, or have dlt open it, without OPTIONS."""
+def is_bare(node: ast.AST, scopes: list[ast.FunctionDef]) -> bool:
+    if isinstance(node, ast.ImportFrom):
+        # Under another name the calls below would not be seen.
+        return node.module == "duckdb" and "connect" in {n.name for n in node.names}
+    if isinstance(node, ast.Import):
+        return any(name.name == "duckdb" and name.asname for name in node.names)
+    if isinstance(node, ast.Constant):
+        # A later `set` replaces the whole list.
+        text = node.value if isinstance(node.value, str) else ""
+        return bool(re.match(r"set (global )?disabled_optimizers", text.lower())) and (
+            duckdb_open.RIGHT_ANSWERS.get("disabled_optimizers", "") not in text
+        )
+    if not isinstance(node, ast.Call):
+        return False
+    called = ast.unparse(node.func)
+    if called == "duckdb.connect":
+        return not spreads_options(node)
+    if called in {"duckdb.sql", "duckdb.execute", "duckdb.query"}:
+        return True
+    if any(
+        item.arg == "destination" and ast.unparse(item.value) == "'duckdb'"
+        for item in node.keywords
+    ):
+        return True
+    if called.split(".")[-1] in {"duckdb", "DuckdbDestination", "DucklakeDestination"}:
+        # A path or a string has dlt open the file with nothing set.
+        given = [*node.args[:1], *(i.value for i in node.keywords if i.arg is not None)]
+        return not any(
+            re.search(r"credentials|connection", ast.unparse(item)) for item in given
+        )
+    if called.split(".")[0] in CREDENTIALS:
+        line = node.lineno
+        around = [s for s in scopes if s.lineno <= line <= (s.end_lineno or 0)]
+        return not any("duckdb_open.OPTIONS" in ast.unparse(s) for s in around)
+    return False
+
+
+def bare_openings(source: str) -> list[int]:
+    """The lines of source that open DuckDB without OPTIONS, have dlt do so, or take
+    the options back."""
     tree = ast.parse(source)
     scopes = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        called = ast.unparse(node.func)
-        if called == "duckdb.connect":
-            if not spreads_options(node):
-                yield node.lineno
-        elif called == "dlt.destinations.duckdb":
-            # A path or a string: dlt then opens the file with nothing set.
-            given = [*node.args, *(item.value for item in node.keywords)]
-            if any(ast.unparse(item).startswith(("str(", "'")) for item in given):
-                yield node.lineno
-        elif called.split(".")[0] in CREDENTIALS:
-            line = node.lineno
-            around = [s for s in scopes if s.lineno <= line <= (s.end_lineno or 0)]
-            if not any("duckdb_open.OPTIONS" in ast.unparse(scope) for scope in around):
-                yield line
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if is_bare(node, scopes) and isinstance(node, ast.stmt | ast.expr)
+    ]
 
 
 @pytest.mark.parametrize(
@@ -69,7 +96,14 @@ def bare_openings(source: str) -> Iterator[int]:
         ("duckdb.connect(config={**OPTIONS, **settings})", [1]),
         ("duckdb.connect(config={'threads': 1, **OPTIONS})", []),
         ("duckdb_open.connect(path)", []),
+        ("import duckdb as other", [1]),
+        ("from duckdb import connect", [1]),
+        ("duckdb.sql('select 1')", [1]),
+        ("run(\"set disabled_optimizers = 'join_order'\")", [1]),
+        ("run(\"set disabled_optimizers = 'statistics_propagation,x'\")", []),
+        ("dlt.pipeline(destination='duckdb')", [1]),
         ("dlt.destinations.duckdb(str(path))", [1]),
+        ("dlt.destinations.duckdb(path)", [1]),
         ("dlt.destinations.duckdb(credentials=connection)", []),
         ("def load():\n    DuckDbCredentials(path)", [2]),
         (
@@ -80,7 +114,7 @@ def bare_openings(source: str) -> Iterator[int]:
     ],
 )
 def test_the_scan_finds_a_bare_opening(source: str, found: list[int]) -> None:
-    assert list(bare_openings(source)) == found
+    assert bare_openings(source) == found
 
 
 def test_every_opening_in_the_source_carries_the_options() -> None:
@@ -125,22 +159,36 @@ def test_dbt_and_anfra_open_with_the_options(tmp_path: Path) -> None:
             options = target["config_options"]
             assert isinstance(options, dict)
             assert options[name] == value
-        assert f"{name}: {value}" in parsed
+        assert f"{name}: {str(value).lower()}" in parsed
+    for name, value in duckdb_open.RIGHT_ANSWERS.items():
         assert f"&{name}={value}" in anfra_limits.OPENED
+    # Compose replaces a running anfra when the label changes, and DuckDB refuses a
+    # file that is still open with other options.
+    services = yaml.safe_load((ROOT / "stack/compose.yml").read_text())["services"]
+    assert services["anfra"]["labels"]["io.metricsbook.duckdb_options"] == ",".join(
+        f"{name}={value}" for name, value in duckdb_open.RIGHT_ANSWERS.items()
+    )
 
 
-def test_a_manifest_of_an_older_core_still_reads() -> None:
-    """Until the next start or publish writes the options into it."""
+# Written out, not built from the constants: these are in manifests on real hosts.
+@pytest.mark.parametrize(
+    "opened",
+    [
+        "?access_mode=read_only",
+        "?access_mode=read_only&disabled_optimizers=statistics_propagation",
+    ],
+)
+def test_a_manifest_of_an_older_core_still_reads(opened: str) -> None:
+    """Until the next start or publish writes the options of this one into it."""
     limits = (
         "&memory_limit=512MiB&temp_directory=/tmp/anfra_scratch/a-run"
         "&max_temp_directory_size=5120MiB"
     )
-    for opened in (anfra_limits.READ_ONLY, anfra_limits.OPENED):
-        assert anfra_limits.split(f"/data/x.duckdb{opened}") == ("/data/x.duckdb", None)
-        path = f"/data/x.duckdb{opened}{limits}"
-        assert anfra_limits.split(path) == ("/data/x.duckdb", "a-run")
-        written = anfra_limits.options("next", path)
-        assert written == anfra_limits.OPENED + limits.replace("a-run", "next")
+    assert anfra_limits.split(f"/data/x.duckdb{opened}") == ("/data/x.duckdb", None)
+    path = f"/data/x.duckdb{opened}{limits}"
+    assert anfra_limits.split(path) == ("/data/x.duckdb", "a-run")
+    written = anfra_limits.options("next", path)
+    assert written == anfra_limits.OPENED + limits.replace("a-run", "next")
 
 
 TABLES = """
@@ -170,5 +218,5 @@ def test_the_options_give_the_right_answer_and_are_still_needed(
         bare = connection.execute(ASKED).fetchall()
     assert bare == [], (
         "This DuckDB answers right without the options (duckdb/duckdb#29456 is "
-        "fixed): take disabled_optimizers out of metrics_book.duckdb_open."
+        "fixed): empty RIGHT_ANSWERS in metrics_book.duckdb_open."
     )

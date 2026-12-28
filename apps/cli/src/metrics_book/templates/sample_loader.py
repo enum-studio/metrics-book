@@ -49,6 +49,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     credentials = DuckDbCredentials(str(arguments.duckdb_path))
     credentials.global_config = dict(duckdb_open.OPTIONS)
+    # Resolved, so dlt fills nothing in from the environment.
+    credentials.resolve()
     destination = dlt.destinations.duckdb(credentials)
     pipeline = dlt.pipeline(
         pipeline_name=SOURCE,

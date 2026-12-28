@@ -8210,7 +8210,7 @@ guard in Phase 7.
     misparses, for the writer and the lister alike. A step already had anfra's
     DuckDB parse its Parquet, in the same read-only container; the native file
     reader is other code in the same library. The worker's checks run on the
-    pinned DuckDB 1.5.6, the version anfra 0.30.0 runs too. The file is in
+    pinned DuckDB 2.0.1, while anfra 0.30.0 runs 1.5.6. Both serving files are in
     DuckDB's 1.5 format, and a test refuses a format newer than the version
     anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the
@@ -8505,7 +8505,12 @@ and metadata a step already controls. Catalog SQL and selected serving paths
 remain authored by the worker.`refuse_unsafe_build_file`still rejects links and FIFOs at the build file,`.wal`, `.wal.checkpoint`, `.wal.recovery`and the`.tmp`tree. Load, dbt build and dbt docs
 children have no operation deadline, so these checks prevent a planted FIFO
 from holding the build lock through the next step. A swap after a check can
-still deny service. The worker kills step descendants between operations;
+still deny service. DuckDB 2 keeps triggers in the file, and dbt's locked connection may
+make one. In a load it would run beside the pipeline's credentials, without that
+lock. So the same check has a native child drop every trigger first, and a prune
+does so before it writes. A trigger whose name is not a plain identifier refuses the
+step. Lake tables cannot hold one, and the served file is refused if it does.
+The worker kills step descendants between operations;
 an old worker that lost its database locks remains a race limit.
 The`.tmp`walk runs only before an unbounded step launch. Native routes do
 not walk it in the worker. Spill stays enabled because dlt 1.31.0 sorts schema
@@ -9459,7 +9464,9 @@ The DuckLake extension is the one DuckDB extension in the jobs image. It is
 pinned by version and SHA-256 in `stack/runner/ducklake_extension.json`, fetched
 at image build and copied into a root-owned, mode 0444 folder. Autoload and
 autoinstall are off and community extensions are not allowed, in the dbt profile,
-the lake steps and the parser. The lake steps lock the configuration once the
+the load, the lake steps and the parser. DuckDB 2 can also trust other extension
+repositories by host; every connection here forbids them and reads no secret from the
+home folder (`metrics_book/duckdb_open.py`). The lake steps lock the configuration once the
 extension is loaded and the lake attached. Every dbt connection, the runner's and
 the dev one, opens locked (`metrics_book.dbt_profile`), so reviewed project SQL
 cannot move the extension folder or turn a loader on. The lock leaves two names

@@ -40,7 +40,18 @@ SCRATCH = "/tmp/anfra_scratch"
 READ_ONLY = "?access_mode=read_only"
 # How anfra opens every run's file: read-only, with this project's options.
 OPENED = READ_ONLY + "".join(
-    f"&{name}={value}" for name, value in duckdb_open.OPTIONS.items()
+    f"&{name}={value}" for name, value in duckdb_open.RIGHT_ANSWERS.items()
+)
+# Every opening a core has written into a manifest, longest first. An upgraded or
+# running stack still has the last one, so a form stays here when OPENED changes.
+OPENINGS = sorted(
+    {
+        OPENED,
+        READ_ONLY,
+        f"{READ_ONLY}&disabled_optimizers=statistics_propagation",
+    },
+    key=len,
+    reverse=True,
 )
 # After a run's id in its views' scratch folder. anfra can have a run's views and
 # its tables open at once, and DuckDB names spill files alike in every database of
@@ -114,9 +125,11 @@ def sized(memory: str) -> tuple[int, int]:
 
 
 def after_opening(options: str) -> str:
-    """What follows the opening options. A manifest a core before 0.9 wrote is
-    read-only without the others, until the next serve_init or publish."""
-    return options.removeprefix(OPENED if options.startswith(OPENED) else READ_ONLY)
+    """What follows the opening, in any of the forms a core has written."""
+    for opening in OPENINGS:
+        if options.startswith(opening):
+            return options.removeprefix(opening)
+    raise ValueError("not opened read-only")
 
 
 def split(path: str) -> tuple[str, str | None]:
@@ -124,8 +137,6 @@ def split(path: str) -> tuple[str, str | None]:
     limits. Raises ValueError when anything else follows the file."""
     file, mark, rest = path.partition("?")
     limits = after_opening(mark + rest)
-    if not (mark + rest).startswith(READ_ONLY):
-        raise ValueError("not opened read-only")
     if not limits:
         return file, None
     if (match := LIMITS.fullmatch(limits)) is None:

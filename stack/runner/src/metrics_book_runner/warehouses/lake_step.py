@@ -48,7 +48,11 @@ import duckdb
 # keeps the constants equal to that text.
 # How every connection opens (metrics_book/duckdb_open.py, OPTIONS; this file
 # imports nothing of the project, and a test holds the two equal).
-OPTIONS = {"disabled_optimizers": "statistics_propagation"}
+OPTIONS: dict[str, str | bool] = {
+    "disabled_optimizers": "statistics_propagation",
+    "allow_extension_repositories": "forbidden",
+    "allow_persistent_secrets": False,
+}
 ALIAS = "lake"
 SCHEMA = "marts"
 CATALOG = "lake.ducklake"

@@ -43,6 +43,8 @@ def test_a_duckdb_profile_attaches_the_lake_beside_the_build_file(
             "extension_directory": os.environ["MB_DUCKDB_EXTENSION_DIR"],
             "memory_limit": "1536MiB",
             "disabled_optimizers": "statistics_propagation",
+            "allow_extension_repositories": "forbidden",
+            "allow_persistent_secrets": False,
             "lock_configuration": True,
             "allowed_configs": ["enable_profiling", "profiling_output"],
         },
