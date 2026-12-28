@@ -216,8 +216,9 @@ export function openBridge({
       if (open?.port !== port) return;
       // A page somebody leaves before it has loaded has no load event, so the
       // next one is another page's. That page's hello or its load closes the
-      // port, not this: an app whose server draws its pages would blink.
-      if (record(data) && data.event === "leaving") greeted = false;
+      // port, not this: an app whose server draws its pages would blink. Said
+      // again it counts as a call, so a loop of it ends like any other.
+      if (greeted && record(data) && data.event === "leaving") greeted = false;
       else void answer(port, stop.signal, data);
     };
     // A page that says hello after its load looks, at the next load, like the

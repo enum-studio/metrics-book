@@ -312,6 +312,18 @@ it("refuses a flood of calls, a new hello does not start it over, and a flood th
   expect(second.heard.map(({ id }) => id)).not.toContain("after");
 });
 
+it("stops listening to a page that only ever says that it leaves", async () => {
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  const { frame, port, onClose } = start();
+  say(frame);
+  const app = talk(port(0));
+  for (let at = 0; at < 1400; at += 1) app.ask({ event: "leaving" });
+  await vi.waitFor(() => {
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  expect(app.heard).toEqual([]);
+});
+
 it("opens a handful of ports for a flood of hellos", () => {
   vi.spyOn(performance, "now").mockReturnValue(0);
   const { frame } = start();

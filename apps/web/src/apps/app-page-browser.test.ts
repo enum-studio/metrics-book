@@ -115,7 +115,10 @@ async function open(
   const page = await by.newPage({ viewport: { width, height } });
   await before(page);
   const asked = new URLSearchParams({ origin, at, inset });
-  await page.goto(`${vite.origin}${path}?${asked.toString()}`);
+  // /slow and /unsaid never finish loading, and the page around them may not.
+  await page.goto(`${vite.origin}${path}?${asked.toString()}`, {
+    waitUntil: "domcontentloaded",
+  });
   return page;
 }
 const heading = (page: Page) => page.locator("#main h1").textContent();
@@ -169,7 +172,8 @@ it("takes the title from a page that somebody leaves before it has loaded", asyn
 }, 60_000);
 
 // The known limit, not a wish: a page without the package that is left early and
-// does not say so looks from outside like one that has just loaded.
+// does not say so looks from outside like one that has just loaded. Once
+// Chromium reports a closed port without a flag, the limit and this test go.
 it("keeps the title of a page that is left before it has loaded and does not say so, until the load after", async () => {
   framed = () => `'self' ${origin}`;
   const page = await open("/unsaid");
