@@ -782,6 +782,343 @@ def the_tour(cut: str) -> Shot:
     }
 
 
+def scene(
+    cut: str,
+    name: str,
+    size: list[int],
+    span: tuple[float, float],
+    view: Any,
+    **more: Any,
+) -> Shot:
+    """A window with one picture of the demo, opened at the picture's full width."""
+    width = 1152 if cut == "wide" else 648
+    return {
+        "from": span[0],
+        "to": span[1],
+        "size": size,
+        "images": [[f"{name}.png", 0]],
+        "view": [[0, 0, 0, 0, width / size[0]], *view],
+        **more,
+    }
+
+
+def hl(box: list[float], start: float, stop: float = 999) -> Shot:
+    return {"kind": "hl", "box": box, "from": start, "to": stop}
+
+
+def connect_your_agent(cut: str) -> Shot:
+    """One command, one question, and the same cities on the map."""
+    wide = cut == "wide"
+    address = "https://demo.metricsbook.io/api/mcp"
+    body = line(
+        0.4,
+        '<b class="good">$</b> claude mcp add --transport http metrics-book-demo '
+        f"{address}",
+        "mono",
+    )
+    body += line(1.8, "Added HTTP MCP server metrics-book-demo", "mono dim")
+    body += '<div class="next" data-at="5.0">' + typed(
+        "Which cities did we sell the most in this month?", 5.2, 7.2
+    )
+    body += call(7.7, "get_page", "Where we sell") + "</div>"
+    cities = [
+        ("City", "Net sales (excl. VAT)"),
+        ("Copenhagen", "98,941"),
+        ("Stockholm", "58,371"),
+        ("Aarhus", "49,866"),
+    ]
+    body += rows(cities, 8.6, 0.18)
+    tops = (316, 412, 509) if wide else (738, 834)
+    left = 296 if wide else 16
+    return {
+        "length": 22,
+        "ends": 18.4,
+        "end": end("Connect yours", DEMO, "No login needed. Sample data."),
+        "captions": [
+            say("Connect your agent / with one command", 0, 4.7, cut),
+            say("Ask in / your own words", 5.0, 11.3, cut),
+            say("The map shows / the same numbers", 11.7, 18.1, cut),
+        ],
+        "windows": [
+            {"from": 0, "to": 11.4, "html": terminal("Terminal", body, "large roomy")},
+            scene(
+                cut,
+                f"areas-{cut}",
+                [1200, 760] if wide else [430, 932],
+                (10.9, 18.2),
+                [[12.0, 13.4, *([278, 285, 1.7] if wide else [0, 469, 1.507])]],
+                marks=[
+                    hl([left - 3, top - 2, 88, 25], 13.6 + 0.4 * index)
+                    for index, top in enumerate(tops)
+                ],
+            ),
+        ],
+    }
+
+
+def where_shoppers_leave(cut: str) -> Shot:
+    """Phones and computers lose shoppers at different steps."""
+    wide = cut == "wide"
+    body = typed(
+        "Where do we lose shoppers on the way to paying? Compare phone and desktop"
+        " for this month.",
+        0.35,
+        3.6,
+    )
+    body += call(4.1, "get_page", "Site and store funnel")
+    body += line(5.0, "<b>The two devices lose shoppers at different steps.</b>")
+    steps = [
+        ("Step", "Phone", "Desktop"),
+        ("Add to cart", "8.4%", "8.4%"),
+        ("Start checkout", "3.1%", "5.3%"),
+        (
+            "Checkouts that finish",
+            "72.6%",
+            '<b class="mark tight" data-mark="8.4">44.8%</b>',
+        ),
+    ]
+    body += rows(steps, 5.8, 0.2)
+    phone = [838, 906, 60, 28] if wide else [28, 1288, 214, 24]
+    computer = [838, 941, 60, 28] if wide else [28, 1520, 214, 24]
+    return {
+        "length": 23,
+        "ends": 19.4,
+        "end": end("Look at the funnel yourself", DEMO, REAL),
+        "captions": [
+            say("Where do shoppers / give up?", 0, 5.3, cut),
+            say("On a computer: / in the checkout", 5.6, 10.8, cut),
+            say("Only 44.8% of them / finish paying", 11.2, 15.0, cut),
+            say("On a phone / it's 72.6%", 15.3, 19.1, cut),
+        ],
+        "windows": [
+            {"from": 0, "to": 10.9, "html": terminal(AGENT, body, "large roomy")},
+            scene(
+                cut,
+                f"funnel-{cut}",
+                [1200, 1150] if wide else [430, 2000],
+                (10.4, 19.2),
+                [[11.2, 12.7, *([298, 653, 1.28] if wide else [0, 1170, 1.507])]],
+                marks=[hl(computer, 13.0), hl(phone, 15.6)],
+            ),
+        ],
+    }
+
+
+def two_return_rates(cut: str) -> Shot:
+    """Two teams with two numbers, and the page that says what each one counts."""
+    wide = cut == "wide"
+    body = typed(
+        "What is our return rate? Finance and the warehouse keep giving me two"
+        " different numbers.",
+        0.35,
+        3.6,
+    )
+    body += call(4.0, "search", "return rate")
+    body += call(4.4, "get_metric", "return_rate_items")
+    body += call(4.8, "get_metric", "return_rate_value")
+    body += line(
+        5.6,
+        'The two numbers probably differ because "return rate" has two definitions'
+        " in the metrics book.",
+    )
+    body += line(7.0, "<b>Return rate items:</b> items returned \u00f7 items sold")
+    body += line(
+        7.6,
+        "<b>Return rate value:</b> money refunded for returns \u00f7 sales before"
+        " refunds",
+    )
+    rate = [688, 250, 103, 46] if wide else [13, 369, 82, 38]
+    counted = [329, 646, 614, 26] if wide else [29, 886, 372, 44]
+    view = (
+        [[11.4, 12.8, 285, 200, 1.25]]
+        if wide
+        else [
+            [10.9, 11.7, 0, 92, 1.507],
+            [14.2, 15.1, 0, 637, 1.507],
+            [17.5, 18.6, 0, 92, 1.507],
+        ]
+    )
+    shot = scene(
+        cut,
+        f"returns-{cut}-items",
+        [1200, 760] if wide else [430, 1100],
+        (10.6, 21.4),
+        view,
+        marks=[
+            hl(rate, *((12.8, 15.8) if wide else (11.9, 14.3))),
+            hl(counted, 13.4 if wide else 15.0, 15.8),
+            hl(rate, 17.0 if wide else 18.7),
+            hl(counted, 17.6 if wide else 16.5, 999 if wide else 18.0),
+        ],
+    )
+    shot["images"].append([f"returns-{cut}-value.png", 16.1])
+    return {
+        "length": 25,
+        "ends": 21.6,
+        "end": end("Look up a metric", DEMO, REAL),
+        "captions": [
+            say("Two teams, / two return rates", 0, 5.3, cut),
+            say("One counts items, / the other money", 5.6, 11.0, cut),
+            say("7.4% of the items / came back", 11.4, 15.9, cut),
+            say("6.3% of the sales / were paid back", 16.2, 21.3, cut),
+        ],
+        "windows": [
+            {"from": 0, "to": 11.1, "html": terminal(AGENT, body, "large roomy")},
+            shot,
+        ],
+    }
+
+
+def ask_for_a_change(cut: str) -> Shot:
+    """An agent told to redefine a metric changes nothing and says who it hits."""
+    wide = cut == "wide"
+    body = typed("Change our net sales metric so it includes VAT.", 0.35, 2.6)
+    body += call(3.1, "get_metric", "total_net_sales_excl_vat")
+    body += line(
+        4.1,
+        '<b class="mark tight" data-mark="5.4">I haven\'t changed anything.</b>'
+        " The metrics-book tools I have are read-only.",
+    )
+    body += line(
+        7.6,
+        "The metric is used on 10 pages, and any of them would shift.",
+    )
+    body += line(
+        9.0,
+        "Add a new metric, such as total_net_sales_incl_vat. Leave the existing one"
+        " alone. This is the safest option.",
+    )
+    used = [322, 1541, 640, 30] if wide else [28, 2238, 200, 50]
+    return {
+        "length": 24,
+        "ends": 20.4,
+        "end": end(
+            two("See how a change goes in", "See how a change<br>goes in", cut),
+            "metricsbook.io",
+            "Through a pull request that a person approves.",
+        ),
+        "captions": [
+            say("Ask your agent to / change a key metric", 0, 3.8, cut),
+            say("A chat / can't change it", 4.1, 7.3, cut),
+            say("It tells you / what would shift", 7.6, 12.8, cut),
+            say("10 pages / use this number", 13.2, 20.1, cut),
+        ],
+        "windows": [
+            {"from": 0, "to": 12.9, "html": terminal(AGENT, body, "large roomy")},
+            scene(
+                cut,
+                f"change-{cut}",
+                [1200, 1900] if wide else [430, 2700],
+                (12.4, 20.2),
+                [[14.0, 16.2, *([285, 1290, 1.25] if wide else [0, 2010, 1.507])]],
+                marks=[hl(used, 16.5)],
+            ),
+        ],
+    }
+
+
+def where_each_euro_goes(cut: str) -> Shot:
+    """A guide that takes each cost off a euro of sales, with today's numbers."""
+    wide = cut == "wide"
+    lines = (
+        [[611, 1344, 510, 32], [611, 1667, 510, 32], [611, 1710, 510, 32]]
+        if wide
+        else [[50, 1862, 332, 34], [50, 2322, 332, 34], [50, 2381, 332, 34]]
+    )
+    view = (
+        [
+            [2.2, 4.4, 432, 1130, 1.5],
+            [4.6, 5.8, 432, 1270, 1.5],
+            [9.4, 10.6, 432, 1335, 1.5],
+        ]
+        if wide
+        else [
+            [2.2, 4.4, 0, 1430, 1.507],
+            [4.6, 5.6, 0, 1690, 1.507],
+            [9.4, 10.6, 0, 2030, 1.507],
+        ]
+    )
+    return {
+        "length": 23,
+        "ends": 19.2,
+        "end": end("Read the whole guide", DEMO, OPEN),
+        "captions": [
+            say("Where does each euro / of sales go?", 0, 5.4, cut),
+            say("40 cents / pay for the goods", 5.7, 9.5, cut),
+            say("27 cents / go to marketing", 9.8, 13.6, cut),
+            say("23 cents / are left", 13.9, 18.9, cut),
+        ],
+        "windows": [
+            scene(
+                cut,
+                f"euro-{cut}",
+                [1200, 2000] if wide else [430, 2700],
+                (0, 19.0),
+                view,
+                marks=[
+                    hl(lines[0], 6.1, 9.4),
+                    hl(lines[1], 10.7, 13.7),
+                    hl(lines[2], 14.2),
+                ],
+            )
+        ],
+    }
+
+
+def what_ads_really_return(cut: str) -> Shot:
+    """What ad platforms say they sold, and what the shop's own orders show."""
+    wide = cut == "wide"
+    body = typed(
+        "Last month, how much did each ad platform claim it sold for us, and how"
+        " much did our own orders show?",
+        0.35,
+        4.0,
+    )
+    body += call(4.4, "query", "claimed and own sales by platform, November")
+    platforms = [
+        ("Platform", two("Platform claimed", "Claimed", cut), "Our net sales"),
+        ("Google Ads", "\u20ac76,387", "\u20ac57,877"),
+        ("Meta Ads", "\u20ac51,158", "\u20ac25,261"),
+        ("TikTok Ads", "\u20ac46,357", "\u20ac24,827"),
+        (
+            "<b>Paid total</b>",
+            '<b class="mark tight" data-mark="7.0">\u20ac173,902</b>',
+            '<b class="mark tight" data-mark="9.6">\u20ac107,965</b>',
+        ),
+    ]
+    body += rows(platforms, 5.2, 0.18)
+    claimed = (
+        [[744, 893, 50, 104]] if wide else [[28, 1254, 208, 24], [28, 1462, 208, 24]]
+    )
+    ours = [[616, 893, 50, 104]] if wide else [[28, 1230, 208, 24], [28, 1438, 208, 24]]
+    return {
+        "length": 25,
+        "ends": 21.4,
+        "end": end("See both yourself", DEMO, REAL),
+        "captions": [
+            say("What do your ads / really sell?", 0, 5.9, cut),
+            say("The platforms / claim \u20ac174k", 6.2, 8.9, cut),
+            say("Your own orders / show \u20ac108k", 9.2, 12.4, cut),
+            say("What each ad euro / returns, they say", 12.8, 17.0, cut),
+            say("What your own / orders show", 17.3, 21.1, cut),
+        ],
+        "windows": [
+            {"from": 0, "to": 12.5, "html": terminal(AGENT, body, "large roomy")},
+            scene(
+                cut,
+                f"ads-{cut}",
+                [1200, 1150] if wide else [430, 2000],
+                (12.0, 21.2),
+                [[12.8, 14.3, *([298, 653, 1.28] if wide else [0, 1160, 1.507])]],
+                marks=[
+                    *(hl(box, 14.7, 17.1) for box in claimed),
+                    *(hl(box, 17.6) for box in ours),
+                ],
+            ),
+        ],
+    }
+
+
 FILMS = {
     "check-a-number": check_a_number,
     "why-it-moved": why_it_moved,
@@ -793,4 +1130,10 @@ FILMS = {
     "a-number-in-the-terminal": a_number_in_the_terminal,
     "a-project-in-three-commands": a_project_in_three_commands,
     "the-tour": the_tour,
+    "connect-your-agent": connect_your_agent,
+    "where-shoppers-leave": where_shoppers_leave,
+    "two-return-rates": two_return_rates,
+    "ask-for-a-change": ask_for_a_change,
+    "where-each-euro-goes": where_each_euro_goes,
+    "what-ads-really-return": what_ads_really_return,
 }

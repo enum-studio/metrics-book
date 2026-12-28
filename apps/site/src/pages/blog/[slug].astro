@@ -9,6 +9,7 @@ import SourceFold from "../../components/SourceFold.astro";
 import KeepReading from "../../components/article/KeepReading.astro";
 import Table from "../../components/article/Table.astro";
 import WarehouseBill from "../../components/article/WarehouseBill.astro";
+import FilmPlayer from "../../components/product/FilmPlayer.astro";
 import { dayText, isoDay, jsonLd } from "../../lib/articles";
 import { LINKS } from "../../links";
 import "../../styles/article.css";
@@ -70,7 +71,7 @@ const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.si
         </ul>
       </nav>
       <div class="prose">
-        <Content components={{ table: Table, Sources: SourceFold, WarehouseBill }} />
+        <Content components={{ table: Table, Sources: SourceFold, Film: FilmPlayer, WarehouseBill }} />
       </div>
     </div>
   </article>
