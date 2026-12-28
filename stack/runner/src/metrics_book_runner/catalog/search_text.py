@@ -1,13 +1,15 @@
 """Words for search, with the first marts and at most three source roots."""
 
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from metrics_book.project.labels import TEXT_MAX, Label
-from metrics_book.semantic_rules.links import METRIC_LINK
+from metrics_book.semantic_rules.links import BRACKET_LINK, METRIC_LINK
+from metrics_book.semantic_rules.rules import metric_link_spelling
 from metrics_book.text import cut
 from metrics_book_runner.catalog.graph import Graph, Node
 
+HIDDEN = "another metric"
 # The characters of a summary the api shows in a list.
 SUMMARY_LIMIT = 240
 # The UTF-8 bytes of a node's search text, and of its description in it.
@@ -46,6 +48,27 @@ def label_text(node: Node, declared: Mapping[str, Label]) -> str | None:
     )
 
 
+def without_links(
+    text: str, labels: Mapping[str, str], addresses: Collection[str]
+) -> str:
+    """A text as words. A link shows its words, and a `[[key]]` the metric's name, only
+    for a metric in addresses and labels: search is not read again for each reader,
+    so a link to any other metric gives neither its words nor its address. A text
+    that spells an address another way gives nothing, since no rule says which of
+    its words name the metric."""
+    if metric_link_spelling(text):
+        return HIDDEN
+    text = METRIC_LINK.sub(
+        lambda link: (
+            link["words"]
+            if f"{link['dataset']}.{link['metric']}" in addresses
+            else HIDDEN
+        ),
+        text,
+    )
+    return BRACKET_LINK.sub(lambda link: labels.get(link[1], HIDDEN), text)
+
+
 def search_text(
     graph: Graph,
     node: Node,
@@ -62,27 +85,27 @@ def search_text(
         for linked in [graph.nodes[id]]
         if linked.dataset == node.dataset
     }
+    # The dataset in an address is the template's own name for it, so what follows
+    # `metric:` in the id is read, and not the node's dataset.
+    addresses = {
+        id.rsplit("metric:", 1)[-1]
+        for id in graph.mentions.get(node.id, ())
+        if graph.nodes[id].dataset == node.dataset
+    }
     # The api gives a dimension one dataset declares by its summary alone, so a
     # search finds it by nothing more (isOneDatasetsDimension in the api).
     short = (
         node.kind == "dimension" and node.attrs.get("defined_in_dataset") is not False
     )
     if text := str(node.attrs.get("summary") or "") if short else node.description:
-        shown = METRIC_LINK.sub(
-            lambda match: labels.get(match[1], "another metric"), text
-        )
+        shown = without_links(text, labels, addresses)
         lines.append(
             shown[:SUMMARY_LIMIT]
             if short
             else cut(shown, SEARCH_DESCRIPTION_BYTES, in_bytes=True)
         )
     alias_text = ", ".join(str(a) for a in aliases) if isinstance(aliases, list) else ""
-    lines.append(
-        "Aliases: "
-        + METRIC_LINK.sub(
-            lambda match: labels.get(match[1], "another metric"), alias_text or "none"
-        )
-    )
+    lines.append("Aliases: " + without_links(alias_text or "none", labels, addresses))
     upstream = parents if parents is not None else lineage_parents(graph)
     queue = deque(upstream.get(node.id, ()))
     seen = {node.id}

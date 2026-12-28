@@ -58,7 +58,7 @@ def test_example_has_every_metric_and_dataset() -> None:
     assert metric.attrs["aql"]
     assert "definition" not in metric.attrs
     assert metric.attrs["question"]
-    assert "[[" in metric.attrs["use_instead"]
+    assert "](/catalog/metrics/" in str(metric.attrs["use_instead"])
     assert not any(
         n.kind == "dimension" and n.name.startswith("total_")
         for n in graph.nodes.values()
@@ -269,7 +269,10 @@ def test_metric_description_and_aql_have_separate_catalog_fields(
     definition = "Net sales after refunds."
     question = "How much did we sell?"
     formula = "Sum sold item amounts less refunds. VAT excluded."
-    instead = "- [[total_gross_sales_excl_vat]]: sales with refunds left in"
+    instead = (
+        "- [gross sales](/catalog/metrics/sales/total_gross_sales_excl_vat): "
+        "sales with refunds left in"
+    )
     (folder / "sales.dataset.aml").write_text(f"""Dataset sales {{
       metric total_gross_sales_excl_vat {{ definition: @aql sum(2) ;; }}
       metric total_net_sales_excl_vat {{
@@ -413,30 +416,42 @@ def test_all_model_dimensions_get_membership_without_metric_references(
                 )
 
 
-def test_metric_links_build_edges_and_embed_labels(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("link", "shown"),
+    [
+        ("[purchases](/catalog/metrics/sales/orders)", "purchases"),
+        # A build made before project format 7 still holds this one.
+        ("[[orders]]", "Orders"),
+    ],
+)
+def test_metric_links_build_edges_and_embed_words(
+    tmp_path: Path, link: str, shown: str
+) -> None:
     folder = tmp_path / "semantic"
     folder.mkdir()
-    (folder / "sales.dataset.aml").write_text("""Dataset sales {
+    (folder / "sales.dataset.aml").write_text(
+        """Dataset sales {
       metric orders { label: 'Orders' definition: @aql 1 ;; }
       metric average { label: 'Average'
         description: '''
           **Definition:** A mean.
           **Question:** How big?
-          **Formula:** [[orders]] divided by two.
+          **Formula:** LINK divided by two.
           **Use instead:**
-          - [[orders]]: how many
+          - LINK: how many
         '''
         definition: @aql orders / 2 ;;
       }
-    }""")
+    }""".replace("LINK", link)
+    )
     graph = read_semantic(tmp_path)
     node = graph.nodes["metric:sales.average"]
     assert node.attrs["question"] == "How big?"
-    assert node.attrs["use_instead"] == "- [[orders]]: how many"
+    assert node.attrs["use_instead"] == f"- {link}: how many"
     assert Edge(node.id, "metric:sales.orders", "column", "built_from") in graph.edges
     assert Edge(node.id, "metric:sales.orders", "column", "mentions") in graph.edges
     text = search_text(graph, node)
-    assert "Orders: how many" in text and "[[orders]]" not in text
+    assert f"{shown}: how many" in text and link not in text
 
 
 def test_documentation_links_do_not_propagate_datasets() -> None:
