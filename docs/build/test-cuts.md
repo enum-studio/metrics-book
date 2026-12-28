@@ -1,5 +1,20 @@
 # Test cuts
 
+## Stored previews are drawn only where a test reads them (29 December 2026)
+
+A publish draws every page once per role and theme, and the chain waits for it. Nine
+end-to-end groups drew them for no test. They now set `reports: previews: false`, as a
+project may (`without_previews` in `stack/e2e/e2e_selection.py`). No test is removed.
+
+| Group | No longer measured | Still measured |
+|---|---|---|
+| `main_semantic` and its oracle groups, `main_conventions`, `anfra_upgrade`, `anfra_upgrade_grouped` | That the main copy's 16 report previews pass on their stacks too | The same copy's previews in `main`: `template_previews_security_test.py`, `preview_store_security_test.py` |
+| `format_upgrade` | That an upgraded format 3 project draws its pages | The upgraded files are byte for byte the shipped example but for this setting, and `scale_1` draws that example's pages (`volume_previews_security_test.py`) |
+| `reverse_etl_legacy` | That a project without syncs draws previews | `main` and `scale_1`, which declare none |
+| `reverse_etl_sync` | That previews pass beside deliveries that do not crash | `reverse_etl_replay`: the crash proof reads the previews of its publish and holds the renderer |
+
+`test_only_groups_that_read_previews_draw_them` names the groups that draw them.
+
 ## The `postgres` warehouse and serving from a cloud warehouse (23 December 2026)
 
 Both are deleted ([D10 and D15](../specs/2026-12-23-build-in-cloud-serve-duckdb.md)).

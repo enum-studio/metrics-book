@@ -36,6 +36,7 @@ from e2e_selection import (
     CASE_GROUPS,
     MAIN_GROUPS,
     OPERATIONS_GROUPS,
+    SCALE_1_MODULES,
     case_groups,
     chain_scale,
     split_case_group,
@@ -1936,10 +1937,7 @@ GROUPS = {
         previews=False,
     ),
     "scale_1": Group(
-        (
-            "test_dbt_memory_bound",
-            "volume_previews_security_test",
-        ),
+        SCALE_1_MODULES,
         "volume_previews_security_test",
         with_monitoring=True,
     ),
