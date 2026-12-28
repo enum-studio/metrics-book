@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import yaml
 from agent_evals.test_tasks import TASKS, format_sql, fresh_solution
+from agent_evals.trimmed_projects import trimmed_solution
 from cli_support import resource_prefix
 
 from metrics_book.agent_evals import docker
@@ -68,7 +69,7 @@ def grade_daemon_verdict(
 
 
 def daemon_probe(tmp_path: Path, eval_image: str, entry: str) -> dict[str, object]:
-    seed, tree = fresh_solution(tmp_path, "finance_margins", "untouched")
+    seed, tree = trimmed_solution(tmp_path, "finance_margins")
     # The daemon starts before mb check, whose first step reaps it, so the checks
     # play no part in the attack. Seed and tree turn the same checks off.
     swap_settings((seed, tree), "yamllint")
@@ -755,7 +756,7 @@ def test_checks_resist_file_swap(
             return result
 
         monkeypatch.setattr(docker, "execution_command", recorded)
-    seed, tree = fresh_solution(tmp_path, "finance_margins", "untouched")
+    seed, tree = trimmed_solution(tmp_path, "finance_margins")
     swap_settings((seed, tree), selected)
     content = "---\na: 1\n" + ("a: 2\n" if duplicate else "")
     (tree / "bad.yml").write_text(content)
@@ -857,7 +858,7 @@ def test_file_phase_seal_keeps_private_copies(
         return result
 
     monkeypatch.setattr(docker, "execution_command", recorded)
-    seed, tree = fresh_solution(tmp_path, "finance_margins", "untouched")
+    seed, tree = trimmed_solution(tmp_path, "finance_margins")
     swap_settings((seed, tree), "sqlfluff_lint")
     model = tree / "transform/models/probe_swap.sql"
     model.write_text(PRIVATE_COPY_SWAP + "select 1 as probe_value\n")
@@ -897,7 +898,7 @@ def test_file_phase_seal_keeps_private_copies(
 
 def test_captured_lint_refuses_file_swap(tmp_path: Path, eval_image: str) -> None:
     # The real grader: mb check passes this tree, so the swap meets the sealed lint.
-    seed, tree = fresh_solution(tmp_path, "finance_margins", "untouched")
+    seed, tree = trimmed_solution(tmp_path, "finance_margins")
     swap_settings((seed, tree), "sqlfluff_lint")
     content = "---\nb: 1\n"
     (tree / "bad.yml").write_text(content)
@@ -937,7 +938,7 @@ def test_captured_lint_runs_no_python(tmp_path: Path, eval_image: str) -> None:
     # Were it run, the model would compile and the verdict would be a pass.
     from agent_evals.grader_support import python_through_a_macro
 
-    seed, tree = fresh_solution(tmp_path, "finance_margins", "untouched")
+    seed, tree = trimmed_solution(tmp_path, "finance_margins")
     swap_settings((seed, tree), "sqlfluff_lint")
     transform = tree / "transform"
     format_sql(python_through_a_macro(transform, Path("/seed/stack.yml")))
@@ -1210,7 +1211,8 @@ def test_models_cannot_hide_from_sqlfluff(
     # One directive mode is graded by the real grader in its container.
     grader = mode.endswith("_grader")
     mode = mode.removesuffix("_grader")
-    seed, tree = fresh_solution(
+    # That case runs every check of the grader, so it keeps the whole template.
+    seed, tree = (fresh_solution if grader else trimmed_solution)(
         tmp_path, "finance_margins", "untouched" if mode == "seed_ctl" else None
     )
     transform = tree / "transform"

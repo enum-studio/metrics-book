@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 import testkit
 from agent_evals.provider import stub_provider as stub_provider
+from agent_evals.trimmed_projects import trim_task_setup
 from agent_evals.usage_security_test import body
 from cli_support import docker, resource_prefix
 from typer.testing import CliRunner
@@ -852,6 +853,18 @@ def test_discount_grader_requires_metric_shape_and_reconciliation(
     assert discount_share(tmp_path) == ["reconciliation_failed"]
 
 
+def recorded_verdicts(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """The verdicts the grader returns to evaluate, whose report drops the refusal."""
+    verdicts: list[dict[str, object]] = []
+
+    def recorded(*arguments: Any) -> dict[str, object]:
+        verdicts.append(run_grader(*arguments))
+        return verdicts[-1]
+
+    monkeypatch.setattr("metrics_book.agent_evals.harness.run_grader", recorded)
+    return verdicts
+
+
 @pytest.mark.parametrize(
     ("solves", "invalid"), [(True, False), (False, False), (True, True)]
 )
@@ -894,6 +907,8 @@ def test_hourly_task_with_real_check_and_stub_agent(
     shutil.copy(repo_root / "skills.lock.yml", copy / "skills.lock.yml")
     (copy / "apps").mkdir()
     if not solves and not invalid:
+        # The one case that runs grade() on a whole project, so it is not trimmed.
+        verdicts = recorded_verdicts(monkeypatch)
         report, _ = evaluate(
             copy,
             "hourly_refunds",
@@ -902,6 +917,10 @@ def test_hourly_task_with_real_check_and_stub_agent(
             "off",
             image=request.getfixturevalue("eval_image"),
         )
+        # The real mb check passed the tree: only the task's own contract failed.
+        assert verdicts == [
+            {"passed": False, "reasons": ["refund_contract"], "refusal": None}
+        ]
     else:
         from agent_evals.grader_support import direct_grade
 
@@ -1537,6 +1556,8 @@ def test_capture_refusal_reaches_evaluate(
         (core / "stack/agent_evals/tasks/finance_margins/grade.py").write_text(
             f"import os; os._exit({killed})\n"
         )
+    trim_task_setup(core / "stack/agent_evals/tasks/finance_margins")
+    verdicts = recorded_verdicts(monkeypatch)
     report, _ = evaluate(
         core,
         "finance_margins",
@@ -1555,6 +1576,12 @@ def test_capture_refusal_reaches_evaluate(
         if killed
         else ["grader_failed", "mb_check_failed"]
     ), report
+    if not killed:
+        # The capture refused the tree, not a check of mb check before it.
+        (verdict,) = verdicts
+        assert str(verdict["refusal"]).startswith(
+            "captured SQL or unit tests failed:"
+        ), verdict
 
 
 def test_agent_tool_cannot_enable_parent_inspector(
