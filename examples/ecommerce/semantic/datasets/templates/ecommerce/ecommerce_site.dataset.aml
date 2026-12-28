@@ -44,12 +44,12 @@ Dataset ecommerce_site {
       - A session is not a person. One visitor can make several.
       - Tracking changes move it. Traffic can shift with no real change in visits.
       **Use instead:**
-      - [[number_of_store_visits]]: people counted at store doors
-      - [[number_of_orders]]: orders from every sales channel
-      - [[conversion_rate]]: the share of visits that ended in a purchase
-      - [[average_net_sales_per_session_excl_vat]]: sales earned per visit
+      - [Store visits](/catalog/metrics/ecommerce_site/number_of_store_visits): people counted at store doors
+      - [Orders](/catalog/metrics/ecommerce_sales/number_of_orders): orders from every sales channel
+      - [Conversion rate](/catalog/metrics/ecommerce_site/conversion_rate): the share of visits that ended in a purchase
+      - [Sales per session](/catalog/metrics/ecommerce_site/average_net_sales_per_session_excl_vat): sales earned per visit
       **When it moves:** Check channel and device first.
-      - [[number_of_orders]]: either way, orders also come from stores and marketplaces
+      - [Orders](/catalog/metrics/ecommerce_sales/number_of_orders): either way, orders also come from stores and marketplaces
       **Short name:** Sessions
       **Also called:** sessions, visits, traffic
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
@@ -73,19 +73,19 @@ Dataset ecommerce_site {
     description: '''
       **Definition:** The share of web and app visits that ended in a purchase.
       **Question:** Are we turning visitors into buyers?
-      **Formula:** Sessions with a purchase divided by [[number_of_sessions]].
+      **Formula:** Sessions with a purchase divided by [Sessions](/catalog/metrics/ecommerce_site/number_of_sessions).
       - A session with several orders counts once.
       **Decision:** Commercial decides where in the shopping journey to look, by channel and device.
       **Left out:** store orders, marketplace orders
       **Watch out:**
       - It is not orders divided by visits. Orders also include stores and marketplaces, which have no session.
       **Use instead:**
-      - [[add_to_cart_rate]]: the share of visits with something put in the cart
-      - [[checkout_completion_rate]]: purchases against checkouts started
-      - [[store_conversion_rate]]: buying in stores
-      - [[number_of_orders]]: orders from every sales channel
+      - [Add to cart rate](/catalog/metrics/ecommerce_site/add_to_cart_rate): the share of visits with something put in the cart
+      - [Checkout completion rate](/catalog/metrics/ecommerce_site/checkout_completion_rate): purchases against checkouts started
+      - [Store conversion rate](/catalog/metrics/ecommerce_site/store_conversion_rate): buying in stores
+      - [Orders](/catalog/metrics/ecommerce_sales/number_of_orders): orders from every sales channel
       **When it moves:** Check the mix of channels and devices first, then the cart and checkout steps.
-      - [[average_net_sales_per_session_excl_vat]]: either way, more buyers can be offset by smaller orders
+      - [Sales per session](/catalog/metrics/ecommerce_site/average_net_sales_per_session_excl_vat): either way, more buyers can be offset by smaller orders
       **Also called:** CVR, session conversion rate, ecommerce conversion rate
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
@@ -108,16 +108,16 @@ Dataset ecommerce_site {
     description: '''
       **Definition:** The share of visits in which something went into the cart.
       **Question:** Do visitors find something they want?
-      **Formula:** Sessions with an add to cart divided by [[number_of_sessions]].
+      **Formula:** Sessions with an add to cart divided by [Sessions](/catalog/metrics/ecommerce_site/number_of_sessions).
       **Decision:** Commercial decides where to look into product browsing, by channel and device.
       **Watch out:**
       - It counts visits, not items. Several additions in one session count once, whatever their value.
       **Use instead:**
-      - [[reached_checkout_rate]]: the share of visits that started checkout
-      - [[conversion_rate]]: the share of visits that ended in a purchase
-      - [[cart_abandonment_rate]]: carts left without a purchase
+      - [Reached checkout rate](/catalog/metrics/ecommerce_site/reached_checkout_rate): the share of visits that started checkout
+      - [Conversion rate](/catalog/metrics/ecommerce_site/conversion_rate): the share of visits that ended in a purchase
+      - [Cart abandonment rate](/catalog/metrics/ecommerce_site/cart_abandonment_rate): carts left without a purchase
       **When it moves:** Check channel and device first.
-      - [[reached_checkout_rate]]: either way, carts can rise while fewer visits start checkout
+      - [Reached checkout rate](/catalog/metrics/ecommerce_site/reached_checkout_rate): either way, carts can rise while fewer visits start checkout
       **Also called:** ATC rate, cart rate
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
@@ -140,15 +140,15 @@ Dataset ecommerce_site {
     description: '''
       **Definition:** The share of visits that started checkout.
       **Question:** How many visitors get from browsing to paying?
-      **Formula:** Sessions with a started checkout divided by [[number_of_sessions]].
+      **Formula:** Sessions with a started checkout divided by [Sessions](/catalog/metrics/ecommerce_site/number_of_sessions).
       - Several starts in one session count once.
       **Decision:** Commercial decides where to look into the move from browsing to payment.
       **Watch out:**
       - It does not follow each cart. It compares totals of visits.
       **Use instead:**
-      - [[checkout_completion_rate]]: purchases against checkouts started
+      - [Checkout completion rate](/catalog/metrics/ecommerce_site/checkout_completion_rate): purchases against checkouts started
       **When it moves:** Check the cart rate for the same channel and device first.
-      - [[conversion_rate]]: either way, more checkouts can be offset by fewer finishing
+      - [Conversion rate](/catalog/metrics/ecommerce_site/conversion_rate): either way, more checkouts can be offset by fewer finishing
       **Also called:** checkout start rate, initiate checkout rate
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
@@ -177,10 +177,10 @@ Dataset ecommerce_site {
       **Watch out:**
       - It is not a true success rate. A purchase counts even if its checkout start was not recorded.
       **Use instead:**
-      - [[reached_checkout_rate]]: the share of visits that started checkout
-      - [[conversion_rate]]: purchases against all visits
+      - [Reached checkout rate](/catalog/metrics/ecommerce_site/reached_checkout_rate): the share of visits that started checkout
+      - [Conversion rate](/catalog/metrics/ecommerce_site/conversion_rate): purchases against all visits
       **When it moves:** Check whether tracking of purchases or checkout starts changed.
-      - [[conversion_rate]]: same way, more purchase visits raise both
+      - [Conversion rate](/catalog/metrics/ecommerce_site/conversion_rate): same way, more purchase visits raise both
       **Also called:** checkout conversion rate, checkout success rate
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
@@ -210,11 +210,11 @@ Dataset ecommerce_site {
       **Watch out:**
       - It does not count single carts. It compares totals, so purchases with no recorded cart addition make it read low.
       **Use instead:**
-      - [[add_to_cart_rate]]: the share of visits with something put in the cart
-      - [[reached_checkout_rate]]: the share of visits that started checkout
-      - [[checkout_completion_rate]]: purchases against checkouts started
+      - [Add to cart rate](/catalog/metrics/ecommerce_site/add_to_cart_rate): the share of visits with something put in the cart
+      - [Reached checkout rate](/catalog/metrics/ecommerce_site/reached_checkout_rate): the share of visits that started checkout
+      - [Checkout completion rate](/catalog/metrics/ecommerce_site/checkout_completion_rate): purchases against checkouts started
       **When it moves:** Check tracking of cart additions and purchases first.
-      - [[conversion_rate]]: opposite way, more purchases lower it when cart additions and visits hold
+      - [Conversion rate](/catalog/metrics/ecommerce_site/conversion_rate): opposite way, more purchases lower it when cart additions and visits hold
       **Also called:** abandoned cart rate, shopping cart abandonment
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
@@ -240,16 +240,16 @@ Dataset ecommerce_site {
     description: '''
       **Definition:** What one web or app visit earns on average, before refunds.
       **Question:** Is our traffic worth more or less than before?
-      **Formula:** Net sales before refunds from web and app orders, divided by [[number_of_sessions]].
+      **Formula:** Net sales before refunds from web and app orders, divided by [Sessions](/catalog/metrics/ecommerce_site/number_of_sessions).
       **Decision:** Commercial chooses whether to look into traffic, buying rate or order value.
       **Left out:** store sales, marketplace sales, shipping, VAT, gift cards, cancelled orders, test orders
       **Watch out:**
       - Refunds are not taken off. It reads higher than what customers keep.
       - Split it by date only. A device row repeats all the sales.
       **Use instead:**
-      - [[conversion_rate]]: the share of visits that ended in a purchase
-      - [[average_order_value_excl_vat]]: sales per order across all sales channels
-      - [[number_of_sessions]]: the visits alone
+      - [Conversion rate](/catalog/metrics/ecommerce_site/conversion_rate): the share of visits that ended in a purchase
+      - [Average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat): sales per order across all sales channels
+      - [Sessions](/catalog/metrics/ecommerce_site/number_of_sessions): the visits alone
       **When it moves:** Check sales and visits on the same dates first, then the buying rate.
       **Short name:** Sales per session
       **Also called:** revenue per session, revenue per visit
@@ -274,15 +274,15 @@ Dataset ecommerce_site {
     description: '''
       **Definition:** The share of visits where the visitor stayed, viewed two pages or bought.
       **Question:** Does our traffic find the shop worth a look?
-      **Formula:** Engaged sessions divided by [[number_of_sessions]].
+      **Formula:** Engaged sessions divided by [Sessions](/catalog/metrics/ecommerce_site/number_of_sessions).
       **Decision:** Commercial judges traffic quality by channel and device, beside purchases.
       **Watch out:**
       - Engaged is not bought. A high rate can come with few sales.
       - The tracking tool decides what is engaged. A change there moves the rate.
       **Use instead:**
-      - [[conversion_rate]]: the share of visits that ended in a purchase
+      - [Conversion rate](/catalog/metrics/ecommerce_site/conversion_rate): the share of visits that ended in a purchase
       **When it moves:** Check channel and device first, then whether engagement tracking changed.
-      - [[conversion_rate]]: either way, more engaged visits need not mean more purchases
+      - [Conversion rate](/catalog/metrics/ecommerce_site/conversion_rate): either way, more engaged visits need not mean more purchases
       **Also called:** engaged session rate, inverse bounce rate
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_web_analytics_base__daily_sessions.channel, device
     '''
@@ -311,10 +311,10 @@ Dataset ecommerce_site {
       **Watch out:**
       - Visitors are not buyers. Several people can share one order.
       **Use instead:**
-      - [[store_conversion_rate]]: store orders against door visits
-      - [[number_of_sessions]]: web and app visits
+      - [Store conversion rate](/catalog/metrics/ecommerce_site/store_conversion_rate): store orders against door visits
+      - [Sessions](/catalog/metrics/ecommerce_site/number_of_sessions): web and app visits
       **When it moves:** Check the counts for each store first.
-      - [[store_conversion_rate]]: opposite way, more visits lower it if store orders hold
+      - [Store conversion rate](/catalog/metrics/ecommerce_site/store_conversion_rate): opposite way, more visits lower it if store orders hold
       **Short name:** Store visits
       **Also called:** store footfall, store traffic, door count
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_stores_base__daily_store_visits.location_id
@@ -338,7 +338,7 @@ Dataset ecommerce_site {
     description: '''
       **Definition:** Store orders set against the people counted at the store doors.
       **Question:** Do our stores turn visitors into buyers?
-      **Formula:** Store orders divided by [[number_of_store_visits]] on the same days.
+      **Formula:** Store orders divided by [Store visits](/catalog/metrics/ecommerce_site/number_of_store_visits) on the same days.
       - An order with only a gift card still counts.
       **Decision:** Commercial decides whether to look into selling in stores or the number of visitors.
       **Left out:** web orders, app orders, marketplace orders, cancelled orders, test orders
@@ -346,7 +346,7 @@ Dataset ecommerce_site {
       - It is an estimate. Several people can share one order.
       - Split it by date only. It cannot compare one store with another.
       **Use instead:**
-      - [[conversion_rate]]: buying on web and app
+      - [Conversion rate](/catalog/metrics/ecommerce_site/conversion_rate): buying on web and app
       **When it moves:** Check orders and visits on the same dates first, then whether door counting changed.
       **Also called:** store conversion, footfall conversion
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date

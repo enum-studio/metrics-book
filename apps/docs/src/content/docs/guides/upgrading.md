@@ -6,7 +6,7 @@ description: Upgrade the core pin and managed files while preserving project def
 Your project's `stack.yml` pins its core version. The core and project have separate git histories, so an upgrade changes the pin and generated files rather than merging the core into your repository.
 
 ```yaml
-format: 6
+format: 7
 core: <version>
 ```
 
@@ -32,6 +32,20 @@ The migration from format 1 to 2 makes the design kit's file checks and two pale
 The migration from format 2 to 3 gives each model one name: `mb check` refuses a model whose `alias:` is not its name (`models.one_name`). An alias let the warehouse, AML and every query use one name while the catalog, lineage and `mb check` used another. The migration renames each of your own aliased models to its alias: `<name>.sql` moves to `<alias>.sql`, the `alias:` line goes, and every whole-word mention of the old name in `transform/`, `conventions.yml` and the template lock's `fill:` edits becomes the new one, so every `ref()`, unit test and staging adapter follows. Every relation in the warehouse keeps its name. `details.migrated` lists `models_renamed`, `aliases_left` for an alias it did not apply (one set in a model's SQL or `dbt_project.yml`, one that is not a plain name, is over 51 characters or is another model's name), each with a suggestion, and `templates_to_install`. For each template listed there, run `mb templates install <id>`: it replaces every copy you have not edited with the template's renamed model.
 
 The migration from format 3 to 4 moves your marts into DuckLake. It rewrites a mart's materialization, which format 3 wrote as `external` on `duckdb` and `table` elsewhere, to `materialized: table`, deletes the zstd `options` line, renames `partition_by` to `partitioned_by`, and replaces `transform/macros/generate_schema_name.sql` when it is still the format 3 text. A template copy you had not edited stays unedited in `templates.lock.yml`. `details.migrated` lists `materializations_left` for a mart whose materialization it does not know and `schema_macro` when you edited the macro, each with a suggestion. The first run after the upgrade rebuilds every mart, and no rollback reaches a run published before it.
+
+## Upgrading to format 7
+
+Format 7 writes a link to a metric as every other link, `[net sales](/catalog/metrics/orders/net_sales)`. The `[[net_sales]]` form goes. `mb upgrade` rewrites it in the descriptions under `semantic/`, in the text of `terms/`, and in each `text` and `hint` of `pages/` and `blocks/`.
+
+- The words are the metric's short name, else its label, else its key in words. Read them in their sentence, and write words that fit it better where you like.
+- Nothing else in a file changes, and code keeps its brackets. A template copy you had not edited still counts as unedited.
+- `details.migrated` lists `links_rewritten` with each file, and `links_left` with each link it could not move, the reason and the link to write. That is a key no metric has, a link inside another link, or a file that cannot be read.
+
+After the upgrade `mb check` refuses `[[net_sales]]` and suggests the link to write. For a key that is a term's, it suggests the term's link. It checks links in the descriptions of fields, models and datasets and in terms too, which it did not before.
+
+A metric that gets a new name leaves the old words in the links to it. **Use instead** and **When it moves** show the current name on the metric's page.
+
+If you read descriptions from the API or MCP yourself, expect Markdown links in place of `[[key]]`. A link to a metric the reader may not see comes as "another metric", without its words or its address.
 
 ## Upgrading to format 6
 

@@ -155,19 +155,19 @@ metric average_order_value_excl_vat {
   description: '''
   **Definition:** What customers spend on items in one order, on average, before refunds.
   **Question:** Do customers spend more each time they order?
-  **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+  **Formula:** [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat) divided by [Orders](/catalog/metrics/ecommerce_sales/number_of_orders).
   **Decision:** Whether a change to baskets or prices was worth keeping.
   **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
   **Watch out:**
   - Refunds are not taken off. It does not fall when an order is sent back.
   - Gift card orders still count. Their money is left out, so they pull the average down.
   **Use instead:**
-  - [[average_number_of_items_per_order]]: how many items customers buy at a time
-  - [[average_sales_price_excl_vat]]: the price of one item
-  - [[total_net_sales_excl_vat]]: sales with refunds taken off
+  - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): how many items customers buy at a time
+  - [Item price](/catalog/metrics/ecommerce_sales/average_sales_price_excl_vat): the price of one item
+  - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): sales with refunds taken off
   **When it moves:**
-  - [[average_number_of_items_per_order]]: same way, more items in the basket lift it
-  - [[average_sales_price_excl_vat]]: same way, dearer items lift it
+  - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): same way, more items in the basket lift it
+  - [Item price](/catalog/metrics/ecommerce_sales/average_sales_price_excl_vat): same way, dearer items lift it
   **Short name:** Average order value
   **Also called:** AOV, basket size, average basket value
   **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, customer_type
@@ -187,17 +187,17 @@ next label, so it can span lines. Each fact has one home:
 | --- | --- |
 | `Definition` | What the number is, in one sentence, two at most |
 | `Question` | The question it answers, as a person asks it |
-| `Formula` | The calculation in words, following the AQL and the SQL behind any column it reads: what it combines, what one row is and which day it counts on. It links every metric the AQL references by bare name with `[[metric_key]]` |
+| `Formula` | The calculation in words, following the AQL and the SQL behind any column it reads: what it combines, what one row is and which day it counts on. It links every metric the AQL references by bare name |
 | `Decision` | Who decides what with it |
 | `Left out` | What is not in the number, as one comma-separated line without links |
 | `Watch out` | How it can mislead, as a list. Each item opens with the point as a short sentence |
-| `Use instead` | One `- [[metric_key]]: what that one shows` line for each metric that answers a nearby question. Keep outside-tool comparisons in `Watch out`, in plain words |
-| `When it moves` | What to check first, then one `- [[metric_key]]: same way, why` line for each metric it moves with (`same way`, `opposite way` or `either way`). Each pair is written once; the reader sees it both ways |
+| `Use instead` | One `- [words](/catalog/metrics/<dataset>/<metric>): what that one shows` line for each metric that answers a nearby question. Keep outside-tool comparisons in `Watch out`, in plain words |
+| `When it moves` | What to check first, then one `- [words](/catalog/metrics/<dataset>/<metric>): same way, why` line for each metric it moves with (`same way`, `opposite way` or `either way`). Each pair is written once; the reader sees it both ways |
 | `Short name` | What people say aloud, which titles the metric's page |
 | `Also called` | Abbreviations and common names, separated by commas |
 | `Read it by` | Dimensions available to the metric's dataset |
 
-Links use a metric's key, never its label, and every linked key must exist. A
+A link names the metric's dataset and key, and both must exist. A
 metric whose label shares a word with another metric's must link at least one
 such look-alike in `Use instead`. The word comparison in
 `docs/decisions/semantic.md` uses lowercase, drops a final `s` and leaves

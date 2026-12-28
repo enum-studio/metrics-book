@@ -40,8 +40,8 @@ Optional sections follow in this order. Use only the sections that help the read
 | Decision | Who decides what with it |
 | Left out | What is not in the number, as one comma-separated line without links |
 | Watch out | How it can mislead, as a list. Each item opens with the point as a short sentence |
-| Use instead | The metrics for a nearby question, one `- [[metric_key]]: what that one shows` line each |
-| When it moves | What to check first, then one `- [[metric_key]]: same way, why` line for each metric it moves with (`same way`, `opposite way` or `either way`) |
+| Use instead | The metrics for a nearby question, one `- [words](/catalog/metrics/<dataset>/<metric>): what that one shows` line each |
+| When it moves | What to check first, then one `- [words](/catalog/metrics/<dataset>/<metric>): same way, why` line for each metric it moves with (`same way`, `opposite way` or `either way`) |
 | Short name | The one name the metric's page, tiles, chart labels and table headings show |
 | Also called | Searchable aliases, separated by commas |
 | Read it by | Dimensions to group or filter by |
@@ -58,13 +58,13 @@ metric total_net_sales_excl_vat {
   description: '''
     **Definition:** What customers paid for items, after sale prices, discounts and refunds.
     **Question:** How much did we sell, once refunds are taken off?
-    **Formula:** [[total_net_sales_before_refunds_excl_vat]] less [[total_refunds_excl_vat]], on the day the order was placed.
+    **Formula:** [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat) less [Refunds](/catalog/metrics/ecommerce_sales/total_refunds_excl_vat), on the day the order was placed.
     **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
     **Watch out:**
     - Recent weeks read high. A refund counts on the day of the order, so it can still arrive.
     **Use instead:**
-    - [[total_order_value_incl_vat]]: what customers paid at checkout, with shipping and VAT
-    - [[total_gross_sales_excl_vat]]: the same items at list price
+    - [Checkout total](/catalog/metrics/ecommerce_sales/total_order_value_incl_vat): what customers paid at checkout, with shipping and VAT
+    - [Gross sales](/catalog/metrics/ecommerce_sales/total_gross_sales_excl_vat): the same items at list price
     **Short name:** Net sales
     **Also called:** net revenue, revenue
   '''
@@ -89,9 +89,9 @@ A label says exactly what a number is, so it can be too long for a tile. Add a *
 - Short names are compared without case, spaces or a last s, so "Visit" and "Visits" are one name.
 - Each metric key must be unique across the project.
 
-`mb check` checks section order, links, tags and naming. When another metric shares a word of the label, **Use instead** must link at least one of those metrics with `[[metric_key]]`. **Formula** must link every metric referenced by bare key in the AQL. Name what is not counted in **Left out**, as one line without links, and keep aliases in **Also called**. A name points at one metric, so `mb check` refuses an alias that another visible metric has as its alias, label or key. The same holds between fields. `mb fmt` moves a legacy "Also called ..." sentence from **Definition** into that section.
+`mb check` checks section order, links, tags and naming. When another metric shares a word of the label, **Use instead** must link at least one of those metrics. **Formula** must link every metric referenced by bare key in the AQL. Name what is not counted in **Left out**, as one line without links, and keep aliases in **Also called**. A name points at one metric, so `mb check` refuses an alias that another visible metric has as its alias, label or key. The same holds between fields. `mb fmt` moves a legacy "Also called ..." sentence from **Definition** into that section.
 
-Metric descriptions support paragraphs, lists, bold text, inline code and metric links. Self links, headings, raw HTML and images are refused. Metric links use unique project-wide keys, so renaming a label keeps links working. The Catalog shows calculation dependencies and mentions, and filters links by the viewer's access. Where a description is shown as one line, such as the hover on a tile or chart name, a search result, a catalog list or a Markdown export, each `[[metric_key]]` reads as the metric's name. A metric the reader may not see reads as "another metric". A full description, on a metric's own page and card, links each metric that has a page. One hidden in AML has none, so its label stands there as plain words, and a key the app cannot place reads as its words. The brackets are never shown. In lists, hovers and search, a metric hidden in AML reads as its key in words; the Markdown export names it, since it lists that metric's definition too. Use the complete section and tag rules pinned in your project for the version you run. [Standards](/docs/reference/standards/)
+Metric descriptions support paragraphs, lists, bold text, inline code and links. Self links, headings, raw HTML and images are refused. Link a metric as you link anything else, `[net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat)`, in the words that fit the sentence. `mb check` refuses an address that names no metric, or the wrong dataset, and suggests the right one. A link keeps the words you wrote when a metric gets a new name. The Catalog shows calculation dependencies and mentions, and filters links by the viewer's access. Where a description is shown as one line, such as the hover on a tile or chart name, a search result, a catalog list or a Markdown export, each link reads as its words. A link to a metric the reader may not see reads as "another metric", in every place. A full description, on a metric's own page and card, links each metric that has a page. One hidden in AML has none, so the words stand there as plain text. Use the complete section and tag rules pinned in your project for the version you run. [Standards](/docs/reference/standards/)
 
 Average order value links both metrics used by its calculation.
 
@@ -99,16 +99,16 @@ Average order value links both metrics used by its calculation.
 description: '''
   **Definition:** What customers spend on items in one order, on average, before refunds.
   **Question:** Do customers spend more each time they order?
-  **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+  **Formula:** [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat) divided by [Orders](/catalog/metrics/ecommerce_sales/number_of_orders).
   **Decision:** Whether a change to baskets or prices was worth keeping.
   **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
   **Watch out:**
   - Refunds are not taken off. It does not fall when an order is sent back.
   **Use instead:**
-  - [[average_number_of_items_per_order]]: how many items customers buy at a time
-  - [[average_sales_price_excl_vat]]: the price of one item
+  - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): how many items customers buy at a time
+  - [Item price](/catalog/metrics/ecommerce_sales/average_sales_price_excl_vat): the price of one item
   **When it moves:**
-  - [[average_number_of_items_per_order]]: same way, more items in the basket lift it
+  - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): same way, more items in the basket lift it
   **Short name:** Average order value
   **Also called:** AOV, basket size
 '''

@@ -47,8 +47,9 @@ amql.org is unversioned and does not name anfra; when it disagrees with the pin,
    say each fact in one of them only: `Decision`, `Left out` (one
    comma-separated line, no links), `Watch out` (a list, each item opening with
    the point as a short sentence), `Use instead` (one
-   `- [[metric_key]]: what that one shows` line per metric), `When it moves`
-   (what to check first, then `- [[metric_key]]: same way`, `opposite way` or
+   `- [words](/catalog/metrics/<dataset>/<metric>): what that one shows` line per
+   metric), `When it moves` (what to check first, then the same link and
+   `: same way`, `opposite way` or
    `either way`, a comma and why; each pair once in the project), `Short name`,
    `Also called` and `Read it by`.
    A critical or high metric is warned about a missing Decision, Watch out or
@@ -57,7 +58,8 @@ amql.org is unversioned and does not name anfra; when it disagrees with the pin,
    metric's page and tiles show it. No other metric may have it as any of its
    names. Each name in `Also called` points at one metric: no other visible
    metric may have it as an alias, label or key.
-   Link every metric the AQL references by bare name in Formula. When another
+   Link every metric the AQL references by bare name in Formula, in this form
+   alone: `mb check` refuses any other and suggests the link to write. When another
    metric shares a word of the label, link one of them in Use instead.
    Preserve template labels when reusing a template metric.
 
@@ -67,12 +69,12 @@ For `average_order_value_excl_vat`, write:
 description: '''
   **Definition:** What customers spend on items in one order, on average, before refunds.
   **Question:** Do customers spend more each time they order?
-  **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+  **Formula:** [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat) divided by [Orders](/catalog/metrics/ecommerce_sales/number_of_orders).
   **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
   **Watch out:**
   - Refunds are not taken off. It does not fall when an order is sent back.
   **Use instead:**
-  - [[average_number_of_items_per_order]]: how many items customers buy at a time
+  - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): how many items customers buy at a time
   **Also called:** AOV, basket size
 '''
 ```

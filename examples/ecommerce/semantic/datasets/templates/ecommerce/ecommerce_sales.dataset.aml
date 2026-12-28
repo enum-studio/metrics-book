@@ -51,21 +51,21 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** What customers paid for items, after sale prices, discounts and refunds.
       **Question:** How much did we sell, once refunds are taken off?
-      **Formula:** [[total_net_sales_before_refunds_excl_vat]] less [[total_refunds_excl_vat]], on the day the order was placed.
+      **Formula:** [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat) less [Refunds](/catalog/metrics/ecommerce_sales/total_refunds_excl_vat), on the day the order was placed.
       **Decision:** Which sales channel, country or product category to look into when sales fall behind plan.
       **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
       **Watch out:**
       - Recent weeks read high. A refund counts on the day of the order, so it can still arrive.
       - Not for cash or VAT returns. They need refunds on the day they were paid.
       **Use instead:**
-      - [[total_order_value_incl_vat]]: what customers paid at checkout, with shipping and VAT
-      - [[total_gross_sales_excl_vat]]: the same items at list price
-      - [[total_net_sales_before_refunds_excl_vat]]: what orders were worth when they were placed
-      - [[total_refunds_processed_excl_vat]]: refunds on the day they are paid, as Shopify counts them
+      - [Checkout total](/catalog/metrics/ecommerce_sales/total_order_value_incl_vat): what customers paid at checkout, with shipping and VAT
+      - [Gross sales](/catalog/metrics/ecommerce_sales/total_gross_sales_excl_vat): the same items at list price
+      - [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat): what orders were worth when they were placed
+      - [Refunds paid](/catalog/metrics/ecommerce_sales/total_refunds_processed_excl_vat): refunds on the day they are paid, as Shopify counts them
       **When it moves:**
-      - [[number_of_orders]]: same way, more orders bring more sales
-      - [[average_order_value_excl_vat]]: same way, bigger baskets bring more sales
-      - [[total_refunds_excl_vat]]: either way, they grow with sales, and take from them
+      - [Orders](/catalog/metrics/ecommerce_sales/number_of_orders): same way, more orders bring more sales
+      - [Average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat): same way, bigger baskets bring more sales
+      - [Refunds](/catalog/metrics/ecommerce_sales/total_refunds_excl_vat): either way, they grow with sales, and take from them
       **Short name:** Net sales
       **Also called:** net revenue, revenue
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand, customer_type
@@ -96,10 +96,10 @@ Dataset ecommerce_sales {
       - Not what customers paid. Sale prices, discounts and refunds are all still in it.
       - It reads higher than Shopify's gross sales. Shopify starts at the sale price.
       **Use instead:**
-      - [[total_net_sales_excl_vat]]: what customers paid after price cuts and refunds
-      - [[total_markdowns_excl_vat]]: what sale prices took off the list price
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): what customers paid after price cuts and refunds
+      - [Markdowns](/catalog/metrics/ecommerce_sales/total_markdowns_excl_vat): what sale prices took off the list price
       **When it moves:** Check product category and number of orders first.
-      - [[total_discounts_excl_vat]]: either way, more units can sell while the cuts change on their own
+      - [Discounts](/catalog/metrics/ecommerce_sales/total_discounts_excl_vat): either way, more units can sell while the cuts change on their own
       **Short name:** Gross sales
       **Also called:** gross revenue, sales at full price
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand
@@ -129,11 +129,11 @@ Dataset ecommerce_sales {
       **Watch out:**
       - A bigger amount is not always harder discounting. It also grows when sales grow.
       **Use instead:**
-      - [[total_promotional_discounts_excl_vat]]: what codes and bundle deals took off
-      - [[total_discounts_excl_vat]]: both kinds of price cut together
-      - [[markdown_rate]]: markdowns as a share of list price
+      - [Discount codes and deals](/catalog/metrics/ecommerce_sales/total_promotional_discounts_excl_vat): what codes and bundle deals took off
+      - [Discounts](/catalog/metrics/ecommerce_sales/total_discounts_excl_vat): both kinds of price cut together
+      - [Markdown rate](/catalog/metrics/ecommerce_sales/markdown_rate): markdowns as a share of list price
       **When it moves:**
-      - [[markdown_rate]]: either way, a bigger amount can be a smaller share when sales grow
+      - [Markdown rate](/catalog/metrics/ecommerce_sales/markdown_rate): either way, a bigger amount can be a smaller share when sales grow
       **Short name:** Markdowns
       **Also called:** sale price reductions, price cuts
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, brand, sales_channel
@@ -163,11 +163,11 @@ Dataset ecommerce_sales {
       **Watch out:**
       - A free shipping code adds nothing here. Only money taken off items counts.
       **Use instead:**
-      - [[total_markdowns_excl_vat]]: what sale prices took off
-      - [[total_discounts_excl_vat]]: both kinds of price cut together
-      - [[share_of_orders_with_discount_code]]: how many orders used a code
+      - [Markdowns](/catalog/metrics/ecommerce_sales/total_markdowns_excl_vat): what sale prices took off
+      - [Discounts](/catalog/metrics/ecommerce_sales/total_discounts_excl_vat): both kinds of price cut together
+      - [Orders with a code](/catalog/metrics/ecommerce_sales/share_of_orders_with_discount_code): how many orders used a code
       **When it moves:** Check sales channel and shipping country first.
-      - [[share_of_orders_with_discount_code]]: either way, it counts orders, while this amount depends on item prices
+      - [Orders with a code](/catalog/metrics/ecommerce_sales/share_of_orders_with_discount_code): either way, it counts orders, while this amount depends on item prices
       **Short name:** Discount codes and deals
       **Also called:** promo discounts, voucher discounts
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category
@@ -197,10 +197,10 @@ Dataset ecommerce_sales {
       **Watch out:**
       - Refunds are not price cuts. Money paid back after a sale is not in it.
       **Use instead:**
-      - [[discount_rate]]: the same cuts as a share of list price
-      - [[total_markdowns_excl_vat]]: sale prices alone
-      - [[total_promotional_discounts_excl_vat]]: codes and bundle deals alone
-      - [[total_refunds_excl_vat]]: money paid back after a sale
+      - [Discount rate](/catalog/metrics/ecommerce_sales/discount_rate): the same cuts as a share of list price
+      - [Markdowns](/catalog/metrics/ecommerce_sales/total_markdowns_excl_vat): sale prices alone
+      - [Discount codes and deals](/catalog/metrics/ecommerce_sales/total_promotional_discounts_excl_vat): codes and bundle deals alone
+      - [Refunds](/catalog/metrics/ecommerce_sales/total_refunds_excl_vat): money paid back after a sale
       **When it moves:** Check whether sale prices or codes moved, then product category and sales channel.
       **Short name:** Discounts
       **Also called:** price reductions
@@ -231,10 +231,10 @@ Dataset ecommerce_sales {
       **Watch out:**
       - Returns never lower it. A later refund leaves the order's day as it was.
       **Use instead:**
-      - [[total_net_sales_excl_vat]]: sales with refunds taken off
-      - [[average_order_value_excl_vat]]: what one order is worth
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): sales with refunds taken off
+      - [Average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat): what one order is worth
       **When it moves:** Check sales channel and shipping country first, then whether orders or their value changed.
-      - [[average_order_value_excl_vat]]: same way, bigger orders bring more sales
+      - [Average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat): same way, bigger orders bring more sales
       **Short name:** Net sales before refunds
       **Also called:** net sales before returns, sales after discounts
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand, customer_type
@@ -266,9 +266,9 @@ Dataset ecommerce_sales {
       - A refund counts on the day of the order. Past months grow as refunds arrive.
       - Not only returns. A refund for any other reason counts too.
       **Use instead:**
-      - [[total_refunds_processed_excl_vat]]: the same refunds on the day each was paid
-      - [[total_expected_returns_excl_vat]]: the forecast of returns
-      - [[return_rate_value]]: how much of sales comes back as returns
+      - [Refunds paid](/catalog/metrics/ecommerce_sales/total_refunds_processed_excl_vat): the same refunds on the day each was paid
+      - [Expected returns](/catalog/metrics/ecommerce_profit/total_expected_returns_excl_vat): the forecast of returns
+      - [Return rate by value](/catalog/metrics/ecommerce_returns/return_rate_value): how much of sales comes back as returns
       **When it moves:** Check product category and sales channel first.
       **Short name:** Refunds
       **Also called:** money back, returns refunded
@@ -300,7 +300,7 @@ Dataset ecommerce_sales {
       - Split it by date only. A split by channel or country repeats the whole day's refunds on each row.
       - It does not belong to the period's sales. The orders may be much older.
       **Use instead:**
-      - [[total_refunds_excl_vat]]: the same refunds on the day of the order
+      - [Refunds](/catalog/metrics/ecommerce_sales/total_refunds_excl_vat): the same refunds on the day of the order
       **When it moves:** Check the days with the largest refunds first.
       **Short name:** Refunds paid
       **Also called:** refunds paid, refunds by payment date
@@ -333,8 +333,8 @@ Dataset ecommerce_sales {
       - Orders are not buyers. A customer who orders twice counts as two.
       - Orders of only gift cards count. Their money is not in net sales.
       **Use instead:**
-      - [[number_of_ordering_customers]]: how many different customers bought
-      - [[average_order_value_excl_vat]]: what each order sold for
+      - [Number of ordering customers](/catalog/metrics/ecommerce_customers/number_of_ordering_customers): how many different customers bought
+      - [Average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat): what each order sold for
       **When it moves:** Check sales channel and shipping country first.
       **Short name:** Orders
       **Also called:** order count, transactions
@@ -359,19 +359,19 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** What customers spend on items in one order, on average, before refunds.
       **Question:** Do customers spend more each time they order?
-      **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+      **Formula:** [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat) divided by [Orders](/catalog/metrics/ecommerce_sales/number_of_orders).
       **Decision:** Whether a change to baskets or prices was worth keeping.
       **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
       **Watch out:**
       - Refunds are not taken off. It does not fall when an order is sent back.
       - Gift card orders still count. Their money is left out, so they pull the average down.
       **Use instead:**
-      - [[average_number_of_items_per_order]]: how many items customers buy at a time
-      - [[average_sales_price_excl_vat]]: the price of one item
-      - [[total_net_sales_excl_vat]]: sales with refunds taken off
+      - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): how many items customers buy at a time
+      - [Item price](/catalog/metrics/ecommerce_sales/average_sales_price_excl_vat): the price of one item
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): sales with refunds taken off
       **When it moves:**
-      - [[average_number_of_items_per_order]]: same way, more items in the basket lift it
-      - [[average_sales_price_excl_vat]]: same way, dearer items lift it
+      - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): same way, more items in the basket lift it
+      - [Item price](/catalog/metrics/ecommerce_sales/average_sales_price_excl_vat): same way, dearer items lift it
       **Short name:** Average order value
       **Also called:** AOV, basket size, average basket value
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, customer_type
@@ -395,15 +395,15 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** How many items one order holds, on average.
       **Question:** Do customers put more in the basket?
-      **Formula:** Items sold divided by [[number_of_orders]].
+      **Formula:** Items sold divided by [Orders](/catalog/metrics/ecommerce_sales/number_of_orders).
       - Each unit is one item.
       **Decision:** Commercial compares sales channels to see whether orders hold more items or only dearer ones.
       **Left out:** gift cards, cancelled orders, test orders
       **Watch out:**
       - Gift card orders pull it down. They count as orders, but their cards are not items.
       **Use instead:**
-      - [[average_order_value_excl_vat]]: the money in one order
-      - [[average_sales_price_excl_vat]]: the price of one item
+      - [Average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat): the money in one order
+      - [Item price](/catalog/metrics/ecommerce_sales/average_sales_price_excl_vat): the price of one item
       **When it moves:** Check sales channel and shipping country first, then whether items got cheaper.
       **Short name:** Items per order
       **Also called:** units per transaction, UPT, basket depth
@@ -428,17 +428,17 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** What customers paid for one item, on average, before refunds.
       **Question:** Is each item selling for more or less?
-      **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by items sold.
+      **Formula:** [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat) divided by items sold.
       - Each unit is one item.
       **Decision:** Whether a product category or brand needs a pricing or assortment review.
       **Left out:** shipping, VAT, gift cards, refunds, cancelled orders, test orders
       **Watch out:**
       - A change need not be a price change. Selling more cheap or dear products moves it too.
       **Use instead:**
-      - [[average_order_value_excl_vat]]: the money in one order
-      - [[total_net_sales_before_refunds_excl_vat]]: the sales before dividing by items
+      - [Average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat): the money in one order
+      - [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat): the sales before dividing by items
       **When it moves:** Check product category and brand mix first.
-      - [[markdown_rate]]: opposite way, larger markdowns lower the price paid per item
+      - [Markdown rate](/catalog/metrics/ecommerce_sales/markdown_rate): opposite way, larger markdowns lower the price paid per item
       **Short name:** Item price
       **Also called:** ASP, average selling price, average unit price, average item value
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, brand, sales_channel, shipping_country_code
@@ -462,16 +462,16 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** The share of list price taken off through sale prices, discount codes and bundle deals.
       **Question:** How hard are we cutting prices?
-      **Formula:** [[total_discounts_excl_vat]] divided by [[total_gross_sales_excl_vat]].
+      **Formula:** [Discounts](/catalog/metrics/ecommerce_sales/total_discounts_excl_vat) divided by [Gross sales](/catalog/metrics/ecommerce_sales/total_gross_sales_excl_vat).
       **Decision:** Which price reductions need review, read beside orders and net sales.
       **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
       **Watch out:**
       - A higher rate is not always a deeper cut. More items sold on offer raise it too.
       **Use instead:**
-      - [[markdown_rate]]: sale prices only
-      - [[total_discounts_excl_vat]]: the amount taken off
+      - [Markdown rate](/catalog/metrics/ecommerce_sales/markdown_rate): sale prices only
+      - [Discounts](/catalog/metrics/ecommerce_sales/total_discounts_excl_vat): the amount taken off
       **When it moves:** Check whether sale prices or discount codes moved it.
-      - [[total_net_sales_excl_vat]]: either way, cuts lower the price, while items sold can change
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): either way, cuts lower the price, while items sold can change
       **Also called:** discount percentage, average discount
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand
     '''
@@ -494,16 +494,16 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** The share of list price taken off through sale prices.
       **Question:** How much of our list price goes to sale prices?
-      **Formula:** [[total_markdowns_excl_vat]] divided by [[total_gross_sales_excl_vat]].
+      **Formula:** [Markdowns](/catalog/metrics/ecommerce_sales/total_markdowns_excl_vat) divided by [Gross sales](/catalog/metrics/ecommerce_sales/total_gross_sales_excl_vat).
       **Decision:** Which product categories and brands lean most on sale prices.
       **Left out:** discount codes, bundle deals, shipping, VAT, gift cards, cancelled orders, test orders
       **Watch out:**
       - It is not the size of a typical cut. It also rises when more items are marked down.
       **Use instead:**
-      - [[discount_rate]]: codes and bundle deals too
-      - [[average_markdown_depth]]: how deep the cut is on marked-down items only
+      - [Discount rate](/catalog/metrics/ecommerce_sales/discount_rate): codes and bundle deals too
+      - [Average markdown depth](/catalog/metrics/ecommerce_sales/average_markdown_depth): how deep the cut is on marked-down items only
       **When it moves:** Check product category and brand first, then whether sales shifted to marked-down items.
-      - [[average_markdown_depth]]: same way, deeper cuts on the same items raise it
+      - [Average markdown depth](/catalog/metrics/ecommerce_sales/average_markdown_depth): same way, deeper cuts on the same items raise it
       **Also called:** markdown percentage, markdown share, sale price discount rate
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, brand, sales_channel
     '''
@@ -526,17 +526,17 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** The share of item sales that came from items sold without a sale price.
       **Question:** How much do we sell without marking it down?
-      **Formula:** Sales of items with no markdown divided by [[total_net_sales_before_refunds_excl_vat]].
+      **Formula:** Sales of items with no markdown divided by [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat).
       **Decision:** Commercial sees whether sales hold up without markdowns.
       **Left out:** shipping, VAT, gift cards, refunds, cancelled orders, test orders
       **Watch out:**
       - Full price can still be discounted. A discount code may apply to these items.
       **Use instead:**
-      - [[markdown_rate]]: how much of list price sale prices took
-      - [[average_markdown_depth]]: how deep the cuts are on marked-down items
-      - [[full_price_sell_through_rate]]: full-price units against the stock there was
+      - [Markdown rate](/catalog/metrics/ecommerce_sales/markdown_rate): how much of list price sale prices took
+      - [Average markdown depth](/catalog/metrics/ecommerce_sales/average_markdown_depth): how deep the cuts are on marked-down items
+      - [Full price sell through rate](/catalog/metrics/ecommerce_inventory/full_price_sell_through_rate): full-price units against the stock there was
       **When it moves:** Check product category and brand first.
-      - [[markdown_rate]]: either way, more markdowns can lower the share, but codes and product mix matter too
+      - [Markdown rate](/catalog/metrics/ecommerce_sales/markdown_rate): either way, more markdowns can lower the share, but codes and product mix matter too
       **Short name:** Share sold at full price
       **Also called:** full-price share
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, brand, sales_channel
@@ -560,14 +560,14 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** How far marked-down items are cut, on average.
       **Question:** How deep do our sale prices go?
-      **Formula:** [[total_markdowns_excl_vat]] divided by the list price of the marked-down items sold.
+      **Formula:** [Markdowns](/catalog/metrics/ecommerce_sales/total_markdowns_excl_vat) divided by the list price of the marked-down items sold.
       **Decision:** Which marked-down products need review, by product category and brand.
       **Left out:** full-price items, discount codes, shipping, VAT, gift cards, cancelled orders, test orders
       **Watch out:**
       - Neither up nor down is good by itself. A deeper cut can move more items but gives away more.
       **Use instead:**
-      - [[markdown_rate]]: markdowns over all sales at list price
-      - [[share_of_net_sales_at_full_price]]: how much sells without a markdown
+      - [Markdown rate](/catalog/metrics/ecommerce_sales/markdown_rate): markdowns over all sales at list price
+      - [Share sold at full price](/catalog/metrics/ecommerce_sales/share_of_net_sales_at_full_price): how much sells without a markdown
       **When it moves:** Check product category and brand first.
       **Also called:** markdown depth, average markdown percentage, average sale price cut
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, brand
@@ -591,15 +591,15 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** The share of orders that used at least one discount code.
       **Question:** How many orders lean on a code?
-      **Formula:** Orders with a code divided by [[number_of_orders]].
+      **Formula:** Orders with a code divided by [Orders](/catalog/metrics/ecommerce_sales/number_of_orders).
       **Decision:** Which offers to look into, comparing code use with what codes took off.
       **Left out:** cancelled orders, test orders
       **Watch out:**
       - It says nothing about money. A free shipping code counts like any other.
       - Orders of only gift cards count. They are in both sides of the share.
       **Use instead:**
-      - [[total_promotional_discounts_excl_vat]]: what codes and deals took off prices
-      - [[discount_rate]]: all price cuts as a share of list price
+      - [Discount codes and deals](/catalog/metrics/ecommerce_sales/total_promotional_discounts_excl_vat): what codes and deals took off prices
+      - [Discount rate](/catalog/metrics/ecommerce_sales/discount_rate): all price cuts as a share of list price
       **When it moves:** Check sales channel and shipping country first.
       **Short name:** Orders with a code
       **Also called:** discount code usage, promo code share, discount penetration
@@ -624,14 +624,14 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** The part of net sales that each row of a breakdown holds.
       **Question:** Which parts carry our sales?
-      **Formula:** [[total_net_sales_excl_vat]] of the row divided by that of all rows shown, after filters.
+      **Formula:** [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat) of the row divided by that of all rows shown, after filters.
       **Decision:** Commercial sees which sales channel, country or product category the sales depend on.
       **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
       **Watch out:**
       - The whole is only what you look at. A filter or a new row changes every share.
       - It needs a breakdown. Without one it reads 100%.
       **Use instead:**
-      - [[total_net_sales_excl_vat]]: the amount in euros
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): the amount in euros
       **When it moves:** Check which row gained or lost sales, as a share can move while the total stands still.
       **Short name:** Share of net sales
       **Also called:** sales mix, share of sales, percent of total sales, revenue share
@@ -662,11 +662,11 @@ Dataset ecommerce_sales {
       **Watch out:**
       - New plus returning is less than all sales. Marketplace buyers and many store buyers are unidentified.
       **Use instead:**
-      - [[share_of_net_sales_from_returning_customers]]: how much comes from customers who came back
-      - [[total_net_sales_excl_vat]]: sales from all orders
-      - [[share_of_orders_with_identified_customer]]: how many orders have a known customer
+      - [Returning customer sales share](/catalog/metrics/ecommerce_sales/share_of_net_sales_from_returning_customers): how much comes from customers who came back
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): sales from all orders
+      - [Orders with a known customer](/catalog/metrics/ecommerce_customers/share_of_orders_with_identified_customer): how many orders have a known customer
       **When it moves:** Check whether there were more new customers or bigger first orders.
-      - [[share_of_net_sales_from_returning_customers]]: opposite way, more first orders shrink the returning share if other sales hold
+      - [Returning customer sales share](/catalog/metrics/ecommerce_sales/share_of_net_sales_from_returning_customers): opposite way, more first orders shrink the returning share if other sales hold
       **Short name:** New customer sales
       **Also called:** new customer revenue, first order sales, nCR
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand
@@ -690,15 +690,15 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** The share of net sales that comes from known customers ordering again.
       **Question:** How much do we rely on customers who came back?
-      **Formula:** Net sales from returning customers divided by [[total_net_sales_excl_vat]], unidentified buyers included.
+      **Formula:** Net sales from returning customers divided by [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat), unidentified buyers included.
       **Decision:** Commercial sees whether the shop leans on repeat buyers or must keep winning new ones.
       **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
       **Watch out:**
       - Unidentified buyers pull it down. Their sales are in the total but never count as returning.
       - Neither up nor down is good by itself.
       **Use instead:**
-      - [[returning_customer_rate]]: the share counted in customers
-      - [[total_new_customer_net_sales_excl_vat]]: sales from first orders
+      - [Returning customer rate](/catalog/metrics/ecommerce_customers/returning_customer_rate): the share counted in customers
+      - [New customer sales](/catalog/metrics/ecommerce_sales/total_new_customer_net_sales_excl_vat): sales from first orders
       **When it moves:** Check new customer sales first, then sales channel, since unidentified buyers differ between channels.
       **Short name:** Returning customer sales share
       **Also called:** repeat customer revenue share, repeat revenue share
@@ -729,8 +729,8 @@ Dataset ecommerce_sales {
       **Watch out:**
       - It is not net sales. Shipping, VAT and gift cards are in it, and refunds are not taken off.
       **Use instead:**
-      - [[total_net_sales_excl_vat]]: item sales after refunds, without shipping and VAT
-      - [[average_order_value_excl_vat]]: item sales per order
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): item sales after refunds, without shipping and VAT
+      - [Average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat): item sales per order
       **When it moves:** Check number of orders, shipping country and shipping charges first.
       **Short name:** Checkout total
       **Also called:** order revenue, total sales, checkout total, gross order value
@@ -762,7 +762,7 @@ Dataset ecommerce_sales {
       - Do not add it to net sales. A gift card is not revenue until it is spent.
       - Refunds are not taken off.
       **Use instead:**
-      - [[total_net_sales_excl_vat]]: revenue from items sold
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): revenue from items sold
       **When it moves:** Check sales channel and shipping country first.
       **Short name:** Gift card sales
       **Also called:** gift card liability added
@@ -797,11 +797,11 @@ Dataset ecommerce_sales {
       - The page's channel filter does not cut it. Split it by the plan's channel instead.
       - A split the budget lacks shows as No budget at this level.
       **Use instead:**
-      - [[total_net_sales_excl_vat]]: what was actually sold
-      - [[plan_variance_of_total_net_sales_excl_vat]]: how far sales are from this target
-      - [[plan_number_of_orders]]: the target counted in orders
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): what was actually sold
+      - [Net sales vs plan](/catalog/metrics/ecommerce_sales/plan_variance_of_total_net_sales_excl_vat): how far sales are from this target
+      - [Planned orders](/catalog/metrics/ecommerce_sales/plan_number_of_orders): the target counted in orders
       **When it moves:** Check the dates, plan series and budget, since trading never changes it.
-      - [[plan_variance_of_total_net_sales_excl_vat]]: opposite way, a higher plan leaves the same sales further behind
+      - [Net sales vs plan](/catalog/metrics/ecommerce_sales/plan_variance_of_total_net_sales_excl_vat): opposite way, a higher plan leaves the same sales further behind
       **Short name:** Planned net sales
       **Also called:** net sales budget, net sales target
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, series, dim_ecommerce_high_level__countries.shipping_country_code, dim_ecommerce_high_level__channels.channel
@@ -825,7 +825,7 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** How far net sales are ahead of or behind plan, as a share of the plan.
       **Question:** Are we on plan?
-      **Formula:** [[total_net_sales_excl_vat]] less [[plan_total_net_sales_excl_vat]], divided by the plan.
+      **Formula:** [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat) less [Planned net sales](/catalog/metrics/ecommerce_sales/plan_total_net_sales_excl_vat), divided by the plan.
       **Decision:** Whether to step in, and whether to work on the number of orders or their value.
       **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
       **Watch out:**
@@ -833,12 +833,12 @@ Dataset ecommerce_sales {
       - Days before the plan starts read high. Their sales count, but no plan stands against them.
       - Split it by date, channel or country only. Other fields repeat the whole plan.
       **Use instead:**
-      - [[plan_total_net_sales_excl_vat]]: the target in euros
-      - [[total_net_sales_excl_vat]]: what was sold, in euros
-      - [[plan_variance_of_number_of_orders]]: the same gap, counted in orders
+      - [Planned net sales](/catalog/metrics/ecommerce_sales/plan_total_net_sales_excl_vat): the target in euros
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): what was sold, in euros
+      - [Orders vs plan](/catalog/metrics/ecommerce_sales/plan_variance_of_number_of_orders): the same gap, counted in orders
       **When it moves:**
-      - [[plan_variance_of_number_of_orders]]: either way, shows if the gap comes from the number of orders
-      - [[total_net_sales_excl_vat]]: same way, more sales close the gap
+      - [Orders vs plan](/catalog/metrics/ecommerce_sales/plan_variance_of_number_of_orders): either way, shows if the gap comes from the number of orders
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): same way, more sales close the gap
       **Short name:** Net sales vs plan
       **Also called:** net sales plan variance
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
@@ -876,11 +876,11 @@ Dataset ecommerce_sales {
       - The page's channel filter does not cut it. Split it by the plan's channel instead.
       - A split the budget lacks shows as No budget at this level.
       **Use instead:**
-      - [[number_of_orders]]: what customers actually placed
-      - [[plan_variance_of_number_of_orders]]: how far orders are from this target
-      - [[plan_total_net_sales_excl_vat]]: the target in euros
+      - [Orders](/catalog/metrics/ecommerce_sales/number_of_orders): what customers actually placed
+      - [Orders vs plan](/catalog/metrics/ecommerce_sales/plan_variance_of_number_of_orders): how far orders are from this target
+      - [Planned net sales](/catalog/metrics/ecommerce_sales/plan_total_net_sales_excl_vat): the target in euros
       **When it moves:** Check the dates, plan series and budget, since trading never changes it.
-      - [[plan_variance_of_number_of_orders]]: opposite way, a higher plan leaves the same orders further behind
+      - [Orders vs plan](/catalog/metrics/ecommerce_sales/plan_variance_of_number_of_orders): opposite way, a higher plan leaves the same orders further behind
       **Short name:** Planned orders
       **Also called:** order budget, order target
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, series, dim_ecommerce_high_level__countries.shipping_country_code, dim_ecommerce_high_level__channels.channel
@@ -904,7 +904,7 @@ Dataset ecommerce_sales {
     description: '''
       **Definition:** How far orders are ahead of or behind plan, as a share of the plan.
       **Question:** Are we getting the orders we planned?
-      **Formula:** [[number_of_orders]] less [[plan_number_of_orders]], divided by the plan.
+      **Formula:** [Orders](/catalog/metrics/ecommerce_sales/number_of_orders) less [Planned orders](/catalog/metrics/ecommerce_sales/plan_number_of_orders), divided by the plan.
       - The plan counts only from the first to the last order day.
       - Blank when there is no plan for those days, or the plan is zero.
       **Decision:** Commercial sees whether the number of orders is why net sales are off plan.
@@ -914,8 +914,8 @@ Dataset ecommerce_sales {
       - Days before the plan starts read high. Their orders count, but no plan stands against them.
       - Split it by date, channel or country only. Other fields repeat the whole plan.
       **Use instead:**
-      - [[plan_number_of_orders]]: the target itself
-      - [[number_of_orders]]: the orders placed
+      - [Planned orders](/catalog/metrics/ecommerce_sales/plan_number_of_orders): the target itself
+      - [Orders](/catalog/metrics/ecommerce_sales/number_of_orders): the orders placed
       **When it moves:** Check that the plan covers the dates, then find the day the gap opened.
       **Short name:** Orders vs plan
       **Also called:** orders plan variance

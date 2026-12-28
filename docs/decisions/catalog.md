@@ -493,7 +493,8 @@ not a query input. `metricText` decides what of it a reader may see.
 Unreadable structured metric references become "another metric". Prose also
 redacts bare hidden keys. Short text people read as words, such as a summary,
 an anchor, a lineage or page hover sentence and report answers, goes through
-`shortTextFor`: redacted first, then each `[[key]]` left reads as the label of
+`shortTextFor`: redacted first, then each link to a metric that is left reads as its
+words, and each `[[key]]` of a catalog built before project format 7 as the label of
 the metric this reader's visibility shows and AML does not hide, else as its
 key in words (`namedReferences` in `@metrics-book/charts`, which the SPA uses
 too). Full descriptions keep their links for a renderer that draws them, and
@@ -526,7 +527,7 @@ as Definition and Watch out, are prose and keep the per-name replacement. Use
 instead and When it moves say things about other metrics, which would tell that a
 hidden one exists. Where such a section names a metric the reader may not see, by
 its link or key, it keeps only its one-line items about one linked metric,
-`- [[key]]: ...`, that name nothing hidden; a section left empty goes. An entry of
+`- [words](address): ...`, that name nothing hidden; a section left empty goes. An entry of
 `moves_with` or `use_instead` whose reason names one goes too. An earlier version
 dropped the lines about the hidden metric and kept the rest: every review found one
 more layout, such as a table or a list under its lead-in, where what was said of it
@@ -666,9 +667,10 @@ description and 200,000 of a node's whole text, under Postgres' 1 MiB
 `tsvector` limit, and embeds the first 8,000 bytes of that text. A dimension that a dataset's file declares is the exception: search
 embeds its summary and names. The catalog parses aliases from Definition's "Also called ..."
 sentence, split on commas and "or", for exact-alias search too. Service reads
-redact inaccessible `[[key]]` links before shortening summaries. Shared search
-text substitutes labels only for same-dataset mention targets; other links
-become "another metric". The job resolves targets through mention edges by id.
+redact inaccessible links to metrics before shortening summaries. Shared search
+text keeps a link's words only for same-dataset mention targets; other links
+become "another metric", words and address, and so does a whole text that spells a
+metric's address in a way `mb check` refuses. The job resolves targets through mention edges by id.
 
 Stops being right when AML supplies these as structured fields. Then read
 those fields and keep the same API meaning.
