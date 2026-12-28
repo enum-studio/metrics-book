@@ -1452,6 +1452,41 @@ def test_anfras_duckdb_reads_the_format_the_tables_are_written_in() -> None:
     assert parts(serve_tables_child.STORAGE_VERSION) <= parts(version)
 
 
+def test_a_trigger_in_the_served_file_is_named(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A trigger needs a second table, which is refused first, so the listing is
+    asked itself. Publish takes one schema and nothing else."""
+    path = tmp_path / "serve.duckdb"
+    with duckdb.connect(str(path)) as connection:
+        connection.execute("create schema marts")
+        connection.execute("create table marts.fct_orders (id integer)")
+        connection.execute("create table marts.fct_items (id integer)")
+        connection.execute(
+            "create trigger planted after insert on marts.fct_orders "
+            "for each statement insert into marts.fct_items select 1"
+        )
+    serve_tables_child.contents(
+        {"file": str(path), "memory_limit": "256MiB", "counts": {}}
+    )
+    listed = json.loads(capfd.readouterr().out)["others"]
+    assert listed == [["trigger", "planted"], ["schema", "marts"]]
+
+
+def test_both_serving_files_are_written_in_that_format(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    run = publish(duckdb_warehouse, 7)
+    for path in (tables_path(duckdb_warehouse, run), views_path(duckdb_warehouse, run)):
+        with duckdb.connect(str(path), read_only=True) as connection:
+            [(tags,)] = connection.execute(
+                "select tags from duckdb_databases() "
+                "where database_name = current_database()"
+            ).fetchall()
+        # DuckDB names the oldest version that reads the file: "v1.5.0+".
+        assert tags["storage_version"].startswith(serve_tables_child.STORAGE_VERSION)
+
+
 def test_the_sealed_parquet_stays_the_source_of_truth(
     duckdb_warehouse: DuckdbWarehouse,
 ) -> None:

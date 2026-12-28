@@ -14,6 +14,17 @@ from metrics_book_runner.warehouses.duckdb import (
     duckdb_memory_limit,
 )
 
+# What dlt sets on every DuckDB it opens: nothing fetched, nothing trusted but
+# DuckDB's own extensions, and no secret from the home folder.
+OPENED = {
+    "autoinstall_known_extensions": False,
+    "autoload_known_extensions": False,
+    "allow_community_extensions": False,
+    "allow_extension_repositories": "forbidden",
+    "allow_persistent_secrets": False,
+    "disabled_optimizers": "statistics_propagation",
+}
+
 
 @pytest.mark.parametrize(
     "field,hostile,expected",
@@ -25,7 +36,7 @@ from metrics_book_runner.warehouses.duckdb import (
             '{"enable_external_access":false}',
             # The core's own, and nothing the environment adds.
             {
-                "disabled_optimizers": "statistics_propagation",
+                **OPENED,
                 "threads": 4,
                 "memory_limit": duckdb_memory_limit(CGROUP_ROOT),
             },
@@ -50,7 +61,7 @@ def test_duckdb_destination_keeps_warehouse_credentials(
     monkeypatch.setenv(f"DESTINATION__DUCKDB__CREDENTIALS__{field.upper()}", hostile)
     if field == "global_config":
         expected = {
-            "disabled_optimizers": "statistics_propagation",
+            **OPENED,
             "threads": 4,
             "memory_limit": duckdb_memory_limit(CGROUP_ROOT, held),
         }
@@ -105,8 +116,7 @@ def test_the_read_destination_keeps_warehouse_credentials(
     config = duckdb_destination.spec()
     config.update({"dataset_name": "raw_probe", "local_dir": str(tmp_path)})
     credentials = duckdb_destination.configuration(config).credentials
-    opened = {"disabled_optimizers": "statistics_propagation"}
-    assert (credentials.read_only, credentials.global_config) == (True, opened)
+    assert (credentials.read_only, credentials.global_config) == (True, OPENED)
 
 
 def test_project_credentials_cannot_redirect_load(

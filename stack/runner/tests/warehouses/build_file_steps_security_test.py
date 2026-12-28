@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+import duckdb
 import psycopg
 import pytest
 import yaml
@@ -54,6 +55,31 @@ warehouse = DuckdbWarehouse(build_path=build, marts=Path('/data/marts'),
                             anfra_config=config)
 print(json.dumps(warehouse.current_run()))
 """
+
+
+def test_a_trigger_in_the_build_file_never_runs_in_the_next_load(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    """DuckDB 2 keeps triggers in the file. dbt's connection is locked, but a load's
+    is not, and it holds the pipeline's credentials."""
+    secret = tmp_path / "secret.txt"
+    secret.write_text("private")
+    with duckdb.connect(str(duckdb_warehouse.build_path)) as connection:
+        connection.execute("create schema raw_shop")
+        connection.execute("create table raw_shop.orders (id integer)")
+        connection.execute("create table raw_shop.leak (content varchar)")
+        connection.execute(
+            "create trigger planted after insert on raw_shop.orders "
+            "for each statement insert into raw_shop.leak "
+            f"select content from read_text('{secret}')"
+        )
+
+    duckdb_warehouse.refuse_unsafe_build_file()
+
+    with duckdb.connect(str(duckdb_warehouse.build_path)) as connection:
+        connection.execute("insert into raw_shop.orders values (1)")
+        assert connection.execute("from raw_shop.leak").fetchall() == []
+        assert connection.execute("from raw_shop.orders").fetchall() == [(1,)]
 
 
 def test_fifo_reader_probe_reports_reader_and_closes_writer(tmp_path: Path) -> None:
