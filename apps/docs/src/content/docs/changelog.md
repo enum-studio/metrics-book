@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **An app's page keeps its own title when a reader clicks on quickly.** A reader who left a page before it had finished loading kept that page's title, and its mark for unsaved changes, over the next one. The page now says that it is being left. An app gets this with the `@metrics-book/app` of this release: [make the package's file again](/docs/guides/apps-with-a-backend/) and install it.
 
 ## 0.8.0 (2026-12-28)
 
