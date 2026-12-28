@@ -106,6 +106,11 @@ accepts is sent as an action is ([Calling outside APIs from an action](connectio
 - **A page says hello before its `load` event ends.** The shell cannot tell a late hello
   from the next page's early one. Where the browser reports a closed port, a late page
   loses its port when it goes.
+- **A page says over its port that it leaves.** One that is left before it has loaded has no
+  `load` event, so the next page's looked like its own and the old title stayed. The word
+  closes nothing by itself: the shell waits for the next page's hello or load, or an app
+  whose server draws its pages would blink at each press. Stops being right when every
+  browser reports a closed port.
 
 - **The package is two entries and one file.** `person` and `need` for the server, `connect`
   for the page, and `vectors.json`. It uses `jose`, the library that signs our tokens. A call
