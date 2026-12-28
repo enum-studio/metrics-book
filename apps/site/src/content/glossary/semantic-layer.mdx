@@ -19,6 +19,12 @@ Last month's sales can be with or without refunds, VAT, shipping and gift cards.
 
 A semantic layer is where you write the choice down once, as something a machine can run. In our demo shop, [net sales](/glossary/net-sales/) is one entry. It says which columns to add up, that gift cards and test orders are out, that a refund counts on the order's day, and which number people confuse it with. Every report and every agent gets its sales from there.
 
+## See an agent and a report agree
+
+Both ask the same entry for net sales, so they give the same number.
+
+<Film film="check-a-number" title="See if your agent got the number right" />
+
 ## Does it help an AI agent?
 
 dbt Labs tested it in April 2026, with 11 questions asked 20 times to two models. When the model wrote its own SQL, 64.5% of the answers were right. With a semantic layer it was 72.7%. Then they prepared the tables better, and both went up: 84% to 90% for SQL, and 98% to 100% for the layer. So good tables helped more than the layer did, and the layer helped on top. dbt Labs sells such a layer, so keep that in mind.

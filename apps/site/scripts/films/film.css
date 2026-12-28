@@ -370,3 +370,15 @@ body {
 .wide .huge table {
   width: 560px;
 }
+/* A terminal with one short table: larger rows, and room before a question. */
+.roomy .next {
+  margin-top: 34px;
+}
+.wide .roomy td {
+  padding: 8px 0;
+  font-size: 24px;
+}
+.tall .roomy td {
+  padding: 9px 0;
+  font-size: 25px;
+}

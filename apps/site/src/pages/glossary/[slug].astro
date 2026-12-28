@@ -7,6 +7,7 @@ import Page from "../../components/Page.astro";
 import SourceFold from "../../components/SourceFold.astro";
 import KeepReading from "../../components/article/KeepReading.astro";
 import Table from "../../components/article/Table.astro";
+import FilmPlayer from "../../components/product/FilmPlayer.astro";
 import { jsonLd } from "../../lib/articles";
 import { LINKS } from "../../links";
 import "../../styles/article.css";
@@ -67,7 +68,7 @@ const definition = word.metric && `${LINKS.demo}catalog/metrics/${word.metric.re
       )
     }
     <div class="prose">
-      <Content components={{ table: Table, Sources: SourceFold }} />
+      <Content components={{ table: Table, Sources: SourceFold, Film: FilmPlayer }} />
       {
         word.mixed.length > 0 && (
           <>

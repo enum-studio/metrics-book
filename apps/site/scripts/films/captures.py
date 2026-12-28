@@ -190,6 +190,96 @@ def what_to_reorder(browser: Browser, cut: str, folder: Path) -> None:
     tell(name, total=app.get_by_text("Order ").first)
 
 
+def connect_your_agent(browser: Browser, cut: str, folder: Path) -> None:
+    page = tab(browser, *((1200, 760, 3) if cut == "wide" else (430, 932, 3)))
+    page.goto(f"{DEMO}/pages/management/areas?period=month_to_date")
+    settle(page)
+    if cut == "tall":
+        page.get_by_label("Show the list").click()
+        page.mouse.move(2, 2)
+    # The map draws its last labels after the page is quiet.
+    page.wait_for_timeout(2000)
+    page.screenshot(path=folder / f"areas-{cut}.png")
+    tell(
+        f"areas {cut}",
+        copenhagen=page.get_by_text("\u20ac98,940.94"),
+        aarhus=page.get_by_text("\u20ac49,865.99"),
+    )
+
+
+def where_shoppers_leave(browser: Browser, cut: str, folder: Path) -> None:
+    page = tab(browser, *((1200, 1150, 3) if cut == "wide" else (430, 2000, 3)))
+    page.goto(f"{DEMO}/pages/management/funnel?period=month_to_date")
+    settle(page)
+    page.screenshot(path=folder / f"funnel-{cut}.png")
+    tell(
+        f"funnel {cut}",
+        steps=page.get_by_text("Steps to purchase", exact=True),
+        phone=page.get_by_text("72.6%", exact=True),
+        computer=page.get_by_text("44.8%", exact=True),
+    )
+
+
+def two_return_rates(browser: Browser, cut: str, folder: Path) -> None:
+    for name, words in (
+        ("items", "Items returned divided by"),
+        ("value", "Money refunded for returns"),
+    ):
+        page = tab(browser, *((1200, 760, 3) if cut == "wide" else (430, 1100, 3)))
+        page.goto(f"{DEMO}/catalog/metrics/ecommerce_returns/return_rate_{name}")
+        settle(page)
+        page.screenshot(path=folder / f"returns-{cut}-{name}.png")
+        tell(
+            f"returns {cut} {name}",
+            title=page.locator("h1"),
+            rate=page.get_by_text("7.4%" if name == "items" else "6.3%"),
+            counted=page.get_by_text(words),
+        )
+
+
+def ask_for_a_change(browser: Browser, cut: str, folder: Path) -> None:
+    page = tab(browser, *((1200, 1900, 3) if cut == "wide" else (430, 2700, 3)))
+    page.goto(f"{DEMO}/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat")
+    settle(page)
+    page.screenshot(path=folder / f"change-{cut}.png")
+    tell(
+        f"change {cut}",
+        left_out=page.get_by_text("Left out:"),
+        used=page.get_by_text("Used on", exact=True),
+        pages=page.get_by_text("10 pages", exact=True),
+    )
+
+
+def where_each_euro_goes(browser: Browser, cut: str, folder: Path) -> None:
+    page = tab(browser, *((1200, 2000, 3) if cut == "wide" else (430, 2700, 3)))
+    page.goto(f"{DEMO}/pages/guides/how-the-shop-makes-money")
+    settle(page)
+    page.screenshot(path=folder / f"euro-{cut}.png")
+    tell(
+        f"euro {cut}",
+        heading=page.get_by_text("Each cost takes its share of a euro").last,
+        start=page.get_by_text("Net sales on order lines", exact=True).last,
+        goods=page.get_by_text("40%", exact=True),
+        marketing=page.get_by_text("27%", exact=True),
+        left=page.get_by_text("23%", exact=True),
+    )
+
+
+def what_ads_really_return(browser: Browser, cut: str, folder: Path) -> None:
+    page = tab(browser, *((1200, 1150, 3) if cut == "wide" else (430, 2000, 3)))
+    page.goto(f"{DEMO}/pages/management/acquisition?period=last_month")
+    settle(page)
+    page.screenshot(path=folder / f"ads-{cut}.png")
+    tell(
+        f"ads {cut}",
+        heading=page.get_by_text("Returns and traffic cost by source", exact=True),
+        google=page.get_by_text("0.87", exact=True),
+        google_claims=page.get_by_text("1.15", exact=True),
+        tiktok=page.get_by_text("1.52", exact=True),
+        tiktok_claims=page.get_by_text("2.84", exact=True),
+    )
+
+
 FILMS: dict[str, Callable[[Browser, str, Path], None]] = {
     "check-a-number": check_a_number,
     "why-it-moved": why_it_moved,
@@ -197,6 +287,12 @@ FILMS: dict[str, Callable[[Browser, str, Path], None]] = {
     "where-a-miss-starts": where_a_miss_starts,
     "emails-stay-masked": emails_stay_masked,
     "what-to-reorder": what_to_reorder,
+    "connect-your-agent": connect_your_agent,
+    "where-shoppers-leave": where_shoppers_leave,
+    "two-return-rates": two_return_rates,
+    "ask-for-a-change": ask_for_a_change,
+    "where-each-euro-goes": where_each_euro_goes,
+    "what-ads-really-return": what_ads_really_return,
 }
 
 

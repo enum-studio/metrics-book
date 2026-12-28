@@ -1,0 +1,186 @@
+---
+// A short film of the product, from public/films/ (scripts/films/films.py). A
+// product page shows it under a headline (Film.astro), a post or a glossary word
+// in its text: <Film film="..." title="..." /> in the MDX.
+// It has no sound, so its captions say everything. Nothing but the still loads
+// before a visitor presses play, and the wide and the phone cut are separate
+// files, because a wide screen can't be read at 375 pixels. The still is a lazy
+// picture under the video, not its poster: a browser loads every poster at once,
+// also the hidden cut's. It is a drawing with the bottom left corner free for the
+// play button (scripts/films/stills.py). What the film shows in words
+// (src/lib/films.ts) is not on screen: a screen reader and search engines get it.
+// Until a film plays, the still and one button stand in for the browser's
+// controls, which would lie over it; without JavaScript the controls stay.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { jsonLd } from "../../lib/articles";
+import { FILMS, type FilmName } from "../../lib/films";
+
+interface Props {
+  title: string;
+  film: FilmName;
+}
+
+const { title, film } = Astro.props;
+const { about, steps, note, page, made, seconds } = FILMS[film];
+const cuts = [
+  { name: "wide", width: 1280, height: 800 },
+  { name: "tall", width: 720, height: 900 },
+] as const;
+// AV1 with 10 bits at level 4.0, as films.py writes it. A browser that can't
+// play it takes the H.264 file below it.
+const AV1 = 'video/mp4; codecs="av01.0.08M.10"';
+// A browser keeps a film's files for a week, so a file made again needs a new
+// address.
+const file = (name: string) => {
+  const bytes = readFileSync(`public/films/${name}`);
+  const version = createHash("sha256").update(bytes).digest("hex").slice(0, 8);
+  return `/films/${name}?v=${version}`;
+};
+const address = (file: string) => new URL(`/films/${file}`, Astro.site).href;
+const data = jsonLd({
+  "@type": "VideoObject",
+  name: title,
+  description: about,
+  thumbnailUrl: address(`${film}-wide.webp`),
+  contentUrl: address(`${film}-wide.mp4`),
+  uploadDate: `${made}T00:00:00Z`,
+  duration: `PT${seconds}S`,
+  transcript: steps.join(" "),
+});
+---
+
+<div>
+  {
+    cuts.map((cut) => (
+      <div class:list={["film", cut.name]} data-film>
+        <img
+          src={file(`${film}-${cut.name}.webp`)}
+          width={cut.width}
+          height={cut.height}
+          alt=""
+          loading="lazy"
+          decoding="async"
+        />
+        <video
+          controls
+          muted
+          playsinline
+          preload="none"
+          width={cut.width}
+          height={cut.height}
+          aria-label={`${about} A video of ${seconds} seconds, without sound.`}
+          aria-describedby={`${film}-words`}
+        >
+          <source src={file(`${film}-${cut.name}.av1.mp4`)} type={AV1} />
+          <source src={file(`${film}-${cut.name}.mp4`)} type="video/mp4" />
+        </video>
+        <button type="button" hidden aria-label={`Play the video: ${title}`}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></svg>
+          <span>{seconds} seconds</span>
+        </button>
+      </div>
+    ))
+  }
+  <div id={`${film}-words`} hidden>
+    <ol>
+      {steps.map((step) => <li>{step}</li>)}
+    </ol>
+    <p>{note}</p>
+  </div>
+</div>
+{Astro.url.pathname === page && <script type="application/ld+json" is:inline set:html={data} />}
+
+<script>
+  for (const film of document.querySelectorAll("[data-film]")) {
+    const video = film.querySelector("video");
+    const button = film.querySelector("button");
+    if (!video || !button) continue;
+    video.controls = false;
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      button.hidden = true;
+      video.controls = true;
+      video.focus();
+      void video.play();
+    });
+  }
+</script>
+
+<style>
+  .film {
+    position: relative;
+    container-type: inline-size;
+  }
+  /* All of the still plays the film; what shows of the button is in the corner
+     that the still leaves free. */
+  button {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    align-content: end;
+    flex-wrap: wrap;
+    gap: 14px;
+    width: 100%;
+    padding: 0 5.6% 4%;
+    border: 0;
+    border-radius: 20px;
+    background: none;
+    color: #171b1e;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button[hidden] {
+    display: none;
+  }
+  svg {
+    width: 56px;
+    height: auto;
+    padding: 0.55em;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+    transition: transform 160ms ease;
+  }
+  /* In an article the film is half as wide, and a full button would lie on the
+     still's card. */
+  .wide svg {
+    width: clamp(44px, 7cqw, 84px);
+  }
+  button:hover svg {
+    transform: scale(1.06);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    svg {
+      transition: none;
+    }
+  }
+  img,
+  video {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 20px;
+  }
+  video {
+    position: relative;
+  }
+  img {
+    position: absolute;
+    inset: 0;
+    background: var(--surface-2);
+  }
+  .tall {
+    display: none;
+  }
+  @media (max-width: 639px) {
+    .wide {
+      display: none;
+    }
+    .tall {
+      display: block;
+    }
+  }
+</style>

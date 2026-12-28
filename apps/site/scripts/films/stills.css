@@ -458,3 +458,74 @@
   height: 204px;
   padding: 0 40px;
 }
+
+/* A few amounts beside each other. */
+.bars {
+  padding: 50px 60px 56px;
+}
+.bars small {
+  margin-bottom: 14px;
+  font-size: 36px;
+}
+.bars section {
+  display: grid;
+  grid-template-columns: 236px 1fr auto;
+  align-items: center;
+  gap: 28px;
+  margin-top: 30px;
+  font-size: 42px;
+}
+.bars div {
+  height: 48px;
+}
+.bars i {
+  display: block;
+  height: 100%;
+  border-radius: 12px;
+  background: var(--accent);
+}
+.bars .low i {
+  background: #c9857b;
+}
+.bars b {
+  min-width: 170px;
+  font-size: 54px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  text-align: right;
+}
+.tall .bars {
+  padding: 42px 40px 46px;
+}
+.tall .bars section {
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+}
+.tall .bars section div {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+/* What the agent answers. */
+.chat p {
+  font-family: var(--font-text);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.chat div {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 34px;
+  padding-top: 26px;
+  border-top: 1px solid #2d353b;
+  color: #b0bac1;
+  font-family: var(--font-text);
+  font-size: 42px;
+}
+.chat div b {
+  color: #edf0f2;
+}
+.tall .chat p {
+  font-size: 58px;
+  white-space: normal;
+}
