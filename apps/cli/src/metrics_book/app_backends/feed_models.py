@@ -31,7 +31,8 @@ from metrics_book.project.app_files import FOLDER, AppFile, app_file_problems
 from metrics_book.project.cloud_types import BUILD_TYPES, on_either, reserved_words
 from metrics_book.project.domains import load_domains, model_path, nearest_domain
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
-from metrics_book.semantic_rules.rules import label_words
+from metrics_book.semantic_rules.links import metric_link
+from metrics_book.semantic_rules.rules import label_words, link_to
 
 # A column's type in the raw table, in dbt and in the semantic layer.
 RAW = {
@@ -446,7 +447,7 @@ def _dataset_aml(
         "Rows the app has deleted are left out.",
     ]
     if look_alike is not None:
-        text.append(f"**Use instead:**\n- [[{look_alike}]]: the count from elsewhere")
+        text.append(f"**Use instead:**\n- {look_alike}: the count from elsewhere")
     described = "\n\n".join(re.sub(r"([\\$])", r"\\\1", each) for each in text)
     described = "\n".join(
         f"      {line}" if line else "" for line in described.split("\n")
@@ -582,8 +583,9 @@ def _chosen(root: Path, app: AppFile, names: Sequence[str]) -> list[str]:
 def _metric_names(
     root: Path, feeds: Sequence[FeedModels], style: Conventions
 ) -> list[tuple[str, str | None]]:
-    """The name of each feed's metric, and of the one it is easily taken for, which
-    mb check asks its description to name: the one that shares most of its words."""
+    """The name of each feed's metric, and the link to the one it is easily taken
+    for, which mb check asks its description to name: the one that shares most of its
+    words."""
     semantic = root / "semantic"
     try:
         blocks = read_repo(semantic) if semantic.is_dir() else ()
@@ -596,6 +598,12 @@ def _metric_names(
         ) from error
     labels = {
         field.name: label_words(field.label, conventions=style)
+        for block in blocks
+        for field in block.fields
+        if field.kind == "metric"
+    }
+    links = {
+        field.name: link_to(field, style.metric_labels)
         for block in blocks
         for field in block.fields
         if field.kind == "metric"
@@ -616,6 +624,7 @@ def _metric_names(
                 suggestion="Write this feed's models by hand, with another name.",
             )
         labels[name] = label_words(label(name), conventions=style)
+        links[name] = metric_link(label(name), feed.dataset, name)
         names.append(name)
 
     def alike(name: str) -> str | None:
@@ -625,7 +634,7 @@ def _metric_names(
             for other, words in labels.items()
             if other != name and mine & words
         ]
-        return min(found)[1] if found else None
+        return links[min(found)[1]] if found else None
 
     return [(name, alike(name)) for name in names]
 

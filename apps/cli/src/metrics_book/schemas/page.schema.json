@@ -58,9 +58,9 @@
       "minLength": 1,
       "pattern": "\\S",
       "patternErrorMessage": "a hint holds text",
-      "description": "A short explanation, at most 400 characters, that a reader opens from a small (?) beside the title: what a filter does not apply to, what a category means, why a recent month reads low. Markdown as in prose, with [[metric]] links and /catalog/terms/<name> links. An agent reads it with the page; a PDF or PowerPoint leaves it out.",
+      "description": "A short explanation, at most 400 characters, that a reader opens from a small (?) beside the title: what a filter does not apply to, what a category means, why a recent month reads low. Markdown as in prose, with links to metrics, /catalog/metrics/<dataset>/<metric>, and to terms, /catalog/terms/term:<name>. An agent reads it with the page; a PDF or PowerPoint leaves it out.",
       "examples": [
-        "The latest month reads low until every [[number_of_orders]] has synced."
+        "The latest month reads low until all [orders](/catalog/metrics/sales/number_of_orders) have synced."
       ]
     },
     "kind": {
@@ -1524,7 +1524,7 @@
       "description": "Markdown with governed metric and term links. [words](/pages/<path>) opens a page of the project; a reader who may not open that page gets the words alone.",
       "examples": [
         {
-          "text": "Read [[number_of_partners]]."
+          "text": "Read [number of partners](/catalog/metrics/sales/number_of_partners)."
         }
       ]
     },

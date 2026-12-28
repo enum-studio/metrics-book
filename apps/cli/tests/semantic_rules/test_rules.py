@@ -11,9 +11,9 @@ import pytest
 
 from metrics_book.conventions.model import DEFAULTS
 from metrics_book.semantic_rules.aml import read_repo
-from metrics_book.semantic_rules.rules import check_aml
+from metrics_book.semantic_rules.rules import LINK_RULE, check_aml
 
-from .semantic_rules_support import CHECKOUT, write_files
+from .semantic_rules_support import CHECKOUT, link, write_files
 
 Tags = tuple[str, ...]
 Files = dict[str, str]
@@ -173,7 +173,7 @@ def test_each_metric_rule_names_its_line_and_the_passing_case_names_none(
 
 
 def instead(*keys: str) -> str:
-    lines = "".join(f"\n- [[{key}]]: what it shows" for key in keys)
+    lines = "".join(f"\n- {link(key)}: what it shows" for key in keys)
     return f"\n**Use instead:**{lines}"
 
 
@@ -191,10 +191,10 @@ def test_use_instead_names_a_metric_with_a_shared_word() -> None:
     found = problems(written(SHAPE, SHAPE))
     assert len(found) == 2
     assert all("**Use instead:** must name at least one" in p for p in found)
-    assert "[[average_order_value_excl_vat]]" in found[0]
-    assert "[[number_of_orders]]" in found[1]
+    assert link("average_order_value_excl_vat") in found[0]
+    assert link("number_of_orders") in found[1]
     # A link anywhere else does not say which one to read.
-    elsewhere = f"{SHAPE}\n**Watch out:** See [[{value}]]."
+    elsewhere = f"{SHAPE}\n**Watch out:** See {link(value)}."
     assert len(problems(written(elsewhere, SHAPE))) == 2
     assert (
         problems(written(SHAPE + instead(value), SHAPE + instead("number_of_orders")))
@@ -455,7 +455,8 @@ def test_metric_markdown_refuses_unsupported_content(
 
 def test_unknown_metric_link_suggests_the_nearest_key() -> None:
     root = write_files(
-        Path("semantic"), dataset(metric(text=SHAPE + " [[total_net_sale_excl_vat]]"))
+        Path("semantic"),
+        dataset(metric(text=f"{SHAPE} {link('total_net_sale_excl_vat')}")),
     )
     found = check_aml(root, read_repo(root))
     assert len(found) == 1
@@ -463,9 +464,9 @@ def test_unknown_metric_link_suggests_the_nearest_key() -> None:
     assert (problem.code, problem.field, problem.value) == (
         "unknown_metric_link",
         "description",
-        "total_net_sale_excl_vat",
+        link("total_net_sale_excl_vat"),
     )
-    assert problem.rule and problem.suggestion == "[[total_net_sales_excl_vat]]"
+    assert problem.rule and problem.suggestion == link("total_net_sales_excl_vat")
 
 
 def test_formula_links_every_bare_aql_metric_reference() -> None:
@@ -475,9 +476,11 @@ def test_formula_links_every_bare_aql_metric_reference() -> None:
     )
     found = problems(dataset(first, second))
     assert len(found) == 1
-    assert "Formula" in found[0] and "[[number_of_orders]]" in found[0]
+    assert "Formula" in found[0] and link("number_of_orders") in found[0]
     assert (
-        problems(dataset(first, second.replace(GRAIN, GRAIN + " [[number_of_orders]]")))
+        problems(
+            dataset(first, second.replace(GRAIN, f"{GRAIN} {link('number_of_orders')}"))
+        )
         == []
     )
 
@@ -494,8 +497,8 @@ def test_aov_markdown_sections_and_links_pass() -> None:
         "**Definition:** The average net sales of one order, before refunds. "
         "Also called AOV or basket size.\n"
         "**Question:** Do customers spend more each time?\n"
-        "**Formula:** [[total_net_sales_before_refunds_excl_vat]] "
-        "divided by [[number_of_orders]].\n"
+        f"**Formula:** {link(keys[3], words='Net sales before refunds')} "
+        f"divided by {link(keys[4], words='orders')}.\n"
         "- One order per row; cancelled and test orders left out; VAT excluded.\n"
         "- Refunds are not taken off, so the value does not fall as refunds arrive."
         + instead(keys[1], keys[2])
@@ -524,7 +527,7 @@ def test_code_spans_are_not_metric_links() -> None:
 
 
 def test_self_links_are_refused() -> None:
-    found = problems(dataset(metric(text=SHAPE + f" [[{NET}]]")))
+    found = problems(dataset(metric(text=f"{SHAPE} {link(NET)}")))
     assert len(found) == 1 and "remove the self link" in found[0]
 
 
@@ -535,7 +538,7 @@ def test_look_alike_suggestion_prefers_own_dataset() -> None:
     }
     found = problems(files)
     own = next(p for p in found if f"metric {NET}:" in p)
-    assert "use - [[total_sales_excl_vat]]:" in own
+    assert f"use - {link('total_sales_excl_vat')}:" in own
 
 
 def test_metric_keys_are_project_unique() -> None:
@@ -547,24 +550,36 @@ def test_metric_keys_are_project_unique() -> None:
 
 
 @pytest.mark.parametrize(
-    "text, code, value, key",
+    "text, code, value, rule, suggestion",
     [
         (
             "<https://x.test/%5B%5Bsecret_margin%5D%5D>",
             "encoded_metric_link",
             "<https://x.test/%5B%5Bsecret_margin%5D%5D>",
-            "secret_margin",
+            LINK_RULE,
+            f"{link(NET)} or drop the encoded bracket from the URL",
         ),
         (
-            "Also called AOV or `[[hidden]]`.",
+            "Also called AOV or `[[hidden_margin]]`.",
             "metric_link_in_alias",
-            "[[hidden]]",
-            "hidden",
+            "[[hidden_margin]]",
+            "Another name of a metric is plain text",
+            "hidden margin",
+        ),
+        (
+            f"Also called AOV or {link('number_of_orders', words='basket')}.",
+            "metric_link_in_alias",
+            link("number_of_orders", words="basket"),
+            "Another name of a metric is plain text",
+            "basket",
         ),
     ],
 )
-def test_metric_link_refusal_shape(text: str, code: str, value: str, key: str) -> None:
-    root = write_files(Path("semantic"), dataset(metric(text=SHAPE + "\n" + text)))
+def test_metric_link_refusal_shape(
+    text: str, code: str, value: str, rule: str, suggestion: str
+) -> None:
+    files = dataset(metric(text=SHAPE + "\n" + text), metric("number_of_orders", COUNT))
+    root = write_files(Path("semantic"), files)
     (problem,) = check_aml(root, read_repo(root))
     assert (
         problem.code,
@@ -572,18 +587,7 @@ def test_metric_link_refusal_shape(text: str, code: str, value: str, key: str) -
         problem.value,
         problem.rule,
         problem.suggestion,
-    ) == (
-        code,
-        "description",
-        value,
-        "Metric links count only when written literally as [[key]]",
-        f"[[{key}]]"
-        + (
-            " or drop the encoded bracket from the URL"
-            if code == "encoded_metric_link"
-            else ""
-        ),
-    )
+    ) == (code, "description", value, rule, suggestion)
 
 
 @pytest.mark.parametrize(

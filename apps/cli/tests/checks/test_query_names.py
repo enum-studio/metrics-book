@@ -35,7 +35,7 @@ const label = { totalVisits: rows.length };
 
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
-    (tmp_path / "stack.yml").write_text("format: 6\n")
+    (tmp_path / "stack.yml").write_text("format: 7\n")
     write(tmp_path, "access/policy_tags.yml", TAGS)
     return tmp_path
 

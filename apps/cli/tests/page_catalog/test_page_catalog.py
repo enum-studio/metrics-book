@@ -48,7 +48,11 @@ def catalog_project(tmp_path: Path) -> Path:
                                 "csv": True,
                             }
                         },
-                        {"prose": {"text": "Read [[number_of_orders]]."}},
+                        {
+                            "prose": {
+                                "text": "[It](/catalog/metrics/sales/number_of_orders)."
+                            }
+                        },
                     ]
                 }
             ],
@@ -185,7 +189,7 @@ def test_a_block_resolves_unauthored_metric_labels_for_its_reader(
                 "lines": ["net_sales", *({**entries[1], "total": True},)]
             }
         },
-        {"prose": {"text": "Read [[net_sales]]."}},
+        {"prose": {"text": "Read [net sales](/catalog/metrics/sales/net_sales)."}},
     ]
     page.write_text(yaml.safe_dump(document))
     catalog = json.loads(page_catalog_json(catalog_project))

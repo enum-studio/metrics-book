@@ -490,14 +490,14 @@ def metric_documentation(
             "moves_with": moves[name],
             "use_instead": [
                 {
-                    "metric": match[1],
-                    "dataset": metrics[match[1]][0].name,
-                    "label": metrics[match[1]][1].label,
-                    "reason": match[2],
+                    "metric": match["metric"],
+                    "dataset": metrics[match["metric"]][0].name,
+                    "label": metrics[match["metric"]][1].label,
+                    "reason": match["reason"],
                 }
                 for line in sections[name].get("Use instead", "").splitlines()
                 if (match := INSTEAD_LINE.fullmatch(line.strip()))
-                and match[1] in metrics
+                and match["metric"] in metrics
             ],
             "technical_owner": technical_owner(domains, block.tags),
             **(
@@ -510,12 +510,13 @@ def metric_documentation(
     for name in metrics:
         for line in sections[name].get("When it moves", "").splitlines():
             match = MOVES_LINE.fullmatch(line.strip())
-            if match and match[1] in metrics:
-                pair = frozenset((name, match[1]))
+            if match and match["metric"] in metrics:
+                linked = match["metric"]
+                pair = frozenset((name, linked))
                 if pair in pairs:
                     continue
                 pairs.add(pair)
-                for source, target in ((name, match[1]), (match[1], name)):
+                for source, target in ((name, linked), (linked, name)):
                     block, other = metrics[target]
                     moves[source].append(
                         {
@@ -530,8 +531,8 @@ def metric_documentation(
                                 ),
                                 "low",
                             ),
-                            "direction": match[2],
-                            "reason": match[3],
+                            "direction": match["way"],
+                            "reason": match["reason"],
                         }
                     )
     return result

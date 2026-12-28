@@ -54,7 +54,7 @@ app = typer.Typer(
         "A waterfall follows a dated count through signed steps. See its schema and "
         "example with mb blocks list --json.\n\n"
         "Guides are pages with kind: guide. Their blocks: prose (markdown with "
-        "[[metric]] links), equation (a tree root's sum), bridge (a metric with "
+        "links to metrics), equation (a tree root's sum), bridge (a metric with "
         "sum edges in metric_tree.yml, as signed lines with shares), drivers (a "
         "metric with a product edge: one paragraph on why it moved, with each "
         "product term's share of the change in proportion to its log change, "

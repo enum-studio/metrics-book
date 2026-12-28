@@ -426,13 +426,13 @@ def test_generated_moves_count_both_ways_and_keep_documentation(tmp_path: Path) 
         description: '''
           **Decision:** Pays for the shop.
           **Watch out:** Measuring cash receipts.
-          **Use instead:** [[orders]]: how many purchases there were.
-          **When it moves:** [[orders]]: same way, more purchases bring more sales.
+          **Use instead:** ORDERS: how many purchases there were.
+          **When it moves:** ORDERS: same way, more purchases bring more sales.
         '''
       }
       @tag('importance:critical')
       metric orders { label: 'Orders' definition: @aql 2 ;; }
-    }"""
+    }""".replace("ORDERS", "[orders](/catalog/metrics/shop/orders)")
         },
     )
     metrics = json.loads(catalog_json(project))["metrics"]
@@ -609,12 +609,14 @@ def test_reciprocal_moves_are_listed_once(tmp_path: Path) -> None:
         {
             "shop.dataset.aml": """Dataset shop {
       metric sales { definition: @aql 1;; description: '''
-**When it moves:** [[orders]]: same way, more purchases bring more sales.
+**When it moves:** ORDERS: same way, more purchases bring more sales.
 ''' }
       metric orders { definition: @aql 2;; description: '''
-**When it moves:** [[sales]]: same way, more sales follow more purchases.
+**When it moves:** SALES: same way, more sales follow more purchases.
 ''' }
-    }"""
+    }""".replace("ORDERS", "[orders](/catalog/metrics/shop/orders)").replace(
+                "SALES", "[sales](/catalog/metrics/shop/sales)"
+            )
         },
     )
     metrics = json.loads(catalog_json(project))["metrics"]

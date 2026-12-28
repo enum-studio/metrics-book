@@ -89,7 +89,7 @@ def facts(semantic: Path) -> dict[str, object]:
     spend = next(
         name
         for name in fields
-        if f"[[{budget}]]" in (fields[name].description or "")
+        if f"/{budget})" in (fields[name].description or "")
         and "budget" in (fields[name].description or "")
     )
     description = fields["total_refunds_excl_vat"].description or ""

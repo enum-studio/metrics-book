@@ -11,6 +11,9 @@ from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.text_habits import text_habit_warnings
 
+RETURNS = "[Returns](/catalog/metrics/sales/number_of_returns)"
+STOCK = "[Stock](/catalog/metrics/stock/units_in_stock)"
+LINES = "[Lines](/catalog/metrics/orders/order_lines)"
 GOOD = {
     "Definition": "Orders placed.",
     "Question": "How many orders came in?",
@@ -54,22 +57,21 @@ def warnings(
         ("Question", "\n- use this metric for demand", "- use this metric for demand"),
         (
             "Use instead",
-            "\n- [[number_of_returns]]: what came back"
-            "\n- [[units_in_stock]]: Not for sales: use [[units_in_stock]]",
-            "- [[units_in_stock]]: Not for sales: use [[units_in_stock]]",
+            f"\n- {RETURNS}: what came back\n- {STOCK}: Not for sales: use {STOCK}",
+            f"- {STOCK}: Not for sales: use {STOCK}",
         ),
         (
             "Use instead",
-            "[[units_in_stock]]: for stock, read [[units_in_stock]]",
-            "[[units_in_stock]]: for stock, read [[units_in_stock]]",
+            f"{STOCK}: for stock, read {STOCK}",
+            f"{STOCK}: for stock, read {STOCK}",
         ),
         ("Watch out", "\n- Late orders.\n- Not for: cash.", "- Not for: cash."),
         ("Watch out", "Not for: cash.", "Not for: cash."),
         ("Watch out", "\n- **Not for:** cash.", "- **Not for:** cash."),
         (
             "Use instead",
-            "[[units_in_stock]]: **Not for** sales",
-            "[[units_in_stock]]: **Not for** sales",
+            f"{STOCK}: **Not for** sales",
+            f"{STOCK}: **Not for** sales",
         ),
     ],
 )
@@ -89,8 +91,8 @@ def test_a_text_that_repeats_what_its_section_says_is_a_warning(
     [
         {"Question": "Which channels use it to sell more?"},
         {"Question": "Useful orders: how many came in?"},
-        {"Use instead": "[[units_in_stock]]: what is left, not for one day only"},
-        {"Use instead": "[[units_in_stock]]: for [[number_of_returns]], what is left"},
+        {"Use instead": f"{STOCK}: what is left, not for one day only"},
+        {"Use instead": f"{STOCK}: for {RETURNS}, what is left"},
         {"Watch out": "\n- Not for cash or VAT returns. They need the day of payment."},
         {"Watch out": "Late orders are not for: this week."},
     ],
@@ -104,19 +106,23 @@ def test_a_text_that_says_more_is_quiet(
 def test_a_formula_that_links_another_datasets_metric_is_a_warning(
     tmp_path: Path,
 ) -> None:
-    text = "[[number_of_returns]] and [[order_lines]] over [[units_in_stock]]."
+    text = f"{RETURNS} and {LINES} over {STOCK}."
     (found,) = warnings(tmp_path, {"Formula": text}, aql="number_of_returns")
 
     assert found.code == "semantic.formula_other_dataset"
     assert (found.severity, found.field) == ("warning", "description.Formula")
     assert found.value == ["units_in_stock"]
-    assert found.suggestion == "Write [[units_in_stock]] in plain words"
+    assert found.suggestion == (
+        "Write [units in stock](/catalog/metrics/stock/units_in_stock) in plain words"
+    )
 
 
 def test_a_formula_may_link_what_its_aql_names(tmp_path: Path) -> None:
     """Another rule asks for this link, so no text would satisfy both."""
     assert not warnings(
-        tmp_path, {"Formula": "[[units_in_stock]] times two."}, aql="units_in_stock * 2"
+        tmp_path,
+        {"Formula": f"{STOCK} times two."},
+        aql="units_in_stock * 2",
     )
 
 

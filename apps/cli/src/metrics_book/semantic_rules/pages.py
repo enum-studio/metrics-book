@@ -105,6 +105,7 @@ from metrics_book.semantic_rules.apps import (
     row_actions,
 )
 from metrics_book.semantic_rules.guides import guide_problems
+from metrics_book.semantic_rules.links import BRACKET_LINK, METRIC_LINK
 from metrics_book.semantic_rules.live_columns import (
     drop_live_sort,
     key_problem,
@@ -117,12 +118,13 @@ from metrics_book.semantic_rules.live_columns import (
 )
 from metrics_book.semantic_rules.row_fill import Columns, fill_problems, names_of
 from metrics_book.semantic_rules.rules import (
+    CATALOG_PREFIXES,
     PAGE_PREFIX,
     Problem,
-    hint_links,
+    bracket_links,
     markdown_safety_sentences,
     markdown_tokens,
-    metric_links,
+    metric_addresses,
     metric_short_name,
     page_link_spelling,
     page_links,
@@ -432,6 +434,7 @@ def check_pages(
     used_scripts: set[str] = set()
     pages = {p.relative_to(home / "pages").with_suffix("").as_posix() for p in paths}
     metrics = {f.name for b in blocks for f in b.fields if f.kind == "metric"}
+    addresses = metric_addresses(root, blocks, conventions)
     table_breakdowns = TableBreakdowns(blocks)
     metric_datasets: dict[str, set[str]] = {}
     for block in blocks:
@@ -587,8 +590,7 @@ def check_pages(
         where: tuple[str | int, ...],
         text: str,
         noun: str,
-        links: set[str],
-        prefixes: tuple[str, ...] = ("/catalog/terms/",),
+        prefixes: tuple[str, ...] = CATALOG_PREFIXES,
     ) -> None:
         """A page's Markdown: safe to draw, and every link names something."""
         for sentence in markdown_safety_sentences(text, relative_prefixes=prefixes):
@@ -600,8 +602,17 @@ def check_pages(
                 f"{noun} must follow the metric Markdown safety rules",
                 sentence,
             )
-        for metric in sorted(links):
-            reference(document, where, metric, metrics, codes.PAGES_UNKNOWN_METRIC)
+        for fault in addresses.problems(text):
+            refuse_at(
+                document,
+                where,
+                codes.PAGES_LINK_SPELLING
+                if fault.spelling
+                else codes.PAGES_UNKNOWN_METRIC,
+                fault.value,
+                fault.rule,
+                fault.suggestion,
+            )
         for token in markdown_tokens(text):
             if token.type != "link_open":
                 continue
@@ -753,15 +764,20 @@ def check_pages(
             )
 
     def check_hint(document: Document, where: tuple[str | int, ...], hint: str) -> None:
-        check_markdown(document, where, hint, "A hint", hint_links(hint))
-        if len(hint) > HINT_MAX:
+        check_markdown(document, where, hint, "A hint")
+        # The api decides who may see a hint by every metric it names, in code too.
+        for name in sorted(set(BRACKET_LINK.findall(hint)) - bracket_links(hint)):
+            reference(document, where, name, metrics, codes.PAGES_UNKNOWN_METRIC)
+        # A reader sees a metric's words and not its address.
+        length = len(METRIC_LINK.sub(lambda link: link["words"], hint))
+        if length > HINT_MAX:
             refuse_at(
                 document,
                 where,
                 codes.PAGES_HINT_TOO_LONG,
-                f"{len(hint)} characters",
+                f"{length} characters",
                 f"A hint holds at most {HINT_MAX} characters",
-                f"Shorten it by {len(hint) - HINT_MAX} characters, or move the "
+                f"Shorten it by {length - HINT_MAX} characters, or move the "
                 "explanation to a page of kind: guide and link to it",
             )
 
@@ -3832,8 +3848,7 @@ def check_pages(
                         (*where, "text"),
                         text,
                         "Prose",
-                        metric_links(text),
-                        ("/catalog/terms/", PAGE_PREFIX),
+                        (*CATALOG_PREFIXES, PAGE_PREFIX),
                     )
                     check_page_links(document, (*where, "text"), text)
                     if guides_only:

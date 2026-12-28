@@ -5,7 +5,7 @@ from metrics_book.remote import JsonObject, JsonValue
 from metrics_book.remote.client import execute_read
 from metrics_book.remote.contracts import json_value, validate_response
 from metrics_book.remote.display import cell
-from metrics_book.semantic_rules.links import METRIC_LINK
+from metrics_book.semantic_rules.links import BRACKET_LINK, METRIC_LINK
 
 
 def _object(value: JsonValue) -> JsonObject:
@@ -114,7 +114,9 @@ def metric_text(data: JsonValue) -> str:
     for key in ("definition", "question", "formula"):
         value = answer[key]
         if isinstance(value, str):
-            answer[key] = METRIC_LINK.sub(
+            value = METRIC_LINK.sub(r"\g<words> (\g<metric>)", value)
+            # An api before project format 7 still sends its [[key]] links.
+            answer[key] = BRACKET_LINK.sub(
                 lambda match: (
                     f"{labels[match[1]]} ({match[1]})"
                     if match[1] in labels

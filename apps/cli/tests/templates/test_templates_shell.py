@@ -556,7 +556,12 @@ def test_removal_checks_remaining_pages_with_the_page_resolver(
     if reference == "dimension":
         block = {"table": {"rows": "fulfillment_status"}}
     elif reference == "prose_metric":
-        block = {"prose": {"text": "Read [[total_net_sales_excl_vat]]."}}
+        block = {
+            "prose": {
+                "text": "Read [net sales](/catalog/metrics/ecommerce_sales/"
+                "total_net_sales_excl_vat)."
+            }
+        }
     elif reference == "prose_term":
         block = {"prose": {"text": "Read [Cohort](/catalog/terms/term:cohort)."}}
     else:

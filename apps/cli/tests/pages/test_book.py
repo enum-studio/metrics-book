@@ -407,7 +407,11 @@ def test_coverage_lists_what_no_guide_names(page_project: Path) -> None:
         "start",
         [
             {"metric_card": {"metric": "named_by_block"}},
-            {"prose": {"text": "Read [[named_in_prose]] too."}},
+            {
+                "prose": {
+                    "text": "Read [it](/catalog/metrics/sales/named_in_prose) too."
+                }
+            },
         ],
     )
     write_shell(
@@ -444,7 +448,11 @@ def test_coverage_lists_what_no_guide_names(page_project: Path) -> None:
 
 
 def test_coverage_reads_no_setting_of_a_custom_block_as_a_metric() -> None:
-    settings = {"metric": "orders", "columns": ["profit"], "text": "[[margin]]"}
+    settings = {
+        "metric": "orders",
+        "columns": ["profit"],
+        "text": "[Margin](/catalog/metrics/sales/margin)",
+    }
     assert named_metrics({"custom": {"metric": "sales", "settings": settings}}) == {
         "sales"
     }

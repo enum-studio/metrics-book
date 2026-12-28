@@ -49,28 +49,31 @@ def tiles(**inputs: Any) -> dict[str, Any]:
     return {"kpi_tiles": {**TILES["kpi_tiles"], **inputs}}
 
 
+PARTNERS = "[partners](/catalog/metrics/sales/number_of_partners)"
+
+
 def test_hints_compile_with_the_metrics_they_link(page_project: Path) -> None:
     write(
         page_project,
-        hint="Read [[number_of_partners]] first.",
+        hint=f"Read {PARTNERS} first.",
         sections=[
             {
                 "title": "Partners",
                 "hint": "**Active** partners only.",
-                "blocks": [tiles(hint="Counts [[number_of_partners]].")],
+                "blocks": [tiles(hint=f"Counts {PARTNERS}.")],
             }
         ],
     )
     assert findings(page_project) == []
     page = compiled(page_project)
     linked = [{"metric": "number_of_partners", "dataset": "sales"}]
-    assert page["hint"] == "Read [[number_of_partners]] first."
+    assert page["hint"] == f"Read {PARTNERS} first."
     assert page["hint_metrics"] == linked
     [section] = page["sections"]
     assert section["hint"] == "**Active** partners only."
     assert "hint_metrics" not in section
     block = section["blocks"][0]["kpi_tiles"]
-    assert block["hint"] == "Counts [[number_of_partners]]."
+    assert block["hint"] == f"Counts {PARTNERS}."
     assert block["hint_metrics"] == linked
     # The block's own metrics stay its own.
     assert block["metrics"] == linked
@@ -131,7 +134,26 @@ def test_only_blocks_that_stand_alone_take_a_hint(page_project: Path) -> None:
     [
         ("<b>Bold</b>", "semantic_rule", "Use Markdown instead of raw HTML"),
         ("[Go](javascript:alert%281%29)", "semantic_rule", "Use an http"),
-        ("Read [[number_of_partner]].", "pages.unknown_metric", "number_of_partners"),
+        (
+            "Read [partners](/catalog/metrics/sales/number_of_partner).",
+            "pages.unknown_metric",
+            "/catalog/metrics/sales/number_of_partners)",
+        ),
+        (
+            "Read [partners](/catalog/metrics/stock/number_of_partners).",
+            "pages.unknown_metric",
+            "[partners](/catalog/metrics/sales/number_of_partners)",
+        ),
+        (
+            "Read [[number_of_partners]].",
+            "pages.link_spelling",
+            "/catalog/metrics/sales/number_of_partners)",
+        ),
+        (
+            "Read `[partners](/catalog/metrics/sales/number_of_partners)`.",
+            "pages.link_spelling",
+            "/catalog/metrics/sales/number_of_partners)",
+        ),
         ("[Word](/catalog/terms/nope)", "semantic_document", ""),
     ],
 )
@@ -163,6 +185,10 @@ def test_a_hint_follows_the_prose_rules(
         "Leaves out [[{}]] &#91;a&#93;.",
         "Leaves out `[[{}]]`.",
         "Leaves out [[{0}]].\n\n[{0}]: https://example.com",
+        "Leaves out [partners](/catalog/metrics/sales/{}).",
+        "Leaves out `[partners](/catalog/metrics/sales/{})`.",
+        "Leaves out [partners](/catalog/metrics/sales/{} 'all').",
+        "Leaves out [partners][p].\n\n[p]: /catalog/metrics/sales/{}",
     ],
 )
 def test_no_spelling_hides_a_link_from_the_list_the_api_decides_by(
@@ -175,7 +201,11 @@ def test_no_spelling_hides_a_link_from_the_list_the_api_decides_by(
     assert compiled(page_project)["hint_metrics"] == linked
 
     write(page_project, hint=text.format("not_a_metric"))
-    assert "pages.unknown_metric" in {each.code for each in findings(page_project)}
+    # An unknown metric is refused by its name, or by a spelling no reader takes.
+    assert {each.code for each in findings(page_project)} & {
+        "pages.unknown_metric",
+        "pages.link_spelling",
+    }
 
 
 PROSE = {"prose": {"text": "This page explains itself."}}

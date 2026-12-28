@@ -919,6 +919,7 @@ semantic.format_invalid
 semantic.formula_other_dataset
 semantic.importance_required
 semantic.left_out_form
+semantic.metric_link_spelling
 semantic.moves_with_form
 semantic.moves_with_repeated
 semantic.moves_with_twice

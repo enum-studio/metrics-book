@@ -16,12 +16,15 @@ import yaml
 
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
+from metrics_book.output import codes
 from metrics_book.project import ProjectLoader, describe, schema_errors
 from metrics_book.semantic_roots import TERM_SUFFIX, terms_folder_of
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField, files_under
 from metrics_book.semantic_rules.rules import (
+    MetricAddresses,
     Problem,
     dimension_aliases,
+    metric_addresses,
     starts_with_sentence,
     template_key_problem,
     template_tag_of,
@@ -172,6 +175,7 @@ def check_terms(
         for use_defaults, style in styles.items()
     }
     relatable = relatable_names(blocks)
+    addresses = metric_addresses(root, blocks, conventions)
     template_tag = template_tag_of(root, folder)
     found: list[Problem] = []
     for path in files_under(folder, missing_ok=True):
@@ -187,6 +191,7 @@ def check_terms(
                 tag,
                 conventions=styles[use_defaults],
                 house_style=house_style,
+                addresses=addresses,
             )
     return sorted(found, key=lambda problem: (problem.path, problem.line))
 
@@ -225,8 +230,10 @@ def term_problems(
     *,
     conventions: Conventions = DEFAULTS,
     house_style: bool = False,
+    addresses: MetricAddresses | None = None,
 ) -> list[Problem]:
-    """The problems in one term file."""
+    """The problems in one term file; those of its links to metrics only with the
+    addresses of the project the file is in."""
     lines = path.read_text().splitlines()
     closing = next((i for i in range(1, len(lines)) if lines[i] == DELIMITER), None)
     if lines[:1] != [DELIMITER] or closing is None:
@@ -258,7 +265,24 @@ def term_problems(
             house_style=house_style,
         )
     )
-    if not starts_with_sentence("\n".join(lines[closing + 1 :])):
+    body = "\n".join(lines[closing + 1 :])
+    for fault in addresses.problems(body) if addresses else ():
+        above = body[: max(body.find(fault.value), 0)].count("\n")
+        found.append(
+            Problem(
+                path,
+                closing + 2 + above,
+                f"{fault.rule}; use {fault.suggestion}",
+                codes.SEMANTIC_METRIC_LINK_SPELLING
+                if fault.spelling
+                else "unknown_metric_link",
+                "body",
+                fault.value,
+                fault.rule,
+                fault.suggestion,
+            )
+        )
+    if not starts_with_sentence(body):
         found.append(
             Problem(
                 path,
@@ -266,7 +290,7 @@ def term_problems(
                 FULL_STOP,
                 "term_definition",
                 "body",
-                "\n".join(lines[closing + 1 :]),
+                body,
                 "Terms start with a complete sentence",
                 FULL_STOP,
             )
