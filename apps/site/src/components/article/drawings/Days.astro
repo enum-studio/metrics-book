@@ -1,0 +1,81 @@
+---
+// Which days each figure holds: whole, begun or left out. The last word of a row says it too.
+interface Props {
+  caption: string;
+  labels: string[];
+  rows: { name: string; days: ("full" | "part" | "none")[] }[];
+}
+const { caption, labels, rows } = Astro.props;
+const said = { full: "whole day", part: "begun", none: "left out" };
+---
+
+<figure class="draw">
+  <table>
+    <thead>
+      <tr>
+        <th><span class="sr">Figure</span></th>
+        {labels.map((label) => <th scope="col">{label}</th>)}
+      </tr>
+    </thead>
+    <tbody>
+      {
+        rows.map(({ name, days }) => (
+          <tr>
+            <th scope="row">{name}</th>
+            {days.map((day) => (
+              <td>
+                <i class={day} />
+                <span class="sr">{said[day]}</span>
+              </td>
+            ))}
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+  <figcaption>{caption}</figcaption>
+</figure>
+
+<style>
+  table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 4px 8px;
+    font-size: var(--type-ui);
+  }
+  th {
+    font-weight: 400;
+    color: var(--ink-3);
+  }
+  th:first-child {
+    width: 5.6rem;
+    text-align: left;
+  }
+  tbody th {
+    color: var(--ink);
+  }
+  td {
+    padding: 0;
+  }
+  i {
+    display: block;
+    height: 26px;
+    border-radius: 6px;
+    background: var(--accent);
+  }
+  .part {
+    background: linear-gradient(90deg, var(--accent) 30%, var(--line) 30%);
+  }
+  .none {
+    background: transparent;
+    border: 1px dashed var(--ink-3);
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+</style>

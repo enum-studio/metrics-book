@@ -1,0 +1,106 @@
+---
+title: "Why month to date looks behind plan in the morning"
+description: "The plan holds all of today from midnight. Today's sales don't. Our sample shop read 4.5% behind plan when it was 0.8% behind. Which days to compare, and when a day is over."
+headline: "Why month to date looks behind plan every morning"
+topic: Metrics
+published: 2026-12-28
+cover: { text: "-3% to 26 Dec", note: "A comparison that says where it ends" }
+related: [glossary/month-to-date, blog/drill-down-rows-dont-add-up, glossary/conversion-rate]
+---
+
+import Days from "../../components/article/drawings/Days.astro";
+
+On 27 December our sample shop showed December at 4.5% behind plan. It was 0.8% behind.
+
+Every number on the page was correct. Sales were right. The plan was right. They just didn't cover the same time. The plan had 27 days in it. The sales had 26, because the 27th had only started.
+
+<Days
+  caption="A plan has all of today from midnight. Sales arrive with the next load."
+  rows={[
+    { name: "Plan", days: ["full", "full", "full", "full", "full"] },
+    { name: "Sales", days: ["full", "full", "full", "full", "part"] },
+  ]}
+  labels={["23", "24", "25", "26", "today"]}
+/>
+
+If your dashboard has a month-to-date tile with a plan or last year beside it, it probably does this every morning, and people stop trusting it.
+
+## How big the error gets
+
+Take round numbers. A shop sells 100 a day against a plan of 101. That's 1% behind. Now it's 10 May, nine in the morning, and 12 has come in so far:
+
+```python
+import duckdb
+
+db = duckdb.connect()
+db.execute("""
+  create table sales as
+  select date '2026-05-01' + i::int as day, 100 as amount from range(9) t(i)
+  union all select date '2026-05-10', 12;
+  create table plan as
+  select date '2026-05-01' + i::int as day, 101 as amount from range(31) t(i);
+""")
+gap = """
+  select round(100.0 * (select sum(amount) from sales where day <= $1)
+    / (select sum(amount) from plan where day <= $1) - 100, 1)
+"""
+print("to today:", db.execute(gap, ["2026-05-10"]).fetchone()[0], "%")
+print("to yesterday:", db.execute(gap, ["2026-05-09"]).fetchone()[0], "%")
+```
+
+It prints -9.7% to today and -1.0% to yesterday.
+
+The error is largest early in the month, when one day is a big part of it. It shrinks from there, but it doesn't go away: on the 27th our shop was still off by almost four points.
+
+## Why not end everything yesterday?
+
+It's the obvious fix, and we built it first, for the comparison with last year.
+
+That hid today's orders. A list of the newest orders showed sales that the tile beside it didn't have, so two numbers on one page disagreed.
+
+## What we do now
+
+The number and its comparison don't need the same days.
+
+- **The number keeps today.** Someone who opens "this month" expects this morning's orders to be in it.
+- **The change compares complete days.** It's worked out from the 1st to yesterday, against the same days last year, and it says so: "to 26 Dec".
+- **Next to a plan, all three stop at yesterday.** Here today is left out of the number too. Sales, plan and gap stand side by side there, and a reader will subtract one from the other, so they have to cover the same days.
+
+That means a tile asks for three values and not two: the month so far, its complete days, and the same days a year ago.
+
+<Days
+  caption="The number holds all five days. The change compares only the four that are over."
+  rows={[
+    { name: "Shown", days: ["full", "full", "full", "full", "part"] },
+    { name: "Compared", days: ["full", "full", "full", "full", "none"] },
+    { name: "Last year", days: ["full", "full", "full", "full", "none"] },
+  ]}
+  labels={["23", "24", "25", "26", "today"]}
+/>
+
+## When is a day over?
+
+Midnight sounds right. It isn't, because the data comes later than the day.
+
+Say yesterday's orders are loaded at six in the morning. At five past midnight, yesterday is over and most of its evening is missing. The tile would compare a day with a hole in it.
+
+So we call a day complete when **every source behind the number was read after the day ended**. Four details decide whether that works:
+
+- **Use the time the load started, not when it finished.** A load that runs across midnight asked its questions before the day was over.
+- **"Nothing new" counts as read,** if the source was asked and said so. If nobody asked, the day isn't complete.
+- **A plan doesn't count as a source.** It's written ahead and loaded once in a while. If you wait for it, no day is ever complete.
+- **Midnight has a place.** A shop in Copenhagen that counts days in UTC ends them an hour or two late. The time zone has to be a setting.
+
+If one source is late, only the comparisons that use it stop earlier. The rest go on to yesterday.
+
+## The awkward days
+
+On the 1st there is no complete day yet. A gap of minus 100% would be nonsense, so we show the sales so far, leave the gap empty and say why.
+
+And one case no rule about loading times can see. A source can answer on time and still be behind itself, such as a copy of a database that lags by some hours. If you read from a copy, ask it how far it has come.
+
+## In any BI tool
+
+In a BI tool with date filters, make the comparison a measure of its own that ends on the last complete day, and put that date in the tile's subtitle. Don't use the last day with data, because this morning that's today. "-3% to 26 Dec" needs no explanation.
+
+How we did it is written down in [our decision on pages](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/pages.md), with the version we threw away.

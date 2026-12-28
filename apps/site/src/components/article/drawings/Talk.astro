@@ -1,0 +1,67 @@
+---
+// Two programs talking, one line at a time. Who speaks stands above the first line of each turn.
+interface Props {
+  caption: string;
+  left: string;
+  right: string;
+  lines: { from: "left" | "right"; text: string; loud?: boolean }[];
+}
+const { caption, left, right, lines } = Astro.props;
+const names = { left, right };
+---
+
+<figure class="draw">
+  <ol>
+    {
+      lines.map(({ from, text, loud }, i) => (
+        <li class={from}>
+          {lines[i - 1]?.from !== from && <b>{names[from]}</b>}
+          <span class:list={{ loud }}>{text}</span>
+        </li>
+      ))
+    }
+  </ol>
+  <figcaption>{caption}</figcaption>
+</figure>
+
+<style>
+  ol {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: grid;
+    justify-items: start;
+    margin: 0;
+  }
+  li.right {
+    justify-items: end;
+  }
+  b {
+    margin: var(--space-2) 0 4px;
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  span {
+    max-width: 85%;
+    padding: var(--space-2) var(--space-4);
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    font-size: var(--type-ui);
+    line-height: 1.5;
+    color: var(--ink);
+  }
+  .right span {
+    background: var(--accent-soft);
+    border-color: transparent;
+  }
+  .loud {
+    font-weight: 600;
+    border-color: var(--ink-3);
+  }
+</style>
