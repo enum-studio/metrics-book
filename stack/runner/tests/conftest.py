@@ -553,3 +553,37 @@ def published_context(built_runs: Runs) -> JobContext:
 @pytest.fixture(name="docker")
 def docker_command(docker_engine: None) -> Callable[..., str]:
     return docker
+
+
+@pytest.fixture(autouse=True)
+def measured_steps(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    """TEMPORARY: prints what each step took."""
+    import time
+
+    original = JobContext.run_watched_step
+
+    def run_watched_step(context: JobContext, name: str, *args: Any, **kw: Any) -> Any:
+        start = time.monotonic()
+        try:
+            return original(context, name, *args, **kw)
+        finally:
+            print(f"MEASURED-CHILD {name} {time.monotonic() - start:.1f}")
+
+    monkeypatch.setattr(JobContext, "run_watched_step", run_watched_step)
+    start = time.monotonic()
+    yield
+    print(f"MEASURED-TEST {request.node.name} {time.monotonic() - start:.1f}")
+    if "database" not in request.fixturenames:
+        return
+    with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+        for row in connection.execute(
+            "select r.job, r.status, "
+            "round(extract(epoch from r.finished_at - r.started_at), 1), "
+            "(select string_agg(s.name || '=' || round(s.wall_ms/1000.0, 1) || '/' "
+            "|| coalesce(round(s.cpu_ms/1000.0, 1)::text, '-'), ' ' order by s.id) "
+            "from run_step s where s.run_id = r.id and s.wall_ms > 200) "
+            "from run r order by r.started_at"
+        ).fetchall():
+            print("MEASURED-RUN", *row)
