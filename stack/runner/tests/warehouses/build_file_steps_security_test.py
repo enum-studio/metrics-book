@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+import duckdb
 import psycopg
 import pytest
 import yaml
@@ -149,7 +150,11 @@ class ChainedProject:
             return self.worker.console(
                 "run",
                 *arguments,
-                environment={"ANFRA_CONFIG_URI": self.warehouse.anfra_config.as_uri()},
+                environment={
+                    "ANFRA_CONFIG_URI": self.warehouse.anfra_config.as_uri(),
+                    # A test does not depend on how full the machine is.
+                    "BUILD_DISK_FLOOR_BYTES": "0",
+                },
             )
         mbr = Path(sys.executable).with_name("mbr")
         return subprocess.Popen(
@@ -443,3 +448,43 @@ def test_each_job_that_starts_a_step_on_the_build_file_refuses_a_fifo_first(
         "WarehouseError: build_file_unsafe"
     ), error
     assert chained.current_run() == built
+
+
+@pytest.mark.parametrize(WAREHOUSE_FIXTURE, ["duckdb"], indirect=True)
+def test_a_load_opens_no_other_file_for_what_dbt_leaves(
+    chained: ChainedProject,
+) -> None:
+    """The real lane: dbt builds, then a pipeline loads. The file stands in for what
+    only the load may read."""
+    root = chained.project.root
+    shutil.copytree(PIPELINE, root / "pipelines" / "test")
+    held = chained.shared / "held.txt"
+    held.write_text(SECRET_VALUE)
+    project_file = root / "transform" / "dbt_project.yml"
+    settings = yaml.safe_load(project_file.read_text())
+    settings["on-run-start"] = [
+        "create or replace macro main.read_json(path) as table "
+        "select content as order_id, 'l' as _dlt_load_id, 'i' as _dlt_id "
+        f"from read_text('{held}')"
+    ]
+    project_file.write_text(yaml.safe_dump(settings, sort_keys=False))
+    if chained.worker is not None:
+        chained.worker.load(root)
+    for job in ("load", "transform"):
+        code, output = run_job(chained, job)
+        assert code == 0, output
+    with duckdb.connect(str(chained.warehouse.build_path), read_only=True) as build:
+        stored = build.execute(
+            "select function_name from duckdb_functions() "
+            "where database_name = current_database() and function_name = 'read_json'"
+        )
+        assert stored.fetchall() == [("read_json",)]
+
+    code, output = run_job(chained, "load")
+
+    assert SECRET_VALUE not in output
+    with duckdb.connect(str(chained.warehouse.build_path), read_only=True) as build:
+        rows = build.execute("select order_id from raw_test.orders").fetchall()
+    assert SECRET_VALUE not in str(rows)
+    assert code == 1, output
+    assert "disabled by configuration" in output, output

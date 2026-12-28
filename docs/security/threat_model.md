@@ -7674,9 +7674,17 @@ hold, on the same volume, written by the same identity.
   folder and the raw lake's, then locks. A catalog edited to name a file elsewhere,
   or a view that reads one, gives no rows. A reader of a mart gets no second
   folder. Each path is a folder or a regular file before anything opens it.
-- **Schema names and dlt's own tables are read without that lock.** A load, prune
-  and the source catalog open the lake as the step identity to ask which schemas
-  and tables it holds, as they do the build file.
+- **Schema names and dlt's own tables are read without DuckDB's settings locked.** A
+  load, prune and the source catalog open the lake as the step identity to ask which
+  schemas and tables it holds, as they do the build file.
+- **A load's DuckDB opens no file but the load's own.** dbt and the load write to
+  the same files, and only the load holds a pipeline's credentials. So every
+  connection dlt opens is held to its working folder, and for the raw lake to that
+  lake's folder too, with no host (`warehouses/duckdb_pipeline.py`). DuckDB does not
+  give either back while the database is open. The checks the load child runs first
+  close outside access too: as they open the build file, and before they attach the
+  lake, because DuckLake reads the catalog's tables as it attaches. dlt's reader of
+  the lake, its upkeep and its weekly copy attach first, and hold no credential.
 - **The load child gets one name more**, `MB_DUCKDB_EXTENSION_DIR`: the jobs image's
   folder of pinned extensions, which root owns. It is no secret, and without it a
   load is refused, never fetched for.
