@@ -205,7 +205,8 @@ it. Tell a maintainer, who decides whether the history must be rewritten.
    (the `release-checks` workflow, run by hand on that commit) pass, where a
    run of `release.yml` by hand on that commit, started last, built and scanned
    both images (it publishes nothing), and where
-   the targeted VM runs passed: the security tests of the areas the release changed, plus
+   the targeted VM runs passed, there or on a commit with exactly the same files:
+   the security tests of the areas the release changed, plus
    `incremental_chain_security_test.py`, and the web's browser tests
    (`pnpm --dir apps/web test:browser`). No full suite runs at a release;
    `release.py verify --heavy` runs one on request. A maintainer approves the

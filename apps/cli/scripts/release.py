@@ -160,9 +160,10 @@ RULES = {
     DUPLICATE_DOCS_ENTRY: ("Each docs version is listed once.", "Use a new version."),
     SECURITY_RUNS_MISSING: (
         "Every test of every security file of a changed area passes on the release "
-        "commit.",
+        "commit, or on a commit with exactly the same files.",
         "Run the files in value.required with pytest -v or Vitest on this commit, "
-        "and pass each result folder as --results.",
+        "and pass each result folder as --results. Fetch a commit that "
+        "value.ignored_results calls unknown here.",
     ),
     NO_PREVIOUS_TAG: ("A release has a previous tag.", "Fetch the tags."),
     CHECKS_NOT_GREEN: (
@@ -659,23 +660,25 @@ def pytest_runs(
     )
 
 
-def same_files(root: Path, sha: object, commit: str, run: Runner) -> bool:
-    """Whether a run's commit holds exactly the files of this one.
+def other_files(root: Path, sha: object, commit: str, run: Runner) -> str | None:
+    """Why a run's commit does not stand for this one; None when it holds exactly
+    the same files.
 
     Git names a commit's files, their modes and their contents by one tree id, so
     two commits with the same id are the same checkout, whatever their messages
     and parents say. A commit this repository does not have proves nothing."""
     if sha == commit:
-        return True
+        return None
     if not isinstance(sha, str) or not FULL_SHA.fullmatch(sha):
-        return False
+        return "another commit"
+    # A local replace ref would answer with another commit's files.
+    ask = ["git", "--no-replace-objects", "rev-parse", "--verify", "--quiet"]
+    here = run([*ask, f"{commit}^{{tree}}"], root).strip()
     try:
-        # A local replace ref would answer with another commit's files.
-        ask = ["git", "--no-replace-objects", "rev-parse", "--verify", "--quiet"]
-        trees = [run([*ask, f"{each}^{{tree}}"], root) for each in (sha, commit)]
+        there = run([*ask, f"{sha}^{{tree}}"], root).strip()
     except subprocess.CalledProcessError:
-        return False
-    return bool(trees[0].strip()) and trees[0].strip() == trees[1].strip()
+        return "a commit unknown here: fetch it"
+    return None if there and there == here else "another commit"
 
 
 def read_results(
@@ -691,8 +694,8 @@ def read_results(
     ignored: list[dict[str, str]] = []
     for folder in results:
         sha = json.loads((folder / "summary.json").read_text())["sha"]
-        if not same_files(root, sha, commit, run):
-            ignored.append(dict(results=str(folder), reason="another commit"))
+        if reason := other_files(root, sha, commit, run):
+            ignored.append(dict(results=str(folder), reason=reason))
         elif not outcomes.read((folder / "log.txt").read_text(errors="replace")):
             ignored.append(dict(results=str(folder), reason=nothing))
     return ignored

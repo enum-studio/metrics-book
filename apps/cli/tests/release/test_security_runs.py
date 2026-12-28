@@ -167,11 +167,16 @@ def test_two_runs_that_together_pass_every_test_count(tmp_path):
 def test_a_run_of_another_commit_does_not_count(tmp_path):
     lines = [passed(path) for path in NEEDED]
     folder = proof(tmp_path / "one", lines, sha="b" * 40)
-    value = refused(Git(RUNNER_CHANGE), [folder])
+    git = Git(RUNNER_CHANGE)
+    value = refused(git, [folder])
     assert value["not_run"] == NEEDED
-    assert value["ignored_results"] == [
-        dict(results=str(folder), reason="another commit")
-    ]
+    unknown = dict(results=str(folder), reason="a commit unknown here: fetch it")
+    assert value["ignored_results"] == [unknown]
+
+    git.trees["b" * 40] = "2" * 40
+    value = refused(git, [folder])
+    assert value["not_run"] == NEEDED
+    assert value["ignored_results"] == [{**unknown, "reason": "another commit"}]
 
 
 def test_a_run_of_another_commit_with_the_same_files_counts(tmp_path):
@@ -209,7 +214,7 @@ def test_one_changed_byte_or_file_mode_makes_it_another_version(tmp_path):
     first = commit()
     same = commit()
     assert first != same
-    assert release.same_files(tmp_path, first, same, release.execute)
+    assert release.other_files(tmp_path, first, same, release.execute) is None
 
     script.write_text("exit 1\n")
     byte = commit()
@@ -223,17 +228,19 @@ def test_one_changed_byte_or_file_mode_makes_it_another_version(tmp_path):
     git("replace", byte, same)
     assert git("rev-parse", f"{byte}^{{tree}}") == git("rev-parse", f"{same}^{{tree}}")
     for other in (byte, mode, added, "b" * 40):
-        assert not release.same_files(tmp_path, other, same, release.execute), other
-        assert not release.same_files(tmp_path, same, other, release.execute), other
+        assert release.other_files(tmp_path, other, same, release.execute), other
 
 
-@pytest.mark.parametrize("sha", ["b" * 40, "HEAD", "main", "a" * 12, "", None, 7])
+@pytest.mark.parametrize(
+    "sha", ["b" * 40, "a" * 40 + "~1", "HEAD", "main", "a" * 12, "", None, 7]
+)
 def test_a_run_whose_files_differ_or_are_unknown_does_not_count(tmp_path, sha):
     folder = proof(tmp_path / "one", [passed(p) for p in NEEDED], sha=sha)
     git = Git(RUNNER_CHANGE)
     git.trees["b" * 40] = "2" * 40
     # A name can move to other files after the run, so only a full id is asked for.
-    git.trees |= dict.fromkeys(("HEAD", "main", "a" * 12, ""), git.trees[COMMIT])
+    names = ("a" * 40 + "~1", "HEAD", "main", "a" * 12, "")
+    git.trees |= dict.fromkeys(names, git.trees[COMMIT])
     value = refused(git, [folder])
     assert value["not_run"] == NEEDED
     assert [each["reason"] for each in value["ignored_results"]] == ["another commit"]
@@ -328,6 +335,10 @@ def repository(tmp_path):
             if target == GATED:
                 return ids_in(GATED)
             return ids_in(*(p for p in (PLAIN, RUNNER, E2E) if p.startswith(target)))
+        if argv[1:3] == ["--no-replace-objects", "rev-parse"]:
+            # This commit, one with the same files and one with others.
+            trees = {COMMIT: "1" * 40, "c" * 40: "1" * 40, "b" * 40: "2" * 40}
+            return trees[argv[-1].removesuffix("^{tree}")] + "\n"
         if argv[1] == "rev-parse":
             return COMMIT + "\n"
         assert argv[2:] == list(release.PYTEST_PATHSPECS)
@@ -357,7 +368,8 @@ def test_pytest_runs_keeps_a_failure_although_a_later_run_passed(repository, pat
     root, run = repository
     bad = proof(root / "bad", [f"FAILED {path}::test_two - AssertionError"])
     files = (PLAIN, RUNNER, E2E, GATED, SITE_PAGE)
-    good = proof(root / "good", [passed(p) for p in files])
+    # A commit with the same files counts here too.
+    good = proof(root / "good", [passed(p) for p in files], sha="c" * 40)
     result = release.pytest_runs(root, "1.2.3", [bad, good], run=run)
     assert result["failed"] == [path]
     assert result["passed"] == (5 if path == UNBUILT else 4)
