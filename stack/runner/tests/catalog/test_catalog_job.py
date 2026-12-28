@@ -525,7 +525,8 @@ def test_partial_template_summary_does_not_name_installed_project_nodes(
     ]
     assert Edge(metric.id, dimension.id, "column", "uses") in graph.edges
     text = search_text(graph, metric)
-    assert "from " not in text
+    # The line that names a metric's sources; its own text may say "from".
+    assert "\nfrom " not in text
     assert "fct_internal_orders" not in text
     assert "private_source" not in text
 

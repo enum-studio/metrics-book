@@ -7,6 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+- **A link to a term says what the term means.** Point at one in a metric's description, a guide or another term and a small box shows its name and the first sentence of its definition, as a metric's name on a page already does. [How to link a term](/docs/guides/catalog/)
 - **`mb check` warns of metric texts that read badly.** A Question that opens with "Use it to", and "Not for" in Use instead or Watch out, say what the section's name already says. `mb upgrade` to format 6 leaves such words behind, because it moves text by rule. A Formula that links a metric of another dataset is warned about too, unless its AQL names that metric: a reader who may not see it loses Formula and AQL. These are warnings, so a project that passed still passes.
 
 ## 0.7.0 (2026-12-28)

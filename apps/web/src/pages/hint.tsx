@@ -35,13 +35,17 @@ export function HintText({ text, plain }: { text: string; plain: string }) {
   const tree = useQuery(linked ? treeQuery : { ...treeQuery, enabled: false });
   // Until the catalog's names are in, and without them, the words stand alone.
   if (linked && tree.data === undefined) return plain;
+  // One such box is open at a time: a name in this one that opened its own
+  // would close the text it stands in.
   return (
-    <ReportMarkdown
-      text={text}
-      waiting={plain}
-      lookup={tree.data === undefined ? () => undefined : lookup(tree.data)}
-      label={tree.data === undefined ? undefined : labelOf(tree.data)}
-    />
+    <HintsDrawn value={false}>
+      <ReportMarkdown
+        text={text}
+        waiting={plain}
+        lookup={tree.data === undefined ? () => undefined : lookup(tree.data)}
+        label={tree.data === undefined ? undefined : labelOf(tree.data)}
+      />
+    </HintsDrawn>
   );
 }
 

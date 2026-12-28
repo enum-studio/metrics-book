@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,
   createRouter,
@@ -47,7 +48,11 @@ async function show(
   });
   await act(async () => {
     root = createRoot(document.body.appendChild(document.createElement("div")));
-    root.render(<RouterProvider router={router} />);
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
     await router.load();
   });
   return router;
@@ -137,7 +142,11 @@ it("uses a metric label for wiki links", async () => {
   });
   await act(async () => {
     root = createRoot(document.body.appendChild(document.createElement("div")));
-    root.render(<RouterProvider router={router} />);
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
     await router.load();
   });
   expect(document.querySelector("a")?.textContent).toBe("Stock value");
