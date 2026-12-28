@@ -12,7 +12,7 @@ import sqlglot
 import yaml
 from sqlglot import exp
 
-from metrics_book import lake
+from metrics_book import duckdb_open, lake
 from metrics_book.agent_evals.harness import task_verdict
 from metrics_book.dbt_rules.rules import _layout_failures
 from metrics_book.semantic_rules.aml import read_repo
@@ -37,7 +37,7 @@ def verdict_marts(built: Path) -> duckdb.DuckDBPyConnection:
     """The verdict's marts: the plain file execute.py builds them in beside the
     database (lake.PLAIN_FILE), attached under the lake's alias. The catalog's
     marts are a real lake; these load no extension."""
-    connection = duckdb.connect(config=dict(lake.CLOSED))
+    connection = duckdb_open.connect(config=dict(lake.CLOSED))
     lake.attach_plain(connection, built.parent / lake.PLAIN_FILE, read_only=True)
     return connection
 

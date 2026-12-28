@@ -1431,7 +1431,8 @@ query fails with "get connection: initialize driver: internal error".
 
 **Current path: `path: /data/marts/<run>/.serve/serve.duckdb?access_mode=read_only`,
 or `/data/anfra_config/serve-<run>.duckdb?access_mode=read_only` while a run's
-tables cannot be served or are not written yet.** canal-query
+tables cannot be served or are not written yet, each followed by the options of
+`metrics_book/duckdb_open.py` and the run's limits.** canal-query
 hands `path` to DuckDB as a DSN, so DuckDB opens the file read-only, under a
 read lock: it works on a read-only mount, and other processes can still read
 the file but not write it. Tried by hand, and not recorded by the probe:

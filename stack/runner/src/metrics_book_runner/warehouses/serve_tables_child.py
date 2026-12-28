@@ -27,6 +27,9 @@ from typing import Any
 
 import duckdb
 
+# How every connection opens (metrics_book/duckdb_open.py, OPTIONS; this file
+# imports nothing of the project, and a test holds the two equal).
+OPTIONS = {"disabled_optimizers": "statistics_propagation"}
 PREFIX = ".serve-"
 # A killed catalog parser's folder (lake_step.PARSE_PREFIX; this file imports
 # nothing of the project).
@@ -119,6 +122,7 @@ def build(request: dict[str, Any]) -> None:
             "memory_limit": request["memory_limit"],
             "storage_compatibility_version": STORAGE_VERSION,
             "temp_directory": str(work / "spill"),
+            **OPTIONS,
         },
     ) as connection:
         cpus = connection.execute("select current_setting('threads')").fetchall()
@@ -169,6 +173,7 @@ def contents(request: dict[str, Any]) -> None:
             **CLOSED,
             "enable_external_access": False,
             "memory_limit": request["memory_limit"],
+            **OPTIONS,
         },
     ) as connection:
         others = [

@@ -105,6 +105,7 @@ def test_on_duckdb_it_writes_the_views_and_a_read_only_path_for_anfra(
         "connection": {
             "path": (
                 f"{anfra_config / 'serve-.unpublished.duckdb'}?access_mode=read_only"
+                "&disabled_optimizers=statistics_propagation"
             )
         },
     }

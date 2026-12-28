@@ -6,6 +6,9 @@ import sys
 from pathlib import Path
 
 import dlt
+from dlt.destinations.impl.duckdb.configuration import DuckDbCredentials
+
+from metrics_book import duckdb_open
 
 SAMPLE_DATA = Path(__file__).resolve().parents[2] / "sample_data"
 
@@ -23,9 +26,11 @@ def main() -> None:
     sys.path.insert(0, str(SAMPLE_DATA))
     sample = importlib.import_module("sample_ecommerce")
 
+    credentials = DuckDbCredentials(str(arguments.duckdb_path))
+    credentials.global_config = dict(duckdb_open.OPTIONS)
     pipeline = dlt.pipeline(
         pipeline_name="sample_ecommerce",
-        destination=dlt.destinations.duckdb(str(arguments.duckdb_path)),
+        destination=dlt.destinations.duckdb(credentials),
         dataset_name="raw_sample_ecommerce",
         pipelines_dir=str(arguments.pipelines_dir),
     )

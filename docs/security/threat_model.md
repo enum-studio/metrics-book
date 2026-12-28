@@ -8258,9 +8258,11 @@ guard in Phase 7.
     by a start or a rollback while the inode state is unchanged. Only a retried
     publish of that run reads the file again. The serving observer checks only
     that the file is there and not empty.
-  - Memory and scratch disk. The manifest's path also carries a memory limit, a
+  - Memory and scratch disk. The manifest's path also carries the options every
+    DuckDB here opens with (`metrics_book/duckdb_open.py`), a memory limit, a
     scratch folder and that folder's largest size
-    (`warehouses/anfra_limits.py`). The worker accepts exactly that text after
+    (`warehouses/anfra_limits.py`). A path without those options, as a core
+    before 0.9 wrote it, is read until the next start or publish replaces it. The worker accepts exactly that text after
     the file, with the scratch folder of the same run, and refuses any other
     option. A run's views have a folder of their own, `<run>.views`, as two open
     databases that spill into one folder crash anfra; a path to tables with that

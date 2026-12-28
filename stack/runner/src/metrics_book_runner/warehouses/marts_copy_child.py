@@ -45,6 +45,7 @@ from google.cloud.bigquery.retry import DEFAULT_RETRY
 from google.cloud.bigquery_storage import BigQueryReadClient
 from google.oauth2.service_account import Credentials
 
+from metrics_book import duckdb_open
 from metrics_book_runner.protection import protect_process
 from metrics_book_runner.warehouses import (
     WarehouseError,
@@ -414,7 +415,7 @@ def open_lake(folder: Path, extension: str, memory: str, threads: int) -> Any:
     if not lake_step.plain_file(folder / lake_step.CATALOG):
         raise CopyError(LAKE_UNOPENED)
     lake_step.plain_file(folder / lake_step.WAL)
-    connection = duckdb.connect(
+    connection = duckdb_open.connect(
         config={
             "memory_limit": memory,
             "threads": threads,

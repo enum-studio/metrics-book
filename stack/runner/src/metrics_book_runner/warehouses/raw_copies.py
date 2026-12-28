@@ -12,6 +12,7 @@ from typing import Any
 import duckdb
 from psycopg.sql import SQL, Identifier
 
+from metrics_book import duckdb_open
 from metrics_book_runner.warehouses import native
 from metrics_book_runner.warehouses.pruning import stored_schema
 
@@ -140,7 +141,7 @@ def made_by_dlt(schemas: Sequence[str]) -> object:
     # isort: split
     from dlt.common.exceptions import DltException
 
-    with duckdb.connect() as connection:
+    with duckdb_open.connect() as connection:
         destination = DuckdbDestination(credentials=connection)
         try:
             for text in schemas:

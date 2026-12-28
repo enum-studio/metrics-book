@@ -17,6 +17,7 @@ from typing import Any
 
 import duckdb
 
+from metrics_book import duckdb_open
 from metrics_book.output.codes import (
     LAKE_LOCATION_REFUSED,
     LAKE_OPTION_REFUSED,
@@ -394,7 +395,7 @@ class DefaultCaster:
 
     def __call__(self, field: str, text: str, mapped: str) -> None:
         if self.connection is None:
-            self.connection = duckdb.connect(
+            self.connection = duckdb_open.connect(
                 config={
                     "enable_external_access": False,
                     "autoload_known_extensions": False,

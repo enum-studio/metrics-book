@@ -35,6 +35,9 @@ import duckdb
 
 # The SQL below writes these names as literal text, and quotes every other one.
 # raw_lake_step_sql_security_test.py guards both.
+# How every connection opens (metrics_book/duckdb_open.py, OPTIONS; this file
+# imports nothing of the project, and a test holds the two equal).
+OPTIONS = {"disabled_optimizers": "statistics_propagation"}
 ALIAS = "raw_lake"
 FRESH = "fresh"
 CATALOG = "raw_lake.ducklake"
@@ -222,6 +225,7 @@ def connect(extension: str, settings: dict[str, Any]) -> Any:
             "allow_community_extensions": False,
             "extension_directory": extension,
             **settings,
+            **OPTIONS,
         }
     )
     connection.load_extension("ducklake")
@@ -347,6 +351,7 @@ def refuse_what_a_copy_would_lose(catalog: Path, extension: str) -> None:
             "autoload_known_extensions": False,
             "allow_community_extensions": False,
             "extension_directory": extension,
+            **OPTIONS,
         },
     )
     try:

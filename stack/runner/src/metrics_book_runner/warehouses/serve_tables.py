@@ -33,8 +33,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import duckdb
-
+from metrics_book import duckdb_open
 from metrics_book.output.codes import BUILD_DISK_FLOOR, PUBLISH_SERVED_TABLES
 from metrics_book_runner.descendants import stop_descendants
 from metrics_book_runner.disk_floor import (
@@ -189,7 +188,7 @@ def later(marts: Mapping[str, lake.LakeMart]) -> bool:
 def empty_parquet() -> bytes:
     """A Parquet file of no rows (`lake.view_sql`). A schema map names its columns,
     so its own do not matter."""
-    with tempfile.TemporaryDirectory() as folder, duckdb.connect() as connection:
+    with tempfile.TemporaryDirectory() as folder, duckdb_open.connect() as connection:
         path = Path(folder) / lake_generation.EMPTY_FILE
         connection.sql("select 1 as nothing where false").write_parquet(str(path))
         return path.read_bytes()
@@ -238,7 +237,7 @@ def refuse_without_room_for_copy(size: int, store: Path) -> None:
 
 def table_statements(marts: Mapping[str, lake.LakeMart]) -> dict[str, str]:
     """The statement DuckDB gives each table the record describes."""
-    with duckdb.connect() as connection:
+    with duckdb_open.connect() as connection:
         ddl.create_schema(connection, SERVED_SCHEMA)
         for name, mart in marts.items():
             columns = [(column.name, column.type) for column in mart.columns]
@@ -399,7 +398,7 @@ def built(
     allowed = ", ".join(ddl.string_literal(folder) for folder in folders)
     empty = generation / lake_generation.EMPTY_FILE
     whole = lake_generation.has_empty_file(generation, current_uid())
-    with duckdb.connect() as connection:
+    with duckdb_open.connect() as connection:
         # The largest first, so the last table is not the one all others wait for.
         tables = [
             f"create table {relation(mart.name)} as "

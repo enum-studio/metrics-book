@@ -362,7 +362,10 @@ def test_anfra_reads_serve_duckdb_read_only_from_a_file_with_no_secret(
         "data_sources": {
             "serve": {
                 "type": "duckdb",
-                "connection": {"path": f"{serve}?access_mode=read_only"},
+                "connection": {
+                    "path": f"{serve}?access_mode=read_only"
+                    "&disabled_optimizers=statistics_propagation"
+                },
             }
         }
     }
@@ -692,6 +695,7 @@ def test_the_dbt_target_matches_the_dev_profile_but_for_its_path(
     assert options.pop("allow_community_extensions") is False
     options.pop("extension_directory", None)
     runtime_limit = options.pop("memory_limit")
+    assert options.pop("disabled_optimizers") == "statistics_propagation"
     assert options == dbt_profile.DUCKDB_LOCK
     # The rest is the dev profile's. Its own lake beside the dev build file is the
     # CLI's (task B), so only what both sides share is compared here.

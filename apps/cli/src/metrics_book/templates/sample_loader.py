@@ -16,6 +16,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import dlt
+from dlt.destinations.impl.duckdb.configuration import DuckDbCredentials
+
+from metrics_book import duckdb_open
 
 SOURCE = "sample_ecommerce"
 DATASET = "raw_sample_ecommerce"
@@ -44,7 +47,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     sys.path.insert(0, str(arguments.source_root.resolve()))
     sample = importlib.import_module(SOURCE)
 
-    destination = dlt.destinations.duckdb(str(arguments.duckdb_path))
+    credentials = DuckDbCredentials(str(arguments.duckdb_path))
+    credentials.global_config = dict(duckdb_open.OPTIONS)
+    destination = dlt.destinations.duckdb(credentials)
     pipeline = dlt.pipeline(
         pipeline_name=SOURCE,
         destination=destination,

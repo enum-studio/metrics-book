@@ -11,7 +11,7 @@ from pathlib import Path
 
 import duckdb
 
-from metrics_book import lake
+from metrics_book import duckdb_open, lake
 
 
 def marts(db: duckdb.DuckDBPyConnection, root: Path, alias: str) -> set[str]:
@@ -86,7 +86,7 @@ def main() -> int:
     seen: set[str] = set()
     results: list[dict[str, object]] = []
     failed = False
-    with duckdb.connect(config=lake.config()) as db:
+    with duckdb_open.connect(config=lake.config()) as db:
         first, second = marts(db, args.dir_a, "a"), marts(db, args.dir_b, "b")
         for name in sorted(first | second):
             a = table(db, "a", name) if name in first else None

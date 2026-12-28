@@ -211,7 +211,8 @@ tables got anfra's query worker killed, and anfra never starts it again
 (`anfra.md`, "A sidecar that died").
 
 So each data source, tables or views, carries its own limits in the manifest's
-path (`stack/runner/src/metrics_book_runner/warehouses/anfra_limits.py`):
+path (`stack/runner/src/metrics_book_runner/warehouses/anfra_limits.py`), after the
+options every DuckDB here opens with (`apps/cli/src/metrics_book/duckdb_open.py`):
 
 - **`memory_limit`** is the process's memory less 512 MiB, split over three open
   runs, never under 128 MiB. The 512 MiB is for anfra and the answers its

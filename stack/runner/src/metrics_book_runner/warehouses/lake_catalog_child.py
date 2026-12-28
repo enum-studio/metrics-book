@@ -26,6 +26,9 @@ from typing import Any, NoReturn
 
 import duckdb
 
+# How every connection opens (metrics_book/duckdb_open.py, OPTIONS; this file
+# imports nothing of the project, and a test holds the two equal).
+OPTIONS = {"disabled_optimizers": "statistics_propagation"}
 CHUNK_BYTES = 1024 * 1024
 PAGE_ROWS = 2000
 # One line stays well under the supervisor's reply cap.
@@ -158,6 +161,7 @@ def main(argv: list[str]) -> None:
                     "autoload_known_extensions": False,
                     "autoinstall_known_extensions": False,
                     "allow_community_extensions": False,
+                    **OPTIONS,
                 },
             )
         except duckdb.Error:

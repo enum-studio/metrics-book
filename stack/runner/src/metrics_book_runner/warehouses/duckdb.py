@@ -48,6 +48,7 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
+from metrics_book import duckdb_open
 from metrics_book.dbt_profile import (
     DUCKDB_HEADROOM_SETTING,
     DUCKDB_LOCK,
@@ -911,13 +912,14 @@ def resolved_credentials(
     credentials = DuckDbCredentials.from_init_value(
         {"database": database, "read_only": read_only}
     )
+    credentials.global_config = dict(duckdb_open.OPTIONS)
     if build_threads is not None:
         # A load gives DuckDB the dbt build's budget: the two never run at once,
         # and without it DuckDB takes 80% of the container beside dlt's own
         # memory (docs/decisions/runner.md, dlt in production). Its headroom
         # grows with what the load's process already holds: a Parquet footer
         # pyarrow decoded in extract or normalize stays outside DuckDB.
-        credentials.global_config = {
+        credentials.global_config |= {
             "threads": build_threads,
             "memory_limit": duckdb_memory_limit(CGROUP_ROOT, held_bytes),
         }
@@ -1048,7 +1050,7 @@ def preview_sessions(cgroup: Path) -> int:
     except RefusalError:
         # A build refuses this setting; a preview must not fail the catalog.
         return 1
-    with duckdb.connect() as connection:
+    with duckdb_open.connect() as connection:
         row = connection.execute("select current_setting('threads')").fetchone()
     assert row is not None
     return max(1, min(int(row[0]), memory // PREVIEW_SESSION_MIB))
@@ -1166,7 +1168,7 @@ class DuckdbWarehouse(PruningWarehouse):
         built-ins from syntax that never writes it (`like`, `[a, b]`,
         `count(*)`), so no query's text could show whether it runs."""
         self._refuse_unsafe_build_paths()
-        with duckdb.connect() as connection:
+        with duckdb_open.connect() as connection:
             ddl.attach_read_only(connection, self.build_path, "build")
             ddl.allow_only_directory(connection, self.marts.resolve())
             with diagnostics.cancellation(connection):
@@ -1265,7 +1267,7 @@ class DuckdbWarehouse(PruningWarehouse):
             timeout_ms = resources.timeout_seconds * 1000
         try:
             with (
-                duckdb.connect(config=config) as connection,
+                duckdb_open.connect(config=config) as connection,
                 diagnostics.cancellation(connection, timeout_ms=timeout_ms),
             ):
                 if descriptor is None:
@@ -1351,7 +1353,7 @@ class DuckdbWarehouse(PruningWarehouse):
             )
         timeout_ms = profile.timeout_seconds * 1000 if profile else None
         try:
-            with duckdb.connect(config=config) as connection:
+            with duckdb_open.connect(config=config) as connection:
                 ddl.attach_read_only(connection, source, database)
                 # A staging view reads its source, so it needs the raw lake too.
                 folders = () if relation.mart else self._attach_raw_lake(connection)
@@ -1428,7 +1430,7 @@ class DuckdbWarehouse(PruningWarehouse):
         self._refuse_unsafe_build_paths()
         for name in (record_table, model, column):
             ddl.identifier(name)
-        with duckdb.connect() as connection:
+        with duckdb_open.connect() as connection:
             ddl.attach_read_only(connection, self.build_path, "build")
             ddl.attach_read_only(connection, self._serve_path(run_id), "published")
             ddl.allow_only_directory(connection, self.marts.resolve())
@@ -1495,7 +1497,9 @@ class DuckdbWarehouse(PruningWarehouse):
         if not in_lake:
             found = schema in self.raw_lake.loaded_schemas()
         elif self.build_path.exists():
-            with duckdb.connect(str(self.build_path), read_only=True) as connection:
+            with duckdb_open.connect(
+                str(self.build_path), read_only=True
+            ) as connection:
                 found = schema in raw_lake.loaded_schemas(connection)
         else:
             found = False
@@ -1584,7 +1588,7 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def _raw_held(self, schemas: Sequence[str]) -> object:
         self._refuse_unsafe_build_paths()
-        with duckdb.connect(
+        with duckdb_open.connect(
             str(self.build_path),
             read_only=True,
             config={
@@ -1639,7 +1643,7 @@ class DuckdbWarehouse(PruningWarehouse):
     def _prune_session(self, *, write: bool) -> Iterator[Any]:
         self._refuse_unsafe_build_paths()
         self.build_path.parent.mkdir(parents=True, exist_ok=True)
-        with duckdb.connect(
+        with duckdb_open.connect(
             str(self.build_path),
             read_only=not write,
             config={
@@ -1857,6 +1861,7 @@ class DuckdbWarehouse(PruningWarehouse):
             "allow_community_extensions": False,
             # Its share of the jobs container's limit, which MB_JOBS_MEMORY sets.
             "memory_limit": duckdb_memory_limit(CGROUP_ROOT),
+            **duckdb_open.OPTIONS,
             **DUCKDB_LOCK,
         }
         options["extension_directory"] = lake.extension_directory()
@@ -2052,7 +2057,7 @@ class DuckdbWarehouse(PruningWarehouse):
         if path.lstat().st_size == 0:
             return True
         try:
-            with duckdb.connect(str(path), read_only=True) as connection:
+            with duckdb_open.connect(str(path), read_only=True) as connection:
                 row = connection.execute(
                     "select exists(select 1 from duckdb_tables() "
                     "where schema_name = 'main' "
@@ -2482,7 +2487,7 @@ class DuckdbWarehouse(PruningWarehouse):
             prefix=".serve-build-", dir=self.anfra_config
         ) as directory:
             built = Path(directory) / SERVE_FILE
-            with duckdb.connect(
+            with duckdb_open.connect(
                 str(built),
                 config={
                     "autoinstall_known_extensions": False,
@@ -3506,7 +3511,7 @@ class DuckdbWarehouse(PruningWarehouse):
                 prefix = (
                     "/proc/self/fd/" if Path("/proc/self/fd").is_dir() else "/dev/fd/"
                 )
-                with duckdb.connect(
+                with duckdb_open.connect(
                     config={
                         "threads": 1,
                         "memory_limit": "64MB",
@@ -3934,7 +3939,7 @@ class DuckdbWarehouse(PruningWarehouse):
         if len(statements) != 1 or statements[0].type != duckdb.StatementType.SELECT:
             raise WarehouseError("explain takes exactly one select statement")
         # Planning still binds relations, so retain the serving filesystem boundary.
-        with duckdb.connect() as connection:
+        with duckdb_open.connect() as connection:
             ddl.attach_read_only(connection, serve, "serve")
             connection.execute("use serve")
             connection.execute("set enable_profiling = 'no_output'")
@@ -3972,7 +3977,7 @@ class DuckdbWarehouse(PruningWarehouse):
             self._refuse_unsafe_build_paths()
             # A view in the build file can name any path under marts.
             refuse_unless_plain_files(self.marts.resolve())
-            with duckdb.connect(
+            with duckdb_open.connect(
                 config={
                     "autoinstall_known_extensions": False,
                     "autoload_known_extensions": False,

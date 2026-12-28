@@ -1,0 +1,142 @@
+"""Every opening of DuckDB carries the options of `metrics_book.duckdb_open`.
+
+They keep answers right on a DuckDB with duckdb/duckdb#29456, so an opening without
+them can publish or show a wrong number with no error.
+"""
+
+import ast
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from metrics_book import duckdb_open
+from metrics_book.dbt_profile import duckdb_target, stand_in_target
+from metrics_book_runner.warehouses import (
+    anfra_limits,
+    lake_catalog_child,
+    lake_step,
+    raw_lake_step,
+    serve_tables_child,
+)
+
+ROOT = Path(__file__).resolve().parents[3]
+SOURCES = ("apps/cli/src", "stack/runner/src", "stack/agent_evals", "templates")
+OPENER = ROOT / "apps/cli/src/metrics_book/duckdb_open.py"
+# Each runs by its path as another user and imports nothing of the project.
+STANDALONE = (lake_catalog_child, lake_step, raw_lake_step, serve_tables_child)
+CREDENTIALS = {"DuckDbCredentials", "DuckLakeCredentials"}
+
+
+def spreads_options(call: ast.Call) -> bool:
+    """Whether the call's own config ends in **OPTIONS, which nothing then undoes."""
+    configs = [item.value for item in call.keywords if item.arg == "config"]
+    if not configs or not isinstance(configs[0], ast.Dict) or not configs[0].keys:
+        return False
+    key, value = configs[0].keys[-1], configs[0].values[-1]
+    return key is None and ast.unparse(value) == "OPTIONS"
+
+
+def bare_openings(source: str) -> Iterator[int]:
+    """The lines of source that open DuckDB, or have dlt open it, without OPTIONS."""
+    tree = ast.parse(source)
+    scopes = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        called = ast.unparse(node.func)
+        if called == "duckdb.connect":
+            if not spreads_options(node):
+                yield node.lineno
+        elif called == "dlt.destinations.duckdb":
+            # A path or a string: dlt then opens the file with nothing set.
+            given = [*node.args, *(item.value for item in node.keywords)]
+            if any(ast.unparse(item).startswith(("str(", "'")) for item in given):
+                yield node.lineno
+        elif called.split(".")[0] in CREDENTIALS:
+            line = node.lineno
+            around = [s for s in scopes if s.lineno <= line <= (s.end_lineno or 0)]
+            if not any("duckdb_open.OPTIONS" in ast.unparse(scope) for scope in around):
+                yield line
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("duckdb.connect()", [1]),
+        ("duckdb.connect(path, config={'threads': 1})", [1]),
+        ("duckdb.connect(config={**OPTIONS, **settings})", [1]),
+        ("duckdb.connect(config={'threads': 1, **OPTIONS})", []),
+        ("duckdb_open.connect(path)", []),
+        ("dlt.destinations.duckdb(str(path))", [1]),
+        ("dlt.destinations.duckdb(credentials=connection)", []),
+        ("def load():\n    DuckDbCredentials(path)", [2]),
+        (
+            "def load():\n    held = DuckDbCredentials(path)\n"
+            "    held.global_config = dict(duckdb_open.OPTIONS)",
+            [],
+        ),
+    ],
+)
+def test_the_scan_finds_a_bare_opening(source: str, found: list[int]) -> None:
+    assert list(bare_openings(source)) == found
+
+
+def test_every_opening_in_the_source_carries_the_options() -> None:
+    files = [
+        path
+        for folder in SOURCES
+        for path in sorted((ROOT / folder).rglob("*.py"))
+        if path != OPENER and not {"tests", "node_modules"} & set(path.parts)
+    ]
+    texts = {path: path.read_text() for path in files}
+    assert sum("duckdb_open.connect(" in text for text in texts.values()) > 10
+    assert [
+        f"{path.relative_to(ROOT)}:{line}"
+        for path, text in texts.items()
+        for line in bare_openings(text)
+    ] == []
+
+
+def test_the_standalone_children_hold_the_same_options() -> None:
+    for child in STANDALONE:
+        assert child.OPTIONS == duckdb_open.OPTIONS, child.__name__
+
+
+def test_a_connection_keeps_the_options_whatever_its_caller_sets(
+    tmp_path: Path,
+) -> None:
+    path = str(tmp_path / "some.duckdb")
+    duckdb_open.connect(path).close()
+    others = dict.fromkeys(duckdb_open.OPTIONS, "")
+    with duckdb_open.connect(path, read_only=True, config=others) as connection:
+        for name, value in duckdb_open.OPTIONS.items():
+            query = "select current_setting(?)"
+            assert connection.execute(query, [name]).fetchone() == (value,)
+            assert connection.cursor().execute(query, [name]).fetchone() == (value,)
+
+
+def test_dbt_and_anfra_open_with_the_options(tmp_path: Path) -> None:
+    dockerfile = (ROOT / "stack/project/jobs.Dockerfile").read_text()
+    [parsed] = [line for line in dockerfile.splitlines() if "type: duckdb" in line]
+    for name, value in duckdb_open.OPTIONS.items():
+        for target in (duckdb_target(tmp_path / "b.duckdb"), stand_in_target("duckdb")):
+            options = target["config_options"]
+            assert isinstance(options, dict)
+            assert options[name] == value
+        assert f"{name}: {value}" in parsed
+        assert f"&{name}={value}" in anfra_limits.OPENED
+
+
+def test_a_manifest_of_an_older_core_still_reads() -> None:
+    """Until the next start or publish writes the options into it."""
+    limits = (
+        "&memory_limit=512MiB&temp_directory=/tmp/anfra_scratch/a-run"
+        "&max_temp_directory_size=5120MiB"
+    )
+    for opened in (anfra_limits.READ_ONLY, anfra_limits.OPENED):
+        assert anfra_limits.split(f"/data/x.duckdb{opened}") == ("/data/x.duckdb", None)
+        path = f"/data/x.duckdb{opened}{limits}"
+        assert anfra_limits.split(path) == ("/data/x.duckdb", "a-run")
+        written = anfra_limits.options("next", path)
+        assert written == anfra_limits.OPENED + limits.replace("a-run", "next")
