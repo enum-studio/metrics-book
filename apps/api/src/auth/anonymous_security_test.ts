@@ -339,6 +339,7 @@ function start(
         assets: new Map(),
       },
       preferences: createPreferences({ pool, authorizer, audit }),
+      askPrepared: () => Promise.resolve({ name: "Mira", questions: [] }),
       catalog: createCatalogService(common),
       modelProfiles: createModelProfiles({
         ...common,
@@ -1530,6 +1531,8 @@ it("walks every registered route and refuses every non-allowlisted route before 
     [
       "GET /",
       "GET /api/mcp",
+      // The demo's prepared questions. They ask no model and take no input.
+      "GET /api/v1/ask-in-search/prepared",
       "GET /api/v1/catalog/models",
       "GET /api/v1/catalog/models/folders",
       "GET /api/v1/catalog/models/:name/pages",
@@ -1597,6 +1600,24 @@ it("walks every registered route and refuses every non-allowlisted route before 
     ])
       expect((await app.request(path, { method })).status, path).toBe(401);
   expect((await app.request("/api/v1/new-read-route")).status).toBe(401);
+  // Nothing else of Ask AI opens to a visitor, whatever the verb.
+  for (const verb of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]) {
+    for (const rest of [
+      "",
+      "/ask",
+      "/ask/read",
+      "/use",
+      "/limits",
+      "/1/rating",
+    ])
+      expect(
+        anonymousMayReach(verb, `/api/v1/ask-in-search${rest}`),
+        `${verb} ${rest}`,
+      ).toBe(false);
+    expect(anonymousMayReach(verb, "/api/v1/ask-in-search/prepared")).toBe(
+      ["GET", "HEAD"].includes(verb),
+    );
+  }
   const unrelatedRawProfile =
     "/api/v1/catalog/raw-tables/raw_shop.sample/profile";
   expect(anonymousMayReach("GET", unrelatedRawProfile)).toBe(false);

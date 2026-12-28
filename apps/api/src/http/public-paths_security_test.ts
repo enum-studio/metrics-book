@@ -123,6 +123,7 @@ const deps = {
     readSensitive: unreachable,
   },
   myMetrics: unreachable,
+  askPrepared: unreachable,
   goals: unreachable,
   metricOwners: {
     list: unreachable,
@@ -890,6 +891,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/ask-in-search/ask",
   "/api/v1/ask-in-search/ask/read",
   "/api/v1/ask-in-search/limits",
+  "/api/v1/ask-in-search/prepared",
   "/api/v1/ask-in-search/use",
   "/api/v1/book",
   "/api/v1/book/areas/:area",
@@ -1304,6 +1306,7 @@ it("walks every route group mounted by app.ts", () => {
     alertRoutes: "/api/v1/alerts",
     alertPreviewRoutes: "/api/v1/alerts/preview",
     askInSearchRoutes: "/api/v1/ask-in-search/use",
+    askPreparedRoutes: "/api/v1/ask-in-search/prepared",
     pageRoutes: "/api/v1/shell",
     recordRoutes: "/api/v1/records/:type",
     actionRoutes: "/api/v1/actions/:name",

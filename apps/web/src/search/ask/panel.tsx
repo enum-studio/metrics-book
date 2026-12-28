@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useRef } from "react";
+import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
 import { brandQuery } from "../../shell/brand";
 import { meQuery } from "../../shell/theme";
@@ -8,6 +8,8 @@ import {
   type AskAnswer,
   type AskUse,
   askUseQuery,
+  type Prepared,
+  preparedQuery,
   QUESTION_MOST,
   sendQuestion,
 } from "./data";
@@ -37,6 +39,12 @@ export function AskPanel({ question }: { question: string }) {
     ...askUseQuery,
     enabled: on && question !== "",
   });
+  const { data: prepared } = useQuery({
+    ...preparedQuery,
+    enabled: me?.kind === "anonymous",
+  });
+  if (prepared !== undefined && prepared.questions.length > 0)
+    return <PreparedQuestions prepared={prepared} />;
   if (!on || question === "" || use === undefined) return null;
   const { provider } = use;
   if (provider === null || use.limit_micro_usd === 0) return null;
@@ -114,6 +122,69 @@ function Asked({
             stay();
           }}
         />
+      )}
+    </section>
+  );
+}
+
+/**
+ * The assistant of an open demo: a few questions, each with the answer the api
+ * made for it. Nothing typed is sent, and it says so.
+ */
+function PreparedQuestions({
+  prepared: { name, questions },
+}: {
+  prepared: Prepared;
+}) {
+  const locale = useQuery(brandQuery).data?.locale ?? "en-GB";
+  const section = useRef<HTMLElement>(null);
+  const [asked, setAsked] = useState<string>();
+  const answer = questions.find(({ question }) => question === asked)?.answer;
+  return (
+    <section
+      ref={section}
+      tabIndex={-1}
+      aria-label={askLabel(name)}
+      className="ask mt-3"
+    >
+      <p className="flex items-center gap-2 font-semibold">
+        <Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />
+        {askLabel(name)}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {questions.map(({ question }) => (
+          <button
+            key={question}
+            type="button"
+            className="mb-button ask-prepared"
+            aria-pressed={question === asked}
+            onClick={() => {
+              setAsked(question);
+              void drawing();
+            }}
+          >
+            {question}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1.5 text-meta text-ink-muted">
+        {name} answers these questions in the demo. No AI is asked, and nothing
+        you type is sent to one.
+      </p>
+      {answer !== undefined && (
+        <div className="mt-4">
+          <Answer
+            key={asked}
+            answer={answer}
+            locale={locale}
+            button={null}
+            name={name}
+            onClose={() => {
+              setAsked(undefined);
+              section.current?.focus();
+            }}
+          />
+        </div>
       )}
     </section>
   );

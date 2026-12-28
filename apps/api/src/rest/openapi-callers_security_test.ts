@@ -136,6 +136,7 @@ const extra = {
     settings: { provider: "anthropic", model: "claude-sonnet-5-6" },
     provider: null,
   } as unknown as Parameters<typeof createAsk>[0]),
+  askPrepared: () => Promise.resolve({ name: "Mira", questions: [] }),
   goals: createGoalsService({
     audit,
     authorizer,

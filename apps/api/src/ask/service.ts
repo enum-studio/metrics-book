@@ -213,7 +213,7 @@ function resetsAt(limit: string, now: Date): string {
 }
 
 /** A project of which no value has been read. */
-const unread = (filterable: ReadonlySet<string>): Project => ({
+export const unread = (filterable: ReadonlySet<string>): Project => ({
   filterable,
   values: () => undefined,
 });
@@ -243,7 +243,7 @@ function valueFields(reply: Reply, list: AskList, question: string): string[] {
 }
 
 /** What the person gets of an answer: names and the app's own sentences. */
-function shown(
+export function shown(
   answer: Answer,
   metrics: ReadonlyMap<string, ListMetric>,
   drawn: readonly string[],

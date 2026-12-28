@@ -28,6 +28,7 @@ exports[`walks every registered route and refuses every non-allowlisted route be
   "GET /api/v1/admin/people/:id/assistants",
   "GET /api/v1/admin/policy-tags/:tag/people",
   "GET /api/v1/admin/service-accounts",
+  "GET /api/v1/ask-in-search/prepared",
   "GET /api/v1/book",
   "GET /api/v1/book/areas/:area",
   "GET /api/v1/brand.schema.json",

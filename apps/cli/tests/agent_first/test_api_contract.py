@@ -272,6 +272,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "ask",
         "read_ask_block",
         "rate_ask",
+        "get_prepared_questions",
     }
     assert ask_operations <= operations
     assert ask_operations & wire._ALLOWED == {"get_ask_limits", "set_ask_limits"}

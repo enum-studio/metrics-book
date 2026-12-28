@@ -689,6 +689,10 @@ def check(url: str, version: str, app: tuple[str, str, bool] | None = None) -> N
     )
     orders = order_count(url)
     expect("query", orders > 0, orders=orders)
+    # A release before the prepared questions answers 404.
+    code, _, body = request(url, "/api/v1/ask-in-search/prepared")
+    asked = as_json(body).get("questions") or [] if code == 200 else []
+    expect("assistant", code == 404 or len(asked) == 5, code=code, questions=len(asked))
     code, headers, body = request(url, f"{PAGE}/preview?theme=dark")
     expect(
         "preview_png",

@@ -574,7 +574,8 @@ before and after. Rule 14 gets a line for it.
   a connector, `mb`, an export renderer or an admin viewing as someone else.
 - **Never with anonymous access.** The api refuses to start with both, as it does
   for a search provider. So the public demo, which is open without a sign-in,
-  cannot show Ask AI. Showing it there would be a decision of its own.
+  cannot show Ask AI. Since 28 December 2026 it shows prepared questions instead,
+  which ask no model (`docs/decisions/ask_in_search.md`).
 - **The assistant ceiling.** The apps work gives connected assistants a ceiling
   of their own ("What an assistant may do", on the apps branch). When it lands,
   what an assistant may not `look` at is left off the list the model gets. The

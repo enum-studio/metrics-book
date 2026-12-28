@@ -70,7 +70,7 @@ The model sends back references to that list, never a sentence or a number. The 
 
 4. Run `mb check`, open a pull request and deploy.
 
-Only a person in their own browser session can ask. A service account, a connected AI tool, `mb` and an admin viewing as somebody else cannot. A deployment that is open without a sign-in cannot turn it on.
+Only a person in their own browser session can ask. A service account, a connected AI tool, `mb` and an admin viewing as somebody else cannot. A deployment that is open without a sign-in cannot turn it on. The public demo shows a few prepared questions in its place, and asks no model.
 
 ## Set what it may spend
 

@@ -15570,6 +15570,17 @@ access.
   keeps it, which counts as spent.
 - The provider keeps what it says it keeps (decision 12 of the spec); the api
   asks OpenAI and Google to store nothing for the project.
+- An open demo has prepared questions in its place. `GET
+  /api/v1/ask-in-search/prepared` is mounted only beside anonymous access and is
+  the one Ask AI path a visitor reaches (`apps/api/src/access/anonymous.ts`). It
+  takes no input, asks no model and makes no outbound call. It writes audit rows
+  alone: its own, `ask_prepared`, also when it fails, and the one of each number
+  withheld from the caller. The questions are constants of the api. A signed-in
+  person, a service account or a connector on such a deployment may read it too.
+  Each answer names a block of a page the caller may open, or a metric they may
+  query, from the same `createAskView`; the figures come from the page read as for
+  any page. A visitor's rate, capacity and body limits hold for it, and every
+  caller's query allowance counts it.
 
 
 ## Apps with their own backend, 23 December 2026
