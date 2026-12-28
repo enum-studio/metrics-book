@@ -59,8 +59,8 @@ def format_descriptions(text: str) -> str:
     return edit_descriptions(text, _description)
 
 
-def edit_descriptions(text: str, edit: Callable[[str], str]) -> str:
-    """An AML file's text with edit applied to each metric's description. The rest
+def edit_descriptions(text: str, change: Callable[[str], str]) -> str:
+    """An AML file's text with change applied to each metric's description. The rest
     of the file, and the spelling of every escape, stays as it was."""
     tokens = [m for m in TOKEN.finditer(text) if m.lastgroup != "skip"]
     stack: list[str] = []
@@ -98,7 +98,7 @@ def edit_descriptions(text: str, edit: Callable[[str], str]) -> str:
             if escaped:
                 body = body.replace(r"\n", "\n")
             crlf = "\r\n" in body
-            formatted = edit(body.replace("\r\n", "\n"))
+            formatted = change(body.replace("\r\n", "\n"))
             if crlf:
                 formatted = formatted.replace("\n", "\r\n")
             if escaped:
