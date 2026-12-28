@@ -1423,9 +1423,11 @@ it("redacts cross-dataset links in anfra dataset descriptions", async () => {
         "ecommerce_sales",
       ),
     );
-    expect(result).not.toContain("[[number_of_ordering_customers]]");
+    expect(result).not.toContain("/number_of_ordering_customers)");
     expect(result).toContain("another metric");
-    expect(result).toContain("[[total_net_sales_excl_vat]]");
+    expect(result).toContain(
+      "(/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat)",
+    );
   } finally {
     fixture.close();
     await migrator.query("delete from catalog_node where id = $1", [id]);
