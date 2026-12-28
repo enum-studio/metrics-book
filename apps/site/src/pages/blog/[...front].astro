@@ -1,10 +1,12 @@
 ---
-// The blog's front page, /blog/: every post in src/content/blog/, newest first,
-// the first one wide. Without a post there is no such page.
+// The blog's front page, /blog/: the newest featured post wide, three more as
+// cards, then every post in src/content/blog/ by topic, newest first. Without a
+// post there is no such page.
 import { getCollection } from "astro:content";
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import PostCard from "../../components/article/PostCard.astro";
+import { TOPICS } from "../../lib/articles";
 
 export const getStaticPaths = async () =>
   (await getCollection("blog")).length > 0 ? [{ params: { front: undefined } }] : [];
@@ -18,7 +20,13 @@ const posts = (await getCollection("blog")).sort(
     Number(b.data.featured) - Number(a.data.featured) ||
     a.id.localeCompare(b.id),
 );
-const [newest, ...rest] = posts;
+const picks = posts.filter((post) => post.data.featured);
+const [lead = posts[0], ...cards] = picks;
+const topics = TOPICS.map((name) => ({
+  name,
+  id: name.toLowerCase().replaceAll(/[ .]+/g, "-"),
+  posts: posts.filter((post) => post.data.topic === name),
+})).filter((topic) => topic.posts.length > 0);
 ---
 
 <Page title={title} description={description} path="/blog/">
@@ -26,14 +34,17 @@ const [newest, ...rest] = posts;
     <div class="wrap">
       <h1 id="page-h">Metrics Book blog</h1>
       <p>Problems we ran into while building a BI platform, taken apart. With code you can run and what we measured.</p>
+      <nav aria-label="Topics">
+        {topics.map((topic) => <a href={`#${topic.id}`}>{topic.name}</a>)}
+      </nav>
     </div>
   </section>
-  <section class="posts" aria-label="Posts">
+  <section class="picks" aria-label="Start here">
     <div class="wrap">
-      <PostCard post={newest} lead />
+      <PostCard post={lead} lead />
       <ul>
         {
-          rest.map((post) => (
+          cards.slice(0, 3).map((post) => (
             <li>
               <PostCard post={post} />
             </li>
@@ -42,6 +53,25 @@ const [newest, ...rest] = posts;
       </ul>
     </div>
   </section>
+  <div class="wrap">
+    {
+      topics.map((topic) => (
+        <section class="topic" aria-labelledby={topic.id}>
+          <h2 id={topic.id}>{topic.name}</h2>
+          <ul>
+            {topic.posts.map((post) => (
+              <li>
+                <a href={`/blog/${post.id}/`}>
+                  <b>{post.data.headline}</b>
+                  <span>{post.data.description}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+  </div>
   <Closing />
 </Page>
 
@@ -62,19 +92,94 @@ const [newest, ...rest] = posts;
     line-height: 1.4;
     text-wrap: pretty;
   }
-  .posts {
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2);
+    margin-top: var(--space-6);
+  }
+  nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    padding-inline: var(--space-5);
+    border-radius: 999px;
+    background: var(--raised);
+    font-size: var(--type-ui);
+    color: var(--ink);
+    text-decoration: none;
+  }
+  nav a:hover {
+    background: var(--accent-soft);
+  }
+  .picks {
     margin-top: clamp(2.5rem, 5vw, 4rem);
   }
   ul {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-5);
-    margin: var(--space-5) 0 0;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
+  .picks ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-5);
+    margin-top: var(--space-5);
+  }
+  .topic {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: var(--space-6);
+    margin-top: clamp(3rem, 6vw, 4.5rem);
+    padding-top: var(--space-6);
+    border-top: 1px solid var(--line);
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--type-title);
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+    scroll-margin-top: var(--space-6);
+  }
+  .topic ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-6) var(--space-7);
+  }
+  .topic a {
+    display: block;
+    min-height: var(--tap);
+    color: inherit;
+    text-decoration: none;
+  }
+  b {
+    display: block;
+    font-weight: 600;
+    color: var(--ink);
+    text-wrap: pretty;
+  }
+  .topic a:hover b {
+    text-decoration: underline;
+  }
+  .topic span {
+    display: block;
+    margin-top: var(--space-1);
+    font-size: var(--type-ui);
+    line-height: 1.5;
+    color: var(--ink-2);
+    text-wrap: pretty;
+  }
   @media (max-width: 959px) {
-    ul {
+    .picks ul,
+    .topic {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .topic {
+      gap: var(--space-5);
+    }
+  }
+  @media (max-width: 639px) {
+    .topic ul {
       grid-template-columns: minmax(0, 1fr);
     }
   }

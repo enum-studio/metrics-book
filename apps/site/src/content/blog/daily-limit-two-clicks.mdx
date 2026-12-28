@@ -1,0 +1,185 @@
+---
+title: "A daily spending limit that holds when two people click at once"
+description: "Check then act lets both clicks through. A lock over a slow call makes everyone wait. Reserve the amount first, ask, then settle. Four designs you can run."
+headline: "A daily limit that holds when two people click at once"
+topic: Postgres and Node.js
+published: 2026-12-29
+cover: { text: "1,200 of 1,000", note: "Two clicks that each saw an empty day" }
+related: [blog/retry-timeout-duplicate-orders, blog/ai-agent-approval-what-was-approved, blog/postgres-has-anything-changed]
+---
+
+import Talk from "../../components/article/drawings/Talk.astro";
+
+"Refunds up to 1,000 a day" is one line to write and easy to break. If two people click at the same moment, both see room, and both get through. The fix: write the amount down first, then decide, and take it back if the answer is no.
+
+Below, the same two made-up clicks are played four times: Ana and Ben each refund 600 against a limit of 1,000. It's one Python file with SQLite, so there's nothing to install. Put the Python blocks into `limit.py` in order and run it.
+
+```python
+import sqlite3, threading, time
+
+LIMIT = 1000
+
+def connect():
+    return sqlite3.connect("limit.db", isolation_level=None, timeout=10)
+
+def used(db):
+    return db.execute("select coalesce(sum(amount), 0) from spend"
+                      " where settled or expires > ?", (time.time(),)).fetchone()[0]
+
+def add(db, amount, settled, expires=0):
+    return db.execute("insert into spend values (null, ?, ?, ?)",
+                      (amount, settled, expires)).lastrowid
+
+def ask(total):
+    time.sleep(0.5)  # A slow service that makes the decision.
+    return total <= LIMIT
+```
+
+## Check, then act: both get through
+
+```python
+def check_then_act(db, amount):
+    if not ask(used(db) + amount):
+        return "refused"
+    add(db, amount, settled=True)
+    return "paid"
+```
+
+<Talk
+  caption="Both read the total before either has written to it."
+  left="Ana's click"
+  right="Ben's click"
+  lines={[
+    { from: "left", text: "Used today? 0. So 600 fits." },
+    { from: "right", text: "Used today? 0. So 600 fits." },
+    { from: "left", text: "Paid." },
+    { from: "right", text: "Paid. That's 1,200.", loud: true },
+  ]}
+/>
+
+## One UPDATE, when the database can decide alone
+
+```python
+def one_update(db, amount):
+    done = db.execute("update total set used = used + ? where used + ? <= ?",
+                      (amount, amount, LIMIT)).rowcount
+    return "paid" if done else "refused"  # No question to anybody else.
+```
+
+The check and the write are one statement, so the second click sees the first. If your rule is a number compared with a number, stop here and use this. It stops working when something else has to say yes: a policy service, a fraud check, a second system. You can't put that call inside a `where` clause.
+
+## A lock across the call makes everyone wait
+
+So take a lock, then ask:
+
+```python
+def lock_and_ask(db, amount):
+    db.execute("begin immediate")  # One writer at a time.
+    result = check_then_act(db, amount)
+    db.execute("commit")
+    return result
+```
+
+The limit holds. But the second click waits for the whole call, and a call that hangs for a minute holds everyone behind it, each with an open connection. SQLite's [`begin immediate`](https://www.sqlite.org/lang_transaction.html) lets one writer in at a time for the whole file. A Postgres advisory lock can be narrower, one per limit, but the queue behind a slow call is the same.
+
+## Reserve, ask, settle
+
+Hold the lock only long enough to write your amount down as pending, and ask with a total that includes it.
+
+```python
+def reserve(db, amount, seconds):
+    db.execute("begin immediate")
+    mine = add(db, amount, settled=False, expires=time.time() + seconds)
+    total = used(db)
+    db.execute("commit")
+    return mine, total
+
+def reserve_ask_settle(db, amount, seconds=300):
+    mine, total = reserve(db, amount, seconds)
+    if not ask(total):
+        db.execute("delete from spend where id = ?", (mine,))
+        return "refused"
+    db.execute("begin immediate")  # Read the clock once you hold the lock.
+    kept = db.execute("update spend set settled = true where id = ? and expires > ?",
+                      (mine, time.time())).rowcount
+    db.execute("commit")
+    return "paid" if kept else "too late, nothing done"
+```
+
+Then the part that plays the clicks:
+
+```python
+def reset():
+    db = connect()
+    db.execute("drop table if exists spend")
+    db.execute("create table spend (id integer primary key, amount, settled, expires)")
+    db.execute("drop table if exists total")
+    db.execute("create table total (used)")
+    db.execute("insert into total values (0)")
+    return db
+
+def two_clicks(design):
+    db, started, lines = reset(), time.time(), []
+    def click(name):
+        result = design(connect(), 600)
+        lines.append(f"  {name}: {result} after {time.time() - started:.1f} s")
+    threads = [threading.Thread(target=click, args=(n,)) for n in ("Ana", "Ben")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    spent = db.execute("select used from total").fetchone()[0] + used(db)
+    print(design.__name__, *sorted(lines), f"  spent: {spent} of {LIMIT}", sep="\n")
+
+for design in (check_then_act, one_update, lock_and_ask, reserve_ask_settle):
+    two_clicks(design)
+
+db = reset()
+reserve(db, 600, seconds=1)  # The process dies before it can settle.
+print("after a crash:", used(db), "held")
+time.sleep(1.1)
+print("a second later:", used(db), "held")
+```
+
+One run on Python 3.14.7 with SQLite 3.53.4 (who wins can differ):
+
+| Design | Ana | Ben | Spent |
+|---|---|---|---|
+| Check, then act | paid, 0.5 s | paid, 0.5 s | 1,200 |
+| One UPDATE | paid, 0.0 s | refused, 0.0 s | 600 |
+| Lock and ask | refused, 1.1 s | paid, 0.5 s | 600 |
+| Reserve, ask, settle | paid, 0.5 s | refused, 0.5 s | 600 |
+
+The last two lines say `600 held` after the crash and `0 held` a second later.
+
+This file never starts a new day. In yours, store when each amount was reserved, and add up only today's in a time zone you name, or the last 24 hours.
+
+## In Postgres, the lock alone isn't enough
+
+The reserve step needs a lock in Postgres too, because `select ... for update` can't lock rows that don't exist yet. An advisory lock works in `read committed`, if you take it in one statement and add up in the next. In `repeatable read` it lets both clicks through. Try it in two `psql` windows:
+
+```sql
+-- window A
+create table spend (amount numeric);
+begin isolation level repeatable read;
+select pg_advisory_xact_lock(hashtextextended('refunds', 0));
+insert into spend values (600);
+-- window B: this waits
+begin isolation level repeatable read;
+select pg_advisory_xact_lock(hashtextextended('refunds', 0));
+select coalesce(sum(amount), 0) as used from spend;
+rollback;
+-- window A
+commit;
+```
+
+B waits for A, gets the lock and reads `used = 0`. Its [snapshot was taken](https://www.postgresql.org/docs/18/transaction-iso.html) when its first statement began, before the wait. In `read committed` every statement takes a new one, and B reads 600. In `serializable` one of the two fails with an error, and you have to try again. We got the same on Postgres 18.6 and 19.0. Our [reserve function](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/drizzle/0162_action_totals.sql) raises an error if the isolation level is anything else.
+
+## What a reservation costs
+
+- **A click can be refused because of one that fails a moment later.** Ana's 600 is counted while the service thinks. If it then turns Ana down for another reason, Ben has already been told no. A second try works.
+- **Every reservation has to expire.** Ours stops counting after five minutes, and can't be settled after that. Settle under the same lock as the reserve, and hold it until the commit. Otherwise a settle that starts just in time can commit after somebody else has stopped counting it: when we tried that, 1,200 got through.
+- **Give back only what surely did nothing.** Settle before you make the refund call. If it then times out, the money may have moved, so leave the amount counted. A [timeout isn't a no](/blog/retry-timeout-duplicate-orders/).
+- **One sum for each currency.** 1,000 EUR and 1,000 DKK don't add up to anything, so ours are separate totals.
+- **Refuse amounts below zero,** or a negative one makes room.
+- **Give each click an id** that's unique in the table, so a repeat finds its own reservation and isn't counted twice.

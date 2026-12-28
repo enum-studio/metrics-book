@@ -1,0 +1,116 @@
+---
+title: "How to shorten large numbers in a table: 9.03M or 9,026,418?"
+description: "Shorten a whole column or none of it, at three significant digits, and keep the full number one step away. Seven rules with a before and after, and the code."
+headline: "9.03M or 9,026,418: how to shorten numbers in a table"
+topic: Metrics
+published: 2026-12-29
+cover: { text: "9.03M or 9M?", note: "What Intl gives you by default" }
+related: [blog/total-row-doesnt-add-up, blog/powerpoint-table-runs-off-slide, glossary/net-sales]
+---
+
+Show 9.03M when people read a column to compare rows, and 9,026,418 when they check an amount. If you shorten, decide it once for the whole column, keep three significant digits, and keep the full number reachable.
+
+The browser's own formatter does most of the work, with one catch: ask `Intl.NumberFormat` for compact notation and 9,026,418 comes back as `9M`, because by default it keeps [two significant digits, or the whole number if that says more](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/NumberFormat/NumberFormat#roundingpriority). We use these rules in our own tables.
+
+## Let the column decide, at three digits
+
+**Before:** each number picks its own form, so `9,870` stands above `12.3K` and looks like the bigger one.
+
+**After:** if the largest number in the column reaches 10,000, the whole column is short: `12.3K`, `9.87K`. Under 10,000 the whole column stays in full.
+
+Three digits keep rows apart that two would merge. 9,026,418 and 9,400,000 are both `9M` at two, and `9.03M` and `9.4M` at three.
+
+One exception sits inside a short column. A number under 1,000 is no shorter in short form, so 412 stays 412.
+
+## Shorten only what counts or adds up
+
+**Before:** an average order value of 12,480.50 becomes `12.5K`, and a conversion rate or a delivery time gets rounded by the same code.
+
+**After:** amounts and counts are short. A rate, a duration, an average and a price per visit keep their digits, because people read them for those digits.
+
+Your data has to say which is which. We tag each metric with its unit and how it rolls up, and a metric without tags is left in full. Guessing from the column name will get one of them wrong.
+
+## Keep the full number where the language has no word
+
+**Before:** in German, at three digits, 678,190 becomes `678.000`. German has `Mio.` for millions, but its compact form has no word for thousands, so you get a rounded number that reads as exact.
+
+**After:** 678,190 stands in full as `678.190`, in the same column as `9,03 Mio.`
+
+`formatToParts` tells you whether there's a word: look for a part of type `compact`. This runs in Node as it is:
+
+```js
+const full = (n, locale) =>
+  new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(n);
+
+function column(values, locale) {
+  const short = values.some((v) => Math.abs(v) >= 10_000);
+  const compact = new Intl.NumberFormat(locale, {
+    notation: "compact",
+    maximumSignificantDigits: 3,
+  });
+  const hasWord = (n) =>
+    compact.formatToParts(n).some((part) => part.type === "compact");
+  return values.map((n) =>
+    short && Math.abs(n) >= 1000 && hasWord(n) ? compact.format(n) : full(n, locale),
+  );
+}
+
+const sales = [9026418, 678190, 9870, 412];
+console.log(column(sales, "en-US").join("  "));
+console.log(column(sales, "de-DE").join("  "));
+console.log(column(sales, "ja-JP").join("  "));
+console.log(column([9870, 8120], "en-US").join("  "));
+```
+
+It writes the full form as a whole number, so give `full` the decimals your column needs. With Node 24.20.0 and with 26.15.1 it prints:
+
+```text
+9.03M  678K  9.87K  412
+9,03 Mio.  678.190  9.870  412
+903万  67.8万  9,870  412
+9,870  8,120
+```
+
+Languages group differently too. Japanese counts in ten thousands, and `en-IN` writes 678,190 as `6.78L`, for lakh. Test the locales you ship, since the words come from the runtime's locale data and can change with it.
+
+## Let the Total and the change follow their own rows
+
+**Before:** a Total of 2.4M makes the whole column short, and rows of 3,200 and 2,900 turn into `3.2K` and `2.9K` for no reason.
+
+**After:** the column's rows alone decide. The Total is shortened only if they are, and a column of changes such as `+1,240` follows the column it was taken from.
+
+## Sort and compare on the stored value
+
+**Before:** the table sorts its formatted strings, so `9.87K` lands above `9.03M`.
+
+**After:** sorting, bars and shares all use the number behind the cell. Formatting is the last thing that happens.
+
+Two rows can now read the same, `9.03M` and `9.03M`, in the right order with bars that differ a little. That's fine for comparing. It's the reason for the next rule.
+
+## Keep the full number one step away
+
+**Before:** the only way to 9,026,418 is a `title` tooltip, and a phone has no pointer to hover with.
+
+**After:** each route to the number is covered.
+
+```html
+<td title="9,026,418">
+  <span aria-hidden="true">9.03M</span>
+  <span class="sr-only select-none">9,026,418</span>
+</td>
+```
+
+- A **mouse** gets the `title`.
+- A **screen reader** says the full number, and skips `9.03M`.
+- A **copied selection** takes what's seen, so the hidden span is `user-select: none` and nobody pastes both.
+- A **phone or keyboard** opens the table's large view, which writes every number in full. A button in every cell would put hundreds of stops between a reader and the next chart.
+- A **presentation mode** used on a tablet shows full numbers.
+- A **print, PDF or file export** is written in full. A file can't be hovered.
+
+`sr-only` is the usual class that hides text from the eye and not from a screen reader. The same component [does this for us](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/web/src/pages/blocks/figure.tsx), and the rule for the column is [one short file](https://github.com/enum-studio/metrics-book/blob/v0.8.0/packages/charts/src/short-value.ts).
+
+## Don't shorten a table that's read to match
+
+A statement is checked line by line, so our profit and loss block keeps whole units. So do the tables behind a trend chart, which exist to give exact numbers.
+
+The same goes for invoices, payouts or anything someone holds next to a bank line. If that's most of what your table is for, leave it in full, or give the table a setting. We don't have that setting yet.

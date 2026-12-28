@@ -1,0 +1,129 @@
+---
+title: "Playwright net::ERR_NETWORK_CHANGED: stop the cause, don't retry"
+description: "Chromium aborts requests when a network interface appears or goes, often because Docker started a container. How to tell, and three ways to make it stop."
+headline: "Browser tests fail when Docker starts a container"
+topic: Tests and tools
+published: 2026-12-29
+cover: { text: "net::ERR_NETWORK_CHANGED", note: "Something else added a network interface" }
+related: [blog/docker-build-cache-fills-disk, blog/cli-hangs-when-an-agent-runs-it, blog/access-test-passes-on-a-typo]
+---
+
+A browser test fails with `net::ERR_NETWORK_CHANGED` on a server that never lost its network. It's usually enough that a network interface appeared or disappeared somewhere the browser can see it. Starting a Docker container does that. Keep containers from starting beside the browser, or give the browser a container of its own. A retry around `goto` can leave you testing half a page.
+
+On Linux, Chromium [listens to the kernel](https://github.com/chromium/chromium/blob/161.0.8219.4/net/base/address_tracker_linux.cc#L222-L247) for changes to addresses and links, over a netlink socket. When an address changes, it [cancels the connections and requests it has waiting](https://github.com/chromium/chromium/blob/161.0.8219.4/net/socket/transport_client_socket_pool.cc) with this error. A request to `127.0.0.1` can be among them. That's a sensible thing to do on a laptop that moved to another Wi-Fi, and a nuisance on a build server.
+
+## How to tell whether this is your cause
+
+On the machine or in the container where the browser runs, leave this running during the tests:
+
+```bash
+ip -ts monitor link address
+```
+
+It prints a line with a time for each interface and address that comes or goes. If your failures happen right after such lines, and the lines name `veth`, `br-` or `docker0`, containers are the source. A VPN that reconnects or a cloud agent that configures an interface after boot can do the same.
+
+Also log the failed requests in your tests, because the error doesn't always reach you:
+
+```js
+page.on("requestfailed", (request) =>
+  console.log("failed:", request.failure().errorText, request.url()));
+```
+
+## Why a retry around `goto` isn't enough
+
+The obvious fix is to catch the error from `page.goto` and load again. That works when the page itself was cancelled. When only a stylesheet, a font or a script was, `goto` succeeds and your test goes on with half a page.
+
+Here's that effect on its own. A route that aborts the stylesheet stands in for the network change, since we can't cause one on demand. Install with `npm i playwright@1.66.1`, then `npx playwright install chromium`, and run this as `half-loaded.mjs`:
+
+```js
+import { createServer } from "node:http";
+import { chromium } from "playwright";
+
+const server = createServer((request, response) => {
+  if (request.url === "/style.css") {
+    response.setHeader("content-type", "text/css");
+    return response.end("h1 { color: rgb(0, 128, 0) }");
+  }
+  response.setHeader("content-type", "text/html");
+  response.end('<link rel="stylesheet" href="/style.css"><h1>Hello</h1>');
+});
+await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+
+const browser = await chromium.launch();
+const page = await browser.newPage();
+page.on("requestfailed", (request) =>
+  console.log("failed:", request.failure().errorText, request.url()));
+// Stand in for a network change that hits only the stylesheet.
+await page.route("**/style.css", (route) => route.abort());
+
+const answer = await page.goto(`http://127.0.0.1:${server.address().port}/`);
+console.log("goto:", answer.status());
+console.log("heading colour:",
+  await page.locator("h1").evaluate((h1) => getComputedStyle(h1).color));
+
+await browser.close();
+server.close();
+```
+
+The port differs from run to run:
+
+```text
+failed: net::ERR_FAILED http://127.0.0.1:57150/style.css
+goto: 200
+heading colour: rgb(0, 0, 0)
+```
+
+The page answered 200 and the heading is black. We had a wrapper that handled this: it watched for failed requests to our own server and loaded the page again, up to three times. It was a fair amount of code, in two test suites.
+
+## First, stop the churn or move the browser
+
+Try these before anything clever.
+
+**Don't start containers beside the browser.** Bring the database and other services up first, run the browser tests, then tear down. On a shared runner, give browser tests a job where nothing else starts containers.
+
+**Run the browser in a container of its own.** A container has its own network namespace, so the other containers' interfaces don't show up in it. Playwright documents [a server in Docker](https://playwright.dev/docs/docker) that your tests connect to:
+
+```bash
+docker run -p 127.0.0.1:3000:3000 --rm --init --workdir /home/pwuser --user pwuser \
+  mcr.microsoft.com/playwright:v1.66.1-noble /bin/sh -c \
+  "npx -y playwright@1.66.1 run-server --port 3000 --host 0.0.0.0"
+```
+
+```bash
+PW_TEST_CONNECT_WS_ENDPOINT=ws://127.0.0.1:3000/ \
+PW_TEST_CONNECT_EXPOSE_NETWORK='<loopback>' npx playwright test
+```
+
+The second variable lets the remote browser [reach servers on your side](https://playwright.dev/docs/api/class-browsertype), such as the app under test. Keep the versions equal, keep the port on `127.0.0.1` since the server asks for no password, and don't add `--network host`, which brings the churn back.
+
+On Linux without Docker, `unshare --map-root-user --net` gives a command [a network namespace of its own](https://man7.org/linux/man-pages/man1/unshare.1.html). Bring `lo` up inside it. Your app and database have to be in there too, or reachable without the network, and some distributions restrict this for ordinary users. Inside it you appear as root, which Postgres for one refuses to run as. We haven't run either of these two ways for this problem.
+
+## Or tell Chromium nothing
+
+We went a third way. Our test runs start stacks of containers from inside one test container, several runs at once, so the interfaces appear right beside the browser.
+
+Chromium has a fallback for systems where it can't open that netlink socket: it logs `Could not create NETLINK socket` and [treats the network as always up](https://github.com/chromium/chromium/blob/161.0.8219.4/net/base/address_tracker_linux.cc#L258-L266). So we make opening it fail, for Chromium only. A small C library sits in front of the system's `socket()` function:
+
+```c
+int socket(int domain, int type, int protocol) {
+  if (chromium && domain == AF_NETLINK && protocol == NETLINK_ROUTE) {
+    errno = EACCES;
+    return -1;
+  }
+  return next_socket(domain, type, protocol);
+}
+```
+
+`chromium` is set when the library loads, by reading `/proc/self/exe`: it's true if the program is called `chrome`, `chrome-headless-shell` or `headless_shell`. `next_socket` is the real function. Everything else passes through, including Chromium's other sockets.
+
+The image build compiles [the whole file](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/dev/chromium-quiet-network.c) and lists it in `/etc/ld.so.preload`, which loads it into every process without an environment variable. That matters when something starts a browser with a clean environment. The same [Dockerfile proves it](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/dev/test.Dockerfile) with a tiny program copied under each of those names: it must be refused, and under the name `node` it must get its socket.
+
+That proof covers the refusal. That Chromium then stays quiet rests on its source, and on our own test setup: we took the reload wrapper out afterwards, and the tests load each page once.
+
+## Keep it out of anything real
+
+Use this in a throwaway test image and nowhere else. A browser that can't see network changes keeps using dead connections after a real one, which is what the feature is there to prevent. A preload file also touches every process on the machine, so a shared host is the wrong place.
+
+It's tied to program names too. A browser called something else, such as `msedge`, isn't covered. And we found no supported setting for this: the Linux build [starts with an empty list of ignored interfaces](https://github.com/chromium/chromium/blob/161.0.8219.4/net/base/network_change_notifier.cc#L309-L310).
+
+Don't expect a fix from upstream soon. The [Playwright issue](https://github.com/microsoft/playwright/issues/13062) from 2022 and the [Puppeteer one](https://github.com/puppeteer/puppeteer/issues/4084) from 2019 are both closed. People added reports for years afterwards, and the advice there is mostly to retry or wait.
