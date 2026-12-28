@@ -61,6 +61,14 @@ it.each([1280, 375])(
       await check(panel).toContainText("No AI is asked");
       const questions = panel.locator("button[aria-pressed]");
       await check(questions).toHaveCount(5);
+      // Before one is pressed: an answer's chart can bring pressed buttons too.
+      for (const question of await questions.all()) {
+        const box = await question.boundingBox();
+        expect(box?.height).toBeGreaterThanOrEqual(32);
+        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
+          width - 16,
+        );
+      }
       for (const [at, title] of [
         "Products",
         "Management overview",
@@ -77,13 +85,6 @@ it.each([1280, 375])(
       await check(
         panel.getByRole("button", { name: "Add to Your space" }),
       ).toHaveCount(0);
-      for (const question of await questions.all()) {
-        const box = await question.boundingBox();
-        expect(box?.height).toBeGreaterThanOrEqual(32);
-        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
-          width - 16,
-        );
-      }
       await questions.nth(4).click();
       await check(panel).toContainText("There is no forecast.");
       expect([...asked]).toEqual(["GET /api/v1/ask-in-search/prepared"]);
