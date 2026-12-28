@@ -8,6 +8,7 @@ robots.txt, sitemap.xml and llms.txt are written from the built pages
 (scripts/page-files.mjs), so search engines and assistants find each one.
 A comparison or a blog post is a file in src/content/, drawn by the [slug]
 page of its folder. The header links every comparison, and /blog/ every post.
+Without a post there is no /blog/, and nothing links it.
 A glossary term is one too. All terms share one page, so the browser checks name
 a few: one with a sum, one with a table in its text and one with a command.
 """
@@ -53,7 +54,11 @@ def site_pages() -> set[str]:
     with the files of src/content in place of each folder's [slug] page."""
     pages = {page for page in PAGES_DIR.rglob("*.astro") if page.stem != "404"}
     slugs = {page for page in pages if page.stem == "[slug]"}
+    front = PAGES_DIR / "blog/[...front].astro"
+    pages.remove(front)
     paths = {page_path(page) for page in pages - slugs}
+    if written_pages("blog"):
+        paths.add("/blog/")
     return paths.union(*(written_pages(page.parent.name) for page in slugs))
 
 
@@ -64,8 +69,7 @@ def header_links() -> set[str]:
 
 def test_the_site_has_pages() -> None:
     assert {"/", "/build/", "/govern/", "/plan/", "/plan/budgets/"} <= site_pages()
-    assert written_pages("compare") and written_pages("blog")
-    assert written_pages("glossary")
+    assert written_pages("compare") and written_pages("glossary")
     written = map(written_pages, ("compare", "blog", "glossary"))
     assert set().union(*written) <= site_pages()
 
@@ -95,8 +99,11 @@ def test_the_header_links_every_page_but_posts_and_terms() -> None:
 
 
 def test_the_blog_links_every_post() -> None:
-    blog = (DIST / "blog/index.html").read_text()
-    assert written_pages("blog") - set(re.findall(r'href="([^"]+)"', blog)) == set()
+    """Without a post there is no blog: no page, and no link in the header."""
+    front, posts = DIST / "blog/index.html", written_pages("blog")
+    assert front.exists() == bool(posts) == ("/blog/" in header_links())
+    blog = front.read_text() if posts else ""
+    assert posts - set(re.findall(r'href="([^"]+)"', blog)) == set()
 
 
 def test_the_glossary_links_every_term() -> None:

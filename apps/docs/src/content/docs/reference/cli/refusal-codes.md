@@ -341,6 +341,7 @@ and add a line under Changes. Do not delete the row.
 | `schedule_source_unknown` | current |
 | `schedule_sources_job` | current |
 | `semantic.ai_context_unread` | current |
+| `semantic.bracket_open` | current |
 | `semantic.breakdown_metric` | current |
 | `semantic.file_linked` | current |
 | `semantic.format_invalid` | current |
