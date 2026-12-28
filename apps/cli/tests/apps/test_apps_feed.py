@@ -346,7 +346,7 @@ def test_a_metric_name_that_is_taken_gets_the_apps_name(root: Path) -> None:
         root / "semantic/datasets/purchasing/purchasing_orders.dataset.aml"
     ).read_text()
     assert "metric number_of_purchasing_orders {" in text
-    assert "It is not [[number_of_orders]]." in text
+    assert "**Use instead:**\n      - [[number_of_orders]]: " in text
 
 
 def test_a_feed_declared_later_gets_files_beside_the_first(root: Path) -> None:
