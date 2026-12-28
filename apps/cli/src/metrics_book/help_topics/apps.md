@@ -506,7 +506,8 @@ const answer = await mb.fetch("/api/orders"); // with a fresh token, own origin 
 server refuses, not the name. `mb.on("theme" | "path" | "permissions", listener)` says what changes later, and `mb.on("ended", listener)` that the person signs out or may no longer
 open the app. The page must say hello before its `load` event ends, and
 `connect` does. Without the package it posts `{type: "mb.hello", contract: "trial-1"}` to its parent window and gets one
-port back.
+port back. On `pagehide` it then posts `{event: "leaving"}` over that port, unless the
+event's `persisted` is true. Otherwise its title can stay over the next page.
 
 An app whose server draws its pages, or that has a sign-in of its own today, may keep the
 person signed in with a cookie. The page of any other app sends its token with `mb.fetch`
