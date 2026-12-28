@@ -32,10 +32,17 @@ export const profile = z.object({
   page_read_concurrency: z.number().int().min(1).max(4).optional(),
   /** Sent only where the project turns Ask AI in search on. */
   ask_in_search: z.literal(true).optional(),
+  /** What the project calls Ask AI's assistant. Sent only where it has a name. */
+  ask_in_search_name: z.string().optional(),
 });
 type Person = Omit<
   z.infer<typeof profile>,
-  "may_admin" | "may_open_secrets" | "kind" | "access_version" | "ask_in_search"
+  | "may_admin"
+  | "may_open_secrets"
+  | "kind"
+  | "access_version"
+  | "ask_in_search"
+  | "ask_in_search_name"
 >;
 
 export function requireSession(
@@ -84,13 +91,14 @@ export function createPreferences({
   authorizer,
   audit,
   defaultTheme = "system",
-  askInSearch = false,
+  askInSearch = null,
 }: {
   pool: Pool;
   authorizer: Authorizer;
   audit: AuditLog;
   defaultTheme?: "system" | "light" | "dark";
-  askInSearch?: boolean;
+  /** Null where the project has Ask AI off. */
+  askInSearch?: { name?: string } | null;
 }) {
   /**
    * A browser session, or for reading the profile (`read`) also a declared
@@ -210,6 +218,9 @@ export function createPreferences({
         theme: theme_chosen ? profile.theme : defaultTheme,
         may_admin,
         ...(askInSearch && { ask_in_search: true as const }),
+        ...(askInSearch?.name !== undefined && {
+          ask_in_search_name: askInSearch.name,
+        }),
         may_open_secrets,
         access_version: accessVersion(principal),
       };

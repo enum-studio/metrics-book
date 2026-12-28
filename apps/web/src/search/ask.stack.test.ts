@@ -53,7 +53,7 @@ beforeAll(async () => {
     (project) => {
       appendFileSync(
         join(project, "stack.yml"),
-        "\nask_in_search:\n  provider: anthropic\n  model: claude-sonnet-5-6\n",
+        "\nask_in_search:\n  provider: anthropic\n  model: claude-sonnet-5-6\n  name: Mira\n",
       );
     },
     false,
@@ -119,9 +119,9 @@ async function searching(
     await context.close();
   }
 }
-const panel = (page: Page) => page.getByRole("region", { name: "Ask AI" });
+const panel = (page: Page) => page.getByRole("region", { name: "Ask Mira" });
 const ask = (page: Page) =>
-  panel(page).getByRole("button", { name: /^Ask AI/ });
+  panel(page).getByRole("button", { name: /^Ask Mira/ });
 
 it.each([1280, 375])(
   "asks only when pressed, and draws the chart a page has with a way to it, at %i",

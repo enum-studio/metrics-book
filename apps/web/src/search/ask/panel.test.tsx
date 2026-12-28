@@ -126,11 +126,13 @@ async function open({
   answer = MADE,
   use = USE,
   asks = true,
+  name,
   data = TILE,
 }: {
   answer?: AskAnswer | Response | Promise<Response>;
   use?: AskUse | Response;
   asks?: boolean;
+  name?: string;
   data?: string;
 } = {}) {
   const sent: { path: string; body: unknown }[] = [];
@@ -162,7 +164,11 @@ async function open({
       client.setQueryData(meQuery.queryKey, (me) =>
         me === undefined || me.kind !== "person"
           ? me
-          : { ...me, ...(asks && { ask_in_search: true as const }) },
+          : {
+              ...me,
+              ...(asks && { ask_in_search: true as const }),
+              ...(name !== undefined && { ask_in_search_name: name }),
+            },
       );
       client.setQueryData(metricQuery("shop.net_sales").queryKey, {
         label: "Net sales",
@@ -191,7 +197,7 @@ async function open({
 }
 
 const panel = () =>
-  document.querySelector<HTMLElement>('section[aria-label="Ask AI"]');
+  document.querySelector<HTMLElement>('section[aria-label^="Ask "]');
 const text = () => panel()?.textContent ?? "";
 const press = async (name: string) => {
   const found = [...(panel()?.querySelectorAll("button") ?? [])].find((each) =>
@@ -221,6 +227,16 @@ async function asked(options?: Parameters<typeof open>[0]) {
   await press("Ask AI");
   return opened;
 }
+
+it("goes by the project's name for it, and says that it is an AI", async () => {
+  await open({ name: "Mira", answer: Response.error() });
+  await says(`Ask Mira ${QUESTION}`);
+  expect(panel()?.getAttribute("aria-label")).toBe("Ask Mira");
+  expect(text()).toContain("Mira is an AI. Your question and the names of");
+  await press("Ask Mira");
+  await says("Mira did not answer.");
+  expect(text()).not.toContain("Ask AI");
+});
 
 it("asks for nothing where it is off, and draws nothing where nobody can be asked", async () => {
   const { sent } = await open({ asks: false });

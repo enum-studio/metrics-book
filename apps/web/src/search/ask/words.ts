@@ -10,7 +10,16 @@ const PROVIDERS = {
   gemini: "Google",
 } as const;
 
-/** What pressing the button sends, to whom, and what is left of the month. */
+/** The button's words, with the name a project gives the assistant. */
+export const askLabel = (name: string | undefined) => `Ask ${name ?? "AI"}`;
+
+export const silent = (name: string | undefined) =>
+  `${name ?? "The assistant"} did not answer.`;
+
+/**
+ * What pressing the button sends, to whom, and what is left of the month. Under
+ * a name of its own, first that it is an AI, which "Ask AI" says by itself.
+ */
 export function sends(
   {
     provider,
@@ -18,9 +27,11 @@ export function sends(
     limit_micro_usd: limit,
   }: AskUse & { provider: NonNullable<AskUse["provider"]> },
   locale: string,
+  name?: string,
 ): string {
+  const who = name === undefined ? "" : `${name} is an AI. `;
   const of = limit === null ? "" : ` of your ${money(limit, locale)}`;
-  return `Your question and the names of pages and metrics go to ${PROVIDERS[provider]}. No figures do. You have used ${money(spent, locale)}${of} this month.`;
+  return `${who}Your question and the names of pages and metrics go to ${PROVIDERS[provider]}. No figures do. You have used ${money(spent, locale)}${of} this month.`;
 }
 
 const listed = (names: readonly string[]) =>

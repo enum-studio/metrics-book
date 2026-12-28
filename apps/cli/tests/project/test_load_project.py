@@ -199,6 +199,35 @@ def test_a_name_has_at_most_forty_characters_and_starts_with_a_letter(
             load_project(tmp_path)
 
 
+@pytest.mark.parametrize(
+    ("name", "valid"),
+    [
+        ("Mira", True),
+        ("Søren", True),
+        ("Shop Helper", True),
+        ("a" * 24, True),
+        ("a" * 25, False),
+        (" Mira", False),
+        ("Mira ", False),
+        ("", False),
+    ],
+)
+def test_the_assistant_in_search_may_have_a_short_name(
+    tmp_path: Path, name: str, valid: bool
+) -> None:
+    text = STACK + (
+        "ask_in_search:\n  provider: anthropic\n  model: claude-sonnet-5-6\n"
+        f'  name: "{name}"\n'
+    )
+    write(tmp_path, "stack.yml", text)
+
+    if valid:
+        assert load_project(tmp_path).stack.ask_provider == "anthropic"
+    else:
+        with pytest.raises(ProjectError, match=r"^stack\.yml: ask_in_search\.name: "):
+            load_project(tmp_path)
+
+
 def test_a_problem_names_the_key_path_inside_the_file(tmp_path: Path) -> None:
     found = problem(tmp_path, STACK.replace('"0 * * * *"', '"0 * * *"'))
 

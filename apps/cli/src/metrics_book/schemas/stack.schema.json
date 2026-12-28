@@ -433,6 +433,14 @@
         "model": {
           "description": "A model the core has a price for.",
           "type": "string"
+        },
+        "name": {
+          "description": "What people call the assistant, such as Mira. The button in search then says Ask Mira, and the line under it says that Mira is an AI. Without it the button says Ask AI.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^\\S+( \\S+)*$",
+          "patternErrorMessage": "the assistant's name is up to 24 characters with no space at either end, like Mira"
         }
       },
       "allOf": [

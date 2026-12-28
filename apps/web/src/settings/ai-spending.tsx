@@ -610,7 +610,7 @@ export default function AiSpending() {
   return (
     <Page
       title="AI spending"
-      note="What Ask AI and search may spend on AI, in US dollars, and what has been spent."
+      note={`What ${me.data?.ask_in_search_name ?? "Ask AI"} and search may spend on AI, in US dollars, and what has been spent.`}
     >
       {me.data !== undefined && !on ? (
         <EmptyState title="Ask AI is off">

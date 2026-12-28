@@ -8,6 +8,8 @@ export const ASK_PROVIDERS = ["anthropic", "openai", "gemini"] as const;
 export type AskSettings = {
   provider: (typeof ASK_PROVIDERS)[number];
   model: string;
+  /** What people call the assistant; without it the app says Ask AI. */
+  name?: string;
 };
 
 /** The variable that holds each provider's key (core.yml). */
@@ -51,6 +53,7 @@ const STACK = projectFileValidator<{ ask_in_search?: AskSettings }>({
       properties: {
         provider: { enum: ASK_PROVIDERS },
         model: { type: "string", minLength: 1 },
+        name: { type: "string", minLength: 1, maxLength: 24 },
       },
     },
   },

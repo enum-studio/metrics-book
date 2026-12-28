@@ -1323,7 +1323,7 @@ const app = createApp({
     authorizer,
     audit,
     defaultTheme: brand.defaultMode,
-    askInSearch: askSettings !== null,
+    askInSearch: askSettings,
   }),
   ...(askSettings !== null && {
     askLimits: createAskLimits({

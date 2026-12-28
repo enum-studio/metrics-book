@@ -19330,6 +19330,7 @@ export interface operations {
             access_version: string;
             /** @constant */
             ask_in_search?: true;
+            ask_in_search_name?: string;
             email: string;
             id: string;
             /** @enum {string} */
@@ -23216,6 +23217,7 @@ export interface operations {
             access_version: string;
             /** @constant */
             ask_in_search?: true;
+            ask_in_search_name?: string;
             email: string;
             id: string;
             /** @enum {string} */

@@ -36494,6 +36494,9 @@
                       "const": true,
                       "type": "boolean"
                     },
+                    "ask_in_search_name": {
+                      "type": "string"
+                    },
                     "email": {
                       "type": "string"
                     },
@@ -43896,6 +43899,9 @@
                     "ask_in_search": {
                       "const": true,
                       "type": "boolean"
+                    },
+                    "ask_in_search_name": {
+                      "type": "string"
                     },
                     "email": {
                       "type": "string"

@@ -17,6 +17,7 @@ or puts one together from governed metrics and their declared splits.
 | **A new block is not saved.** A person copies it as YAML and it reaches a page through a pull request (rule 6). | the same questions are asked again and again and no page takes them up |
 | **Off by default, and allowed by a policy.** Without `ask_in_search` in `stack.yml` no route, key or outbound call exists. Never beside anonymous access. | the maintainers choose to show it on an open demo, with limits of its own |
 | **One spending limit for all AI,** in the database, changed by a person in the app or with `mb`: USD 1 a day and 10 a month for the project, 2 a month for each person. Each call is held against it before it is sent. | a second use of AI needs a budget of its own |
+| **A project may name the assistant** (`ask_in_search.name`). The name stands on the button, in the line that says it did not answer and on AI spending. The line under the button then says that it is an AI, since a person's name does not. The model never gets the name. | the model writes sentences of its own |
 | **The project chooses the provider: Claude, OpenAI or Gemini.** Claude Sonnet 5.6 is the default we suggest, as the one that passed our questions. | a cheaper model passes the same questions |
 | **OpenAI and Gemini are tested against stand-ins only.** No real call has been made to either. | somebody runs the questions of the spec's "Acceptance" with their own key |
 
