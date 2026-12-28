@@ -1150,7 +1150,10 @@ describe("every REST endpoint", () => {
     // 179: a question to Ask AI, the read of its new block and its rating. The
     // walk above proves they refuse without a credential, and
     // ask/ask_security_test.ts who may ask.
-    expect(paths.size).toBe(179);
+    // 180: the open demo's prepared questions. The walk above proves they refuse
+    // without a credential, and auth/anonymous_security_test.ts that the open
+    // demo's visitor may read them.
+    expect(paths.size).toBe(180);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
