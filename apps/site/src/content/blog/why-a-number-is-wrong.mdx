@@ -26,7 +26,7 @@ The difference is €16,635. That is the plan for one day, the 27th.
 
 A plan is there from the first minute of the day. The day's sales come in with the next night's load. So the report set 26 days of sales against 27 days of plan. The assistant had it right: December was €3,558 behind, or 0.8%, and not 4.5%. Every running month in it looked worse than it was, every day.
 
-That is our own fault, in our own product. As we write this, the report still does it. The fix is on the list for the next version.
+That was our own fault, in our own product. We fixed it in version 0.6.2, released the same evening: in a running month, both sides of such a chart now stop at the last full day. The demo has the fix since 28 December.
 
 ## Then we gave it to agents that knew nothing
 
@@ -58,6 +58,6 @@ We had expected the source code to help. In these runs it added nothing when the
 
 ## Try it yourself
 
-The demo is open, and you can [connect Claude Code to it](/blog/ask-a-live-bi-demo-from-claude-code/) with one command. This is the question we used, a little shortened. Its numbers are from 27 December, so take today's from the report:
+The demo is open, and you can [connect Claude Code to it](/blog/ask-a-live-bi-demo-from-claude-code/) with one command. This is the question we used, a little shortened. It describes the chart as it was on 27 December. The mistake is gone since, so put two numbers of your own in it:
 
 > On the page Management overview, the chart "Sales and orders against plan" with the period Year to date counts December 2026 net sales as 20,193 EUR behind plan. An assistant I asked this morning said 3,558 EUR behind plan. Both read the same system. Which one is right, and why do they differ? Find the cause, not a list of possible causes.

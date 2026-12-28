@@ -87,7 +87,7 @@ No dataset by that name is available to you. Ask for the list of datasets you ca
 
 const tools = [
   ["search", "find a metric, term, dataset or report by words"],
-  ["get_metric", "its definition, when to use it and its formula"],
+  ["get_metric", "its definition, the question it answers and its formula"],
   ["get_dataset", "the fields a query can use"],
   ["get_term", "what a business word means here"],
   ["trace_lineage", "where a number comes from"],
@@ -164,7 +164,7 @@ const faq = [
       <Code name="The definition your agent reads, shortened" html={metric} />
       <Shot
         shot="catalog"
-        alt="The catalog entry for Total net sales excl VAT: what it measures, when to use it, what it is not the same as, its formula, freshness and owners."
+        alt="The page of net sales in the catalog: what it measures, the number against last year, the question it answers and how it adds up."
       />
     </div>
   </Lead>

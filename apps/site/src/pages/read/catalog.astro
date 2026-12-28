@@ -25,7 +25,7 @@ const wrapPath = (path: string) => path.replaceAll("/", "/<wbr />");
 
 const title = "A metric catalog people and agents read | Metrics Book";
 const description =
-  "Know what a number means before you use it. Every metric's entry says what it measures, when to use it, how it is computed and who owns it, and agents read the same words.";
+  "Know what a number means before you use it. Every metric's entry says what it measures, which question it answers, how it is computed and who owns it. Agents read the same words.";
 
 const metric = `metric total_net_sales_excl_vat {
   label: 'Total net sales excl VAT'
@@ -97,18 +97,18 @@ const faq = [
     title="Know what a number means before you use it"
     link={{ label: "Read the catalog guide", href: LINKS.catalogGuide }}
   >
-    Ask three people what net sales means and you can get three answers. Each metric's entry says what it measures, when to use it and how it is computed, and your agents read the same words.
+    Ask three people what net sales means and you can get three answers. Each metric's entry says what it measures, which question it answers and how it is computed, and your agents read the same words.
     <Shot
       slot="show"
       shot="catalog"
       eager
-      alt="The catalog entry for Total net sales excl VAT: what it measures, when to use it, what it is not the same as, its formula, freshness and owners."
+      alt="The page of net sales in the catalog: what it measures, the number against last year, the question it answers and how it adds up."
     />
   </ProductHero>
 
   <Lead id="entry" title="Get one answer to what a metric means">
     The words in the catalog are written into the metric's own definition. So the catalog, your agent and the person who reviews a change all read one version.
-    <Follow slot="thread"><code>total_net_sales_excl_vat</code> says when to use it and what it is not the same as</Follow>
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> says which question it answers and which metric to use instead for a nearby one</Follow>
     <div class="card file" slot="show">
       <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
       <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
