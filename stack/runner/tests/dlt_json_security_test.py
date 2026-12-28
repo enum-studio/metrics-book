@@ -13,6 +13,9 @@ import pytest
 import metrics_book
 import metrics_book_runner
 
+# What dlt imports for `DLT_USE_JSON=orjson`: a fork of it since 1.34.
+LIBRARY = "meteorjson"
+
 
 @pytest.mark.parametrize(
     "module",
@@ -26,13 +29,13 @@ def test_dlt_uses_simplejson_where_orjson_is_installed(
     module: str, tmp_path: Path
 ) -> None:
     # What `uv tool install metrics-book` or a project's own package brings back.
-    (tmp_path / "orjson.py").write_text("")
+    (tmp_path / f"{LIBRARY}.py").write_text("")
 
     child = subprocess.run(
         [
             sys.executable,
             "-c",
-            f"import orjson, {module}\n"
+            f"import {LIBRARY}, {module}\n"
             "from dlt.common.json import json\n"
             "import os\n"
             "print(json._impl_name, os.environ['DLT_USE_JSON'])",
@@ -48,7 +51,7 @@ def test_dlt_uses_simplejson_where_orjson_is_installed(
 
 
 def test_the_guard_refuses_where_dlt_picked_orjson_before_it(tmp_path: Path) -> None:
-    (tmp_path / "orjson.py").write_text("")
+    (tmp_path / f"{LIBRARY}.py").write_text("")
 
     child = subprocess.run(
         [sys.executable, "-c", "import dlt\nimport metrics_book.dlt_json"],
