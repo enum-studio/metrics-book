@@ -6,7 +6,9 @@ import type { TeamAlerts } from "./services/team-alerts.js";
 import type { AlertEditors } from "./services/alert-editors.js";
 import { warehouseResourceRoutes } from "./rest/warehouse-resources.js";
 import { askInSearchRoutes } from "./rest/ask-in-search.js";
+import { askPreparedRoutes } from "./rest/ask-prepared.js";
 import type { AskLimits } from "./ask/limits.js";
+import type { PreparedAnswers } from "./ask/prepared.js";
 import type { Ask } from "./ask/service.js";
 import type { WarehouseResources } from "./services/warehouse-resources.js";
 import { secretRoutes } from "./rest/secrets.js";
@@ -297,6 +299,8 @@ export type AppDeps = {
   askLimits?: AskLimits;
   /** Set together with askLimits. */
   ask?: Ask;
+  /** Present only where the project is open without a sign-in. */
+  askPrepared?: PreparedAnswers;
   /** What the containers report of their secrets; main.ts builds it. */
   secrets?: Pick<Secrets, "list" | "hints">;
   notificationSettings?: ReturnType<typeof createNotificationSettings>;
@@ -1093,6 +1097,11 @@ export function createApp(
         crossSite,
         deps.ask,
       ),
+    );
+  if (deps.askPrepared !== undefined)
+    app.route(
+      "/api/v1",
+      askPreparedRoutes(authenticate, resources.api, deps.askPrepared),
     );
   if (deps.secrets)
     app.route(

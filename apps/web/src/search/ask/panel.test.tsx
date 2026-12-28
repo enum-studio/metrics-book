@@ -126,18 +126,41 @@ async function open({
   answer = MADE,
   use = USE,
   asks = true,
+  demo = false,
   name,
   data = TILE,
 }: {
   answer?: AskAnswer | Response | Promise<Response>;
   use?: AskUse | Response;
   asks?: boolean;
+  /** An open demo's visitor, who has no sign-in. */
+  demo?: boolean;
   name?: string;
   data?: string;
 } = {}) {
   const sent: { path: string; body: unknown }[] = [];
   served.answer = async (request) => {
     const path = decodeURIComponent(new URL(request.url).pathname);
+    if (path === `${ASK}/prepared`) {
+      sent.push({ path, body: null });
+      return Response.json({
+        name: "Mira",
+        questions: [
+          { question: "Which chart?", answer: { ...FOUND, id: undefined } },
+          {
+            question: "What comes next?",
+            answer: {
+              outcome: "none",
+              banner: {
+                heading: "Your data cannot answer this.",
+                lines: ["There is no forecast."],
+              },
+              open: [],
+            },
+          },
+        ],
+      });
+    }
     if (path === `${ASK}/use`) {
       sent.push({ path, body: null });
       return use instanceof Response ? use : Response.json(use);
@@ -164,11 +187,13 @@ async function open({
       client.setQueryData(meQuery.queryKey, (me) =>
         me === undefined || me.kind !== "person"
           ? me
-          : {
-              ...me,
-              ...(asks && { ask_in_search: true as const }),
-              ...(name !== undefined && { ask_in_search_name: name }),
-            },
+          : demo
+            ? { ...me, kind: "anonymous" as const }
+            : {
+                ...me,
+                ...(asks && { ask_in_search: true as const }),
+                ...(name !== undefined && { ask_in_search_name: name }),
+              },
       );
       client.setQueryData(metricQuery("shop.net_sales").queryKey, {
         label: "Net sales",
@@ -189,6 +214,7 @@ async function open({
         ],
       } as Page);
       client.setQueryDefaults(["ask-use"], { enabled: true });
+      if (demo) client.setQueryDefaults(["ask-prepared"], { enabled: true });
       client.setQueryDefaults(["pages", "read"], { enabled: true });
       client.setQueryDefaults(["pages", "tile"], { enabled: true });
     },
@@ -236,6 +262,25 @@ it("goes by the project's name for it, and says that it is an AI", async () => {
   await press("Ask Mira");
   await says("Mira did not answer.");
   expect(text()).not.toContain("Ask AI");
+});
+
+it("answers a demo's prepared questions, sends nothing typed and says that no AI is asked", async () => {
+  const { sent } = await open({ demo: true, asks: false });
+  await says("Mira answers these questions in the demo. No AI is asked");
+  await press("What comes next?");
+  await says("There is no forecast.");
+  await press("Which chart?");
+  await says("Already on a page · Merchandising");
+  expect(text()).not.toContain("Is this what you asked for?");
+  // Only a person has a space to add it to.
+  expect(text()).toContain("Open on Merchandising");
+  expect(text()).not.toContain("Add to Your space");
+  await press("Close");
+  expect(text()).not.toContain("Already on a page");
+  expect(JSON.stringify(sent)).not.toContain(QUESTION);
+  expect(
+    sent.map(({ path }) => path).filter((path) => path.startsWith(ASK)),
+  ).toEqual([`${ASK}/prepared`]);
 });
 
 it("asks for nothing where it is off, and draws nothing where nobody can be asked", async () => {

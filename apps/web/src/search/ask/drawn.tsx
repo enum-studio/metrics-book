@@ -11,7 +11,7 @@ import { useNameOf } from "../../pages/value-names";
 import { usePageViewer } from "../../pages/viewer";
 import { AddBlock } from "../../space/add-block";
 import { readable } from "../../shell/text";
-import { useShownTheme } from "../../shell/theme";
+import { meQuery, useShownTheme } from "../../shell/theme";
 import { useSectionOn } from "../../shell/ui";
 import { blockLink } from "../block-link";
 import {
@@ -110,7 +110,10 @@ function Actions({ children }: { children: ReactNode }) {
 function Found({ answer, onClose }: Props) {
   const { page: path = "", place = "", key = "", id } = answer;
   const shell = useQuery(shellQuery).data;
-  const space = useSectionOn("saved");
+  // As on the page itself: only a person has a space, so an open demo's
+  // visitor is not offered one.
+  const person = useQuery(meQuery).data?.kind === "person";
+  const space = useSectionOn("saved") && person;
   // The page at the block, with what was asked already set. The block here
   // is drawn from the same address, so it is the one the link opens.
   const link = useMemo(

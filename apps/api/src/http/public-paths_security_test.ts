@@ -123,6 +123,7 @@ const deps = {
     readSensitive: unreachable,
   },
   myMetrics: unreachable,
+  askPrepared: unreachable,
   goals: unreachable,
   metricOwners: {
     list: unreachable,
@@ -890,6 +891,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/ask-in-search/ask",
   "/api/v1/ask-in-search/ask/read",
   "/api/v1/ask-in-search/limits",
+  "/api/v1/ask-in-search/prepared",
   "/api/v1/ask-in-search/use",
   "/api/v1/book",
   "/api/v1/book/areas/:area",
@@ -1148,7 +1150,10 @@ describe("every REST endpoint", () => {
     // 179: a question to Ask AI, the read of its new block and its rating. The
     // walk above proves they refuse without a credential, and
     // ask/ask_security_test.ts who may ask.
-    expect(paths.size).toBe(179);
+    // 180: the open demo's prepared questions. The walk above proves they refuse
+    // without a credential, and auth/anonymous_security_test.ts that the open
+    // demo's visitor may read them.
+    expect(paths.size).toBe(180);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1304,6 +1309,7 @@ it("walks every route group mounted by app.ts", () => {
     alertRoutes: "/api/v1/alerts",
     alertPreviewRoutes: "/api/v1/alerts/preview",
     askInSearchRoutes: "/api/v1/ask-in-search/use",
+    askPreparedRoutes: "/api/v1/ask-in-search/prepared",
     pageRoutes: "/api/v1/shell",
     recordRoutes: "/api/v1/records/:type",
     actionRoutes: "/api/v1/actions/:name",

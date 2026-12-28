@@ -127,6 +127,7 @@ import { placementCacheCatalogs } from "./services/query-masking.js";
 import { createSearchService } from "./services/search.js";
 import { createAskLimits } from "./ask/limits.js";
 import { createAskProvider } from "./ask/providers.js";
+import { createPreparedAnswers } from "./ask/prepared.js";
 import { createAsk } from "./ask/service.js";
 import { readAskKey, readAskSettings } from "./ask/settings.js";
 import { createAskView } from "./ask/view.js";
@@ -585,6 +586,15 @@ const askProvider =
   askSettings === null || askKey === null
     ? null
     : createAskProvider(askSettings, askKey);
+const askView = createAskView({
+  pool,
+  authorizer,
+  catalog,
+  pages,
+  // Built below; a question asks for it when it runs.
+  queries: () => queries,
+  logger,
+});
 const search = createSearchService({
   ...services,
   aiLimited: askSettings !== null,
@@ -1339,14 +1349,7 @@ const app = createApp({
       audit,
       logger,
       pages,
-      view: createAskView({
-        pool,
-        authorizer,
-        catalog,
-        pages,
-        queries: () => queries,
-        logger,
-      }),
+      view: askView,
       settings: askSettings,
       provider: askProvider,
       days: dataDays,
@@ -1359,6 +1362,9 @@ const app = createApp({
           limiter,
         }),
     }),
+  }),
+  ...(config.anonymous !== null && {
+    askPrepared: createPreparedAnswers({ view: askView, audit, limiter }),
   }),
   modelSql: createModelSqlService({
     pool,

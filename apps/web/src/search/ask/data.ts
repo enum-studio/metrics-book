@@ -14,6 +14,7 @@ type Routes = {
   ask: paths["/api/v1/ask-in-search/ask"]["post"];
   read: paths["/api/v1/ask-in-search/ask/read"]["post"];
   use: paths["/api/v1/ask-in-search/use"]["get"];
+  prepared: paths["/api/v1/ask-in-search/prepared"]["get"];
 };
 export type AskAnswer =
   Routes["ask"]["responses"][200]["content"]["application/json"];
@@ -30,6 +31,17 @@ export const QUESTION_MOST = 500;
 export const askUseQuery = queryOptions({
   queryKey: ["ask-use"],
   queryFn: () => read(api.GET("/api/v1/ask-in-search/use")),
+  retry: false,
+});
+
+export type Prepared =
+  Routes["prepared"]["responses"][200]["content"]["application/json"];
+
+/** The questions an open demo's assistant answers, each with its answer. */
+export const preparedQuery = queryOptions({
+  queryKey: ["ask-prepared"],
+  queryFn: () => read(api.GET("/api/v1/ask-in-search/prepared")),
+  staleTime: Infinity,
   retry: false,
 });
 

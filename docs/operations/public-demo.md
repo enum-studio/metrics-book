@@ -63,6 +63,13 @@ The demo sets that floor to 8% (`MB_DEMO_MIN_FREE_DISK_PERCENT`), not the defaul
 When visitors see "Demo temporarily busy", check `df`, and let `stack/dev/test-vm.sh clean` free test objects.
 `DEMO_ROOT/live` names the folder the edge serves.
 
+## The assistant in search
+
+The search page of the demo has an assistant called Mira, with five prepared questions about the sample shop.
+Nothing turns it on: the api serves it wherever the project is open without a sign-in.
+It needs no key, asks no model and costs nothing ([why](../decisions/ask_in_search.md)).
+The questions are in `apps/api/src/ask/prepared.ts`, and `stack/dev/demo.sh check` reads them.
+
 ## The Orders app
 
 The sample may hold one app that a visitor opens as a guest, where they draft orders and send them to a pretend supplier
