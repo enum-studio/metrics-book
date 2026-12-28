@@ -65,12 +65,13 @@ describe("links", () => {
       "/blog/",
       "/glossary/",
     ]);
-    // A page is x.astro, x/index.astro or a file in src/content.
+    // A page is x.astro, x/index.astro, the blog's front or a file in src/content.
     for (const link of site) {
       const slug = link.slice(1, -1);
       const files = [
         `${slug}.astro`,
         `${slug}/index.astro`,
+        `${slug}/[...front].astro`,
         `../content/${slug}.mdx`,
       ];
       expect(

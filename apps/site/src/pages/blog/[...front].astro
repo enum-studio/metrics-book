@@ -1,9 +1,13 @@
 ---
-// The blog: every post in src/content/blog/, newest first, the first one wide.
+// The blog's front page, /blog/: every post in src/content/blog/, newest first,
+// the first one wide. Without a post there is no such page.
 import { getCollection } from "astro:content";
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import PostCard from "../../components/article/PostCard.astro";
+
+export const getStaticPaths = async () =>
+  (await getCollection("blog")).length > 0 ? [{ params: { front: undefined } }] : [];
 
 const title = "Blog: BI, data costs and AI agents | Metrics Book";
 const description =
