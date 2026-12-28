@@ -120,8 +120,18 @@ def test_area_skill_links_and_file_references_survive_installation(
         text = path.read_text()
         standards = set()
         examples = []
-        for link in LINK.findall(text):
+        # A link inside code marks shows how to write one: it points at no file.
+        for link in LINK.findall(INLINE.sub("", text)):
             url = urlsplit(link)
+            if link.startswith("/catalog/metrics/"):
+                # An example's link opens in the app: the template has the metric.
+                dataset, metric = link.removeprefix("/catalog/metrics/").split("/")
+                datasets = repo_root / "templates/ecommerce/semantic/datasets"
+                source = (datasets / f"{dataset}.dataset.aml").read_text()
+                assert re.search(rf"^\s*metric {re.escape(metric)}\b", source, re.M), (
+                    link
+                )
+                continue
             if url.netloc == "metricsbook.io":
                 assert url.path.startswith("/docs/"), link
                 page = (
