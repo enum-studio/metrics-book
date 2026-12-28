@@ -187,6 +187,13 @@ and 8 more where each holds 450 bytes of text in a `json` column, which it reads
 to find what orjson refused. Peak memory was 1,472 MiB against 1,301; at 200,000
 rows, three runs each, it was 764 against 509 and the time 20 seconds against 16.
 
-Stops being right when an orjson release fixes all four advisories: remove
-`exclude-dependencies`, `dlt_json.py`, `pipeline_values.py` and the gap in
+Since 1.34.0 (28 December 2026) dlt asks for
+[meteorjson](https://github.com/trailofbits/meteorjson) instead, a fork of orjson
+3.13.0 that fixes the four advisories. dlt still calls it `orjson` in
+`DLT_USE_JSON`. The lock leaves it out as well, and dlt stays on simplejson: its
+makers keep the fork only until 31 May 2027, and going back changes how values are
+stored and hashed, which the table above lists.
+
+Stops being right when we choose meteorjson, or an orjson release fixes all four
+advisories: remove `exclude-dependencies`, `dlt_json.py`, `pipeline_values.py` and the gap in
 `test_installed_wheel.py`, and relock.

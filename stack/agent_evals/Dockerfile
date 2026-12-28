@@ -7,11 +7,11 @@ FROM ghcr.io/cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225
 # same DuckDB, pinned by the same digests: the evals build marts in a lake and
 # never fetch an extension.
 FROM scratch AS ducklake_archive_amd64
-ADD --checksum=sha256:38da09c6a8949ff41fdd711d677d5d877f24d93fca5d33e15590f046a86d1214 --chmod=0644 \
-  https://extensions.duckdb.org/v1.5.6/linux_amd64/ducklake.duckdb_extension.gz /ducklake.duckdb_extension.gz
+ADD --checksum=sha256:3c8d4b154527efd2ccf07e2f0294003cfcfd7087543ba667faafd9ae41c3f704 --chmod=0644 \
+  https://extensions.duckdb.org/v2.0.1/linux_amd64/ducklake.duckdb_extension.gz /ducklake.duckdb_extension.gz
 FROM scratch AS ducklake_archive_arm64
-ADD --checksum=sha256:2adc22ad439044ba11ac96a66529f8ae5091b2601b0a246eeaf29fba3dae4442 --chmod=0644 \
-  https://extensions.duckdb.org/v1.5.6/linux_arm64/ducklake.duckdb_extension.gz /ducklake.duckdb_extension.gz
+ADD --checksum=sha256:ee394c449de66f72ab5b4133dda390f3e6d65511a4acff6d5ca1f8f797b143a2 --chmod=0644 \
+  https://extensions.duckdb.org/v2.0.1/linux_arm64/ducklake.duckdb_extension.gz /ducklake.duckdb_extension.gz
 # The stage is named by the target architecture, so no tag can be read here.
 # hadolint ignore=DL3006
 FROM ducklake_archive_${TARGETARCH} AS ducklake_archive
@@ -20,8 +20,8 @@ ARG TARGETARCH
 SHELL ["/bin/bash", "-e", "-o", "pipefail", "-c"]
 RUN --mount=from=ducklake_archive,target=/archive \
   case "$TARGETARCH" in \
-    amd64) sum=ea906a0ffba2dabe96935e8ca19b5214b50640490a27db9139e86c5d369edb64 ;; \
-    arm64) sum=f108bf02c7576f8d7aa32a600046edaa006400d63435ad0478fa35c43a27a646 ;; \
+    amd64) sum=7a406c72e7783a1b862f7536b5553df978453bd5e2215274e0044ffcc2ca988d ;; \
+    arm64) sum=7aeafc8d5c556c76a12e024ccad629d76cf6083c82cdf2a0e40d39d18bf7689c ;; \
     *) echo "no DuckLake extension pinned for $TARGETARCH" >&2; exit 1 ;; \
   esac \
   && mkdir /out \
@@ -41,11 +41,11 @@ RUN printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/2026110
     && chmod 755 /usr/local/bin/git
 # Root owns the folders (0755) and the file (0444), so the agent cannot replace it.
 ARG TARGETARCH
-RUN mkdir -p "/opt/duckdb/extensions/v1.5.6/linux_${TARGETARCH}" \
-    && chmod 0755 /opt/duckdb /opt/duckdb/extensions /opt/duckdb/extensions/v1.5.6 \
-      "/opt/duckdb/extensions/v1.5.6/linux_${TARGETARCH}"
+RUN mkdir -p "/opt/duckdb/extensions/v2.0.1/linux_${TARGETARCH}" \
+    && chmod 0755 /opt/duckdb /opt/duckdb/extensions /opt/duckdb/extensions/v2.0.1 \
+      "/opt/duckdb/extensions/v2.0.1/linux_${TARGETARCH}"
 COPY --from=ducklake_extension --chown=0:0 --chmod=0444 /out/ducklake.duckdb_extension \
-  /opt/duckdb/extensions/v1.5.6/linux_${TARGETARCH}/ducklake.duckdb_extension
+  /opt/duckdb/extensions/v2.0.1/linux_${TARGETARCH}/ducklake.duckdb_extension
 ENV MB_DUCKDB_EXTENSION_DIR=/opt/duckdb/extensions
 WORKDIR /opt/eval-tools
 COPY stack/agent_evals/package.json stack/agent_evals/package-lock.json ./

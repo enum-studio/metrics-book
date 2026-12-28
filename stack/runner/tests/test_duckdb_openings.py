@@ -8,6 +8,7 @@ import ast
 from collections.abc import Iterator
 from pathlib import Path
 
+import duckdb
 import pytest
 
 from metrics_book import duckdb_open
@@ -140,3 +141,34 @@ def test_a_manifest_of_an_older_core_still_reads() -> None:
         assert anfra_limits.split(path) == ("/data/x.duckdb", "a-run")
         written = anfra_limits.options("next", path)
         assert written == anfra_limits.OPENED + limits.replace("a-run", "next")
+
+
+TABLES = """
+create table facts as
+    select (i % 3)::integer as k, (i % 7)::bigint as x from range(50000) as t(i);
+create table days as
+    select * from (values (0, date '2026-01-01'), (1, date '2026-02-01')) as v(k, day);
+"""
+# Right on every version: 0 + 1 + ... + 6 sums to 21 in every seven rows, so each
+# of the three groups sums to about 50,000, and the join matches no day.
+ASKED = """
+select f.k from facts as f
+left join (select * from days where day >= date '2030-01-01') as d on d.k = f.k
+group by f.k having sum(f.x) > 1000 order by f.k
+"""
+
+
+def test_the_options_give_the_right_answer_and_are_still_needed(
+    tmp_path: Path,
+) -> None:
+    path = str(tmp_path / "facts.duckdb")
+    with duckdb.connect(path) as connection:
+        connection.execute(TABLES)
+    with duckdb_open.connect(path, read_only=True) as connection:
+        assert connection.execute(ASKED).fetchall() == [(0,), (1,), (2,)]
+    with duckdb.connect(path, read_only=True) as connection:
+        bare = connection.execute(ASKED).fetchall()
+    assert bare == [], (
+        "This DuckDB answers right without the options (duckdb/duckdb#29456 is "
+        "fixed): take disabled_optimizers out of metrics_book.duckdb_open."
+    )

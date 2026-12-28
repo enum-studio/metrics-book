@@ -87,9 +87,8 @@ def execute_capture(
                 raise ValueError(f"eval_select_required: {uid}: require one SELECT")
             relation = connection.sql(sql)
             if node["resource_type"] == "test":
-                count = relation.aggregate("count(*)").fetchone()
-                assert count is not None
-                if count[0] != 0:
+                [(count,)] = relation.aggregate("count(*)").fetchall()
+                if count != 0:
                     raise ValueError(f"eval_data_test_failed: {uid}")
             else:
                 # The marts schema is made above, in trusted code.
