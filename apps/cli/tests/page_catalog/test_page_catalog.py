@@ -210,7 +210,10 @@ def test_a_block_resolves_unauthored_metric_labels_for_its_reader(
     (catalog_project / "conventions.yml").write_text(
         "format: 1\ndocumentation:\n  metric:\n    sections: [{name: Short name}]\n"
     )
-    assert "figure_name_metrics" not in json.loads(page_catalog_json(catalog_project))
+    # Short name is the core's own section, so a project's section of that name joins
+    # it and its text still names the metric.
+    named_again = json.loads(page_catalog_json(catalog_project))
+    assert named_again["figure_name_metrics"] == catalog["figure_name_metrics"]
 
 
 def test_a_metric_outside_a_block_takes_no_label(catalog_project: Path) -> None:
