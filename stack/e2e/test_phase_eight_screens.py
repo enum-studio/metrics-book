@@ -179,9 +179,7 @@ def cli(
 
 def seven_days(page: Page) -> Response:
     page.goto("/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat/values")
-    expect(page.get_by_role("heading", level=1)).to_have_text(
-        "Total net sales excl VAT"
-    )
+    expect(page.get_by_role("heading", level=1)).to_have_text("Net sales")
     with page.expect_response(
         lambda reply: "/values?" in reply.url and "period=7d" in reply.url
     ) as changed:
