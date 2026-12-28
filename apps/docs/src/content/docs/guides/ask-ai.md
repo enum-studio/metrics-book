@@ -46,6 +46,8 @@ The model sends back references to that list, never a sentence or a number. The 
    | `openai` | `gpt-6-luna` | `OPENAI_API_KEY` |
    | `gemini` | `gemini-3.8-flash`, `gemini-3.5-flash-lite` | `GEMINI_API_KEY` |
 
+   Add `name: Mira` to give the assistant a name of your own, up to 24 characters. The button then says **Ask Mira**, and the line under it says that Mira is an AI. Without a name it says **Ask AI**.
+
    We have measured the two Claude models with real questions. OpenAI and Gemini follow the same rules and are tested without real calls, so try them on your own questions first.
 
 2. Let somebody use it, with a policy in `access/policies/`. Without one, nobody may, and `mb check` says so. This one lets analysts and admins ask:

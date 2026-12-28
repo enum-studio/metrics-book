@@ -166,6 +166,8 @@ stop and ask.
 2. When Ask AI is on, the search page has one button, **Ask AI**, under the field.
    Only pressing it sends: a click, a tap, or Tab to it and Enter. It is never the
    default, and Enter in the field does what it does today, which is nothing.
+   A project may name the assistant with `ask_in_search.name`: with `Mira` the
+   button says **Ask Mira**, and the line under it opens with "Mira is an AI."
 3. Opening the page with words already in its address, from a link or from the
    command menu, sends nothing.
 4. The command menu does not offer Ask AI. It cannot draw a block, and Enter there

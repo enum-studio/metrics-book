@@ -12,7 +12,7 @@ import {
   sendQuestion,
 } from "./data";
 import { AnswerHead, MetricLink } from "./parts";
-import { limitWords, sends } from "./words";
+import { askLabel, limitWords, sends, silent } from "./words";
 import "./ask.css";
 
 // Ask AI on the search page (docs/specs/2026-12-23-ask-in-search.md,
@@ -31,7 +31,8 @@ const Drawn = lazy(drawing);
  * question drops an answer as soon as the question under it changes.
  */
 export function AskPanel({ question }: { question: string }) {
-  const on = useQuery(meQuery).data?.ask_in_search === true;
+  const me = useQuery(meQuery).data;
+  const on = me?.ask_in_search === true;
   const { data: use } = useQuery({
     ...askUseQuery,
     enabled: on && question !== "",
@@ -40,11 +41,25 @@ export function AskPanel({ question }: { question: string }) {
   const { provider } = use;
   if (provider === null || use.limit_micro_usd === 0) return null;
   return (
-    <Asked key={question} question={question} use={{ ...use, provider }} />
+    <Asked
+      key={question}
+      question={question}
+      use={{ ...use, provider }}
+      name={me.ask_in_search_name}
+    />
   );
 }
 
-function Asked({ question, use }: { question: string; use: Asker }) {
+function Asked({
+  question,
+  use,
+  name,
+}: {
+  question: string;
+  use: Asker;
+  /** What the project calls the assistant. */
+  name: string | undefined;
+}) {
   const client = useQueryClient();
   const locale = useQuery(brandQuery).data?.locale ?? "en-GB";
   const section = useRef<HTMLElement>(null);
@@ -57,7 +72,8 @@ function Asked({ question, use }: { question: string; use: Asker }) {
   const button = (
     <AskButton
       question={question}
-      note={sends(use, locale)}
+      label={askLabel(name)}
+      note={sends(use, locale, name)}
       onAsk={() => {
         ask.mutate();
         void drawing();
@@ -69,14 +85,14 @@ function Asked({ question, use }: { question: string; use: Asker }) {
     <section
       ref={section}
       tabIndex={-1}
-      aria-label="Ask AI"
+      aria-label={askLabel(name)}
       className="ask mt-3"
     >
       {ask.isPending ? (
         <Waiting />
       ) : ask.isError ? (
         <Said
-          heading="The assistant did not answer."
+          heading={silent(name)}
           line={
             ask.error instanceof ApiError && ask.error.status === 429
               ? "You have asked several questions in a minute. Wait a moment, then ask again."
@@ -92,6 +108,7 @@ function Asked({ question, use }: { question: string; use: Asker }) {
           answer={ask.data}
           locale={locale}
           button={button}
+          name={name}
           onClose={() => {
             ask.reset();
             stay();
@@ -104,10 +121,12 @@ function Asked({ question, use }: { question: string; use: Asker }) {
 
 function AskButton({
   question,
+  label,
   note,
   onAsk,
 }: {
   question: string;
+  label: string;
   note: string;
   onAsk: () => void;
 }) {
@@ -117,7 +136,7 @@ function AskButton({
       <button type="button" className="ask-row" disabled={long} onClick={onAsk}>
         <Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />
         <span className="min-w-0 break-words">
-          <span className="font-semibold">Ask AI</span> {question}
+          <span className="font-semibold">{label}</span> {question}
         </span>
       </button>
       <p className="mt-1.5 text-meta text-ink-muted">
@@ -183,11 +202,13 @@ function Answer({
   answer,
   locale,
   button,
+  name,
   onClose,
 }: {
   answer: AskAnswer;
   locale: string;
   button: ReactNode;
+  name: string | undefined;
   onClose: () => void;
 }) {
   switch (answer.outcome) {
@@ -213,10 +234,7 @@ function Answer({
       );
     default:
       return (
-        <Said
-          heading="The assistant did not answer."
-          line="Search still works."
-        >
+        <Said heading={silent(name)} line="Search still works.">
           {button}
         </Said>
       );

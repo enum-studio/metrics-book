@@ -29,6 +29,18 @@ it("is off without the block, and reads it with one", () => {
   });
 });
 
+it("takes a name for the assistant, and refuses one that is no short text", () => {
+  expect(readAskSettings(project(`${ON}  name: Mira\n`), false)).toEqual({
+    provider: "anthropic",
+    model: "claude-sonnet-5-6",
+    name: "Mira",
+  });
+  for (const name of ['""', "42", "a".repeat(25)])
+    expect(() =>
+      readAskSettings(project(`${ON}  name: ${name}\n`), false),
+    ).toThrow();
+});
+
 it("is refused where the project is open without a sign-in", () => {
   expect(() => readAskSettings(project(ON), true)).toThrow(
     "Anonymous access cannot turn Ask AI in search on",

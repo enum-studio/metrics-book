@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **Give the assistant in search a name.** Set `name` under `ask_in_search` in `stack.yml`, such as `Mira`, and the button says Ask Mira. The line under it then says that Mira is an AI. Without a name it says Ask AI, as before. [Ask AI in search](/docs/guides/ask-ai/)
 
 ## 0.8.0 (2026-12-28)
 
