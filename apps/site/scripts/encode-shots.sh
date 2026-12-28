@@ -12,9 +12,11 @@
 # resizes with sips. It also needs cwebp and avifenc (brew install webp
 # libavif).
 #
-#   apps/site/scripts/encode-shots.sh <folder of PNGs>
+#   apps/site/scripts/encode-shots.sh <folder of PNGs> [name ...]
 set -euo pipefail
 src=$1
+shift
+[ $# -gt 0 ] || set -- overview goals catalog guide tests access stepchart
 out=$(cd "$(dirname "$0")/.." && pwd)/public/shots
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -25,10 +27,14 @@ encode() { # <png> <name> <width>
   avifenc --jobs 4 -q 60 -s 4 "$tmp/$2-$3.png" "$out/$2-$3.avif" > /dev/null
 }
 for theme in "" -dark; do
-  for name in overview goals catalog guide tests access; do
+  for name in "$@"; do
+    [ "$name" != stepchart ] || continue
     for width in 1280 2560; do encode "$src/$name$theme.png" "$name$theme" "$width"; done
     for width in 390 780; do encode "$src/$name-phone$theme.png" "$name-phone$theme" "$width"; done
   done
-  for width in 460 920; do encode "$src/stepchart$theme.png" "stepchart$theme" "$width"; done
+  case " $* " in *" stepchart "*)
+    for width in 460 920; do encode "$src/stepchart$theme.png" "stepchart$theme" "$width"; done
+    ;;
+  esac
 done
 ls -l "$out"

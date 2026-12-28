@@ -60,8 +60,9 @@ def check_a_number(browser: Browser, cut: str, folder: Path) -> None:
     page.screenshot(path=folder / f"check-{cut}-definition.png")
     tell(
         f"check {cut}",
-        measures=page.get_by_text("What it measures", exact=True),
-        computed=page.get_by_text("How it is computed", exact=True),
+        measures=page.get_by_text("What customers paid for items, after"),
+        adds_up=page.get_by_text("How it adds up", exact=True),
+        left_out=page.get_by_text("Left out:"),
     )
 
 

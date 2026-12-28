@@ -13,8 +13,10 @@ same amounts. The refusal is what `mb check` says about a metric named
 net_sales in a project with the e-commerce template.
 
     uv run python apps/site/scripts/readme-pictures.py <folder> [--keep]
+        [--card name ...]
 
-<folder> takes the captures; --keep draws from the ones already there.
+<folder> takes the captures; --keep draws from the ones already there. --card
+draws only the cards you name, after a change of their screens alone.
 """
 
 from __future__ import annotations
@@ -111,7 +113,7 @@ CARDS = {
         "goals",
         (12, 106, 1.15),
     ),
-    "metric": ("Every number has<br>one definition.", "metric", (12, 533, 1.15)),
+    "metric": ("Every number has<br>one definition.", "metric", (12, 94, 1.15)),
     "access": ("Each person sees<br>what they may see.", "access", (12, 386, 1.15)),
 }
 
@@ -247,10 +249,11 @@ def card(folder: Path, theme: str, name: str) -> str:
     return f'<div class="scene card" data-glow="home"><h2>{heading}</h2>{window}</div>'
 
 
-def capture(folder: Path, base: str, theme: str) -> None:
+def capture(folder: Path, base: str, theme: str, names: list[str]) -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        for name, (path, (width, height)) in CAPTURES.items():
+        for name in names:
+            path, (width, height) = CAPTURES[name]
             page = browser.new_page(
                 viewport={"width": width, "height": height},
                 device_scale_factor=SCALE,
@@ -287,13 +290,14 @@ def show(page: Page, folder: Path, body: str) -> None:
     page.evaluate("document.fonts.ready")
 
 
-def stills(folder: Path) -> list[Path]:
+def stills(folder: Path, cards: list[str]) -> list[Path]:
     written = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         for theme in THEMES:
-            scenes = {"cover": cover(folder, theme)}
-            scenes |= {f"card-{name}": card(folder, theme, name) for name in CARDS}
+            scenes = {} if cards else {"cover": cover(folder, theme)}
+            for name in cards or CARDS:
+                scenes[f"card-{name}"] = card(folder, theme, name)
             page = browser.new_page(
                 viewport={"width": 1300, "height": 800},
                 device_scale_factor=2,
@@ -380,6 +384,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("folder", type=Path, help="where the captures go")
     parser.add_argument("--keep", action="store_true", help="use the captures in it")
+    parser.add_argument("--card", nargs="+", default=[], choices=CARDS, metavar="name")
     parser.add_argument("--base", default=DEMO, help=f"the demo (default {DEMO})")
     arguments = parser.parse_args()
     folder = arguments.folder.resolve()
@@ -388,8 +393,11 @@ def main() -> None:
     if not arguments.keep:
         base = arguments.base.rstrip("/")
         with ThreadPoolExecutor(2) as pool:
-            list(pool.map(lambda theme: capture(folder, base, theme), THEMES))
-    for path in [*stills(folder), film(folder)]:
+            screens = [CARDS[name][1] for name in arguments.card] or [*CAPTURES]
+            names = [name for name in screens if name]
+            list(pool.map(lambda theme: capture(folder, base, theme, names), THEMES))
+    drawn = stills(folder, arguments.card)
+    for path in drawn if arguments.card else [*drawn, film(folder)]:
         print(f"{path.relative_to(ROOT)} {path.stat().st_size // 1024} KB")
 
 

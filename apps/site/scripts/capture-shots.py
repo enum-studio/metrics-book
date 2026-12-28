@@ -6,8 +6,10 @@ encode-shots.sh reads: <name>.png at 3840x2400 (1280x800 CSS pixels),
 <name>-phone.png at 1170x2100 (390x700), stepchart.png at 1092x819, and each
 again as <name>-dark.png.
 
-    uv run python apps/site/scripts/capture-shots.py <folder> [--base URL]
-    apps/site/scripts/encode-shots.sh <folder>
+    uv run python apps/site/scripts/capture-shots.py <folder> [name ...] [--base URL]
+    apps/site/scripts/encode-shots.sh <folder> [name ...]
+
+Name the screens that changed to leave the others as they are.
 """
 
 from __future__ import annotations
@@ -126,7 +128,7 @@ def plot_clip(page: Page) -> dict[str, float]:
     return {**box, "height": box["width"] * 3 / 4}
 
 
-def capture(base: str, out: Path) -> list[Path]:
+def capture(base: str, out: Path, names: list[str]) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     with sync_playwright() as playwright:
@@ -143,7 +145,7 @@ def capture(base: str, out: Path) -> list[Path]:
                 is_mobile=True,
                 **options,  # type: ignore[arg-type]
             )
-            for screen in SCREENS:
+            for screen in (each for each in SCREENS if each.name in names):
                 settle(wide, base + screen.path)
                 written.append(out / f"{screen.name}{suffix}.png")
                 wide.screenshot(path=written[-1])
@@ -152,11 +154,16 @@ def capture(base: str, out: Path) -> list[Path]:
                     put_under_top_bar(phone, screen.phone_top)
                 written.append(out / f"{screen.name}-phone{suffix}.png")
                 phone.screenshot(path=written[-1])
-            chart = browser.new_page(viewport=STEPCHART_PAGE, is_mobile=True, **options)  # type: ignore[arg-type]
-            settle(chart, base + STEPCHART)
-            written.append(out / f"stepchart{suffix}.png")
-            chart.screenshot(path=written[-1], clip=plot_clip(chart))
-            chart.close()
+            if "stepchart" in names:
+                chart = browser.new_page(
+                    viewport=STEPCHART_PAGE,
+                    is_mobile=True,
+                    **options,  # type: ignore[arg-type]
+                )
+                settle(chart, base + STEPCHART)
+                written.append(out / f"stepchart{suffix}.png")
+                chart.screenshot(path=written[-1], clip=plot_clip(chart))
+                chart.close()
             wide.close()
             phone.close()
         browser.close()
@@ -166,9 +173,14 @@ def capture(base: str, out: Path) -> list[Path]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("folder", type=Path, help="where the PNGs go")
+    every = [*(screen.name for screen in SCREENS), "stepchart"]
+    parser.add_argument("names", nargs="*", help=f"any of {', '.join(every)}")
     parser.add_argument("--base", default=DEMO, help=f"the demo (default {DEMO})")
     arguments = parser.parse_args()
-    for path in capture(arguments.base.rstrip("/"), arguments.folder):
+    names = arguments.names or every
+    if unknown := set(names) - set(every):
+        parser.error(f"no screen is called {', '.join(sorted(unknown))}")
+    for path in capture(arguments.base.rstrip("/"), arguments.folder, names):
         print(path)
 
 

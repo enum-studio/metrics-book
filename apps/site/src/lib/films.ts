@@ -23,12 +23,12 @@ export const FILMS = {
     steps: [
       "Someone asks Claude Code: What were our net sales last month, by channel? It finds the metric, reads its definition and answers €442,643 for November 2026.",
       "The Management overview report shows net sales of €442,643.11 for the same month.",
-      "A click on that number opens the metric's definition: what customers paid for items after sale prices, discounts and refunds.",
-      "The definition also says what is left out, such as gift cards and VAT, and how the number is computed. The report and the agent both use it.",
+      "A click on that number opens the metric's page. It starts with the definition: what customers paid for items, after sale prices, discounts and refunds.",
+      "The page also shows how the number adds up and what is left out, such as VAT and gift cards. The report and the agent both use it.",
     ],
-    note: "Taken from the live demo and its sample shop on 27 December 2026. The answer is Claude Code's own, shortened. Its waiting time and two queries it had to correct are cut. The terminal window and the pointer are drawn.",
+    note: "Taken from the live demo and its sample shop on 27 and 28 December 2026. The answer is Claude Code's own, shortened. Its waiting time and two queries it had to correct are cut. The terminal window and the pointer are drawn.",
     page: "/ask/",
-    made: "2026-12-27",
+    made: "2026-12-28",
     seconds: 31,
   },
   "why-it-moved": {
