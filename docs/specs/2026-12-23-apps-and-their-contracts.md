@@ -1037,10 +1037,15 @@ with one port to that exact origin. A new hello replaces the port. A page that l
 and says nothing closes it.
 
 **A page says hello before its `load` event ends.** From outside, a hello that comes
-later looks the same as the early hello of the next page. A page that is late still gets
-its port, and in a browser that reports a closed port (`MessagePort`'s `close` event)
-loses it when it goes. In any other browser its title and its unsaved mark stay until
-the next hello, so an app that is late cannot count on either.
+later looks the same as the early hello of the next page.
+
+**A page says that it leaves.** Somebody who clicks on before a page has loaded leaves it
+without a `load` event, so the next page's event looks like its own. The page therefore
+posts `{event: "leaving"}` over its port on `pagehide`, unless the browser keeps the page
+to bring it back. `connect` does. The next load without a new hello then closes the port.
+Of a page that is late or was left early, and did not say so, the port still closes with
+it in a browser that reports a closed port (`MessagePort`'s `close` event). In any other
+browser its title and its unsaved mark stay until the next hello or the load after.
 
 The names are the ones an HTML app's `mb` has today, so an agent learns one
 vocabulary:

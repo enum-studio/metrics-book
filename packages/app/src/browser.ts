@@ -939,6 +939,11 @@ export function connect({
         for (const call of waiting.values()) call.reject(disconnected());
         waiting.clear();
       });
+      // The shell cannot see a page go that somebody leaves before it has
+      // loaded. A page the browser keeps comes back with its port, so it stays.
+      window.addEventListener("pagehide", ({ persisted }) => {
+        if (!persisted) given.postMessage({ event: "leaving" });
+      });
       const { theme, language, path, permissions, labels } = data as Opened;
       resolve({ theme, language, path, permissions, labels });
     };

@@ -15,12 +15,17 @@ const LABEL = "Purchasing and suppliers";
 /** Past the ten seconds an app has to say hello (frame.tsx). */
 const SILENT_MS = 11_000;
 
-/** The app: /orders greets as it loads, /late after its load, /silent never. */
+/**
+ * The app: /orders greets as it loads, /late after its load, /silent never.
+ * /slow is /orders with a picture that never comes, so it never has loaded.
+ * All but /late say that they leave, as the package does.
+ */
 const appPage = (at: string) => {
   const greet = `
     addEventListener("message", ({data, ports}) => {
       if (data?.type !== "mb.port") return;
       window.port = ports[0];
+      ${at.startsWith("/late") ? "" : 'addEventListener("pagehide", () => ports[0].postMessage({event: "leaving"}));'}
       ports[0].postMessage({id: 1, call: "title", args: new URLSearchParams(location.search).get("title") ?? "Order 17"});
     });
     const greet = () => parent.postMessage({type: "mb.hello", contract: "trial-1"}, "*");`;
@@ -29,7 +34,7 @@ const appPage = (at: string) => {
     : "greet();";
   return `<!doctype html><title>App</title><body style="margin:0;background:#cde">
     <script>${at.startsWith("/silent") ? "" : greet + when}</script>
-    <a id="silent" href="/silent">On</a></body>`;
+    <a id="silent" href="/silent">On</a>${at.startsWith("/slow") ? '<img src="/never.png">' : ""}</body>`;
 };
 
 let app: Server | undefined;
@@ -44,6 +49,7 @@ let loads = 0;
 
 beforeAll(async () => {
   app = createServer((request, response) => {
+    if (request.url === "/never.png") return;
     response.setHeader("content-type", "text/html");
     response.end(appPage(request.url ?? "/"));
   });
@@ -155,6 +161,11 @@ async function goesSilent(page: Page) {
 it("takes the port and the title from a page once it has gone to one that says nothing", async () => {
   framed = () => `'self' ${origin}`;
   await goesSilent(await open("/orders"));
+}, 60_000);
+
+it("takes the title from a page that somebody leaves before it has loaded", async () => {
+  framed = () => `'self' ${origin}`;
+  await goesSilent(await open("/slow"));
 }, 60_000);
 
 it("takes the port from a page that greeted late, once it has gone to one that says nothing", async () => {

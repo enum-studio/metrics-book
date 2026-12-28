@@ -6,6 +6,7 @@
  *   app  -> window  {type: "mb.hello", contract}
  *   shell -> window {type: "mb.port", contract, theme, language, path, permissions, labels} and one port
  *   app  -> port    {id, call, args}      `args` is the call's one argument
+ *   app  -> port    {event: "leaving"}    the page goes, as its last word
  *   shell -> port   {id, ok: true, value} or {id, ok: false, error: {code, message}}
  *   shell -> port   {event: "theme" | "path" | "permissions" | "ended" | "nameclosed", value}
  *
@@ -119,7 +120,8 @@ export function openBridge({
   onClose: () => void;
 }): Bridge {
   let open: { port: MessagePort; stop: AbortController } | undefined;
-  // Whether a hello came since the last document finished loading.
+  // Whether a hello came since the last document finished loading, from a page
+  // that has not said it leaves.
   let greeted = false;
   let waiting = 0;
   let refused = 0;
@@ -211,11 +213,17 @@ export function openBridge({
     open = { port, stop };
     greeted = true;
     port.onmessage = ({ data }: MessageEvent<unknown>) => {
-      if (open?.port === port) void answer(port, stop.signal, data);
+      if (open?.port !== port) return;
+      // A page somebody leaves before it has loaded has no load event, so the
+      // next one is another page's. That page's hello or its load closes the
+      // port, not this: an app whose server draws its pages would blink.
+      if (record(data) && data.event === "leaving") greeted = false;
+      else void answer(port, stop.signal, data);
     };
     // A page that says hello after its load looks, at the next load, like the
-    // page that load belongs to. Its port knows: it closes with the page, in a
-    // browser that says so. The contract asks for a hello before the load ends.
+    // page that load belongs to. It says so itself as it leaves, or its port
+    // does: that closes with the page, in a browser that reports it. The
+    // contract asks for a hello before the load ends.
     port.addEventListener("close", gone);
     // The browser drops this if the frame has moved to another origin since.
     (window as Window).postMessage(
