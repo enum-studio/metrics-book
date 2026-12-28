@@ -77,8 +77,8 @@ verified-sources commit with the pin. It imports dlt's private
 
 ## Write a comparison, a post or a glossary term
 
-1. Add the file. Its name is its address: `src/content/blog/cut-your-bigquery-bill.mdx`
-   is `/blog/cut-your-bigquery-bill/`. A missing or misspelled part fails the build.
+1. Add the file. Its name is its address: `src/content/glossary/net-sales.mdx`
+   is `/glossary/net-sales/`. A missing or misspelled part fails the build.
 2. The title, the description and the first lines hold the answer, in the words
    a reader or their agent would search for. Many agents read only those.
 3. Read every fact about another product on its own site that day, put the day
@@ -92,15 +92,26 @@ verified-sources commit with the pin. It imports dlt's private
 8. Name the page in `PAGES` of `test_phone.py` and `test_theme.py`. A comparison
    also needs a row in the header's Compare menu and in `src/links.ts`. A
    glossary term needs neither: `/glossary/` lists it by its `shelf`.
-9. A post starts from something that happened: a fault, a test we ran, a
-   decision we took back. Link it, give its numbers, and say what we don't know.
-   Make up no person or scene. If the text still works with another product's
-   name in it, it isn't worth a post.
+9. A post is one of three kinds. A guide helps a reader choose between tools: one
+   table, the same parts for each tool, who it isn't for, and "choose X if". A
+   deep dive takes apart a hard problem we solved in this repository, so that a
+   reader with the same problem can solve it: what was hard, what we tried and
+   dropped, how it works, what we measured and what it costs. Feature news shows
+   one released feature: the job it does, how it looks in use and how to turn it
+   on. Make up no person or scene, and say what we don't know.
 10. A glossary term answers in its first sentence. A metric names the sample
     shop's own `metric`, says what its definition says, and shows the sum with
     figures from the live demo, with their period and the day they were read.
     A made-up example says that it is one. Leave out a term when all there is to
     say is what a dictionary says.
+11. Run every code sample of a post before it goes in, on the newest version of
+    the tool too, and write down both versions. Say so when a newer one has
+    fixed the problem.
+12. A drawing in a post is a component in `components/article/drawings/`: bars,
+    days, lanes or two programs talking. It shows one idea and reads without
+    colour. Use one of these before you draw a new kind.
+13. Without a post `/blog/` isn't built and no menu may link it;
+    `test_page_list.py` holds both.
 
 ## Make a film
 

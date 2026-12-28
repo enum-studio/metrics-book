@@ -3,7 +3,7 @@
 Each screen is taken at 3x in both colour schemes, so the dark page shows the
 app in dark and both captures show the same numbers. It writes the PNGs that
 encode-shots.sh reads: <name>.png at 3840x2400 (1280x800 CSS pixels),
-<name>-phone.png at 1170x2100 (390x700), stepchart.png at 1092x819, and each
+<name>-phone.png at 1170x2100 (390x700), stepchart.png at 1281x960, and each
 again as <name>-dark.png.
 
     uv run python apps/site/scripts/capture-shots.py <folder> [name ...] [--base URL]
@@ -31,20 +31,20 @@ class Screen:
     name: str
     path: str
     # Scroll so this element sits under the phone's top bar, as access-phone
-    # does to show the masked Customer email row.
+    # does to show the masked Customer email row and guide-phone its live values.
     phone_top: str | None = None
 
 
 SCREENS = [
-    # The page opens on month to date, which early in a month leaves its
-    # monthly chart nearly empty; the year against the prior year fills it.
+    # Last year's months are all over, so every bar stands against its whole
+    # plan and the picture stays the same from one capture to the next.
     Screen(
         "overview",
-        "/pages/management/overview?period=year_to_date&compare=prior_year",
+        "/pages/management/overview?period=last_year&compare=prior_year",
     ),
     Screen("goals", "/goals"),
     Screen("catalog", "/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat"),
-    Screen("guide", "/pages/guides/how-the-shop-makes-money"),
+    Screen("guide", "/pages/guides/how-the-shop-makes-money", phone_top="main h2"),
     Screen(
         "tests",
         "/catalog/lineage/dbt_model%3Afct_orders_base__order_lines"
@@ -57,16 +57,33 @@ SCREENS = [
     ),
 ]
 # The Read page's step chart: the stock value at each month's end, last year
-# against the prior year. The picture on the page is from before the chart moved
-# there, so its alt text and caption (data-apps.astro) change with the next one.
-# On a 430-pixel phone, where the plot is 364 pixels wide; cropped to 4:3 from
-# its top, which leaves the legend off.
+# against the prior year. On a 493-pixel phone the chart is 427 by 320 pixels,
+# the 4:3 the page shows it in.
 STEPCHART = "/pages/products/inventory?period=last_year"
-STEPCHART_PAGE = {"width": 430, "height": 932}
+STEPCHART_PAGE = {"width": 493, "height": 932}
 # The api's refusal and the SPA's notice when the demo's limits are reached.
 BUSY = """() => /demo_rate_limited|demo_busy|The public demo is busy/
   .test(document.body.innerText)"""
 BUSY_WAIT_MS = 30_000
+# What is still loading on screen. A chart further down loads when it is
+# scrolled to, so it would never be done.
+LOADING = """() => [
+  ...document.querySelectorAll('[aria-busy=true], .skeleton, [data-loading]'),
+].some(each => {
+  const { top, bottom } = each.getBoundingClientRect();
+  return top < innerHeight && bottom > 0;
+})"""
+
+
+def wait_until_drawn(page: Page) -> None:
+    # Asked again from here: the demo's security policy refuses the eval that
+    # wait_for_function repeats inside the page.
+    for _ in range(150):
+        page.wait_for_timeout(200)
+        if not page.evaluate(LOADING):
+            page.wait_for_timeout(400)
+            return
+    raise RuntimeError(f"still loading: {page.url}")
 
 
 def settle(page: Page, url: str) -> None:
@@ -77,10 +94,7 @@ def settle(page: Page, url: str) -> None:
         page.goto(url, wait_until="networkidle")
         page.evaluate("document.fonts.ready")
         # Charts draw after their data arrives; nothing may still be loading.
-        page.wait_for_function(
-            "!document.querySelector('[aria-busy=true], .skeleton, [data-loading]')"
-        )
-        page.wait_for_timeout(400)
+        wait_until_drawn(page)
         if not page.evaluate(BUSY):
             return
         page.wait_for_timeout(BUSY_WAIT_MS)
@@ -97,7 +111,6 @@ def put_under_top_bar(page: Page, selector: str) -> None:
         """selector => {
           const bar = document.querySelector('header').getBoundingClientRect();
           const element = document.querySelector(selector);
-          element.style.scrollMarginTop = `${bar.height}px`;
           // A short page cannot scroll its tabs to the top; room below lets
           // it, added to the panel that paints the page's own background.
           let panel = element.parentElement;
@@ -105,27 +118,33 @@ def put_under_top_bar(page: Page, selector: str) -> None:
             panel = panel.parentElement;
           panel.style.paddingBottom = `${innerHeight}px`;
           element.scrollIntoView({ block: 'start', behavior: 'instant' });
+          // The app may keep room of its own under the bar: take up the rest.
+          let scroller = element.parentElement;
+          while (scroller.scrollTop === 0) scroller = scroller.parentElement;
+          const gap = 12;
+          scroller.scrollTop += element.getBoundingClientRect().top - bar.height - gap;
         }""",
         selector,
     )
-    page.wait_for_timeout(300)
+    wait_until_drawn(page)
 
 
 def plot_clip(page: Page) -> dict[str, float]:
-    """The stock value plot, a chart block's iframe, cropped to 4:3 from
-    its top, which leaves the legend off."""
+    """The stock value chart: its block's iframe, which is 4:3 on this page."""
     box = page.evaluate(
         """() => {
           const heading = [...document.querySelectorAll('h2')]
             .find(each => each.textContent.trim() === 'Stock value at month end');
           const frame = heading.closest('section').querySelector('iframe');
           frame.scrollIntoView({ block: 'center', behavior: 'instant' });
-          const { x, y, width } = frame.getBoundingClientRect();
-          return { x, y, width };
+          const { x, y, width, height } = frame.getBoundingClientRect();
+          return { x, y, width, height };
         }"""
     )
-    page.wait_for_timeout(500)
-    return {**box, "height": box["width"] * 3 / 4}
+    if abs(box["width"] / box["height"] - 4 / 3) > 0.01:
+        raise RuntimeError(f"the step chart is not 4:3: {box}")
+    wait_until_drawn(page)
+    return box
 
 
 def capture(base: str, out: Path, names: list[str]) -> list[Path]:

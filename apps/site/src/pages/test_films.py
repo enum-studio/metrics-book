@@ -19,13 +19,11 @@ PAGES = {
         "ask/",
         "glossary/net-sales/",
         "glossary/semantic-layer/",
-        "blog/why-a-number-is-wrong/",
     ],
     "why-it-moved": ["read/", "glossary/average-order-value/"],
     "order-in-an-app": [
         "read/data-apps/",
         "glossary/writeback/",
-        "blog/internal-apps-with-ai/",
     ],
     "caught-by-a-check": ["build/checks/", "build/", "glossary/bi-as-code/"],
     "where-a-miss-starts": ["read/goals/", "plan/"],
@@ -38,12 +36,10 @@ PAGES = {
         "compare/power-bi/",
         "compare/tableau/",
         "compare/data-stack/",
-        "blog/which-bi-tool-ai-agents-recommend/",
     ],
     "connect-your-agent": [
         "ask/mcp/",
         "glossary/mcp-server/",
-        "blog/ask-a-live-bi-demo-from-claude-code/",
     ],
     "where-shoppers-leave": [
         "glossary/conversion-rate/",

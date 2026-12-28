@@ -16,6 +16,7 @@ import {
   pool,
   signIn,
 } from "../../test/service-account.js";
+import { grantTimes } from "../../test/grant-times.js";
 import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import type { Connection, Principal } from "../access/principal.js";
 import { createLogger } from "../log.js";
@@ -132,8 +133,7 @@ const oauth = (id: string, sessionId = "s"): Connection => ({
   kind: "oauth",
   id,
   sessionId,
-  issuedAt: Date.now(),
-  expiresAt: Date.now() + 3_600_000,
+  ...grantTimes(3_600_000),
 });
 const DOORS: [string, (person: Principal) => Principal][] = [
   ["the connector", (person) => through(person, oauth("connector"))],

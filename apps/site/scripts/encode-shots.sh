@@ -3,9 +3,8 @@
 # WebP at the widths the page asks for, in the light and the dark theme. The
 # sources are 3x PNG captures of the public demo, made by capture-shots.py:
 # <name>.png at 3840x2400 for wide screens and <name>-phone.png at 1170x2100
-# for phones, and stepchart.png, the step chart block at 1092x819 for the Read
-# page: Last year against the prior year, 364 CSS pixels wide, with the legend
-# cropped off. Each comes again as <name>-dark.png. tests is the order lines
+# for phones, and stepchart.png, the step chart block at 1281x960 for the Read
+# page: Last year against the prior year. Each comes again as <name>-dark.png. tests is the order lines
 # model's Tests tab and access the Customers dataset's Access tab;
 # access-phone.png keeps the app's header and starts at the tab row, so the
 # masked Customer email row shows in the phone frame. Runs on macOS only: it

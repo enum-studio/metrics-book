@@ -15,6 +15,7 @@ import {
   signIn,
   withApiKeys,
 } from "../../test/service-account.js";
+import { grantTimes } from "../../test/grant-times.js";
 import pg from "pg";
 import { createAuthorizer } from "../access/authorize.js";
 import type { ProjectApp } from "../access/page-catalog.js";
@@ -879,8 +880,7 @@ describe("nobody else", () => {
       kind: "oauth",
       id: "mb-cli",
       sessionId: admin.session,
-      issuedAt: Date.now(),
-      expiresAt: Date.now() + lives,
+      ...grantTimes(lives),
     },
   });
   const change = (principal: Principal, name = "purchasing") =>

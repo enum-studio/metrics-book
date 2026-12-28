@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { cloudBuilds, queryVolume, results } from "../../../docs/src/lib/costs";
+import { queryVolume, results } from "../../../docs/src/lib/costs";
 
-// The server prices the comparisons and the blog write out by hand. The larger
+// The server prices the comparisons write out by hand. The larger
 // table is worked out where it stands (WarehouseBill.astro). A price change in
 // the cost page's data fails here until the texts follow.
 const text = (path: string) =>
@@ -42,13 +42,5 @@ describe("the prices written in the comparisons", () => {
     expect(page).toContain(`**${usd(total)}** | **$${String(server)} for`);
     expect(page).toContain(`usd: ${String(total)} }`);
     expect(page).toContain(`usd: ${String(server)} }`);
-  });
-
-  it("are the cost page's on the BigQuery post's cover", () => {
-    const busy = cloudBuilds[2];
-    expect(busy.case.queries_per_day).toBe(30000);
-    expect(text("blog/cut-your-bigquery-bill")).toContain(
-      `${usd(busy.all_on_bigquery_usd)} to ${usd(busy.monthly_usd)} a month`,
-    );
   });
 });

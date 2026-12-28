@@ -6,6 +6,7 @@ import { roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { noLimit } from "../../test/no-limit.js";
 import { policiesBefore } from "../../test/policies-before.js";
+import { grantTimes } from "../../test/grant-times.js";
 import { createAuthorizer } from "../access/authorize.js";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
@@ -165,8 +166,7 @@ async function connected(roles: string[]) {
       kind: "oauth",
       id: clientId,
       sessionId: null,
-      issuedAt: Date.now(),
-      expiresAt: Date.now() + 60_000,
+      ...grantTimes(60_000),
     },
   };
   const choose = (app: string, level: "off" | "look") =>
