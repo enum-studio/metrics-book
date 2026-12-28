@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from e2e_selection import without_previews
 from e2e_support import CORE_ROOT, MB, E2eStack, run, running_stack
 from reverse_etl_support import (
     DECIDED_STATE,
@@ -43,7 +44,9 @@ def legacy_stack(
 ) -> E2eStack:
     stack_lifecycle.close()
     return stack_lifecycle.enter_context(
-        running_stack(request.param, group="reverse_etl_legacy")
+        running_stack(
+            request.param, group="reverse_etl_legacy", prepare=without_previews
+        )
     )
 
 

@@ -17,7 +17,7 @@ from uuid import uuid4
 
 import yaml
 from docker_test_support import record_resource
-from e2e_selection import REVERSE_ETL_SYNC_GROUPS
+from e2e_selection import REVERSE_ETL_SYNC_GROUPS, without_previews
 from e2e_support import (
     CORE_ROOT,
     MB,
@@ -135,6 +135,9 @@ def prepare(
     tracked_lock: bool = False,
     group: str = "reverse_etl_sync",
 ) -> None:
+    # Only the crash proof reads the previews of a publish.
+    if group != "reverse_etl_replay":
+        without_previews(root)
     if not tracked_lock:
         (root / "transform/package-lock.yml").unlink()
         ignore = root / ".gitignore"

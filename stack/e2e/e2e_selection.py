@@ -1,5 +1,7 @@
 """Warehouse coverage is a deliberate choice for every end-to-end module."""
 
+from pathlib import Path
+
 # Each case remains an xdist group inside its module's scheduled check.
 OWN_CASE_MODULES = ("test_own_source",)
 # Collection tests guard these counts when cases or warehouse coverage change.
@@ -325,6 +327,26 @@ def group_seconds(group: str) -> int:
 
 def operations_group(test: str) -> str:
     return next(group for group, tests in OPERATIONS_GROUPS.items() if test in tests)
+
+
+OFF = "\nreports:\n  previews: false\n"
+
+
+def without_previews(root: Path) -> None:
+    """Turn a project's stored page previews off, as any project may.
+
+    Every publish draws each page once per role and theme, and that is most of a
+    chain on the example. A group whose tests read no preview leaves them out;
+    main, scale_1 and reverse_etl_replay draw them and prove them."""
+    config = root / "stack.yml"
+    text = config.read_text()
+    if "\nreports:\n" in text:
+        off = text.replace("\nreports:\n  previews: true\n", OFF)
+        if off == text:
+            raise ValueError(f"{config} sets its reports in a way this cannot edit")
+    else:
+        off = text + OFF
+    config.write_text(off)
 
 
 def reverse_etl_sync_group(test: str) -> str:
