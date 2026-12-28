@@ -7,7 +7,11 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Project format 6. To upgrade: install the version that has it and run `mb upgrade <version>`. This is a breaking change.
+Nothing yet.
+
+## 0.7.0 (2026-12-28)
+
+Project format 6. To upgrade: `mb upgrade 0.7.0`. This is a breaking change.
 
 - **Every metric has one short template.** A description starts with Definition, Question and Formula. Then come Decision, Left out, Watch out, Use instead, When it moves, Short name, Also called and Read it by. Each fact has one place.
 - **A metric's page opens with its number.** It shows the short name, the definition beside the number and a chart against last year, then how the number adds up, what to watch out for and where to look for another number. The side column, the file path and the command are gone from the page.
